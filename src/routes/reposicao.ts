@@ -32,21 +32,32 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 type CorErp = { numero?: number; nome?: string };
 type TamErp = { medida?: string; tamanho?: string; atacado?: number; varejo?: number };
 
-// Só entram na reposição produtos de ESTOQUE: código começa com KT ou ED (regra 3.2 do manual).
-// Todo o resto é feito sob encomenda (produzido na hora) e NÃO aparece aqui.
-function ehEstoque(ref: string): boolean {
-  return /^(KT|ED)/i.test(String(ref || "").trim());
-}
-// KIT (escolhe por kit, sem tamanho) = começa com KT ou tem receita. ED = avulso (por tamanho).
-function ehKit(ref: string, temReceita: boolean): boolean {
-  return /^KT/i.test(String(ref || "").trim()) || temReceita;
+// O que entra na reposição (igual ao catálogo da loja):
+//   • ED…        = EDIÇÃO LIMITADA (almofada/capa/peseira por tamanho).
+//   • QC… / QA…  = KITS de PRONTA ENTREGA (conjuntos montados, com a composição no nome:
+//                  QC = kit com capas, QA = kit com almofadas; "Queen/King" = a variação).
+//   • KT…        = PEÇAS internas do kit → ESCONDIDAS (o catálogo também as esconde).
+function ehKitPE(ref: string): boolean { return /^(QC|QA)/i.test(String(ref || "").trim()); }
+function ehEdicaoLimitada(ref: string): boolean { return /^ED/i.test(String(ref || "").trim()); }
+// Número do modelo a partir do código (QC1082-1 → "1082"); agrupa Queen/King do mesmo modelo.
+function modeloNum(ref: string): string { const m = String(ref || "").replace(/^[A-Za-z]+/, "").match(/\d+/); return m ? m[0] : String(ref || "").toUpperCase(); }
+// Nome do modelo a partir do nome do kit ("KIT CELINE QUEEN …" → "CELINE").
+function modeloNome(nome: string): string {
+  const s = String(nome || "").trim().replace(/^KITS?\s+/i, "");
+  return (s.split(/\s+/)[0] || s || nome || "").trim();
 }
 
 function parseJsonArr<T>(raw: string | null): T[] {
   try { const a = JSON.parse(raw || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
 }
 
-// ── CATÁLOGO pra montar a tela (kits e avulsos, com cores e tamanhos) ────────
+type Variacao = { sku: string; codigo: string; label: string; medida: string; preco: number; saldo: number | null };
+type Prod = {
+  ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
+  cores: { nome: string; numero: number | null; tamanhos: Variacao[] }[];
+};
+
+// ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
 reposicao.get("/catalogo", async (c) => {
   const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
   const { results } = await c.env.DB.prepare(
@@ -54,104 +65,85 @@ reposicao.get("/catalogo", async (c) => {
   ).all<{ ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
     .catch(() => ({ results: [] as { ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }[] }));
 
-  // Refs que têm receita de kit (reforço: além do prefixo KT/ED).
-  const recRows = await c.env.DB.prepare("SELECT DISTINCT kit_ref FROM erp_kit_receita")
-    .all<{ kit_ref: string }>().catch(() => ({ results: [] as { kit_ref: string }[] }));
-  const temReceita = new Set((recRows.results || []).map((r) => String(r.kit_ref || "").trim().toUpperCase()));
-
-  // SALDO disponível por SKU (ref | cor | tamanho-código), do espelho do estoque do ERP.
+  // SALDO do Syntech por SKU: por (ref|cor|tamanho) E o total por (ref|cor) — o kit (QC/QA) é
+  // um SKU próprio no Syntech, então o saldo dele sai direto, somando os tamanhos dele na cor.
   const estRows = await c.env.DB.prepare("SELECT ref, cor, tamanho, saldo FROM erp_estoque")
     .all<{ ref: string | null; cor: string | null; tamanho: string | null; saldo: number | null }>()
     .catch(() => ({ results: [] as { ref: string | null; cor: string | null; tamanho: string | null; saldo: number | null }[] }));
-  const kEst = (ref: string, cor: string, tam: string) => `${ref.trim().toUpperCase()}|${cor.trim().toUpperCase()}|${tam.trim().toUpperCase()}`;
-  const saldoDe = new Map<string, number>();
+  const up = (s: unknown) => String(s ?? "").trim().toUpperCase();
+  const kEst = (ref: string, cor: string, tam: string) => `${up(ref)}|${up(cor)}|${up(tam)}`;
+  const saldoDe = new Map<string, number>();            // ref|cor|tam → saldo
+  const saldoRefCor = new Map<string, number | undefined>(); // ref|cor → soma dos tamanhos
   for (const e of estRows.results || []) {
-    saldoDe.set(kEst(String(e.ref || ""), String(e.cor || ""), String(e.tamanho || "")), Number(e.saldo) || 0);
+    const sv = Number(e.saldo) || 0;
+    saldoDe.set(kEst(String(e.ref || ""), String(e.cor || ""), String(e.tamanho || "")), sv);
+    const rc = `${up(e.ref)}|${up(e.cor)}`;
+    saldoRefCor.set(rc, (saldoRefCor.get(rc) || 0) + sv);
   }
 
-  // RECEITA dos kits (peças que compõem cada kit) — pro kit mostrar o disponível do Syntech.
-  // O kit (KT) não existe no Syntech; o saldo vem das PEÇAS. Disponível do kit (por cor) =
-  // menor (saldo da peça ÷ quantidade na receita) entre as peças.
-  const recDetal = await c.env.DB.prepare("SELECT kit_ref, componente_ref, quantidade, tamanho FROM erp_kit_receita")
-    .all<{ kit_ref: string; componente_ref: string; quantidade: number; tamanho: string | null }>()
-    .catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; quantidade: number; tamanho: string | null }[] }));
-  const receitaDe = new Map<string, { comp: string; qtd: number; tam: string }[]>();
-  for (const r of recDetal.results || []) {
-    const k = String(r.kit_ref || "").trim().toUpperCase();
-    const arr = receitaDe.get(k) || [];
-    arr.push({ comp: String(r.componente_ref || "").trim(), qtd: Math.max(1, Number(r.quantidade) || 1), tam: String(r.tamanho || "").trim() });
-    receitaDe.set(k, arr);
-  }
-  // Info de produto (nome + código→medida do tamanho) de TODOS os produtos — pras PEÇAS do kit.
-  const prodInfo = new Map<string, { nome: string; tamMap: Map<string, string> }>();
-  for (const p of results || []) {
-    const r = String(p.ref || "").trim().toUpperCase();
-    if (!r) continue;
-    const tamMap = new Map<string, string>();
-    for (const t of parseJsonArr<TamErp>(p.tamanhos)) {
-      const cod = String(t.tamanho || t.medida || "").trim().toUpperCase();
-      const med = String(t.medida || t.tamanho || "").trim();
-      if (cod) tamMap.set(cod, med);
-    }
-    prodInfo.set(r, { nome: String(p.nome || p.ref || "").trim(), tamMap });
-  }
-
-  // Lista de produtos (por NOME). Mesma estrutura nas DUAS categorias:
-  //   CATEGORIA → PRODUTO (nome) → CORES → variações:
-  //     • Almofada (ED) → os TAMANHOS dela (50X50…), SKU = própria ref.
-  //     • Kit (KT) → as PEÇAS da receita (peseira/manta 70X220 + almofadas), cada peça com
-  //       seu nome+tamanho, SEU SKU (ref da peça) e o disponível daquela peça no Syntech.
-  type Variacao = { sku: string; codigo: string; label: string; medida: string; preco: number; saldo: number | null };
-  type Prod = {
-    ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
-    cores: { nome: string; numero: number | null; tamanhos: Variacao[] }[];
-  };
   const produtos: Prod[] = [];
+
+  // ── A) KITS de PRONTA ENTREGA (QC/QA), agrupados por MODELO (CELINE) ──────────
+  const kitsPorModelo = new Map<string, { nome: string; vars: { ref: string; nome: string; cores: CorErp[]; tamanhos: TamErp[] }[] }>();
   for (const p of results || []) {
     if (Number(p.inativo) === 1) continue;
     const ref = String(p.ref || "").trim();
-    if (!ref || !ehEstoque(ref)) continue;                 // só KT/ED
-    const kit = ehKit(ref, temReceita.has(ref.toUpperCase()));
-    const rec = kit ? (receitaDe.get(ref.toUpperCase()) || []) : [];
+    if (!ref || !ehKitPE(ref)) continue;
+    const mod = modeloNum(ref);
+    const g2 = kitsPorModelo.get(mod) || { nome: "", vars: [] };
+    const mn = modeloNome(p.nome || ref);
+    if (!g2.nome || (mn && mn.length < g2.nome.length)) g2.nome = mn;   // nome do modelo = o mais curto/limpo
+    g2.vars.push({ ref, nome: String(p.nome || ref), cores: parseJsonArr<CorErp>(p.cores), tamanhos: parseJsonArr<TamErp>(p.tamanhos) });
+    kitsPorModelo.set(mod, g2);
+  }
+  for (const [, grp] of kitsPorModelo) {
+    const nomeModelo = grp.nome || grp.vars[0]?.nome || "";
+    // cores = união das cores das variações do modelo.
+    const coresUn = new Map<string, { nome: string; numero: number | null }>();
+    for (const v of grp.vars) for (const cc of v.cores) { const n = String(cc.nome || "").trim(); if (n && !coresUn.has(up(n))) coresUn.set(up(n), { nome: n, numero: cc.numero != null ? Number(cc.numero) : null }); }
+    // cada VARIAÇÃO do kit (Queen/King, com/sem enchimento) = uma linha; label = a parte do nome
+    // depois de "KIT <modelo>" (traz a composição); saldo = total do SKU do kit na cor.
+    const variantes = grp.vars.map((v) => {
+      const t0 = v.tamanhos[0];
+      const codigo = String(t0?.tamanho || t0?.medida || "UN").trim().slice(0, 10) || "UN";
+      const label = String(v.nome).replace(/^KITS?\s+/i, "").replace(new RegExp("^" + nomeModelo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*", "i"), "").trim() || v.nome;
+      return { sku: v.ref, codigo, label, medida: label };
+    });
+    const cores = [...coresUn.values()].map((cc) => ({
+      ...cc,
+      tamanhos: variantes.map((b) => {
+        const s = saldoRefCor.get(`${up(b.sku)}|${up(cc.nome)}`);
+        return { sku: b.sku, codigo: b.codigo, label: b.label, medida: b.medida, preco: 0, saldo: s == null ? null : Math.round(s) };
+      }),
+    }));
+    if (cores.length) produtos.push({ ref: "PE-" + (grp.vars[0]?.ref || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
+  }
 
-    type Base = { sku: string; codigo: string; label: string; medida: string; preco: number };
-    let base: Base[];
-    if (kit && rec.length) {
-      // PEÇAS do kit (da receita): nome da peça + tamanho; SKU = ref da peça.
-      base = rec.map((r) => {
-        const info = prodInfo.get(r.comp.toUpperCase());
-        const medida = info?.tamMap.get(r.tam.trim().toUpperCase()) || r.tam || "UN";
-        const nome = info?.nome || r.comp;
-        return { sku: r.comp, codigo: (r.tam || "UN").slice(0, 10), label: `${nome}${medida ? " " + medida : ""}`.trim(), medida, preco: 0 };
-      });
-    } else {
-      // Tamanhos do próprio produto (almofada; ou kit sem receita cadastrada).
-      const tamanhos = parseJsonArr<TamErp>(p.tamanhos)
-        .map((t) => {
-          const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
-          let medida = String(t.medida || t.tamanho || "").trim();
-          if (medida.length > 14) medida = codigo;     // medida longa (composição) → usa o código
-          return { sku: ref, codigo, label: medida || codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
-        })
-        .filter((t) => t.codigo);
-      base = tamanhos.length ? tamanhos : [{ sku: ref, codigo: "UN", label: "Único", medida: "Único", preco: 0 }];
-    }
-
+  // ── B) EDIÇÃO LIMITADA (ED) — por tamanho, SKU = própria ref ──────────────────
+  for (const p of results || []) {
+    if (Number(p.inativo) === 1) continue;
+    const ref = String(p.ref || "").trim();
+    if (!ref || !ehEdicaoLimitada(ref)) continue;
+    let base = parseJsonArr<TamErp>(p.tamanhos)
+      .map((t) => {
+        const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
+        let medida = String(t.medida || t.tamanho || "").trim();
+        if (medida.length > 14) medida = codigo;
+        return { sku: ref, codigo, label: medida || codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
+      })
+      .filter((t) => t.codigo);
+    if (!base.length) base = [{ sku: ref, codigo: "UN", label: "Único", medida: "Único", preco: 0 }];
     const cores = parseJsonArr<CorErp>(p.cores)
       .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
       .filter((cc) => cc.nome)
       .map((cc) => ({
         ...cc,
-        tamanhos: base.map((b) => {
-          const s = saldoDe.get(kEst(b.sku, cc.nome, b.codigo));
-          return { ...b, saldo: s == null ? null : Math.round(s) };
-        }),
+        tamanhos: base.map((b) => { const s = saldoDe.get(kEst(b.sku, cc.nome, b.codigo)); return { ...b, saldo: s == null ? null : Math.round(s) }; }),
       }));
-    const categoria = /^ED/i.test(ref) ? "Edição Limitada" : "Pronta Entrega";
-    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores });
+    if (cores.length) produtos.push({ ref, nome: String(p.nome || ref), tipo: "avulso", categoria: "Edição Limitada", cores });
   }
+
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  // Categorias na ordem fixa que o André pediu (Edição Limitada e Pronta Entrega).
   const ordem = ["Edição Limitada", "Pronta Entrega"];
   const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
   return c.json({ produtos, categorias, total: produtos.length });
