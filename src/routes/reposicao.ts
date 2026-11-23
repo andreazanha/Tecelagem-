@@ -69,6 +69,32 @@ reposicao.get("/catalogo", async (c) => {
     saldoDe.set(kEst(String(e.ref || ""), String(e.cor || ""), String(e.tamanho || "")), Number(e.saldo) || 0);
   }
 
+  // RECEITA dos kits (peças que compõem cada kit) — pro kit mostrar o disponível do Syntech.
+  // O kit (KT) não existe no Syntech; o saldo vem das PEÇAS. Disponível do kit (por cor) =
+  // menor (saldo da peça ÷ quantidade na receita) entre as peças.
+  const recDetal = await c.env.DB.prepare("SELECT kit_ref, componente_ref, quantidade, tamanho FROM erp_kit_receita")
+    .all<{ kit_ref: string; componente_ref: string; quantidade: number; tamanho: string | null }>()
+    .catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; quantidade: number; tamanho: string | null }[] }));
+  const receitaDe = new Map<string, { comp: string; qtd: number; tam: string }[]>();
+  for (const r of recDetal.results || []) {
+    const k = String(r.kit_ref || "").trim().toUpperCase();
+    const arr = receitaDe.get(k) || [];
+    arr.push({ comp: String(r.componente_ref || "").trim(), qtd: Math.max(1, Number(r.quantidade) || 1), tam: String(r.tamanho || "").trim() });
+    receitaDe.set(k, arr);
+  }
+  // Quantos kits dá pra montar nessa cor, pelo estoque das peças (null = nenhuma peça tem saldo).
+  const dispKitPorCor = (ref: string, cor: string): number | null => {
+    const rec = receitaDe.get(ref.trim().toUpperCase());
+    if (!rec || !rec.length) return null;
+    let menor = Infinity, achou = false;
+    for (const r of rec) {
+      const s = saldoDe.get(kEst(r.comp, cor, r.tam));
+      if (s != null) achou = true;
+      menor = Math.min(menor, Math.floor((s == null ? 0 : s) / r.qtd));
+    }
+    return achou ? Math.max(0, menor === Infinity ? 0 : menor) : null;
+  };
+
   // Lista de produtos (por NOME). Mesma estrutura nas DUAS categorias:
   //   CATEGORIA → PRODUTO (nome) → CORES, cada cor com seus TAMANHOS (código/medida,
   //   SKU = ref, saldo disponível quando houver, e campo pra quantidade a repor).
@@ -84,30 +110,32 @@ reposicao.get("/catalogo", async (c) => {
     const ref = String(p.ref || "").trim();
     if (!ref || !ehEstoque(ref)) continue;                 // só KT/ED
     const kit = ehKit(ref, temReceita.has(ref.toUpperCase()));
-    let tamanhos = parseJsonArr<TamErp>(p.tamanhos)
-      .map((t) => ({
-        codigo: String(t.tamanho || t.medida || "").trim().slice(0, 10),
-        medida: String(t.medida || t.tamanho || "").trim(),
-        preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100,
-      }))
+    // Tamanhos REAIS do produto (tanto kit quanto almofada mostram o tamanho).
+    const tamanhos = parseJsonArr<TamErp>(p.tamanhos)
+      .map((t) => {
+        const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
+        let medida = String(t.medida || t.tamanho || "").trim();
+        if (medida.length > 14) medida = codigo;     // medida longa (composição do kit) → usa o código
+        return { codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
+      })
       .filter((t) => t.codigo);
-    if (kit) {
-      // Kit: escolhe por kit, sem tamanho → um "tamanho" só ("Kit"). Usa o 1º código real (ex.: UN).
-      const cod = (tamanhos[0]?.codigo || "UN").slice(0, 10);
-      tamanhos = [{ codigo: cod, medida: "Kit", preco: 0 }];
-    } else if (!tamanhos.length) {
-      tamanhos = [{ codigo: "UN", medida: "Único", preco: 0 }];
-    }
+    const tams = tamanhos.length ? tamanhos : [{ codigo: "UN", medida: "Único", preco: 0 }];
     const cores = parseJsonArr<CorErp>(p.cores)
       .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
       .filter((cc) => cc.nome)
-      .map((cc) => ({
-        ...cc,
-        tamanhos: tamanhos.map((t) => {
-          const s = saldoDe.get(kEst(ref, cc.nome, t.codigo));
-          return { ...t, saldo: s == null ? null : Math.round(s) };
-        }),
-      }));
+      .map((cc) => {
+        // Kit: disponível (por cor) = quantos kits dá pra montar com as peças (mesmo pra todos os tamanhos).
+        const kitDisp = kit ? dispKitPorCor(ref, cc.nome) : null;
+        return {
+          ...cc,
+          tamanhos: tams.map((t) => {
+            let saldo: number | null;
+            if (kit) saldo = kitDisp;
+            else { const s = saldoDe.get(kEst(ref, cc.nome, t.codigo)); saldo = s == null ? null : Math.round(s); }
+            return { ...t, saldo };
+          }),
+        };
+      });
     const categoria = /^ED/i.test(ref) ? "Edição Limitada" : "Pronta Entrega";
     produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores });
   }
@@ -162,12 +190,13 @@ reposicao.post("/criar", async (c) => {
     if (cod_cor == null) { erros.push(`Cor "${corNome || "(vazia)"}" do produto ${ref} não encontrada.`); continue; }
 
     if (isKit) {
-      // Kit: o tamanho/valor da linha não importam (desmembrarKits explode nas peças com
-      // o preço REAL por peça na hora de enviar). Usa o 1º código de tamanho só pra não ir vazio.
-      const t0 = p.tamanhos[0];
-      const erp_tamanho = String(t0?.tamanho || t0?.medida || "UN").trim().slice(0, 10) || "UN";
+      // Kit: guarda o TAMANHO escolhido (pro registro mostrar "Kit · 50X50"). O preço/explosão
+      // são recalculados por desmembrarKits (peça a peça) na hora de enviar ao Syntech.
+      const medida = String(it.tamanho || "").trim();
+      const tam = p.tamanhos.find((t) => norm(t.tamanho) === norm(medida) || norm(t.medida) === norm(medida)) || p.tamanhos[0];
+      const erp_tamanho = String(tam?.tamanho || tam?.medida || medida || "UN").trim().slice(0, 10) || "UN";
       const nome = (await c.env.DB.prepare("SELECT nome FROM erp_produtos WHERE ref=?").bind(ref).first<{ nome: string | null }>())?.nome || ref;
-      linhas.push({ ref, nome, corNome, cod_cor, tamanho: erp_tamanho, erp_tamanho, qtd, valor_unit: 0, kit: true });
+      linhas.push({ ref, nome, corNome, cod_cor, tamanho: medida || erp_tamanho, erp_tamanho, qtd, valor_unit: 0, kit: true });
     } else {
       // Avulso: precisa do tamanho escolhido + preço (atacado por tamanho).
       const medida = String(it.tamanho || "").trim();
