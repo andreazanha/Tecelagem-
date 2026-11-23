@@ -32,9 +32,14 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 type CorErp = { numero?: number; nome?: string };
 type TamErp = { medida?: string; tamanho?: string; atacado?: number; varejo?: number };
 
-// Kit = código começa com KT ou ED (regra do código, 3.2 do manual) OU tem receita de kit.
-function ehCodigoKit(ref: string): boolean {
+// Só entram na reposição produtos de ESTOQUE: código começa com KT ou ED (regra 3.2 do manual).
+// Todo o resto é feito sob encomenda (produzido na hora) e NÃO aparece aqui.
+function ehEstoque(ref: string): boolean {
   return /^(KT|ED)/i.test(String(ref || "").trim());
+}
+// KIT (escolhe por kit, sem tamanho) = começa com KT ou tem receita. ED = avulso (por tamanho).
+function ehKit(ref: string, temReceita: boolean): boolean {
+  return /^KT/i.test(String(ref || "").trim()) || temReceita;
 }
 
 function parseJsonArr<T>(raw: string | null): T[] {
@@ -54,31 +59,40 @@ reposicao.get("/catalogo", async (c) => {
     .all<{ kit_ref: string }>().catch(() => ({ results: [] as { kit_ref: string }[] }));
   const temReceita = new Set((recRows.results || []).map((r) => String(r.kit_ref || "").trim().toUpperCase()));
 
-  const kits: { ref: string; nome: string; cores: { nome: string; numero: number | null }[] }[] = [];
-  const avulsos: { ref: string; nome: string; cores: { nome: string; numero: number | null }[]; tamanhos: { codigo: string; medida: string; preco: number }[] }[] = [];
-
+  // Lista única de produtos (por NOME), cada um com TODAS as cores e TODOS os tamanhos
+  // dentro. Só produtos de estoque (KT/ED). O front monta a gradezinha cor × tamanho.
+  type Prod = {
+    ref: string; nome: string; tipo: "kit" | "avulso";
+    cores: { nome: string; numero: number | null }[];
+    tamanhos: { codigo: string; medida: string; preco: number }[];
+  };
+  const produtos: Prod[] = [];
   for (const p of results || []) {
     if (Number(p.inativo) === 1) continue;
     const ref = String(p.ref || "").trim();
-    if (!ref) continue;
+    if (!ref || !ehEstoque(ref)) continue;                 // só KT/ED
     const cores = parseJsonArr<CorErp>(p.cores)
       .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
       .filter((cc) => cc.nome);
-    const isKit = ehCodigoKit(ref) || temReceita.has(ref.toUpperCase());
-    if (isKit) {
-      kits.push({ ref, nome: String(p.nome || ref), cores });
-    } else {
-      const tamanhos = parseJsonArr<TamErp>(p.tamanhos)
-        .map((t) => ({
-          codigo: String(t.tamanho || t.medida || "").trim(),
-          medida: String(t.medida || t.tamanho || "").trim(),
-          preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100,
-        }))
-        .filter((t) => t.codigo);
-      if (tamanhos.length) avulsos.push({ ref, nome: String(p.nome || ref), cores, tamanhos });
+    const kit = ehKit(ref, temReceita.has(ref.toUpperCase()));
+    let tamanhos = parseJsonArr<TamErp>(p.tamanhos)
+      .map((t) => ({
+        codigo: String(t.tamanho || t.medida || "").trim().slice(0, 10),
+        medida: String(t.medida || t.tamanho || "").trim(),
+        preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100,
+      }))
+      .filter((t) => t.codigo);
+    if (kit) {
+      // Kit: escolhe por kit, sem tamanho → uma coluna só ("Kit"). Usa o 1º código real (ex.: UN).
+      const cod = (tamanhos[0]?.codigo || "UN").slice(0, 10);
+      tamanhos = [{ codigo: cod, medida: "Kit", preco: 0 }];
+    } else if (!tamanhos.length) {
+      tamanhos = [{ codigo: "UN", medida: "Único", preco: 0 }];
     }
+    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", cores, tamanhos });
   }
-  return c.json({ kits, avulsos, total_kits: kits.length, total_avulsos: avulsos.length });
+  produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  return c.json({ produtos, total: produtos.length });
 });
 
 // ── CRIAR uma reposição ──────────────────────────────────────────────────────
@@ -115,7 +129,7 @@ reposicao.post("/criar", async (c) => {
     const qtd = Math.max(0, Math.trunc(Number(it.qtd) || 0));
     const corNome = String(it.cor || "").trim();
     if (!ref || qtd <= 0) continue;
-    const isKit = (it.tipo === "kit") || ehCodigoKit(ref);
+    const isKit = (it.tipo === "kit") || /^KT/i.test(ref);
     const p = mapProd.get(ref);
     if (!p) { erros.push(`Produto ${ref} não está no catálogo do ERP.`); continue; }
     // Cor → cod_cor

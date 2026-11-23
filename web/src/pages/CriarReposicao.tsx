@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type ReposicaoCatalogo, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
+import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CRIAR REPOSIÇÃO (manual) — a Big monta um pedido pra REPOR o próprio estoque.
-//  • KIT    → escolhe o kit + cor + quantos kits (o sistema explode nas peças sozinho).
-//  • AVULSO → escolhe produto (almofada/manta) + cor + tamanho + quantidade.
-// Enquanto o envio ao Syntech estiver DESLIGADO, a reposição fica só aqui pra conferir.
+// Só produtos de ESTOQUE (códigos KT e ED). Escolhe o produto pelo NOME e, dentro,
+// aparece a gradezinha com TODAS as cores e TODOS os tamanhos pra digitar as
+// quantidades de uma vez. KIT = coluna única (por kit). ED = cor × tamanho.
+// Enquanto o envio ao Syntech estiver DESLIGADO, a reposição fica só aqui.
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Linha = ReposicaoItemIn & { nome: string };
 
 const moeda = (n: number) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const chave = (ref: string, cor: string, tam: string) => `${ref}||${cor}||${tam}`;
 
 export function CriarReposicao() {
-  const [cat, setCat] = useState<ReposicaoCatalogo | null>(null);
+  const [produtos, setProdutos] = useState<ReposicaoProduto[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState("");
-  const [aba, setAba] = useState<"kit" | "avulso">("kit");
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
   const [observacao, setObservacao] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -24,55 +25,56 @@ export function CriarReposicao() {
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
   const [syntechLigado, setSyntechLigado] = useState(false);
 
-  // Seletores do KIT
-  const [kitBusca, setKitBusca] = useState("");
-  const [kitRef, setKitRef] = useState("");
-  const [kitCor, setKitCor] = useState("");
-  const [kitQtd, setKitQtd] = useState("1");
-
-  // Seletores do AVULSO
-  const [avBusca, setAvBusca] = useState("");
-  const [avRef, setAvRef] = useState("");
-  const [avCor, setAvCor] = useState("");
-  const [avTam, setAvTam] = useState("");
-  const [avQtd, setAvQtd] = useState("1");
+  const [busca, setBusca] = useState("");
+  const [ref, setRef] = useState("");
+  // Quantidades da grade do produto aberto: chave cor||tam → qtd (texto).
+  const [grade, setGrade] = useState<Record<string, string>>({});
 
   const carregarLista = () => api.reposicaoLista().then((r) => { setLista(r.lista || []); setSyntechLigado(!!r.syntech_ligado); }).catch(() => {});
 
   useEffect(() => {
-    api.reposicaoCatalogo().then((r) => { setCat(r); setCarregando(false); }).catch(() => { setErroCarga("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
+    api.reposicaoCatalogo().then((r) => { setProdutos(r.produtos || []); setCarregando(false); }).catch(() => { setErroCarga("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
   }, []);
 
-  const kitsFiltrados = useMemo(() => {
-    const q = kitBusca.trim().toLowerCase();
-    const l = cat?.kits || [];
-    return q ? l.filter((k) => k.nome.toLowerCase().includes(q) || k.ref.toLowerCase().includes(q)) : l;
-  }, [cat, kitBusca]);
-  const avulsosFiltrados = useMemo(() => {
-    const q = avBusca.trim().toLowerCase();
-    const l = cat?.avulsos || [];
-    return q ? l.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)) : l;
-  }, [cat, avBusca]);
+  const filtrados = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return q ? produtos.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)) : produtos;
+  }, [produtos, busca]);
 
-  const kitSel = useMemo(() => (cat?.kits || []).find((k) => k.ref === kitRef) || null, [cat, kitRef]);
-  const avSel = useMemo(() => (cat?.avulsos || []).find((p) => p.ref === avRef) || null, [cat, avRef]);
+  const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
+  const temTamanhoReal = !!sel && sel.tipo === "avulso" && !(sel.tamanhos.length === 1 && (sel.tamanhos[0].medida === "Único" || sel.tamanhos[0].medida === "Kit"));
 
-  const addKit = () => {
-    if (!kitSel || !kitCor) return;
-    const qtd = Math.max(1, Math.trunc(Number(kitQtd) || 0));
-    setCarrinho((c) => [...c, { tipo: "kit", ref: kitSel.ref, cor: kitCor, qtd, nome: kitSel.nome }]);
-    setKitRef(""); setKitCor(""); setKitQtd("1"); setKitBusca("");
+  const setCel = (cor: string, tam: string, v: string) =>
+    setGrade((g) => ({ ...g, [chave(sel?.ref || "", cor, tam)]: v.replace(/[^\d]/g, "") }));
+
+  const adicionar = () => {
+    if (!sel) return;
+    const novas: Linha[] = [];
+    for (const cc of sel.cores) {
+      for (const t of sel.tamanhos) {
+        const q = Math.trunc(Number(grade[chave(sel.ref, cc.nome, t.codigo)]) || 0);
+        if (q > 0) {
+          const nome = sel.tipo === "kit" ? sel.nome : `${sel.nome}${temTamanhoReal ? " · " + (t.medida || t.codigo) : ""}`;
+          novas.push({ tipo: sel.tipo, ref: sel.ref, cor: cc.nome, tamanho: sel.tipo === "avulso" ? t.codigo : undefined, qtd: q, nome });
+        }
+      }
+    }
+    if (!novas.length) return;
+    setCarrinho((c) => {
+      // junta com linhas iguais (mesmo ref+cor+tam) somando a quantidade
+      const map = new Map<string, Linha>();
+      for (const l of [...c, ...novas]) {
+        const k = chave(l.ref, l.cor, l.tamanho || "");
+        const ex = map.get(k);
+        if (ex) ex.qtd += l.qtd; else map.set(k, { ...l });
+      }
+      return [...map.values()];
+    });
+    setGrade({}); setRef(""); setBusca("");
   };
-  const addAvulso = () => {
-    if (!avSel || !avCor || !avTam) return;
-    const qtd = Math.max(1, Math.trunc(Number(avQtd) || 0));
-    const t = avSel.tamanhos.find((x) => x.codigo === avTam);
-    setCarrinho((c) => [...c, { tipo: "avulso", ref: avSel.ref, cor: avCor, tamanho: avTam, qtd, nome: `${avSel.nome}${t ? " · " + (t.medida || t.codigo) : ""}` }]);
-    setAvRef(""); setAvCor(""); setAvTam(""); setAvQtd("1"); setAvBusca("");
-  };
+
   const removerLinha = (i: number) => setCarrinho((c) => c.filter((_, idx) => idx !== i));
-
   const totalPecas = carrinho.reduce((s, l) => s + l.qtd, 0);
 
   const criar = async () => {
@@ -108,7 +110,6 @@ export function CriarReposicao() {
         </div>
       </div>
 
-      {/* Aviso do interruptor do Syntech */}
       <div className="card" style={{ marginBottom: 12, background: syntechLigado ? "#ecfdf5" : "#fffbeb", borderColor: syntechLigado ? "#a7f3d0" : "#fde68a" }}>
         {syntechLigado
           ? <span>✅ <b>Envio ao Syntech LIGADO.</b> A reposição criada aqui vai para o Syntech na próxima rodada da ponte (como pedido da própria Big Tricot).</span>
@@ -118,60 +119,51 @@ export function CriarReposicao() {
       {carregando && <div className="card">Carregando o catálogo…</div>}
       {erroCarga && <div className="card" style={{ color: "#b91c1c" }}>{erroCarga}</div>}
 
-      {cat && (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,420px)", gap: 14, alignItems: "start" }}>
-          {/* ESQUERDA: adicionar itens */}
+      {!carregando && !erroCarga && (
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,380px)", gap: 14, alignItems: "start" }}>
+          {/* ESQUERDA: escolher produto + grade */}
           <div className="card">
-            <div className="row-gap" style={{ gap: 6, marginBottom: 12 }}>
-              <button className={"btn " + (aba === "kit" ? "btn-primary" : "btn-soft")} onClick={() => setAba("kit")}>🎁 Kit ({cat.total_kits})</button>
-              <button className={"btn " + (aba === "avulso" ? "btn-primary" : "btn-soft")} onClick={() => setAba("avulso")}>🧶 Avulso — almofada/manta ({cat.total_avulsos})</button>
-            </div>
+            <label style={{ fontSize: 13, fontWeight: 600 }}>Escolha o produto (só estoque — KT/ED) · {produtos.length} itens</label>
+            <input placeholder="Buscar pelo nome do produto…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ ...inp, width: "100%", margin: "8px 0" }} />
+            <select value={ref} onChange={(e) => { setRef(e.target.value); setGrade({}); }} style={{ ...inp, width: "100%" }} size={1}>
+              <option value="">— selecione o produto —</option>
+              {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} · {p.tipo === "kit" ? "Kit" : "Almofada/Capa"} ({p.ref})</option>)}
+            </select>
 
-            {aba === "kit" && (
-              <div style={{ display: "grid", gap: 10 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>1) Escolha o kit</label>
-                <input placeholder="Buscar kit pelo nome…" value={kitBusca} onChange={(e) => setKitBusca(e.target.value)} style={inp} />
-                <select value={kitRef} onChange={(e) => { setKitRef(e.target.value); setKitCor(""); }} style={inp}>
-                  <option value="">— selecione o kit —</option>
-                  {kitsFiltrados.map((k) => <option key={k.ref} value={k.ref}>{k.nome} ({k.ref})</option>)}
-                </select>
-                {kitSel && (<>
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>2) Cor</label>
-                  <select value={kitCor} onChange={(e) => setKitCor(e.target.value)} style={inp}>
-                    <option value="">— selecione a cor —</option>
-                    {kitSel.cores.map((cc) => <option key={cc.nome} value={cc.nome}>{cc.nome}</option>)}
-                  </select>
-                  {!kitSel.cores.length && <div style={{ fontSize: 12, color: "#b45309" }}>Esse kit não tem cores cadastradas no ERP.</div>}
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>3) Quantos kits</label>
-                  <input value={kitQtd} inputMode="numeric" onChange={(e) => setKitQtd(e.target.value.replace(/[^\d]/g, ""))} style={{ ...inp, width: 120 }} />
-                  <button className="btn btn-primary" disabled={!kitCor} onClick={addKit} style={{ justifySelf: "start" }}>+ Adicionar kit</button>
-                </>)}
-              </div>
-            )}
-
-            {aba === "avulso" && (
-              <div style={{ display: "grid", gap: 10 }}>
-                <label style={{ fontSize: 13, fontWeight: 600 }}>1) Escolha o produto</label>
-                <input placeholder="Buscar almofada/manta pelo nome…" value={avBusca} onChange={(e) => setAvBusca(e.target.value)} style={inp} />
-                <select value={avRef} onChange={(e) => { setAvRef(e.target.value); setAvCor(""); setAvTam(""); }} style={inp}>
-                  <option value="">— selecione o produto —</option>
-                  {avulsosFiltrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} ({p.ref})</option>)}
-                </select>
-                {avSel && (<>
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>2) Cor</label>
-                  <select value={avCor} onChange={(e) => setAvCor(e.target.value)} style={inp}>
-                    <option value="">— selecione a cor —</option>
-                    {avSel.cores.map((cc) => <option key={cc.nome} value={cc.nome}>{cc.nome}</option>)}
-                  </select>
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>3) Tamanho</label>
-                  <select value={avTam} onChange={(e) => setAvTam(e.target.value)} style={inp}>
-                    <option value="">— selecione o tamanho —</option>
-                    {avSel.tamanhos.map((t) => <option key={t.codigo} value={t.codigo}>{t.medida || t.codigo}{t.preco > 0 ? " · " + moeda(t.preco) : ""}</option>)}
-                  </select>
-                  <label style={{ fontSize: 13, fontWeight: 600 }}>4) Quantidade</label>
-                  <input value={avQtd} inputMode="numeric" onChange={(e) => setAvQtd(e.target.value.replace(/[^\d]/g, ""))} style={{ ...inp, width: 120 }} />
-                  <button className="btn btn-primary" disabled={!avCor || !avTam} onClick={addAvulso} style={{ justifySelf: "start" }}>+ Adicionar item</button>
-                </>)}
+            {sel && (
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 2 }}>{sel.nome}</div>
+                <div style={{ fontSize: 12, color: "#64748b", marginBottom: 10 }}>
+                  {sel.tipo === "kit" ? "🎁 Kit — escolha quantos kits de cada cor" : "🧶 Almofada/Capa — quantidade por cor e tamanho"}
+                </div>
+                {!sel.cores.length && <div style={{ color: "#b45309", fontSize: 13 }}>Esse produto não tem cores cadastradas no ERP.</div>}
+                {sel.cores.length > 0 && (
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ ...th, textAlign: "left", position: "sticky", left: 0, background: "var(--card,#fff)" }}>Cor</th>
+                          {sel.tamanhos.map((t) => <th key={t.codigo} style={th}>{temTamanhoReal ? (t.medida || t.codigo) : "Qtd"}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sel.cores.map((cc) => (
+                          <tr key={cc.nome}>
+                            <td style={{ ...td, textAlign: "left", fontWeight: 600, position: "sticky", left: 0, background: "var(--card,#fff)" }}>{cc.nome}</td>
+                            {sel.tamanhos.map((t) => (
+                              <td key={t.codigo} style={td}>
+                                <input value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""} inputMode="numeric"
+                                  onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)}
+                                  style={{ width: 52, padding: "5px 4px", textAlign: "center", border: "1px solid var(--line,#e2e8f0)", borderRadius: 6, fontSize: 13, background: "var(--card,#fff)", color: "inherit" }} />
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <button className="btn btn-primary" onClick={adicionar} style={{ marginTop: 12 }}>+ Adicionar ao pedido</button>
               </div>
             )}
           </div>
@@ -179,12 +171,12 @@ export function CriarReposicao() {
           {/* DIREITA: carrinho da reposição */}
           <div className="card">
             <h2 style={{ marginTop: 0, fontSize: 16 }}>Itens da reposição</h2>
-            {!carrinho.length && <div style={{ color: "#64748b", fontSize: 14 }}>Nenhum item ainda. Adicione kits ou avulsos ao lado.</div>}
+            {!carrinho.length && <div style={{ color: "#64748b", fontSize: 14 }}>Nenhum item ainda. Escolha um produto e preencha as quantidades.</div>}
             {carrinho.map((l, i) => (
               <div key={i} className="row-gap" style={{ justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line,#e2e8f0)" }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>{l.tipo === "kit" ? "🎁 " : "🧶 "}{l.nome}</div>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>{l.cor}{l.tamanho ? " · " + l.tamanho : ""} · {l.ref}</div>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>{l.cor}{l.tamanho && l.tipo === "avulso" ? " · " + l.tamanho : ""} · {l.ref}</div>
                 </div>
                 <div className="row-gap" style={{ gap: 8, alignItems: "center" }}>
                   <b style={{ fontSize: 15 }}>{l.qtd}×</b>
@@ -193,7 +185,7 @@ export function CriarReposicao() {
               </div>
             ))}
             {carrinho.length > 0 && (
-              <div style={{ marginTop: 10, fontSize: 14 }}><b>{carrinho.length}</b> modelo(s) · <b>{totalPecas}</b> peça(s)</div>
+              <div style={{ marginTop: 10, fontSize: 14 }}><b>{carrinho.length}</b> linha(s) · <b>{totalPecas}</b> peça(s)</div>
             )}
 
             <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginTop: 14 }}>Observação (opcional)</label>
@@ -213,7 +205,6 @@ export function CriarReposicao() {
         </div>
       )}
 
-      {/* HISTÓRICO de reposições pra conferir */}
       <div className="card" style={{ marginTop: 16 }}>
         <h2 style={{ marginTop: 0, fontSize: 16 }}>Reposições criadas</h2>
         {!lista.length && <div style={{ color: "#64748b", fontSize: 14 }}>Nenhuma reposição ainda.</div>}
@@ -241,3 +232,5 @@ export function CriarReposicao() {
 }
 
 const inp: React.CSSProperties = { padding: "8px 10px", border: "1px solid var(--line,#e2e8f0)", borderRadius: 8, fontSize: 14, background: "var(--card,#fff)", color: "inherit" };
+const th: React.CSSProperties = { padding: "6px 8px", textAlign: "center", fontSize: 12, color: "#475569", borderBottom: "2px solid var(--line,#e2e8f0)", whiteSpace: "nowrap" };
+const td: React.CSSProperties = { padding: "4px 6px", textAlign: "center", borderBottom: "1px solid var(--line,#f1f5f9)" };
