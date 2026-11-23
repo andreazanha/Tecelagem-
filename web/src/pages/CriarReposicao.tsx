@@ -16,6 +16,7 @@ const chave = (ref: string, cor: string, tam: string) => `${ref}||${cor}||${tam}
 
 export function CriarReposicao() {
   const [produtos, setProdutos] = useState<ReposicaoProduto[]>([]);
+  const [categorias, setCategorias] = useState<string[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState("");
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
@@ -25,6 +26,7 @@ export function CriarReposicao() {
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
   const [syntechLigado, setSyntechLigado] = useState(false);
 
+  const [categoria, setCategoria] = useState("");
   const [busca, setBusca] = useState("");
   const [ref, setRef] = useState("");
   // Quantidades da grade do produto aberto: chave cor||tam → qtd (texto).
@@ -33,14 +35,21 @@ export function CriarReposicao() {
   const carregarLista = () => api.reposicaoLista().then((r) => { setLista(r.lista || []); setSyntechLigado(!!r.syntech_ligado); }).catch(() => {});
 
   useEffect(() => {
-    api.reposicaoCatalogo().then((r) => { setProdutos(r.produtos || []); setCarregando(false); }).catch(() => { setErroCarga("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
+    api.reposicaoCatalogo().then((r) => {
+      setProdutos(r.produtos || []); setCategorias(r.categorias || []);
+      setCategoria((r.categorias || [])[0] || ""); setCarregando(false);
+    }).catch(() => { setErroCarga("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
   }, []);
 
+  const emoji = (cat: string) => (cat === "Edição Limitada" ? "✨" : cat === "Pronta Entrega" ? "📦" : "🏷️");
+  const contaCat = (cat: string) => produtos.filter((p) => p.categoria === cat).length;
+
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return q ? produtos.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)) : produtos;
-  }, [produtos, busca]);
+    const base = produtos.filter((p) => p.categoria === categoria);
+    return q ? base.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)) : base;
+  }, [produtos, categoria, busca]);
 
   const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
   const temTamanhoReal = !!sel && sel.tipo === "avulso" && !(sel.tamanhos.length === 1 && (sel.tamanhos[0].medida === "Único" || sel.tamanhos[0].medida === "Kit"));
@@ -121,13 +130,23 @@ export function CriarReposicao() {
 
       {!carregando && !erroCarga && (
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,380px)", gap: 14, alignItems: "start" }}>
-          {/* ESQUERDA: escolher produto + grade */}
+          {/* ESQUERDA: categoria → produto → grade */}
           <div className="card">
-            <label style={{ fontSize: 13, fontWeight: 600 }}>Escolha o produto (só estoque — KT/ED) · {produtos.length} itens</label>
+            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>1) Categoria</label>
+            <div className="row-gap" style={{ gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+              {categorias.map((cat) => (
+                <button key={cat} className={"btn " + (categoria === cat ? "btn-primary" : "btn-soft")}
+                  onClick={() => { setCategoria(cat); setRef(""); setGrade({}); setBusca(""); }}>
+                  {emoji(cat)} {cat} ({contaCat(cat)})
+                </button>
+              ))}
+            </div>
+
+            <label style={{ fontSize: 13, fontWeight: 600 }}>2) Produto · {filtrados.length} em {categoria || "—"}</label>
             <input placeholder="Buscar pelo nome do produto…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ ...inp, width: "100%", margin: "8px 0" }} />
             <select value={ref} onChange={(e) => { setRef(e.target.value); setGrade({}); }} style={{ ...inp, width: "100%" }} size={1}>
               <option value="">— selecione o produto —</option>
-              {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} · {p.tipo === "kit" ? "Kit" : "Almofada/Capa"} ({p.ref})</option>)}
+              {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} ({p.ref})</option>)}
             </select>
 
             {sel && (

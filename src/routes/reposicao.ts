@@ -59,10 +59,13 @@ reposicao.get("/catalogo", async (c) => {
     .all<{ kit_ref: string }>().catch(() => ({ results: [] as { kit_ref: string }[] }));
   const temReceita = new Set((recRows.results || []).map((r) => String(r.kit_ref || "").trim().toUpperCase()));
 
-  // Lista única de produtos (por NOME), cada um com TODAS as cores e TODOS os tamanhos
-  // dentro. Só produtos de estoque (KT/ED). O front monta a gradezinha cor × tamanho.
+  // Lista de produtos (por NOME), cada um com TODAS as cores e TODOS os tamanhos dentro,
+  // agrupados por CATEGORIA. Só produtos de estoque (KT/ED):
+  //   • ED… = EDIÇÃO LIMITADA (regra oficial do código; por cor × tamanho).
+  //   • KT… = PRONTA ENTREGA (kits; por kit).
+  // O front mostra os botões de categoria → produto → gradezinha cor × tamanho.
   type Prod = {
-    ref: string; nome: string; tipo: "kit" | "avulso";
+    ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
     cores: { nome: string; numero: number | null }[];
     tamanhos: { codigo: string; medida: string; preco: number }[];
   };
@@ -89,10 +92,14 @@ reposicao.get("/catalogo", async (c) => {
     } else if (!tamanhos.length) {
       tamanhos = [{ codigo: "UN", medida: "Único", preco: 0 }];
     }
-    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", cores, tamanhos });
+    const categoria = /^ED/i.test(ref) ? "Edição Limitada" : "Pronta Entrega";
+    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores, tamanhos });
   }
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  return c.json({ produtos, total: produtos.length });
+  // Categorias na ordem fixa que o André pediu (Edição Limitada e Pronta Entrega).
+  const ordem = ["Edição Limitada", "Pronta Entrega"];
+  const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
+  return c.json({ produtos, categorias, total: produtos.length });
 });
 
 // ── CRIAR uma reposição ──────────────────────────────────────────────────────
