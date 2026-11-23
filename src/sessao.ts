@@ -28,7 +28,8 @@ export const COOKIE_SESSAO = "bt_sess";
 export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth | null> {
   const auth = c.req.header("authorization") || "";
   const token = (auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim())
-    || lerCookie(c.req.header("cookie"), COOKIE_SESSAO);   // fallback: cookie (pra imagens/downloads)
+    || lerCookie(c.req.header("cookie"), COOKIE_SESSAO)   // fallback: cookie (pra imagens/downloads)
+    || (c.req.query("auth") || "").trim();                 // fallback: ?auth= (imagem/áudio/vídeo/PDF em <img>/<a>, que não mandam header)
   if (!token) return null;
   // Consulta o "crachá" no banco. Se o banco der um soluço (erro transitório), tentamos de novo
   // antes de dizer "sessão inválida" — assim um piscar do D1 não desloga a pessoa no meio do uso.

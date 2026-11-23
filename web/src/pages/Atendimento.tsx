@@ -1314,10 +1314,20 @@ function agendadoLabel(ms: number): string {
 // Baixa uma foto/documento da conversa. Os arquivos são do mesmo domínio
 // (/api/atendimento/arquivo/…), então o atributo download força o salvamento; se for de outra
 // origem (campanha etc.), abre em nova aba pra salvar. Nome do arquivo = final da URL (já com extensão).
+// Anexa o token de sessão na URL (?auth=) pras mídias em <img>/<audio>/<video>/<a>, que NÃO
+// conseguem mandar o cabeçalho Authorization. Sem isso, a barreira de segurança devolve 401 e a
+// imagem aparece quebrada. Só mexe em URLs do nosso /api.
+function comAuth(url: string | null | undefined): string {
+  const u = String(url || "");
+  if (!u.startsWith("/api/")) return u;
+  const t = (() => { try { return localStorage.getItem("token") || ""; } catch { return ""; } })();
+  if (!t) return u;
+  return u + (u.includes("?") ? "&" : "?") + "auth=" + encodeURIComponent(t);
+}
 function baixarArquivo(url: string) {
   try {
     const a = document.createElement("a");
-    a.href = url;
+    a.href = comAuth(url);
     a.download = (url.split("/").pop() || "arquivo").split("?")[0];
     a.target = "_blank";
     a.rel = "noreferrer";
@@ -2040,16 +2050,16 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
                     {m.arquivo_url
                       ? <>
                           {/\.(jpg|jpeg|png|gif|webp)$/i.test(m.arquivo_url)
-                            ? <img src={m.arquivo_url} alt={m.texto || "imagem"} onClick={() => setImgZoom(m.arquivo_url!)} style={{ maxWidth: 220, maxHeight: 260, borderRadius: 8, display: "block", cursor: "zoom-in" }} />
+                            ? <img src={comAuth(m.arquivo_url)} alt={m.texto || "imagem"} onClick={() => setImgZoom(comAuth(m.arquivo_url))} style={{ maxWidth: 220, maxHeight: 260, borderRadius: 8, display: "block", cursor: "zoom-in" }} />
                             : /\.(mp4|mov|3gp|m4v)$/i.test(m.arquivo_url)
-                              ? <video controls preload="metadata" src={m.arquivo_url} style={{ maxWidth: 240, maxHeight: 300, borderRadius: 8, display: "block" }} />
+                              ? <video controls preload="metadata" src={comAuth(m.arquivo_url)} style={{ maxWidth: 240, maxHeight: 300, borderRadius: 8, display: "block" }} />
                             : /\.(ogg|opus|mp3|m4a|wav|webm|aac|amr)$/i.test(m.arquivo_url)
-                              ? <AudioMsg url={m.arquivo_url} />
+                              ? <AudioMsg url={comAuth(m.arquivo_url)} />
                               : (() => {
                                   const raw = (m.texto || "").trim(); const i = raw.lastIndexOf("📎");
                                   const nome = ((i >= 0 ? raw.slice(i + 1) : raw).trim() || "arquivo");
                                   const pdf = /\.pdf($|[?#])/i.test(m.arquivo_url!) || /\.pdf$/i.test(nome);
-                                  return <DocCard url={m.arquivo_url!} nome={nome} pdf={pdf} />;
+                                  return <DocCard url={comAuth(m.arquivo_url)} nome={nome} pdf={pdf} />;
                                 })()}
                           {/\.(jpg|jpeg|png|gif|webp|mp4|mov|3gp|m4v|ogg|opus|mp3|m4a|wav|webm|aac|amr)$/i.test(m.arquivo_url) && (m.texto || "").trim() && !/\.(jpg|jpeg|png|gif|webp|mp4|mov|3gp|m4v|ogg|opus|mp3|m4a|wav|webm|aac|amr|pdf|docx?|xlsx?|bin)$/i.test((m.texto || "").trim()) && !/^🎬 \(vídeo/.test((m.texto || "").trim()) && <div style={{ marginTop: 4 }}>{corpoMsg(m.texto)}</div>}
                         </>
