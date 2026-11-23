@@ -2481,6 +2481,18 @@
     var ehRepCtx = (window.__REP_PORTAL__===true) || (String(location.pathname||"").indexOf("/r")===0);
     var rtok = qs ? (qs.get("rep_acesso") || (ehRepCtx ? (qs.get("c")||"") : "")) : "";
     if(rtok){
+      // Se o representante JÁ está logado neste aparelho, o link "defina sua senha" NÃO pode
+      // reaparecer a cada refresh (ele usa esse link /r/?c=... como entrada do dia a dia).
+      // Tira o ?c= da URL e abre a carteira direto, igual ao portal normal (?rep=1).
+      var repJa = repSalvo();
+      if(repJa && repJa.id){
+        try{ history.replaceState(null,"",location.pathname+"?rep=1"); }catch(e){}
+        fetch("/api/loja/rep-carteira?rep="+encodeURIComponent(repJa.id))
+          .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
+          .then(function(res){ if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); } else { try{ localStorage.removeItem("bt_rep"); }catch(e){} mostrarRepView(); } })
+          .catch(function(){ aplicarRep(repJa, []); });
+        return;
+      }
       fetch("/api/loja/rep-acesso?token="+encodeURIComponent(rtok))
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
         .then(function(res){

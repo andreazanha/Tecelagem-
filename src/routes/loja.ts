@@ -42,11 +42,15 @@ function regiaoDoCliente(lojaRegiao?: string | null, uf?: string | null): "sul" 
 //  - tem código no Syntech (codigo_erp), OU
 //  - está atribuído a um representante no Syntech (rep_codigo) — veio do ERP e já é aprovado,
 //    NÃO precisa aprovar de novo, OU
+//  - pertence a um REPRESENTANTE (campo representante preenchido) — o rep está na rua vendendo,
+//    o cliente dele é aprovado na hora (regra do André), OU
 //  - teve o cadastro da loja APROVADO pelo gestor (loja_status = aprovado).
-// Só fica "em análise" quem se cadastrou pela loja e ainda não foi aprovado (sem código, sem rep).
-function clienteLiberado(codigoErp?: string | null, lojaStatus?: string | null, repCodigo?: string | null): boolean {
+// Só fica "em análise" quem se cadastrou SOZINHO pela loja e ainda não foi aprovado (sem código,
+// sem rep, sem representante): esse passa pela aprovação manual da equipe.
+function clienteLiberado(codigoErp?: string | null, lojaStatus?: string | null, repCodigo?: string | null, representante?: string | null): boolean {
   if (String(codigoErp || "").trim() !== "") return true;
   if (String(repCodigo || "").trim() !== "") return true;
+  if (String(representante || "").trim() !== "") return true;
   return String(lojaStatus || "").trim() === "aprovado";
 }
 
@@ -66,7 +70,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
   // Os pedidos guardam o CNPJ só com dígitos; o cadastro guarda formatado — normaliza os dois.
   const consulta = env.DB.prepare(
     `SELECT c.id, c.nome, c.fantasia, c.cnpj, c.cidade, c.uf, c.loja_regiao, COALESCE(c.codigo_erp,'') AS codigo_erp,
-            COALESCE(c.rep_codigo,'') AS rep_codigo,
+            COALESCE(c.rep_codigo,'') AS rep_codigo, COALESCE(c.representante,'') AS representante,
             COALESCE(c.loja_status,'') AS loja_status, COALESCE(c.bloqueado,0) AS bloqueado,
             (SELECT MAX(COALESCE(p.created_at, p.data_pedido)) FROM pedidos p
                WHERE p.canal='loja_b2b'
@@ -77,12 +81,12 @@ async function carteiraDoRep(env: Env, repNome: string) {
       WHERE ${filtro}
       ORDER BY c.nome`
   );
-  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
+  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
   return results.map((r) => ({
     id: r.id, nome: r.nome, fantasia: r.fantasia, cnpj: r.cnpj, cidade: r.cidade, uf: r.uf,
     regiao: regiaoDoCliente(r.loja_regiao, r.uf),
-    liberado: clienteLiberado(r.codigo_erp, r.loja_status, r.rep_codigo),
-    status: (r.codigo_erp || r.rep_codigo) ? "aprovado" : (r.loja_status || ""),
+    liberado: clienteLiberado(r.codigo_erp, r.loja_status, r.rep_codigo, r.representante),
+    status: (r.codigo_erp || r.rep_codigo || r.representante) ? "aprovado" : (r.loja_status || ""),
     bloqueado: Number(r.bloqueado) === 1,
     ultimo_pedido: r.ultimo_pedido || null,
   }));
@@ -765,7 +769,7 @@ loja.post("/pedido", async (c) => {
   ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
-  if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
+  if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
   // Representante só monta pedido pra cliente da CARTEIRA dele (defesa no servidor, não só na tela).
   if (ehRep && !(await repVeCliente(c.env, sess.ref, cli.rep_codigo, cli.representante))) {
     return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
