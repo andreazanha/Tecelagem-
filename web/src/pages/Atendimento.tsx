@@ -1319,7 +1319,10 @@ function agendadoLabel(ms: number): string {
 // imagem aparece quebrada. Só mexe em URLs do nosso /api.
 function comAuth(url: string | null | undefined): string {
   const u = String(url || "");
-  if (!u.startsWith("/api/")) return u;
+  // A URL da mídia pode vir RELATIVA ("/api/...") OU ABSOLUTA ("https://...host/api/..."). Só as
+  // nossas rotas /api (mesma origem) precisam do token.
+  const ehApi = u.startsWith("/api/") || (typeof location !== "undefined" && u.startsWith(location.origin + "/api/"));
+  if (!ehApi) return u;
   const t = (() => { try { return localStorage.getItem("token") || ""; } catch { return ""; } })();
   if (!t) return u;
   return u + (u.includes("?") ? "&" : "?") + "auth=" + encodeURIComponent(t);
