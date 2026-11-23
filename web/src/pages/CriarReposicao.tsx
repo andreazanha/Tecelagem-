@@ -61,9 +61,8 @@ export function CriarReposicao() {
       for (const t of cc.tamanhos) {
         const q = Math.trunc(Number(grade[chave(t.sku, cc.nome, t.codigo)]) || 0);
         if (q > 0) {
-          const ehPeca = t.sku !== sel.ref;                    // peça de kit (ref da peça ≠ ref do produto)
-          const nome = ehPeca ? t.label : `${sel.nome}${t.label && t.label !== "Único" ? " · " + t.label : ""}`;
-          novas.push({ tipo: ehPeca ? "avulso" : sel.tipo, ref: t.sku, cor: cc.nome, tamanho: t.codigo, qtd: q, nome, kitOrigem: sel.tipo === "kit" });
+          const nome = `${sel.nome}${t.label && t.label !== "Único" ? " · " + t.label : ""}`;
+          novas.push({ tipo: sel.tipo, ref: t.sku, cor: cc.nome, tamanho: t.codigo, qtd: q, nome, kitOrigem: sel.tipo === "kit" });
         }
       }
     }
@@ -164,7 +163,7 @@ export function CriarReposicao() {
               <div className="rp-sec">
                 <div className="rp-prod-hd">
                   <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
-                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — peças" : "🧶 Almofada/Capa"}</span>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — escolha a variação" : "🧶 Almofada/Capa"}</span>
                 </div>
                 <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
@@ -174,7 +173,7 @@ export function CriarReposicao() {
                       <thead>
                         <tr>
                           <th className="rp-vcor-h">Cor</th>
-                          <th>{sel.tipo === "kit" ? "Peça" : "Tamanho"}</th>
+                          <th>{sel.tipo === "kit" ? "Variação (Queen/King · composição)" : "Tamanho"}</th>
                           <th>SKU</th>
                           <th>Disp.</th>
                           <th className="rp-vqty-h">Repor</th>
