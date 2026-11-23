@@ -20,7 +20,7 @@ import { SITE_LOJA_HTML } from "../siteLoja";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
-import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP } from "../flags";
+import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
 
@@ -3283,19 +3283,24 @@ integracao.get("/pedidos-para-erp", async (c) => {
   const filtroLiberado = modo === "on"
     ? " AND (COALESCE(p.vendedor,'') = '' OR COALESCE(p.erp_liberado,0) = 1)"
     : " AND COALESCE(p.erp_liberado,0) = 1";
+  // REPOSIÇÃO: só entra na fila do Syntech quando o INTERRUPTOR estiver LIGADO (reposicao_syntech_ativo,
+  // off por padrão). Os pedidos de reposição (canal='reposicao', cliente = Big Tricot) não passam pelo
+  // filtroLiberado (não têm representante); a ponte grava com prazo 9 + forma 5.
+  const canalRepo = (await flagLigado(c.env, FLAG_REPOSICAO_SYNTECH)) ? " OR p.canal='reposicao'" : "";
   // cod_guia = código do representante no Syntech (GUIAS.CODIGO), achado pelo NOME do
   // vendedor do pedido. A ponte grava isso no campo GUIA do pedido → comissão no ERP.
   // Pedido sem vendedor (cliente direto) fica sem GUIA (null), como antes.
   const { results: peds } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, cl.codigo_erp AS cod_cli,
+            COALESCE(p.reposicao,0) AS reposicao,
             (SELECT r.codigo_erp FROM representantes r
               WHERE COALESCE(p.vendedor,'') <> '' AND COALESCE(r.codigo_erp,'') <> ''
                 AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) AS cod_guia
        FROM pedidos p LEFT JOIN clientes cl ON cl.id = p.cliente_id
-      WHERE (p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))
-        AND COALESCE(p.erp_sync_status,'pendente')='pendente'${filtroLiberado}
+      WHERE COALESCE(p.erp_sync_status,'pendente')='pendente'
+        AND ( ((p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))${filtroLiberado})${canalRepo} )
       ORDER BY p.created_at LIMIT 20`
-  ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null }>();
+  ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null; reposicao: number }>();
   const pedidos = [];
   const erros: { id: string; cliente: string | null; erro: string }[] = [];
   for (const p of peds) {
@@ -3304,7 +3309,7 @@ integracao.get("/pedidos-para-erp", async (c) => {
     ).bind(p.id).all<ItemLoja>();
     try {
       const itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
-      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, itens });
+      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
     } catch (e) {
       // Preço de peça não encontrado no Syntech: NÃO manda o pedido (nunca chuta). Fica pendente e avisa.
       erros.push({ id: p.id, cliente: p.cliente_nome, erro: (e as Error).message });
