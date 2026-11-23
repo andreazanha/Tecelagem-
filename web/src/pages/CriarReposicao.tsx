@@ -3,15 +3,14 @@ import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido 
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CRIAR REPOSIÇÃO (manual) — a Big monta um pedido pra REPOR o próprio estoque.
-// Só produtos de ESTOQUE (códigos KT e ED). Escolhe o produto pelo NOME e, dentro,
-// aparece a gradezinha com TODAS as cores e TODOS os tamanhos pra digitar as
-// quantidades de uma vez. KIT = coluna única (por kit). ED = cor × tamanho.
-// Enquanto o envio ao Syntech estiver DESLIGADO, a reposição fica só aqui.
+// Só produtos de ESTOQUE (KT/ED). Categoria → produto → grade cor × tamanho.
+//   • Edição Limitada = códigos ED (por cor × tamanho).
+//   • Pronta Entrega  = kits KT (por kit, coluna única).
+// Esta tela é SÓ visual; a lógica/validações/Syntech continuam idênticas.
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Linha = ReposicaoItemIn & { nome: string };
 
-const moeda = (n: number) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const chave = (ref: string, cor: string, tam: string) => `${ref}||${cor}||${tam}`;
 
 export function CriarReposicao() {
@@ -29,7 +28,6 @@ export function CriarReposicao() {
   const [categoria, setCategoria] = useState("");
   const [busca, setBusca] = useState("");
   const [ref, setRef] = useState("");
-  // Quantidades da grade do produto aberto: chave cor||tam → qtd (texto).
   const [grade, setGrade] = useState<Record<string, string>>({});
 
   const carregarLista = () => api.reposicaoLista().then((r) => { setLista(r.lista || []); setSyntechLigado(!!r.syntech_ligado); }).catch(() => {});
@@ -71,7 +69,6 @@ export function CriarReposicao() {
     }
     if (!novas.length) return;
     setCarrinho((c) => {
-      // junta com linhas iguais (mesmo ref+cor+tam) somando a quantidade
       const map = new Map<string, Linha>();
       for (const l of [...c, ...novas]) {
         const k = chave(l.ref, l.cor, l.tamanho || "");
@@ -84,7 +81,11 @@ export function CriarReposicao() {
   };
 
   const removerLinha = (i: number) => setCarrinho((c) => c.filter((_, idx) => idx !== i));
+  const mudarQtd = (i: number, delta: number) => setCarrinho((c) => c.map((l, idx) => idx === i ? { ...l, qtd: Math.max(1, l.qtd + delta) } : l));
+  const setQtd = (i: number, v: string) => setCarrinho((c) => c.map((l, idx) => idx === i ? { ...l, qtd: Math.max(1, Math.trunc(Number(v.replace(/[^\d]/g, "")) || 1)) } : l));
   const totalPecas = carrinho.reduce((s, l) => s + l.qtd, 0);
+  const totalRefs = new Set(carrinho.map((l) => l.ref)).size;
+  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + sel.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(sel.ref, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
 
   const criar = async () => {
     if (!carrinho.length || salvando) return;
@@ -92,16 +93,10 @@ export function CriarReposicao() {
     try {
       const itens: ReposicaoItemIn[] = carrinho.map((l) => ({ tipo: l.tipo, ref: l.ref, cor: l.cor, tamanho: l.tamanho, qtd: l.qtd }));
       const r = await api.reposicaoCriar(itens, observacao.trim() || undefined);
-      if (r.ok) {
-        setMsg({ tipo: "ok", texto: r.aviso || "Reposição criada." });
-        setCarrinho([]); setObservacao("");
-        carregarLista();
-      } else {
-        setMsg({ tipo: "erro", texto: r.msg || r.erro || "Não consegui criar.", detalhe: r.detalhe });
-      }
-    } catch {
-      setMsg({ tipo: "erro", texto: "Erro de conexão ao criar a reposição." });
-    } finally { setSalvando(false); }
+      if (r.ok) { setMsg({ tipo: "ok", texto: r.aviso || "Reposição criada." }); setCarrinho([]); setObservacao(""); carregarLista(); }
+      else setMsg({ tipo: "erro", texto: r.msg || r.erro || "Não consegui criar.", detalhe: r.detalhe });
+    } catch { setMsg({ tipo: "erro", texto: "Erro de conexão ao criar a reposição." }); }
+    finally { setSalvando(false); }
   };
 
   const cancelar = async (id: string) => {
@@ -110,70 +105,81 @@ export function CriarReposicao() {
     if (r.ok) carregarLista(); else alert(r.msg || r.erro || "Não consegui cancelar.");
   };
 
+  const dataBr = (s: string) => { try { return new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z")).toLocaleString("pt-BR").slice(0, 17); } catch { return s; } };
+
   return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Criar reposição</h1>
-          <div className="breadcrumb">Estoque › Repor estoque da fábrica</div>
-        </div>
-      </div>
+    <div className="rp">
+      <style>{CSS}</style>
 
-      <div className="card" style={{ marginBottom: 12, background: syntechLigado ? "#ecfdf5" : "#fffbeb", borderColor: syntechLigado ? "#a7f3d0" : "#fde68a" }}>
+      <div className="page-head"><div>
+        <h1>Criar reposição</h1>
+        <div className="breadcrumb">Estoque › Repor estoque da fábrica</div>
+      </div></div>
+
+      <div className={"rp-alert " + (syntechLigado ? "rp-alert--on" : "rp-alert--off")}>
+        <span className="rp-alert-ic">{syntechLigado ? "✅" : "🟡"}</span>
         {syntechLigado
-          ? <span>✅ <b>Envio ao Syntech LIGADO.</b> A reposição criada aqui vai para o Syntech na próxima rodada da ponte (como pedido da própria Big Tricot).</span>
-          : <span>🟡 <b>Envio ao Syntech DESLIGADO</b> (modo de teste). A reposição é criada só aqui no sistema pra você conferir. Quando quiser começar a mandar pro Syntech de verdade, me avise.</span>}
+          ? <span><b>Envio ao Syntech ligado.</b> A reposição criada aqui vai para o Syntech na próxima rodada da ponte.</span>
+          : <span><b>Envio ao Syntech desligado</b> (modo de teste). A reposição fica só aqui pra você conferir — quando quiser ligar, me avise.</span>}
       </div>
 
-      {carregando && <div className="card">Carregando o catálogo…</div>}
-      {erroCarga && <div className="card" style={{ color: "#b91c1c" }}>{erroCarga}</div>}
+      {carregando && <div className="rp-card rp-pad rp-muted">Carregando o catálogo…</div>}
+      {erroCarga && <div className="rp-card rp-pad" style={{ color: "#b91c1c" }}>{erroCarga}</div>}
 
       {!carregando && !erroCarga && (
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,380px)", gap: 14, alignItems: "start" }}>
-          {/* ESQUERDA: categoria → produto → grade */}
-          <div className="card">
-            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginBottom: 8 }}>1) Categoria</label>
-            <div className="row-gap" style={{ gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-              {categorias.map((cat) => (
-                <button key={cat} className={"btn " + (categoria === cat ? "btn-primary" : "btn-soft")}
-                  onClick={() => { setCategoria(cat); setRef(""); setGrade({}); setBusca(""); }}>
-                  {emoji(cat)} {cat} ({contaCat(cat)})
-                </button>
-              ))}
+        <div className="rp-main">
+          {/* ESQUERDA */}
+          <section className="rp-card rp-pad">
+            <div className="rp-sec">
+              <div className="rp-step">1 · Categoria</div>
+              <div className="rp-cats">
+                {categorias.map((cat) => (
+                  <button key={cat} className={"rp-cat" + (categoria === cat ? " on" : "")}
+                    onClick={() => { setCategoria(cat); setRef(""); setGrade({}); setBusca(""); }}>
+                    <span className="rp-cat-emoji">{emoji(cat)}</span>
+                    <span className="rp-cat-txt"><span className="rp-cat-nome">{cat}</span><span className="rp-cat-cont">{contaCat(cat)} produtos</span></span>
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <label style={{ fontSize: 13, fontWeight: 600 }}>2) Produto · {filtrados.length} em {categoria || "—"}</label>
-            <input placeholder="Buscar pelo nome do produto…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ ...inp, width: "100%", margin: "8px 0" }} />
-            <select value={ref} onChange={(e) => { setRef(e.target.value); setGrade({}); }} style={{ ...inp, width: "100%" }} size={1}>
-              <option value="">— selecione o produto —</option>
-              {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} ({p.ref})</option>)}
-            </select>
+            <div className="rp-sec">
+              <div className="rp-step">2 · Produto <span className="rp-step-dim">· {filtrados.length} em {categoria || "—"}</span></div>
+              <div className="rp-field">
+                <input className="rp-input" placeholder="🔎 Buscar pelo nome do produto…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+                <select className="rp-select" value={ref} onChange={(e) => { setRef(e.target.value); setGrade({}); }}>
+                  <option value="">— selecione o produto —</option>
+                  {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} ({p.ref})</option>)}
+                </select>
+              </div>
+            </div>
 
             {sel && (
-              <div style={{ marginTop: 14 }}>
-                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 2 }}>{sel.nome}</div>
-                <div style={{ fontSize: 12, color: "#64748b", marginBottom: 10 }}>
-                  {sel.tipo === "kit" ? "🎁 Kit — escolha quantos kits de cada cor" : "🧶 Almofada/Capa — quantidade por cor e tamanho"}
+              <div className="rp-sec">
+                <div className="rp-prod-hd">
+                  <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — por kit" : "🧶 Por cor e tamanho"}</span>
                 </div>
-                {!sel.cores.length && <div style={{ color: "#b45309", fontSize: 13 }}>Esse produto não tem cores cadastradas no ERP.</div>}
+                <div className="rp-prod-nome">{sel.nome}</div>
+                {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
                 {sel.cores.length > 0 && (
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ borderCollapse: "collapse", fontSize: 13 }}>
+                  <div className="rp-grade-wrap">
+                    <table className="rp-grade">
                       <thead>
                         <tr>
-                          <th style={{ ...th, textAlign: "left", position: "sticky", left: 0, background: "var(--card,#fff)" }}>Cor</th>
-                          {sel.tamanhos.map((t) => <th key={t.codigo} style={th}>{temTamanhoReal ? (t.medida || t.codigo) : "Qtd"}</th>)}
+                          <th className="rp-grade-cor">Cor</th>
+                          {sel.tamanhos.map((t) => <th key={t.codigo}>{temTamanhoReal ? (t.medida || t.codigo) : "Qtd"}</th>)}
                         </tr>
                       </thead>
                       <tbody>
                         {sel.cores.map((cc) => (
                           <tr key={cc.nome}>
-                            <td style={{ ...td, textAlign: "left", fontWeight: 600, position: "sticky", left: 0, background: "var(--card,#fff)" }}>{cc.nome}</td>
+                            <td className="rp-grade-cor">{cc.nome}</td>
                             {sel.tamanhos.map((t) => (
-                              <td key={t.codigo} style={td}>
-                                <input value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""} inputMode="numeric"
-                                  onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)}
-                                  style={{ width: 52, padding: "5px 4px", textAlign: "center", border: "1px solid var(--line,#e2e8f0)", borderRadius: 6, fontSize: 13, background: "var(--card,#fff)", color: "inherit" }} />
+                              <td key={t.codigo}>
+                                <input className="rp-qty" inputMode="numeric" placeholder="0"
+                                  value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""}
+                                  onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)} />
                               </td>
                             ))}
                           </tr>
@@ -182,74 +188,192 @@ export function CriarReposicao() {
                     </table>
                   </div>
                 )}
-                <button className="btn btn-primary" onClick={adicionar} style={{ marginTop: 12 }}>+ Adicionar ao pedido</button>
+                <button className="btn btn-primary rp-add" disabled={!preenchidos} onClick={adicionar}>
+                  + Adicionar ao pedido{preenchidos ? ` (${preenchidos})` : ""}
+                </button>
               </div>
             )}
-          </div>
+          </section>
 
-          {/* DIREITA: carrinho da reposição */}
-          <div className="card">
-            <h2 style={{ marginTop: 0, fontSize: 16 }}>Itens da reposição</h2>
-            {!carrinho.length && <div style={{ color: "#64748b", fontSize: 14 }}>Nenhum item ainda. Escolha um produto e preencha as quantidades.</div>}
-            {carrinho.map((l, i) => (
-              <div key={i} className="row-gap" style={{ justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line,#e2e8f0)" }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{l.tipo === "kit" ? "🎁 " : "🧶 "}{l.nome}</div>
-                  <div style={{ fontSize: 12, color: "#64748b" }}>{l.cor}{l.tamanho && l.tipo === "avulso" ? " · " + l.tamanho : ""} · {l.ref}</div>
+          {/* DIREITA — painel fixo (sticky): cabeçalho + lista rolável + rodapé fixo */}
+          <aside className="rp-right">
+            <div className="rp-right-card rp-card">
+              <div className="rp-right-hd">
+                <span className="rp-right-ttl">Itens da reposição</span>
+                {carrinho.length > 0 && <span className="rp-pill">{totalPecas} peça(s)</span>}
+              </div>
+
+              <div className="rp-right-scroll">
+                {!carrinho.length && <div className="rp-empty">Nenhum item ainda.<br />Escolha um produto e preencha as quantidades.</div>}
+                {carrinho.map((l, i) => (
+                  <div key={i} className="rp-item">
+                    <div className="rp-item-info">
+                      <div className="rp-item-nome">{l.tipo === "kit" ? "🎁 " : "🧶 "}{l.nome}</div>
+                      <div className="rp-item-sub">{l.cor}{l.tamanho && l.tipo === "avulso" ? " · " + l.tamanho : ""} · {l.ref}</div>
+                    </div>
+                    <div className="rp-item-acts">
+                      <div className="rp-stepper">
+                        <button onClick={() => mudarQtd(i, -1)} aria-label="menos">−</button>
+                        <input value={l.qtd} inputMode="numeric" onChange={(e) => setQtd(i, e.target.value)} />
+                        <button onClick={() => mudarQtd(i, 1)} aria-label="mais">+</button>
+                      </div>
+                      <button className="rp-x" onClick={() => removerLinha(i)} aria-label="remover">✕</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rp-right-foot">
+                <div className="rp-field">
+                  <div className="rp-step" style={{ margin: 0 }}>Observação <span className="rp-step-dim">(opcional)</span></div>
+                  <textarea className="rp-input rp-area" value={observacao} onChange={(e) => setObservacao(e.target.value)} rows={2} placeholder="ex.: repor pronta-entrega da feira" />
                 </div>
-                <div className="row-gap" style={{ gap: 8, alignItems: "center" }}>
-                  <b style={{ fontSize: 15 }}>{l.qtd}×</b>
-                  <button className="btn btn-soft" style={{ padding: "3px 9px" }} onClick={() => removerLinha(i)}>✕</button>
+                <div className="rp-total">
+                  <span>{totalRefs} referência(s)</span>
+                  <span>{totalPecas} peça(s)</span>
                 </div>
+                <button className="btn btn-primary rp-criar" disabled={!carrinho.length || salvando} onClick={criar}>
+                  {salvando ? "Criando…" : "✅ Criar reposição"}
+                </button>
+                {msg && (
+                  <div className={"rp-msg " + (msg.tipo === "ok" ? "rp-msg--ok" : "rp-msg--erro")}>
+                    {msg.texto}
+                    {msg.detalhe && msg.detalhe.length > 0 && <ul>{msg.detalhe.map((d, i) => <li key={i}>{d}</li>)}</ul>}
+                  </div>
+                )}
               </div>
-            ))}
-            {carrinho.length > 0 && (
-              <div style={{ marginTop: 10, fontSize: 14 }}><b>{carrinho.length}</b> linha(s) · <b>{totalPecas}</b> peça(s)</div>
-            )}
-
-            <label style={{ fontSize: 13, fontWeight: 600, display: "block", marginTop: 14 }}>Observação (opcional)</label>
-            <textarea value={observacao} onChange={(e) => setObservacao(e.target.value)} rows={2} placeholder="ex.: repor pronta-entrega da feira" style={{ ...inp, width: "100%", resize: "vertical" }} />
-
-            <button className="btn btn-primary" disabled={!carrinho.length || salvando} onClick={criar} style={{ width: "100%", marginTop: 12, padding: "10px 0", fontSize: 15 }}>
-              {salvando ? "Criando…" : "✅ Criar reposição"}
-            </button>
-
-            {msg && (
-              <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8, fontSize: 14, background: msg.tipo === "ok" ? "#ecfdf5" : "#fef2f2", color: msg.tipo === "ok" ? "#065f46" : "#b91c1c", border: "1px solid " + (msg.tipo === "ok" ? "#a7f3d0" : "#fecaca") }}>
-                {msg.texto}
-                {msg.detalhe && msg.detalhe.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{msg.detalhe.map((d, i) => <li key={i}>{d}</li>)}</ul>}
-              </div>
-            )}
-          </div>
+            </div>
+          </aside>
         </div>
       )}
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <h2 style={{ marginTop: 0, fontSize: 16 }}>Reposições criadas</h2>
-        {!lista.length && <div style={{ color: "#64748b", fontSize: 14 }}>Nenhuma reposição ainda.</div>}
+      <section className="rp-card rp-pad rp-hist">
+        <div className="rp-right-hd"><span className="rp-right-ttl">Reposições criadas</span></div>
+        {!lista.length && <div className="rp-empty rp-empty--sm">Nenhuma reposição criada ainda.</div>}
         {lista.map((p) => (
-          <div key={p.id} style={{ padding: "10px 0", borderBottom: "1px solid var(--line,#e2e8f0)" }}>
-            <div className="row-gap" style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <span style={{ fontWeight: 600 }}>{p.pecas} peça(s)</span>
-                <span style={{ marginLeft: 10, fontSize: 12, padding: "2px 8px", borderRadius: 999, background: p.sync === "enviado" ? "#dbeafe" : p.sync === "cancelado" ? "#f1f5f9" : p.sync === "erro" ? "#fee2e2" : "#fef9c3", color: "#334155" }}>{p.label}</span>
-                {p.observacao && <span style={{ marginLeft: 10, fontSize: 12, color: "#64748b" }}>“{p.observacao}”</span>}
-              </div>
+          <div key={p.id} className="rp-hrow">
+            <div className="rp-hrow-top">
+              <span className="rp-hrow-pecas">{p.pecas} peça(s)</span>
+              <span className={"rp-tag rp-tag--" + p.sync}>{p.label}</span>
+              {p.observacao && <span className="rp-hrow-obs">“{p.observacao}”</span>}
+              <span className="rp-hrow-data">{dataBr(p.data)}</span>
+              <span className="rp-hrow-sp" />
               {p.sync !== "enviado" && p.sync !== "cancelado" && (
-                <button className="btn btn-soft" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => cancelar(p.id)}>Cancelar</button>
+                <button className="rp-hrow-cancel" onClick={() => cancelar(p.id)}>Cancelar</button>
               )}
             </div>
-            <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-              {p.itens.map((it, i) => <span key={i}>{i > 0 ? " · " : ""}{it.qtd}× {it.produto} {it.cor}{it.tamanho ? " " + it.tamanho : ""}</span>)}
+            <div className="rp-hrow-itens">
+              {p.itens.map((it, i) => <span key={i} className="rp-hrow-item">{it.qtd}× {it.produto} {it.cor}{it.tamanho ? " " + it.tamanho : ""}</span>)}
             </div>
-            {p.erro && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 4 }}>Erro: {p.erro}</div>}
+            {p.erro && <div className="rp-hrow-erro">Erro: {p.erro}</div>}
           </div>
         ))}
-      </div>
+      </section>
     </div>
   );
 }
 
-const inp: React.CSSProperties = { padding: "8px 10px", border: "1px solid var(--line,#e2e8f0)", borderRadius: 8, fontSize: 14, background: "var(--card,#fff)", color: "inherit" };
-const th: React.CSSProperties = { padding: "6px 8px", textAlign: "center", fontSize: 12, color: "#475569", borderBottom: "2px solid var(--line,#e2e8f0)", whiteSpace: "nowrap" };
-const td: React.CSSProperties = { padding: "4px 6px", textAlign: "center", borderBottom: "1px solid var(--line,#f1f5f9)" };
+const CSS = `
+.rp{ --b1:#4f46e5; --b2:#7c3aed; }
+.rp-card{ background:#fff; border:1px solid var(--line); border-radius:16px; box-shadow:0 2px 6px #0f172a10; }
+.rp-pad{ padding:18px 20px; }
+.rp-muted{ color:var(--muted); font-size:14px; }
+
+.rp-alert{ display:flex; gap:10px; align-items:flex-start; padding:11px 15px; border-radius:12px; font-size:13.5px; line-height:1.45; margin-bottom:16px; border:1px solid transparent; }
+.rp-alert-ic{ flex:0 0 auto; font-size:15px; line-height:1.3; }
+.rp-alert b{ font-weight:800; }
+.rp-alert--off{ background:#fffbeb; border-color:#fde68a; color:#854d0e; }
+.rp-alert--on{ background:#ecfdf5; border-color:#a7f3d0; color:#065f46; }
+
+.rp-main{ display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:18px; align-items:start; }
+@media (max-width:980px){ .rp-main{ grid-template-columns:1fr; } }
+
+.rp-sec + .rp-sec{ margin-top:18px; padding-top:18px; border-top:1px solid var(--line); }
+.rp-step{ font-size:12px; font-weight:800; letter-spacing:.35px; color:#475569; text-transform:uppercase; margin:0 0 10px; }
+.rp-step-dim{ color:var(--muted); font-weight:700; text-transform:none; letter-spacing:0; }
+
+.rp-cats{ display:flex; gap:10px; flex-wrap:wrap; }
+.rp-cat{ flex:1 1 170px; min-width:150px; display:flex; align-items:center; gap:11px; padding:12px 14px; border-radius:12px; border:1.5px solid var(--line); background:#fff; cursor:pointer; text-align:left; transition:.12s ease; color:inherit; }
+.rp-cat:hover{ border-color:#c7d2fe; background:#fafaff; }
+.rp-cat.on{ border-color:transparent; background:linear-gradient(100deg,var(--b1),var(--b2)); color:#fff; box-shadow:0 7px 18px #4f46e538; }
+.rp-cat-emoji{ font-size:21px; flex:0 0 auto; }
+.rp-cat-txt{ display:flex; flex-direction:column; min-width:0; }
+.rp-cat-nome{ font-weight:800; font-size:14px; line-height:1.2; }
+.rp-cat-cont{ font-size:11.5px; opacity:.82; }
+
+.rp-field{ display:flex; flex-direction:column; gap:8px; }
+.rp-input,.rp-select{ width:100%; padding:10px 12px; border:1px solid #d7dbe4; border-radius:10px; font-size:14px; background:#fff; color:var(--ink); font-family:inherit; }
+.rp-input:focus,.rp-select:focus{ outline:none; border-color:var(--b1); box-shadow:0 0 0 3px #6366f126; }
+.rp-area{ resize:vertical; min-height:42px; line-height:1.4; }
+
+.rp-prod-hd{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.rp-prod-nome{ font-weight:800; font-size:17px; margin:2px 0 12px; color:var(--ink); }
+.rp-badge{ font-size:11.5px; font-weight:800; padding:4px 10px; border-radius:999px; background:#eef2ff; color:#4338ca; white-space:nowrap; }
+.rp-aviso{ color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 12px; font-size:13px; }
+
+.rp-grade-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
+.rp-grade{ border-collapse:collapse; width:100%; font-size:13px; }
+.rp-grade th{ position:sticky; top:0; background:#f8fafc; color:#475569; font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.3px; padding:9px 8px; text-align:center; white-space:nowrap; border-bottom:1px solid var(--line); }
+.rp-grade td{ padding:6px 8px; text-align:center; border-bottom:1px solid #f1f5f9; }
+.rp-grade tr:last-child td{ border-bottom:none; }
+.rp-grade-cor{ text-align:left !important; position:sticky; left:0; background:#fff; z-index:1; font-weight:700; color:var(--ink); white-space:nowrap; }
+.rp-grade th.rp-grade-cor{ background:#f8fafc; z-index:2; }
+.rp-qty{ width:56px; padding:7px 4px; text-align:center; border:1px solid #d7dbe4; border-radius:8px; font-size:14px; font-weight:600; background:#fff; color:var(--ink); font-family:inherit; }
+.rp-qty:focus{ outline:none; border-color:var(--b1); box-shadow:0 0 0 3px #6366f126; }
+.rp-add{ margin-top:14px; width:100%; padding:11px 0; font-size:14.5px; }
+
+/* Painel fixo: acompanha a rolagem; só a lista interna rola, totais/botão sempre à vista. */
+.rp-right{ position:sticky; top:14px; align-self:start; }
+.rp-right-card{ display:flex; flex-direction:column; max-height:calc(100vh - 28px); overflow:hidden; }
+.rp-right-hd{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:15px 18px 11px; border-bottom:1px solid var(--line); flex:0 0 auto; }
+.rp-right-ttl{ font-size:15px; font-weight:800; color:var(--ink); }
+.rp-pill{ font-size:12px; font-weight:800; padding:3px 11px; border-radius:999px; background:linear-gradient(100deg,var(--b1),var(--b2)); color:#fff; }
+.rp-right-scroll{ flex:1 1 auto; min-height:64px; overflow-y:auto; padding:2px 18px; }
+.rp-right-foot{ flex:0 0 auto; padding:12px 18px 16px; border-top:1px solid var(--line); background:#fff; }
+@media (max-width:980px){
+  .rp-right{ position:static; top:auto; }
+  .rp-right-card{ max-height:none; overflow:visible; }
+  .rp-right-scroll{ overflow-y:visible; }
+}
+.rp-empty{ color:var(--muted); font-size:13.5px; line-height:1.5; padding:22px 0; text-align:center; }
+.rp-empty--sm{ padding:10px 0; text-align:left; }
+
+.rp-item{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); }
+.rp-item:last-child{ border-bottom:none; }
+.rp-item-info{ min-width:0; }
+.rp-item-nome{ font-weight:700; font-size:13.5px; color:var(--ink); overflow-wrap:anywhere; }
+.rp-item-sub{ font-size:12px; color:var(--muted); margin-top:2px; }
+.rp-item-acts{ display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.rp-stepper{ display:inline-flex; align-items:center; border:1px solid #d7dbe4; border-radius:9px; overflow:hidden; background:#fff; }
+.rp-stepper button{ width:28px; height:30px; border:none; background:#f8fafc; color:#4338ca; font-size:16px; font-weight:800; cursor:pointer; line-height:1; }
+.rp-stepper button:hover{ background:#eef2ff; }
+.rp-stepper input{ width:38px; height:30px; border:none; border-left:1px solid #eef0f4; border-right:1px solid #eef0f4; text-align:center; font-size:13.5px; font-weight:700; color:var(--ink); background:#fff; font-family:inherit; }
+.rp-stepper input:focus{ outline:none; }
+.rp-x{ border:none; background:transparent; color:#94a3b8; font-size:14px; cursor:pointer; padding:4px 6px; border-radius:7px; }
+.rp-x:hover{ background:#fee2e2; color:#b91c1c; }
+
+.rp-total{ display:flex; align-items:center; justify-content:space-between; font-weight:800; font-size:13.5px; color:var(--ink); padding:11px 2px 3px; }
+.rp-criar{ width:100%; margin-top:8px; padding:12px 0; font-size:15px; }
+.rp-msg{ margin-top:12px; padding:11px 13px; border-radius:10px; font-size:13.5px; line-height:1.45; border:1px solid transparent; }
+.rp-msg--ok{ background:#ecfdf5; color:#065f46; border-color:#a7f3d0; }
+.rp-msg--erro{ background:#fef2f2; color:#b91c1c; border-color:#fecaca; }
+.rp-msg ul{ margin:6px 0 0; padding-left:18px; }
+
+.rp-hist{ margin-top:18px; }
+.rp-hrow{ padding:11px 0; border-bottom:1px solid var(--line); }
+.rp-hrow:last-child{ border-bottom:none; }
+.rp-hrow-top{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.rp-hrow-pecas{ font-weight:800; font-size:14px; color:var(--ink); }
+.rp-hrow-sp{ flex:1 1 auto; }
+.rp-hrow-obs{ font-size:12.5px; color:var(--muted); font-style:italic; }
+.rp-hrow-data{ font-size:12px; color:#94a3b8; }
+.rp-tag{ font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; background:#fef9c3; color:#854d0e; white-space:nowrap; }
+.rp-tag--enviado{ background:#dbeafe; color:#1e40af; }
+.rp-tag--erro{ background:#fee2e2; color:#b91c1c; }
+.rp-tag--cancelado{ background:#f1f5f9; color:#64748b; }
+.rp-hrow-cancel{ border:1px solid #e2e8f0; background:#fff; color:#475569; font-size:12px; font-weight:700; padding:4px 12px; border-radius:8px; cursor:pointer; }
+.rp-hrow-cancel:hover{ background:#f8fafc; border-color:#cbd5e1; }
+.rp-hrow-itens{ margin-top:5px; display:flex; flex-wrap:wrap; gap:5px 7px; }
+.rp-hrow-item{ font-size:12px; color:#475569; background:#f8fafc; border:1px solid #eef0f4; border-radius:7px; padding:2px 8px; }
+.rp-hrow-erro{ font-size:12px; color:#b91c1c; margin-top:4px; }
+`;
