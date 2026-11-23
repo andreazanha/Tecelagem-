@@ -2131,9 +2131,9 @@ export const api = {
 };
 
 // ── Tipos da Reposição ──────────────────────────────────────────────────────
-export interface ReposicaoCor { nome: string; numero: number | null }
-export interface ReposicaoTam { codigo: string; medida: string; preco: number }
-export interface ReposicaoProduto { ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string; cores: ReposicaoCor[]; tamanhos: ReposicaoTam[] }
+export interface ReposicaoTam { codigo: string; medida: string; preco: number; saldo: number | null }
+export interface ReposicaoCor { nome: string; numero: number | null; tamanhos: ReposicaoTam[] }
+export interface ReposicaoProduto { ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string; cores: ReposicaoCor[] }
 export interface ReposicaoCatalogo { produtos: ReposicaoProduto[]; categorias: string[]; total: number }
 export interface ReposicaoItemIn { tipo: "kit" | "avulso"; ref: string; cor: string; tamanho?: string; qtd: number }
 export interface ReposicaoCriarResp { ok?: boolean; pedido_id?: string; total?: number; pecas?: number; syntech_ligado?: boolean; cliente?: { nome: string | null; codigo_erp: string | null }; aviso?: string; erro?: string; msg?: string; detalhe?: string[] }
