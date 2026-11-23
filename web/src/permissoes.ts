@@ -35,6 +35,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
       { key: "estoque.saida", label: "Dar saída / baixa" },
       { key: "estoque.ajuste", label: "Ajustar estoque" },
       { key: "estoque.aprovar_reposicao", label: "Aprovar reposição (gerar OP)" },
+      { key: "estoque.criar_reposicao", label: "Criar reposição de estoque" },
     ],
   },
   {

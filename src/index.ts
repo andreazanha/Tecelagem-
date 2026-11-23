@@ -26,6 +26,7 @@ import { expirarCarrinhosVencidos } from "./loja-estoque";
 import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-avisos";
 import { enviarWhatsapp } from "./routes/atendimento";
 import { loja } from "./routes/loja";
+import { reposicao } from "./routes/reposicao";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { chat } from "./routes/chat";
@@ -107,6 +108,7 @@ app.route("/api/placar", placar); // leitura externa (Ryze): só total de vendas
 app.route("/api/tecelagem", tecelagem);
 app.route("/api/integracao", integracao);
 app.route("/api/loja", loja);
+app.route("/api/reposicao", reposicao);
 // ⛔ /api/catalogo (catálogo seguro de TESTE) DESLIGADO: a tela de identificação com a marca
 // "Big Tricot" pedindo WhatsApp foi marcada pelo Google como "página enganosa". Projeto pausado;
 // desmontado pra tirar esse motivo. Os arquivos ficam no repo pra retomar depois (ver catalogo-seguro.ts).
