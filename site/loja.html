@@ -1860,7 +1860,15 @@
     if(cnpjSalvo() && !LIBERADO){ el.style.display="block"; el.innerHTML='🔒 Seu cadastro está <b>em análise</b>. Você já pode navegar o catálogo; os <b>preços e pedidos</b> liberam assim que a Big Tricot aprovar seu acesso.'; }
     else { el.style.display="none"; }
   }
-  function ehPortalRep(){ try{ return window.__REP_PORTAL__===true || document.documentElement.classList.contains("portal-rep") || new URLSearchParams(location.search).get("rep")==="1"; }catch(e){ return false; } }
+  function ehPortalRep(){ try{
+    if(window.__REP_PORTAL__===true) return true;
+    if(document.documentElement.classList.contains("portal-rep")) return true;
+    var qs=new URLSearchParams(location.search);
+    if(qs.get("rep")==="1") return true;
+    if(String(location.pathname||"").indexOf("/r")===0) return true;  // vendas.bigtricot.com.br/r/... = portal do rep
+    if(qs.get("rep_acesso")) return true;                              // link "defina sua senha" do rep
+    return false;
+  }catch(e){ return false; } }
   function abrirEntrada(){
     var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden";
     // ✕ só no catálogo do cliente (dá pra fechar e navegar). No portal do rep não há catálogo atrás.
@@ -1956,7 +1964,7 @@
     setTimeout(function(){ try{ document.getElementById("snNova").focus(); }catch(e){} },50);
   }
   document.getElementById("snBtn").addEventListener("click",salvarNovaSenha);
-  (function(){ var v=document.getElementById("snVoltar"); if(v) v.addEventListener("click",function(){ var eraRep=ESQUECI_REP; MODO_ESQUECI=false; if(eraRep) mostrarRepView(); else mostrarEnt(); }); })();
+  (function(){ var v=document.getElementById("snVoltar"); if(v) v.addEventListener("click",function(){ var eraRep=ESQUECI_REP; MODO_ESQUECI=false; if(eraRep||ehPortalRep()) mostrarRepView(); else mostrarEnt(); }); })();
 
   // ── REPRESENTANTE (R1): login + carteira ──
   function repSalvo(){ try{ return JSON.parse(localStorage.getItem("bt_rep")||"null"); }catch(e){ return null; } }
@@ -2401,7 +2409,7 @@
   // "Entrar como representante" leva pro PORTAL do rep (?rep=1), separado do catálogo do cliente.
   (function(){ var ir=document.getElementById("irRep"); if(ir) ir.addEventListener("click",function(){ try{ location.href=location.pathname+"?rep=1"; }catch(e){ mostrarRepView(); } }); })();
   // "Voltar" na tela de login do rep volta pro catálogo do cliente (tira o ?rep=1).
-  document.getElementById("repVoltar").addEventListener("click",function(){ try{ if(window.__REP_PORTAL__===true){ location.href=location.pathname; return; } if(new URLSearchParams(location.search).get("rep")==="1"){ location.href=location.pathname; return; } }catch(e){} mostrarEnt(); });
+  document.getElementById("repVoltar").addEventListener("click",function(){ try{ if(ehPortalRep()){ history.replaceState(null,"",location.pathname+"?rep=1"); mostrarRepView(); return; } }catch(e){} mostrarEnt(); });
   document.getElementById("repSair").addEventListener("click",repSair);
   document.getElementById("rnBtn").addEventListener("click",repEnviarNovoCli);
   document.getElementById("rnReceita").addEventListener("click",repPuxarReceita);
@@ -2496,7 +2504,12 @@
       fetch("/api/loja/rep-acesso?token="+encodeURIComponent(rtok))
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
         .then(function(res){
-          if(res.ok && res.j.ok){ TOKEN_REP=rtok; mostrarCriarSenha(res.j.nome, ""); }
+          if(res.ok && res.j.ok){
+            // Já tem senha → login normal do rep (não fica pedindo pra criar de novo).
+            // Só cai em "criar senha" no 1º acesso (ainda sem senha).
+            if(res.j.tem_senha){ try{ history.replaceState(null,"",location.pathname+"?rep=1"); }catch(e){} mostrarRepView(); }
+            else { TOKEN_REP=rtok; mostrarCriarSenha(res.j.nome, ""); }
+          }
           else { mostrarRepView(); }   // link inválido/expirado → login do rep (ele pode pedir um novo)
         })
         .catch(function(){ mostrarRepView(); });
