@@ -307,8 +307,17 @@ loja.post("/rep-entrar", async (c) => {
   const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "E-mail ou senha incorretos." }, 401);
   if (!rep) return credRep();
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
-  if (!rep.senha_hash) return c.json({ erro: "sem_senha", msg: "Seu acesso ainda não tem senha. Abra o link que a Big Tricot te enviou para criar a sua senha." }, 401);
-  if (!senha || !(await conferirSenha(senha, rep.senha_hash))) return credRep();
+  // Igual ao cliente: aceita a SENHA PADRÃO do representante (config 'rep_senha_padrao'; se não
+  // existir, cai na mesma 'loja_senha_padrao' do cliente) OU a senha individual (quem já criou a
+  // sua continua funcionando). Com a padrão, o rep entra só com e-mail + senha padrão, sem link
+  // nem criar senha. Padrão vazia = desligada. Senha em branco NUNCA passa.
+  const senhaPadrao = (
+    ((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='rep_senha_padrao' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor || "").trim()
+    || ((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_senha_padrao' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor || "").trim()
+  );
+  const okPadrao = senha.length > 0 && senhaPadrao.length > 0 && senha === senhaPadrao;
+  const okIndividual = senha.length > 0 && !!rep.senha_hash && (await conferirSenha(senha, rep.senha_hash));
+  if (!okPadrao && !okIndividual) return credRep();
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
   c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
@@ -323,7 +332,8 @@ loja.get("/rep-carteira", async (c) => {
   const rep = await c.env.DB.prepare(
     "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE id=? LIMIT 1"
   ).bind(id).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
-  if (!rep || !rep.senha_hash || Number(rep.ativo) === 0) return c.json({ ok: false });
+  // Não exige mais senha_hash: com a senha padrão, o rep pode nem ter senha individual.
+  if (!rep || Number(rep.ativo) === 0) return c.json({ ok: false });
   return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
