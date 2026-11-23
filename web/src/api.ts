@@ -2131,7 +2131,7 @@ export const api = {
 };
 
 // ── Tipos da Reposição ──────────────────────────────────────────────────────
-export interface ReposicaoTam { codigo: string; medida: string; preco: number; saldo: number | null }
+export interface ReposicaoTam { sku: string; codigo: string; label: string; medida: string; preco: number; saldo: number | null }
 export interface ReposicaoCor { nome: string; numero: number | null; tamanhos: ReposicaoTam[] }
 export interface ReposicaoProduto { ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string; cores: ReposicaoCor[] }
 export interface ReposicaoCatalogo { produtos: ReposicaoProduto[]; categorias: string[]; total: number }

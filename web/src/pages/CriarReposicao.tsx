@@ -9,7 +9,7 @@ import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido 
 // Esta tela é SÓ visual; a lógica/validações/Syntech continuam idênticas.
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Linha = ReposicaoItemIn & { nome: string };
+type Linha = ReposicaoItemIn & { nome: string; kitOrigem?: boolean };
 
 const chave = (ref: string, cor: string, tam: string) => `${ref}||${cor}||${tam}`;
 
@@ -50,26 +50,20 @@ export function CriarReposicao() {
   }, [produtos, categoria, busca]);
 
   const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
-  const prim = sel?.cores[0]?.tamanhos || [];
-  const temTamanhoReal = !!sel && !(prim.length === 1 && prim[0].medida === "Único");
-  // Rótulo do item na coluna "Tamanho": kit mostra "Kit" + o tamanho; almofada mostra o tamanho.
-  const rotuloTam = (t: { codigo: string; medida: string }) => !sel ? "" :
-    sel.tipo === "kit" ? ("Kit" + (temTamanhoReal ? " · " + (t.medida || t.codigo) : "")) :
-    (temTamanhoReal ? (t.medida || t.codigo) : "Único");
 
-  const setCel = (cor: string, tam: string, v: string) =>
-    setGrade((g) => ({ ...g, [chave(sel?.ref || "", cor, tam)]: v.replace(/[^\d]/g, "") }));
+  const setCel = (sku: string, cor: string, tam: string, v: string) =>
+    setGrade((g) => ({ ...g, [chave(sku, cor, tam)]: v.replace(/[^\d]/g, "") }));
 
   const adicionar = () => {
     if (!sel) return;
     const novas: Linha[] = [];
     for (const cc of sel.cores) {
       for (const t of cc.tamanhos) {
-        const q = Math.trunc(Number(grade[chave(sel.ref, cc.nome, t.codigo)]) || 0);
+        const q = Math.trunc(Number(grade[chave(t.sku, cc.nome, t.codigo)]) || 0);
         if (q > 0) {
-          const rot = rotuloTam(t);
-          const nome = `${sel.nome}${rot && rot !== "Único" ? " · " + rot : ""}`;
-          novas.push({ tipo: sel.tipo, ref: sel.ref, cor: cc.nome, tamanho: t.codigo, qtd: q, nome });
+          const ehPeca = t.sku !== sel.ref;                    // peça de kit (ref da peça ≠ ref do produto)
+          const nome = ehPeca ? t.label : `${sel.nome}${t.label && t.label !== "Único" ? " · " + t.label : ""}`;
+          novas.push({ tipo: ehPeca ? "avulso" : sel.tipo, ref: t.sku, cor: cc.nome, tamanho: t.codigo, qtd: q, nome, kitOrigem: sel.tipo === "kit" });
         }
       }
     }
@@ -91,7 +85,7 @@ export function CriarReposicao() {
   const setQtd = (i: number, v: string) => setCarrinho((c) => c.map((l, idx) => idx === i ? { ...l, qtd: Math.max(1, Math.trunc(Number(v.replace(/[^\d]/g, "")) || 1)) } : l));
   const totalPecas = carrinho.reduce((s, l) => s + l.qtd, 0);
   const totalRefs = new Set(carrinho.map((l) => l.ref)).size;
-  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + cc.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(sel.ref, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
+  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + cc.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(t.sku, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
 
   const criar = async () => {
     if (!carrinho.length || salvando) return;
@@ -170,7 +164,7 @@ export function CriarReposicao() {
               <div className="rp-sec">
                 <div className="rp-prod-hd">
                   <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
-                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit" : "🧶 Almofada/Capa"}</span>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — peças" : "🧶 Almofada/Capa"}</span>
                 </div>
                 <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
@@ -180,7 +174,7 @@ export function CriarReposicao() {
                       <thead>
                         <tr>
                           <th className="rp-vcor-h">Cor</th>
-                          <th>Tamanho</th>
+                          <th>{sel.tipo === "kit" ? "Peça" : "Tamanho"}</th>
                           <th>SKU</th>
                           <th>Disp.</th>
                           <th className="rp-vqty-h">Repor</th>
@@ -188,15 +182,15 @@ export function CriarReposicao() {
                       </thead>
                       <tbody>
                         {sel.cores.map((cc) => cc.tamanhos.map((t, ti) => (
-                          <tr key={cc.nome + "|" + t.codigo} className={ti === 0 ? "rp-vcor-ini" : ""}>
+                          <tr key={cc.nome + "|" + t.sku + "|" + t.codigo} className={ti === 0 ? "rp-vcor-ini" : ""}>
                             <td className="rp-vcor">{ti === 0 ? cc.nome : ""}</td>
-                            <td className="rp-vtam">{rotuloTam(t)}</td>
-                            <td className="rp-vsku">{sel.ref}</td>
+                            <td className="rp-vtam">{t.label}</td>
+                            <td className="rp-vsku">{t.sku}</td>
                             <td className={"rp-vdisp" + (t.saldo === 0 ? " zero" : "")}>{t.saldo == null ? "—" : t.saldo}</td>
                             <td>
                               <input className="rp-qty" inputMode="numeric" placeholder="0"
-                                value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""}
-                                onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)} />
+                                value={grade[chave(t.sku, cc.nome, t.codigo)] || ""}
+                                onChange={(e) => setCel(t.sku, cc.nome, t.codigo, e.target.value)} />
                             </td>
                           </tr>
                         )))}
@@ -224,7 +218,7 @@ export function CriarReposicao() {
                 {carrinho.map((l, i) => (
                   <div key={i} className="rp-item">
                     <div className="rp-item-info">
-                      <div className="rp-item-nome">{l.tipo === "kit" ? "🎁 " : "🧶 "}{l.nome}</div>
+                      <div className="rp-item-nome">{l.kitOrigem ? "🎁 " : "🧶 "}{l.nome}</div>
                       <div className="rp-item-sub">{l.cor} · {l.ref}</div>
                     </div>
                     <div className="rp-item-acts">
