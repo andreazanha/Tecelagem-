@@ -430,7 +430,7 @@ function AbaEstoque() {
           <input type="checkbox" checked={soFalta} onChange={(e) => setSoFalta(e.target.checked)} /> só em falta
         </label>
         <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={() => setSelecionar(true)}>＋ Selecionar produtos</button>
-        <a className="btn" href="/api/produtos/relatorio-estoque/pdf" target="_blank" rel="noreferrer">
+        <a className="btn" href={"/api/produtos/relatorio-estoque/pdf?auth=" + encodeURIComponent((() => { try { return localStorage.getItem("token") || ""; } catch { return ""; } })())} target="_blank" rel="noreferrer">
           📄 Relatório PDF
         </a>
       </div>
