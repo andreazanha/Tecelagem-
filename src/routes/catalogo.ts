@@ -4,6 +4,11 @@ import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao } from "../permissoes";
+import { COOKIE_SESSAO, lerCookie } from "../sessao";
+
+// Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
+const setCookieSessao = (token: string) => `${COOKIE_SESSAO}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+const apagarCookieSessao = () => `${COOKIE_SESSAO}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 const BASE_P1 = new Set(DEFAULT_PARTE1.map((n) => norm(n)));
 
@@ -771,6 +776,7 @@ async function respostaLogin(c: Context<{ Bindings: Env }>, row: { id: string; n
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
   await c.env.DB.prepare("INSERT INTO sessoes (token, usuario_id, expira_em) VALUES (?, ?, datetime('now','+30 days'))").bind(token, row.id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE expira_em < datetime('now')").run().catch(() => {});
+  c.header("Set-Cookie", setCookieSessao(token), { append: true });   // cookie HttpOnly pras imagens/downloads
   const p = await permissoesDoUsuario(c.env, row.id).catch(() => null);
   return c.json({
     ok: true,
@@ -819,6 +825,17 @@ usuarios.post("/login", async (c) => {
   // ignoramos espaços nas pontas pra não barrar a senha certa.
   if (row.senha !== senhaInformada) return c.json({ ok: false }, 401);
   return respostaLogin(c, row);
+});
+
+// SAIR: encerra a sessão DE VERDADE — apaga o "crachá" do banco (vale pra Bearer E cookie) e
+// limpa o cookie. Importante em PC compartilhado: depois do "Sair", ninguém entra na sessão antiga.
+usuarios.post("/logout", async (c) => {
+  const auth = c.req.header("authorization") || "";
+  const token = (auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim())
+    || lerCookie(c.req.header("cookie"), COOKIE_SESSAO);
+  if (token) await c.env.DB.prepare("DELETE FROM sessoes WHERE token = ?").bind(token).run().catch(() => {});
+  c.header("Set-Cookie", apagarCookieSessao(), { append: true });
+  return c.json({ ok: true });
 });
 
 // PRIMEIRO ACESSO: a pessoa define a própria senha. Só funciona enquanto senha_definida=0 (o admin

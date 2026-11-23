@@ -10,9 +10,25 @@ import type { Env } from "./index";
 
 export interface UsuarioAuth { id: string; nome: string; usuario: string; admin: boolean; paginas: string[] }
 
+// Lê um cookie pelo nome do cabeçalho Cookie (sem dependência externa).
+export function lerCookie(cookieHeader: string | null | undefined, nome: string): string {
+  for (const p of String(cookieHeader || "").split(";")) {
+    const i = p.indexOf("=");
+    if (i < 0) continue;
+    if (p.slice(0, i).trim() === nome) return decodeURIComponent(p.slice(i + 1).trim());
+  }
+  return "";
+}
+
+// Nome do cookie de sessão da equipe (HttpOnly). Serve só pra <img>/download carregarem
+// autenticados (não dá pra mandar header Authorization num <img src>). As chamadas normais
+// (fetch/XHR) continuam usando o token Bearer do localStorage.
+export const COOKIE_SESSAO = "bt_sess";
+
 export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth | null> {
   const auth = c.req.header("authorization") || "";
-  const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim();
+  const token = (auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim())
+    || lerCookie(c.req.header("cookie"), COOKIE_SESSAO);   // fallback: cookie (pra imagens/downloads)
   if (!token) return null;
   // Consulta o "crachá" no banco. Se o banco der um soluço (erro transitório), tentamos de novo
   // antes de dizer "sessão inválida" — assim um piscar do D1 não desloga a pessoa no meio do uso.
