@@ -704,16 +704,18 @@ operadores.post("/bulk", async (c) => {
 export const usuarios = new Hono<{ Bindings: Env }>();
 
 usuarios.get("/", async (c) => {
-  // Inclui a senha: o cadastro é só do admin e as senhas ficam em texto, então o
-  // gestor consegue conferir a senha que definiu para cada usuário.
+  // SEGURANÇA: só admin lista usuários, e a resposta NUNCA inclui a senha (nem hash).
+  const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const { results } = await c.env.DB.prepare(
-    `SELECT u.id, u.nome, u.usuario, u.senha, u.admin, u.paginas, COALESCE(u.bloqueado,0) AS bloqueado,
+    `SELECT u.id, u.nome, u.usuario, u.admin, u.paginas, COALESCE(u.bloqueado,0) AS bloqueado,
             u.setor_principal, COALESCE(u.perm_configurado,0) AS perm_configurado, u.email,
+            COALESCE(u.senha_definida,1) AS senha_definida,
             (SELECT MAX(s.criado_em) FROM sessoes s WHERE s.usuario_id = u.id) AS ultimo_acesso
        FROM usuarios u ORDER BY u.nome`
-  ).all<{ id: string; nome: string; usuario: string; senha: string; admin: number; paginas: string; bloqueado: number; setor_principal: string | null; perm_configurado: number; email: string | null; ultimo_acesso: string | null }>();
+  ).all<{ id: string; nome: string; usuario: string; admin: number; paginas: string; bloqueado: number; setor_principal: string | null; perm_configurado: number; email: string | null; senha_definida: number; ultimo_acesso: string | null }>();
   return c.json(
-    results.map((u) => ({ id: u.id, nome: u.nome, usuario: u.usuario, senha: u.senha, admin: !!u.admin, paginas: JSON.parse(u.paginas || "[]"), bloqueado: !!u.bloqueado, setor_principal: u.setor_principal || null, perm_configurado: !!u.perm_configurado, email: u.email || null, ultimo_acesso: u.ultimo_acesso || null }))
+    // Em vez da senha, devolve só se a senha JÁ foi definida (pro gestor saber quem ainda precisa criar).
+    results.map((u) => ({ id: u.id, nome: u.nome, usuario: u.usuario, admin: !!u.admin, paginas: JSON.parse(u.paginas || "[]"), bloqueado: !!u.bloqueado, setor_principal: u.setor_principal || null, perm_configurado: !!u.perm_configurado, email: u.email || null, senha_definida: !!u.senha_definida, ultimo_acesso: u.ultimo_acesso || null }))
   );
 });
 
@@ -804,12 +806,18 @@ usuarios.post("/login", async (c) => {
     .first<{ id: string; nome: string; usuario: string; senha: string; admin: number; paginas: string; bloqueado: number; senha_definida: number }>();
   if (!row) return c.json({ ok: false }, 401);
   if (row.bloqueado) return c.json({ ok: false, bloqueado: true, erro: "Acesso bloqueado. Fale com o administrador." }, 403);
-  // PRIMEIRO ACESSO: usuário criado sem senha definida → a própria pessoa cria a senha agora.
-  if (!row.senha_definida) return c.json({ ok: false, primeiro_acesso: true, nome: row.nome, usuario: row.usuario });
+  const senhaInformada = (b.senha || "").trim();
+  // PRIMEIRO ACESSO: usuário sem senha definida OU com senha salva VAZIA → precisa CRIAR uma senha
+  // agora (não dá pra entrar com senha vazia). Fecha o buraco do "login com senha vazia".
+  if (!row.senha_definida || !String(row.senha || "").trim()) {
+    return c.json({ ok: false, primeiro_acesso: true, nome: row.nome, usuario: row.usuario });
+  }
+  // Senha em branco nunca loga (mesma mensagem genérica de senha errada).
+  if (!senhaInformada) return c.json({ ok: false }, 401);
   // Compara sem espaços nas pontas: a senha é SEMPRE salva com .trim(), mas o
   // teclado do celular costuma acrescentar um espaço no fim — então aqui também
   // ignoramos espaços nas pontas pra não barrar a senha certa.
-  if (row.senha !== (b.senha || "").trim()) return c.json({ ok: false }, 401);
+  if (row.senha !== senhaInformada) return c.json({ ok: false }, 401);
   return respostaLogin(c, row);
 });
 

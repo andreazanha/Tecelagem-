@@ -136,7 +136,7 @@ export function NavegadorCrm() {
     if (!contatoTitulo) { setClienteReal(null); setNaoAchou(false); setBuscandoCli(false); return; }
     let cancel = false;
     setBuscandoCli(true); setNaoAchou(false);
-    fetch("/api/clientes/resolver?q=" + encodeURIComponent(contatoTitulo), { credentials: "include" })
+    fetch("/api/clientes/resolver?q=" + encodeURIComponent(contatoTitulo), { headers: { Authorization: "Bearer " + (localStorage.getItem("token") || "") } })
       .then((r) => r.json())
       .then((j) => {
         if (cancel) return;
