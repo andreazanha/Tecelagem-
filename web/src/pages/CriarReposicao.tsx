@@ -148,10 +148,16 @@ export function CriarReposicao() {
               <div className="rp-step">2 · Produto <span className="rp-step-dim">· {filtrados.length} em {categoria || "—"}</span></div>
               <div className="rp-field">
                 <input className="rp-input" placeholder="🔎 Buscar pelo nome do produto…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-                <select className="rp-select" value={ref} onChange={(e) => { setRef(e.target.value); setGrade({}); }}>
-                  <option value="">— selecione o produto —</option>
-                  {filtrados.map((p) => <option key={p.ref} value={p.ref}>{p.nome} ({p.ref})</option>)}
-                </select>
+                <div className="rp-prodlist">
+                  {filtrados.map((p) => (
+                    <button key={p.ref} className={"rp-prodrow" + (ref === p.ref ? " on" : "")}
+                      onClick={() => { setRef(ref === p.ref ? "" : p.ref); setGrade({}); }}>
+                      <span className="rp-prodrow-nome">{p.nome}</span>
+                      <span className="rp-prodrow-ref">{p.ref}</span>
+                    </button>
+                  ))}
+                  {!filtrados.length && <div className="rp-prodlist-empty">Nenhum produto encontrado{busca ? ` para “${busca}”` : ""}.</div>}
+                </div>
               </div>
             </div>
 
@@ -310,6 +316,17 @@ const CSS = `
 .rp-input,.rp-select{ width:100%; padding:10px 12px; border:1px solid #d7dbe4; border-radius:10px; font-size:14px; background:#fff; color:var(--ink); font-family:inherit; }
 .rp-input:focus,.rp-select:focus{ outline:none; border-color:var(--b1); box-shadow:0 0 0 3px #6366f126; }
 .rp-area{ resize:vertical; min-height:42px; line-height:1.4; }
+
+/* Lista de produtos (sem dropdown nativo gigante): rola internamente, clica pra escolher. */
+.rp-prodlist{ max-height:300px; overflow-y:auto; border:1px solid var(--line); border-radius:12px; background:#fff; }
+.rp-prodrow{ display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; text-align:left; padding:10px 13px; border:none; border-bottom:1px solid #f4f5f8; background:#fff; color:var(--ink); cursor:pointer; font-family:inherit; }
+.rp-prodrow:last-child{ border-bottom:none; }
+.rp-prodrow:hover{ background:#f8fafc; }
+.rp-prodrow.on{ background:linear-gradient(100deg,var(--b1),var(--b2)); color:#fff; }
+.rp-prodrow-nome{ font-weight:700; font-size:14px; }
+.rp-prodrow-ref{ font-size:12px; font-weight:700; color:var(--muted); background:#f1f5f9; padding:2px 8px; border-radius:6px; white-space:nowrap; }
+.rp-prodrow.on .rp-prodrow-ref{ background:rgba(255,255,255,.22); color:#fff; }
+.rp-prodlist-empty{ padding:16px 13px; color:var(--muted); font-size:13.5px; }
 
 .rp-prod-hd{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
 .rp-prod-nome{ font-weight:800; font-size:17px; margin:2px 0 12px; color:var(--ink); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
