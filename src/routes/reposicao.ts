@@ -82,24 +82,26 @@ reposicao.get("/catalogo", async (c) => {
     arr.push({ comp: String(r.componente_ref || "").trim(), qtd: Math.max(1, Number(r.quantidade) || 1), tam: String(r.tamanho || "").trim() });
     receitaDe.set(k, arr);
   }
-  // Quantos kits dá pra montar nessa cor, pelo estoque das peças (null = nenhuma peça tem saldo).
-  const dispKitPorCor = (ref: string, cor: string): number | null => {
-    const rec = receitaDe.get(ref.trim().toUpperCase());
-    if (!rec || !rec.length) return null;
-    let menor = Infinity, achou = false;
-    for (const r of rec) {
-      const s = saldoDe.get(kEst(r.comp, cor, r.tam));
-      if (s != null) achou = true;
-      menor = Math.min(menor, Math.floor((s == null ? 0 : s) / r.qtd));
+  // Info de produto (nome + código→medida do tamanho) de TODOS os produtos — pras PEÇAS do kit.
+  const prodInfo = new Map<string, { nome: string; tamMap: Map<string, string> }>();
+  for (const p of results || []) {
+    const r = String(p.ref || "").trim().toUpperCase();
+    if (!r) continue;
+    const tamMap = new Map<string, string>();
+    for (const t of parseJsonArr<TamErp>(p.tamanhos)) {
+      const cod = String(t.tamanho || t.medida || "").trim().toUpperCase();
+      const med = String(t.medida || t.tamanho || "").trim();
+      if (cod) tamMap.set(cod, med);
     }
-    return achou ? Math.max(0, menor === Infinity ? 0 : menor) : null;
-  };
+    prodInfo.set(r, { nome: String(p.nome || p.ref || "").trim(), tamMap });
+  }
 
   // Lista de produtos (por NOME). Mesma estrutura nas DUAS categorias:
-  //   CATEGORIA → PRODUTO (nome) → CORES, cada cor com seus TAMANHOS (código/medida,
-  //   SKU = ref, saldo disponível quando houver, e campo pra quantidade a repor).
-  //   • ED… = EDIÇÃO LIMITADA (por cor × tamanho).  • KT… = PRONTA ENTREGA (por kit).
-  type Variacao = { codigo: string; medida: string; preco: number; saldo: number | null };
+  //   CATEGORIA → PRODUTO (nome) → CORES → variações:
+  //     • Almofada (ED) → os TAMANHOS dela (50X50…), SKU = própria ref.
+  //     • Kit (KT) → as PEÇAS da receita (peseira/manta 70X220 + almofadas), cada peça com
+  //       seu nome+tamanho, SEU SKU (ref da peça) e o disponível daquela peça no Syntech.
+  type Variacao = { sku: string; codigo: string; label: string; medida: string; preco: number; saldo: number | null };
   type Prod = {
     ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
     cores: { nome: string; numero: number | null; tamanhos: Variacao[] }[];
@@ -110,32 +112,41 @@ reposicao.get("/catalogo", async (c) => {
     const ref = String(p.ref || "").trim();
     if (!ref || !ehEstoque(ref)) continue;                 // só KT/ED
     const kit = ehKit(ref, temReceita.has(ref.toUpperCase()));
-    // Tamanhos REAIS do produto (tanto kit quanto almofada mostram o tamanho).
-    const tamanhos = parseJsonArr<TamErp>(p.tamanhos)
-      .map((t) => {
-        const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
-        let medida = String(t.medida || t.tamanho || "").trim();
-        if (medida.length > 14) medida = codigo;     // medida longa (composição do kit) → usa o código
-        return { codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
-      })
-      .filter((t) => t.codigo);
-    const tams = tamanhos.length ? tamanhos : [{ codigo: "UN", medida: "Único", preco: 0 }];
+    const rec = kit ? (receitaDe.get(ref.toUpperCase()) || []) : [];
+
+    type Base = { sku: string; codigo: string; label: string; medida: string; preco: number };
+    let base: Base[];
+    if (kit && rec.length) {
+      // PEÇAS do kit (da receita): nome da peça + tamanho; SKU = ref da peça.
+      base = rec.map((r) => {
+        const info = prodInfo.get(r.comp.toUpperCase());
+        const medida = info?.tamMap.get(r.tam.trim().toUpperCase()) || r.tam || "UN";
+        const nome = info?.nome || r.comp;
+        return { sku: r.comp, codigo: (r.tam || "UN").slice(0, 10), label: `${nome}${medida ? " " + medida : ""}`.trim(), medida, preco: 0 };
+      });
+    } else {
+      // Tamanhos do próprio produto (almofada; ou kit sem receita cadastrada).
+      const tamanhos = parseJsonArr<TamErp>(p.tamanhos)
+        .map((t) => {
+          const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
+          let medida = String(t.medida || t.tamanho || "").trim();
+          if (medida.length > 14) medida = codigo;     // medida longa (composição) → usa o código
+          return { sku: ref, codigo, label: medida || codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
+        })
+        .filter((t) => t.codigo);
+      base = tamanhos.length ? tamanhos : [{ sku: ref, codigo: "UN", label: "Único", medida: "Único", preco: 0 }];
+    }
+
     const cores = parseJsonArr<CorErp>(p.cores)
       .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
       .filter((cc) => cc.nome)
-      .map((cc) => {
-        // Kit: disponível (por cor) = quantos kits dá pra montar com as peças (mesmo pra todos os tamanhos).
-        const kitDisp = kit ? dispKitPorCor(ref, cc.nome) : null;
-        return {
-          ...cc,
-          tamanhos: tams.map((t) => {
-            let saldo: number | null;
-            if (kit) saldo = kitDisp;
-            else { const s = saldoDe.get(kEst(ref, cc.nome, t.codigo)); saldo = s == null ? null : Math.round(s); }
-            return { ...t, saldo };
-          }),
-        };
-      });
+      .map((cc) => ({
+        ...cc,
+        tamanhos: base.map((b) => {
+          const s = saldoDe.get(kEst(b.sku, cc.nome, b.codigo));
+          return { ...b, saldo: s == null ? null : Math.round(s) };
+        }),
+      }));
     const categoria = /^ED/i.test(ref) ? "Edição Limitada" : "Pronta Entrega";
     produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores });
   }
