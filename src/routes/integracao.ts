@@ -399,9 +399,12 @@ integracao.post("/carteira-codigos", async (c) => {
     const precisaCod = !!cod && !alvo.cod;
     if (!precisaRep && !precisaCod) continue; // já está tudo certo
     if (precisaCod) codPreenchidos++;
-    if (precisaRep && precisaCod) stmts.push(c.env.DB.prepare("UPDATE clientes SET rep_codigo = ?, codigo_erp = ? WHERE id = ?").bind(guia, cod, alvo.id));
-    else if (precisaRep) stmts.push(c.env.DB.prepare("UPDATE clientes SET rep_codigo = ? WHERE id = ?").bind(guia, alvo.id));
-    else stmts.push(c.env.DB.prepare("UPDATE clientes SET codigo_erp = ? WHERE id = ?").bind(cod, alvo.id));
+    // Ao casar com o Syntech (ganha código/representante), o cliente é real → já APROVA
+    // (menos se recusado de propósito), pra não ficar pendente na fila à toa.
+    const apr = ", loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END";
+    if (precisaRep && precisaCod) stmts.push(c.env.DB.prepare(`UPDATE clientes SET rep_codigo = ?, codigo_erp = ?${apr} WHERE id = ?`).bind(guia, cod, alvo.id));
+    else if (precisaRep) stmts.push(c.env.DB.prepare(`UPDATE clientes SET rep_codigo = ?${apr} WHERE id = ?`).bind(guia, alvo.id));
+    else stmts.push(c.env.DB.prepare(`UPDATE clientes SET codigo_erp = ?${apr} WHERE id = ?`).bind(cod, alvo.id));
   }
   let aplicados = 0;
   for (let i = 0; i < stmts.length; i += 50) {
@@ -457,15 +460,20 @@ integracao.post("/clientes-sync", async (c) => {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
       const sets: string[] = [], binds: unknown[] = [];
-      if (!alvo.codigo_erp && cod) { sets.push("codigo_erp=?"); binds.push(cod); }
-      if (!alvo.rep_codigo && guia && guia !== "0") { sets.push("rep_codigo=?"); binds.push(guia); }
+      const ganhouCodigo = !alvo.codigo_erp && cod;
+      const ganhouRep = !alvo.rep_codigo && guia && guia !== "0";
+      if (ganhouCodigo) { sets.push("codigo_erp=?"); binds.push(cod); }
+      if (ganhouRep) { sets.push("rep_codigo=?"); binds.push(guia); }
       if (!soDig(alvo.whatsapp) && wpp) { sets.push("whatsapp=?"); binds.push(wpp); }
       if (!soDig(alvo.telefone) && fone) { sets.push("telefone=?"); binds.push(fone); }
+      // Ao ganhar código do Syntech ou representante, o cliente é real → APROVA (menos se recusado).
+      if (ganhouCodigo || ganhouRep) sets.push("loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END");
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
     } else {
       criados++;
+      // Veio do Syntech (tem código) → já entra APROVADO (não fica pendente na fila).
       stmts.push(c.env.DB.prepare(
-        "INSERT INTO clientes (id, nome, fantasia, cnpj, cidade, uf, telefone, whatsapp, representante, codigo_erp, rep_codigo, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'syntech')"
+        "INSERT INTO clientes (id, nome, fantasia, cnpj, cidade, uf, telefone, whatsapp, representante, codigo_erp, rep_codigo, origem, loja_status) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'syntech', 'aprovado')"
       ).bind(uid(), nome, txt(r.fantasia) || null, cnpjD || null, txt(r.cidade) || null, txt(r.uf).toUpperCase().slice(0, 2) || null, fone || null, wpp || null, txt(r.representante) || null, cod || null, (guia && guia !== "0") ? guia : null));
     }
   }
