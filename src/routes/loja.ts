@@ -17,7 +17,7 @@ import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from 
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite } from "./integracao";
-import { usuarioLogado } from "../sessao";
+import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 
 export const loja = new Hono<{ Bindings: Env }>();
@@ -111,6 +111,46 @@ async function coresLojaPdf(env: Env, nomes: string[]): Promise<Record<string, {
 // com a equipe). Reexporta hashSenha porque outras rotas (clientes) importam daqui.
 export { hashSenha };
 
+// ── SESSÃO DA LOJA (cliente/representante) — identidade pelo SERVIDOR, não pela URL ──────────────
+// O login cria um "crachá" (token) na tabela loja_sessoes e manda num cookie HttpOnly. As rotas de
+// dados leem a identidade DESTA sessão (quem é o cliente/representante), ignorando qualquer CNPJ/rep
+// que venha na URL. Assim ninguém vê pedido de outro CNPJ só trocando o parâmetro.
+const COOKIE_LOJA = "bt_loja";
+const setCookieLoja = (t: string) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+
+async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null): Promise<string> {
+  const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
+  await env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, ?, ?, ?, datetime('now','+30 days'))").bind(token, tipo, ref, nome || null).run();
+  env.DB.prepare("DELETE FROM loja_sessoes WHERE expira_em < datetime('now')").run().catch(() => {}); // faxina das expiradas
+  return token;
+}
+type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null };
+async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
+  const tok = lerCookie(c.req.header("cookie"), COOKIE_LOJA);
+  if (!tok) return null;
+  const r = await c.env.DB.prepare("SELECT tipo, ref, nome FROM loja_sessoes WHERE token = ? AND expira_em > datetime('now')")
+    .bind(tok).first<{ tipo: string; ref: string; nome: string | null }>().catch(() => null);
+  if (!r || (r.tipo !== "cliente" && r.tipo !== "rep")) return null;
+  return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome };
+}
+async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
+  const tok = lerCookie(c.req.header("cookie"), COOKIE_LOJA);
+  if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
+}
+// O representante (id da sessão) pode montar pedido para ESTE cliente? (mesma regra da carteira:
+// ve_todos vê todos; senão bate rep_codigo, ou representante pelo nome quando não tem rep_codigo.)
+async function repVeCliente(env: Env, repId: string, cliRepCodigo: string, cliRepresentante: string): Promise<boolean> {
+  const rep = await env.DB.prepare("SELECT COALESCE(nome,'') AS nome, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(ve_todos,0) AS ve_todos FROM representantes WHERE id=? LIMIT 1")
+    .bind(repId).first<{ nome: string; codigo_erp: string; ve_todos: number }>().catch(() => null);
+  if (!rep) return false;
+  if (Number(rep.ve_todos) === 1) return true;
+  const cod = String(rep.codigo_erp || "").trim();
+  if (cod && String(cliRepCodigo || "").trim() === cod) return true;
+  if (!String(cliRepCodigo || "").trim() && String(cliRepresentante || "").trim().toLowerCase() === String(rep.nome || "").trim().toLowerCase()) return true;
+  return false;
+}
+
 type ItemLoja = {
   cod?: string; medida?: string; corNome?: string; corId?: string;
   qtd?: number | string; preco?: number | string; regiao?: string; nome?: string; grupo?: string;
@@ -149,6 +189,9 @@ loja.post("/entrar", async (c) => {
   const okIndividual = senha.length > 0 && !!cli.senha_hash && (await conferirSenha(senha, cli.senha_hash));
   if (!okPadrao && !okIndividual) return credInvalidas();
 
+  // Cria a SESSÃO do cliente (crachá no servidor) e manda num cookie HttpOnly.
+  const tokenSess = await criarSessaoLoja(c.env, "cliente", cnpjDig, cli.nome || null);
+  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
   return c.json({
     ok: true, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
@@ -159,7 +202,10 @@ loja.post("/entrar", async (c) => {
 // SESSÃO — ao recarregar a loja, confirma rapidinho (sem senha) o estado do cliente já logado:
 // nome, região e se está liberado (o gestor pode ter aprovado nesse meio tempo).
 loja.get("/sessao", async (c) => {
-  const cnpjDig = soDigitos(c.req.query("cnpj"));
+  // Identidade pela SESSÃO (cookie), não pela URL. Sem sessão de cliente válida → não logado.
+  const s = await sessaoLoja(c);
+  if (!s || s.tipo !== "cliente") return c.json({ ok: false });
+  const cnpjDig = s.ref;
   if (cnpjDig.length < 11) return c.json({ ok: false });
   const cli = await c.env.DB.prepare(
     "SELECT nome, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
@@ -173,6 +219,13 @@ loja.get("/sessao", async (c) => {
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });
+});
+
+// SAIR — encerra a sessão da loja (cliente OU rep): apaga o crachá do banco e o cookie.
+loja.post("/sair", async (c) => {
+  await apagarSessaoLoja(c.env, c);
+  c.header("Set-Cookie", apagarCookieLoja(), { append: true });
+  return c.json({ ok: true });
 });
 
 // LINK DE ACESSO — o gestor gera um link com token e envia pro cliente. Ao abrir, o cliente
@@ -252,13 +305,17 @@ loja.post("/rep-entrar", async (c) => {
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
   if (!rep.senha_hash) return c.json({ erro: "sem_senha", msg: "Seu acesso ainda não tem senha. Abra o link que a Big Tricot te enviou para criar a sua senha." }, 401);
   if (!senha || !(await conferirSenha(senha, rep.senha_hash))) return credRep();
+  // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
+  const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
+  c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
   return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Recarregar a sessão do rep (sem senha): devolve a carteira atualizada.
 loja.get("/rep-carteira", async (c) => {
-  const id = String(c.req.query("rep") || "").trim();
-  if (!id) return c.json({ ok: false });
+  const s = await sessaoLoja(c);
+  if (!s || s.tipo !== "rep") return c.json({ ok: false });
+  const id = s.ref;
   const rep = await c.env.DB.prepare(
     "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE id=? LIMIT 1"
   ).bind(id).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
@@ -269,8 +326,9 @@ loja.get("/rep-carteira", async (c) => {
 // Vendas do representante (mini painel): soma por mês dos últimos 6 meses + KPIs do mês
 // atual. Só pedidos REAIS do rep logado — exclui rascunho/em-espera (não é venda efetuada).
 loja.get("/rep-vendas", async (c) => {
-  const id = String(c.req.query("rep") || "").trim();
-  if (!id) return c.json({ ok: false });
+  const s = await sessaoLoja(c);
+  if (!s || s.tipo !== "rep") return c.json({ ok: false });
+  const id = s.ref;
   const rep = await c.env.DB.prepare(
     "SELECT id, nome, COALESCE(ativo,1) AS ativo FROM representantes WHERE id=? LIMIT 1"
   ).bind(id).first<{ id: string; nome: string; ativo: number }>();
@@ -407,8 +465,10 @@ loja.post("/rep-cadastrar-cliente", async (c) => {
   let b: Record<string, string> = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const s = (k: string) => String(b[k] ?? "").trim();
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return c.json({ erro: "rep_invalido", msg: "Sessão do representante inválida. Entre de novo." }, 401);
   const rep = await c.env.DB.prepare("SELECT id, nome, COALESCE(ativo,1) AS ativo FROM representantes WHERE id=? LIMIT 1")
-    .bind(s("rep_id")).first<{ id: string; nome: string; ativo: number }>();
+    .bind(sess.ref).first<{ id: string; nome: string; ativo: number }>();
   if (!rep || Number(rep.ativo) === 0) return c.json({ erro: "rep_invalido", msg: "Sessão do representante inválida. Entre de novo." }, 401);
   const cnpjDig = soDigitos(b.cnpj);
   const nome = s("nome"), cidade = s("cidade"), uf = s("uf").toUpperCase().slice(0, 2);
@@ -446,8 +506,9 @@ loja.post("/rep-cadastrar-cliente", async (c) => {
 // "Meus pedidos" do REPRESENTANTE: pedidos que ele montou (vendedor = nome do rep),
 // com status amigável do nosso fluxo (em espera / enviado / aprovado / no Syntech).
 loja.get("/rep-pedidos", async (c) => {
-  const repId = String(c.req.query("rep") || "").trim();
-  if (!repId) return c.json({ pedidos: [] });
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return c.json({ pedidos: [] });
+  const repId = sess.ref;
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ pedidos: [] });
   const { results: peds } = await c.env.DB.prepare(
@@ -487,8 +548,10 @@ loja.get("/rep-pedidos", async (c) => {
 // Ação do rep num pedido EM ESPERA (rascunho): enviar à Big ou excluir.
 loja.post("/rep-pedido-acao", async (c) => {
   const b = await c.req.json().catch(() => ({})) as { rep?: string; pedido_id?: string; acao?: string; cod_prazo?: string; forma_desc?: string };
-  const repId = String(b.rep || "").trim(); const pid = String(b.pedido_id || "").trim(); const acao = String(b.acao || "").trim();
-  if (!repId || !pid) return c.json({ erro: "faltam_dados" }, 400);
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return c.json({ erro: "rep_invalido" }, 403);
+  const repId = sess.ref; const pid = String(b.pedido_id || "").trim(); const acao = String(b.acao || "").trim();
+  if (!pid) return c.json({ erro: "faltam_dados" }, 400);
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const ped = await c.env.DB.prepare(
@@ -566,8 +629,10 @@ loja.post("/rep-pedido-acao", async (c) => {
 // formato do carrinho, pro rep adicionar mais produtos e salvar de novo o mesmo rascunho.
 loja.get("/rep-pedido-itens", async (c) => {
   const id = String(c.req.query("id") || "").trim();
-  const repId = String(c.req.query("rep") || "").trim();
-  if (!id || !repId) return c.json({ erro: "faltam_dados" }, 400);
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return c.json({ erro: "rep_invalido" }, 403);
+  const repId = sess.ref;
+  if (!id) return c.json({ erro: "faltam_dados" }, 400);
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const ped = await c.env.DB.prepare(
@@ -598,8 +663,10 @@ loja.get("/rep-pedido-itens", async (c) => {
 // valor unitário e total. Funciona pra qualquer pedido do rep (rascunho/enviado/etc.).
 loja.get("/rep-pedido-detalhe", async (c) => {
   const id = String(c.req.query("id") || "").trim();
-  const repId = String(c.req.query("rep") || "").trim();
-  if (!id || !repId) return c.json({ erro: "faltam_dados" }, 400);
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return c.json({ erro: "rep_invalido" }, 403);
+  const repId = sess.ref;
+  if (!id) return c.json({ erro: "faltam_dados" }, 400);
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const ped = await c.env.DB.prepare(
@@ -672,9 +739,13 @@ loja.post("/pedido", async (c) => {
   let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido", msg: "Não consegui ler o pedido." }, 400); }
 
-  const cnpjDig = soDigitos(body.cnpj);
-  const vendedor = String(body.vendedor || "").trim().slice(0, 80) || null; // nome do representante (quando o rep monta)
-  const ehRep = !!vendedor;
+  // Identidade pela SESSÃO (cookie), não pela URL/corpo: cliente monta pro PRÓPRIO CNPJ;
+  // representante monta pro cliente escolhido (CNPJ do corpo), mas só se for da carteira dele.
+  const sess = await sessaoLoja(c);
+  if (!sess) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
+  const ehRep = sess.tipo === "rep";
+  const cnpjDig = ehRep ? soDigitos(body.cnpj) : sess.ref;
+  const vendedor = ehRep ? (String(sess.nome || "").trim().slice(0, 80) || null) : null;
   // acao: 'espera' = rascunho (não vai pro Syntech) · 'enviar' = manda (rep: aguarda aprovação da Big)
   const acao = body.acao === "espera" ? "espera" : "enviar";
   const codPrazo = String(body.cod_prazo || "").trim().slice(0, 20) || null;
@@ -689,12 +760,16 @@ loja.post("/pedido", async (c) => {
 
   // 1) cliente pelo CNPJ (comparando só os dígitos), não bloqueado E liberado (aprovado)
   const cli = await c.env.DB.prepare(
-    "SELECT id, nome, cnpj, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status FROM clientes " +
+    "SELECT id, nome, cnpj, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; loja_status: string }>();
+  ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
+  // Representante só monta pedido pra cliente da CARTEIRA dele (defesa no servidor, não só na tela).
+  if (ehRep && !(await repVeCliente(c.env, sess.ref, cli.rep_codigo, cli.representante))) {
+    return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  }
 
   // Rep editando um rascunho existente ("em espera"): confere que o pedido é dele e ainda é rascunho.
   if (pedidoEditar) {
@@ -908,8 +983,10 @@ loja.get("/carrinho-status", async (c) => {
     "FROM pedidos p LEFT JOIN clientes cl ON cl.id=p.cliente_id WHERE p.id=? AND p.canal='loja_b2b' LIMIT 1"
   ).bind(pid).first<{ id: string; sync: string; exp: string | null; ini: string | null; prorr: number; vend: string; cnpj: string }>();
   if (!row) return c.json({ ok: true, existe: false, ativo: false, agora }); // foi esvaziado (expirou/limpou)
-  const cnpjDig = soDigitos(c.req.query("cnpj"));
-  const vendedor = String(c.req.query("vendedor") || "").trim();
+  // Dono vem da SESSÃO (cookie), não da URL: cliente pelo CNPJ da sessão, rep pelo nome da sessão.
+  const s = await sessaoLoja(c);
+  const cnpjDig = s?.tipo === "cliente" ? s.ref : "";
+  const vendedor = s?.tipo === "rep" ? String(s.nome || "").trim() : "";
   const donoOk = vendedor
     ? row.vend.trim().toLowerCase() === vendedor.toLowerCase()
     : (cnpjDig.length >= 11 && soDigitos(row.cnpj) === cnpjDig);
@@ -934,8 +1011,9 @@ loja.post("/carrinho-limpar", async (c) => {
   try { b = await c.req.json(); } catch { return c.json({ ok: true }); }
   const pid = String(b.pedido_id || "").trim().slice(0, 40);
   if (!pid) return c.json({ ok: true }); // nada pra limpar
-  const cnpjDig = soDigitos(b.cnpj);
-  const vendedor = String(b.vendedor || "").trim();
+  const s = await sessaoLoja(c);
+  const cnpjDig = s?.tipo === "cliente" ? s.ref : "";
+  const vendedor = s?.tipo === "rep" ? String(s.nome || "").trim() : "";
   const ped = await c.env.DB.prepare(
     "SELECT p.id, COALESCE(p.erp_sync_status,'') AS sync, COALESCE(p.vendedor,'') AS vend, COALESCE(cl.cnpj,'') AS cnpj " +
     "FROM pedidos p LEFT JOIN clientes cl ON cl.id=p.cliente_id WHERE p.id=? AND p.canal='loja_b2b' LIMIT 1"
@@ -965,7 +1043,8 @@ loja.get("/prazos", async (c) => {
 // PDF do pedido (pro rep enviar ao cliente / cliente baixar). Escopado por CNPJ (dígitos).
 loja.get("/pedido-pdf/:id", async (c) => {
   const id = c.req.param("id");
-  const cnpjDig = soDigitos(c.req.query("cnpj"));
+  const s = await sessaoLoja(c);
+  if (!s) return c.json({ erro: "nao_autorizado" }, 401);
   const ped = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.vendedor, p.valor_total, p.created_at,
             COALESCE(p.loja_forma_desc,'') AS forma, COALESCE(p.observacao,'') AS obs,
@@ -974,8 +1053,11 @@ loja.get("/pedido-pdf/:id", async (c) => {
        FROM pedidos p WHERE p.id=? AND p.canal='loja_b2b'`
   ).bind(id).first<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; vendedor: string | null; valor_total: number | null; created_at: string | null; forma: string; obs: string; fase: string; sync: string; liberado: number; erp_numero: number | null; aprovado: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado" }, 404);
-  // segurança leve: se veio CNPJ, tem que bater com o do pedido.
-  if (cnpjDig && soDigitos(ped.cliente_cnpj) !== cnpjDig) return c.json({ erro: "nao_autorizado" }, 403);
+  // Dono pela SESSÃO: cliente só vê o PDF do próprio pedido; rep só dos pedidos que ele fez.
+  const donoOk = s.tipo === "cliente"
+    ? soDigitos(ped.cliente_cnpj) === s.ref
+    : String(ped.vendedor || "").trim().toLowerCase() === String(s.nome || "").trim().toLowerCase();
+  if (!donoOk) return c.json({ erro: "nao_autorizado" }, 403);
   const { results: itensRaw } = await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
@@ -1096,13 +1178,20 @@ loja.post("/cadastro", async (c) => {
 // ÁREA DO CLIENTE — "Meus pedidos": lista os pedidos da loja daquele CNPJ (público,
 // escopado pelo CNPJ em dígitos). Mostra situação amigável + itens (como o cliente pediu).
 loja.get("/meus-pedidos", async (c) => {
-  const cnpj = soDigitos(c.req.query("cnpj"));
+  // Identidade pela SESSÃO: cliente vê os PRÓPRIOS pedidos; rep vê os pedidos QUE ELE fez
+  // para o cliente escolhido (filtra pelo vendedor = nome do rep).
+  const s = await sessaoLoja(c);
+  if (!s) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
+  const cnpj = s.tipo === "cliente" ? s.ref : soDigitos(c.req.query("cnpj"));
   if (cnpj.length < 11) return c.json({ erro: "cnpj_invalido", msg: "CNPJ inválido." }, 400);
+  const filtroRep = s.tipo === "rep" ? " AND LOWER(TRIM(COALESCE(vendedor,''))) = LOWER(TRIM(?)) " : "";
+  const binds: unknown[] = [cnpj];
+  if (s.tipo === "rep") binds.push(String(s.nome || ""));
   const { results: peds } = await c.env.DB.prepare(
     "SELECT id, erp_numero, valor_total, data_pedido, created_at, reserva_expira_em, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado " +
-    "FROM pedidos WHERE canal='loja_b2b' AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " +
+    "FROM pedidos WHERE canal='loja_b2b' AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
     "ORDER BY created_at DESC LIMIT 60"
-  ).bind(cnpj).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string }>();
+  ).bind(...binds).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string }>();
   if (!peds.length) return c.json({ pedidos: [] });
   // Nome do cliente dono do CNPJ (fantasia > razão social do cadastro) — pro rep identificar.
   const cliCad = await c.env.DB.prepare(
@@ -1149,16 +1238,16 @@ loja.get("/meus-pedidos", async (c) => {
 // (tem que falar com a Big). Solta a reserva de estoque e marca o pedido como 'cancelado'.
 loja.post("/meus-pedidos/:id/cancelar", async (c) => {
   const id = c.req.param("id");
-  const b = await c.req.json<{ cnpj?: string }>().catch(() => ({} as { cnpj?: string }));
-  const cnpj = soDigitos(b.cnpj);
-  if (cnpj.length < 11) return c.json({ erro: "cnpj_invalido", msg: "CNPJ inválido." }, 400);
+  const s = await sessaoLoja(c);
+  if (!s) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
   const ped = await c.env.DB.prepare(
-    "SELECT COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, " +
+    "SELECT COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(vendedor,'') AS vendedor, " +
     "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') AS cnpjped " +
     "FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
-  ).bind(id).first<{ sync: string; aprovado: string; cnpjped: string }>();
+  ).bind(id).first<{ sync: string; aprovado: string; vendedor: string; cnpjped: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado" }, 404);
-  if (ped.cnpjped !== cnpj) return c.json({ erro: "nao_autorizado" }, 403);
+  const donoOk = s.tipo === "cliente" ? (ped.cnpjped === s.ref) : (ped.vendedor.trim().toLowerCase() === String(s.nome || "").trim().toLowerCase());
+  if (!donoOk) return c.json({ erro: "nao_autorizado" }, 403);
   if (String(ped.aprovado || "").trim()) return c.json({ erro: "ja_aprovado", msg: "Esse pedido já foi aprovado pela Big Tricot e está em produção. Fale com a gente para cancelar." }, 409);
   if (!["enviado", "pendente", "erro", "rascunho"].includes(String(ped.sync))) return c.json({ erro: "nao_cancelavel", msg: "Esse pedido não pode mais ser cancelado por aqui." }, 409);
   await c.env.DB.batch([
@@ -1172,16 +1261,16 @@ loja.post("/meus-pedidos/:id/cancelar", async (c) => {
 // o estoque reservado. Só enquanto está "Enviado para a Big Tricot" (enviado e ainda não aprovado).
 loja.post("/meus-pedidos/:id/aprovar", async (c) => {
   const id = c.req.param("id");
-  const b = await c.req.json<{ cnpj?: string }>().catch(() => ({} as { cnpj?: string }));
-  const cnpj = soDigitos(b.cnpj);
-  if (cnpj.length < 11) return c.json({ erro: "cnpj_invalido", msg: "CNPJ inválido." }, 400);
+  const s = await sessaoLoja(c);
+  if (!s) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
   const ped = await c.env.DB.prepare(
-    "SELECT COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, " +
+    "SELECT COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(vendedor,'') AS vendedor, " +
     "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') AS cnpjped " +
     "FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
-  ).bind(id).first<{ sync: string; aprovado: string; cnpjped: string }>();
+  ).bind(id).first<{ sync: string; aprovado: string; vendedor: string; cnpjped: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado" }, 404);
-  if (ped.cnpjped !== cnpj) return c.json({ erro: "nao_autorizado" }, 403);
+  const donoOk = s.tipo === "cliente" ? (ped.cnpjped === s.ref) : (ped.vendedor.trim().toLowerCase() === String(s.nome || "").trim().toLowerCase());
+  if (!donoOk) return c.json({ erro: "nao_autorizado" }, 403);
   if (String(ped.aprovado || "").trim()) return c.json({ ok: true, jaAprovado: true });
   if (!["enviado", "pendente"].includes(String(ped.sync))) return c.json({ erro: "nao_aprovavel", msg: "Esse pedido não pode ser aprovado agora." }, 409);
   // aprovado_erp_em → "Aprovado"; erp_liberado=1 → libera o envio pro Syntech (sem esperar o gestor).

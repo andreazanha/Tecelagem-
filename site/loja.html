@@ -1877,7 +1877,7 @@
        Para sair do modal, use o botão de fechar (X) ou faça login normalmente. */
     document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ var o=document.getElementById("entrada"); if(o && o.style.display!=="none" && !ehPortalRep()) fecharEntrada(); } });
   })();
-  function sairLoja(){ try{ localStorage.removeItem("bt_cli"); localStorage.removeItem("bt_cnpj"); }catch(e){} LIBERADO=false; TOKEN_ACESSO=""; mostrarSaudacao(""); atualizarAvisoLib(); render(); mostrarEnt(); abrirEntrada(); }
+  function sairLoja(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_cli"); localStorage.removeItem("bt_cnpj"); }catch(e){} LIBERADO=false; TOKEN_ACESSO=""; mostrarSaudacao(""); atualizarAvisoLib(); render(); mostrarEnt(); abrirEntrada(); }
   function entrarLoja(){
     var inp=document.getElementById("entCnpj"); var inps=document.getElementById("entSenha"); var msg=document.getElementById("entMsg"); var btn=document.getElementById("entBtn");
     var cnpj=(inp&&inp.value||"").trim(); var dig=cnpj.replace(/\D+/g,""); var senha=(inps&&inps.value||"");
@@ -2373,7 +2373,7 @@
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Enviar cadastro"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
-  function repSair(){ try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; try{ location.href=location.pathname; return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
+  function repSair(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; try{ location.href=location.pathname; return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
   document.getElementById("repBtn").addEventListener("click",repEntrar);
   document.getElementById("repSenha").addEventListener("keydown",function(e){ if(e.key==="Enter") repEntrar(); });
   // "Esqueci minha senha" do rep: NÃO troca a senha na hora (seria perigoso). Pede ao servidor
