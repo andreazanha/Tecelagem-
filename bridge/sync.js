@@ -1117,21 +1117,21 @@ async function gravarUmPedido(db, p) {
         String(valorTotal.toFixed(2)), // 2  VALOR
         hoje,                          // 3  DATA_ENTR
         String(codCli),                // 4  COD_CLI
-        "Pedido Loja B2B (site)",      // 5  OBS_PED
-        codPrazo || null,              // 6  COD_PRAZO (NULL se o cliente não tem prazo)
+        (p.reposicao ? "Reposicao de estoque (Big Tricot)" : "Pedido Loja B2B (site)"), // 5 OBS_PED
+        (p.reposicao ? "9" : (codPrazo || null)), // 6 COD_PRAZO (reposição: 9 = "não gera título", definido pelo Sergio)
         "A",                           // 7  OPCAO_PRECO (atacado)
         (p.cod_guia != null && String(p.cod_guia).trim() !== "") ? String(p.cod_guia).trim() : null, // 8 GUIA = representante (p/ comissão no Syntech)
         frete,                         // 9  FRETE (0 CIF / 1 FOB)
         null,                          // 10 COD_DIG
         null,                          // 11 COD_VEND
         null,                          // 12 COD_TRANSP
-        null,                          // 13 FORMA_PAGTO
+        (p.reposicao ? "5" : null),    // 13 FORMA_PAGTO (reposição: 5 = transferência, definido pelo Sergio)
         hoje,                          // 14 DATA_ALT_REG (data)
         null,                          // 15 IMEI (nulo obrigatório)
         null,                          // 16 CLASSIF_PED
         "0",                           // 17 DESCONTO
         "0",                           // 18 VALOR_FRETE
-        "Loja B2B",                    // 19 NOME_APP
+        (p.reposicao ? "Reposicao" : "Loja B2B"), // 19 NOME_APP
       ]);
     numero = cab && cab[0] ? (cab[0].NUMERO != null ? cab[0].NUMERO : cab[0].VNUMERO) : null;
     if (!numero) throw new Error("APP_PEDIDO_INSERT_V2 não devolveu o NÚMERO");
