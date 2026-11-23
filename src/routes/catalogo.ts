@@ -5,6 +5,7 @@ import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie } from "../sessao";
+import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
 // Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
 const setCookieSessao = (token: string) => `${COOKIE_SESSAO}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
@@ -733,8 +734,9 @@ usuarios.post("/", async (c) => {
     .bind(usuario)
     .first<{ id: string; senha: string }>();
   // Senha vazia é PERMITIDA: o usuário cria a própria senha no 1º acesso (senha_definida=0).
-  // Editar sem digitar senha mantém a atual (não pede senha à toa).
-  const senha = b.senha && b.senha.trim() ? b.senha.trim() : ex?.senha || "";
+  // Editar sem digitar senha mantém a atual (não pede senha à toa). Quando o admin DIGITA uma
+  // senha, ela é guardada em HASH (nunca em texto puro).
+  const senha = b.senha && b.senha.trim() ? await hashSenha(b.senha.trim()) : (ex?.senha || "");
   const id = ex?.id || b.id || crypto.randomUUID();
   const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
   const admin = b.admin ? 1 : 0;
@@ -820,10 +822,15 @@ usuarios.post("/login", async (c) => {
   }
   // Senha em branco nunca loga (mesma mensagem genérica de senha errada).
   if (!senhaInformada) return c.json({ ok: false }, 401);
-  // Compara sem espaços nas pontas: a senha é SEMPRE salva com .trim(), mas o
-  // teclado do celular costuma acrescentar um espaço no fim — então aqui também
-  // ignoramos espaços nas pontas pra não barrar a senha certa.
-  if (row.senha !== senhaInformada) return c.json({ ok: false }, 401);
+  // Confere a senha: se já está em HASH (pbkdf2), compara pelo hash; se ainda está em TEXTO PURO
+  // (legado), compara direto. Compara sem espaços nas pontas (o teclado do celular às vezes põe um
+  // espaço no fim). Ao acertar com texto puro, MIGRA pra hash na hora (uma vez só).
+  const guardada = String(row.senha || "");
+  const ok = ehHash(guardada) ? await conferirSenha(senhaInformada, guardada) : (guardada === senhaInformada);
+  if (!ok) return c.json({ ok: false }, 401);
+  if (!ehHash(guardada)) {
+    try { await c.env.DB.prepare("UPDATE usuarios SET senha=? WHERE id=?").bind(await hashSenha(senhaInformada), row.id).run(); } catch { /* migra na próxima */ }
+  }
   return respostaLogin(c, row);
 });
 
@@ -851,7 +858,7 @@ usuarios.post("/definir-senha", async (c) => {
   if (!row) return c.json({ ok: false }, 401);
   if (row.bloqueado) return c.json({ ok: false, bloqueado: true, erro: "Acesso bloqueado. Fale com o administrador." }, 403);
   if (row.senha_definida) return c.json({ ok: false, ja_definida: true, erro: "Este usuário já tem senha. Faça login normalmente." }, 400);
-  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1 WHERE id = ?").bind(senha, row.id).run();
+  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1 WHERE id = ?").bind(await hashSenha(senha), row.id).run();
   return respostaLogin(c, row);
 });
 
