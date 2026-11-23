@@ -27,7 +27,7 @@ import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-a
 import { enviarWhatsapp } from "./routes/atendimento";
 import { loja } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
-import { usuarioLogado } from "./sessao";
+import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { chat } from "./routes/chat";
@@ -94,7 +94,7 @@ app.use("/api/*", cors({
 function rotaPublica(path: string): boolean {
   // Tela de login (equipe) e saúde do serviço.
   if (path === "/api/health") return true;
-  if (path === "/api/usuarios/login" || path === "/api/usuarios/definir-senha" || path === "/api/usuarios/por-setor") return true;
+  if (path === "/api/usuarios/login" || path === "/api/usuarios/definir-senha" || path === "/api/usuarios/por-setor" || path === "/api/usuarios/logout") return true;
   // Notificações push (service worker / navegador).
   if (path === "/api/push/public-key" || path === "/api/push/subscribe" || path === "/api/push/unsubscribe") return true;
   // Webhook do WhatsApp (Z-API) — chamado pela Z-API, sem login.
@@ -115,7 +115,15 @@ app.use("/api/*", async (c, next) => {
   if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
-  return next();
+  await next();
+  // Imagens/PDFs em <img src>/<a href> não mandam header Authorization. Então, quando a chamada
+  // vem autenticada pelo header (Bearer/X-Auth-Token) e ainda NÃO tem o cookie de sessão, gravamos
+  // o cookie (HttpOnly) — aí as próximas requisições de imagem/arquivo carregam com a sessão.
+  const auth = c.req.header("authorization") || "";
+  const tokenHeader = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim();
+  if (tokenHeader && !lerCookie(c.req.header("cookie"), COOKIE_SESSAO)) {
+    c.header("Set-Cookie", `${COOKIE_SESSAO}=${encodeURIComponent(tokenHeader)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`, { append: true });
+  }
 });
 
 app.get("/api/health", (c) =>

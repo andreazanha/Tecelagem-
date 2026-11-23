@@ -639,6 +639,9 @@ export function Layout() {
     try { localStorage.setItem("tema", "claro"); } catch { /* ok */ }
   }, []);
   function sair() {
+    // Encerra a sessão NO SERVIDOR (apaga o crachá do banco + o cookie) — essencial em PC
+    // compartilhado. keepalive garante que a chamada completa mesmo saindo da página.
+    try { fetch("/api/usuarios/logout", { method: "POST", headers: { Authorization: "Bearer " + (localStorage.getItem("token") || "") }, keepalive: true }); } catch { /* ok */ }
     setUser(null);
     nav("/login", { replace: true });
   }
