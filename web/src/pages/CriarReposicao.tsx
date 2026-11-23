@@ -51,7 +51,11 @@ export function CriarReposicao() {
 
   const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
   const prim = sel?.cores[0]?.tamanhos || [];
-  const temTamanhoReal = !!sel && sel.tipo === "avulso" && !(prim.length === 1 && (prim[0].medida === "Único" || prim[0].medida === "Kit"));
+  const temTamanhoReal = !!sel && !(prim.length === 1 && prim[0].medida === "Único");
+  // Rótulo do item na coluna "Tamanho": kit mostra "Kit" + o tamanho; almofada mostra o tamanho.
+  const rotuloTam = (t: { codigo: string; medida: string }) => !sel ? "" :
+    sel.tipo === "kit" ? ("Kit" + (temTamanhoReal ? " · " + (t.medida || t.codigo) : "")) :
+    (temTamanhoReal ? (t.medida || t.codigo) : "Único");
 
   const setCel = (cor: string, tam: string, v: string) =>
     setGrade((g) => ({ ...g, [chave(sel?.ref || "", cor, tam)]: v.replace(/[^\d]/g, "") }));
@@ -63,8 +67,9 @@ export function CriarReposicao() {
       for (const t of cc.tamanhos) {
         const q = Math.trunc(Number(grade[chave(sel.ref, cc.nome, t.codigo)]) || 0);
         if (q > 0) {
-          const nome = sel.tipo === "kit" ? sel.nome : `${sel.nome}${temTamanhoReal ? " · " + (t.medida || t.codigo) : ""}`;
-          novas.push({ tipo: sel.tipo, ref: sel.ref, cor: cc.nome, tamanho: sel.tipo === "avulso" ? t.codigo : undefined, qtd: q, nome });
+          const rot = rotuloTam(t);
+          const nome = `${sel.nome}${rot && rot !== "Único" ? " · " + rot : ""}`;
+          novas.push({ tipo: sel.tipo, ref: sel.ref, cor: cc.nome, tamanho: t.codigo, qtd: q, nome });
         }
       }
     }
@@ -165,7 +170,7 @@ export function CriarReposicao() {
               <div className="rp-sec">
                 <div className="rp-prod-hd">
                   <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
-                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — por kit" : "🧶 Por cor e tamanho"}</span>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit" : "🧶 Almofada/Capa"}</span>
                 </div>
                 <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
@@ -175,7 +180,7 @@ export function CriarReposicao() {
                       <thead>
                         <tr>
                           <th className="rp-vcor-h">Cor</th>
-                          <th>{temTamanhoReal ? "Tamanho" : "Item"}</th>
+                          <th>Tamanho</th>
                           <th>SKU</th>
                           <th>Disp.</th>
                           <th className="rp-vqty-h">Repor</th>
@@ -185,7 +190,7 @@ export function CriarReposicao() {
                         {sel.cores.map((cc) => cc.tamanhos.map((t, ti) => (
                           <tr key={cc.nome + "|" + t.codigo} className={ti === 0 ? "rp-vcor-ini" : ""}>
                             <td className="rp-vcor">{ti === 0 ? cc.nome : ""}</td>
-                            <td className="rp-vtam">{temTamanhoReal ? (t.medida || t.codigo) : (sel.tipo === "kit" ? "Kit" : "Único")}</td>
+                            <td className="rp-vtam">{rotuloTam(t)}</td>
                             <td className="rp-vsku">{sel.ref}</td>
                             <td className={"rp-vdisp" + (t.saldo === 0 ? " zero" : "")}>{t.saldo == null ? "—" : t.saldo}</td>
                             <td>
@@ -220,7 +225,7 @@ export function CriarReposicao() {
                   <div key={i} className="rp-item">
                     <div className="rp-item-info">
                       <div className="rp-item-nome">{l.tipo === "kit" ? "🎁 " : "🧶 "}{l.nome}</div>
-                      <div className="rp-item-sub">{l.cor}{l.tamanho && l.tipo === "avulso" ? " · " + l.tamanho : ""} · {l.ref}</div>
+                      <div className="rp-item-sub">{l.cor} · {l.ref}</div>
                     </div>
                     <div className="rp-item-acts">
                       <div className="rp-stepper">
