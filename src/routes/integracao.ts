@@ -3327,7 +3327,7 @@ integracao.post("/pedido-erp-gravado", async (c) => {
   const numero = Math.trunc(Number(b.numero_erp) || 0);
   if (!id || !numero) return c.json({ error: "faltam_dados" }, 400);
   const stmts: D1PreparedStatement[] = [
-    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='enviado', erp_numero=?, erp_sync_em=datetime('now'), erp_sync_erro=NULL WHERE id=? AND canal IN ('loja_b2b','baixa')").bind(numero, id),
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='enviado', erp_numero=?, erp_sync_em=datetime('now'), erp_sync_erro=NULL WHERE id=? AND canal IN ('loja_b2b','baixa','reposicao')").bind(numero, id),
   ];
   const cod = String(b.cod_cli || "").trim();
   if (cod) stmts.push(c.env.DB.prepare("UPDATE clientes SET codigo_erp=? WHERE id=(SELECT cliente_id FROM pedidos WHERE id=?) AND COALESCE(codigo_erp,'')=''").bind(cod, id));
@@ -3361,7 +3361,7 @@ integracao.post("/pedido-erp-erro", async (c) => {
   const b = await c.req.json().catch(() => ({})) as { id?: string; erro?: string };
   const id = String(b.id || "").trim();
   if (!id) return c.json({ error: "faltam_dados" }, 400);
-  await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='erro', erp_sync_erro=?, erp_sync_em=datetime('now') WHERE id=? AND canal IN ('loja_b2b','baixa')")
+  await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='erro', erp_sync_erro=?, erp_sync_em=datetime('now') WHERE id=? AND canal IN ('loja_b2b','baixa','reposicao')")
     .bind(String(b.erro || "erro desconhecido").slice(0, 500), id).run();
   return c.json({ ok: true });
 });

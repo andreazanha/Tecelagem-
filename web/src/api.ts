@@ -2121,7 +2121,25 @@ export const api = {
   listarFormasPagamento: () => fetch("/api/formas-pagamento").then((r) => j<FormaPagamento[]>(r)),
   salvarFormaPagamento: (f: Partial<FormaPagamento>) => jsonPost("/api/formas-pagamento", f).then((r) => j<{ id: string; nome: string }>(r)),
   excluirFormaPagamento: (id: string) => fetch(`/api/formas-pagamento/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+
+  // ── Reposição de estoque (manual) ───────────────────────────────────────
+  reposicaoCatalogo: () => fetch("/api/reposicao/catalogo").then((r) => j<ReposicaoCatalogo>(r)),
+  reposicaoCriar: (itens: ReposicaoItemIn[], observacao?: string) =>
+    jsonPost("/api/reposicao/criar", { itens, observacao }).then((r) => j<ReposicaoCriarResp>(r)),
+  reposicaoLista: () => fetch("/api/reposicao/lista").then((r) => j<{ lista: ReposicaoPedido[]; syntech_ligado: boolean }>(r)),
+  reposicaoCancelar: (id: string) => jsonPost("/api/reposicao/cancelar", { id }).then((r) => j<{ ok?: boolean; erro?: string; msg?: string }>(r)),
 };
+
+// ── Tipos da Reposição ──────────────────────────────────────────────────────
+export interface ReposicaoCor { nome: string; numero: number | null }
+export interface ReposicaoTam { codigo: string; medida: string; preco: number }
+export interface ReposicaoKit { ref: string; nome: string; cores: ReposicaoCor[] }
+export interface ReposicaoAvulso { ref: string; nome: string; cores: ReposicaoCor[]; tamanhos: ReposicaoTam[] }
+export interface ReposicaoCatalogo { kits: ReposicaoKit[]; avulsos: ReposicaoAvulso[]; total_kits: number; total_avulsos: number }
+export interface ReposicaoItemIn { tipo: "kit" | "avulso"; ref: string; cor: string; tamanho?: string; qtd: number }
+export interface ReposicaoCriarResp { ok?: boolean; pedido_id?: string; total?: number; pecas?: number; syntech_ligado?: boolean; cliente?: { nome: string | null; codigo_erp: string | null }; aviso?: string; erro?: string; msg?: string; detalhe?: string[] }
+export interface ReposicaoPedidoItem { produto: string; ref: string; cor: string; tamanho: string; qtd: number; valor_unit: number }
+export interface ReposicaoPedido { id: string; sync: string; label: string; erp_numero: number | null; valor_total: number; observacao: string; data: string; erro: string; pecas: number; itens: ReposicaoPedidoItem[] }
 
 export const TIPOS: { value: string; label: string; pe?: boolean }[] = [
   { value: "unico", label: "Único" },

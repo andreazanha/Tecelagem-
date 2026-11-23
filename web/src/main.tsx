@@ -41,6 +41,7 @@ import { PedidosErp } from "./pages/PedidosErp";
 import { ReservasProtegidas } from "./pages/ReservasProtegidas";
 import { EstoqueSyntech } from "./pages/EstoqueSyntech";
 import { EstoqueReposicao } from "./pages/EstoqueReposicao";
+import { CriarReposicao } from "./pages/CriarReposicao";
 import { ProducaoNecessidade } from "./pages/ProducaoNecessidade";
 import { DiagSyntech } from "./pages/DiagSyntech";
 import { EstoqueVisao } from "./pages/EstoqueVisao";
@@ -227,6 +228,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/estoque-baixa" element={<Protegido page="pedidos"><EstoqueBaixa /></Protegido>} />
           <Route path="/estoque-syntech" element={<Protegido page="pedidos"><EstoqueSyntech /></Protegido>} />
           <Route path="/estoque-reposicao" element={<Protegido page="pedidos"><EstoqueReposicao /></Protegido>} />
+          <Route path="/criar-reposicao" element={<Protegido func="estoque.criar_reposicao"><CriarReposicao /></Protegido>} />
           <Route path="/precisa-produzir" element={<Protegido page="pedidos"><ProducaoNecessidade /></Protegido>} />
           <Route path="/diag-syntech" element={<Protegido admin><DiagSyntech /></Protegido>} />
           <Route path="/catalogo" element={<Protegido page={["catalogo", "produtos", "comercial", "pedidos", "atendimento"]}><Catalogo /></Protegido>} />
