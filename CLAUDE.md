@@ -216,6 +216,29 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **🆕 Reposição manual → Syntech** (`src/routes/reposicao.ts` + `web/src/pages/CriarReposicao.tsx`,
+  menu **Estoque › Criar reposição**, permissão `estoque.criar_reposicao`). A Big monta um pedido pra
+  repor o próprio estoque (cliente = **Big Tricot**, `canal='reposicao'`, `reposicao=1`,
+  `erp_sync_status='pendente'`). **A tela espelha o CATÁLOGO da loja** (decisão do André):
+  - **Categoria → Produto (modelo) → Cores → Variações.** Botões **Edição Limitada** (refs `ED…`) e
+    **Pronta Entrega** (os **KITS** `QC…`=com capas / `QA…`=com almofadas).
+  - **Kit** = agrupado por **modelo** (ex.: CELINE); as variações são **Queen/King, com/sem enchimento**
+    (a composição "1 Peseira 70×220 + 2 Capas 55×35" vem no **nome** do produto no ERP). SKU = a ref do
+    kit (QC/QA); **disponível = saldo do próprio SKU do kit** no `erp_estoque` (por cor).
+  - **⚠️ Os `KT…` são PEÇAS internas do kit → ESCONDIDOS** (o catálogo `gerarDocSite` também os exclui:
+    `NOT LIKE 'KT%'`). **Não** mostre KT na reposição.
+  - **Mapa de códigos (confirmado pelo André + catálogo):** o código termina com a letra do TIPO
+    (`…A`=Almofada, `…C`=Capa, `…P`=Peseira/Manta); o número é o MODELO. `QC/QA`=kit montado,
+    `ED`=Edição Limitada, `KT`=peça/componente de kit.
+  - Envio ao Syntech **DESLIGADO** (interruptor `reposicao_syntech_ativo`, migração 0226): a reposição
+    fica **só no sistema** pra conferir. Ao ligar, a ponte grava como pedido de venda (prazo 9/forma 5,
+    cliente Big Tricot) e o `desmembrarKits` explode o kit (QC/QA) nas peças no envio.
+  - **Correção já feita:** `/pedido-erp-gravado` e `/pedido-erp-erro` reconhecem `canal='reposicao'`
+    (senão a ponte reenviaria em loop ao ligar).
+  - **PENDENTE (segunda):** o André vai CONFERIR no app se os modelos/variações (Queen/King) e o
+    **disponível** batem com o Syntech; ajustar o corte do nome do modelo se vier estranho; depois
+    validar o payload com o Sérgio e só então **ligar** o `reposicao_syntech_ativo`. Depois: criação
+    AUTOMÁTICA da reposição a partir do cálculo de necessidade (`EstoqueReposicao`/`ProducaoNecessidade`).
 - **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
 - **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
