@@ -59,24 +59,30 @@ reposicao.get("/catalogo", async (c) => {
     .all<{ kit_ref: string }>().catch(() => ({ results: [] as { kit_ref: string }[] }));
   const temReceita = new Set((recRows.results || []).map((r) => String(r.kit_ref || "").trim().toUpperCase()));
 
-  // Lista de produtos (por NOME), cada um com TODAS as cores e TODOS os tamanhos dentro,
-  // agrupados por CATEGORIA. Só produtos de estoque (KT/ED):
-  //   • ED… = EDIÇÃO LIMITADA (regra oficial do código; por cor × tamanho).
-  //   • KT… = PRONTA ENTREGA (kits; por kit).
-  // O front mostra os botões de categoria → produto → gradezinha cor × tamanho.
+  // SALDO disponível por SKU (ref | cor | tamanho-código), do espelho do estoque do ERP.
+  const estRows = await c.env.DB.prepare("SELECT ref, cor, tamanho, saldo FROM erp_estoque")
+    .all<{ ref: string | null; cor: string | null; tamanho: string | null; saldo: number | null }>()
+    .catch(() => ({ results: [] as { ref: string | null; cor: string | null; tamanho: string | null; saldo: number | null }[] }));
+  const kEst = (ref: string, cor: string, tam: string) => `${ref.trim().toUpperCase()}|${cor.trim().toUpperCase()}|${tam.trim().toUpperCase()}`;
+  const saldoDe = new Map<string, number>();
+  for (const e of estRows.results || []) {
+    saldoDe.set(kEst(String(e.ref || ""), String(e.cor || ""), String(e.tamanho || "")), Number(e.saldo) || 0);
+  }
+
+  // Lista de produtos (por NOME). Mesma estrutura nas DUAS categorias:
+  //   CATEGORIA → PRODUTO (nome) → CORES, cada cor com seus TAMANHOS (código/medida,
+  //   SKU = ref, saldo disponível quando houver, e campo pra quantidade a repor).
+  //   • ED… = EDIÇÃO LIMITADA (por cor × tamanho).  • KT… = PRONTA ENTREGA (por kit).
+  type Variacao = { codigo: string; medida: string; preco: number; saldo: number | null };
   type Prod = {
     ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
-    cores: { nome: string; numero: number | null }[];
-    tamanhos: { codigo: string; medida: string; preco: number }[];
+    cores: { nome: string; numero: number | null; tamanhos: Variacao[] }[];
   };
   const produtos: Prod[] = [];
   for (const p of results || []) {
     if (Number(p.inativo) === 1) continue;
     const ref = String(p.ref || "").trim();
     if (!ref || !ehEstoque(ref)) continue;                 // só KT/ED
-    const cores = parseJsonArr<CorErp>(p.cores)
-      .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
-      .filter((cc) => cc.nome);
     const kit = ehKit(ref, temReceita.has(ref.toUpperCase()));
     let tamanhos = parseJsonArr<TamErp>(p.tamanhos)
       .map((t) => ({
@@ -86,14 +92,24 @@ reposicao.get("/catalogo", async (c) => {
       }))
       .filter((t) => t.codigo);
     if (kit) {
-      // Kit: escolhe por kit, sem tamanho → uma coluna só ("Kit"). Usa o 1º código real (ex.: UN).
+      // Kit: escolhe por kit, sem tamanho → um "tamanho" só ("Kit"). Usa o 1º código real (ex.: UN).
       const cod = (tamanhos[0]?.codigo || "UN").slice(0, 10);
       tamanhos = [{ codigo: cod, medida: "Kit", preco: 0 }];
     } else if (!tamanhos.length) {
       tamanhos = [{ codigo: "UN", medida: "Único", preco: 0 }];
     }
+    const cores = parseJsonArr<CorErp>(p.cores)
+      .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
+      .filter((cc) => cc.nome)
+      .map((cc) => ({
+        ...cc,
+        tamanhos: tamanhos.map((t) => {
+          const s = saldoDe.get(kEst(ref, cc.nome, t.codigo));
+          return { ...t, saldo: s == null ? null : Math.round(s) };
+        }),
+      }));
     const categoria = /^ED/i.test(ref) ? "Edição Limitada" : "Pronta Entrega";
-    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores, tamanhos });
+    produtos.push({ ref, nome: String(p.nome || ref), tipo: kit ? "kit" : "avulso", categoria, cores });
   }
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   // Categorias na ordem fixa que o André pediu (Edição Limitada e Pronta Entrega).

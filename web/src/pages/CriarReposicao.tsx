@@ -50,7 +50,8 @@ export function CriarReposicao() {
   }, [produtos, categoria, busca]);
 
   const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
-  const temTamanhoReal = !!sel && sel.tipo === "avulso" && !(sel.tamanhos.length === 1 && (sel.tamanhos[0].medida === "Único" || sel.tamanhos[0].medida === "Kit"));
+  const prim = sel?.cores[0]?.tamanhos || [];
+  const temTamanhoReal = !!sel && sel.tipo === "avulso" && !(prim.length === 1 && (prim[0].medida === "Único" || prim[0].medida === "Kit"));
 
   const setCel = (cor: string, tam: string, v: string) =>
     setGrade((g) => ({ ...g, [chave(sel?.ref || "", cor, tam)]: v.replace(/[^\d]/g, "") }));
@@ -59,7 +60,7 @@ export function CriarReposicao() {
     if (!sel) return;
     const novas: Linha[] = [];
     for (const cc of sel.cores) {
-      for (const t of sel.tamanhos) {
+      for (const t of cc.tamanhos) {
         const q = Math.trunc(Number(grade[chave(sel.ref, cc.nome, t.codigo)]) || 0);
         if (q > 0) {
           const nome = sel.tipo === "kit" ? sel.nome : `${sel.nome}${temTamanhoReal ? " · " + (t.medida || t.codigo) : ""}`;
@@ -85,7 +86,7 @@ export function CriarReposicao() {
   const setQtd = (i: number, v: string) => setCarrinho((c) => c.map((l, idx) => idx === i ? { ...l, qtd: Math.max(1, Math.trunc(Number(v.replace(/[^\d]/g, "")) || 1)) } : l));
   const totalPecas = carrinho.reduce((s, l) => s + l.qtd, 0);
   const totalRefs = new Set(carrinho.map((l) => l.ref)).size;
-  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + sel.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(sel.ref, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
+  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + cc.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(sel.ref, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
 
   const criar = async () => {
     if (!carrinho.length || salvando) return;
@@ -160,30 +161,34 @@ export function CriarReposicao() {
                   <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
                   <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — por kit" : "🧶 Por cor e tamanho"}</span>
                 </div>
-                <div className="rp-prod-nome">{sel.nome}</div>
+                <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
                 {sel.cores.length > 0 && (
                   <div className="rp-grade-wrap">
-                    <table className="rp-grade">
+                    <table className="rp-vtab">
                       <thead>
                         <tr>
-                          <th className="rp-grade-cor">Cor</th>
-                          {sel.tamanhos.map((t) => <th key={t.codigo}>{temTamanhoReal ? (t.medida || t.codigo) : "Qtd"}</th>)}
+                          <th className="rp-vcor-h">Cor</th>
+                          <th>{temTamanhoReal ? "Tamanho" : "Item"}</th>
+                          <th>SKU</th>
+                          <th>Disp.</th>
+                          <th className="rp-vqty-h">Repor</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {sel.cores.map((cc) => (
-                          <tr key={cc.nome}>
-                            <td className="rp-grade-cor">{cc.nome}</td>
-                            {sel.tamanhos.map((t) => (
-                              <td key={t.codigo}>
-                                <input className="rp-qty" inputMode="numeric" placeholder="0"
-                                  value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""}
-                                  onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)} />
-                              </td>
-                            ))}
+                        {sel.cores.map((cc) => cc.tamanhos.map((t, ti) => (
+                          <tr key={cc.nome + "|" + t.codigo} className={ti === 0 ? "rp-vcor-ini" : ""}>
+                            <td className="rp-vcor">{ti === 0 ? cc.nome : ""}</td>
+                            <td className="rp-vtam">{temTamanhoReal ? (t.medida || t.codigo) : (sel.tipo === "kit" ? "Kit" : "Único")}</td>
+                            <td className="rp-vsku">{sel.ref}</td>
+                            <td className={"rp-vdisp" + (t.saldo === 0 ? " zero" : "")}>{t.saldo == null ? "—" : t.saldo}</td>
+                            <td>
+                              <input className="rp-qty" inputMode="numeric" placeholder="0"
+                                value={grade[chave(sel.ref, cc.nome, t.codigo)] || ""}
+                                onChange={(e) => setCel(cc.nome, t.codigo, e.target.value)} />
+                            </td>
                           </tr>
-                        ))}
+                        )))}
                       </tbody>
                     </table>
                   </div>
@@ -307,18 +312,27 @@ const CSS = `
 .rp-area{ resize:vertical; min-height:42px; line-height:1.4; }
 
 .rp-prod-hd{ display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-.rp-prod-nome{ font-weight:800; font-size:17px; margin:2px 0 12px; color:var(--ink); }
+.rp-prod-nome{ font-weight:800; font-size:17px; margin:2px 0 12px; color:var(--ink); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.rp-prod-ref{ font-size:12px; font-weight:700; color:var(--muted); background:#f1f5f9; padding:2px 9px; border-radius:7px; }
 .rp-badge{ font-size:11.5px; font-weight:800; padding:4px 10px; border-radius:999px; background:#eef2ff; color:#4338ca; white-space:nowrap; }
 .rp-aviso{ color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 12px; font-size:13px; }
 
 .rp-grade-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
-.rp-grade{ border-collapse:collapse; width:100%; font-size:13px; }
-.rp-grade th{ position:sticky; top:0; background:#f8fafc; color:#475569; font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.3px; padding:9px 8px; text-align:center; white-space:nowrap; border-bottom:1px solid var(--line); }
-.rp-grade td{ padding:6px 8px; text-align:center; border-bottom:1px solid #f1f5f9; }
-.rp-grade tr:last-child td{ border-bottom:none; }
-.rp-grade-cor{ text-align:left !important; position:sticky; left:0; background:#fff; z-index:1; font-weight:700; color:var(--ink); white-space:nowrap; }
-.rp-grade th.rp-grade-cor{ background:#f8fafc; z-index:2; }
-.rp-qty{ width:56px; padding:7px 4px; text-align:center; border:1px solid #d7dbe4; border-radius:8px; font-size:14px; font-weight:600; background:#fff; color:var(--ink); font-family:inherit; }
+.rp-vtab{ border-collapse:collapse; width:100%; font-size:13px; }
+.rp-vtab th{ background:#f8fafc; color:#475569; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.3px; padding:9px 11px; text-align:left; white-space:nowrap; border-bottom:1px solid var(--line); }
+.rp-vtab th.rp-vqty-h{ text-align:center; }
+.rp-vtab td{ padding:7px 11px; border-bottom:1px solid #f4f5f8; vertical-align:middle; white-space:nowrap; }
+.rp-vtab tr:last-child td{ border-bottom:none; }
+.rp-vtab tbody tr.rp-vcor-ini td{ border-top:1px solid #e7e9f0; }
+.rp-vtab tbody tr:first-child td{ border-top:none; }
+.rp-vcor-h{ min-width:92px; }
+.rp-vcor{ font-weight:800; color:var(--ink); }
+.rp-vtam{ font-weight:600; color:var(--ink); }
+.rp-vsku{ color:var(--muted); font-size:12px; }
+.rp-vdisp{ color:#475569; font-variant-numeric:tabular-nums; font-weight:600; }
+.rp-vdisp.zero{ color:#b91c1c; }
+.rp-vtab td:last-child{ text-align:center; }
+.rp-qty{ width:60px; padding:7px 4px; text-align:center; border:1px solid #d7dbe4; border-radius:8px; font-size:14px; font-weight:600; background:#fff; color:var(--ink); font-family:inherit; }
 .rp-qty:focus{ outline:none; border-color:var(--b1); box-shadow:0 0 0 3px #6366f126; }
 .rp-add{ margin-top:14px; width:100%; padding:11px 0; font-size:14.5px; }
 
