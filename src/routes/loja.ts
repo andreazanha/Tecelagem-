@@ -17,6 +17,7 @@ import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from 
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite } from "./integracao";
+import { usuarioLogado } from "../sessao";
 
 export const loja = new Hono<{ Bindings: Env }>();
 
@@ -147,17 +148,21 @@ loja.post("/entrar", async (c) => {
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
   ).bind(cnpjDig).first<{ nome: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
 
-  if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ. Se é sua primeira vez, cadastre sua loja." }, 404);
+  // SEGURANÇA (item 8): mesma resposta genérica para "CNPJ não existe" e "senha errada" — não
+  // revela se o CNPJ está cadastrado (evita descobrir clientes por tentativa). Mantém o convite a
+  // cadastrar na própria mensagem, pra quem é novo. "bloqueado" segue com aviso próprio (de propósito).
+  const credInvalidas = () => c.json({ erro: "credenciais_invalidas", msg: "CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇" }, 401);
+  if (!cli) return credInvalidas();
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
 
-  if (!senha) return c.json({ erro: "senha_requerida", msg: "Digite a senha." }, 401);
   // Aceita a SENHA PADRÃO da loja (uma só pra todos — config 'loja_senha_padrao') OU a senha
   // individual do cliente (quem já criou a sua continua funcionando). Com a padrão, o cliente
   // entra só com CNPJ + senha padrão, sem precisar do link/criar senha. Padrão vazia = desligada.
+  // Senha em branco NUNCA passa (não casa com a padrão nem com o hash) → cai na genérica.
   const senhaPadrao = ((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_senha_padrao' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
-  const okPadrao = senhaPadrao.length > 0 && senha === senhaPadrao;
-  const okIndividual = !!cli.senha_hash && (await conferirSenha(senha, cli.senha_hash));
-  if (!okPadrao && !okIndividual) return c.json({ erro: "senha_invalida", msg: "Senha incorreta." }, 401);
+  const okPadrao = senha.length > 0 && senhaPadrao.length > 0 && senha === senhaPadrao;
+  const okIndividual = senha.length > 0 && !!cli.senha_hash && (await conferirSenha(senha, cli.senha_hash));
+  if (!okPadrao && !okIndividual) return credInvalidas();
 
   return c.json({
     ok: true, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
@@ -255,11 +260,13 @@ loja.post("/rep-entrar", async (c) => {
   const rep = await c.env.DB.prepare(
     "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1"
   ).bind(email).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
-  if (!rep) return c.json({ erro: "rep_nao_encontrado", msg: "Não encontramos esse e-mail de representante. Fale com a Big Tricot." }, 404);
+  // SEGURANÇA (item 8): "e-mail não existe" e "senha errada" devolvem a MESMA resposta genérica
+  // (não revela se o e-mail é de um representante). "inativo"/"sem senha" seguem com aviso próprio.
+  const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "E-mail ou senha incorretos." }, 401);
+  if (!rep) return credRep();
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
   if (!rep.senha_hash) return c.json({ erro: "sem_senha", msg: "Seu acesso ainda não tem senha. Abra o link que a Big Tricot te enviou para criar a sua senha." }, 401);
-  if (!senha) return c.json({ erro: "senha_requerida", msg: "Digite sua senha." }, 401);
-  if (!(await conferirSenha(senha, rep.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha incorreta." }, 401);
+  if (!senha || !(await conferirSenha(senha, rep.senha_hash))) return credRep();
   return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
@@ -652,9 +659,16 @@ loja.get("/consulta-cnpj", async (c) => {
     const r = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
     if (!r.ok) return c.json({ ok: false, msg: "Não encontrei esse CNPJ na Receita." }, 404);
     const j = await r.json() as Record<string, unknown>;
+    // SEGURANÇA: dados pessoais da empresa (endereço, telefone, e-mail) SÓ para a EQUIPE logada
+    // (preenche o cadastro). Para quem não está logado (loja pública), devolve só a razão social
+    // e a situação cadastral — nada de endereço/telefone/e-mail.
+    const logado = await usuarioLogado(c.env, c).catch(() => null);
+    const razao_social = String(j.razao_social ?? "").trim();
+    const situacao = String(j.descricao_situacao_cadastral ?? "").trim();
+    if (!logado) return c.json({ ok: true, dados: { razao_social, situacao } });
     return c.json({
       ok: true, dados: {
-        razao_social: String(j.razao_social ?? "").trim(),
+        razao_social, situacao,
         fantasia: String(j.nome_fantasia ?? "").trim(),
         endereco: String(j.logradouro ?? "").trim(),
         numero: String(j.numero ?? "").trim(),
@@ -664,7 +678,6 @@ loja.get("/consulta-cnpj", async (c) => {
         uf: String(j.uf ?? "").trim().toUpperCase().slice(0, 2),
         telefone: String(j.ddd_telefone_1 ?? "").replace(/\D/g, ""),
         email: String(j.email ?? "").trim().toLowerCase(),
-        situacao: String(j.descricao_situacao_cadastral ?? "").trim(),
       },
     });
   } catch { return c.json({ ok: false, msg: "Não consegui consultar a Receita agora. Preencha à mão." }, 502); }

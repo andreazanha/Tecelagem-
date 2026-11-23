@@ -1889,7 +1889,7 @@
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
         if(res.ok && res.j.ok){ try{ localStorage.setItem("bt_cnpj", cnpj); }catch(e){} aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
-        else if(res.j.erro==="cliente_nao_encontrado"){ msg.style.color="#b91c1c"; msg.textContent="Não encontramos esse CNPJ. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
+        else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
       })

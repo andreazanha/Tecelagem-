@@ -27,6 +27,7 @@ import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-a
 import { enviarWhatsapp } from "./routes/atendimento";
 import { loja } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
+import { usuarioLogado } from "./sessao";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { chat } from "./routes/chat";
@@ -67,7 +68,55 @@ export interface Env {
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use("/api/*", cors());
+// CORS: só as origens da própria Big Tricot (antes liberava QUALQUER site — "*").
+// Pedido de servidor (ponte/placar) não manda Origin, então não é afetado.
+const ORIGENS_OK = new Set([
+  "https://vendas.bigtricot.com.br",     // área do representante
+  "https://pedidos.bigtricot.com.br",    // loja do cliente
+  "https://cadastro.bigtricot.com.br",   // auto-cadastro da loja
+  "https://rolagem-de-fase.andre-sellmac.workers.dev", // app da equipe / desktop
+]);
+app.use("/api/*", cors({
+  origin: (o) => (o && ORIGENS_OK.has(o) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
+  allowHeaders: ["Content-Type", "Authorization", "X-Auth-Token", "X-Integracao-Token"],
+  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  credentials: true,
+}));
+
+// ── BARREIRA DE ACESSO (sessão) EM TODAS AS ROTAS /api ───────────────────────
+// Antes, cada rota se defendia sozinha (e MUITAS ficavam abertas: /api/usuarios,
+// representantes, funil, parceiros, dashboard, materiais, etc.). Agora, por PADRÃO,
+// toda rota /api exige uma SESSÃO de equipe válida (token Bearer conferido no banco).
+// Sem sessão → 401. Só passam sem sessão as rotas da LISTA PÚBLICA abaixo, que têm
+// a própria proteção (token da ponte, chave do placar, CNPJ da loja) ou são abertas
+// por natureza (login, webhook do WhatsApp, vitrine). As rotas que já chamam
+// exigirFuncao continuam valendo por cima (defesa em profundidade).
+function rotaPublica(path: string): boolean {
+  // Tela de login (equipe) e saúde do serviço.
+  if (path === "/api/health") return true;
+  if (path === "/api/usuarios/login" || path === "/api/usuarios/definir-senha" || path === "/api/usuarios/por-setor") return true;
+  // Notificações push (service worker / navegador).
+  if (path === "/api/push/public-key" || path === "/api/push/subscribe" || path === "/api/push/unsubscribe") return true;
+  // Webhook do WhatsApp (Z-API) — chamado pela Z-API, sem login.
+  if (path === "/api/atendimento/entrada" || path === "/api/atendimento/webhook") return true;
+  // PONTE (Syntech): confere o próprio X-Integracao-Token em cada rota.
+  if (path.startsWith("/api/integracao/")) return true;
+  // Placar externo (Ryze): chave própria (SHA-256 no código).
+  if (path === "/api/placar" || path.startsWith("/api/placar/")) return true;
+  // LOJA (cliente/representante): identidade por CNPJ — NÃO usa sessão de equipe.
+  if (path.startsWith("/api/loja/")) return true;
+  // Vitrine pública de lojas parceiras + auto-cadastro do parceiro.
+  if (path === "/api/parceiros/publico" || path === "/api/parceiros/autocadastro") return true;
+  return false;
+}
+app.use("/api/*", async (c, next) => {
+  if (c.req.method === "OPTIONS") return next();           // preflight do CORS
+  const url = new URL(c.req.url);
+  if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
+  const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  return next();
+});
 
 app.get("/api/health", (c) =>
   c.json({ ok: true, service: "rolagem-de-fase", ts: new Date().toISOString() })
