@@ -53,10 +53,12 @@ function parseJsonArr<T>(raw: string | null): T[] {
   try { const a = JSON.parse(raw || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
 }
 
-type Variacao = { sku: string; codigo: string; label: string; medida: string; preco: number; saldo: number | null };
+// Um ITEM da tela = ou um KIT inteiro (queen/king/manta — vai desmembrado pro Syntech), ou uma
+// peça AVULSA (capa por tamanho). sku = ref do KIT (QC/KC/MC) ou da peça (KT…); sub = composição.
+type Item = { sku: string; tipo: "kit" | "avulso"; label: string; sub: string; codigo: string; preco: number; saldo: number | null };
 type Prod = {
   ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
-  cores: { nome: string; numero: number | null; tamanhos: Variacao[] }[];
+  cores: { nome: string; numero: number | null; itens: Item[] }[];
 };
 
 // ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
@@ -123,34 +125,60 @@ reposicao.get("/catalogo", async (c) => {
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
   // Cores × peças → grade pro front (saldo por peça, pela capa).
-  const coresComPecas = (cores: { nome: string; numero: number | null }[], pecas: ReturnType<typeof montarPecas>) =>
-    cores.map((cc) => ({ ...cc, tamanhos: pecas.map((pc) => { const s = saldoDe.get(kEst(pc.comp, cc.nome, pc.tam)); return { sku: pc.comp, codigo: pc.tam, label: `${pc.tipo} ${pc.medida}`, medida: `${pc.tipo} ${pc.medida}`, preco: pc.preco, saldo: s == null ? null : Math.round(s) }; }) }));
+  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (ex.: "Queen", "King",
+  // "Manta 90x200"). Serve de rótulo da opção de kit.
+  const esc = (s: string) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nomeVariacao = (nomeKit: string, modelo: string) =>
+    String(nomeKit || "").replace(/^KITS?\s+/i, "").replace(new RegExp("^" + esc(modelo) + "\\s*", "i"), "").trim();
 
+  // Monta as OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC…) vira um KIT inteiro (queen/king/manta,
+  // com a composição no "sub") + as CAPAS como peça AVULSA (pra repor capa solta). As cores entram
+  // em volta. Kit → guarda o ref do kit (vai desmembrado no envio). Capa avulsa → guarda a peça.
+  const itensDoModelo = (skus: string[], nomeModelo: string, cc: { nome: string; numero: number | null }): Item[] => {
+    const kits: Item[] = [];
+    const capas = new Map<string, Item>();
+    for (const sku of skus) {
+      const pecas = montarPecas([sku]);                 // capa(s) + peseira(s)/manta(s) desse kit
+      if (!pecas.length) continue;
+      const nk = prodByRef.get(up(sku))?.nome || sku;
+      const label = nomeVariacao(nk, nomeModelo) || nk;
+      const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
+      const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
+      const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
+      const sKit = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam));   // estoque pela CAPA
+      kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: sKit == null ? null : Math.round(sKit) });
+      for (const p of pecas) if (p.tipo === "Capa") {
+        const k = up(p.comp) + "|" + up(p.tam);
+        if (!capas.has(k)) { const s = saldoDe.get(kEst(p.comp, cc.nome, p.tam)); capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: s == null ? null : Math.round(s) }); }
+      }
+    }
+    return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];
+  };
+
+  // Agrupa os SKUs de kit pelo NOME do modelo (BALLS, CELINE) — junta queen/king/manta, mesmo com
+  // códigos diferentes (QC/KC/MC). Cai pro número só se o nome vier vazio.
   const kitsPorModelo = new Map<string, { nome: string; skus: string[]; cores: Map<string, { nome: string; numero: number | null }> }>();
   for (const p of kitsQC) {
     const ref = String(p.ref || "").trim();
-    // Agrupa pelo NOME do modelo (BALLS, CELINE), não pelo número do código — assim TODOS os
-    // tamanhos/variações do mesmo kit (queen, king, 90x200…), mesmo com códigos diferentes, caem
-    // no mesmo kit e juntam as peças. Cai pro número só se o nome vier vazio.
     const mn = modeloNome(p.nome || ref);
     const mod = up(mn) || modeloNum(ref);
     const g2 = kitsPorModelo.get(mod) || { nome: "", skus: [], cores: new Map<string, { nome: string; numero: number | null }>() };
-    if (!g2.nome || (mn && mn.length < g2.nome.length)) g2.nome = mn;   // nome do modelo = o mais curto/limpo
+    if (!g2.nome || (mn && mn.length < g2.nome.length)) g2.nome = mn;
     g2.skus.push(ref);
     for (const cc of parseJsonArr<CorErp>(p.cores)) { const n = String(cc.nome || "").trim(); if (n && !g2.cores.has(up(n))) g2.cores.set(up(n), { nome: n, numero: cc.numero != null ? Number(cc.numero) : null }); }
     kitsPorModelo.set(mod, g2);
   }
+
   for (const [, grp] of kitsPorModelo) {
     const nomeModelo = grp.nome || "";
-    const listaPecas = montarPecas(grp.skus);           // peças do modelo (capa/peseira/manta)
-    if (!listaPecas.length || !grp.cores.size) continue;
-    const cores = coresComPecas([...grp.cores.values()], listaPecas);
+    if (!grp.cores.size) continue;
+    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, nomeModelo, cc) })).filter((c) => c.itens.length);
+    if (!cores.length) continue;
     produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
   }
 
-  // ── B) EDIÇÃO LIMITADA (ED) — tem de tudo: peça avulsa E kits (peseira+capa, manta+capa, várias
-  //    capas). Se o ED TEM composição (erp_kit_receita) → é KIT: mostra as peças (capa/peseira/manta,
-  //    sem almofada), igual à Pronta Entrega. Se NÃO tem → é peça AVULSA: mostra por tamanho.
+  // ── B) EDIÇÃO LIMITADA (ED) — tem de tudo: peça avulsa E kits. Se o ED TEM composição → é KIT
+  //    (vai desmembrado no envio); se NÃO tem → peça AVULSA por tamanho.
   for (const p of edProds) {
     const ref = String(p.ref || "").trim();
     const nome = String(p.nome || ref);
@@ -158,10 +186,14 @@ reposicao.get("/catalogo", async (c) => {
       .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
       .filter((cc) => cc.nome);
     if (!coresDoProd.length) continue;
-    const listaPecas = montarPecas([ref]);
-    if (listaPecas.length) {
-      // ED que é KIT (tem peças): repõe pelas peças (capa/peseira/manta).
-      produtos.push({ ref, nome, tipo: "kit", categoria: "Edição Limitada", cores: coresComPecas(coresDoProd, listaPecas) });
+    const pecas = montarPecas([ref]);
+    if (pecas.length) {
+      // ED KIT: uma opção (o próprio kit), explode no envio. Estoque pela capa.
+      const sub = pecas.map((pc) => `${pc.tipo} ${pc.medida}`).join(" + ");
+      const preco = Math.round(pecas.reduce((s, pc) => s + pc.preco, 0) * 100) / 100;
+      const capa = pecas.find((pc) => pc.tipo === "Capa") || pecas[0];
+      const cores = coresDoProd.map((cc) => { const s = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam)); return { ...cc, itens: [{ sku: ref, tipo: "kit" as const, label: "Kit", sub, codigo: "", preco, saldo: s == null ? null : Math.round(s) }] }; });
+      produtos.push({ ref, nome, tipo: "kit", categoria: "Edição Limitada", cores });
     } else {
       // ED PEÇA AVULSA: por tamanho (SKU = própria ref).
       let base = parseJsonArr<TamErp>(p.tamanhos)
@@ -169,13 +201,13 @@ reposicao.get("/catalogo", async (c) => {
           const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
           let medida = String(t.medida || t.tamanho || "").trim();
           if (medida.length > 14) medida = codigo;
-          return { sku: ref, codigo, label: medida || codigo, medida, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
+          return { codigo, medida: medida || codigo, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
         })
         .filter((t) => t.codigo);
-      if (!base.length) base = [{ sku: ref, codigo: "UN", label: "Único", medida: "Único", preco: 0 }];
+      if (!base.length) base = [{ codigo: "UN", medida: "Único", preco: 0 }];
       const cores = coresDoProd.map((cc) => ({
         ...cc,
-        tamanhos: base.map((b) => { const s = saldoDe.get(kEst(b.sku, cc.nome, b.codigo)); return { ...b, saldo: s == null ? null : Math.round(s) }; }),
+        itens: base.map((b): Item => { const s = saldoDe.get(kEst(ref, cc.nome, b.codigo)); return { sku: ref, tipo: "avulso", label: b.medida, sub: "", codigo: b.codigo, preco: b.preco, saldo: s == null ? null : Math.round(s) }; }),
       }));
       produtos.push({ ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores });
     }
