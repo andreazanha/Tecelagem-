@@ -204,40 +204,91 @@ reposicao.get("/catalogo", async (c) => {
     produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
   }
 
-  // ── B) EDIÇÃO LIMITADA (ED) — tem de tudo: peça avulsa E kits. Se o ED TEM composição → é KIT
-  //    (vai desmembrado no envio); se NÃO tem → peça AVULSA por tamanho.
-  for (const p of edProds) {
-    const ref = String(p.ref || "").trim();
-    const nome = String(p.nome || ref);
-    const coresDoProd = parseJsonArr<CorErp>(p.cores)
-      .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
-      .filter((cc) => cc.nome);
-    if (!coresDoProd.length) continue;
-    const pecas = montarPecas([ref]);
-    if (pecas.length) {
-      // ED KIT: uma opção (o próprio kit), explode no envio. Estoque pela capa.
-      const sub = pecas.map((pc) => `${pc.tipo} ${pc.medida}`).join(" + ");
-      const preco = Math.round(pecas.reduce((s, pc) => s + pc.preco, 0) * 100) / 100;
-      const capa = pecas.find((pc) => pc.tipo === "Capa") || pecas[0];
-      const cores = coresDoProd.map((cc) => ({ ...cc, itens: [{ sku: ref, tipo: "kit" as const, label: "Kit", sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) }] }));
-      produtos.push({ ref, nome, tipo: "kit", categoria: "Edição Limitada", cores });
-    } else {
-      // ED PEÇA AVULSA: por tamanho (SKU = própria ref).
-      let base = parseJsonArr<TamErp>(p.tamanhos)
-        .map((t) => {
-          const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
-          let medida = String(t.medida || t.tamanho || "").trim();
-          if (medida.length > 14) medida = codigo;
-          return { codigo, medida: medida || codigo, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
-        })
-        .filter((t) => t.codigo);
-      if (!base.length) base = [{ codigo: "UN", medida: "Único", preco: 0 }];
-      const cores = coresDoProd.map((cc) => ({
-        ...cc,
-        itens: base.map((b): Item => ({ sku: ref, tipo: "avulso", label: b.medida, sub: "", codigo: b.codigo, preco: b.preco, saldo: saldoPeca(ref, cc.nome, b.codigo, b.medida) })),
-      }));
-      produtos.push({ ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores });
+  // ── B) EDIÇÃO LIMITADA (ED) — SOBRAS / aproveitamento de peças. NÃO tem grade padrão: cada modelo
+  //    tem pouquíssimas combinações (às vezes 1 cor + 1 tamanho; às vezes 2 cores com tamanhos
+  //    diferentes). Por isso aqui NUNCA se cruza cor × tamanho. Mostramos SÓ as combinações REAIS
+  //    (cor+tamanho) que o Syntech devolve no ESTOQUE DETALHADO (erp_estoque = APP_ESTOQUE_DETALHADO,
+  //    a procedure OFICIAL do Syntech). Modelo sem combinação real → não aparece. Os produtos são
+  //    AGRUPADOS pelo NOME DO MODELO na lista (ALMOFADA BALLS + CAPA BALLS → "BALLS", uma vez só).
+  //    É o OPOSTO da Pronta Entrega (que tem grade). Nunca completar/presumir cor ou tamanho.
+  //
+  //    Combinações REAIS por ref, lidas do estoque do Syntech (jamais do cruzamento de listas).
+  const combosPorRef = new Map<string, { cor: string; corNum: number | null; medida: string; tamCod: string }[]>();
+  for (const e of estRows.results || []) {
+    const r = up(e.ref); const cor = String(e.cor || "").trim(); const tam = String(e.tamanho || "").trim();
+    if (!r || (!cor && !tam)) continue;
+    const pr = prodByRef.get(r);
+    const trow = (pr?.tamanhos || []).find((t) => norm(t.tamanho) === norm(tam) || norm(t.medida) === norm(tam));
+    const medida = String(trow?.medida || tam).trim();
+    const corNum = (() => { const cc = (pr?.cores || []).find((x) => nk(x.nome) === nk(cor)); return cc?.numero != null ? Number(cc.numero) : null; })();
+    const arr = combosPorRef.get(r) || [];
+    if (!arr.some((x) => nk(x.cor) === nk(cor) && nk(x.medida) === nk(medida))) arr.push({ cor, corNum, medida: medida || tam, tamCod: tam || medida });
+    combosPorRef.set(r, arr);
+  }
+  // Nome do MODELO de um produto ED (tira a palavra de tipo e os tokens de tamanho/variação).
+  const modeloEd = (nome: string): string => {
+    let s = String(nome || "").trim().replace(/^EDI[ÇC][AÃ]O\s+LIMITADA\s*/i, "");
+    s = s.replace(/^(KITS?|ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|ENCHIMENTOS?)\s+/i, "");
+    const out: string[] = [];
+    for (const t of s.split(/\s+/)) {
+      if (!t) continue;
+      if (/\d/.test(t) || /[x×]/i.test(t) || /^(QUEEN|KING|C\/|COM|SEM|ENCHIMENTO|UN|UNICO|ÚNICO)$/i.test(t)) break;
+      out.push(t);
     }
+    return (out.join(" ") || s || nome).trim();
+  };
+  const tipoProdNome = (ref: string, nome: string): string => {
+    const n = up(nome);
+    if (n.includes("PESEIRA")) return "Peseira";
+    if (n.includes("MANTA")) return "Manta";
+    if (n.includes("CAPA")) return "Capa";
+    if (n.includes("ALMOFADA")) return "Almofada";
+    if (n.includes("KIT")) return "Kit";
+    const l = up(ref).replace(/[^A-Z]/g, "").slice(-1);
+    return l === "P" ? "Peseira" : l === "M" ? "Manta" : l === "C" ? "Capa" : l === "A" ? "Almofada" : "";
+  };
+  // Agrupa as refs de ED pelo NOME DO MODELO.
+  const edPorModelo = new Map<string, { nome: string; refs: { ref: string; nome: string }[] }>();
+  for (const p of edProds) {
+    const ref = String(p.ref || "").trim(); if (!ref) continue;
+    const nome = String(p.nome || ref);
+    const mod = modeloEd(nome) || ref;
+    const chave = up(mod);
+    const g = edPorModelo.get(chave) || { nome: mod, refs: [] };
+    g.refs.push({ ref, nome }); edPorModelo.set(chave, g);
+  }
+  for (const grp of edPorModelo.values()) {
+    const porCor = new Map<string, { nome: string; numero: number | null; itens: Item[] }>();
+    for (const { ref, nome } of grp.refs) {
+      const tipo = tipoProdNome(ref, nome);
+      const pecas = montarPecas([ref]); // ED pode (no futuro) ser KIT: só se tiver composição REAL
+      if (pecas.length) {
+        const capa = pecas.find((pc) => pc.tipo === "Capa") || pecas[0];
+        const sub = pecas.map((pc) => `${pc.tipo} ${pc.medida}`).join(" + ");
+        const preco = Math.round(pecas.reduce((s, pc) => s + pc.preco, 0) * 100) / 100;
+        // cores reais do kit = as cores que a CAPA do kit realmente tem no estoque (nada presumido)
+        const coresReais = [...new Map((combosPorRef.get(up(capa.comp)) || []).map((x) => [nk(x.cor), x])).values()];
+        for (const cc of coresReais) {
+          const gc = porCor.get(nk(cc.cor)) || { nome: cc.cor, numero: cc.corNum, itens: [] };
+          gc.itens.push({ sku: ref, tipo: "kit", label: "Kit", sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.cor, capa.tam, capa.medida) });
+          porCor.set(nk(cc.cor), gc);
+        }
+      } else {
+        // ED AVULSO: SÓ as combinações reais (cor+tamanho) do estoque. NUNCA cruza cor × tamanho.
+        for (const cb of combosPorRef.get(up(ref)) || []) {
+          const trow = (prodByRef.get(up(ref))?.tamanhos || []).find((t) => norm(t.medida) === norm(cb.medida) || norm(t.tamanho) === norm(cb.tamCod));
+          const preco = Math.round((Number(trow?.atacado) || Number(trow?.varejo) || 0) * 100) / 100;
+          const gc = porCor.get(nk(cb.cor)) || { nome: cb.cor, numero: cb.corNum, itens: [] };
+          gc.itens.push({ sku: ref, tipo: "avulso", label: `${tipo} ${cb.medida}`.trim(), sub: "", codigo: cb.tamCod, preco, saldo: saldoPeca(ref, cb.cor, cb.tamCod, cb.medida) });
+          porCor.set(nk(cb.cor), gc);
+        }
+      }
+    }
+    const cores = [...porCor.values()]
+      .filter((cr) => cr.itens.length)
+      .map((cr) => ({ ...cr, itens: cr.itens.sort((a, b) => a.label.localeCompare(b.label, "pt-BR")) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    if (cores.length) produtos.push({ ref: "ED-" + up(grp.nome), nome: grp.nome, tipo: "kit", categoria: "Edição Limitada", cores });
   }
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
