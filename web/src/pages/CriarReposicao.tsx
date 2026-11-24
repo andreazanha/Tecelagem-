@@ -60,16 +60,17 @@ export function CriarReposicao() {
   const remover = (k: string) => setItens((m) => { const n = { ...m }; delete n[k]; return n; });
 
   const linhas = Object.entries(itens);
-  const totalPecas = linhas.reduce((s, [, it]) => s + it.qtd, 0);
-  const totalRefs = linhas.length;
+  const totalKits = linhas.reduce((s, [, it]) => s + (it.tipo === "kit" ? it.qtd : 0), 0);
+  const totalAvulsos = linhas.reduce((s, [, it]) => s + (it.tipo === "avulso" ? it.qtd : 0), 0);
 
-  // Agrupa o resumo (direita) por produto → cor.
+  // Agrupa o resumo (direita) por produto → cor (com ref/tamanho pra conferência).
+  type RItem = { k: string; label: string; tipo: string; qtd: number; sku: string; tam: string };
   const resumo = useMemo(() => {
-    const porProd = new Map<string, { nome: string; cores: Map<string, { cor: string; itens: { k: string; label: string; tipo: string; qtd: number }[] }> }>();
+    const porProd = new Map<string, { nome: string; cores: Map<string, { cor: string; itens: RItem[] }> }>();
     for (const [k, it] of linhas) {
-      const p = porProd.get(it.prodRef) || { nome: it.prodNome, cores: new Map() };
+      const p = porProd.get(it.prodRef) || { nome: it.prodNome, cores: new Map<string, { cor: string; itens: RItem[] }>() };
       const c = p.cores.get(it.cor) || { cor: it.cor, itens: [] };
-      c.itens.push({ k, label: it.label, tipo: it.tipo, qtd: it.qtd });
+      c.itens.push({ k, label: it.label, tipo: it.tipo, qtd: it.qtd, sku: it.sku, tam: it.tam });
       p.cores.set(it.cor, c); porProd.set(it.prodRef, p);
     }
     return [...porProd.values()];
@@ -134,11 +135,15 @@ export function CriarReposicao() {
               <input className="rpx-inp" placeholder="Buscar produto…" value={busca} onChange={(e) => setBusca(e.target.value)} />
             </div>
             <div className="rpx-plist">
-              {filtrados.map((p) => (
-                <button key={p.ref} className={"rpx-prow" + (ref === p.ref ? " on" : "")} onClick={() => setRef(p.ref)}>
-                  <span className="rpx-prow-nome">{p.nome}</span>
-                </button>
-              ))}
+              {filtrados.map((p) => {
+                const nv = (p.cores[0]?.itens || []).filter((i) => i.tipo === "kit").length || (p.cores[0]?.itens || []).length;
+                return (
+                  <button key={p.ref} className={"rpx-prow" + (ref === p.ref ? " on" : "")} onClick={() => setRef(p.ref)}>
+                    <span className="rpx-prow-nome">{p.nome}</span>
+                    {nv > 0 && <span className="rpx-prow-n" title={`${nv} variaç${nv === 1 ? "ão" : "ões"}`}>{nv}</span>}
+                  </button>
+                );
+              })}
               {!filtrados.length && <div className="rpx-plist-empty">Nenhum produto{busca ? ` para “${busca}”` : ""}.</div>}
             </div>
           </aside>
@@ -204,7 +209,10 @@ export function CriarReposicao() {
                       <div className="rpx-rg-cornm">{c.cor}</div>
                       {c.itens.map((i) => (
                         <div key={i.k} className="rpx-ri">
-                          <span className="rpx-ri-lbl">{i.tipo === "kit" && <span className="rpx-kit sm">kit</span>}{i.label}</span>
+                          <span className="rpx-ri-info">
+                            <span className="rpx-ri-lbl">{i.tipo === "kit" ? <span className="rpx-kit sm">kit</span> : <span className="rpx-av sm">avulsa</span>}{i.label}</span>
+                            <span className="rpx-ri-meta">{i.sku}{i.tam ? " · " + i.tam : ""}</span>
+                          </span>
                           <span className="rpx-ri-acts">
                             <button className="rpx-stp" onClick={() => ajustar(i.k, -1)} aria-label="menos">−</button>
                             <span className="rpx-ri-q">{i.qtd}</span>
@@ -219,7 +227,10 @@ export function CriarReposicao() {
               ))}
             </div>
             <div className="rpx-rfoot">
-              <div className="rpx-tot"><span>{totalRefs} ref.</span><span><b>{totalPecas}</b> peça(s)</span></div>
+              <div className="rpx-tot">
+                <div className="rpx-tot-c"><span className="rpx-tot-l">Kits</span><span className="rpx-tot-v">{totalKits}</span></div>
+                <div className="rpx-tot-c"><span className="rpx-tot-l">Capas avulsas</span><span className="rpx-tot-v">{totalAvulsos}</span></div>
+              </div>
               <textarea className="rpx-inp rpx-obs" rows={2} placeholder="Observações…" value={observacao} onChange={(e) => setObservacao(e.target.value)} />
               <button className="rpx-criar" disabled={!linhas.length || salvando} onClick={criar}>{salvando ? "Criando…" : "Criar reposição"}</button>
               {msg && (
@@ -259,6 +270,8 @@ export function CriarReposicao() {
 
 const CSS = `
 .content:has(.rpx){ padding:0; overflow:hidden; }
+/* Esconde o botão flutuante (assistente) SÓ nesta tela — ele tapava o "Criar reposição". */
+body:has(.rpx) .ia-fab{ display:none !important; }
 .rpx{ height:100%; min-height:0; display:flex; flex-direction:column; background:#f1f5f9;
   font-family:"Segoe UI",Inter,system-ui,-apple-system,"Helvetica Neue",sans-serif; color:#1e293b; font-size:13px; }
 .rpx *{ box-sizing:border-box; }
@@ -294,10 +307,12 @@ const CSS = `
 .rpx-inp{ width:100%; border:1px solid #cbd5e1; border-radius:5px; padding:7px 10px; font:inherit; font-size:13px; color:#1e293b; background:#fff; }
 .rpx-inp:focus{ outline:none; border-color:#2563eb; box-shadow:0 0 0 2px #2563eb22; }
 .rpx-plist{ flex:1 1 auto; min-height:0; overflow-y:auto; border-top:1px solid #eef2f6; }
-.rpx-prow{ display:block; width:100%; text-align:left; border:none; border-bottom:1px solid #f1f5f9; border-left:3px solid transparent; background:#fff; color:#334155; font:inherit; font-size:13px; padding:8px 13px; cursor:pointer; }
+.rpx-prow{ display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; border:none; border-bottom:1px solid #f3f5f8; border-left:3px solid transparent; background:#fff; color:#334155; font:inherit; font-size:12.5px; padding:5px 13px; cursor:pointer; }
 .rpx-prow:hover{ background:#f8fafc; }
 .rpx-prow.on{ background:#eff6ff; border-left-color:#2563eb; color:#1d4ed8; font-weight:600; }
-.rpx-prow-nome{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rpx-prow-nome{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rpx-prow-n{ flex:0 0 auto; font-size:10.5px; font-weight:600; color:#94a3b8; background:#f1f5f9; border-radius:9px; min-width:18px; text-align:center; padding:0 5px; line-height:16px; }
+.rpx-prow.on .rpx-prow-n{ background:#dbeafe; color:#1d4ed8; }
 .rpx-plist-empty{ padding:14px 13px; color:#94a3b8; font-size:12.5px; }
 
 /* Centro */
@@ -311,16 +326,18 @@ const CSS = `
 .rpx-th-disp{ text-align:center !important; width:62px; }
 .rpx-th-rep{ text-align:center !important; width:84px; }
 .rpx-th-sku{ width:96px; }
-.rpx-corrow td{ background:#f8fafc; color:#334155; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; padding:5px 14px; border-bottom:1px solid #eef2f6; position:sticky; }
-.rpx-r td{ padding:0 14px; height:34px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
-.rpx-r:hover td{ background:#fafcff; }
+.rpx-corrow td{ background:#e8edf3; color:#334155; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.5px; padding:5px 14px; border-top:1px solid #dbe2ea; border-bottom:1px solid #dbe2ea; }
+.rpx-r td{ padding:0 14px; height:32px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+.rpx-r:hover td{ background:#f7fafe; }
 .rpx-r.on td{ background:#eff6ff; }
-.rpx-td-peca{ display:flex; align-items:center; gap:8px; height:34px; }
-.rpx-kit{ font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; color:#3730a3; background:#e0e7ff; padding:1px 5px; border-radius:3px; flex:0 0 auto; }
+.rpx-td-peca{ display:flex; align-items:center; gap:8px; height:32px; }
+.rpx-kit{ font-size:9.5px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; color:#3730a3; background:#e0e7ff; padding:1px 5px; border-radius:3px; flex:0 0 auto; }
 .rpx-kit.sm{ margin-right:5px; }
+.rpx-av{ font-size:9.5px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; color:#92400e; background:#fef3c7; padding:1px 5px; border-radius:3px; flex:0 0 auto; }
+.rpx-av.sm{ margin-right:5px; }
 .rpx-peca-nm{ font-weight:600; color:#1e293b; }
-.rpx-peca-sub{ color:#94a3b8; font-size:11.5px; }
-.rpx-td-sku{ color:#64748b; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.rpx-peca-sub{ color:#64748b; font-size:11.5px; }
+.rpx-td-sku{ color:#475569; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .rpx-td-disp{ text-align:center; color:#475569; font-weight:600; font-variant-numeric:tabular-nums; }
 .rpx-td-disp.zero{ color:#b91c1c; }
 .rpx-td-rep{ text-align:center; }
@@ -335,8 +352,10 @@ const CSS = `
 .rpx-rg-prod{ font-size:12.5px; font-weight:700; color:#0f172a; padding:7px 14px 3px; }
 .rpx-rg-cor{ padding:0 14px; }
 .rpx-rg-cornm{ font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; color:#94a3b8; padding:3px 0; }
-.rpx-ri{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid #f4f6f9; }
-.rpx-ri-lbl{ font-size:12.5px; color:#334155; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rpx-ri{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 0; border-bottom:1px solid #f4f6f9; }
+.rpx-ri-info{ min-width:0; display:flex; flex-direction:column; gap:1px; }
+.rpx-ri-lbl{ font-size:12.5px; font-weight:600; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rpx-ri-meta{ font-size:11px; color:#94a3b8; font-variant-numeric:tabular-nums; }
 .rpx-ri-acts{ display:inline-flex; align-items:center; gap:3px; flex:0 0 auto; }
 .rpx-stp{ width:22px; height:22px; border:1px solid #d7dde5; background:#f8fafc; color:#334155; font-size:14px; line-height:1; border-radius:4px; cursor:pointer; }
 .rpx-stp:hover{ background:#eef2ff; border-color:#c7d2fe; }
@@ -344,8 +363,10 @@ const CSS = `
 .rpx-rm{ width:20px; height:22px; border:none; background:transparent; color:#cbd5e1; font-size:12px; cursor:pointer; border-radius:4px; }
 .rpx-rm:hover{ background:#fee2e2; color:#b91c1c; }
 .rpx-rfoot{ flex:0 0 auto; border-top:1px solid #e2e8f0; padding:10px 14px 12px; background:#fff; }
-.rpx-tot{ display:flex; justify-content:space-between; font-size:12.5px; color:#475569; padding:0 2px 8px; }
-.rpx-tot b{ color:#0f172a; font-size:14px; }
+.rpx-tot{ display:flex; gap:8px; padding:2px 0 9px; }
+.rpx-tot-c{ flex:1; display:flex; flex-direction:column; align-items:center; gap:1px; padding:7px 4px; background:#f8fafc; border:1px solid #e7ebf0; border-radius:5px; }
+.rpx-tot-l{ font-size:10.5px; font-weight:600; text-transform:uppercase; letter-spacing:.3px; color:#64748b; }
+.rpx-tot-v{ font-size:19px; font-weight:700; color:#0f172a; font-variant-numeric:tabular-nums; line-height:1.1; }
 .rpx-obs{ width:100%; resize:none; line-height:1.4; }
 .rpx-criar{ width:100%; margin-top:9px; border:none; background:#2563eb; color:#fff; font:inherit; font-size:14px; font-weight:600; padding:10px; border-radius:5px; cursor:pointer; }
 .rpx-criar:hover:not(:disabled){ background:#1d4ed8; }
