@@ -8,7 +8,7 @@ import { api, type PreparaEntradaOp } from "../api";
 
 const nf = (n: number) => (Number(n) || 0).toLocaleString("pt-BR");
 
-export function PreparaEntrada() {
+export function PreparaEntrada({ embutido }: { embutido?: boolean } = {}) {
   const [ops, setOps] = useState<PreparaEntradaOp[] | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState("");
@@ -32,8 +32,8 @@ export function PreparaEntrada() {
 
   return (
     <>
-      <div className="row-gap no-print" style={{ alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0 }}>📥 Preparar Entrada</h2>
+      <div className="row-gap no-print" style={{ alignItems: "center", margin: embutido ? "22px 0 10px" : "0 0 10px", flexWrap: "wrap" }}>
+        <h2 style={{ margin: 0, fontSize: embutido ? 18 : undefined }}>📥 {embutido ? "Dar entrada no Syntech" : "Preparar Entrada"}</h2>
         <span className="muted" style={{ fontSize: 12 }}>A lista pronta pra digitar no Syntech. O kit já vem explodido nas peças.</span>
         <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={carregar}>↻ Atualizar</button>
         <button className="btn btn-soft" onClick={imprimir}>🖨️ Imprimir</button>

@@ -202,7 +202,8 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
       { to: "/estoque-syntech", icon: "🔎", label: "Estoque do Syntech", page: "pedidos" },
       { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
-      { to: "/preparar-entrada", icon: "📥", label: "Preparar Entrada", page: "pedidos" },
+      // "Preparar Entrada" virou a cola embutida DENTRO da Separação Pronta Entrega (Produção),
+      // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
       { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
       { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
       { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
