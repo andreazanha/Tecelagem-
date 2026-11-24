@@ -32,15 +32,13 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 type CorErp = { numero?: number; nome?: string };
 type TamErp = { medida?: string; tamanho?: string; atacado?: number; varejo?: number };
 
-// O que entra na reposição (igual ao catálogo da loja):
-//   • ED…        = EDIÇÃO LIMITADA (almofada/capa/peseira por tamanho).
+// O que entra na reposição (SÓ Pronta Entrega — a Edição Limitada é reposta direto no Syntech):
 //   • ?C…        = KITS de PRONTA ENTREGA COM CAPAS. O que marca é a 2ª LETRA = C (capa). A 1ª letra
 //                  é a variação/tamanho (Q=queen, K=king, M=…): QC1078-1, KC1078-1, MC1071-2…
 //                  REPOSIÇÃO É SÓ COM CAPAS: os kits ?A (com almofada / "c/ enchimento") NÃO entram
 //                  aqui — o enchimento é posto depois, na venda. (No catálogo comercial eles seguem.)
 //   • KT…        = PEÇAS internas do kit → ESCONDIDAS (não é kit; 2ª letra T não casa).
 function ehKitPE(ref: string): boolean { return /^[A-Z]C/i.test(String(ref || "").trim()); }
-function ehEdicaoLimitada(ref: string): boolean { return /^ED/i.test(String(ref || "").trim()); }
 // Número do modelo a partir do código (QC1082-1 → "1082"); agrupa Queen/King do mesmo modelo.
 function modeloNum(ref: string): string { const m = String(ref || "").replace(/^[A-Za-z]+/, "").match(/\d+/); return m ? m[0] : String(ref || "").toUpperCase(); }
 // Nome do modelo a partir do nome do kit ("KIT CELINE QUEEN …" → "CELINE").
@@ -125,10 +123,7 @@ reposicao.get("/catalogo", async (c) => {
   //    (regra do André: repõe por capa e peseira, nunca pela almofada). Cada peça = uma linha, por cor;
   //    você diz quantas repor de cada. As peças (KT…) viram itens AVULSOS na hora de criar o pedido.
   const kitsQC = (results || []).filter((p) => Number(p.inativo) !== 1 && ehKitPE(String(p.ref || "").trim()));
-  // Receita cobre QC/QA (Pronta Entrega) E ED (Edição Limitada): um ED pode ser KIT (tem peças) ou
-  // peça AVULSA (sem peças). O que decide é ter ou não composição na erp_kit_receita.
-  const edProds = (results || []).filter((p) => Number(p.inativo) !== 1 && ehEdicaoLimitada(String(p.ref || "").trim()));
-  const kitRefsAll = [...new Set([...kitsQC, ...edProds].map((p) => String(p.ref || "").trim()).filter(Boolean))];
+  const kitRefsAll = [...new Set(kitsQC.map((p) => String(p.ref || "").trim()).filter(Boolean))];
   const recPorKit = new Map<string, { comp: string; tam: string }[]>();
   for (let i = 0; i < kitRefsAll.length; i += 100) {
     const lote = kitRefsAll.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
@@ -204,44 +199,13 @@ reposicao.get("/catalogo", async (c) => {
     produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
   }
 
-  // ── B) EDIÇÃO LIMITADA (ED) — tem de tudo: peça avulsa E kits. Se o ED TEM composição → é KIT
-  //    (vai desmembrado no envio); se NÃO tem → peça AVULSA por tamanho.
-  for (const p of edProds) {
-    const ref = String(p.ref || "").trim();
-    const nome = String(p.nome || ref);
-    const coresDoProd = parseJsonArr<CorErp>(p.cores)
-      .map((cc) => ({ nome: String(cc.nome || "").trim(), numero: cc.numero != null ? Number(cc.numero) : null }))
-      .filter((cc) => cc.nome);
-    if (!coresDoProd.length) continue;
-    const pecas = montarPecas([ref]);
-    if (pecas.length) {
-      // ED KIT: uma opção (o próprio kit), explode no envio. Estoque pela capa.
-      const sub = pecas.map((pc) => `${pc.tipo} ${pc.medida}`).join(" + ");
-      const preco = Math.round(pecas.reduce((s, pc) => s + pc.preco, 0) * 100) / 100;
-      const capa = pecas.find((pc) => pc.tipo === "Capa") || pecas[0];
-      const cores = coresDoProd.map((cc) => ({ ...cc, itens: [{ sku: ref, tipo: "kit" as const, label: "Kit", sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) }] }));
-      produtos.push({ ref, nome, tipo: "kit", categoria: "Edição Limitada", cores });
-    } else {
-      // ED PEÇA AVULSA: por tamanho (SKU = própria ref).
-      let base = parseJsonArr<TamErp>(p.tamanhos)
-        .map((t) => {
-          const codigo = String(t.tamanho || t.medida || "").trim().slice(0, 10);
-          let medida = String(t.medida || t.tamanho || "").trim();
-          if (medida.length > 14) medida = codigo;
-          return { codigo, medida: medida || codigo, preco: Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100 };
-        })
-        .filter((t) => t.codigo);
-      if (!base.length) base = [{ codigo: "UN", medida: "Único", preco: 0 }];
-      const cores = coresDoProd.map((cc) => ({
-        ...cc,
-        itens: base.map((b): Item => ({ sku: ref, tipo: "avulso", label: b.medida, sub: "", codigo: b.codigo, preco: b.preco, saldo: saldoPeca(ref, cc.nome, b.codigo, b.medida) })),
-      }));
-      produtos.push({ ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores });
-    }
-  }
+  // ── EDIÇÃO LIMITADA (ED): NÃO entra na reposição do nosso sistema. Decisão do André: as sobras de
+  //    ED são repostas DIRETO no Syntech. (Se um dia precisar de kit especial — ex.: kit de almofada
+  //    com 3 cores, que o Syntech não monta — a gente cadastra como KIT de Pronta Entrega, igual aos
+  //    Balls/Celine; aí ele aparece aqui pela regra ?C normal, sem precisar de seção própria.)
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  const ordem = ["Edição Limitada", "Pronta Entrega"];
+  const ordem = ["Pronta Entrega"];
   const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
   return c.json({ produtos, categorias, total: produtos.length });
 });
@@ -349,6 +313,20 @@ reposicao.get("/lista", async (c) => {
        FROM pedidos WHERE canal='reposicao' ORDER BY created_at DESC LIMIT 50`
   ).all<{ id: string; sync: string; erp_numero: number | null; valor_total: number | null; observacao: string | null; created_at: string | null; erp_sync_erro: string | null }>()
     .catch(() => ({ results: [] as { id: string; sync: string; erp_numero: number | null; valor_total: number | null; observacao: string | null; created_at: string | null; erp_sync_erro: string | null }[] }));
+  // Mostra a MEDIDA (ex.: "50X50") no lugar do CÓDIGO do tamanho (ex.: "6K") — o código é por peça
+  // e confunde. Mapeia pelo cadastro do produto (erp_produtos.tamanhos). Cache por ref.
+  const tamCache = new Map<string, TamErp[]>();
+  const medidaDe = async (ref: string, tam: string): Promise<string> => {
+    const t = String(tam || "").trim(); if (!t) return t;
+    const r = String(ref || "").trim(); if (!r) return t;
+    if (!tamCache.has(r)) {
+      const row = await c.env.DB.prepare("SELECT tamanhos FROM erp_produtos WHERE ref=?").bind(r).first<{ tamanhos: string | null }>().catch(() => null);
+      tamCache.set(r, parseJsonArr<TamErp>(row?.tamanhos || "[]"));
+    }
+    const hit = (tamCache.get(r) || []).find((x) => norm(x.tamanho) === norm(t) || norm(x.medida) === norm(t));
+    return String(hit?.medida || "").trim() || t;
+  };
+
   const lista = [];
   for (const p of peds || []) {
     const { results: itens } = await c.env.DB.prepare(
@@ -360,14 +338,19 @@ reposicao.get("/lista", async (c) => {
       p.sync === "erro" ? "Com erro" :
       p.sync === "cancelado" ? "Cancelada" :
       "Criada (ainda não enviada)";
+    const itensOut: { produto: string; ref: string; cor: string; tamanho: string; qtd: number; valor_unit: number }[] = [];
+    for (const i of itens || []) {
+      itensOut.push({
+        produto: String(i.produto || ""), ref: String(i.ref || ""), cor: String(i.cor_grade || ""),
+        tamanho: await medidaDe(String(i.ref || ""), String(i.tamanho || "")),
+        qtd: Number(i.qtd) || 0, valor_unit: Number(i.valor_unit) || 0,
+      });
+    }
     lista.push({
       id: p.id, sync: p.sync, label, erp_numero: p.erp_numero, valor_total: Number(p.valor_total) || 0,
       observacao: p.observacao || "", data: p.created_at || "", erro: p.erp_sync_erro || "",
       pecas: (itens || []).reduce((s, i) => s + (Number(i.qtd) || 0), 0),
-      itens: (itens || []).map((i) => ({
-        produto: String(i.produto || ""), ref: String(i.ref || ""), cor: String(i.cor_grade || ""),
-        tamanho: String(i.tamanho || ""), qtd: Number(i.qtd) || 0, valor_unit: Number(i.valor_unit) || 0,
-      })),
+      itens: itensOut,
     });
   }
   const ligado = await flagLigado(c.env, FLAG_REPOSICAO_SYNTECH);
@@ -386,4 +369,19 @@ reposicao.post("/cancelar", async (c) => {
   if (p.sync === "enviado") return c.json({ erro: "ja_enviada", msg: "Essa reposição já foi enviada ao Syntech — não dá pra cancelar por aqui." }, 409);
   await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado' WHERE id=? AND canal='reposicao'").bind(id).run();
   return c.json({ ok: true });
+});
+
+// ── LIGAR/DESLIGAR o envio da reposição ao Syntech (SÓ ADMIN) ─────────────────
+// É o interruptor reposicao_syntech_ativo. DESLIGADO por padrão. Quando LIGADO, a ponte grava as
+// reposições PENDENTES no Syntech (prazo 9 / forma 5, cliente Big Tricot) na próxima rodada (~2 min).
+// Só o admin (👑) controla. Guardado na tabela config (liga só quando valor == "1").
+reposicao.post("/syntech-flag", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar o envio ao Syntech." }, 403);
+  const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
+  const valor = b.ligar ? "1" : "0";
+  await c.env.DB.prepare(
+    "INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
+  ).bind(FLAG_REPOSICAO_SYNTECH, valor).run();
+  return c.json({ ok: true, ligado: valor === "1" });
 });
