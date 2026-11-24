@@ -163,7 +163,7 @@ export function CriarReposicao() {
               <div className="rp-sec">
                 <div className="rp-prod-hd">
                   <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
-                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — escolha a variação" : "🧶 Almofada/Capa"}</span>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — capas e peseiras (repõe por peça)" : "🧶 Almofada/Capa"}</span>
                 </div>
                 <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
@@ -173,7 +173,7 @@ export function CriarReposicao() {
                       <thead>
                         <tr>
                           <th className="rp-vcor-h">Cor</th>
-                          <th>{sel.tipo === "kit" ? "Variação (Queen/King · composição)" : "Tamanho"}</th>
+                          <th>{sel.tipo === "kit" ? "Peça (capa · peseira)" : "Tamanho"}</th>
                           <th>SKU</th>
                           <th>Disp.</th>
                           <th className="rp-vqty-h">Repor</th>
