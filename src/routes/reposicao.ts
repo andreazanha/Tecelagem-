@@ -112,6 +112,14 @@ reposicao.get("/catalogo", async (c) => {
     return exato == null ? null : Math.round(exato);
   };
 
+  // Capas avulsas DESLIGADAS (config 'reposicao_capa_avulsa_off'): medida só-dígitos ("5535"=55×35).
+  // Essas NÃO entram como opção de reposição avulsa (regra do André: 55×35 avulsa não repõe). O
+  // tamanho segue existindo nos kits e na venda — é só config, dá pra ligar/desligar sem código.
+  const soDig = (s: unknown) => String(s ?? "").replace(/\D/g, "");
+  const offRaw = (await c.env.DB.prepare("SELECT valor FROM config WHERE chave='reposicao_capa_avulsa_off' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor;
+  const capaAvulsaOff = new Set<string>();
+  try { const a = JSON.parse(offRaw || "[]"); if (Array.isArray(a)) for (const x of a) capaAvulsaOff.add(soDig(x)); } catch { /* lista vazia → todas aparecem */ }
+
   // ── A) KITS de PRONTA ENTREGA — mostra as PEÇAS REAIS do kit (CAPAS + PESEIRAS), pela
   //    composição do Syntech (erp_kit_receita). O estoque é pela CAPA: a ALMOFADA (…A) fica de FORA
   //    (regra do André: repõe por capa e peseira, nunca pela almofada). Cada peça = uma linha, por cor;
@@ -166,6 +174,7 @@ reposicao.get("/catalogo", async (c) => {
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
       kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
       for (const p of pecas) if (p.tipo === "Capa") {
+        if (capaAvulsaOff.has(soDig(p.medida))) continue;   // capa avulsa desligada por config (ex.: 55×35)
         const k = up(p.comp) + "|" + up(p.tam);
         if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
       }
