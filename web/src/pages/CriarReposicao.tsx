@@ -29,6 +29,7 @@ export function CriarReposicao() {
   const [busca, setBusca] = useState("");
   const [ref, setRef] = useState("");
   const [grade, setGrade] = useState<Record<string, string>>({});
+  const [corAberta, setCorAberta] = useState("");   // sanfona: uma cor aberta por vez
 
   const carregarLista = () => api.reposicaoLista().then((r) => { setLista(r.lista || []); setSyntechLigado(!!r.syntech_ligado); }).catch(() => {});
 
@@ -58,11 +59,11 @@ export function CriarReposicao() {
     if (!sel) return;
     const novas: Linha[] = [];
     for (const cc of sel.cores) {
-      for (const t of cc.tamanhos) {
+      for (const t of cc.itens) {
         const q = Math.trunc(Number(grade[chave(t.sku, cc.nome, t.codigo)]) || 0);
         if (q > 0) {
           const nome = `${sel.nome}${t.label && t.label !== "Único" ? " · " + t.label : ""}`;
-          novas.push({ tipo: sel.tipo, ref: t.sku, cor: cc.nome, tamanho: t.codigo, qtd: q, nome, kitOrigem: sel.tipo === "kit" });
+          novas.push({ tipo: t.tipo, ref: t.sku, cor: cc.nome, tamanho: t.codigo, qtd: q, nome, kitOrigem: t.tipo === "kit" });
         }
       }
     }
@@ -84,7 +85,7 @@ export function CriarReposicao() {
   const setQtd = (i: number, v: string) => setCarrinho((c) => c.map((l, idx) => idx === i ? { ...l, qtd: Math.max(1, Math.trunc(Number(v.replace(/[^\d]/g, "")) || 1)) } : l));
   const totalPecas = carrinho.reduce((s, l) => s + l.qtd, 0);
   const totalRefs = new Set(carrinho.map((l) => l.ref)).size;
-  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + cc.tamanhos.reduce((ss, t) => ss + (Number(grade[chave(t.sku, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
+  const preenchidos = sel ? sel.cores.reduce((s, cc) => s + cc.itens.reduce((ss, t) => ss + (Number(grade[chave(t.sku, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0), 0) : 0;
 
   const criar = async () => {
     if (!carrinho.length || salvando) return;
@@ -149,7 +150,7 @@ export function CriarReposicao() {
                 <div className="rp-prodlist">
                   {filtrados.map((p) => (
                     <button key={p.ref} className={"rp-prodrow" + (ref === p.ref ? " on" : "")}
-                      onClick={() => { setRef(ref === p.ref ? "" : p.ref); setGrade({}); }}>
+                      onClick={() => { const novo = ref === p.ref ? "" : p.ref; setRef(novo); setGrade({}); const prod = produtos.find((x) => x.ref === novo); setCorAberta(prod?.cores[0]?.nome || ""); }}>
                       <span className="rp-prodrow-nome">{p.nome}</span>
                       <span className="rp-prodrow-ref">{p.ref}</span>
                     </button>
@@ -162,41 +163,47 @@ export function CriarReposicao() {
             {sel && (
               <div className="rp-sec">
                 <div className="rp-prod-hd">
-                  <div className="rp-step" style={{ margin: 0 }}>3 · Quantidades</div>
-                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit — capas e peseiras (repõe por peça)" : "🧶 Almofada/Capa"}</span>
+                  <div className="rp-step" style={{ margin: 0 }}>3 · Escolha a cor e o que repor</div>
+                  <span className="rp-badge">{sel.tipo === "kit" ? "🎁 Kit inteiro (vai desmembrado) ou capa avulsa" : "🧶 Peça avulsa"}</span>
                 </div>
                 <div className="rp-prod-nome">{sel.nome} <span className="rp-prod-ref">{sel.ref}</span></div>
                 {!sel.cores.length && <div className="rp-aviso">Esse produto não tem cores cadastradas no ERP.</div>}
-                {sel.cores.length > 0 && (
-                  <div className="rp-grade-wrap">
-                    <table className="rp-vtab">
-                      <thead>
-                        <tr>
-                          <th className="rp-vcor-h">Cor</th>
-                          <th>{sel.tipo === "kit" ? "Peça (capa · peseira)" : "Tamanho"}</th>
-                          <th>SKU</th>
-                          <th>Disp.</th>
-                          <th className="rp-vqty-h">Repor</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sel.cores.map((cc) => cc.tamanhos.map((t, ti) => (
-                          <tr key={cc.nome + "|" + t.sku + "|" + t.codigo} className={ti === 0 ? "rp-vcor-ini" : ""}>
-                            <td className="rp-vcor">{ti === 0 ? cc.nome : ""}</td>
-                            <td className="rp-vtam">{t.label}</td>
-                            <td className="rp-vsku">{t.sku}</td>
-                            <td className={"rp-vdisp" + (t.saldo === 0 ? " zero" : "")}>{t.saldo == null ? "—" : t.saldo}</td>
-                            <td>
-                              <input className="rp-qty" inputMode="numeric" placeholder="0"
-                                value={grade[chave(t.sku, cc.nome, t.codigo)] || ""}
-                                onChange={(e) => setCel(t.sku, cc.nome, t.codigo, e.target.value)} />
-                            </td>
-                          </tr>
-                        )))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+
+                <div className="rp-acc">
+                  {sel.cores.map((cc) => {
+                    const aberta = corAberta === cc.nome;
+                    const naCor = cc.itens.reduce((s, t) => s + (Number(grade[chave(t.sku, cc.nome, t.codigo)]) > 0 ? 1 : 0), 0);
+                    return (
+                      <div key={cc.nome} className={"rp-acc-item" + (aberta ? " on" : "")}>
+                        <button className="rp-acc-hd" onClick={() => setCorAberta(aberta ? "" : cc.nome)}>
+                          <span className="rp-acc-caret">{aberta ? "▾" : "▸"}</span>
+                          <span className="rp-acc-cor">{cc.nome}</span>
+                          <span className="rp-acc-meta">{cc.itens.length} opç{cc.itens.length === 1 ? "ão" : "ões"}</span>
+                          {naCor > 0 && <span className="rp-acc-badge">{naCor} marcada{naCor === 1 ? "" : "s"}</span>}
+                        </button>
+                        {aberta && (
+                          <div className="rp-acc-body">
+                            {cc.itens.map((t) => (
+                              <div key={t.sku + "|" + t.codigo} className="rp-opt">
+                                <span className="rp-opt-ic">{t.tipo === "kit" ? "🎁" : "🧶"}</span>
+                                <div className="rp-opt-info">
+                                  <div className="rp-opt-nome">{t.label}{t.tipo === "kit" && <span className="rp-opt-tag">kit</span>}</div>
+                                  {t.sub && <div className="rp-opt-sub">{t.sub}</div>}
+                                </div>
+                                <span className="rp-opt-sku">{t.sku}</span>
+                                <span className={"rp-opt-disp" + (t.saldo === 0 ? " zero" : "")}><b>{t.saldo == null ? "—" : t.saldo}</b><small>disp.</small></span>
+                                <input className="rp-qty" inputMode="numeric" placeholder="0"
+                                  value={grade[chave(t.sku, cc.nome, t.codigo)] || ""}
+                                  onChange={(e) => setCel(t.sku, cc.nome, t.codigo, e.target.value)} />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
                 <button className="btn btn-primary rp-add" disabled={!preenchidos} onClick={adicionar}>
                   + Adicionar ao pedido{preenchidos ? ` (${preenchidos})` : ""}
                 </button>
@@ -332,21 +339,31 @@ const CSS = `
 .rp-badge{ font-size:11.5px; font-weight:800; padding:4px 10px; border-radius:999px; background:#eef2ff; color:#4338ca; white-space:nowrap; }
 .rp-aviso{ color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:9px 12px; font-size:13px; }
 
-.rp-grade-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
-.rp-vtab{ border-collapse:collapse; width:100%; font-size:13px; }
-.rp-vtab th{ background:#f8fafc; color:#475569; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.3px; padding:9px 11px; text-align:left; white-space:nowrap; border-bottom:1px solid var(--line); }
-.rp-vtab th.rp-vqty-h{ text-align:center; }
-.rp-vtab td{ padding:7px 11px; border-bottom:1px solid #f4f5f8; vertical-align:middle; white-space:nowrap; }
-.rp-vtab tr:last-child td{ border-bottom:none; }
-.rp-vtab tbody tr.rp-vcor-ini td{ border-top:1px solid #e7e9f0; }
-.rp-vtab tbody tr:first-child td{ border-top:none; }
-.rp-vcor-h{ min-width:92px; }
-.rp-vcor{ font-weight:800; color:var(--ink); }
-.rp-vtam{ font-weight:600; color:var(--ink); }
-.rp-vsku{ color:var(--muted); font-size:12px; }
-.rp-vdisp{ color:#475569; font-variant-numeric:tabular-nums; font-weight:600; }
-.rp-vdisp.zero{ color:#b91c1c; }
-.rp-vtab td:last-child{ text-align:center; }
+/* Sanfona por cor: clica numa cor → abre as opções (kits + capa). Uma cor aberta por vez. */
+.rp-acc{ display:flex; flex-direction:column; gap:8px; }
+.rp-acc-item{ border:1px solid var(--line); border-radius:12px; background:#fff; overflow:hidden; transition:.12s ease; }
+.rp-acc-item.on{ border-color:#c7d2fe; box-shadow:0 5px 16px #4f46e514; }
+.rp-acc-hd{ display:flex; align-items:center; gap:11px; width:100%; padding:12px 15px; border:none; background:#fff; cursor:pointer; text-align:left; font-family:inherit; color:var(--ink); }
+.rp-acc-hd:hover{ background:#fafaff; }
+.rp-acc-item.on .rp-acc-hd{ background:#f5f3ff; }
+.rp-acc-caret{ font-size:11px; color:#6366f1; width:12px; flex:0 0 auto; }
+.rp-acc-cor{ font-weight:800; font-size:14.5px; }
+.rp-acc-meta{ font-size:12px; color:var(--muted); }
+.rp-acc-badge{ margin-left:auto; font-size:11px; font-weight:800; padding:3px 10px; border-radius:999px; background:linear-gradient(100deg,var(--b1),var(--b2)); color:#fff; }
+.rp-acc-body{ padding:6px 11px 11px; border-top:1px solid #eef0f4; display:flex; flex-direction:column; gap:7px; }
+.rp-opt{ display:flex; align-items:center; gap:11px; padding:9px 11px; border-radius:10px; background:#f8fafc; border:1px solid #eef0f4; }
+.rp-opt:hover{ background:#f1f5ff; border-color:#e0e7ff; }
+.rp-opt-ic{ font-size:18px; flex:0 0 auto; }
+.rp-opt-info{ flex:1 1 auto; min-width:0; }
+.rp-opt-nome{ font-weight:700; font-size:14px; color:var(--ink); display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+.rp-opt-tag{ font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; color:#4338ca; background:#e0e7ff; padding:1px 6px; border-radius:5px; }
+.rp-opt-sub{ font-size:12px; color:var(--muted); margin-top:1px; }
+.rp-opt-sku{ font-size:11.5px; font-weight:700; color:var(--muted); background:#eef2f7; padding:2px 8px; border-radius:6px; white-space:nowrap; flex:0 0 auto; }
+.rp-opt-disp{ display:flex; flex-direction:column; align-items:center; line-height:1.1; flex:0 0 auto; min-width:42px; color:#334155; }
+.rp-opt-disp b{ font-size:14px; font-variant-numeric:tabular-nums; }
+.rp-opt-disp small{ font-size:9px; text-transform:uppercase; letter-spacing:.3px; color:#94a3b8; }
+.rp-opt-disp.zero b{ color:#b91c1c; }
+@media (max-width:560px){ .rp-opt-sku{ display:none; } }
 .rp-qty{ width:60px; padding:7px 4px; text-align:center; border:1px solid #d7dbe4; border-radius:8px; font-size:14px; font-weight:600; background:#fff; color:var(--ink); font-family:inherit; }
 .rp-qty:focus{ outline:none; border-color:var(--b1); box-shadow:0 0 0 3px #6366f126; }
 .rp-add{ margin-top:14px; width:100%; padding:11px 0; font-size:14.5px; }
