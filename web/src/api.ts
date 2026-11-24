@@ -1577,6 +1577,9 @@ export const api = {
     fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[] }>(r)),
   prepararEntradaFeita: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/feita`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
+  avisarEntradaWpp: (id: string) =>
+    jsonPost(`/api/integracao/preparar-entrada/${id}/avisar-wpp`, {}).then((r) => j<{ ok?: boolean; enviados?: number; total?: number; texto?: string; error?: string; msg?: string }>(r)),
   // Aviso pro PCP: reposições prontas (desde antes de hoje) sem entrada no Syntech (saldo não subiu).
   reposicaoAviso: () =>
     fetch("/api/integracao/reposicao-aviso").then((r) => j<{ total: number; itens: { modelo: string; cor: string; tipo: string; qtd: number; numero: string; desde: string }[] }>(r)),
