@@ -33,12 +33,13 @@ type CorErp = { numero?: number; nome?: string };
 type TamErp = { medida?: string; tamanho?: string; atacado?: number; varejo?: number };
 
 // O que entra na reposição (igual ao catálogo da loja):
-//   • ED…               = EDIÇÃO LIMITADA (almofada/capa/peseira por tamanho).
-//   • QC/QA e KC/KA…    = KITS de PRONTA ENTREGA. 1ª letra = tamanho (Q = Queen, K = King);
-//                         2ª letra = C (kit com capas) ou A (kit com almofadas). Ex.: QC1078-1
-//                         (queen c/ capa), KC1078-1 (king c/ capa). A composição está nos insumos.
-//   • KT…               = PEÇAS internas do kit → ESCONDIDAS (não é kit; 2ª letra T não casa).
-function ehKitPE(ref: string): boolean { return /^[QK][CA]/i.test(String(ref || "").trim()); }
+//   • ED…        = EDIÇÃO LIMITADA (almofada/capa/peseira por tamanho).
+//   • ?C / ?A…   = KITS de PRONTA ENTREGA. O que marca o kit é a 2ª LETRA: C (kit com capas) ou
+//                  A (kit com almofadas). A 1ª letra é a variação/tamanho (Q=queen, K=king, M=…,
+//                  e outros que vierem): QC1078-1, KC1078-1, MC1071-2… A composição vem dos insumos.
+//                  Mesmo que o prefixo seja novo, se o kit NÃO tiver peça na receita, ele nem aparece.
+//   • KT…        = PEÇAS internas do kit → ESCONDIDAS (não é kit; 2ª letra T não casa).
+function ehKitPE(ref: string): boolean { return /^[A-Z][CA]/i.test(String(ref || "").trim()); }
 function ehEdicaoLimitada(ref: string): boolean { return /^ED/i.test(String(ref || "").trim()); }
 // Número do modelo a partir do código (QC1082-1 → "1082"); agrupa Queen/King do mesmo modelo.
 function modeloNum(ref: string): string { const m = String(ref || "").replace(/^[A-Za-z]+/, "").match(/\d+/); return m ? m[0] : String(ref || "").toUpperCase(); }
