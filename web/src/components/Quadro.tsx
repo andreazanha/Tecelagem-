@@ -911,6 +911,7 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
   // card pelo pedido. Ao marcar "entrada feita", dá baixa pela ordem e some do quadro.
   const [entradas, setEntradas] = useState<Map<string, PreparaEntradaOp>>(new Map());
   const [ocupEnt, setOcupEnt] = useState("");
+  const [ocupWpp, setOcupWpp] = useState("");
   const carregarEntradas = () => api.prepararEntrada().then((r) => {
     const m = new Map<string, PreparaEntradaOp>();
     for (const o of r.ops || []) if (o.pedido_id) m.set(o.pedido_id, o);
@@ -923,6 +924,16 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
     try { const r = await api.prepararEntradaFeita(op.id); if (r.error) throw new Error(r.error); carregarEntradas(); onRecarregar(); }
     catch (e) { alert((e as Error).message); }
     finally { setOcupEnt(""); }
+  }
+  // Manda no WhatsApp (números de estoque) o aviso pra concluir a entrada no Syntech dessa ordem.
+  async function avisarWpp(op: PreparaEntradaOp) {
+    setOcupWpp(op.id);
+    try {
+      const r = await api.avisarEntradaWpp(op.id);
+      if (r.error) { alert(r.msg || r.error); return; }
+      alert(r.enviados ? `✅ Aviso enviado no WhatsApp (${r.enviados} número).` : "Não consegui enviar. Confira o número em “📱 WhatsApp de estoque” e se o WhatsApp (Z-API) está ligado.");
+    } catch (e) { alert((e as Error).message); }
+    finally { setOcupWpp(""); }
   }
   // Número do card:
   //  • desmembrado (tem op) → mostra o NÚMERO ORIGINAL do pedido (op), não o código pai.
@@ -985,9 +996,14 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
                 ))}
               </tbody>
             </table>
-            <button className="tecn-btn ent" style={{ marginTop: 6, width: "100%", justifyContent: "center" }} disabled={!op.pronta || ocupEnt === op.id} onClick={(e) => { e.stopPropagation(); entradaFeita(op); }}>
-              {ocupEnt === op.id ? "…" : "✓ Marcar entrada feita"}
-            </button>
+            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+              <button className="tecn-btn" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupWpp === op.id} title="Avisar no WhatsApp pra dar entrada no Syntech" onClick={(e) => { e.stopPropagation(); avisarWpp(op); }}>
+                {ocupWpp === op.id ? "…" : "📱 Avisar WhatsApp"}
+              </button>
+              <button className="tecn-btn ent" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupEnt === op.id} onClick={(e) => { e.stopPropagation(); entradaFeita(op); }}>
+                {ocupEnt === op.id ? "…" : "✓ Entrada feita"}
+              </button>
+            </div>
           </div>
         ) : <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>carregando o que digitar…</div>}
       </div>

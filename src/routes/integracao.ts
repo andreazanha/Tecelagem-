@@ -1535,6 +1535,57 @@ integracao.post("/preparar-entrada/:id/feita", async (c) => {
   return c.json({ ok: true });
 });
 
+// AVISAR NO WHATSAPP: manda pro(s) número(s) de estoque (config 'estoque_whatsapp') um texto
+// pedindo pra concluir a entrada no Syntech — com a ordem e o que está entrando (modelo, cor,
+// código do tamanho, qtd; kit explodido nas peças). O envio usa o Z-API já conectado.
+integracao.post("/preparar-entrada/:id/avisar-wpp", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const op = await c.env.DB.prepare(
+    `SELECT o.id, o.ref, LOWER(COALESCE(o.cor,'')) AS cor, COALESCE(o.tamanho,'') AS tamanho,
+            COALESCE(o.tipo,'') AS tipo, COALESCE(o.modelo,o.ref) AS modelo, COALESCE(o.qtd,0) AS qtd,
+            COALESCE(ped.numero_erp,'') AS numero
+       FROM producao_op_estoque o JOIN pedidos ped ON ped.id=o.pedido_id
+      WHERE o.id=? AND o.concluida_em IS NULL`
+  ).bind(c.req.param("id")).first<{ id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string }>().catch(() => null);
+  if (!op) return c.json({ error: "op_nao_encontrada", msg: "Ordem não encontrada ou já concluída." }, 404);
+
+  // Explode o kit nas peças reais (igual à Preparar Entrada); avulso é ele mesmo.
+  let itens: { ref: string; cor: string; tam: string; qtd: number }[] = [];
+  if (op.tipo === "kit") {
+    const rec = ((await c.env.DB.prepare("SELECT componente_ref, quantidade, tamanho FROM erp_kit_receita WHERE kit_ref=?").bind(op.ref).all<{ componente_ref: string; quantidade: number; tamanho: string | null }>().catch(() => ({ results: [] as { componente_ref: string; quantidade: number; tamanho: string | null }[] }))).results) || [];
+    itens = rec.map((r) => ({ ref: r.componente_ref, cor: op.cor, tam: String(r.tamanho || "").trim(), qtd: (Number(r.quantidade) || 1) * Number(op.qtd) }));
+  } else {
+    itens = [{ ref: op.ref, cor: op.cor, tam: op.tamanho, qtd: Number(op.qtd) }];
+  }
+  // Nomes dos produtos (pra mostrar a peça por extenso).
+  const refs = [...new Set(itens.map((i) => i.ref))];
+  const nomes = new Map<string, string>();
+  if (refs.length) {
+    const ph = refs.map(() => "?").join(",");
+    for (const p of (((await c.env.DB.prepare(`SELECT ref, nome FROM erp_produtos WHERE ref IN (${ph})`).bind(...refs).all<{ ref: string; nome: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null }[] }))).results) || [])) nomes.set(p.ref, String(p.nome || p.ref));
+  }
+  // Números de destino (config 'estoque_whatsapp' — JSON array, com compat de texto antigo).
+  const cfgNum = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='estoque_whatsapp'").first<{ valor: string | null }>().catch(() => null);
+  let numeros: string[] = [];
+  try { const v = JSON.parse(cfgNum?.valor || "[]"); if (Array.isArray(v)) numeros = v.map((x) => String(x)); else numeros = String(cfgNum?.valor || "").split(/[,\n;]+/); }
+  catch { numeros = String(cfgNum?.valor || "").split(/[,\n;]+/); }
+  numeros = [...new Set(numeros.map((n) => n.replace(/\D+/g, "")).filter((n) => n.length >= 10))];
+  if (!numeros.length) return c.json({ error: "sem_numero", msg: "Cadastre o número do WhatsApp de estoque primeiro (botão 📱 WhatsApp de estoque)." }, 400);
+
+  // Monta o texto.
+  const cap = (s: string) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  const linhas = itens.map((i) => `• ${nomes.get(i.ref) || i.ref}${i.cor ? ` — ${cap(i.cor)}` : ""}${i.tam ? ` — tam ${i.tam}` : ""} — ${i.qtd} un`).join("\n");
+  const ordem = op.numero ? `*nº ${op.numero}*` : `de *${op.modelo}*`;
+  const texto = `🧶 *Big Tricot — Entrada pendente no Syntech*\n\nPra concluir a entrada, entre no *Syntech* e dê entrada na ordem ${ordem}.\n\n*Está entrando:*\n${linhas}\n\nAssim que der entrada no Syntech, marque "entrada feita" no sistema. ✅`;
+
+  let enviados = 0;
+  for (const num of numeros) {
+    const r = await enviarWhatsapp(c.env, num, { tipo: "texto", texto }).catch(() => ({ enviado: false }));
+    if ((r as { enviado?: boolean }).enviado) enviados++;
+  }
+  return c.json({ ok: enviados > 0, enviados, total: numeros.length, texto });
+});
+
 // ── AVISO PRO PCP: reposição pronta SEM ENTRADA no Syntech ────────────────────────────────
 // A reposição que já ficou pronta (voltou pro setor 'estoque') precisa de ENTRADA MANUAL no
 // Syntech (a Big digita lá). Se ninguém digita, o saldo fica MAIS BAIXO que o real e o PCP pode
