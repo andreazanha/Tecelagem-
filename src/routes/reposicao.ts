@@ -34,12 +34,12 @@ type TamErp = { medida?: string; tamanho?: string; atacado?: number; varejo?: nu
 
 // O que entra na reposição (igual ao catálogo da loja):
 //   • ED…        = EDIÇÃO LIMITADA (almofada/capa/peseira por tamanho).
-//   • ?C / ?A…   = KITS de PRONTA ENTREGA. O que marca o kit é a 2ª LETRA: C (kit com capas) ou
-//                  A (kit com almofadas). A 1ª letra é a variação/tamanho (Q=queen, K=king, M=…,
-//                  e outros que vierem): QC1078-1, KC1078-1, MC1071-2… A composição vem dos insumos.
-//                  Mesmo que o prefixo seja novo, se o kit NÃO tiver peça na receita, ele nem aparece.
+//   • ?C…        = KITS de PRONTA ENTREGA COM CAPAS. O que marca é a 2ª LETRA = C (capa). A 1ª letra
+//                  é a variação/tamanho (Q=queen, K=king, M=…): QC1078-1, KC1078-1, MC1071-2…
+//                  REPOSIÇÃO É SÓ COM CAPAS: os kits ?A (com almofada / "c/ enchimento") NÃO entram
+//                  aqui — o enchimento é posto depois, na venda. (No catálogo comercial eles seguem.)
 //   • KT…        = PEÇAS internas do kit → ESCONDIDAS (não é kit; 2ª letra T não casa).
-function ehKitPE(ref: string): boolean { return /^[A-Z][CA]/i.test(String(ref || "").trim()); }
+function ehKitPE(ref: string): boolean { return /^[A-Z]C/i.test(String(ref || "").trim()); }
 function ehEdicaoLimitada(ref: string): boolean { return /^ED/i.test(String(ref || "").trim()); }
 // Número do modelo a partir do código (QC1082-1 → "1082"); agrupa Queen/King do mesmo modelo.
 function modeloNum(ref: string): string { const m = String(ref || "").replace(/^[A-Za-z]+/, "").match(/\d+/); return m ? m[0] : String(ref || "").toUpperCase(); }
@@ -91,6 +91,27 @@ reposicao.get("/catalogo", async (c) => {
   const prodByRef = new Map<string, { nome: string; cores: CorErp[]; tamanhos: TamErp[] }>();
   for (const p of results || []) prodByRef.set(up(p.ref), { nome: String(p.nome || p.ref || ""), cores: parseJsonArr<CorErp>(p.cores), tamanhos: parseJsonArr<TamErp>(p.tamanhos) });
 
+  // SALDO ROBUSTO: o DISP vinha SÓ TRAÇO porque o código do tamanho da RECEITA do kit às vezes não
+  // bate com o código do tamanho no ESTOQUE (erp_estoque). Então casamos o saldo pela MEDIDA
+  // (ex.: "55X35"), não pelo código — e ignoramos acento/caixa na cor. Soma os registros da mesma
+  // medida. saldoPeca devolve: número (tem saldo, inclusive 0) ou null (sem registro = não sincronizado).
+  const nk = (s: unknown) => String(s ?? "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const saldoPorMedida = new Map<string, number>();
+  for (const e of estRows.results || []) {
+    const r = String(e.ref || ""), cor = String(e.cor || ""), tam = String(e.tamanho || "");
+    const pr = prodByRef.get(up(r));
+    const trow = (pr?.tamanhos || []).find((t) => norm(t.tamanho) === norm(tam) || norm(t.medida) === norm(tam));
+    const med = String(trow?.medida || tam).trim();
+    const key = `${nk(r)}|${nk(cor)}|${nk(med)}`;
+    saldoPorMedida.set(key, (saldoPorMedida.get(key) || 0) + (Number(e.saldo) || 0));
+  }
+  const saldoPeca = (comp: string, cor: string, tam: string, medida: string): number | null => {
+    const porMed = saldoPorMedida.get(`${nk(comp)}|${nk(cor)}|${nk(medida)}`);
+    if (porMed != null) return Math.round(porMed);
+    const exato = saldoDe.get(kEst(comp, cor, tam));       // casamento exato por código (reforço)
+    return exato == null ? null : Math.round(exato);
+  };
+
   // ── A) KITS de PRONTA ENTREGA — mostra as PEÇAS REAIS do kit (CAPAS + PESEIRAS), pela
   //    composição do Syntech (erp_kit_receita). O estoque é pela CAPA: a ALMOFADA (…A) fica de FORA
   //    (regra do André: repõe por capa e peseira, nunca pela almofada). Cada peça = uma linha, por cor;
@@ -138,16 +159,15 @@ reposicao.get("/catalogo", async (c) => {
     for (const sku of skus) {
       const pecas = montarPecas([sku]);
       if (!pecas.length) continue;
-      const nk = prodByRef.get(up(sku))?.nome || sku;
-      const label = nomeVariacao(nk, nomeModelo) || nk;
+      const nomeK = prodByRef.get(up(sku))?.nome || sku;
+      const label = nomeVariacao(nomeK, nomeModelo) || nomeK;
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
-      const sKit = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam));
-      kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: sKit == null ? null : Math.round(sKit) });
+      kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
       for (const p of pecas) if (p.tipo === "Capa") {
         const k = up(p.comp) + "|" + up(p.tam);
-        if (!capas.has(k)) { const s = saldoDe.get(kEst(p.comp, cc.nome, p.tam)); capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: s == null ? null : Math.round(s) }); }
+        if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
       }
     }
     return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];
@@ -190,7 +210,7 @@ reposicao.get("/catalogo", async (c) => {
       const sub = pecas.map((pc) => `${pc.tipo} ${pc.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, pc) => s + pc.preco, 0) * 100) / 100;
       const capa = pecas.find((pc) => pc.tipo === "Capa") || pecas[0];
-      const cores = coresDoProd.map((cc) => { const s = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam)); return { ...cc, itens: [{ sku: ref, tipo: "kit" as const, label: "Kit", sub, codigo: "", preco, saldo: s == null ? null : Math.round(s) }] }; });
+      const cores = coresDoProd.map((cc) => ({ ...cc, itens: [{ sku: ref, tipo: "kit" as const, label: "Kit", sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) }] }));
       produtos.push({ ref, nome, tipo: "kit", categoria: "Edição Limitada", cores });
     } else {
       // ED PEÇA AVULSA: por tamanho (SKU = própria ref).
@@ -205,7 +225,7 @@ reposicao.get("/catalogo", async (c) => {
       if (!base.length) base = [{ codigo: "UN", medida: "Único", preco: 0 }];
       const cores = coresDoProd.map((cc) => ({
         ...cc,
-        itens: base.map((b): Item => { const s = saldoDe.get(kEst(ref, cc.nome, b.codigo)); return { sku: ref, tipo: "avulso", label: b.medida, sub: "", codigo: b.codigo, preco: b.preco, saldo: s == null ? null : Math.round(s) }; }),
+        itens: base.map((b): Item => ({ sku: ref, tipo: "avulso", label: b.medida, sub: "", codigo: b.codigo, preco: b.preco, saldo: saldoPeca(ref, cc.nome, b.codigo, b.medida) })),
       }));
       produtos.push({ ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores });
     }
