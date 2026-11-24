@@ -252,6 +252,12 @@ function PainelUsuario({ usuario, novo, setoresAtivos, onFechar, onSalvo }: {
     if (!confirm(`Remover ${usuario.nome}? (o histórico de ações permanece)`)) return;
     try { await api.removerUsuario(usuario.id); onSalvo(); } catch (e) { alert((e as Error).message); }
   }
+  async function resetarSenha() {
+    if (ehAdminFixo) return alert("O usuário admin não pode ser resetado.");
+    if (!usuario.id) return alert("Salve o usuário primeiro.");
+    if (!confirm(`Resetar a senha de ${usuario.nome}?\n\nNo próximo login ele digita só o USUÁRIO e o sistema pede pra CRIAR uma senha nova. As sessões abertas dele caem.`)) return;
+    try { await api.resetarSenhaUsuario(usuario.id); alert(`✅ Senha resetada. Peça pra ${usuario.nome} entrar com o usuário dele — o sistema vai pedir pra criar a nova senha.`); onSalvo(); } catch (e) { alert((e as Error).message); }
+  }
 
   return (
     <section className="acs-editor">
@@ -357,6 +363,7 @@ function PainelUsuario({ usuario, novo, setoresAtivos, onFechar, onSalvo }: {
         {!novo && !ehAdminFixo && (
           <div className="acs-fld" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="btn" onClick={bloquear}>{usuario.bloqueado ? "🔓 Reativar acesso" : "🔒 Inativar acesso"}</button>
+            <button className="btn" onClick={resetarSenha} title="A pessoa cria uma senha nova no próximo login">🔑 Resetar senha</button>
             <button className="btn danger-btn" onClick={remover}>✕ Remover</button>
           </div>
         )}
