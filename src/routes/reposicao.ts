@@ -127,9 +127,12 @@ reposicao.get("/catalogo", async (c) => {
   const kitsPorModelo = new Map<string, { nome: string; skus: string[]; cores: Map<string, { nome: string; numero: number | null }> }>();
   for (const p of kitsQC) {
     const ref = String(p.ref || "").trim();
-    const mod = modeloNum(ref);
-    const g2 = kitsPorModelo.get(mod) || { nome: "", skus: [], cores: new Map<string, { nome: string; numero: number | null }>() };
+    // Agrupa pelo NOME do modelo (BALLS, CELINE), não pelo número do código — assim TODOS os
+    // tamanhos/variações do mesmo kit (queen, king, 90x200…), mesmo com códigos diferentes, caem
+    // no mesmo kit e juntam as peças. Cai pro número só se o nome vier vazio.
     const mn = modeloNome(p.nome || ref);
+    const mod = up(mn) || modeloNum(ref);
+    const g2 = kitsPorModelo.get(mod) || { nome: "", skus: [], cores: new Map<string, { nome: string; numero: number | null }>() };
     if (!g2.nome || (mn && mn.length < g2.nome.length)) g2.nome = mn;   // nome do modelo = o mais curto/limpo
     g2.skus.push(ref);
     for (const cc of parseJsonArr<CorErp>(p.cores)) { const n = String(cc.nome || "").trim(); if (n && !g2.cores.has(up(n))) g2.cores.set(up(n), { nome: n, numero: cc.numero != null ? Number(cc.numero) : null }); }
