@@ -3121,31 +3121,15 @@ export async function enviarMidiaZapi(env: Env, tel: string, opts: { url: string
   // "else" de documento e ia SEM legenda (por isso a resposta pronta com vídeo+texto só mandava o vídeo).
   const ehVideo = !opts.ehImagem && !opts.ehAudio && /^(mp4|mov|3gp|m4v|webm|avi|mkv|mpeg|mpg)$/i.test(opts.ext || "");
   const endpoint = opts.ehAudio ? "send-audio" : opts.ehImagem ? "send-image" : ehVideo ? "send-video" : `send-document/${opts.ext || "bin"}`;
-  // A URL do NOSSO arquivo (/api/atendimento/arquivo/...) agora pede login — a Z-API NÃO consegue
-  // baixar. Então, quando a mídia é NOSSA, lê do R2 e manda EMBUTIDA (base64), até 8MB. Assim a
-  // foto/áudio/vídeo chega no cliente sem depender da Z-API acessar nossa URL protegida. Mídia de
-  // outra origem (URL externa, grupo) segue pela URL normal.
-  const embutirSeNossa = async (u: string): Promise<string> => {
-    const m = String(u || "").match(/\/api\/atendimento\/arquivo\/([^/?#]+)/);
-    if (!m || !env.BUCKET) return u;
-    try {
-      const obj = await env.BUCKET.get(`atend/${decodeURIComponent(m[1])}`);
-      if (!obj) return u;
-      const buf = await obj.arrayBuffer();
-      if (buf.byteLength > 8 * 1024 * 1024) return u;            // grande demais p/ base64 → segue pela URL
-      const ctM = obj.httpMetadata?.contentType || "application/octet-stream";
-      return `data:${ctM};base64,${abParaBase64(buf)}`;
-    } catch { return u; }
-  };
   const body: Record<string, string> = opts.ehAudio
-    ? { phone: dest, audio: await embutirSeNossa(opts.url) }
+    ? { phone: dest, audio: opts.url }
     : opts.ehImagem
-    ? { phone: dest, image: opts.dataUri || await embutirSeNossa(opts.url), caption: opts.caption || "" }
+    ? { phone: dest, image: opts.dataUri || opts.url, caption: opts.caption || "" }
     : ehVideo
-    ? { phone: dest, video: await embutirSeNossa(opts.url), caption: opts.caption || "" }
+    ? { phone: dest, video: opts.url, caption: opts.caption || "" }
     // Documento: manda EMBUTIDO (base64) quando disponível — não depende da Z-API baixar nossa
     // URL (era o que fazia o PDF não chegar). Cai pra URL só se não tiver o base64. Leva legenda também.
-    : { phone: dest, document: opts.docData || await embutirSeNossa(opts.url), fileName: opts.fileName, caption: opts.caption || "" };
+    : { phone: dest, document: opts.docData || opts.url, fileName: opts.fileName, caption: opts.caption || "" };
   try {
     // Timeout: a Z-API baixa o arquivo da nossa URL e reenvia — se travar, não deixa pendurado.
     const resp = await fetch(`${base}/instances/${inst}/token/${token}/${endpoint}`, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(90000) });

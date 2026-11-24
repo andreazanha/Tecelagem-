@@ -99,6 +99,10 @@ function rotaPublica(path: string): boolean {
   if (path === "/api/push/public-key" || path === "/api/push/subscribe" || path === "/api/push/unsubscribe") return true;
   // Webhook do WhatsApp (Z-API) — chamado pela Z-API, sem login.
   if (path === "/api/atendimento/entrada" || path === "/api/atendimento/webhook") return true;
+  // Arquivo de mídia do atendimento (foto/áudio/vídeo/PDF). O nome é um uid ALEATÓRIO
+  // (link-capacidade) e serve SÓ objetos do R2 'atend/'. Precisa ser público pra a Z-API
+  // BAIXAR a mídia e entregar ao cliente, e pro <img> do CRM carregar. É só leitura (GET).
+  if (path.startsWith("/api/atendimento/arquivo/")) return true;
   // PONTE (Syntech): confere o próprio X-Integracao-Token em cada rota.
   if (path.startsWith("/api/integracao/")) return true;
   // Placar externo (Ryze): chave própria (SHA-256 no código).
