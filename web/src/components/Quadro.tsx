@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido } from "../api";
+import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -491,7 +491,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
               : cfg.setor === "revisao"
                 ? <PainelRevisao cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
                 : cfg.setor === "estoque"
-                ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onEntrada={setEntradaPed} />
+                ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
                 : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />
       ) : (
         <>
@@ -897,15 +897,33 @@ function PainelPCP({ cfg, cards, onAbrir, onLiberar }: {
 //    1) Dar entrada no estoque (reposição que voltou da Revisão)
 //    2) Pedidos pronta entrega (separado) → "Separado ▶ Revisão"
 //    3) Pronta entrega + produção (misto/junto) → "Separado ▶ Revisão"
-function PainelSepPE({ cfg, cards, onAbrir, onAcao, onEntrada }: {
+function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
   cfg: QuadroCfg;
   cards: CardProducao[];
   onAbrir: (c: CardProducao) => void;
   onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onEntrada: (c: CardProducao) => void;
+  onRecarregar: () => void;
 }) {
   // Separação por bipagem (celular): abre a conferência; só manda p/ Revisão no fim.
   const [sep, setSep] = useState<CardProducao | null>(null);
+  // ENTRADA NO SYNTECH (coluna "Dar entrada no estoque"): a cola do que digitar (produto + cor +
+  // código do tamanho + qtd, kit já aberto) vem da mesma lista da "Preparar Entrada", ligada ao
+  // card pelo pedido. Ao marcar "entrada feita", dá baixa pela ordem e some do quadro.
+  const [entradas, setEntradas] = useState<Map<string, PreparaEntradaOp>>(new Map());
+  const [ocupEnt, setOcupEnt] = useState("");
+  const carregarEntradas = () => api.prepararEntrada().then((r) => {
+    const m = new Map<string, PreparaEntradaOp>();
+    for (const o of r.ops || []) if (o.pedido_id) m.set(o.pedido_id, o);
+    setEntradas(m);
+  }).catch(() => {});
+  useEffect(() => { carregarEntradas(); }, [cards.length]);
+  async function entradaFeita(op: PreparaEntradaOp) {
+    if (!window.confirm(`Confirmar que você JÁ DEU ENTRADA desta ordem no Syntech?\n\n${op.modelo} — ${op.qtd} un.\n\nIsso tira o card da lista. O saldo volta do Syntech automaticamente.`)) return;
+    setOcupEnt(op.id);
+    try { const r = await api.prepararEntradaFeita(op.id); if (r.error) throw new Error(r.error); carregarEntradas(); onRecarregar(); }
+    catch (e) { alert((e as Error).message); }
+    finally { setOcupEnt(""); }
+  }
   // Número do card:
   //  • desmembrado (tem op) → mostra o NÚMERO ORIGINAL do pedido (op), não o código pai.
   //  • explosão ainda inteira (vários números) → código pai ou "1º +N" (não a lista toda).
@@ -931,18 +949,50 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onEntrada }: {
     { key: "pe", nome: "PEDIDOS PRONTA ENTREGA", sub: "pronta entrega / produção que vai na frente", ic: "📦", cls: "sp-pe" },
     { key: "mix", nome: "PRONTA ENTREGA + PRODUÇÃO", sub: "vão se juntar à produção na Revisão", ic: "🔗", cls: "sp-mix" },
   ];
-  const linha = (c: CardProducao, col: "ent" | "pe" | "mix") => (
+  const linha = (c: CardProducao, col: "pe" | "mix") => (
     <div key={c.pedido_id + c.parte} className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-      <span className={"tecn-ptag " + (col === "ent" ? "rep" : col === "mix" ? "p2" : "kit")}>{col === "ent" ? "REP" : col === "mix" ? "MISTO" : "PE"}</span>
+      <span className={"tecn-ptag " + (col === "mix" ? "p2" : "kit")}>{col === "mix" ? "MISTO" : "PE"}</span>
       <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
       <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
       <span className="tecn-act">
-        {col === "ent"
-          ? <button className="tecn-btn ent" onClick={(e) => { e.stopPropagation(); onEntrada(c); }}>📥 Dar entrada</button>
-          : (podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); setSep(c); }} title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão">📷 Separado ▶ Revisão</button>)}
+        {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); setSep(c); }} title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão">📷 Separado ▶ Revisão</button>}
       </span>
     </div>
   );
+  // Card da coluna "DAR ENTRADA NO ESTOQUE": mostra a COLA do Syntech (o que digitar) direto no
+  // card + o botão "Marcar entrada feita". A entrada em si é no Syntech; aqui só confirma e dá baixa.
+  const entCard = (c: CardProducao) => {
+    const op = entradas.get(c.pedido_id);
+    return (
+      <div key={c.pedido_id + c.parte} style={{ background: "#fff", border: "1px solid var(--line,#e5e7eb)", borderRadius: 10, padding: 8, marginBottom: 8 }}>
+        <div className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido" style={{ cursor: "pointer" }}>
+          <span className="tecn-ptag rep">REP</span>
+          <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
+          <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
+        </div>
+        {op ? (
+          <div style={{ marginTop: 6 }}>
+            <div style={{ fontSize: 11, color: "#1e3a8a", fontWeight: 600, marginBottom: 4 }}>📥 Digite no Syntech:</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+              <tbody>
+                {op.itens.map((it, i) => (
+                  <tr key={i} style={{ borderTop: "1px solid #f1f1f1" }}>
+                    <td style={{ padding: "2px 4px" }}>{it.produto}</td>
+                    <td style={{ padding: "2px 4px" }}>{it.cor || "—"}</td>
+                    <td style={{ padding: "2px 4px", fontFamily: "monospace", fontWeight: 700 }}>{it.tamanho || "—"}</td>
+                    <td style={{ padding: "2px 4px", textAlign: "right", fontWeight: 700 }}>{it.qtd}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button className="tecn-btn ent" style={{ marginTop: 6, width: "100%", justifyContent: "center" }} disabled={!op.pronta || ocupEnt === op.id} onClick={(e) => { e.stopPropagation(); entradaFeita(op); }}>
+              {ocupEnt === op.id ? "…" : "✓ Marcar entrada feita"}
+            </button>
+          </div>
+        ) : <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>carregando o que digitar…</div>}
+      </div>
+    );
+  };
   return (
     <div className="tecn">
       <div className="tecn-cols sp-cols">
@@ -952,7 +1002,7 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onEntrada }: {
             <section key={col.key} className={"tecn-col " + col.cls}>
               <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}<span className="tecn-maq">{col.sub}</span></span><span className="tecn-colc">{l.length}</span></header>
               <div className="tecn-colbody">
-                {l.length ? l.map((c) => linha(c, col.key)) : <div className="tecn-vaz">fila vazia</div>}
+                {l.length ? l.map((c) => col.key === "ent" ? entCard(c) : linha(c, col.key as "pe" | "mix")) : <div className="tecn-vaz">fila vazia</div>}
               </div>
             </section>
           );

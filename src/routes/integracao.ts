@@ -8,7 +8,7 @@
 // cai na produção sem conferência.
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { exigirFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
@@ -1482,7 +1482,7 @@ integracao.post("/inventario/:id/fechar", async (c) => {
 // PEÇAS reais (capa/peseira, pela receita) × a quantidade; avulso entra direto. Marca quando
 // a OP já passou pela produção ("pronta pra entrada"). Só leitura; a entrada em si é no Syntech.
 integracao.get("/preparar-entrada", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
   const ops = ((await c.env.DB.prepare(
     `SELECT o.id, o.pedido_id, o.ref, COALESCE(o.cor,'') AS cor, COALESCE(o.tamanho,'') AS tamanho, COALESCE(o.tipo,'') AS tipo,
             COALESCE(o.modelo, o.ref) AS modelo, COALESCE(o.qtd,0) AS qtd, COALESCE(ped.numero_erp,'') AS numero,
@@ -1524,7 +1524,7 @@ integracao.get("/preparar-entrada", async (c) => {
 });
 // Marca a entrada da OP como FEITA (você já digitou no Syntech): fecha a OP e tira o card da esteira.
 integracao.post("/preparar-entrada/:id/feita", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
   const op = await c.env.DB.prepare("SELECT id, pedido_id FROM producao_op_estoque WHERE id=? AND concluida_em IS NULL").bind(c.req.param("id")).first<{ id: string; pedido_id: string }>().catch(() => null);
   if (!op) return c.json({ error: "op_nao_encontrada" }, 404);
   await c.env.DB.batch([
