@@ -124,28 +124,26 @@ reposicao.get("/catalogo", async (c) => {
     }
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
-  // Cores × peças → grade pro front (saldo por peça, pela capa).
-  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (ex.: "Queen", "King",
-  // "Manta 90x200"). Serve de rótulo da opção de kit.
+  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (Queen/King/Manta).
   const esc = (s: string) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const nomeVariacao = (nomeKit: string, modelo: string) =>
     String(nomeKit || "").replace(/^KITS?\s+/i, "").replace(new RegExp("^" + esc(modelo) + "\\s*", "i"), "").trim();
 
-  // Monta as OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC…) vira um KIT inteiro (queen/king/manta,
-  // com a composição no "sub") + as CAPAS como peça AVULSA (pra repor capa solta). As cores entram
-  // em volta. Kit → guarda o ref do kit (vai desmembrado no envio). Capa avulsa → guarda a peça.
+  // OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC) vira um KIT inteiro (queen/king/manta, com a
+  // composição no "sub") + as CAPAS como peça AVULSA. Kit → guarda o ref do kit (vai DESMEMBRADO no
+  // envio, igual ao catálogo). Capa avulsa → guarda a peça. Estoque pela CAPA; almofada fica de fora.
   const itensDoModelo = (skus: string[], nomeModelo: string, cc: { nome: string; numero: number | null }): Item[] => {
     const kits: Item[] = [];
     const capas = new Map<string, Item>();
     for (const sku of skus) {
-      const pecas = montarPecas([sku]);                 // capa(s) + peseira(s)/manta(s) desse kit
+      const pecas = montarPecas([sku]);
       if (!pecas.length) continue;
       const nk = prodByRef.get(up(sku))?.nome || sku;
       const label = nomeVariacao(nk, nomeModelo) || nk;
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
-      const sKit = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam));   // estoque pela CAPA
+      const sKit = saldoDe.get(kEst(capa.comp, cc.nome, capa.tam));
       kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: sKit == null ? null : Math.round(sKit) });
       for (const p of pecas) if (p.tipo === "Capa") {
         const k = up(p.comp) + "|" + up(p.tam);
