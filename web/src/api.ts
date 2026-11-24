@@ -1834,6 +1834,8 @@ export const api = {
     fetch(`/api/usuarios/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   bloquearUsuario: (id: string, bloqueado: boolean) =>
     jsonPost(`/api/usuarios/${id}/bloquear`, { bloqueado }).then((r) => j<{ ok: boolean; bloqueado: boolean }>(r)),
+  resetarSenhaUsuario: (id: string) =>
+    jsonPost(`/api/usuarios/${id}/resetar-senha`, {}).then((r) => j<{ ok: boolean }>(r)),
 
   // ── SETORES + ACESSO do usuário (permissões) ──────────────────────────────
   listarSetores: () =>

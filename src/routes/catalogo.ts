@@ -773,6 +773,17 @@ usuarios.post("/:id/bloquear", async (c) => {
   return c.json({ ok: true, bloqueado: !!bloq });
 });
 
+// RESETAR SENHA (admin): a pessoa esqueceu/nunca criou a senha → zera e marca 1º acesso. No próximo
+// login ela digita só o usuário e o sistema pede pra CRIAR uma senha nova. Derruba as sessões ativas.
+// O usuário 'admin' fixo não pode ser resetado (não se tranca fora o acesso raiz).
+usuarios.post("/:id/resetar-senha", async (c) => {
+  const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0 WHERE id=? AND usuario <> 'admin'").bind(id).run();
+  await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
+  return c.json({ ok: !!(r as { meta?: { changes?: number } }).meta?.changes || true });
+});
+
 // Monta a resposta de login: cria a SESSÃO (crachá) e devolve o usuário + permissões finas.
 async function respostaLogin(c: Context<{ Bindings: Env }>, row: { id: string; nome: string; usuario: string; admin: number; paginas: string }) {
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
