@@ -1577,6 +1577,9 @@ export const api = {
     fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[] }>(r)),
   prepararEntradaFeita: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/feita`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  // Aviso pro PCP: reposições prontas (desde antes de hoje) sem entrada no Syntech (saldo não subiu).
+  reposicaoAviso: () =>
+    fetch("/api/integracao/reposicao-aviso").then((r) => j<{ total: number; itens: { modelo: string; cor: string; tipo: string; qtd: number; numero: string; desde: string }[] }>(r)),
   // Visão geral do estoque (dashboard): peças, valor (atacado), produtos/SKUs, por categoria, top.
   estoqueVisao: () =>
     fetch("/api/integracao/estoque-visao").then((r) =>

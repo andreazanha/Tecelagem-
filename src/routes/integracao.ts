@@ -1535,6 +1535,68 @@ integracao.post("/preparar-entrada/:id/feita", async (c) => {
   return c.json({ ok: true });
 });
 
+// ── AVISO PRO PCP: reposição pronta SEM ENTRADA no Syntech ────────────────────────────────
+// A reposição que já ficou pronta (voltou pro setor 'estoque') precisa de ENTRADA MANUAL no
+// Syntech (a Big digita lá). Se ninguém digita, o saldo fica MAIS BAIXO que o real e o PCP pode
+// mandar produzir de novo à toa. Aqui a gente avisa quando a reposição ficou pronta ANTES DE HOJE
+// e o saldo no Syntech NÃO subiu desde então (indício de que esqueceram a entrada). O aviso SOME
+// sozinho quando o saldo sobe (entrada feita) — ou quando marcam "entrada feita" na Separação.
+// Carimba pronta_em/saldo_base na 1ª vez que vê cada OP pronta (base do relógio do aviso).
+integracao.get("/reposicao-aviso", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  type OpAviso = { id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; pronta_em: string | null; saldo_base: number | null; numero: string; em_estoque: number };
+  const ops = ((await c.env.DB.prepare(
+    `SELECT o.id, o.ref, LOWER(COALESCE(o.cor,'')) AS cor, COALESCE(o.tamanho,'') AS tamanho,
+            COALESCE(o.tipo,'') AS tipo, COALESCE(o.modelo,o.ref) AS modelo, COALESCE(o.qtd,0) AS qtd,
+            o.pronta_em, o.saldo_base, COALESCE(ped.numero_erp,'') AS numero,
+            (SELECT COUNT(*) FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor='estoque') AS em_estoque
+       FROM producao_op_estoque o JOIN pedidos ped ON ped.id=o.pedido_id
+      WHERE o.concluida_em IS NULL AND COALESCE(ped.status,'') NOT IN ('cancelado','recusado')`
+  ).all<OpAviso>().catch(() => ({ results: [] as OpAviso[] }))).results) || [];
+  const prontas = ops.filter((o) => Number(o.em_estoque) > 0);
+  if (!prontas.length) return c.json({ total: 0, itens: [] });
+
+  // Explode o KIT nas peças reais (o saldo de estoque é das peças, não do kit).
+  const kitRefs = [...new Set(prontas.filter((o) => o.tipo === "kit").map((o) => o.ref))];
+  const recPorKit = new Map<string, { ref: string; tam: string }[]>();
+  if (kitRefs.length) {
+    const ph = kitRefs.map(() => "?").join(",");
+    const rec = ((await c.env.DB.prepare(`SELECT kit_ref, componente_ref, tamanho FROM erp_kit_receita WHERE kit_ref IN (${ph})`).bind(...kitRefs).all<{ kit_ref: string; componente_ref: string; tamanho: string | null }>().catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; tamanho: string | null }[] }))).results) || [];
+    for (const r of rec) { const a = recPorKit.get(r.kit_ref) || []; a.push({ ref: r.componente_ref, tam: String(r.tamanho || "").trim() }); recPorKit.set(r.kit_ref, a); }
+  }
+  // chaves (ref|cor|tamanho, minúsculo) que compõem o saldo daquela OP.
+  const chavesDe = (o: OpAviso): string[] => o.tipo === "kit"
+    ? (recPorKit.get(o.ref) || []).map((comp) => `${comp.ref}|${o.cor}|${comp.tam}`.toLowerCase())
+    : [`${o.ref}|${o.cor}|${o.tamanho}`.toLowerCase()];
+
+  // Saldo ATUAL por chave (uma consulta só, em lotes).
+  const todasChaves = [...new Set(prontas.flatMap(chavesDe))].filter(Boolean);
+  const saldoPorChave = new Map<string, number>();
+  for (let i = 0; i < todasChaves.length; i += 100) {
+    const lote = todasChaves.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
+    for (const r of (((await c.env.DB.prepare(`SELECT chave, saldo FROM erp_estoque WHERE chave IN (${ph})`).bind(...lote).all<{ chave: string; saldo: number }>().catch(() => ({ results: [] as { chave: string; saldo: number }[] }))).results) || [])) saldoPorChave.set(String(r.chave).toLowerCase(), Number(r.saldo) || 0);
+  }
+  const saldoAtual = (o: OpAviso) => chavesDe(o).reduce((s, ch) => s + (saldoPorChave.get(ch) || 0), 0);
+
+  // 1) Carimba pronta_em + saldo_base nos que acabaram de ficar prontos (ainda sem carimbo).
+  const semCarimbo = prontas.filter((o) => !o.pronta_em);
+  if (semCarimbo.length) {
+    await c.env.DB.batch(semCarimbo.map((o) =>
+      c.env.DB.prepare("UPDATE producao_op_estoque SET pronta_em=datetime('now'), saldo_base=? WHERE id=? AND pronta_em IS NULL").bind(saldoAtual(o), o.id)
+    )).catch(() => {});
+  }
+  // 2) Aviso = ficou pronta ANTES DE HOJE (dia do Brasil) E o saldo NÃO subiu desde então.
+  const brDia = (utc: string) => { const d = new Date(String(utc).replace(" ", "T") + "Z"); d.setUTCHours(d.getUTCHours() - 3); return d.toISOString().slice(0, 10); };
+  const hojeBr = (() => { const d = new Date(); d.setUTCHours(d.getUTCHours() - 3); return d.toISOString().slice(0, 10); })();
+  const itens = prontas.filter((o) => {
+    if (!o.pronta_em) return false;                       // acabou de ficar pronta → espera o dia seguinte
+    if (!(brDia(o.pronta_em) < hojeBr)) return false;     // só a partir do dia seguinte
+    if (o.saldo_base == null) return true;                // sem base → trata como entrada não feita
+    return saldoAtual(o) <= Number(o.saldo_base);         // saldo não subiu = entrada não feita
+  }).map((o) => ({ modelo: o.modelo, cor: o.cor, tipo: o.tipo, qtd: Number(o.qtd) || 0, numero: o.numero, desde: o.pronta_em }));
+  return c.json({ total: itens.length, itens });
+});
+
 // DIAGNÓSTICO visual de um produto/kit: mostra, numa página legível, a receita do kit
 // e o SALDO POR COR E TAMANHO (erp_estoque) de cada peça + o estoque_geral. Serve pra
 // ver DE ONDE vem cada número. Abra logado: /api/integracao/diag-produto?busca=balls
