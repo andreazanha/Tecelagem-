@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
+import { getUser } from "../auth";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — tela estilo ERP (3 painéis de altura fixa, sem rolagem de
@@ -22,6 +23,8 @@ export function CriarReposicao() {
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string; detalhe?: string[] } | null>(null);
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
   const [syntechLigado, setSyntechLigado] = useState(false);
+  const admin = !!getUser()?.admin;                 // só o admin (👑) liga/desliga o envio ao Syntech
+  const [togglingSyntech, setTogglingSyntech] = useState(false);
 
   const [aba, setAba] = useState<"nova" | "hist">("nova");
   const [categoria, setCategoria] = useState("");
@@ -101,6 +104,24 @@ export function CriarReposicao() {
     const r = await api.reposicaoCancelar(id);
     if (r.ok) carregarLista(); else alert(r.msg || r.erro || "Não consegui cancelar.");
   };
+  // Liga/desliga o envio ao Syntech (só admin). Ligar tem confirmação forte: a partir dali a ponte
+  // grava as reposições PENDENTES no Syntech na próxima rodada (~2 min).
+  const toggleSyntech = async () => {
+    if (togglingSyntech || !admin) return;
+    const ligar = !syntechLigado;
+    if (ligar) {
+      if (!confirm("LIGAR o envio ao Syntech?\n\nA partir de agora, as reposições que estão PENDENTES vão ser gravadas no Syntech pela ponte na próxima rodada (em até ~2 minutos), como pedido de venda da Big Tricot (prazo 9 / forma 5).\n\nTem certeza?")) return;
+    } else {
+      if (!confirm("Desligar o envio ao Syntech?\n\nAs reposições voltam a ficar só aqui pra conferência — nada vai pro Syntech.")) return;
+    }
+    setTogglingSyntech(true);
+    try {
+      const r = await api.reposicaoSyntechFlag(ligar);
+      if (r.ok) { setSyntechLigado(!!r.ligado); carregarLista(); }
+      else alert(r.msg || r.erro || "Não consegui mudar o interruptor.");
+    } catch { alert("Erro de conexão ao mudar o interruptor."); }
+    finally { setTogglingSyntech(false); }
+  };
   const dataBr = (s: string) => { try { return new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z")).toLocaleString("pt-BR").slice(0, 17); } catch { return s; } };
 
   return (
@@ -113,9 +134,29 @@ export function CriarReposicao() {
           <button className={"rpx-tab" + (aba === "nova" ? " on" : "")} onClick={() => setAba("nova")}>Nova reposição</button>
           <button className={"rpx-tab" + (aba === "hist" ? " on" : "")} onClick={() => setAba("hist")}>Histórico{lista.length ? ` (${lista.length})` : ""}</button>
         </div>
-        <span className={"rpx-mode " + (syntechLigado ? "on" : "off")} title={syntechLigado ? "A reposição criada vai para o Syntech na próxima rodada da ponte." : "A reposição fica só aqui pra conferir; nada vai pro Syntech."}>
-          {syntechLigado ? "Envio ao Syntech ligado" : "Modo de teste"}
-        </span>
+        {admin ? (
+          <button
+            type="button"
+            onClick={toggleSyntech}
+            disabled={togglingSyntech}
+            title={syntechLigado ? "Clique pra DESLIGAR o envio ao Syntech." : "Clique pra LIGAR o envio ao Syntech (as reposições pendentes vão pro Syntech na próxima rodada da ponte)."}
+            style={{
+              display: "inline-flex", alignItems: "center", gap: 7,
+              border: "1px solid " + (syntechLigado ? "#b45309" : "#cbd5e1"),
+              background: syntechLigado ? "#fffbeb" : "#f8fafc",
+              color: syntechLigado ? "#b45309" : "#475569",
+              borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 600,
+              cursor: togglingSyntech ? "default" : "pointer", whiteSpace: "nowrap",
+            }}
+          >
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: syntechLigado ? "#f59e0b" : "#94a3b8", display: "inline-block" }} />
+            {togglingSyntech ? "Mudando…" : (syntechLigado ? "Envio ao Syntech: LIGADO" : "Envio ao Syntech: desligado — clique pra ligar")}
+          </button>
+        ) : (
+          <span className={"rpx-mode " + (syntechLigado ? "on" : "off")} title={syntechLigado ? "A reposição criada vai para o Syntech na próxima rodada da ponte." : "A reposição fica só aqui pra conferir; nada vai pro Syntech."}>
+            {syntechLigado ? "Envio ao Syntech ligado" : "Modo de teste"}
+          </span>
+        )}
       </div>
 
       {carregando && <div className="rpx-fill rpx-note">Carregando o catálogo…</div>}

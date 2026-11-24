@@ -2136,6 +2136,7 @@ export const api = {
     jsonPost("/api/reposicao/criar", { itens, observacao }).then((r) => j<ReposicaoCriarResp>(r)),
   reposicaoLista: () => fetch("/api/reposicao/lista").then((r) => j<{ lista: ReposicaoPedido[]; syntech_ligado: boolean }>(r)),
   reposicaoCancelar: (id: string) => jsonPost("/api/reposicao/cancelar", { id }).then((r) => j<{ ok?: boolean; erro?: string; msg?: string }>(r)),
+  reposicaoSyntechFlag: (ligar: boolean) => jsonPost("/api/reposicao/syntech-flag", { ligar }).then((r) => j<{ ok?: boolean; ligado?: boolean; erro?: string; msg?: string }>(r)),
 };
 
 // ── Tipos da Reposição ──────────────────────────────────────────────────────

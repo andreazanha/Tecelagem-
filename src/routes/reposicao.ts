@@ -370,3 +370,18 @@ reposicao.post("/cancelar", async (c) => {
   await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado' WHERE id=? AND canal='reposicao'").bind(id).run();
   return c.json({ ok: true });
 });
+
+// ── LIGAR/DESLIGAR o envio da reposição ao Syntech (SÓ ADMIN) ─────────────────
+// É o interruptor reposicao_syntech_ativo. DESLIGADO por padrão. Quando LIGADO, a ponte grava as
+// reposições PENDENTES no Syntech (prazo 9 / forma 5, cliente Big Tricot) na próxima rodada (~2 min).
+// Só o admin (👑) controla. Guardado na tabela config (liga só quando valor == "1").
+reposicao.post("/syntech-flag", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar o envio ao Syntech." }, 403);
+  const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
+  const valor = b.ligar ? "1" : "0";
+  await c.env.DB.prepare(
+    "INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
+  ).bind(FLAG_REPOSICAO_SYNTECH, valor).run();
+  return c.json({ ok: true, ligado: valor === "1" });
+});
