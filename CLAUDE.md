@@ -123,6 +123,21 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
   sistema**, não no Syntech (o Syntech nunca reconhece um kit).
 - **Pronta-entrega** (item já pronto, marcado como pronta-entrega) = sai do **estoque**, **não**
   passa pela Tecelagem.
+- **📦 ESTOQUE/RESERVA DO CATÁLOGO — regra INQUEBRÁVEL (confirmada pelo André):** o que **limita**
+  venda por estoque é **SÓ o prefixo do CÓDIGO**: **KT** (kit) ou **ED** (edição limitada) → têm
+  **estoque físico limitado** (consultam disponibilidade, respeitam reservas de outras lojas, não
+  vendem acima do saldo). **Qualquer outro produto (sem KT/ED) é SOB ENCOMENDA = ILIMITADO:** não
+  consulta, não reserva, não baixa estoque de produto acabado e **nunca** bloqueia carrinho/quantidade/
+  fechamento por "falta de estoque" (segue normal pra produção após aprovado). Em **pedido misto**, a
+  trava de estoque vale **só nos itens KT/ED**. **NUNCA** criar estoque fictício (ex.: 999999) — sob
+  encomenda simplesmente não tem limite.
+  - ⚠️ **Armadilha que já causou o bug (14/out… corrigida):** NÃO decidir "tem limite de estoque?"
+    pela flag `pronta_entrega`, que no backend é ligada pelo **NOME do grupo do Syntech** conter
+    "pronta" (`secaoDoGrupo` em `integracao.ts`) — isso marcava produto **sem** KT/ED como limitado e
+    o travava **no navegador**. O limite é só por CÓDIGO (KT/ED). No catálogo (`site/loja.html`, a
+    FONTE) use **`temLimiteEstoque(p)` = `p._kit || p._edicao_limitada`**; o backend (`loja-estoque.ts`
+    `ehRefReservavel` = `^KT` ou `^ED\d`) **já** só reserva KT/ED. `pronta_entrega` serve só pra
+    **seção/rótulo** do catálogo, **nunca** pra decidir estoque.
 - Regra do KIT ao enviar pro Syntech: o kit é **explodido** em peças; manda-se a **ALMOFADA** (que
   tem cadastro próprio no Syntech, com o enchimento já no preço) + a **PESEIRA** — **mas o ESTOQUE é
   controlado pela CAPA** (a almofada só diz que tem enchimento; não gera outro item, continua sendo a
