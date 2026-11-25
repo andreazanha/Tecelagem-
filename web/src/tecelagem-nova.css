@@ -2,19 +2,21 @@
    Tecelagem — visual NOVO (experimental, só admin). Tudo escopado em .tnv e com
    prefixo tnv- para NÃO vazar / NÃO conflitar com a tela atual. Reversível.
    ========================================================================== */
+/* Tecelagem (visual novo) CONSOME os tokens da folha central do Design System
+   (ds.css). Fonte única: mudou no ds.css, muda aqui. Ver DESIGN_SYSTEM.md. */
 .tnv{
-  --navy:#17253f; --navy2:#223256;
-  --surface:#ffffff; --ground:#eef1f5; --raised:#eef1f6;
-  --line:#dce1e9; --rowline:#e6eaf0; --zebra:#f5f7fa; --hover:#eaeef3;
-  --colh:#e9edf2; --grph:#e4e8ef;
-  --ink:#16202f; --ink2:#2e3a4c; --muted:#565e6c; --faint:#838b99;
-  --teal:#0f766e; --teal-ink:#0b5a53; --teal-soft:#e7f5f1; --teal-line:#bfe6dc;
-  --green:#1a9a54; --green-soft:#e6f6ec;
-  --orange:#d9820f; --orange-soft:#fbf0dd;
-  --amber:#c69214; --amber-soft:#fbf4df;
-  --red:#d23b32; --red-soft:#fbeae8;
-  --blue:#3a6cb0; --blue-soft:#e9f1fb;
-  --purple:#6e4b8e; --purple-soft:#f1eaf7;
+  --navy:var(--ds-navy); --navy2:var(--ds-navy-2);
+  --surface:var(--ds-surface); --ground:var(--ds-ground); --raised:var(--ds-raised);
+  --line:var(--ds-line); --rowline:var(--ds-rowline); --zebra:var(--ds-zebra); --hover:var(--ds-hover);
+  --colh:var(--ds-colh); --grph:var(--ds-grph);
+  --ink:var(--ds-ink); --ink2:var(--ds-ink-2); --muted:var(--ds-muted); --faint:var(--ds-faint);
+  --teal:var(--ds-teal); --teal-ink:var(--ds-teal-ink); --teal-soft:var(--ds-teal-soft); --teal-line:var(--ds-teal-line);
+  --green:var(--ds-green); --green-soft:var(--ds-green-soft);
+  --orange:var(--ds-orange); --orange-soft:var(--ds-orange-soft);
+  --amber:var(--ds-amber); --amber-soft:var(--ds-amber-soft);
+  --red:var(--ds-red); --red-soft:var(--ds-red-soft);
+  --blue:var(--ds-blue); --blue-soft:var(--ds-blue-soft);
+  --purple:var(--ds-purple); --purple-soft:var(--ds-purple-soft);
   color:var(--ink); font-size:14px;
 }
 .tnv *{ box-sizing:border-box; }
