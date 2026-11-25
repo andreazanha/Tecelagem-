@@ -827,7 +827,8 @@
   }
 
   // ---------- GRID ----------
-  function badgeHTML(p){ var est=estoqueProduto(p); return est>0?'<span class="badge"><span class="dot"></span>Em estoque</span>':'<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; }
+  // Selo do card: só KT/ED têm estoque; qualquer outro produto é SOB ENCOMENDA (sempre).
+  function badgeHTML(p){ if(!temLimiteEstoque(p)) return '<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; var est=estoqueProduto(p); return est>0?'<span class="badge"><span class="dot"></span>Em estoque</span>':'<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; }
   function cardProd(p){
     var mp=menorPreco(p);
     return '<article class="prod" data-id="'+esc(p.id)+'">'+
@@ -1057,18 +1058,24 @@
   function usadoCompart(g,corId,exceptK){ var u=0; (g.linhas||[]).forEach(function(l){ var k=corId+"|"+l.cod+"|"+l.id_tamanho; if(k===exceptK) return; u+=Number(sel.qtd[k]||0); }); return u; }
   // teto da opção (compartilhado): estoque do par menos o que já está na OUTRA opção
   function tetoCompart(cod,idt,k){ var g=grpCompart(sel.prod,cod,idt); if(!g) return null; var disp=estCompart(g,sel.corId); if(disp==null) return null; return Math.max(0, disp - usadoCompart(g,sel.corId,k)); }
-  // só filtra se for pronta entrega/kit E houver dados de estoque (senão não esconde nada)
-  function filtraEstoque(p){ if(!(p.pronta_entrega||p._kit||p._edicao_limitada)) return false; var has=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ if(EST[l.cod]) has=true; });}); return has; }
+  // ESTOQUE LIMITADO = SÓ por CÓDIGO: KT (kit) ou ED (edição limitada). Qualquer outro produto é
+  // SOB ENCOMENDA (ilimitado): NÃO checa, NÃO reserva, NÃO bloqueia por estoque. NÃO usar
+  // pronta_entrega (que vem do NOME do grupo do Syntech) pra decidir limite. Ver CLAUDE.md §3.2.
+  function temLimiteEstoque(p){ return !!(p && (p._kit || p._edicao_limitada)); }
+  // Item do CARRINHO é limitado (KT/ED)? usa a marca gravada no add; fallback pelo prefixo do cód.
+  function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED)/i.test(String(it.cod||"")))); }
+  // só filtra se for KT/ED E houver dados de estoque (senão não esconde nada)
+  function filtraEstoque(p){ if(!temLimiteEstoque(p)) return false; var has=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ if(EST[l.cod]) has=true; });}); return has; }
   // a cor tem estoque em ALGUM tamanho?
   function corComEstoque(p,corId){ var ok=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ var s=estSaldoCor(l.cod,l.id_tamanho,corId); if(s!=null&&s>0) ok=true; });}); return ok; }
   // cores a mostrar: oculta as sem estoque (pronta entrega/kit); nunca deixa a lista vazia
   function coresVisiveis(p){ var cs=(p.cores||[]).filter(function(c){return !c.oculta;}); if(!filtraEstoque(p)) return cs; var cE=cs.filter(function(c){return corComEstoque(p,c.id_cor);}); return cE.length?cE:cs; }
   // texto de estoque por linha, no estilo do catálogo: "7 em estoque" / "últimas 2 unidades".
   function estTxtLinha(cod,idt){
+    // SÓ KT/ED consultam estoque; produto sob encomenda não mostra estoque nenhum.
+    if(!temLimiteEstoque(sel.prod)) return "";
     var s=estSaldo(cod,idt); if(s==null) return "";
-    // Pronta entrega / kit: estoque 0 = ESGOTADO (não é feito sob encomenda).
-    var pe = sel.prod && (sel.prod.pronta_entrega || sel.prod._kit || sel.prod._edicao_limitada);
-    if(s<=0) return '<div class="estx off">'+(pe?'estoque esgotado':'sob encomenda')+'</div>';
+    if(s<=0) return '<div class="estx off">estoque esgotado</div>';
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
     return '<div class="estx">'+s+' em estoque</div>';
   }
@@ -1184,7 +1191,7 @@
       // Produto SEM dados de estoque (ex.: linha sob encomenda) não tem teto.
       function limita(v){
         v=Math.max(0,v);
-        var p=sel.prod; if(!(p&&(p.pronta_entrega||p._kit||p._edicao_limitada))) return v;
+        var p=sel.prod; if(!temLimiteEstoque(p)) return v;   // sob encomenda: sem teto por estoque
         var teto=tetoCompart(cod,idt,k);
         if(teto==null){
           if(!filtraEstoque(p)) return v;            // sem estoque mapeado → sob encomenda, sem teto
@@ -1210,7 +1217,7 @@
       var l=ref.l, g=ref.g, cc=CORES[corId]||{}, preco=precoLinha(l);
       var achou=CART.filter(function(it){return it.cod===l.cod&&it.id_tamanho===l.id_tamanho&&String(it.corId)===String(corId)&&it.regiao===regiao;})[0];
       if(achou){ achou.qtd+=q; } else {
-        CART.push({pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q});
+        CART.push({pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q, lim:temLimiteEstoque(p)});
       }
       add+=q;
     });
@@ -1225,8 +1232,13 @@
     var ac=document.getElementById("addcart"); if(ac) ac.disabled=true;
     reservarCarrinho().then(function(res){
       if(ac) ac.disabled=false;
-      if(res.ok){ perguntarContinuar(add); }
-      else { CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); }
+      if(res.ok){ perguntarContinuar(add); return; }
+      // SOB ENCOMENDA (sem KT/ED): nunca bloqueia por estoque. A recusa do servidor é sempre de
+      // item KT/ED — então NÃO desfaz o item sob encomenda recém-adicionado nem mostra "sem estoque".
+      // Mantém no carrinho e só re-sincroniza a reserva (das peças KT/ED) por baixo.
+      if(!temLimiteEstoque(p)){ perguntarContinuar(add); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
+      // KT/ED: respeita o estoque — desfaz a adição e avisa.
+      CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); });
     });
   }
   // Popup após adicionar: continuar neste modelo (fica no produto) ou escolher outro (volta ao catálogo).
@@ -1333,8 +1345,12 @@
       var prev=_rsvPrev; _rsvPrev=null;
       reservarCarrinho().then(function(res){
         if(!res.ok && res.j){
-          CART=prev; salvarCart(); atualizarCartN(); if(redesenhar) redesenhar(); avisoSemEstoque(res.j);
-          reservarCarrinho().then(function(){ atualizarStatusReserva(); }); // re-sincroniza o carrinho revertido no servidor
+          // PEDIDO MISTO: controle de estoque SÓ nos itens KT/ED. Reverte apenas os limitados ao
+          // estado anterior; mantém os SOB ENCOMENDA como o usuário deixou (nunca travam).
+          var keep=CART.filter(function(it){ return !cartLimitado(it); });    // sob encomenda atuais ficam
+          prev.forEach(function(it){ if(cartLimitado(it)) keep.push(it); });   // limitados voltam ao anterior
+          CART=keep; salvarCart(); atualizarCartN(); if(redesenhar) redesenhar(); avisoSemEstoque(res.j);
+          reservarCarrinho().then(function(){ atualizarStatusReserva(); }); // re-sincroniza o carrinho no servidor
         }
       });
     }, 250);
