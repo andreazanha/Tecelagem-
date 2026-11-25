@@ -225,7 +225,10 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
               : <span className="xp" onClick={() => toggle(setAbertos, k)} title="ver detalhe rápido"><Icon i={I.chevR} s={15} /></span>}
           </div>
           <div className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</div>
-          <div className="tnv-cli">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</div>
+          <div className="tnv-cli">
+            <div className="tnv-cli-nm">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</div>
+            {Number(c.entregue) > 0 && <div className="tnv-cli-sub">▸ entregue {c.entregue} · faltam {c.pecas} de {Number(c.entregue) + Number(c.pecas || 0)}</div>}
+          </div>
           <div className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></div>
           <div className="tnv-dt tnv-num">{br(prazoDe(c))}</div>
           <div className={"tnv-dias " + dd.cls}>{dd.txt}</div>

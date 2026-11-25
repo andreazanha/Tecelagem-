@@ -2587,6 +2587,10 @@ body.dark .fis-transp-txt { background: #0b1220; color: #e5e7eb; }
 .op-tecidas { display: flex; align-items: center; gap: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 8px 12px; margin: 10px 0 2px; font-size: 12.5px; color: #166534; font-weight: 600; }
 .op-tecidas-ic { font-size: 16px; }
 .op-tecidas-badge { margin-left: auto; background: #1f7a4d; color: #fff; font-weight: 800; font-size: 12px; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+.op-enviar-parcial { background: #0f766e; color: #fff; border: 0; border-radius: 7px; font: inherit; font-size: 12.5px; font-weight: 700; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+.op-enviar-parcial:hover:not(:disabled) { background: #0b5a53; }
+.op-enviar-parcial:disabled { opacity: .6; cursor: default; }
+.op-parcial-aviso { margin-left: auto; font-size: 11.5px; font-weight: 600; color: #b4610f; background: #fbf2e4; border-radius: 6px; padding: 3px 9px; white-space: nowrap; }
 .op-tband { text-align: center; font-size: 15px; font-weight: 800; padding: 12px; margin-top: 18px; }
 .op-tband.gold { background: #c2a05a; color: #3a2f12; } .op-tband.green { background: #1f7a4d; color: #fff; } .op-tband.rep { background: #c0392b; color: #fff; }
 

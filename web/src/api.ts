@@ -414,6 +414,7 @@ export interface CardProducao {
   finalizado_em?: string | null;
   pausado_em?: string | null; // carimbo da pausa em curso (null = tecendo); cronômetro para aqui
   pausa_seg?: number; // segundos já acumulados em pausas anteriores
+  entregue?: number; // peças já enviadas à frente em remessas parciais (abatem do total)
   numero_erp?: string | null;
   cliente_nome: string;
   codigo_terceiro?: string | null;
@@ -1452,6 +1453,10 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then((r) => j<{ ok: boolean; desmembrou?: boolean; conclusaoSuspeita?: boolean; foraSetor?: boolean }>(r)),
+  // Envio parcial: manda as peças TICADAS (producao_tecidas) numa remessa pra Passadoria,
+  // mantendo o restante na Tecelagem. Soma das remessas nunca passa do total.
+  enviarParcialProducao: (pedido_id: string, parte: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-parcial`, { method: "POST" }).then((r) => j<{ ok?: boolean; remessa?: number; pecas?: number; restante?: number; error?: string; msg?: string }>(r)),
   // Pausar/Retomar a tecelagem (para/continua o cronômetro; o status segue 'fazendo').
   pausarProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/pausar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),

@@ -495,6 +495,7 @@ producao.get("/", async (c) => {
             p.numero_erp, COALESCE(NULLIF(pr.cliente, ''), p.cliente_nome) AS cliente_nome,
             p.data_pedido, p.data_entrega, p.data_tecelagem, p.codigo_terceiro, p.codigo_pai, p.observacao, p.reposicao,
             COALESCE(pr.bloqueado, 0) AS bloqueado,
+            (SELECT COALESCE(SUM(r.pecas),0) FROM producao_remessas r WHERE r.pedido_id = pr.pedido_id AND r.parte_origem = pr.parte) AS entregue,
             (SELECT GROUP_CONCAT(a.texto, char(10)) FROM pedido_avisos a WHERE a.pedido_id = pr.pedido_id AND a.setor = pr.setor) AS aviso
        FROM producao pr
        JOIN pedidos p ON p.id = pr.pedido_id
@@ -551,6 +552,25 @@ producao.get("/:pedido_id/:parte", async (c) => {
     .bind(pedido_id, parte)
     .first();
   if (!card) return c.json({ error: "não encontrado" }, 404);
+  // Card de REMESSA (parte "<base>#R<seq>"): mostra SÓ as peças que foram nela (guardadas em
+  // producao_remessas), e não os itens do pedido inteiro.
+  if (parte.includes("#R")) {
+    const rem = await c.env.DB.prepare("SELECT itens FROM producao_remessas WHERE pedido_id = ? AND parte_card = ?").bind(pedido_id, parte).first<{ itens: string | null }>();
+    type Bl = { modelo: string; ref: string; comp: string; cor: string; total: number; sizes: { tipo: string; tamanho: string; qtd: number }[] };
+    const m = new Map<string, Bl>();
+    try {
+      const its = JSON.parse(rem?.itens || "[]") as { chave: string; qtd: number }[];
+      for (const it of its) {
+        const p = String(it.chave).split("|"); // modelo|ref|cor|comp|tipo|tamanho
+        const k = p.slice(0, 4).join("|");
+        let b = m.get(k);
+        if (!b) { b = { modelo: p[0] || "", ref: p[1] || "", comp: p[3] || "", cor: p[2] || "", total: 0, sizes: [] }; m.set(k, b); }
+        b.sizes.push({ tipo: p[4] || "", tamanho: p[5] || "", qtd: Number(it.qtd) || 0 });
+        b.total += Number(it.qtd) || 0;
+      }
+    } catch { /* json ruim: mostra vazio */ }
+    return c.json({ ...card, blocos: [...m.values()] });
+  }
   // Card desmembrado: a parte vem como "<base>#<origem>" (ex.: "parte-1#3966"). Precisamos
   // (a) usar a parte BASE p/ escolher os blocos e (b) filtrar SÓ os itens daquele pedido de
   // origem — senão o popup mostra os itens/quantidades da OP inteira (bug de "confundir kit").
@@ -627,6 +647,60 @@ producao.post("/retirar-explosao/:pedido_id/:origem", async (c) => {
   const r = await retirarPedidoDaExplosao(c.env, pedido_id, origem);
   if (!r.ok) return c.json({ error: "nao_retirou", msg: r.motivo || "não foi possível retirar o pedido" }, 400);
   return c.json(r);
+});
+
+// ENVIO PARCIAL / REMESSA AVULSA (Tecelagem): manda PARTE das peças pra frente (Passadoria)
+// e mantém o restante na Tecelagem. Usa as peças TICADAS na telinha (producao_tecidas) como
+// conteúdo da remessa. Cria um card próprio da remessa (parte "<base>#R<seq>") na Passadoria,
+// reduz o restante da origem e guarda EXATAMENTE o que foi na remessa (producao_remessas).
+// A soma das remessas NUNCA passa do total (checado aqui). Explosão: bloqueado (só inteiro).
+producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
+  const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
+  const pedido_id = c.req.param("pedido_id");
+  const parte = decodeURIComponent(c.req.param("parte"));
+  if (parte.includes("#R")) return c.json({ error: "ja_remessa", msg: "Esta já é uma remessa." }, 409);
+
+  const card = await c.env.DB.prepare("SELECT COALESCE(pecas,0) AS pecas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(prioridade,0) AS prioridade FROM producao WHERE pedido_id = ? AND parte = ?")
+    .bind(pedido_id, parte).first<{ pecas: number; bloqueado: number; prioridade: number }>();
+  if (!card) return c.json({ error: "card_nao_encontrado" }, 404);
+  if (card.bloqueado) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — fale com o PCP." }, 423);
+
+  const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(pedido_id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
+  // EXPLOSÃO (vários pedidos consolidados): não pode pedaço — só pedido inteiro ("Retirar pedido").
+  if (String(ped?.numero_erp || "").includes(",") && !parte.includes("#")) {
+    return c.json({ error: "explosao", msg: "Pedido de explosão: dá pra enviar só um pedido inteiro, não um pedaço. Use \"Retirar pedido\"." }, 409);
+  }
+
+  // Itens ticados na telinha (mesma seleção que o André já usa).
+  const { results: sel } = await c.env.DB.prepare("SELECT chave, COALESCE(qtd,0) AS qtd FROM producao_tecidas WHERE pedido_id = ? AND parte = ? AND COALESCE(qtd,0) > 0")
+    .bind(pedido_id, parte).all<{ chave: string; qtd: number }>();
+  if (!sel || !sel.length) return c.json({ error: "nada_selecionado", msg: "Tique as peças que vão na remessa antes de enviar." }, 400);
+
+  // chave = modelo|ref|cor|comp|tipo|tamanho → guarda o que a remessa levou.
+  const itens = sel.map((r) => { const p = String(r.chave).split("|"); return { chave: r.chave, produto: p[0] || "", ref: p[1] || "", cor: p[2] || "", tipo: p[4] || "", tamanho: p[5] || "", qtd: Number(r.qtd) || 0 }; });
+  const pecasRemessa = itens.reduce((s, i) => s + i.qtd, 0);
+  if (pecasRemessa <= 0) return c.json({ error: "qtd_zero" }, 400);
+  if (pecasRemessa > card.pecas) return c.json({ error: "excede", msg: `A remessa (${pecasRemessa} pç) é maior que o que ainda falta neste pedido (${card.pecas} pç).` }, 409);
+
+  const seq = (((await c.env.DB.prepare("SELECT COUNT(*) AS n FROM producao_remessas WHERE pedido_id = ? AND parte_origem = ?").bind(pedido_id, parte).first<{ n: number }>())?.n) || 0) + 1;
+  const base = parte.split("#")[0];
+  const parteCard = `${base}#R${seq}`;
+  const remId = "rem-" + crypto.randomUUID();
+  const autor = (g.u.nome || "").trim() || null;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare("INSERT INTO producao_remessas (id, pedido_id, parte_origem, parte_card, seq, pecas, itens, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(remId, pedido_id, parte, parteCard, seq, pecasRemessa, JSON.stringify(itens), autor),
+    // Card da remessa: já entra na FILA da Passadoria, carregando só as peças dela.
+    c.env.DB.prepare("INSERT INTO producao (pedido_id, parte, setor, status, pecas, resumo, cliente, prioridade, bloqueado) VALUES (?, ?, 'passadoria', 'aguardando', ?, ?, ?, ?, 0) ON CONFLICT(pedido_id, parte) DO NOTHING")
+      .bind(pedido_id, parteCard, pecasRemessa, `Remessa ${seq} · ${pecasRemessa} pç`, ped?.cliente_nome || null, card.prioridade),
+    // Reduz o que falta na origem (nunca abaixo de 0).
+    c.env.DB.prepare("UPDATE producao SET pecas = MAX(0, COALESCE(pecas,0) - ?) WHERE pedido_id = ? AND parte = ?").bind(pecasRemessa, pedido_id, parte),
+    // Tira da seleção o que já saiu nesta remessa.
+    c.env.DB.prepare("DELETE FROM producao_tecidas WHERE pedido_id = ? AND parte = ?").bind(pedido_id, parte),
+  ]);
+
+  return c.json({ ok: true, remessa: seq, pecas: pecasRemessa, restante: card.pecas - pecasRemessa });
 });
 
 // PAUSAR a tecelagem: para o cronômetro SEM mudar o status (o card continua 'fazendo',

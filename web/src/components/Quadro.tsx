@@ -2762,7 +2762,7 @@ function CardModal({
         <HistoricoModal hist={hist} titulo={opCodigo(card)} cliente={card.cliente_nome} onFechar={() => setVerHist(false)} />
       )}
       {verPedido && (
-        <VisualizarPedidoModal card={card} cfg={cfg} det={det} onFechar={() => setVerPedido(false)} />
+        <VisualizarPedidoModal card={card} cfg={cfg} det={det} onFechar={() => setVerPedido(false)} onRecarregar={onRecarregar} onFeito={() => { setVerPedido(false); onFechar(); }} />
       )}
     </div>
   );
@@ -2771,12 +2771,30 @@ function CardModal({
 // Prévia do pedido igual ao PDF (Ordem de Produção), montada na tela a partir dos dados já
 // carregados (det). NÃO gera nem salva PDF. Mostra só os itens da PARTE do card (P1, P2, única ou
 // reposição — o det já vem filtrado pela parte).
-function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
+function VisualizarPedidoModal({ card, cfg, det, onFechar, onRecarregar, onFeito }: {
   card: CardProducao;
   cfg: QuadroCfg;
   det: Awaited<ReturnType<typeof api.detalheProducao>> | null;
   onFechar: () => void;
+  onRecarregar?: () => void;
+  onFeito?: () => void;
 }) {
+  // ENVIO PARCIAL (Tecelagem): manda as peças TICADAS numa remessa pra Passadoria; o resto fica.
+  const [enviandoParcial, setEnviandoParcial] = useState(false);
+  const ehRemessa = card.parte.includes("#R");
+  const ehExplosaoCard = String(card.numero_erp || "").includes(",") && !card.parte.includes("#");
+  async function enviarParcial(qtd: number) {
+    if (!window.confirm(`Enviar as ${qtd} peça(s) ticada(s) numa remessa pra Passadoria?\n\nO restante continua na Tecelagem pra terminar depois.`)) return;
+    setEnviandoParcial(true);
+    try {
+      const r = await api.enviarParcialProducao(card.pedido_id, card.parte);
+      if (r.error) throw new Error(r.msg || r.error);
+      alert(`✅ Remessa ${r.remessa} enviada à Passadoria (${r.pecas} pç).\nAinda faltam ${r.restante} pç neste pedido.`);
+      onRecarregar?.();
+      (onFeito || onFechar)();
+    } catch (e) { alert((e as Error).message); }
+    finally { setEnviandoParcial(false); }
+  }
   const parteLabel =
     basePart(card.parte) === "parte-1" ? "PARTE 1"
       : basePart(card.parte) === "parte-2" ? "PARTE 2"
@@ -2844,6 +2862,14 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
               <span className="op-tecidas-ic">🧶</span>
               <span>Marque o quadradinho conforme vai tecendo</span>
               <span className="op-tecidas-badge">{tecidasTotal} de {total} peças tecidas</span>
+              {cfg.setor === "tecelagem" && !ehRemessa && !ehExplosaoCard && podeAcao("enviar") && tecidasTotal > 0 && (
+                <button type="button" className="op-enviar-parcial" disabled={enviandoParcial} onClick={() => enviarParcial(tecidasTotal)} title="Enviar as peças ticadas numa remessa pra Passadoria; o restante fica na Tecelagem">
+                  {enviandoParcial ? "Enviando…" : `▸ Enviar ${tecidasTotal} ticada(s) à Passadoria`}
+                </button>
+              )}
+              {ehExplosaoCard && tecidasTotal > 0 && (
+                <span className="op-parcial-aviso" title="Explosão só segue pedido inteiro">explosão: use “Retirar pedido”</span>
+              )}
             </div>
           )}
           {blocos.length === 0 && <div className="muted" style={{ padding: "14px 2px" }}>Carregando itens…</div>}
