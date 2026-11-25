@@ -79,7 +79,7 @@ function demoCards(): DemoCard[] {
   return [
     // PARTE 1
     c({ numero_erp: "10402", cliente_nome: "Lar Doce Lar Atacado", parte: "parte-1", status: "fazendo", pecas: 120, data_entrega: dISO(3), prioridade: 1, iniciado_em: minsAgo(134), _itens: alana }),
-    c({ numero_erp: "10415", cliente_nome: "Atelier do Lar Enxovais", parte: "parte-1", status: "pausado", pecas: 64, data_entrega: dISO(4), iniciado_em: minsAgo(90), _itens: alana }),
+    c({ numero_erp: "10415", cliente_nome: "Atelier do Lar Enxovais", parte: "parte-1", status: "fazendo", pecas: 64, data_entrega: dISO(4), iniciado_em: minsAgo(100), pausado_em: minsAgo(10), pausa_seg: 0, _itens: alana }),
     c({ numero_erp: "10407", cliente_nome: "Decor Prime Casa", parte: "parte-1", status: "fazendo", pecas: 30, data_entrega: dISO(5), iniciado_em: minsAgo(48), _itens: alana }),
     c({ numero_erp: "10428", cliente_nome: "Casa & Lar Decorações", parte: "parte-1", status: "aguardando", pecas: 48, data_entrega: dISO(-2), prioridade: 1, _itens: alana }),
     c({ numero_erp: "10402,10419", codigo_pai: "204", cliente_nome: "Explosão · Kit Balls Queen", parte: "parte-1", status: "aguardando", pecas: 48, data_entrega: dISO(2), prioridade: 1, _itens: balls, _reunidos: [{ num: "10402", cli: "Lar Doce Lar Atacado" }, { num: "10419", cli: "Casa Nova Enxovais" }] }),
@@ -104,6 +104,15 @@ function demoCards(): DemoCard[] {
 const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
 const parseDt = (s?: string | null) => { if (!s) return null; const d = new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z")); return isNaN(+d) ? null : d; };
 const hhmm = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60000)); return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
+// Tempo EFETIVO de tecimento (ms), descontando as pausas. Em produção conta até agora
+// (ou até o carimbo da pausa, se pausado); no tecido conta até finalizar.
+const efetivoMs = (c: CardProducao) => {
+  const ini = parseDt(c.iniciado_em); if (!ini) return 0;
+  const fim = parseDt(c.finalizado_em);
+  const pau = parseDt(c.pausado_em);
+  const end = fim ? fim.getTime() : pau ? pau.getTime() : Date.now();
+  return Math.max(0, end - ini.getTime() - (Number(c.pausa_seg) || 0) * 1000);
+};
 const prazoDe = (c: CardProducao) => c.data_tecelagem || c.data_entrega || null;
 const brLong = (d?: string | null) => { if (!d) return "—"; const m = d.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : d; };
 function diasRest(d: string | null): { txt: string; cls: string } {
@@ -120,7 +129,7 @@ function diasRest(d: string | null): { txt: string; cls: string } {
 }
 
 /* ========================================================================== */
-export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onVoltar }: {
+export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onVoltar, onPausar, onRetomar }: {
   cfg: QuadroCfg;
   cards: CardProducao[];
   onAbrir?: (c: CardProducao) => void;
@@ -128,6 +137,8 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   onPrioridade: (c: CardProducao) => void;
   onLiberar?: (c: CardProducao) => void;
   onVoltar?: () => void;
+  onPausar?: (c: CardProducao) => void;
+  onRetomar?: (c: CardProducao) => void;
 }) {
   const demo = isDemo();
   const cards = demo ? (demoCards() as CardProducao[]) : propCards;
@@ -143,7 +154,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 
   const hoje = new Date().toISOString().slice(0, 10);
   const key = (c: CardProducao) => c.pedido_id + c.parte;
-  const ehPausado = (c: CardProducao) => c.status === "pausado";
+  const ehPausado = (c: CardProducao) => !!c.pausado_em;
   const ehUnica = (c: CardProducao) => basePart(c.parte) === "parte-unica";
   const colDe = (c: CardProducao): "p1" | "p2" | "rep" =>
     ehRep(c) ? "rep" : basePart(c.parte) === "parte-2" ? "p2" : basePart(c.parte) === "parte-1" ? "p1" : galgaDe(c) === 7 ? "p2" : "p1";
@@ -159,8 +170,8 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 
   const kpi = {
     lib: operacional.filter((c) => c.status === "aguardando").length,
-    prod: operacional.filter((c) => c.status === "fazendo").length,
-    paus: operacional.filter(ehPausado).length,
+    prod: operacional.filter((c) => c.status === "fazendo" && !ehPausado(c)).length,
+    paus: operacional.filter((c) => c.status === "fazendo" && ehPausado(c)).length,
     urg: operacional.filter(ehUrgente).length,
     tec: operacional.filter((c) => c.status === "pronto").length,
   };
@@ -184,13 +195,12 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 
   function tempoCel(c: CardProducao, grupo: "prod" | "lib" | "tec") {
     if (grupo === "prod") {
-      const ini = parseDt(c.iniciado_em);
       const paus = ehPausado(c);
-      return <span className={"tnv-tempo " + (paus ? "paus" : "run")}><Icon i={paus ? I.pause : I.play} s={14} /><span className="tnv-num">{ini ? hhmm(Date.now() - ini.getTime()) : "—"}</span>{paus && <span className="tnv-pz">pausado</span>}</span>;
+      return <span className={"tnv-tempo " + (paus ? "paus" : "run")}><Icon i={paus ? I.pause : I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span>{paus && <span className="tnv-pz">pausado</span>}</span>;
     }
     if (grupo === "tec") {
-      const ini = parseDt(c.iniciado_em), fim = parseDt(c.finalizado_em);
-      const tec = ini && fim ? hhmm(fim.getTime() - ini.getTime()) : null;
+      const fim = parseDt(c.finalizado_em);
+      const tec = c.iniciado_em && fim ? hhmm(efetivoMs(c)) : null;
       const ag = fim ? desde(c.finalizado_em).replace("há ", "") : "";
       return <span className="tnv-tempo done">{tec ? tec + " de tecimento" : "tecido"}{ag && <span className="s">aguardando {ag}</span>}</span>;
     }
@@ -226,8 +236,9 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
           </div>
           <div className="tnv-cact" onClick={(e) => e.stopPropagation()}>
             {grupo === "lib" && podeAcao("fazer") && <button className="tnv-b pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Iniciar</button>}
-            {grupo === "prod" && !ehPausado(c) && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>}
-            {grupo === "prod" && ehPausado(c) && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>}
+            {grupo === "prod" && !ehPausado(c) && podeAcao("fazer") && onPausar && <button className="tnv-b sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>}
+            {grupo === "prod" && ehPausado(c) && podeAcao("fazer") && onRetomar && <button className="tnv-b out" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>}
+            {grupo === "prod" && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>}
             {grupo === "tec" && podeAcao("enviar") && <button className="tnv-b out" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>}
           </div>
         </div>
@@ -279,7 +290,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
       {SECOES.map((sec) => {
         const base = operacional.filter((c) => colDe(c) === sec.key);
         const porGrupo = {
-          prod: base.filter((c) => c.status === "fazendo" || c.status === "pausado").sort(porDataDesc),
+          prod: base.filter((c) => c.status === "fazendo").sort(porDataDesc),
           lib: base.filter((c) => c.status === "aguardando").sort(ordenarFila),
           tec: base.filter((c) => c.status === "pronto").sort(porDataDesc),
         };
@@ -367,7 +378,7 @@ function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }
   }, []);
 
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
-  const situ = card.status === "fazendo" ? { t: "Produzindo", c: "prod" } : card.status === "pausado" ? { t: "Pausado", c: "paus" } : card.status === "pronto" ? { t: "Tecido", c: "tec" } : card.bloqueado ? { t: "Bloqueado (PCP)", c: "lock" } : { t: "Liberado para produção", c: "lib" };
+  const situ = card.pausado_em ? { t: "Pausado", c: "paus" } : card.status === "fazendo" ? { t: "Produzindo", c: "prod" } : card.status === "pronto" ? { t: "Tecido", c: "tec" } : card.bloqueado ? { t: "Bloqueado (PCP)", c: "lock" } : { t: "Liberado para produção", c: "lib" };
   const itens = card._itens || [];
   const parteLabel = ehRep(card) ? "Reposição · Kit" : basePart(card.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1 · Finura 3";
 
