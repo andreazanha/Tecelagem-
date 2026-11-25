@@ -12,7 +12,7 @@
 //   (dados fictícios) — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
 import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
-import type { CardProducao } from "../api";
+import { api, type CardProducao } from "../api";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
@@ -377,9 +377,28 @@ function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }
     return () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
   }, []);
 
+  // Produtos/itens REAIS: busca a composição do pedido (mesma fonte do modal antigo).
+  // Na demonstração (card com _itens) não busca nada — usa os dados fictícios locais.
+  const [itensReais, setItensReais] = useState<ItemDemo[] | null>(null);
+  const [carregandoItens, setCarregandoItens] = useState(false);
+  useEffect(() => {
+    if (card._itens) { setItensReais(null); return; }
+    let vivo = true; setCarregandoItens(true);
+    api.detalheProducao(card.pedido_id, card.parte)
+      .then((d) => {
+        if (!vivo) return;
+        const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+        setItensReais(flat);
+      })
+      .catch(() => { if (vivo) setItensReais([]); })
+      .finally(() => { if (vivo) setCarregandoItens(false); });
+    return () => { vivo = false; };
+  }, [card.pedido_id, card.parte, card._itens]);
+
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
   const situ = card.pausado_em ? { t: "Pausado", c: "paus" } : card.status === "fazendo" ? { t: "Produzindo", c: "prod" } : card.status === "pronto" ? { t: "Tecido", c: "tec" } : card.bloqueado ? { t: "Bloqueado (PCP)", c: "lock" } : { t: "Liberado para produção", c: "lib" };
-  const itens = card._itens || [];
+  const itens: ItemDemo[] = card._itens || itensReais || [];
   const parteLabel = ehRep(card) ? "Reposição · Kit" : basePart(card.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1 · Finura 3";
 
   const style: CSSProperties = max
@@ -414,7 +433,7 @@ function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }
             <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
             <div className="tnv-ptbl">
               <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-              {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="sw" style={{ background: it.hex }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+              {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
             </div>
           </>)}
           {abas[aba] === "Pedidos Reunidos" && (
@@ -428,9 +447,9 @@ function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }
               <><div className="tnv-ptbl-h"><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
               <div className="tnv-ptbl">
                 <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="sw" style={{ background: it.hex }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
               </div></>
-            ) : <div className="tnv-win-vaz">Abra o pedido completo para ver os itens (referência, cor, tamanho e quantidade).</div>
+            ) : <div className="tnv-win-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
           {abas[aba] === "Movimentações" && <div className="tnv-win-vaz">O histórico de movimentações (quem, quando, de/para) aparece aqui — vem do registro real de produção do pedido.</div>}
           {abas[aba] === "Cronograma" && (
