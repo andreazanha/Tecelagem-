@@ -1062,6 +1062,8 @@
   // SOB ENCOMENDA (ilimitado): NÃO checa, NÃO reserva, NÃO bloqueia por estoque. NÃO usar
   // pronta_entrega (que vem do NOME do grupo do Syntech) pra decidir limite. Ver CLAUDE.md §3.2.
   function temLimiteEstoque(p){ return !!(p && (p._kit || p._edicao_limitada)); }
+  // Item do CARRINHO é limitado (KT/ED)? usa a marca gravada no add; fallback pelo prefixo do cód.
+  function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED)/i.test(String(it.cod||"")))); }
   // só filtra se for KT/ED E houver dados de estoque (senão não esconde nada)
   function filtraEstoque(p){ if(!temLimiteEstoque(p)) return false; var has=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ if(EST[l.cod]) has=true; });}); return has; }
   // a cor tem estoque em ALGUM tamanho?
@@ -1215,7 +1217,7 @@
       var l=ref.l, g=ref.g, cc=CORES[corId]||{}, preco=precoLinha(l);
       var achou=CART.filter(function(it){return it.cod===l.cod&&it.id_tamanho===l.id_tamanho&&String(it.corId)===String(corId)&&it.regiao===regiao;})[0];
       if(achou){ achou.qtd+=q; } else {
-        CART.push({pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q});
+        CART.push({pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q, lim:temLimiteEstoque(p)});
       }
       add+=q;
     });
@@ -1230,8 +1232,13 @@
     var ac=document.getElementById("addcart"); if(ac) ac.disabled=true;
     reservarCarrinho().then(function(res){
       if(ac) ac.disabled=false;
-      if(res.ok){ perguntarContinuar(add); }
-      else { CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); }
+      if(res.ok){ perguntarContinuar(add); return; }
+      // SOB ENCOMENDA (sem KT/ED): nunca bloqueia por estoque. A recusa do servidor é sempre de
+      // item KT/ED — então NÃO desfaz o item sob encomenda recém-adicionado nem mostra "sem estoque".
+      // Mantém no carrinho e só re-sincroniza a reserva (das peças KT/ED) por baixo.
+      if(!temLimiteEstoque(p)){ perguntarContinuar(add); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
+      // KT/ED: respeita o estoque — desfaz a adição e avisa.
+      CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); });
     });
   }
   // Popup após adicionar: continuar neste modelo (fica no produto) ou escolher outro (volta ao catálogo).
@@ -1338,8 +1345,12 @@
       var prev=_rsvPrev; _rsvPrev=null;
       reservarCarrinho().then(function(res){
         if(!res.ok && res.j){
-          CART=prev; salvarCart(); atualizarCartN(); if(redesenhar) redesenhar(); avisoSemEstoque(res.j);
-          reservarCarrinho().then(function(){ atualizarStatusReserva(); }); // re-sincroniza o carrinho revertido no servidor
+          // PEDIDO MISTO: controle de estoque SÓ nos itens KT/ED. Reverte apenas os limitados ao
+          // estado anterior; mantém os SOB ENCOMENDA como o usuário deixou (nunca travam).
+          var keep=CART.filter(function(it){ return !cartLimitado(it); });    // sob encomenda atuais ficam
+          prev.forEach(function(it){ if(cartLimitado(it)) keep.push(it); });   // limitados voltam ao anterior
+          CART=keep; salvarCart(); atualizarCartN(); if(redesenhar) redesenhar(); avisoSemEstoque(res.j);
+          reservarCarrinho().then(function(){ atualizarStatusReserva(); }); // re-sincroniza o carrinho no servidor
         }
       });
     }, 250);
