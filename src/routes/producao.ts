@@ -491,7 +491,7 @@ producao.get("/", async (c) => {
   if (setor === "estoque") await desmembrarPEestoque(c.env).catch(() => {});
   const { results } = await c.env.DB.prepare(
     `SELECT pr.pedido_id, pr.parte, pr.op, pr.setor, pr.status, pr.pecas, pr.resumo, pr.maquina, pr.operador,
-            pr.prioridade, pr.iniciado_em, pr.finalizado_em,
+            pr.prioridade, pr.iniciado_em, pr.finalizado_em, pr.pausado_em, COALESCE(pr.pausa_seg, 0) AS pausa_seg,
             p.numero_erp, COALESCE(NULLIF(pr.cliente, ''), p.cliente_nome) AS cliente_nome,
             p.data_pedido, p.data_entrega, p.data_tecelagem, p.codigo_terceiro, p.codigo_pai, p.observacao, p.reposicao,
             COALESCE(pr.bloqueado, 0) AS bloqueado,
@@ -629,6 +629,34 @@ producao.post("/retirar-explosao/:pedido_id/:origem", async (c) => {
   return c.json(r);
 });
 
+// PAUSAR a tecelagem: para o cronômetro SEM mudar o status (o card continua 'fazendo',
+// então a tela atual não muda). Só marca pausado_em. Só vale pra parte em produção.
+producao.post("/:pedido_id/:parte/pausar", async (c) => {
+  const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro;
+  const pedido_id = c.req.param("pedido_id");
+  const parte = decodeURIComponent(c.req.param("parte"));
+  const r = await c.env.DB.prepare(
+    "UPDATE producao SET pausado_em = datetime('now') WHERE pedido_id = ? AND parte = ? AND status = 'fazendo' AND pausado_em IS NULL"
+  ).bind(pedido_id, parte).run();
+  if (!r.meta.changes) return c.json({ error: "nao_pausou", msg: "Só dá pra pausar um pedido que está sendo tecido." }, 409);
+  return c.json({ ok: true });
+});
+
+// RETOMAR: soma o tempo da pausa no acumulado e volta a contar. Status continua 'fazendo'.
+producao.post("/:pedido_id/:parte/retomar", async (c) => {
+  const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro;
+  const pedido_id = c.req.param("pedido_id");
+  const parte = decodeURIComponent(c.req.param("parte"));
+  const r = await c.env.DB.prepare(
+    `UPDATE producao
+        SET pausa_seg = COALESCE(pausa_seg,0) + CAST((julianday('now') - julianday(pausado_em)) * 86400 AS INTEGER),
+            pausado_em = NULL
+      WHERE pedido_id = ? AND parte = ? AND pausado_em IS NOT NULL`
+  ).bind(pedido_id, parte).run();
+  if (!r.meta.changes) return c.json({ error: "nao_retomou", msg: "Este pedido não está pausado." }, 409);
+  return c.json({ ok: true });
+});
+
 // MUDA status/setor de uma parte: Fazer → fazendo, Finalizar → pronto, Enviar → próximo setor.
 producao.post("/:pedido_id/:parte", async (c) => {
   const pedido_id = c.req.param("pedido_id");
@@ -702,6 +730,13 @@ producao.post("/:pedido_id/:parte", async (c) => {
   }
   if (status === "fazendo") sets.push("iniciado_em = datetime('now')");
   if (status === "pronto") sets.push("finalizado_em = datetime('now')");
+  // Cronômetro/pausa: (re)início ou troca de setor ZERA a pausa; finalizar FECHA a pausa em
+  // curso (soma no total). Em qualquer outro caso, não mexe na pausa.
+  if (b.setor || status === "fazendo") sets.push("pausado_em = NULL", "pausa_seg = 0");
+  else if (status === "pronto") sets.push(
+    "pausa_seg = COALESCE(pausa_seg,0) + CASE WHEN pausado_em IS NOT NULL THEN CAST((julianday('now') - julianday(pausado_em)) * 86400 AS INTEGER) ELSE 0 END",
+    "pausado_em = NULL"
+  );
 
   binds.push(pedido_id, parte);
   await c.env.DB.prepare(`UPDATE producao SET ${sets.join(", ")} WHERE pedido_id = ? AND parte = ?`)

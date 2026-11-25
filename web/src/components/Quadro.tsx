@@ -401,6 +401,18 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     recarregar();
   }
 
+  // Pausar / retomar a tecelagem (para/continua o cronômetro; status segue 'fazendo').
+  async function pausarCard(c: CardProducao) {
+    try { const r = await api.pausarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
+    catch (e) { alert((e as Error).message); }
+    finally { recarregar(); }
+  }
+  async function retomarCard(c: CardProducao) {
+    try { const r = await api.retomarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
+    catch (e) { alert((e as Error).message); }
+    finally { recarregar(); }
+  }
+
   const stLabel = (s: string) =>
     s === "fazendo" ? cfg.fazendoLabel : s === "pronto" ? "Pronto" : s === "defeito" ? "Com defeito" : "Aguardando";
   const ativos = useMemo(() => cards.filter((c) => c.status === "fazendo"), [cards]);
@@ -505,7 +517,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
-              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} />
+              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />
