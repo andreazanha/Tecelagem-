@@ -2912,6 +2912,17 @@ body.dark .com-badge.off { background: #1e293b; color: #94a3b8; }
 .leitor-alvo { position: absolute; inset: 20% 18%; border: 3px solid #22c55e; border-radius: 12px; pointer-events: none; box-shadow: 0 0 0 100vmax #00000066; }
 
 /* ── Chat interno da equipe (botão flutuante + painel estilo WhatsApp) ─────── */
+/* Abas de trabalho (experimental, só admin): faixa abaixo do menu p/ trocar rápido
+   entre os módulos abertos. */
+.abas-trab { display: flex; align-items: flex-end; gap: 3px; padding: 6px 14px 0; background: #e9edf2; border-bottom: 1px solid #d8dee6; overflow-x: auto; }
+.abas-trab .aba { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid #cfd6e0; border-bottom: 0; border-radius: 8px 8px 0 0; background: #dde3ec; color: #4a5567; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; max-width: 230px; white-space: nowrap; }
+.abas-trab .aba:hover { background: #e6eaf1; }
+.abas-trab .aba.on { background: #fff; color: #17253f; font-weight: 600; position: relative; top: 1px; }
+.abas-trab .aba-ic { display: inline-flex; font-size: 14px; line-height: 1; }
+.abas-trab .aba-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abas-trab .aba-x { display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center; border-radius: 50%; color: #9aa4b3; font-size: 11px; }
+.abas-trab .aba-x:hover { background: #00000014; color: #5b6473; }
+
 /* Chat da equipe: botão flutuante mais DISCRETO (menor, sombra suave, levemente
    translúcido até passar o mouse) — sem perder a função nem o arrastar. */
 .chatfab { position: fixed; right: 18px; bottom: 18px; width: 48px; height: 48px; border-radius: 50%; border: none; background: #25d366; color: #fff; cursor: pointer; box-shadow: 0 3px 12px #00000026; display: grid; place-items: center; z-index: 60; touch-action: none; opacity: .82; transition: opacity .15s, box-shadow .15s; }
