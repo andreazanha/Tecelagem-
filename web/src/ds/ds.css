@@ -128,6 +128,22 @@
 .ds-opw-row .c{ display:flex; justify-content:center; } .ds-opw-row .r{ text-align:right; } .ds-opw-row .q{ font-variant-numeric:tabular-nums; }
 .ds-opw-sw{ display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:7px; vertical-align:-1px; border:1px solid #0000001f; }
 
+/* ---- JANELA DE MENSAGEM (confirmar / aviso / erro / sucesso) ----
+   Centralizada na tela, fundo escurecido SEM desfoque, bloqueia o fundo.
+   Use via `dialog.confirmar / .avisar / .erro / .sucesso` (web/src/ds/dialog.tsx).
+   NUNCA use alert()/confirm() nativos nem aviso no topo da página. */
+.ds-modal-bg{ position:fixed; inset:0; background:rgba(16,22,33,.55); display:flex; align-items:center; justify-content:center; padding:18px; z-index:200; }
+.ds-modal{ width:min(440px,96vw); background:#fff; border:1px solid var(--ds-line); border-radius:11px; box-shadow:0 24px 60px rgba(18,28,48,.28); overflow:hidden; display:flex; flex-direction:column; }
+.ds-modal-h{ display:flex; align-items:center; gap:12px; padding:15px 18px; border-bottom:1px solid var(--ds-line); }
+.ds-modal-h .ds-mic{ width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.ds-modal-h .ds-mt{ font-size:16px; font-weight:700; color:var(--ds-ink); letter-spacing:-.01em; }
+.ds-modal-b{ padding:16px 18px; font-size:14px; color:var(--ds-ink-2); line-height:1.5; white-space:pre-line; }
+.ds-modal-f{ display:flex; justify-content:flex-end; align-items:center; gap:9px; padding:13px 18px; border-top:1px solid var(--ds-line); background:#fafbfd; }
+.ds-modal .ds-mic.info{ background:var(--ds-teal-soft); color:var(--ds-teal); }
+.ds-modal .ds-mic.warn{ background:var(--ds-amber-soft); color:var(--ds-amber); }
+.ds-modal .ds-mic.err{ background:var(--ds-red-soft); color:var(--ds-red); }
+.ds-modal .ds-mic.ok{ background:var(--ds-green-soft); color:var(--ds-green); }
+
 /* ---- JANELA INTERNA (MDI) ---- */
 .ds-win{ position:fixed; background:#fff; border:1px solid #b4bdcc; border-radius:var(--ds-radius); box-shadow:var(--ds-shadow-win); z-index:80; display:flex; flex-direction:column; overflow:hidden; }
 .ds-win-t{ height:42px; flex:0 0 auto; background:var(--ds-navy); color:#fff; display:flex; align-items:center; gap:10px; padding:0 8px 0 15px; cursor:move; }
