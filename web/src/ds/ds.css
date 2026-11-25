@@ -109,6 +109,25 @@
 .ds-search svg{ position:absolute; left:12px; color:var(--ds-muted); pointer-events:none; }
 .ds-search input{ height:40px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); background:#fff; padding:0 14px 0 38px; font:inherit; font-size:14px; color:var(--ds-ink); }
 
+/* ---- CHECKBOX (marcação) ---- */
+.ds-chk{ width:22px; height:22px; border:2px solid #9aa3b2; border-radius:5px; background:#fff; position:relative; cursor:pointer; flex:0 0 auto; padding:0; }
+.ds-chk:hover{ border-color:var(--ds-teal); }
+.ds-chk.ds-on{ background:var(--ds-teal); border-color:var(--ds-teal); }
+.ds-chk.ds-on::after{ content:""; position:absolute; left:6px; top:2px; width:6px; height:11px; border:solid #fff; border-width:0 2.4px 2.4px 0; transform:rotate(45deg); }
+.ds-chk:disabled{ opacity:.6; cursor:default; }
+
+/* ---- Janela "Ordem de Produção" (itens do pedido + marcação de tecida) ---- */
+.ds-opw-gf{ display:grid; grid-template-columns:1fr 1fr; gap:9px 28px; font-size:13.5px; }
+.ds-opw-gf .k{ color:var(--ds-muted); } .ds-opw-gf .v{ color:var(--ds-ink-2); font-weight:600; }
+.ds-opw-obs{ margin-top:12px; font-size:13px; color:var(--ds-ink-2); } .ds-opw-obs .k{ color:var(--ds-muted); display:block; font-size:12px; font-weight:600; margin-bottom:3px; }
+.ds-opw-tecbar{ display:flex; align-items:center; gap:10px; background:var(--ds-teal-soft); border:1px solid var(--ds-teal-line); border-radius:var(--ds-radius-sm); padding:9px 12px; margin:0 0 14px; font-size:13px; color:var(--ds-teal-ink); font-weight:600; }
+.ds-opw-tecbar svg{ flex:0 0 auto; } .ds-opw-tecbar .ds-ct{ margin-left:auto; background:var(--ds-teal); color:#fff; border-radius:999px; font-size:12px; font-weight:700; padding:3px 10px; white-space:nowrap; }
+.ds-opw-row{ display:grid; grid-template-columns:62px 1fr 116px 104px 56px 84px; align-items:center; column-gap:12px; padding:0 14px; }
+.ds-opw-row.ds-head{ height:34px; } .ds-opw-row.ds-item{ height:46px; font-size:13.5px; color:var(--ds-ink-2); }
+.ds-opw-row .rf{ display:flex; align-items:center; gap:7px; font-weight:700; color:var(--ds-ink); } .ds-opw-row .rf svg{ color:var(--ds-teal); }
+.ds-opw-row .c{ display:flex; justify-content:center; } .ds-opw-row .r{ text-align:right; } .ds-opw-row .q{ font-variant-numeric:tabular-nums; }
+.ds-opw-sw{ display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:7px; vertical-align:-1px; border:1px solid #0000001f; }
+
 /* ---- JANELA INTERNA (MDI) ---- */
 .ds-win{ position:fixed; background:#fff; border:1px solid #b4bdcc; border-radius:var(--ds-radius); box-shadow:var(--ds-shadow-win); z-index:80; display:flex; flex-direction:column; overflow:hidden; }
 .ds-win-t{ height:42px; flex:0 0 auto; background:var(--ds-navy); color:#fff; display:flex; align-items:center; gap:10px; padding:0 8px 0 15px; cursor:move; }

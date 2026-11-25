@@ -2782,12 +2782,9 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
       : basePart(card.parte) === "parte-2" ? "PARTE 2"
         : card.parte === "pronta-entrega" ? "PRONTA ENTREGA"
           : "PARTE ÚNICA";
-  const banda = card.parte === "pronta-entrega" ? "green" : ehRep(card) ? "rep" : "gold";
   const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
   const blocos = det?.blocos || [];
   const total = blocos.reduce((a, b) => a + (b.total || 0), 0);
-  const titulo = card.parte === "pronta-entrega" ? "ITENS — PRONTA ENTREGA" : ehRep(card) ? "ITENS — REPOSIÇÃO DE ESTOQUE" : "ITENS A PRODUZIR";
-  const sub = cfg.titulo + " · " + parteLabel + (ehRep(card) ? " · Reposição" : "");
 
   // Peças já TECIDAS: marca item a item (quadradinho) e soma. Fica salvo no pedido.
   type BlocoDet = { modelo: string; ref: string; comp: string; cor: string; total: number; sizes: { tipo: string; tamanho: string; qtd: number }[] };
@@ -2795,6 +2792,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
     [b.modelo, b.ref, b.cor, b.comp, s.tipo, s.tamanho].map((x) => String(x ?? "")).join("|");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
   const [salvando, setSalvando] = useState(false);
+  const [aba, setAba] = useState<"pecas" | "dados">("pecas");
   useEffect(() => {
     api.tecidasProducao(card.pedido_id, card.parte)
       .then((r) => setMarcadas(new Set(r.itens.map((i) => i.chave))))
@@ -2816,63 +2814,72 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
       setSalvando(false);
     }
   }
+  const tituloJanela = (ehRep(card) ? "Reposição de estoque" : "Ordem de Produção") + " · " + (num.includes(",") ? "Pedidos " : "Pedido ") + num + " — " + (det?.cliente_nome || card.cliente_nome || "");
   return (
+    // Janela interna no padrão do Design System (ds.css). Mantém TODA a lógica de hoje:
+    // marcar tecida item a item (toggleTecida), contagem, etc. Só o visual mudou.
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }} style={{ zIndex: 80 }}>
-      <div className="op-doc" onClick={(e) => e.stopPropagation()}>
-        <button className="op-x" onClick={onFechar}>✕</button>
-        <div className="op-hd">
-          <div className="op-big">BIG TRICOT</div>
-          <div className="op-home">HOME DECOR</div>
-          <div className="op-op">Ordem de Produção</div>
-          <div className="op-sub">{sub}</div>
-          <div className={"op-parte " + banda}>{parteLabel}{ehRep(card) ? " · REP" : ""}</div>
+      <div className="ds-win" style={{ position: "relative", width: "min(760px, 96vw)", maxHeight: "92vh" }} onClick={(e) => e.stopPropagation()}>
+        <div className="ds-win-t">
+          <svg width="16" height="16" fill="none" stroke="#9fb0cc" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /></svg>
+          <span className="ds-tt">{tituloJanela}</span>
+          <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={onFechar}><svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg></button></span>
         </div>
-        <div className="op-body">
-          <div className="op-info">
-            <span className="k">CLIENTE</span><span className="v">{det?.cliente_nome || card.cliente_nome || "—"}</span>
-            <span className="k">REPRESENTANTE</span><span className="v">{det?.vendedor || "—"}</span>
-            <span className="k">{num.includes(",") ? "PEDIDOS" : "PEDIDO"}</span><span className="v">{num}</span>
-          </div>
-          <div className="op-datas"><span className="k">DATAS</span><span><b>Emissão:</b> {br(card.data_pedido)} &nbsp;&nbsp; <b>Entrega:</b> {br(card.data_entrega)}</span></div>
-          {(det?.observacao || card.observacao) && (
-            <div className="op-obs"><span className="k">OBSERVAÇÃO</span><span className="v">{(det?.observacao || card.observacao || "").toUpperCase()}</span></div>
-          )}
-          <div className="op-titulo">{titulo}</div>
-          <div className="op-titulo-l" />
-          {total > 0 && (
-            <div className="op-tecidas">
-              <span className="op-tecidas-ic">🧶</span>
-              <span>Marque o quadradinho conforme vai tecendo</span>
-              <span className="op-tecidas-badge">{tecidasTotal} de {total} peças tecidas</span>
-            </div>
-          )}
-          {blocos.length === 0 && <div className="muted" style={{ padding: "14px 2px" }}>Carregando itens…</div>}
-          {blocos.map((b, i) => (
-            <div className="op-bloco" key={i}>
-              <div className="op-barra">
-                <span className="lbl">Modelo:</span><span className="val">{b.modelo}</span>
-                <span className="lbl">Ref:</span><span className="val">{b.ref || "—"}</span>{b.comp && <span className="comp">· {b.comp}</span>}
-                <span className="op-cor"><span className="op-dot" /><b>{b.cor || "—"}</b></span>
-                <span className="op-total">Total: {b.total} {b.total === 1 ? "peça" : "peças"}{tecidasBloco(b as BlocoDet) > 0 && <span className="op-total-tec"> · {tecidasBloco(b as BlocoDet)} tecidas</span>}</span>
+        <div className="ds-win-tabs">
+          <button className={"ds-tab" + (aba === "pecas" ? " ds-on" : "")} onClick={() => setAba("pecas")}>Peças do pedido</button>
+          <button className={"ds-tab" + (aba === "dados" ? " ds-on" : "")} onClick={() => setAba("dados")}>Dados gerais</button>
+        </div>
+        <div className="ds-win-body">
+          {aba === "dados" && (
+            <div>
+              <div className="ds-opw-gf">
+                <span><span className="k">Cliente: </span><span className="v">{det?.cliente_nome || card.cliente_nome || "—"}</span></span>
+                <span><span className="k">Representante: </span><span className="v">{det?.vendedor || "—"}</span></span>
+                <span><span className="k">{num.includes(",") ? "Pedidos: " : "Pedido: "}</span><span className="v ds-num">{num}</span></span>
+                <span><span className="k">Parte: </span><span className="v">{parteLabel}{ehRep(card) ? " · Reposição" : ""}</span></span>
+                <span><span className="k">Emissão: </span><span className="v ds-num">{br(card.data_pedido)}</span></span>
+                <span><span className="k">Entrega: </span><span className="v ds-num">{br(card.data_entrega)}</span></span>
               </div>
-              <div className="op-thead"><span>PRODUTO / TAMANHO</span><span className="q">QUANTIDADE PEDIDA</span></div>
-              {b.sizes.map((s, j) => {
-                const marcada = marcadas.has(chaveDe(b as BlocoDet, s));
-                return (
-                  <div className={"op-trow" + (marcada ? " tecida" : "")} key={j}>
-                    <span className="tam">{s.tipo ? s.tipo + " " : ""}{s.tamanho}</span>
-                    <span className="q">
-                      <button type="button" className={"op-chk" + (marcada ? " on" : "")} disabled={salvando}
-                        title={marcada ? "Tecida — clique pra desmarcar" : "Marcar como tecida"}
-                        onClick={() => toggleTecida(b as BlocoDet, s)}>{marcada ? "✓" : ""}</button>
-                      <span className="qb">{s.qtd} {s.qtd === 1 ? "peça" : "peças"}</span>
-                    </span>
-                  </div>
-                );
-              })}
+              {(det?.observacao || card.observacao) && (
+                <div className="ds-opw-obs"><span className="k">Observação</span>{(det?.observacao || card.observacao || "").toUpperCase()}</div>
+              )}
             </div>
-          ))}
-          <div className={"op-tband " + banda}>QTD {parteLabel}: {total}{total > 0 ? ` · ${tecidasTotal} tecidas` : ""}</div>
+          )}
+          {aba === "pecas" && (<>
+            {total > 0 && (
+              <div className="ds-opw-tecbar">
+                <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>
+                Clique no quadradinho conforme vai tecendo
+                <span className="ds-ct">{tecidasTotal} de {total} tecidas</span>
+              </div>
+            )}
+            {blocos.length === 0 ? (
+              <div className="ds-muted" style={{ padding: "14px 2px" }}>Carregando itens…</div>
+            ) : (
+              <div className="ds-table">
+                <div className="ds-colh ds-opw-row ds-head"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span><span className="c">Tecida</span></div>
+                {blocos.flatMap((b, i) => b.sizes.map((s, j) => {
+                  const marcada = marcadas.has(chaveDe(b as BlocoDet, s));
+                  const alt = (blocos.slice(0, i).reduce((a, bb) => a + bb.sizes.length, 0) + j) % 2 === 1;
+                  return (
+                    <div className={"ds-row ds-opw-row ds-item" + (alt ? " ds-alt" : "") + (marcada ? " ds-run" : "")} key={i + "-" + j} style={marcada ? { background: "var(--ds-teal-soft)" } : undefined}>
+                      <span className="rf"><svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>{b.ref || "—"}</span>
+                      <span>{(s.tipo ? s.tipo + " " : "") + b.modelo}</span>
+                      <span><span className="ds-opw-sw" style={{ background: "#cbd2dc" }} />{b.cor || "—"}</span>
+                      <span className="q">{s.tamanho}</span>
+                      <span className="r q">{s.qtd}</span>
+                      <span className="c"><button type="button" className={"ds-chk" + (marcada ? " ds-on" : "")} disabled={salvando} title={marcada ? "Tecida — clique pra desmarcar" : "Marcar como tecida"} onClick={() => toggleTecida(b as BlocoDet, s)} /></span>
+                    </div>
+                  );
+                }))}
+              </div>
+            )}
+          </>)}
+        </div>
+        <div className="ds-win-foot">
+          <span className="ds-muted" style={{ fontSize: 12.5 }}>{parteLabel}{ehRep(card) ? " · Reposição" : ""} · {total} peças{total > 0 ? ` · ${tecidasTotal} tecidas` : ""}</span>
+          <span className="ds-sp" />
+          <button className="ds-btn ds-sm ds-sec" onClick={onFechar}>Fechar</button>
         </div>
       </div>
     </div>
