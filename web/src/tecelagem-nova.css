@@ -143,7 +143,7 @@
 .tnv-selbar .sp{ flex:1; }
 
 /* popover PCP (discreto, não escurece a tela) */
-.tnv-pcpop{ position:absolute; right:18px; top:118px; width:360px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 14px 36px rgba(18,28,48,.18); z-index:30; overflow:hidden; }
+.tnv-pcpop{ position:absolute; right:18px; top:118px; width:360px; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 14px 36px rgba(18,28,48,.18); z-index:85; overflow:hidden; }
 .tnv-pcpop-h{ display:flex; align-items:center; gap:7px; padding:10px 12px; background:var(--navy); color:#fff; font-size:13px; font-weight:600; }
 .tnv-pcpop-h b{ font-weight:700; } .tnv-pcpop-h button{ margin-left:auto; background:none; border:0; color:#aeb9cc; cursor:pointer; display:flex; }
 .tnv-pcpop-b{ max-height:260px; overflow:auto; }
@@ -152,7 +152,7 @@
 .tnv-pcpop-vaz{ padding:14px; font-size:13px; color:var(--faint); text-align:center; }
 
 /* ======== JANELA INTERNA (MDI) ======== */
-.tnv-win{ position:fixed; background:#fff; border:1px solid #b4bdcc; border-radius:9px; box-shadow:0 20px 50px rgba(18,28,48,.26); z-index:40; display:flex; flex-direction:column; overflow:hidden; }
+.tnv-win{ position:fixed; background:#fff; border:1px solid #b4bdcc; border-radius:9px; box-shadow:0 20px 50px rgba(18,28,48,.26); z-index:80; display:flex; flex-direction:column; overflow:hidden; }
 .tnv-win-t{ height:42px; flex:0 0 auto; background:var(--navy); color:#fff; display:flex; align-items:center; gap:10px; padding:0 8px 0 15px; cursor:move; }
 .tnv-win-t .ic{ display:flex; color:#9fb0cc; } .tnv-win-t .tt{ font-size:14.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .tnv-win-t .mw{ margin-left:auto; display:flex; gap:2px; }
