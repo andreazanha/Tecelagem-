@@ -1,0 +1,84 @@
+# Design System — Big Tricot ERP
+
+> **Padrão visual ÚNICO e OBRIGATÓRIO de todo o ERP.** Aprovado pelo André.
+> Antes de criar ou mexer em QUALQUER tela, leia este arquivo e use a folha
+> central. Não invente visual novo por funcionalidade.
+
+**Folha central:** `web/src/ds/ds.css` — importada uma vez em `web/src/main.tsx`.
+Tokens (cores, fonte, cantos) ficam em `:root` com prefixo `--ds-*`; os
+componentes compartilhados são classes com prefixo `.ds-*`.
+
+## Objetivo
+
+ERP industrial **moderno, profissional, compacto e organizado**, com
+identidade própria e **consistente em todo o sistema**. Nada de cara de site
+genérico ou "feito por IA".
+
+## Regras (USAR)
+
+- **Cabeçalho de seção** em **azul-marinho** (`--ds-navy`), título branco,
+  contadores discretos à direita → `.ds-sec-h`.
+- **Cabeçalho de tabela** em **cinza** (`--ds-colh`), divisões bem definidas →
+  `.ds-colh`. Grupos em cinza um pouco mais escuro → `.ds-grph`.
+- **Linhas alternadas** (branco / `--ds-zebra`) com **separador visível** e
+  **faixa lateral** de situação → `.ds-row` + `.ds-alt` + `.ds-run/paus/urg/late`.
+- **Botões compactos**, mesma altura, **cantos discretos** (`--ds-radius-sm`,
+  7px) → `.ds-btn` (`.ds-pri` verde-petróleo = ação principal; `.ds-sec`,
+  `.ds-out`, `.ds-ghost`, `.ds-danger`). Versão `.ds-sm` dentro de tabelas.
+- **Verde-petróleo** (`--ds-teal`) **só na ação principal**.
+- **Cores de alerta** (laranja/vermelho/âmbar) **só quando significam algo**
+  (pausado / atrasado / urgente). O resto é neutro.
+- **Janela interna** (MDI) com **barra de título azul-marinho + abas + conteúdo
+  + rodapé de ações** → `.ds-win`, `.ds-win-t`, `.ds-win-tabs`, `.ds-win-body`,
+  `.ds-win-foot`. Não escurece a tela toda.
+- **Menu só no topo** (nunca lateral). **Uma rolagem principal** sempre que der.
+- **Tipografia:** fonte **Inter**, pesos definidos, números tabulares (`.ds-num`).
+- **Aproveitar o espaço** (compacto, sem buracos).
+
+## Regras (NÃO USAR)
+
+- Gradientes · sombras decorativas · emojis na interface.
+- Cards gigantes · espaçamento exagerado.
+- Botões em **cápsula** (pill) · cabeçalho em forma de **banner**.
+- **Menu lateral**.
+- Cara de rede social / site comercial.
+- **Componente visual criado isolado** para uma funcionalidade — se precisar de
+  um componente novo, ele entra **aqui, na folha central**.
+
+## Componentes compartilhados (classes da folha central)
+
+| Para... | Use |
+|---|---|
+| Botão | `.ds-btn` + `.ds-pri / .ds-sec / .ds-out / .ds-ghost / .ds-danger` (+ `.ds-sm`) |
+| Cabeçalho de seção (azul-marinho) | `.ds-sec` + `.ds-sec-h` (`.ds-dot`, `.ds-name`, `.ds-sep`, `.ds-fin`, `.ds-count`) |
+| Tabela | `.ds-table` + `.ds-colh` + `.ds-grph` + `.ds-row` (`.ds-alt`, faixas `.ds-run/paus/urg/late`) |
+| Indicador (KPI) | `.ds-kpis` + `.ds-kpi` (`.ds-ic` + `.ds-ic-blue/green/orange/teal/red`, `.ds-kl`, `.ds-kn`, `.ds-on`) |
+| Filtro | `.ds-filter` (`.ds-ft`, `.ds-clr`) |
+| Situação de produção | `.ds-badge` + `.ds-prod/paus/lib/tec/lock`; explosão: `.ds-chip-expl` |
+| Formulário | `.ds-field` (label + input/select/textarea); busca: `.ds-search` |
+| Janela interna | `.ds-win` + `.ds-win-t` (`.ds-tt`, `.ds-mw`, `.ds-wc`, `.ds-cl`) + `.ds-win-tabs` (`.ds-tab`, `.ds-on`) + `.ds-win-body` + `.ds-win-foot` |
+| Título / rótulo | `.ds-title`, `.ds-h`, `.ds-label`, `.ds-muted`, `.ds-num` |
+
+**Ícones:** SVG simples (estilo Lucide), nunca emoji na interface nova.
+
+## Como trabalhar (obrigatório)
+
+1. **Reutilize** os componentes/classes acima. Não copie estilo de uma tela
+   pra outra à mão.
+2. Precisa de algo que **não existe**? Crie no **ds.css** (e documente aqui).
+   Nunca crie um componente visual solto numa tela.
+3. **Tecelagem** é a referência viva (já consome o DS). Consulte-a.
+4. As cores vêm **sempre** dos tokens `--ds-*`. Não escreva `#` de cor na tela.
+
+## Implantação (gradual)
+
+Não é um "troca-tudo de uma vez". A base (ds.css) já está no ar e **não muda
+nada sozinha**. As telas migram **uma de cada vez**, cada uma mostrada e
+aprovada antes de publicar. Ordem combinada com o André: **Tecelagem** (quadro,
+janela de visualização do pedido, envio parcial, recebimento de remessas na
+Passadoria) primeiro; os demais módulos **só com autorização dele**.
+
+## O que NÃO muda
+
+O Design System é **só aparência**. Não altera regra de negócio, integração
+(Syntech/ponte), permissões, cronômetro nem movimentação de produção.

@@ -1,0 +1,125 @@
+/* ============================================================================
+   BIG TRICOT — DESIGN SYSTEM (folha central). FONTE ÚNICA do visual do ERP.
+   Importado uma vez (main.tsx). Tokens em :root + componentes compartilhados
+   com prefixo ds-. Antes de criar qualquer tela, USE estes tokens/classes.
+   Precisa de um componente novo? Ele entra AQUI, não solto na tela.
+   Regras: cabeçalho de seção azul-marinho; cabeçalho de tabela cinza; linhas
+   alternadas + separadores; botões compactos, cantos discretos; verde-petróleo
+   só na ação; alerta só quando precisa; sem gradiente, emoji, cápsula, banner,
+   sombra decorativa ou menu lateral. Ver DESIGN_SYSTEM.md.
+   ========================================================================== */
+:root{
+  /* estrutura */
+  --ds-navy:#17253f; --ds-navy-2:#223256;
+  --ds-surface:#ffffff; --ds-ground:#eef1f5; --ds-raised:#eef1f6;
+  --ds-line:#dce1e9; --ds-rowline:#e6eaf0; --ds-zebra:#f5f7fa; --ds-hover:#eaeef3;
+  --ds-colh:#e9edf2; --ds-grph:#e4e8ef;
+  --ds-ink:#16202f; --ds-ink-2:#2e3a4c; --ds-muted:#565e6c; --ds-faint:#838b99;
+  /* ação */
+  --ds-teal:#0f766e; --ds-teal-ink:#0b5a53; --ds-teal-soft:#e7f5f1; --ds-teal-line:#bfe6dc;
+  /* situações (alerta só quando precisa) */
+  --ds-green:#1a9a54; --ds-green-soft:#e6f6ec;
+  --ds-orange:#d9820f; --ds-orange-soft:#fbf0dd;
+  --ds-amber:#c69214; --ds-amber-soft:#fbf4df;
+  --ds-red:#d23b32; --ds-red-soft:#fbeae8; --ds-red-line:#ecc6c3;
+  --ds-blue:#3a6cb0; --ds-blue-soft:#e9f1fb;
+  --ds-purple:#6e4b8e; --ds-purple-soft:#f1eaf7;
+  /* medidas */
+  --ds-radius:9px; --ds-radius-sm:7px; --ds-radius-xs:6px;
+  --ds-font:Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ds-shadow:0 1px 2px rgba(20,25,35,.05); --ds-shadow-win:0 18px 44px rgba(18,28,48,.22);
+}
+
+/* ---- tipografia base (use onde a tela não tem a sua) ---- */
+.ds-title{ font-size:23px; font-weight:700; letter-spacing:-.02em; color:var(--ds-ink); margin:0; }
+.ds-h{ font-size:15px; font-weight:600; color:var(--ds-ink); }
+.ds-label{ font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ds-faint); }
+.ds-muted{ color:var(--ds-muted); } .ds-num{ font-variant-numeric:tabular-nums; }
+
+/* ---- BOTÕES ---- */
+.ds-btn{ display:inline-flex; align-items:center; justify-content:center; gap:7px; height:34px; padding:0 14px;
+  border-radius:var(--ds-radius-sm); font:inherit; font-size:13px; font-weight:600; cursor:pointer; border:1px solid transparent; white-space:nowrap; }
+.ds-btn svg{ flex:0 0 auto; }
+.ds-btn.ds-sm{ height:30px; padding:0 11px; font-size:12.5px; }
+.ds-btn.ds-pri{ background:var(--ds-teal); color:#fff; } .ds-btn.ds-pri:hover{ background:var(--ds-teal-ink); }
+.ds-btn.ds-sec{ background:#fff; color:var(--ds-ink-2); border-color:var(--ds-line); } .ds-btn.ds-sec:hover{ background:var(--ds-raised); }
+.ds-btn.ds-out{ background:#fff; color:var(--ds-teal-ink); border-color:var(--ds-teal-line); } .ds-btn.ds-out:hover{ background:var(--ds-teal-soft); }
+.ds-btn.ds-ghost{ background:transparent; color:var(--ds-muted); } .ds-btn.ds-ghost:hover{ background:var(--ds-raised); color:var(--ds-ink-2); }
+.ds-btn.ds-danger{ background:#fff; color:var(--ds-red); border-color:var(--ds-red-line); } .ds-btn.ds-danger:hover{ background:var(--ds-red-soft); }
+.ds-btn:disabled{ opacity:.6; cursor:default; }
+
+/* ---- CABEÇALHO DE SEÇÃO (azul-marinho) ---- */
+.ds-sec{ background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; margin-bottom:13px; }
+.ds-sec-h{ display:flex; align-items:center; gap:12px; height:46px; padding:0 16px; background:var(--ds-navy); color:#fff; user-select:none; }
+.ds-sec-h .ds-dot{ width:9px; height:9px; border-radius:50%; }
+.ds-sec-h .ds-name{ font-size:16px; font-weight:700; letter-spacing:-.01em; }
+.ds-sec-h .ds-sep{ width:1px; height:17px; background:#ffffff33; }
+.ds-sec-h .ds-fin{ font-size:14px; font-weight:500; color:#b9c5da; }
+.ds-sec-h .ds-count{ margin-left:auto; display:flex; align-items:center; gap:18px; font-size:12.5px; color:#b9c5da; }
+.ds-sec-h .ds-count b{ color:#fff; font-weight:600; }
+
+/* ---- TABELA ---- */
+.ds-table{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; }
+.ds-colh{ background:var(--ds-colh); border-bottom:1px solid var(--ds-line); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ds-muted); }
+.ds-colh .r{ text-align:right; } .ds-colh .c{ text-align:center; }
+.ds-grph{ display:flex; align-items:center; gap:9px; height:33px; padding:0 16px; background:var(--ds-grph); border-bottom:1px solid var(--ds-line);
+  font-size:12.5px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--ds-ink-2); }
+.ds-grph .ds-gc{ font-size:12px; font-weight:700; color:var(--ds-muted); background:#fff; border:1px solid var(--ds-line); border-radius:999px; min-width:20px; text-align:center; padding:0 7px; }
+.ds-row{ border-bottom:1px solid var(--ds-rowline); background:var(--ds-surface); position:relative; }
+.ds-row:last-child{ border-bottom:0; }
+.ds-row.ds-alt{ background:var(--ds-zebra); }
+.ds-row:hover{ background:var(--ds-hover); }
+.ds-row::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:transparent; }
+.ds-row.ds-run::before{ background:var(--ds-teal); }
+.ds-row.ds-paus::before{ background:var(--ds-orange); }
+.ds-row.ds-urg::before{ background:var(--ds-amber); }
+.ds-row.ds-late::before{ background:var(--ds-red); }
+
+/* ---- INDICADORES (KPI) ---- */
+.ds-kpis{ display:grid; gap:12px; margin-bottom:16px; }
+.ds-kpi{ display:flex; align-items:center; gap:13px; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:13px 16px; cursor:pointer; text-align:left; font:inherit; min-height:72px; }
+.ds-kpi:hover{ border-color:#c3cbd7; } .ds-kpi.ds-on{ border-color:var(--ds-teal); box-shadow:inset 0 0 0 1px var(--ds-teal); }
+.ds-kpi .ds-ic{ width:42px; height:42px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.ds-kpi .ds-kl{ font-size:12.5px; color:var(--ds-muted); font-weight:500; }
+.ds-kpi .ds-kn{ font-size:25px; font-weight:700; line-height:1; letter-spacing:-.02em; }
+.ds-ic-blue{ background:var(--ds-blue-soft); color:var(--ds-blue); } .ds-ic-green{ background:var(--ds-green-soft); color:var(--ds-green); }
+.ds-ic-orange{ background:var(--ds-orange-soft); color:var(--ds-orange); } .ds-ic-teal{ background:var(--ds-teal-soft); color:var(--ds-teal); } .ds-ic-red{ background:var(--ds-red-soft); color:var(--ds-red); }
+
+/* ---- FILTROS ---- */
+.ds-filter{ display:flex; align-items:center; gap:10px; font-size:13px; color:var(--ds-muted); }
+.ds-filter .ds-ft{ display:inline-flex; align-items:center; gap:6px; background:var(--ds-teal-soft); color:var(--ds-teal-ink); border:1px solid var(--ds-teal-line); border-radius:999px; padding:3px 7px 3px 12px; font-weight:600; }
+.ds-filter .ds-ft .x{ display:inline-flex; width:17px; height:17px; align-items:center; justify-content:center; border-radius:50%; cursor:pointer; }
+.ds-filter .ds-clr{ color:var(--ds-teal-ink); font-weight:600; cursor:pointer; background:none; border:0; font:inherit; }
+
+/* ---- SITUAÇÕES (badge) ---- */
+.ds-badge{ display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:var(--ds-radius-xs); white-space:nowrap; }
+.ds-badge.ds-prod{ color:var(--ds-green); background:var(--ds-green-soft); }
+.ds-badge.ds-paus{ color:var(--ds-orange); background:var(--ds-orange-soft); }
+.ds-badge.ds-lib{ color:var(--ds-muted); background:var(--ds-raised); }
+.ds-badge.ds-tec{ color:var(--ds-teal-ink); background:var(--ds-teal-soft); }
+.ds-badge.ds-lock{ color:var(--ds-muted); background:var(--ds-raised); }
+.ds-chip-expl{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:var(--ds-purple); background:var(--ds-purple-soft); border:1px solid #e2d6ee; border-radius:5px; padding:2px 8px; }
+
+/* ---- FORMULÁRIO ---- */
+.ds-field label{ display:block; font-size:12px; font-weight:600; color:var(--ds-muted); margin:0 0 5px; }
+.ds-field input, .ds-field select, .ds-field textarea{ width:100%; height:36px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:#fff; padding:0 11px; font:inherit; font-size:14px; color:var(--ds-ink); }
+.ds-field textarea{ height:auto; padding:9px 11px; }
+.ds-field input:focus, .ds-field select:focus, .ds-field textarea:focus{ outline:none; border-color:var(--ds-teal); box-shadow:0 0 0 2px var(--ds-teal-soft); }
+.ds-search{ position:relative; display:flex; align-items:center; }
+.ds-search svg{ position:absolute; left:12px; color:var(--ds-muted); pointer-events:none; }
+.ds-search input{ height:40px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); background:#fff; padding:0 14px 0 38px; font:inherit; font-size:14px; color:var(--ds-ink); }
+
+/* ---- JANELA INTERNA (MDI) ---- */
+.ds-win{ position:fixed; background:#fff; border:1px solid #b4bdcc; border-radius:var(--ds-radius); box-shadow:var(--ds-shadow-win); z-index:80; display:flex; flex-direction:column; overflow:hidden; }
+.ds-win-t{ height:42px; flex:0 0 auto; background:var(--ds-navy); color:#fff; display:flex; align-items:center; gap:10px; padding:0 8px 0 15px; cursor:move; }
+.ds-win-t .ds-tt{ font-size:14.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ds-win-t .ds-mw{ margin-left:auto; display:flex; gap:2px; }
+.ds-win-t .ds-wc{ width:30px; height:28px; display:flex; align-items:center; justify-content:center; border:0; background:transparent; border-radius:var(--ds-radius-xs); color:#aeb9cc; cursor:pointer; }
+.ds-win-t .ds-wc:hover{ background:var(--ds-navy-2); color:#fff; } .ds-win-t .ds-wc.ds-cl:hover{ background:#b23c38; color:#fff; }
+.ds-win-tabs{ flex:0 0 auto; display:flex; background:#eef1f6; border-bottom:1px solid var(--ds-line); padding:0 6px; overflow-x:auto; }
+.ds-win-tabs .ds-tab{ padding:11px 15px; font:inherit; font-size:13px; font-weight:500; color:var(--ds-muted); border:0; border-bottom:2px solid transparent; background:transparent; cursor:pointer; white-space:nowrap; }
+.ds-win-tabs .ds-tab:hover{ color:var(--ds-ink-2); }
+.ds-win-tabs .ds-tab.ds-on{ color:var(--ds-navy); font-weight:700; border-bottom-color:var(--ds-teal); background:#fff; }
+.ds-win-body{ flex:1 1 auto; overflow:auto; padding:16px 18px; }
+.ds-win-foot{ flex:0 0 auto; display:flex; align-items:center; gap:9px; padding:11px 14px; border-top:1px solid var(--ds-line); background:#fafbfd; }
+.ds-win-foot .ds-sp{ flex:1; }

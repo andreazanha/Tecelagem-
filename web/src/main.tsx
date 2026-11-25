@@ -68,6 +68,7 @@ import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
 import ImagensLoja from "./pages/ImagensLoja";
 import AuditoriaCatalogo from "./pages/AuditoriaCatalogo";
+import "./ds/ds.css"; // Design System (folha central) — base do visual; ver DESIGN_SYSTEM.md
 import "./styles.css";
 
 // Protege uma página: exige login e a permissão da tela. Sem permissão, manda

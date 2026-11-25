@@ -13,6 +13,32 @@
 
 ---
 
+## 0. 🎨 DESIGN SYSTEM — padrão visual OBRIGATÓRIO (leia ANTES de mexer em qualquer tela)
+
+> **Regra do André, INQUEBRÁVEL:** o ERP tem **um padrão visual único**. Antes de criar ou
+> mexer em QUALQUER tela — **inclusive em funcionalidades que não são "de visual"** — você é
+> **obrigado** a consultar o Design System e usar os componentes compartilhados. Não invente
+> visual novo por funcionalidade. O André **não deve precisar lembrar você disso** a cada pedido.
+
+- **Fonte da verdade:** [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) (as regras) + a **folha central**
+  `web/src/ds/ds.css` (tokens `--ds-*` + componentes `.ds-*`), importada em `web/src/main.tsx`.
+- **Sempre REUTILIZE** os componentes/classes existentes (botão, tabela, cabeçalho de seção,
+  janela, filtro, indicador, formulário, situação). **Precisou de um componente novo? Ele entra
+  no `ds.css`** (e é documentado no `DESIGN_SYSTEM.md`) — **nunca** solto numa tela.
+- **Cores só pelos tokens** `--ds-*` (não escreva `#` de cor na tela). Fonte **Inter**. Ícones
+  **SVG** (estilo Lucide), **sem emoji** na interface. Nada de gradiente, sombra decorativa,
+  botão-cápsula, banner, card gigante ou menu lateral.
+- **Resumo do padrão:** cabeçalho de seção azul-marinho · cabeçalho de tabela cinza · linhas
+  alternadas + separadores + faixa lateral de situação · botões compactos de cantos discretos ·
+  verde-petróleo só na ação · alerta só quando precisa · janela interna (título + abas + rodapé) ·
+  menu só no topo · uma rolagem principal · compacto.
+- **Referência viva:** a **Tecelagem** (visual novo) já consome o DS — use-a de exemplo.
+- **Implantação é gradual** (uma tela por vez, mostrada antes de publicar). **Não** saia trocando
+  telas de outros módulos **sem o André autorizar**. O DS é **só aparência** — não mexe em regra
+  de negócio, integração, permissão, cronômetro nem movimentação.
+
+---
+
 ## 1. O que é o negócio
 
 **Big Tricot** é uma **malharia de decoração** (home decor). Produz e vende:
