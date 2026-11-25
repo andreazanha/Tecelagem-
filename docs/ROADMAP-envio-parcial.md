@@ -49,3 +49,13 @@ Tecelagem pra terminar depois.
 - Syntech (só leitura): `ITENS_PEDIDO` tem `QUANT_PED` e `QUANT_ENTR`
   (quant. pedida × entregue) — ver CLAUDE.md seção 3.5. É a mesma ideia de
   reconciliação, mas do lado do Syntech; aqui o controle é NOSSO.
+
+## Regra da EXPLOSÃO (André, 25/11) — INQUEBRÁVEL
+
+- O **envio parcial por QUANTIDADE** vale SÓ para **pedido individual** (normal).
+- Em **EXPLOSÃO** (vários pedidos consolidados) NÃO se pode enviar pedaço/fração de
+  um pedido pra frente — não dá pra saber de quem é. Na explosão só pode seguir
+  **UM pedido INTEIRO de dentro da explosão** (nunca uma parte dele).
+- Observação: isso já é o espírito do **"Retirar pedido da explosão"** que existe
+  hoje (`retirarPedidoExplosao` em `Quadro.tsx`) — tira 1 pedido inteiro pra seguir
+  sozinho. A novidade (parcial por quantidade) é EXCLUSIVA do pedido individual.
