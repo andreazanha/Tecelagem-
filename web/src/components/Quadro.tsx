@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
-import "../tecelagem-nova.css";
+import { PainelTecelagemNova } from "./TecelagemNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -20,7 +20,7 @@ const TIPO: Record<string, { label: string; cls: string }> = {
   "pronta-entrega": { label: "KIT", cls: "kit" },
 };
 // Parte "real" ignorando o sufixo "#op" de cards desmembrados (parte-unica#3768).
-const basePart = (p: string) => (p || "").split("#")[0];
+export const basePart = (p: string) => (p || "").split("#")[0];
 
 // Card de produção → objeto que o RomaneioModal espera (ele completa o resto via api.obterRomaneio).
 function cardParaRomaneio(c: CardProducao): RomaneioPedido {
@@ -50,8 +50,8 @@ const opCodigo = (c: CardProducao) => {
   return (kit ? "KIT " : "OP ") + (c.numero_erp || c.pedido_id.slice(0, 6));
 };
 // Card que ainda é uma OP consolidada inteira (pode ser desmembrado).
-const ehConsolidada = (c: CardProducao) => !!c.codigo_pai && (c.numero_erp || "").includes(",") && !c.op;
-const br = (d?: string | null) => {
+export const ehConsolidada = (c: CardProducao) => !!c.codigo_pai && (c.numero_erp || "").includes(",") && !c.op;
+export const br = (d?: string | null) => {
   if (!d) return "—";
   const m = d.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}` : d;
@@ -162,14 +162,14 @@ export interface QuadroCfg {
 
 // Galga (máquina) de um card: usa o valor calculado pelo backend (por produto);
 // se faltar, cai no padrão parte-1 → 3, o resto → 7.
-function galgaDe(c: CardProducao): 3 | 7 {
+export function galgaDe(c: CardProducao): 3 | 7 {
   if (c.galga === 3 || c.galga === 7) return c.galga;
   return basePart(c.parte) === "parte-1" ? 3 : 7;
 }
 // Card de reposição (produzir p/ estocar) — fila separada dos pedidos de cliente.
-const ehRep = (c: CardProducao) => Number(c.reposicao) === 1;
+export const ehRep = (c: CardProducao) => Number(c.reposicao) === 1;
 // Ordena a fila: prioridade (★) primeiro, depois urgência de estoque (rank) e entrega.
-function ordenarFila(a: CardProducao, b: CardProducao): number {
+export function ordenarFila(a: CardProducao, b: CardProducao): number {
   if (!!b.prioridade !== !!a.prioridade) return b.prioridade ? 1 : -1;
   const ra = a.est_rank ?? 9999, rb = b.est_rank ?? 9999;
   if (ra !== rb) return ra - rb;
@@ -177,7 +177,7 @@ function ordenarFila(a: CardProducao, b: CardProducao): number {
   return da < db ? -1 : da > db ? 1 : 0;
 }
 // "há Xh" desde o início da tecelagem (para os cards em produção).
-function desde(iso?: string | null): string {
+export function desde(iso?: string | null): string {
   if (!iso) return "";
   const d = new Date(iso.replace(" ", "T") + (iso.includes("Z") ? "" : "Z"));
   if (isNaN(+d)) return "";
@@ -432,6 +432,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
 
   return (
     <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao") ? " tec-nova" : "")}>
+      {!(podeVisualNovo && visualNovo) && (
       <div className="page-head">
         <div>
           <h1>{cfg.titulo}</h1>
@@ -475,6 +476,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           <button className="btn" onClick={recarregar}>↻ Atualizar</button>
         </div>
       </div>
+      )}
 
       {!(podeVisualNovo && visualNovo) && (
       <div className="stats">
@@ -503,7 +505,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
-              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} />
+              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />
@@ -665,7 +667,7 @@ function GalgaChip({ c }: { c: CardProducao }) {
 //  • Explosão consolidada (numero_erp com vírgulas) → o CÓDIGO PAI ("OP 001"); se ainda
 //    não tiver pai, cai no "primeiro +N" (compacto, não estoura a coluna).
 //  • Pedido normal → o próprio número.
-function numCompacto(c: CardProducao): string {
+export function numCompacto(c: CardProducao): string {
   if (c.op && String(c.op).trim()) return String(c.op).trim();
   const cp = (c.codigo_pai || "").trim();
   const ne = (c.numero_erp || "").trim();
@@ -834,220 +836,6 @@ function PainelTecelagem({ cfg, cards, onAbrir, onAcao, onLiberar }: {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Painel NOVO da Tecelagem (EXPERIMENTAL, só admin) ─────────────────────────
-// Visual "ERP industrial" (3 seções em tabela: Parte 1 · Parte 2 · Reposição; grupos
-// Produzindo / Liberados / Tecidos). Reaproveita 100% dos dados e das AÇÕES reais
-// (onAcao fazer/finalizar/enviar, onAbrir, onPrioridade, onLiberar) — não cria regra,
-// não toca no back. Ligado por um botão só do admin; desligando, volta ao quadro atual.
-// Pausar/Retomar e as abas de produtos da janela NÃO existem no sistema ainda (função
-// nova) — por isso não aparecem aqui (não inventa dado/função).
-function PainelTecelagemNova({ cards, onAbrir, onAcao, onPrioridade }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onPrioridade: (c: CardProducao) => void;
-  onLiberar?: (c: CardProducao) => void;
-}) {
-  const [filtro, setFiltro] = useState<null | "lib" | "prod" | "urg" | "tec">(null);
-  const [fechados, setFechados] = useState<Set<string>>(() => {
-    try { return new Set(JSON.parse(localStorage.getItem("tnv_fechados") || "[]")); } catch { return new Set(); }
-  });
-  const [sel, setSel] = useState<Set<string>>(new Set());
-  const [abertos, setAbertos] = useState<Set<string>>(new Set());
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
-
-  const hoje = new Date().toISOString().slice(0, 10);
-  const key = (c: CardProducao) => c.pedido_id + c.parte;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const prazoDe = (c: CardProducao) => c.data_tecelagem || c.data_entrega || null;
-  const parse = (s?: string | null) => { if (!s) return null; const d = new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z")); return isNaN(+d) ? null : d; };
-  const hhmm = (ms: number) => { const m = Math.max(0, Math.floor(ms / 60000)); return pad2(Math.floor(m / 60)) + ":" + pad2(m % 60); };
-  const ehUnica = (c: CardProducao) => basePart(c.parte) === "parte-unica";
-  const colDe = (c: CardProducao): "p1" | "p2" | "rep" =>
-    ehRep(c) ? "rep" : basePart(c.parte) === "parte-2" ? "p2" : basePart(c.parte) === "parte-1" ? "p1" : galgaDe(c) === 7 ? "p2" : "p1";
-  const ehAtrasado = (c: CardProducao) => c.status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
-  const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
-  function dias(d: string | null): { txt: string; cls: string } {
-    if (!d) return { txt: "—", cls: "ok" };
-    const h = new Date(); h.setHours(0, 0, 0, 0);
-    const e = new Date(d.slice(0, 10) + "T00:00:00");
-    const n = Math.round((e.getTime() - h.getTime()) / 86400000);
-    if (isNaN(n)) return { txt: "—", cls: "ok" };
-    if (n < 0) return { txt: `−${-n}d`, cls: "atr" };
-    if (n === 0) return { txt: "hoje", cls: "urg" };
-    if (n <= 2) return { txt: `${n}d`, cls: "urg" };
-    if (n <= 5) return { txt: `${n}d`, cls: "prox" };
-    return { txt: `${n}d`, cls: "ok" };
-  }
-  const porDataDesc = (a: CardProducao, b: CardProducao) => { const da = prazoDe(a) || "", db = prazoDe(b) || ""; return da < db ? 1 : da > db ? -1 : 0; };
-
-  // Blindagem: pedidos presos no PCP (cadeado) saem da fila operacional (como hoje).
-  const operacional = cards.filter((c) => !c.bloqueado);
-  const bloqN = cards.filter((c) => !!c.bloqueado).length;
-  const kpi = {
-    lib: operacional.filter((c) => c.status === "aguardando").length,
-    prod: operacional.filter((c) => c.status === "fazendo").length,
-    urg: operacional.filter(ehUrgente).length,
-    tec: operacional.filter((c) => c.status === "pronto").length,
-  };
-
-  const toggle = (set: Dispatch<SetStateAction<Set<string>>>, id: string) =>
-    set((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const toggleFechado = (id: string) => setFechados((s) => {
-    const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id);
-    try { localStorage.setItem("tnv_fechados", JSON.stringify([...n])); } catch { /* ignore */ }
-    return n;
-  });
-
-  const SECOES: { key: "p1" | "p2" | "rep"; nome: string; fin: string; dot: string; maq?: string }[] = [
-    { key: "p1", nome: "Parte 1", fin: "Finura 3", dot: "#5b8fd6", maq: "Máquina 3" },
-    { key: "p2", nome: "Parte 2", fin: "Finura 7", dot: "#8d6ba3", maq: "Máquina 7" },
-    { key: "rep", nome: "Reposição de estoque", fin: "kits para repor o estoque", dot: "#2f9c8f" },
-  ];
-  const GRUPOS: { key: "prod" | "lib" | "tec"; nome: string; st: string }[] = [
-    { key: "prod", nome: "Produzindo", st: "fazendo" },
-    { key: "lib", nome: "Liberados para produção", st: "aguardando" },
-    { key: "tec", nome: "Tecidos, aguardando envio", st: "pronto" },
-  ];
-
-  // pedidos selecionados (p/ envio em lote) com objeto completo
-  const selCards = operacional.filter((c) => sel.has(key(c)) && c.status === "pronto");
-  const selPecas = selCards.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
-
-  function linha(c: CardProducao, grupo: "prod" | "lib" | "tec", i: number) {
-    const k = key(c);
-    const dd = dias(prazoDe(c));
-    const sideCls = ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : c.status === "fazendo" ? " s-run" : "";
-    const expl = ehConsolidada(c);
-    const open = abertos.has(k);
-    // tempo
-    let tempo: ReactNode = <span className="tnv-tempo off">—</span>;
-    if (grupo === "prod") {
-      const ini = parse(c.iniciado_em);
-      tempo = <span className="tnv-tempo run"><svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg><span className="tnv-num">{ini ? hhmm(Date.now() - ini.getTime()) : "—"}</span></span>;
-    } else if (grupo === "tec") {
-      const ini = parse(c.iniciado_em), fim = parse(c.finalizado_em);
-      const tec = ini && fim ? hhmm(fim.getTime() - ini.getTime()) : null;
-      const ag = fim ? desde(c.finalizado_em).replace("há ", "") : "";
-      tempo = <span className="tnv-tempo done">{tec ? tec + " de tecimento" : "tecido"}{ag && <span className="s">aguardando {ag}</span>}</span>;
-    }
-    return (
-      <div key={k}>
-        <div className={"tnv-row" + sideCls + (c.status === "fazendo" ? " run" : "") + (i % 2 ? " alt" : "") + (open ? " open" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-          <div className="tnv-c0" onClick={(e) => e.stopPropagation()}>
-            {grupo === "tec"
-              ? <span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={() => toggle(setSel, k)} title="selecionar p/ envio em lote" />
-              : <svg className="xp" width="15" height="15" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" style={{ cursor: "pointer" }} onClick={() => toggle(setAbertos, k)}><path d="m9 6 6 6-6 6" /></svg>}
-          </div>
-          <div className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl">✦ {("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</div>
-          <div className="tnv-cli">{c.cliente_nome || "—"}{ehUnica(c) && <span className="tnv-uni">ÚNICA</span>}</div>
-          <div className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></div>
-          <div className="tnv-dt tnv-num">{br(prazoDe(c))}</div>
-          <div className={"tnv-dias " + dd.cls} title="dias até a entrega">{dd.txt}</div>
-          {tempo}
-          <div>{grupo === "prod" ? <span className="tnv-badge prod">Produzindo</span> : grupo === "tec" ? <span className="tnv-badge tec">Tecido</span> : <span className="tnv-badge lib">Liberado</span>}</div>
-          <div className="tnv-cpri" onClick={(e) => e.stopPropagation()}>
-            {grupo !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade (passar na frente)" onClick={() => onPrioridade(c)}>{c.prioridade
-              ? <svg width="17" height="17" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3.3l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L4.4 9.4l5.8-.8z" /></svg>
-              : <svg width="17" height="17" fill="none" stroke="currentColor" strokeWidth={1.6} viewBox="0 0 24 24"><path d="M12 3.3l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8L4.4 9.4l5.8-.8z" /></svg>}</button>}
-          </div>
-          <div className="tnv-cact" onClick={(e) => e.stopPropagation()}>
-            {grupo === "lib" && podeAcao("fazer") && <button className="tnv-b pri" onClick={() => onAcao([c], "fazer")}><svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>Iniciar</button>}
-            {grupo === "prod" && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth={2.4} viewBox="0 0 24 24"><path d="M5 12l5 5 9-11" /></svg>Finalizar</button>}
-            {grupo === "tec" && podeAcao("enviar") && <button className="tnv-b out" onClick={() => onAcao([c], "enviar")}>Enviar</button>}
-          </div>
-        </div>
-        {open && (
-          <div className="tnv-det">
-            {expl ? (<>
-              <h5>Pedidos reunidos nesta explosão</h5>
-              <div className="pds">{(c.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean).map((n) => <span key={n} className="pd">{n}</span>)}</div>
-            </>) : (<>
-              <h5>Resumo do pedido</h5>
-              <div className="rz">{c.resumo || "Clique na linha para abrir os detalhes completos do pedido."}</div>
-            </>)}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="tnv">
-      <div className="tnv-kpis">
-        <button className="tnv-kpi" title="pedidos presos no PCP (fora da fila)"><span className="ic blue">🔒</span><span><span className="kl">Aguardando PCP</span><span className="kn">{bloqN}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "lib" ? " on" : "")} onClick={() => setFiltro((f) => f === "lib" ? null : "lib")}><span className="ic blue">📄</span><span><span className="kl">Liberados</span><span className="kn">{kpi.lib}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "prod" ? " on" : "")} onClick={() => setFiltro((f) => f === "prod" ? null : "prod")}><span className="ic green">▶</span><span><span className="kl">Produzindo</span><span className="kn green">{kpi.prod}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "urg" ? " on" : "")} onClick={() => setFiltro((f) => f === "urg" ? null : "urg")}><span className="ic red">⚑</span><span><span className="kl">Urgentes</span><span className="kn red">{kpi.urg}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "tec" ? " on" : "")} onClick={() => setFiltro((f) => f === "tec" ? null : "tec")}><span className="ic teal">▦</span><span><span className="kl">Tecidos, aguard. envio</span><span className="kn teal">{kpi.tec}</span></span></button>
-      </div>
-
-      {filtro && (
-        <div className="tnv-filtro">
-          <span>Filtro ativo:</span>
-          <span className="ft">{filtro === "lib" ? "Liberados" : filtro === "prod" ? "Produzindo" : filtro === "urg" ? "Urgentes" : "Tecidos"}<span className="x" onClick={() => setFiltro(null)}>✕</span></span>
-          <button className="clr" onClick={() => setFiltro(null)}>Limpar filtros</button>
-        </div>
-      )}
-
-      {SECOES.map((sec) => {
-        const base = operacional.filter((c) => colDe(c) === sec.key);
-        const porGrupo = {
-          prod: base.filter((c) => c.status === "fazendo").sort(porDataDesc),
-          lib: base.filter((c) => c.status === "aguardando").sort(ordenarFila),
-          tec: base.filter((c) => c.status === "pronto").sort(porDataDesc),
-        };
-        const secFechada = fechados.has("sec:" + sec.key);
-        return (
-          <div key={sec.key} className={"tnv-sec" + (secFechada ? " closed" : "")}>
-            <div className="tnv-sech" onClick={() => toggleFechado("sec:" + sec.key)}>
-              <span className="sdot" style={{ background: sec.dot }} />
-              <span className="sname">{sec.nome}</span><span className="sbar" /><span className="sfin">{sec.fin}</span>
-              <span className="scount">
-                <span><b>{porGrupo.prod.length}</b> produzindo</span><span><b>{porGrupo.lib.length}</b> liberados</span><span><b>{porGrupo.tec.length}</b> aguard. envio</span>
-                <svg className="schev" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
-              </span>
-            </div>
-            <div className="tnv-secbody">
-              <div className="tnv-colh"><span /><span>Nº / Explosão</span><span>Cliente</span><span className="r">Peças</span><span>Entrega</span><span className="r">Dias</span><span>Tempo</span><span>Situação</span><span className="c">Prior.</span><span className="r">Ações</span></div>
-              {GRUPOS.map((g) => {
-                if (filtro === "lib" && g.key !== "lib") return null;
-                if (filtro === "prod" && g.key !== "prod") return null;
-                if (filtro === "tec" && g.key !== "tec") return null;
-                let l = porGrupo[g.key];
-                if (filtro === "urg") { if (g.key !== "lib") return null; l = l.filter(ehUrgente); }
-                const gid = "grp:" + sec.key + ":" + g.key;
-                const gFechado = fechados.has(gid);
-                return (
-                  <div key={g.key} className={"tnv-grp" + (gFechado ? " closed" : "")}>
-                    <div className="tnv-grph" onClick={() => toggleFechado(gid)}>
-                      <svg className="gchev" width="15" height="15" fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
-                      <span className="gt">{g.nome}</span><span className="gc">({l.length})</span>
-                    </div>
-                    <div className="tnv-rows">
-                      {g.key === "tec" && selCards.length > 0 && (
-                        <div className="tnv-selbar" onClick={(e) => e.stopPropagation()}>
-                          <span className="sn">{selCards.length} pedido{selCards.length > 1 ? "s" : ""} selecionado{selCards.length > 1 ? "s" : ""}</span>
-                          <span className="sm">· {selPecas} peças</span><span className="sp" />
-                          <button className="tnv-b sec" style={{ height: 30 }} onClick={() => setSel(new Set())}>Limpar</button>
-                          <button className="tnv-b pri" style={{ height: 30 }} onClick={() => { onAcao(selCards, "enviar"); setSel(new Set()); }}>▸ Enviar à Passadoria</button>
-                        </div>
-                      )}
-                      {l.length ? l.map((c, i) => linha(c, g.key, i)) : <div className="tnv-vaz">{g.key === "prod" ? "nenhum produzindo" : g.key === "lib" ? "fila vazia" : "nada aguardando envio"}</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
     </div>
   );
 }
