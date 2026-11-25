@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type MouseEvent as RMouseEvent } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
@@ -598,55 +598,6 @@ function TvMenu({ tvs }: { tvs: typeof TVS }) {
   );
 }
 
-// ── ABAS DE TRABALHO (experimental, só admin) ─────────────────────────────────
-// Faixa abaixo do menu que lembra os módulos que você abriu e deixa trocar na hora
-// (troca rápida: ao voltar numa aba a tela recarrega — não guarda rolagem/filtros).
-// Não cria menu lateral, não mexe nos menus de cima. Guardado só no navegador.
-function AbasTrabalho() {
-  const loc = useLocation();
-  const nav = useNavigate();
-  // mapa rota -> {label, icon} a partir do próprio menu (GRUPOS), sem duplicar nada.
-  const mapa = new Map<string, { label: string; icon: string }>();
-  const add = (it: MenuItem) => { if (it.to && it.to.startsWith("/") && it.to !== "/" && !it.ext) mapa.set(it.to, { label: it.label, icon: it.icon }); it.children?.forEach(add); };
-  GRUPOS.forEach((g) => g.itens.forEach(add));
-  const chaveDe = (path: string) => {
-    if (mapa.has(path)) return path;
-    let best = "", len = 0;
-    for (const to of mapa.keys()) if (path.startsWith(to) && to.length > len) { best = to; len = to.length; }
-    return best;
-  };
-  const atual = chaveDe(loc.pathname);
-  const [abas, setAbas] = useState<{ to: string; label: string; icon: string }[]>(() => { try { return JSON.parse(localStorage.getItem("bt_abas") || "[]"); } catch { return []; } });
-  const salvar = (nova: { to: string; label: string; icon: string }[]) => { try { localStorage.setItem("bt_abas", JSON.stringify(nova)); } catch { /* ok */ } return nova; };
-  useEffect(() => {
-    if (!atual) return;
-    const info = mapa.get(atual); if (!info) return;
-    setAbas((prev) => prev.some((a) => a.to === atual) ? prev : salvar([...prev, { to: atual, label: info.label, icon: info.icon }]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atual]);
-  const fechar = (to: string, e: RMouseEvent) => {
-    e.stopPropagation();
-    setAbas((prev) => {
-      const idx = prev.findIndex((a) => a.to === to);
-      const nova = prev.filter((a) => a.to !== to);
-      if (to === atual) { const viz = nova[idx] || nova[idx - 1] || nova[0]; nav(viz ? viz.to : "/"); }
-      return salvar(nova);
-    });
-  };
-  if (abas.length === 0) return null;
-  return (
-    <div className="abas-trab">
-      {abas.map((a) => (
-        <button key={a.to} className={"aba" + (a.to === atual ? " on" : "")} onClick={() => nav(a.to)} title={a.label}>
-          <span className="aba-ic"><Icon emoji={a.icon} /></span>
-          <span className="aba-lbl">{a.label}</span>
-          <span className="aba-x" onClick={(e) => fechar(a.to, e)} title="fechar aba">✕</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function Layout() {
   const u = getUser();
   const nav = useNavigate();
@@ -808,7 +759,6 @@ export function Layout() {
 
       {ehCRM && <SideNav u={u} onNav={() => setSideOpen(false)} />}
       {ehCRM && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
-      {u.admin && !ehCRM && <AbasTrabalho />}
       <main className="content">
         <Outlet />
       </main>
