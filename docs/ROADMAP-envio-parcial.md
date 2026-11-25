@@ -59,3 +59,29 @@ Tecelagem pra terminar depois.
 - Observação: isso já é o espírito do **"Retirar pedido da explosão"** que existe
   hoje (`retirarPedidoExplosao` em `Quadro.tsx`) — tira 1 pedido inteiro pra seguir
   sozinho. A novidade (parcial por quantidade) é EXCLUSIVA do pedido individual.
+
+## Regras CONFIRMADAS pelo André (25/11) — como montar
+
+- **Seleção = item por item (Jeito A), REAPROVEITANDO a telinha que já existe.** Hoje a
+  Tecelagem já tem o "Visualizar pedido" com um quadradinho por item (produto/cor/tamanho),
+  que grava em `producao_tecidas` (chave + qtd) via `POST /:pedido_id/:parte/tecidas`
+  (`api.marcarTecida` / `api.tecidasProducao`). Essa MESMA seleção vira a base do envio
+  parcial — falta só o botão "Enviar ticados à Passadoria".
+- **Fluxo:** tica as peças → "Enviar ticados à frente" → o sistema SEPARA essas peças numa
+  **remessa** com o MESMO número do pedido (cliente etc.) e manda pra Passadoria (passa, corta,
+  gera romaneio só dessas peças). O **restante fica na Tecelagem**.
+- **Romaneio (confirmado):** cada remessa pode ir pra uma **costureira diferente**, então
+  **cada remessa gera o SEU romaneio**, mas **todos ligados ao mesmo PEDIDO** e **"abatendo"**
+  do total (ex.: 20 agora p/ costureira A, +20 depois p/ costureira B → o pedido mostra
+  entregue 40 de 100, faltam 60). **A soma das remessas NUNCA passa do total do pedido.**
+- **Explosão:** inalterado — só pedido inteiro, nunca pedaço (ver seção da explosão acima).
+
+## Pistas no código (confirmadas)
+
+- Seleção por item: tabela `producao_tecidas`; back `POST /:pedido_id/:parte/tecidas`
+  (producao.ts) + front no `CardModal`/"Visualizar pedido" (`Quadro.tsx`).
+- Separar card: `retirarPedidoDaExplosao` / `desmembrarProducao` já criam cards separados
+  (INSERT em `producao` com pedido_id + parte#op) — modelo pro "separar a remessa".
+- Romaneio: `RomaneioModal` (`web/src/pages/Romaneios.tsx`) + `api.obterRomaneio` /
+  `api.gerarRomaneioTassel`; back em `src/routes/romaneios*`. Ver como ligar o romaneio ao
+  pedido e registrar o abatimento (entregue x total).
