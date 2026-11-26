@@ -5,7 +5,17 @@ import { verPdf } from "../ds/pdfView";
 
 type Versao = "producao" | "cliente" | "romaneio" | "pronta";
 
-const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
+const dataBR = (s: string | null) => {
+  if (!s) return "—";
+  const temHora = s.includes("T") || s.includes(" ");
+  if (!temHora) { const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? `${m[3]}/${m[2]}/${m[1]}` : s; }
+  // datetime guardado em UTC (datetime('now') do banco) -> converte pro horário de Brasília e
+  // formata DD/MM/AAAA HH:MM. Acaba o "2026-11-26 21:15" (ISO + UTC adiantado).
+  const iso = s.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? "" : "Z");
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return s.replace("T", " ").slice(0, 16);
+  return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "");
+};
 
 // Há quanto tempo foi a última sincronização (verde = fresco, laranja = atrasando, vermelho = parado).
 function haQuanto(ult: string | null, agoraIso: string): { txt: string; cor: string } {

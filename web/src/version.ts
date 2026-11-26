@@ -1,6 +1,6 @@
 // GERADO por scripts/gen-version.mjs no build — NÃO edite à mão.
 // O número sobe sozinho a cada deploy (contagem de commits do git). Se ele NÃO mudar
 // depois de você atualizar a página, é cache do navegador (não é falha de publicação).
-export const VERSION = "v3.1643.0";
-export const VERSION_SHA = "9cf7a74";
+export const VERSION = "v3.1644.0";
+export const VERSION_SHA = "31b2695";
 export const VERSION_DATA = "2026-11-26";
