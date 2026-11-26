@@ -250,10 +250,13 @@ integracao.post("/pedido", async (c) => {
     const produto = str(it.produto);
     if (!produto) continue;
     nItens++;
+    // A ponte MANDA o preço do item (it.preco = ITENS_PEDIDO.PRECO). Grava em valor_unit pra via do
+    // cliente mostrar o valor real — antes isso era descartado e o valor caía no DEFAULT 0.
+    const precoNum = (typeof it.preco === "number" ? it.preco : parseFloat(String(it.preco ?? "").replace(",", "."))) || 0;
     stmts.push(
       c.env.DB.prepare(
-        "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte) VALUES (?, ?, ?, ?, ?, ?, ?, 'unico')"
-      ).bind(uid(), pedidoId, produto, str(it.ref), str(it.cor), str(it.tamanho), inteiro(it.qtd))
+        "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, valor_unit) VALUES (?, ?, ?, ?, ?, ?, ?, 'unico', ?)"
+      ).bind(uid(), pedidoId, produto, str(it.ref), str(it.cor), str(it.tamanho), inteiro(it.qtd), precoNum)
     );
   }
   // ETAPA 5 — pop-up do PCP: guarda UMA notificação "Para conferir" (idempotente por numero_erp).
@@ -512,7 +515,9 @@ integracao.get("/pendentes", async (c) => {
             COALESCE(NULLIF(TRIM(COALESCE(p.vendedor,'')),''), NULLIF(TRIM(COALESCE(cl.representante,'')),'')) AS representante,
             (SELECT COUNT(*) FROM pedido_itens i WHERE i.pedido_id = p.id) AS linhas,
             (SELECT COALESCE(SUM(i.qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas,
-            (SELECT CASE WHEN COUNT(*)>0 AND SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)=0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS so_pe
+            (SELECT CASE WHEN COUNT(*)>0 AND SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)=0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS so_pe,
+            (SELECT CASE WHEN SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 1 ELSE 0 END)>0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS tem_pe,
+            (SELECT CASE WHEN SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)>0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS tem_prod
        FROM pedidos p
        LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_integracao,0) = 1 AND p.status IN ('aguardando_aprovacao','aguardando_explosao')

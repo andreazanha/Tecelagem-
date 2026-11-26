@@ -173,7 +173,8 @@ function buildPEJobs(
   entregas: Record<string, string>,
   defOpt: "junto" | "separado",
   cat: Catalogo,
-  baseNum: string
+  baseNum: string,
+  temProd = true // misto: mostra "Entregar JUNTO/SEPARADO"; só pronta entrega: não há com o que ir junto
 ): Job[] {
   if (kitItens.length === 0) return [];
   const grupos = porOrigemPE(kitItens, baseNum);
@@ -186,7 +187,10 @@ function buildPEJobs(
       tipo,
       label: "PRONTA ENTREGA",
       banda: "green",
-      sub: `Pronta Entrega · ${separado ? "Entregar SEPARADO (antecipado)" : "Entregar JUNTO com o pedido"} — Pedido ${origem}`,
+      // Pedido SÓ de pronta entrega: não tem produção pra "ir junto/separado" — tira esse texto.
+      sub: temProd
+        ? `Pronta Entrega · ${separado ? "Entregar SEPARADO (antecipado)" : "Entregar JUNTO com o pedido"} — Pedido ${origem}`
+        : `Pronta Entrega — Pedido ${origem}`,
       blocos: agrupar(itens, cat),
     });
   }
@@ -292,9 +296,10 @@ pedidos.post("/previa", async (c) => {
 
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
   const kitItens = itens.filter((it) => ehKit(it, modelos));
+  const temProd = itens.some((it) => !ehKit(it, modelos));
   const jobs = [
     ...montarJobs(cl),
-    ...buildPEJobs(kitItens, b.entregas || {}, kitOpt, modelos, baseNum),
+    ...buildPEJobs(kitItens, b.entregas || {}, kitOpt, modelos, baseNum, temProd),
     ...montarJobsRevisao(cl),
     ...buildRevisaoPEJobs(kitItens, modelos, baseNum),
   ];
@@ -1372,7 +1377,8 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
   const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
-  const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum);
+  const temProd = itens.some((it) => !ehKit(it, modelos)); // misto? (tem item de produção além do kit)
+  const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum, temProd);
   for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
   const partes: Uint8Array[] = [];

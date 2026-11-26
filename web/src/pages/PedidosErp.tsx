@@ -52,8 +52,8 @@ function Backdrop({ children, onFechar }: { children: ReactNode; onFechar: () =>
   );
 }
 
-const GRID_COLS = "44px 92px minmax(190px,1.3fr) 150px 168px 106px 106px 80px 184px 100px";
-const GRID_MINW = 1220; // soma mínima das colunas — abaixo disso a tabela rola na horizontal (só ela)
+const GRID_COLS = "44px 92px minmax(190px,1.3fr) 128px 150px 168px 106px 106px 80px 184px 100px";
+const GRID_MINW = 1348; // soma mínima das colunas — abaixo disso a tabela rola na horizontal (só ela)
 
 // visão de produção: capa+almofada do mesmo código base somam (não muda o pedido)
 type ItemIn = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number };
@@ -266,16 +266,27 @@ export function PedidosErp() {
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
-    ? <span className="ds-chip-expl"><IcoExpl s={11} />Aceito · explosão</span>
+    ? <span className="ds-chip-expl"><IcoExpl s={11} />Aceito</span>
     : <span className="ds-badge ds-tec">A conferir</span>;
   const cidadeUf = (p: ErpPendente) => { const c = (p.cidade || "").trim(); const u = (p.uf || "").trim(); return c || u ? `${c}${c && u ? "/" : ""}${u}` : "—"; };
+  // Tipo do pedido (identificado pelos itens): Pronta entrega (só KT/ED) · Produção (sem KT/ED) · Misto.
+  const tipoPedido = (p: ErpPendente): "Pronta entrega" | "Produção" | "Misto" => {
+    const pe = p.tem_pe ?? (p.so_pe ? 1 : 0);
+    const prod = p.tem_prod ?? (p.so_pe ? 0 : 1);
+    return pe && prod ? "Misto" : pe ? "Pronta entrega" : "Produção";
+  };
+  const tipoBadge = (p: ErpPendente) => {
+    const t = tipoPedido(p);
+    const cls = t === "Misto" ? "ds-badge ds-paus" : t === "Produção" ? "ds-badge ds-prod" : "ds-badge ds-tec";
+    return <span className={cls}>{t}</span>;
+  };
 
   const cabecalho = (
     <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: GRID_COLS }}>
       <span className="ds-c"><button type="button" title="Selecionar todos" style={{ width: 20, height: 20 }}
         className={"ds-chk" + (filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)) ? " ds-on" : "")}
         onClick={() => { const all = filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)); setSel(all ? new Set() : new Set(filtrados.map((p) => p.id))); }} /></span>
-      <span>Nº</span><span>Cliente</span><span>Cidade/UF</span><span>Representante</span><span>Emissão</span><span>Entrega</span><span className="ds-r">Peças</span><span>Situação</span><span className="ds-c">Ações</span>
+      <span>Nº</span><span>Cliente</span><span>Tipo</span><span>Cidade/UF</span><span>Representante</span><span>Emissão</span><span>Entrega</span><span className="ds-r">Peças</span><span>Situação</span><span className="ds-c">Ações</span>
     </div>
   );
 
@@ -294,7 +305,7 @@ export function PedidosErp() {
         </button>
         <button className={"ds-kpi" + (fSit === "aguardando_explosao" ? " ds-on" : "")} onClick={() => toggleSitKpi("aguardando_explosao")}>
           <span className="ds-ic" style={{ background: "var(--ds-amber-soft)", color: "var(--ds-amber)" }}><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M10 9v6M14 9v6" /><rect x="3" y="4" width="18" height="16" rx="2" /></svg></span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Aceitos (aguard. explosão)</span><span className="ds-kn" style={{ color: "var(--ds-amber)" }}>{aceitos.length}</span></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Aceitos</span><span className="ds-kn" style={{ color: "var(--ds-amber)" }}>{aceitos.length}</span></span>
         </button>
         <div className="ds-kpi" style={{ cursor: "default" }}>
           <span className="ds-ic ds-ic-teal"><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /><path d="M8 6v12" /></svg></span>
@@ -356,6 +367,7 @@ export function PedidosErp() {
                 <span className="ds-c"><button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleSel(p.id)} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
                 <span className="ds-num" style={{ fontWeight: 700, color: "var(--ds-ink)" }}>{p.numero_erp}</span>
                 <span className="ds-dt-cli"><span className="ds-cn">{p.cliente_nome}</span><span className="ds-cs">{p.linhas} linha(s) · {p.pecas} peças</span></span>
+                <span>{tipoBadge(p)}</span>
                 <span>{cidadeUf(p)}</span>
                 <span>{p.representante || "—"}</span>
                 <span className="ds-num">{dataBR(p.data_pedido)}</span>
