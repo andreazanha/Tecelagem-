@@ -751,19 +751,31 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
     "SELECT id, codigo_pai FROM pedidos WHERE id=? AND COALESCE(erp_integracao,0)=1 LIMIT 1"
   ).bind(id).first<{ id: string; codigo_pai: string | null }>().catch(() => null);
   if (!ped) return c.json({ error: "nao_encontrado" }, 404);
-  // Reversível só se NENHUM card começou (sem operador/início/fim e não 'fazendo'/'pronto').
+  // Reversível só se NINGUÉM começou DE VERDADE (sem operador/início/fim). Não travar pelo status
+  // 'fazendo'/'pronto' sozinho: os cards de SEPARAÇÃO (pronta entrega) já nascem assim, mesmo sem
+  // ninguém ter mexido. O que marca trabalho real é operador/iniciado_em/finalizado_em.
   const iniciado = await c.env.DB.prepare(
     `SELECT 1 AS x FROM producao WHERE pedido_id=?
-       AND (operador IS NOT NULL OR iniciado_em IS NOT NULL OR finalizado_em IS NOT NULL OR status IN ('fazendo','pronto')) LIMIT 1`
+       AND (operador IS NOT NULL OR iniciado_em IS NOT NULL OR finalizado_em IS NOT NULL) LIMIT 1`
   ).bind(id).first().catch(() => null);
   if (iniciado) return c.json({ error: "ja_comecou" }, 409);
   // Guarda os itens (com a ORIGEM) pra reconstruir os pedidos individuais.
   const { results: itens } = await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, origem, origem_cliente FROM pedido_itens WHERE pedido_id=? ORDER BY origem, rowid"
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; origem: string | null; origem_cliente: string | null }>();
-  // 1) Devolve o estoque que a explosão consumiu (estorno exato, não dobra).
+  // Devolve o estoque consumido (estorno exato, não dobra).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
-  // 2) Remove os cards da explosão + os itens + a própria OP consolidada.
+  // PEDIDO ÚNICO (não é explosão — ex.: pronta entrega/misto produzido sozinho): tira os cards e
+  // devolve ELE MESMO pra "A conferir" (sem apagar, é a mesma linha). Serve pros cards da Separação.
+  const ehExplosao = !!ped.codigo_pai || itens.some((it) => (it.origem || "").trim());
+  if (!ehExplosao) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(id),
+      c.env.DB.prepare("UPDATE pedidos SET status='aguardando_aprovacao', bloqueado=0, entrega_pe=NULL WHERE id=?").bind(id),
+    ]);
+    return c.json({ ok: true, voltaram: 1 });
+  }
+  // EXPLOSÃO: remove os cards + os itens + a própria OP consolidada (e recria as origens abaixo).
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(id),
