@@ -762,6 +762,34 @@
 <script>
 (function(){
   "use strict";
+  // ---- CRACHÁ DA SESSÃO (alternativa ao cookie) ----
+  // Em navegador normal, a sessão vai no cookie. Mas quando a loja abre embutida numa janela do
+  // app ("Visualização") que NÃO guarda cookie, o fechamento caía em "sessão expirou" mesmo logado.
+  // Solução: ao entrar, a loja guarda o "crachá" (token) no aparelho e o manda no cabeçalho
+  // X-Loja-Sessao em TODA chamada /api/loja/*. O backend aceita cookie OU esse cabeçalho.
+  function lojaTok(){ try{ return localStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
+  function setLojaTok(t){ try{ if(t) localStorage.setItem("bt_loja_tok", t); else localStorage.removeItem("bt_loja_tok"); }catch(e){} }
+  (function(){
+    if(window.__ftpLoja) return; window.__ftpLoja=1;
+    // Liga o fetch nativo ao window (fetch exige isso; sem bind, chamada "fetch(...)" em modo
+    // strict passaria this indefinido e quebraria TODAS as chamadas).
+    var _fetch = window.fetch.bind(window);
+    window.fetch = function(input, init){
+      try{
+        var url = (typeof input==="string") ? input : (input && input.url) || "";
+        if(url.indexOf("/api/loja/")!==-1){
+          var tk = lojaTok();
+          if(tk){
+            init = init || {};
+            var h = new Headers((init && init.headers) || (typeof input!=="string" && input && input.headers) || {});
+            if(!h.has("X-Loja-Sessao")) h.set("X-Loja-Sessao", tk);
+            init.headers = h;
+          }
+        }
+      }catch(e){}
+      return _fetch(input, init);
+    };
+  })();
   var D = (window.__DADOS__ && typeof window.__DADOS__==="object") ? window.__DADOS__ : {produtos:[],banco_cores:[],banco_tamanhos:[],estoque:{itens:{}}};
   var PRODUTOS = Array.isArray(D.produtos)?D.produtos:[];
   var CORES = {}; (D.banco_cores||[]).forEach(function(c){CORES[c.id]=c;});
@@ -1907,7 +1935,7 @@
        Para sair do modal, use o botão de fechar (X) ou faça login normalmente. */
     document.addEventListener("keydown",function(e){ if(e.key==="Escape"){ var o=document.getElementById("entrada"); if(o && o.style.display!=="none" && !ehPortalRep()) fecharEntrada(); } });
   })();
-  function sairLoja(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_cli"); localStorage.removeItem("bt_cnpj"); }catch(e){} LIBERADO=false; TOKEN_ACESSO=""; mostrarSaudacao(""); atualizarAvisoLib(); render(); mostrarEnt(); abrirEntrada(); }
+  function sairLoja(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_cli"); localStorage.removeItem("bt_cnpj"); }catch(e){} setLojaTok(""); LIBERADO=false; TOKEN_ACESSO=""; mostrarSaudacao(""); atualizarAvisoLib(); render(); mostrarEnt(); abrirEntrada(); }
   function entrarLoja(){
     var inp=document.getElementById("entCnpj"); var inps=document.getElementById("entSenha"); var msg=document.getElementById("entMsg"); var btn=document.getElementById("entBtn");
     var cnpj=(inp&&inp.value||"").trim(); var dig=cnpj.replace(/\D+/g,""); var senha=(inps&&inps.value||"");
@@ -1918,7 +1946,7 @@
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ try{ localStorage.setItem("bt_cnpj", cnpj); }catch(e){} aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
+        if(res.ok && res.j.ok){ try{ localStorage.setItem("bt_cnpj", cnpj); }catch(e){} if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
         else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
@@ -1966,6 +1994,7 @@
         if(res.ok && res.j.ok){
           MODO_ESQUECI=false;
           try{ history.replaceState(null,"",location.pathname); }catch(e){}
+          if(res.j.sessao) setLojaTok(res.j.sessao);
           if(ehRep){ TOKEN_REP=""; aplicarRep(res.j.rep, res.j.clientes); }
           else { try{ if(res.j.cnpj) localStorage.setItem("bt_cnpj", res.j.cnpj); }catch(e){} aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
         }
@@ -2001,7 +2030,7 @@
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); }
+        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarRep(res.j.rep, res.j.clientes); }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b>."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira e-mail e senha."; }
       })
