@@ -47,6 +47,9 @@
 .ds-btn.ds-ghost{ background:transparent; color:var(--ds-muted); } .ds-btn.ds-ghost:hover{ background:var(--ds-raised); color:var(--ds-ink-2); }
 .ds-btn.ds-danger{ background:#fff; color:var(--ds-red); border-color:var(--ds-red-line); } .ds-btn.ds-danger:hover{ background:var(--ds-red-soft); }
 .ds-btn:disabled{ opacity:.6; cursor:default; }
+/* Feedback ao clicar: o botão "afunda" um tiquinho (deixa o clique visível). */
+.ds-btn{ transition:transform .05s ease, filter .1s ease, background .12s ease; }
+.ds-btn:active:not(:disabled){ transform:translateY(1px); filter:brightness(.95); }
 
 /* ---- CABEÇALHO DE SEÇÃO (azul-marinho) ---- */
 /* Container da seção. NÃO usar `.ds-sec` (colidia com o botão secundário .ds-btn.ds-sec,

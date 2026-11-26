@@ -15,14 +15,18 @@ export function verPdf(blob: Blob, nome = "documento.pdf") {
   const mkBtn = (txt: string, forte = false) => {
     const b = document.createElement("button");
     b.textContent = txt;
-    b.style.cssText = "border:0;border-radius:6px;padding:7px 15px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;" +
+    b.style.cssText = "border:0;border-radius:6px;padding:7px 15px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;transition:transform .05s ease, filter .1s ease;" +
       (forte ? "background:#1f7a4d;color:#fff;" : "background:rgba(255,255,255,.16);color:#fff;");
+    const press = () => { b.style.transform = "translateY(1px)"; b.style.filter = "brightness(.88)"; };
+    const release = () => { b.style.transform = ""; b.style.filter = ""; };
+    b.addEventListener("mousedown", press);
+    b.addEventListener("mouseup", release);
+    b.addEventListener("mouseleave", release);
     return b;
   };
   const bImp = mkBtn("Imprimir", true);
-  const bBaixar = mkBtn("Baixar");
   const bFechar = mkBtn("Fechar");
-  bar.append(titulo, bImp, bBaixar, bFechar);
+  bar.append(titulo, bImp, bFechar);
 
   const frame = document.createElement("iframe");
   frame.src = url;
@@ -35,7 +39,6 @@ export function verPdf(blob: Blob, nome = "documento.pdf") {
   const baixar = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
   const fechar = () => { try { document.body.removeChild(bg); } catch { /* ok */ } setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ok */ } }, 2000); };
   bFechar.onclick = fechar;
-  bBaixar.onclick = baixar;
   bImp.onclick = () => { try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
   bg.addEventListener("mousedown", (e) => { if (e.target === bg) fechar(); });
   const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") { fechar(); window.removeEventListener("keydown", onEsc); } };

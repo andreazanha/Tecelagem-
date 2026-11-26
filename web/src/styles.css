@@ -330,6 +330,8 @@ input:focus, select:focus { outline: none; border-color: var(--brand1); box-shad
 
 .btn { font: inherit; font-weight: 700; font-size: 13px; padding: 9px 16px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; color: #334155; cursor: pointer; }
 .btn:hover { background: #f8fafc; }
+.btn { transition: transform .05s ease, filter .1s ease, background .12s ease; }
+.btn:active:not(:disabled) { transform: translateY(1px); filter: brightness(.96); }
 .btn-primary { background: linear-gradient(90deg, var(--brand1), var(--brand2)); color: #fff; border: none; }
 .btn-primary:hover { background: linear-gradient(90deg, #4338ca, #6d28d9); color: #fff; filter: brightness(1.03); }
 .btn-primary:disabled { opacity: .6; cursor: default; }
