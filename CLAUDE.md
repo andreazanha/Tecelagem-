@@ -36,6 +36,13 @@
 - **Implantação é gradual** (uma tela por vez, mostrada antes de publicar). **Não** saia trocando
   telas de outros módulos **sem o André autorizar**. O DS é **só aparência** — não mexe em regra
   de negócio, integração, permissão, cronômetro nem movimentação.
+- **⚠️ REGRAS OBRIGATÓRIAS de alinhamento, responsividade e validação visual** (botões da mesma
+  barra com a mesma altura e alinhados; janelas internas centralizadas, com título/rodapé fixos na
+  rolagem e tamanho consistente entre abas; formulários compactos com borda e datas DD/MM/AAAA; sem
+  rolagem horizontal; responsivo em PC/notebook/tablet). Estão em [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md)
+  ("Regras OBRIGATÓRIAS…"). **Antes de dar qualquer tela por pronta, gere um screenshot e CONFIRA à
+  vista** (alinhamento, altura, espaçamento, contraste, divisões, responsividade). Não basta
+  funcionar — tem que estar visualmente correto.
 
 ---
 

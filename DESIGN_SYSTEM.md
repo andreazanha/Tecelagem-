@@ -92,6 +92,39 @@ aprovada antes de publicar. Ordem combinada com o André: **Tecelagem** (quadro,
 janela de visualização do pedido, envio parcial, recebimento de remessas na
 Passadoria) primeiro; os demais módulos **só com autorização dele**.
 
+## Regras OBRIGATÓRIAS de alinhamento, responsividade e validação
+
+> Valem para **toda tela reformulada** e **toda funcionalidade nova**. Não basta o
+> código funcionar — a interface precisa estar **visualmente correta**.
+
+### Alinhamento e responsividade
+- Botões de uma **mesma barra de ações**: **mesma altura** e **alinhados** (use `.ds-btn`
+  com o mesmo tamanho — ou todos `.ds-sm`, ou todos normais; nunca misture alturas na mesma
+  barra). Padronize ícone, espaçamento interno, fonte e borda.
+- Nenhum botão **cortado, sobreposto ou desalinhado** em resoluções diferentes.
+- **Responsivo** em computador, notebook e tablet.
+- **Sem rolagem horizontal** da página inteira.
+- Cabeçalho e rodapé das **janelas internas ficam visíveis** quando o conteúdo rola
+  (`.ds-win` já faz: título/abas/rodapé fixos, só o `.ds-win-body` rola).
+
+### Janelas internas
+- **Centralizadas** na horizontal e na vertical.
+- **Dimensões consistentes** ao trocar de aba (reserve altura mínima — evita "pulo").
+- Barra de título **azul-marinho** (`.ds-win-t`), rodapé de ações **fixo** (`.ds-win-foot`).
+- **Sem mudança brusca de tamanho** durante o carregamento (reserve o espaço).
+- Informação em **grupos com cabeçalho** (`.ds-seclab`), nunca texto solto.
+
+### Formulários
+- Campos **compactos, alinhados, com borda visível** (`.ds-field`).
+- **Rótulos padronizados**. Campo **só-leitura** com cara diferente do editável (`.ds-ro`).
+- **Datas** em **DD/MM/AAAA**.
+- Nada de informação como texto solto/desorganizado — use `.ds-fgrid` / `.ds-opw-gf`.
+
+### Validação visual OBRIGATÓRIA (antes de dar uma tela por pronta)
+Confira à vista: alinhamento dos botões · alinhamento dos campos · altura dos componentes ·
+espaçamentos · legibilidade · contraste · divisões das tabelas · responsividade ·
+consistência com as demais telas do ERP. Gere um screenshot e **olhe** antes de publicar.
+
 ## O que NÃO muda
 
 O Design System é **só aparência**. Não altera regra de negócio, integração
