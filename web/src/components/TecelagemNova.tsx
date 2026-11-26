@@ -352,15 +352,23 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         </div>
       )}
 
-      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
+      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} onAcao={onAcao} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onClose: () => void; onDesfez?: () => void }) {
+function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
+  // Concluir é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela ou o app NUNCA
+  // conclui o pedido — ele só sai da Tecelagem quando a pessoa clica em "Concluir".
+  async function concluir() {
+    if (ocupado || !onAcao) return;
+    if (!(await dialog.confirmar({ titulo: "Concluir este pedido?", texto: "Ele sai da Tecelagem como TECIDO e segue pra Passadoria. Só conclua quando terminar de tecer — fechar a janela não conclui.", okLabel: "Concluir" }))) return;
+    onAcao([card], "finalizar");
+    onClose();
+  }
   async function desfazer() {
     if (demo) { dialog.avisar("No modo demonstração não dá pra desfazer."); return; }
     if (!(await dialog.confirmar({ titulo: "Desfazer esta explosão?", texto: "Os pedidos voltam pra \"A conferir\" em Pedidos Syntech e o estoque é devolvido. Só funciona enquanto ninguém começou a tecer.", okLabel: "Desfazer", perigo: true }))) return;
@@ -478,7 +486,12 @@ function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?
         <div className="tnv-win-f">
           <span className="sp" />
           {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
-          <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+          {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
+            <button className="tnv-b pri" disabled={ocupado} title="Marca o pedido como TECIDO e envia pra Passadoria. Só conclua quando terminar de tecer." onClick={concluir}><Icon i={I.check} s={14} />Concluir</button>
+          </>) : (
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+          )}
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
       </>)}
