@@ -756,7 +756,7 @@ loja.post("/pedido", async (c) => {
   // Identidade pela SESSÃO (cookie), não pela URL/corpo: cliente monta pro PRÓPRIO CNPJ;
   // representante monta pro cliente escolhido (CNPJ do corpo), mas só se for da carteira dele.
   const sess = await sessaoLoja(c);
-  if (!sess) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
+  if (!sess) return c.json({ erro: "nao_autorizado", relogar: true, msg: "Sua sessão expirou. Entre de novo com seu CNPJ e senha para enviar o pedido — seu carrinho continua salvo." }, 401);
   const ehRep = sess.tipo === "rep";
   const cnpjDig = ehRep ? soDigitos(body.cnpj) : sess.ref;
   const vendedor = ehRep ? (String(sess.nome || "").trim().slice(0, 80) || null) : null;
