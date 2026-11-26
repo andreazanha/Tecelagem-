@@ -102,13 +102,20 @@ export function PedidosErp() {
   type ConfigTela = { modo: "produzir" | "explodir"; pedidos: ErpPendente[]; temBoth: Record<string, boolean>; escolha: Record<string, "junto" | "separado">; temProd: boolean; temPE: boolean };
   const [config, setConfig] = useState<ConfigTela | null>(null);
   // Depois de explodir/produzir, a janela vira a tela de IMPRIMIR (o PCP imprime tudo ali).
-  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean } | null>(null);
+  // comitado=false: a tela de impressão abriu mas o pedido AINDA está em "A conferir" (pedido único).
+  // Só "Finalizar" comita. comitado=true: explosão (já foi criada ao explodir).
+  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean; comitado: boolean; escolha?: "junto" | "separado" } | null>(null);
   const [imprimiu, setImprimiu] = useState(false);
   const fecharConfig = () => { setConfig(null); setFeito(null); setImprimiu(false); };
   // Fechar com confirmação: se explodiu/produziu e NÃO imprimiu nada, pergunta antes (na explosão,
   // oferece desfazer pra voltar pra "A conferir"). Evita ir pro PCP sem imprimir sem querer.
   async function tentarFechar() {
-    if (feito && !imprimiu) {
+    if (feito && !feito.comitado) {
+      // Pedido único: NADA foi comitado — continua em "A conferir". Se imprimiu mas não finalizou,
+      // avisa (pra não achar que já enviou). Se nem imprimiu, fecha direto (não aconteceu nada).
+      if (imprimiu && !(await dialog.confirmar({ titulo: "Fechar sem finalizar?", texto: "O pedido continua em “A conferir”. Ele só vai pra produção/separação quando você clicar em Finalizar.", okLabel: "Fechar assim mesmo", cancelLabel: "Voltar" }))) return;
+    } else if (feito && !imprimiu) {
+      // Explosão já criada, sem imprimir nada.
       if (feito.expl) {
         const desfazer = await dialog.confirmar({ titulo: "Você não imprimiu nenhuma folha", texto: "Quer DESFAZER a explosão? Os pedidos voltam pra “A conferir”. Se preferir deixar no PCP mesmo assim (dá pra reimprimir lá depois), clique em “Deixar no PCP”.", okLabel: "Desfazer", cancelLabel: "Deixar no PCP", perigo: true });
         if (desfazer) { try { await api.erpDesfazerExplosao(feito.id); } catch { /* best-effort */ } carregar(); }
@@ -214,19 +221,36 @@ export function PedidosErp() {
     if (!config) return;
     const cfg = config;
     if (cfg.modo === "produzir") {
-      const p = cfg.pedidos[0]; setOcupado(p.id);
-      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); setFeito({ id: p.id, numero: String(p.numero_erp), expl: false, temProd: cfg.temProd, temPE: cfg.temPE }); }
-      catch { dialog.erro("Não consegui enviar pra produção."); }
-      finally { setOcupado(null); }
+      // NÃO comita ainda. Abre a tela de impressão com o pedido AINDA em "A conferir". Só o
+      // "Finalizar" (finalizarProduzir) é que envia pra produção/separação. Fechar a janela ou o
+      // app sem querer NÃO tira o pedido da lista.
+      const p = cfg.pedidos[0];
+      setFeito({ id: p.id, numero: String(p.numero_erp), expl: false, temProd: cfg.temProd, temPE: cfg.temPE, comitado: false, escolha: cfg.escolha[p.id] });
     } else {
       const ids = cfg.pedidos.map((p) => p.id);
       const entregas: Record<string, string> = {};
       for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
       setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE }); }
+      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE, comitado: true }); }
       catch { dialog.erro("Não consegui explodir juntos."); }
       finally { setExplodindo(false); }
     }
+  }
+
+  // Só agora envia o pedido único pra produção/separação (comita). Chamado pelo botão "Finalizar"
+  // da tela de impressão. Antes disso o pedido fica em "A conferir" na lista.
+  async function finalizarProduzir() {
+    if (!feito || feito.comitado) return;
+    setOcupado(feito.id);
+    try {
+      await api.erpAprovar(feito.id, feito.escolha);
+      setLista((xs) => xs.filter((x) => x.id !== feito.id));
+      removeSel(feito.id);
+      const msgOk = feito.temProd ? "Pedido enviado para produção." : "Pedido enviado para separação.";
+      fecharConfig();
+      toast(msgOk);
+    } catch { dialog.erro(feito.temProd ? "Não consegui enviar pra produção." : "Não consegui enviar pra separação."); }
+    finally { setOcupado(null); }
   }
 
   // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
@@ -377,13 +401,13 @@ export function PedidosErp() {
       {config && (
         <Backdrop onFechar={tentarFechar}>
           <div className="ds-win" style={{ position: "relative", width: config.modo === "produzir" ? "min(620px,96vw)" : "min(720px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.expl ? "Explodido — imprima as folhas" : feito.temProd ? "Enviado para produção — imprima as folhas" : "Enviado para separação — imprima as folhas") : config.modo === "produzir" ? `${config.temProd ? "Enviar para produção" : "Enviar para separação"} · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
+            <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.comitado ? (feito.expl ? "Explodido — imprima as folhas" : feito.temProd ? "Enviado para produção — imprima as folhas" : "Enviado para separação — imprima as folhas") : "Imprima as folhas e finalize") : config.modo === "produzir" ? `${config.temProd ? "Enviar para produção" : "Enviar para separação"} · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
               <span className="ds-mw"><button className="ds-wc ds-cl" onClick={tentarFechar}><IcoClose /></button></span></div>
             <div className="ds-win-body">
               {feito ? (
                 <>
-                  <div className="ds-seclab">Pronto! O que você quer imprimir?</div>
-                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar."}</div>
+                  <div className="ds-seclab">{feito.comitado ? "Pronto! O que você quer imprimir?" : "Imprima as folhas"}</div>
+                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
                   <div style={{ display: "grid", gap: 10 }}>
                     {feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>}
                     {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
@@ -417,15 +441,20 @@ export function PedidosErp() {
               </>)}
             </div>
             <div className="ds-win-foot">
-              {feito ? (<>
+              {feito ? (feito.comitado ? (<>
                 <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima quantas folhas quiser. Feche quando terminar.</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-pri" onClick={tentarFechar}>Fechar</button>
               </>) : (<>
-                <span className="ds-muted" style={{ fontSize: 12.5 }}>{config.temProd ? "Nasce bloqueado — o PCP libera para a tecelagem depois." : "Vai para a Separação (estoque) — o pessoal separa as peças. Não passa pela tecelagem."}</span>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima as folhas e clique em <b>Finalizar</b> pra enviar{feito.temProd ? " pra produção" : " pra separação"}.</span>
+                <span className="ds-sp" />
+                <button className="ds-btn ds-sm ds-sec" onClick={tentarFechar}>Cancelar</button>
+                <button className="ds-btn ds-sm ds-pri" disabled={!!ocupado} onClick={finalizarProduzir}><IcoCheck />Finalizar</button>
+              </>)) : (<>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>{config.modo === "explodir" ? (config.temProd ? "Nasce bloqueado — o PCP libera para a tecelagem depois." : "Vai para a Separação (estoque) — o pessoal separa as peças. Não passa pela tecelagem.") : "Primeiro você imprime as folhas. O pedido só sai da lista quando você clicar em Finalizar."}</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-sec" onClick={fecharConfig}>Cancelar</button>
-                <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />{config.temProd ? "Produzir" : "Separação"}</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
+                <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoPrinter />Imprimir folhas</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
               </>)}
             </div>
           </div>
