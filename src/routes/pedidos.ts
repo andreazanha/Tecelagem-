@@ -1357,6 +1357,34 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
 
+// PDF da PRONTA ENTREGA (separação): SÓ os itens de pronta entrega (kits), pro pessoal do estoque
+// separar. No pedido misto, sai só a parte que vai antes. Avisa se o pedido não tiver pronta entrega.
+pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
+  const id = c.req.param("id");
+  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
+  const { results: itens } = await c.env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?"
+  ).bind(id).all<ItemBase>();
+  const modelos = await catalogos(c.env);
+  const kitItens = itens.filter((it) => ehKit(it, modelos));
+  if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
+  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
+  const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum);
+  for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
+  const cores = await coresParaPdf(c.env, coresUsadas(itens));
+  const partes: Uint8Array[] = [];
+  for (const job of jobs) {
+    const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
+    const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
+    partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+  }
+  if (!partes.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
+  const pdf = await mergePdfs(partes);
+  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="pronta-entrega-${baseNum}.pdf"` } });
+});
+
 // LISTA os PDFs de produção já gerados (persistente: lê do R2). Assim a tela do pedido
 // mostra os botões "Visualizar PDF" mesmo depois de recarregar.
 const TIPOS_PDF: Record<string, { nome: string; suf: string }> = {

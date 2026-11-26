@@ -3,7 +3,7 @@ import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
 
-type Versao = "producao" | "cliente" | "romaneio";
+type Versao = "producao" | "cliente" | "romaneio" | "pronta";
 
 const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
 
@@ -223,10 +223,11 @@ export function PedidosErp() {
     setImprimiu(true);
     try {
       const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(id)
+        : tipo === "pronta" ? await api.pdfProntaEntrega(id)
         : tipo === "producao" ? await api.pdfProducao(id, separar)
         : await api.pdfCliente(id, separar);
       verPdf(blob, `${tipo}-${numero}.pdf`);
-    } catch (e) { dialog.erro(tipo === "romaneio" ? "Romaneio de tassel" : "Não consegui gerar o PDF.", tipo === "romaneio" && e instanceof Error ? e.message : undefined); }
+    } catch (e) { const avisa = tipo === "romaneio" || tipo === "pronta"; dialog.erro(tipo === "romaneio" ? "Romaneio de tassel" : tipo === "pronta" ? "Pronta entrega" : "Não consegui gerar o PDF.", avisa && e instanceof Error ? e.message : undefined); }
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
@@ -375,6 +376,7 @@ export function PedidosErp() {
                   <div style={{ display: "grid", gap: 10 }}>
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>
                     {feito.expl && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta")}><IcoPrinter />Pronta entrega — separação no estoque</button>
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "romaneio")}><IcoPrinter />Romaneio de tassel</button>
                   </div>

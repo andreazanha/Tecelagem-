@@ -2007,6 +2007,12 @@ export const api = {
     if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
+  // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
+  pdfProntaEntrega: async (id: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega`);
+    if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
+    return res.blob();
+  },
   // Romaneio de tassel: gera (POST) e devolve o PDF pronto. Se não tem tassel, joga a mensagem do backend.
   romaneioTasselPdf: async (id: string) => {
     const r = await fetch(`/api/pedidos/${encodeURIComponent(id)}/romaneio-tassel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
