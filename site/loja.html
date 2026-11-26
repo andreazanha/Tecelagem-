@@ -1713,6 +1713,12 @@
             '<div class="itens"><div class="cvazio" style="color:#166534;font-weight:600">✓ '+esc(res.j.msg||"Pedido enviado!")+'</div>'+
             '<div class="cvazio" style="font-weight:400">Obrigado'+nome+'! Qualquer dúvida, fale com a Big Tricot.</div></div>';
           atualizarDisponibilidade();
+        } else if(res.j.relogar || res.j.erro==="nao_autorizado"){
+          // Sessão caiu/expirou: o carrinho fica salvo. Reabre o login pra entrar de novo
+          // e enviar o pedido — nada de beco sem saída com "tente novamente".
+          btn.disabled=false; btn.textContent="Finalizar pedido";
+          erro(res.j.msg||"Sua sessão expirou. Entre de novo para enviar — seu carrinho está salvo.");
+          try{ mostrarEnt(); abrirEntrada(); var em=document.getElementById("entMsg"); if(em){ em.style.color="#b45309"; em.textContent="Entre de novo para enviar seu pedido. Seu carrinho está salvo. 💛"; } }catch(e){}
         } else {
           var m=res.j.msg||"Não consegui enviar o pedido agora. Tente novamente.";
           if(res.j.detalhe&&res.j.detalhe.length){ m+=" ("+res.j.detalhe.join("; ")+")"; }
