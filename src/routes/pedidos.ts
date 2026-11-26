@@ -1244,15 +1244,16 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
 // valores de venda por item e o total — para enviar ao cliente. Gerado na hora.
 pedidos.get("/:id/pdf-cliente", async (c) => {
   const id = c.req.param("id");
+  const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
   const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
   const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem, valor_unit FROM pedido_itens WHERE pedido_id = ?"
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?"
   )
     .bind(id)
-    .all<ItemBase>();
+    .all<ItemBase & { origem_cliente?: string | null }>();
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
   const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
@@ -1282,6 +1283,23 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     cep: cli?.cep || "",
     cidadeUf: [cli?.cidade, cli?.uf].map((s) => (s || "").trim()).filter(Boolean).join(" - "),
   };
+  // EXPLOSÃO + separar=1: uma cópia do cliente POR PEDIDO de origem (cada um com o cliente certo
+  // e o preço real). Serve pra entregar a cópia certa pra cada cliente da explosão.
+  if (separar && itens.some((it) => (it.origem || "").trim())) {
+    const origens = [...new Set(itens.map((it) => String(it.origem || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt"));
+    const partes: Uint8Array[] = [];
+    for (const org of origens) {
+      const sub = itens.filter((it) => String(it.origem || "").trim() === org);
+      const blocosOrg = agrupar(sub, modelos);
+      const cliOrg = sub.find((it) => it.origem_cliente)?.origem_cliente || ped.cliente_nome;
+      const infoOrg: PedidoInfo = { ...info, numero: org, pedidos: "", cliente: cliOrg };
+      const coresOrg = await coresParaPdf(c.env, coresUsadas(sub));
+      const fotosOrg = await fotosProdutoDoPedido(c.env, blocosOrg.map((b) => b.modelo));
+      partes.push(await gerarPdfCliente(infoOrg, blocosOrg, coresOrg, fotosOrg));
+    }
+    const pdf = await mergePdfs(partes);
+    return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="cliente-${baseNum}.pdf"` } });
+  }
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
   const fotosProduto = await fotosProdutoDoPedido(c.env, blocos.map((b) => b.modelo));
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
@@ -1291,6 +1309,52 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
       "Content-Disposition": `inline; filename="pedido-${baseNum}.pdf"`,
     },
   });
+});
+
+// PDF de PRODUÇÃO (padrão Big Tricot, com os campos de ticar). Vale pra qualquer pedido
+// (conferência ou explosão). ?separar=1 -> explosão sai UMA folha por pedido de origem
+// (pra saber de quem são as peças); padrão = tudo JUNTO (modelos em ordem alfabética, que o
+// agrupar já garante). Reaproveita a MESMA geração da prévia (gerarPdfParte), só lendo do banco.
+pedidos.get("/:id/pdf-producao", async (c) => {
+  const id = c.req.param("id");
+  const separar = c.req.query("separar") === "1";
+  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
+  const { results: itens } = await c.env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?"
+  ).bind(id).all<ItemBase & { origem_cliente?: string | null }>();
+  if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
+  const modelos = await catalogos(c.env);
+  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const partesDe = async (sub: (ItemBase & { origem_cliente?: string | null })[], numero: string, cliente: string): Promise<Uint8Array[]> => {
+    const cl = classificar(sub, modelos);
+    const kitItens = sub.filter((it) => ehKit(it, modelos));
+    const jobs = [...montarJobs(cl), ...buildPEJobs(kitItens, {}, "junto", modelos, numero)];
+    for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
+    const cores = await coresParaPdf(c.env, coresUsadas(sub));
+    const info: PedidoInfo = { cliente, representante: ped.vendedor || "—", numero, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
+    const out: Uint8Array[] = [];
+    for (const job of jobs) {
+      const codigo = codigoParte(numero, TIPOS_PDF[job.tipo]?.suf ?? "");
+      const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
+      out.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+    }
+    return out;
+  };
+  let partes: Uint8Array[] = [];
+  if (separar && itens.some((it) => (it.origem || "").trim())) {
+    const origens = [...new Set(itens.map((it) => String(it.origem || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt"));
+    for (const org of origens) {
+      const sub = itens.filter((it) => String(it.origem || "").trim() === org);
+      const cli = sub.find((it) => it.origem_cliente)?.origem_cliente || ped.cliente_nome;
+      partes = partes.concat(await partesDe(sub, org, cli));
+    }
+  } else {
+    partes = await partesDe(itens, baseNum, ped.cliente_nome);
+  }
+  if (!partes.length) return c.json({ error: "nada para produzir" }, 400);
+  const pdf = await mergePdfs(partes);
+  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
 
 // LISTA os PDFs de produção já gerados (persistente: lê do R2). Assim a tela do pedido

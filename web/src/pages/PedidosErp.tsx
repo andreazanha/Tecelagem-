@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
-import { imprimirImpressao, type VersaoImpressao } from "../ds/imprimir";
+import { verPdf } from "../ds/pdfView";
+
+type Versao = "producao" | "cliente";
 
 const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
 
@@ -199,16 +201,12 @@ export function PedidosErp() {
     }
   }
 
-  // Imprime 1+ pedidos (cópia PRODUÇÃO / CLIENTE) via iframe — funciona no app e no navegador
-  // (o window.open antigo era bloqueado no aplicativo). Cada pedido vira uma FOLHA (page-break),
-  // então explosão de vários pedidos sai SEPARADA — um papel por pedido.
-  async function imprimirVarios(ids: string[], versao: VersaoImpressao) {
+  // Imprime o PDF PADRÃO Big Tricot (com os campos de ticar) de UM pedido — produção ou cliente.
+  async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
     try {
-      const partes = await Promise.all(ids.map((id) => api.erpImpressao(id).catch(() => null)));
-      const pedidos = partes.filter((d): d is NonNullable<typeof d> => !!d).flatMap((d) => d.pedidos);
-      if (!pedidos.length) { dialog.erro("Não consegui montar a impressão."); return; }
-      imprimirImpressao({ explosao: pedidos.length > 1, codigo_pai: null, pedidos }, versao);
-    } catch { dialog.erro("Não consegui montar a impressão."); }
+      const blob = tipo === "producao" ? await api.pdfProducao(id, separar) : await api.pdfCliente(id, separar);
+      verPdf(blob, `${tipo}-${numero}.pdf`);
+    } catch { dialog.erro("Não consegui gerar o PDF."); }
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
@@ -338,7 +336,7 @@ export function PedidosErp() {
       {/* ── JANELA: Conferência ── */}
       {confWin && <JanelaConferencia p={confWin} prodView={prodView} setProdView={setProdView} ocupado={ocupado === confWin.id || ocupado === "__sel__"}
         onFechar={() => setConfWin(null)}
-        onImprimir={(versao) => imprimirVarios([confWin.id], versao)}
+        onImprimir={(tipo) => imprimirPedido(confWin.id, confWin.numero_erp, tipo)}
         onAceitar={async () => { setOcupado(confWin.id); try { await aceitarUm(confWin); toast(`Pedido ${confWin.numero_erp} aceito.`); setConfWin(null); } catch { dialog.erro("Não consegui aceitar."); } finally { setOcupado(null); } }}
         onRecusar={async () => { if (!(await dialog.confirmar({ titulo: `Recusar o pedido ${confWin.numero_erp}?`, texto: "Ele NÃO entra na produção e será removido da fila.", okLabel: "Recusar", perigo: true }))) return; setOcupado(confWin.id); try { await api.erpRecusar(confWin.id); setLista((xs) => xs.filter((x) => x.id !== confWin.id)); removeSel(confWin.id); toast(`Pedido ${confWin.numero_erp} recusado.`); setConfWin(null); } catch { dialog.erro("Não consegui recusar."); } finally { setOcupado(null); } }}
         onProduzir={() => { const p = confWin; setConfWin(null); setSel(new Set([p.id])); abrirProduzir([p]); }} />}
@@ -375,8 +373,10 @@ export function PedidosErp() {
             <div className="ds-win-foot">
               <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
               <span className="ds-sp" />
-              <button className="ds-btn ds-sm ds-sec" title="Imprimir a folha de PRODUÇÃO (tecelagem, sem preço)" onClick={() => imprimirVarios(config.pedidos.map((p) => p.id), "producao")}><IcoPrinter />Produção</button>
-              <button className="ds-btn ds-sm ds-sec" title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimirVarios(config.pedidos.map((p) => p.id), "cliente")}><IcoPrinter />Cliente</button>
+              {config.modo === "produzir" && <>
+                <button className="ds-btn ds-sm ds-sec" title="Imprimir a folha de PRODUÇÃO (tecelagem, com os campos de ticar)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "producao")}><IcoPrinter />Produção</button>
+                <button className="ds-btn ds-sm ds-sec" title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "cliente")}><IcoPrinter />Cliente</button>
+              </>}
               <button className="ds-btn ds-sm ds-sec" onClick={() => setConfig(null)}>Cancelar</button>
               <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
             </div>
@@ -395,7 +395,7 @@ export function PedidosErp() {
 // ───────────────────────────── JANELA DE CONFERÊNCIA ─────────────────────────────
 function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImprimir, onAceitar, onRecusar, onProduzir }: {
   p: ErpPendente; prodView: boolean; setProdView: (v: boolean) => void; ocupado: boolean;
-  onFechar: () => void; onImprimir: (versao: VersaoImpressao) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
+  onFechar: () => void; onImprimir: (tipo: Versao) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
 }) {
   const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);

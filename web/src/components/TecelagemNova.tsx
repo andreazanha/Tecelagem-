@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
-import { imprimirImpressao, type VersaoImpressao } from "../ds/imprimir";
+import { verPdf } from "../ds/pdfView";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
@@ -362,10 +362,12 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
-  async function imprimir(versao: VersaoImpressao) {
-    if (demo) { dialog.avisar("No modo demonstração a impressão não vale.", "Desligue o demo pra imprimir o pedido de verdade."); return; }
-    try { const d = await api.erpImpressao(card.pedido_id); imprimirImpressao(d, versao); }
-    catch { dialog.erro("Não consegui montar a impressão."); }
+  async function imprimir(tipo: "producao" | "cliente", separar?: boolean) {
+    if (demo) { dialog.avisar("No modo demonstração a impressão não vale.", "Desligue o demo pra imprimir de verdade."); return; }
+    try {
+      const blob = tipo === "producao" ? await api.pdfProducao(card.pedido_id, separar) : await api.pdfCliente(card.pedido_id, separar);
+      verPdf(blob, `${tipo}-${card.codigo_pai || card.numero_erp || card.pedido_id}.pdf`);
+    } catch { dialog.erro("Não consegui gerar o PDF."); }
   }
   async function desfazer() {
     if (demo) { dialog.avisar("No modo demonstração não dá pra desfazer."); return; }
@@ -482,8 +484,9 @@ function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?
           )}
         </div>
         <div className="tnv-win-f">
-          <button className="tnv-b sec" disabled={ocupado} title="Imprimir a folha de PRODUÇÃO (tecelagem, sem preço)" onClick={() => imprimir("producao")}><Icon i={I.printer} s={14} />Produção</button>
-          <button className="tnv-b sec" disabled={ocupado} title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimir("cliente")}><Icon i={I.printer} s={14} />Cliente</button>
+          <button className="tnv-b sec" disabled={ocupado} title={expl ? "Imprimir a produção JUNTA (tudo numa folha, por modelo em ordem alfabética)" : "Imprimir a folha de produção (tecelagem, com campos de ticar)"} onClick={() => imprimir("producao")}><Icon i={I.printer} s={14} />{expl ? "Produção (junta)" : "Produção"}</button>
+          {expl && <button className="tnv-b sec" disabled={ocupado} title="Imprimir SEPARADO por pedido — pra saber de quem são as peças" onClick={() => imprimir("producao", true)}><Icon i={I.printer} s={14} />Separado</button>}
+          <button className="tnv-b sec" disabled={ocupado} title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimir("cliente", expl)}><Icon i={I.printer} s={14} />Cliente</button>
           <span className="sp" />
           {expl && !!card.bloqueado && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>

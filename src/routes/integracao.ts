@@ -809,36 +809,6 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
   return c.json({ ok: true, voltaram });
 });
 
-// ── DADOS PARA IMPRESSÃO (cópia produção + cópia cliente) ────────────────────────
-// Devolve os itens prontos pra imprimir, SEMPRE agrupados por PEDIDO DE ORIGEM:
-//  • pedido de conferência normal  -> 1 pedido;
-//  • explosão consolidada          -> N pedidos (um por origem), pra imprimir SEPARADO.
-// O preço (valor_unit) é o REAL que o cliente pagou no pedido da loja (threaded desde a
-// conferência e a explosão). A cópia do cliente usa esse preço; a de produção ignora.
-integracao.get("/impressao/:id", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const id = c.req.param("id");
-  const ped = await c.env.DB.prepare(
-    "SELECT id, numero_erp, cliente_nome, codigo_pai, data_pedido, data_entrega FROM pedidos WHERE id=? AND COALESCE(erp_integracao,0)=1 LIMIT 1"
-  ).bind(id).first<{ id: string; numero_erp: string | null; cliente_nome: string | null; codigo_pai: string | null; data_pedido: string | null; data_entrega: string | null }>().catch(() => null);
-  if (!ped) return c.json({ error: "nao_encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(valor_unit,0) AS valor_unit, origem, origem_cliente FROM pedido_itens WHERE pedido_id=? ORDER BY origem, produto, tamanho"
-  ).bind(id).all<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null; origem: string | null; origem_cliente: string | null }>();
-  const temOrigem = itens.some((it) => (it.origem || "").trim());
-  type LinhaImp = { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number };
-  type PedImp = { numero: string; cliente: string; data_pedido: string | null; data_entrega: string | null; itens: LinhaImp[] };
-  const grupos = new Map<string, PedImp>();
-  for (const it of itens) {
-    const numero = temOrigem ? String(it.origem || "").trim() : String(ped.numero_erp || "");
-    const cliente = temOrigem ? String(it.origem_cliente || "") : String(ped.cliente_nome || "");
-    const chave = numero || "—";
-    if (!grupos.has(chave)) grupos.set(chave, { numero, cliente, data_pedido: ped.data_pedido, data_entrega: ped.data_entrega, itens: [] });
-    grupos.get(chave)!.itens.push({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, valor_unit: Number(it.valor_unit) || 0 });
-  }
-  return c.json({ explosao: temOrigem, codigo_pai: ped.codigo_pai, pedidos: [...grupos.values()] });
-});
-
 // ── ESTOQUE DE PRODUTOS (espelho do ERP) ────────────────────────────────────────
 // A ponte manda o saldo (lido do Firebird). Guardamos e só EXIBIMOS. Read-only aqui.
 // body: { itens: [{ produto, ref, cor, tamanho, saldo, unidade }], full?: boolean }
