@@ -3,7 +3,7 @@ import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
 
-type Versao = "producao" | "cliente";
+type Versao = "producao" | "cliente" | "romaneio";
 
 const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
 
@@ -91,6 +91,9 @@ export function PedidosErp() {
   // config produzir/explodir
   type ConfigTela = { modo: "produzir" | "explodir"; pedidos: ErpPendente[]; temBoth: Record<string, boolean>; escolha: Record<string, "junto" | "separado"> };
   const [config, setConfig] = useState<ConfigTela | null>(null);
+  // Depois de explodir/produzir, a janela vira a tela de IMPRIMIR (o PCP imprime tudo ali).
+  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean } | null>(null);
+  const fecharConfig = () => { setConfig(null); setFeito(null); };
 
   function carregar() { setCarregando(true); api.erpPendentes().then(setLista).catch(() => setLista([])).finally(() => { setCarregando(false); setSel(new Set()); }); }
   useEffect(carregar, []);
@@ -184,10 +187,10 @@ export function PedidosErp() {
   const totConfig = config ? config.pedidos.reduce((s, p) => s + (Number(p.pecas) || 0), 0) : 0;
   async function confirmarConfig() {
     if (!config) return;
-    const cfg = config; setConfig(null);
+    const cfg = config;
     if (cfg.modo === "produzir") {
       const p = cfg.pedidos[0]; setOcupado(p.id);
-      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); dialog.sucesso("Enviado para produção!", `O pedido ${p.numero_erp} foi para a Tecelagem — nasce em "Aguardando PCP" (o PCP libera).`); }
+      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); setFeito({ id: p.id, numero: String(p.numero_erp), expl: false }); }
       catch { dialog.erro("Não consegui enviar pra produção."); }
       finally { setOcupado(null); }
     } else {
@@ -195,18 +198,20 @@ export function PedidosErp() {
       const entregas: Record<string, string> = {};
       for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
       setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); dialog.sucesso("Explodido!", `${r.pedidos} pedidos viraram a Explosão ${r.codigo_pai} — está em "Aguardando PCP" na Tecelagem.`); }
+      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true }); }
       catch { dialog.erro("Não consegui explodir juntos."); }
       finally { setExplodindo(false); }
     }
   }
 
-  // Imprime o PDF PADRÃO Big Tricot (com os campos de ticar) de UM pedido — produção ou cliente.
+  // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
   async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
     try {
-      const blob = tipo === "producao" ? await api.pdfProducao(id, separar) : await api.pdfCliente(id, separar);
+      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(id)
+        : tipo === "producao" ? await api.pdfProducao(id, separar)
+        : await api.pdfCliente(id, separar);
       verPdf(blob, `${tipo}-${numero}.pdf`);
-    } catch { dialog.erro("Não consegui gerar o PDF."); }
+    } catch (e) { dialog.erro(tipo === "romaneio" ? "Romaneio de tassel" : "Não consegui gerar o PDF.", tipo === "romaneio" && e instanceof Error ? e.message : undefined); }
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
@@ -343,11 +348,23 @@ export function PedidosErp() {
 
       {/* ── JANELA: Produzir / Explodir ── */}
       {config && (
-        <Backdrop onFechar={() => setConfig(null)}>
+        <Backdrop onFechar={fecharConfig}>
           <div className="ds-win" style={{ position: "relative", width: config.modo === "produzir" ? "min(620px,96vw)" : "min(720px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="ds-win-t">{config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{config.modo === "produzir" ? `Enviar para produção · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
-              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={() => setConfig(null)}><IcoClose /></button></span></div>
+            <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.expl ? "Explodido — imprima as folhas" : "Enviado para produção — imprima as folhas") : config.modo === "produzir" ? `Enviar para produção · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
+              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={fecharConfig}><IcoClose /></button></span></div>
             <div className="ds-win-body">
+              {feito ? (
+                <>
+                  <div className="ds-seclab">Pronto! O que você quer imprimir?</div>
+                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas."}</div>
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>
+                    {feito.expl && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "romaneio")}><IcoPrinter />Romaneio de tassel</button>
+                  </div>
+                </>
+              ) : (<>
               <div className="ds-summary">
                 <div><div className="ds-sv ds-num">{config.pedidos.length}</div><div className="ds-sl">{config.modo === "produzir" ? "Pedido" : "Pedidos"}</div></div>
                 <div><div className="ds-sv ds-num">{totConfig}</div><div className="ds-sl">Peças</div></div>
@@ -369,16 +386,19 @@ export function PedidosErp() {
                   ) : <div className="ds-muted" style={{ fontSize: 12.5 }}>Só um tipo de produto — sem opção de envio.</div>}
                 </div>
               ))}
+              </>)}
             </div>
             <div className="ds-win-foot">
-              <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
-              <span className="ds-sp" />
-              {config.modo === "produzir" && <>
-                <button className="ds-btn ds-sm ds-sec" title="Imprimir a folha de PRODUÇÃO (tecelagem, com os campos de ticar)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "producao")}><IcoPrinter />Produção</button>
-                <button className="ds-btn ds-sm ds-sec" title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "cliente")}><IcoPrinter />Cliente</button>
-              </>}
-              <button className="ds-btn ds-sm ds-sec" onClick={() => setConfig(null)}>Cancelar</button>
-              <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
+              {feito ? (<>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima quantas folhas quiser. Feche quando terminar.</span>
+                <span className="ds-sp" />
+                <button className="ds-btn ds-sm ds-pri" onClick={fecharConfig}>Fechar</button>
+              </>) : (<>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
+                <span className="ds-sp" />
+                <button className="ds-btn ds-sm ds-sec" onClick={fecharConfig}>Cancelar</button>
+                <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
+              </>)}
             </div>
           </div>
         </Backdrop>

@@ -2801,7 +2801,11 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
   }, [card.pedido_id, card.parte]);
   const tecidasBloco = (b: BlocoDet) => b.sizes.reduce((acc, s) => acc + (marcadas.has(chaveDe(b, s)) ? s.qtd : 0), 0);
   const tecidasTotal = blocos.reduce((acc, b) => acc + tecidasBloco(b as BlocoDet), 0);
+  // Só a TECELAGEM tica as peças. Quando o PCP abre o pedido (cfg.pcp), ele VÊ o progresso mas
+  // não pode marcar (os quadradinhos ficam travados). Regra do André.
+  const podeTicar = !cfg.pcp;
   async function toggleTecida(b: BlocoDet, s: { tipo: string; tamanho: string; qtd: number }) {
+    if (!podeTicar) return;
     const chave = chaveDe(b, s);
     const marcado = !marcadas.has(chave);
     setMarcadas((prev) => { const n = new Set(prev); if (marcado) n.add(chave); else n.delete(chave); return n; });
@@ -2850,7 +2854,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
             {total > 0 && (
               <div className="ds-opw-tecbar">
                 <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>
-                Clique no quadradinho conforme vai tecendo
+                {podeTicar ? "Clique no quadradinho conforme vai tecendo" : "Progresso da tecelagem — só a Tecelagem marca as peças"}
                 <span className="ds-ct">{tecidasTotal} de {total} tecidas</span>
               </div>
             )}
@@ -2869,7 +2873,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
                       <span><span className="ds-opw-sw" style={{ background: "#cbd2dc" }} />{b.cor || "—"}</span>
                       <span className="q">{s.tamanho}</span>
                       <span className="r q">{s.qtd}</span>
-                      <span className="c"><button type="button" className={"ds-chk" + (marcada ? " ds-on" : "")} disabled={salvando} title={marcada ? "Tecida — clique pra desmarcar" : "Marcar como tecida"} onClick={() => toggleTecida(b as BlocoDet, s)} /></span>
+                      <span className="c"><button type="button" className={"ds-chk" + (marcada ? " ds-on" : "")} disabled={salvando || !podeTicar} title={!podeTicar ? "Só a Tecelagem marca as peças" : marcada ? "Tecida — clique pra desmarcar" : "Marcar como tecida"} onClick={() => toggleTecida(b as BlocoDet, s)} /></span>
                     </div>
                   );
                 }))}
