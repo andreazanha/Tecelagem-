@@ -3540,7 +3540,10 @@ integracao.post("/loja-pedidos-status", async (c) => {
   const ST_FATURADO = (await statusFaturadoCfg(c.env)) ?? 30;
   const stmts: D1PreparedStatement[] = [];
   let soltas = 0, aprovados = 0;
-  const faturados: string[] = [];
+  // Pedidos APROVADOS (10/20/30) entram em "Pedidos Syntech" já na aprovação — como a ponte lê o
+  // status POR NÚMERO (rodadaStatusPedidos), isto pega até pedido que já estava aprovado/separado
+  // antes (não depende da marca de data DATA_ALT_REG da porta de entrada).
+  const conferir: string[] = [];
   for (const it of itens) {
     const id = String(it.id || "").trim();
     if (!id) continue;
@@ -3558,6 +3561,7 @@ integracao.post("/loja-pedidos-status", async (c) => {
     if (aprovado) {
       stmts.push(c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=? AND canal='loja_b2b'").bind(id));
       aprovados++;
+      conferir.push(id); // já cai em "Pedidos Syntech" na aprovação (idempotente mais abaixo)
     }
     // TERMINAL (faturado ou cancelado): solta a reserva (faturado já baixou; cancelado nunca baixou)
     // e fecha o ciclo no nosso lado.
@@ -3565,7 +3569,6 @@ integracao.post("/loja-pedidos-status", async (c) => {
       stmts.push(c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id IN (SELECT id FROM pedidos WHERE id=? AND canal='loja_b2b')").bind(id));
       stmts.push(c.env.DB.prepare("UPDATE pedidos SET erp_sync_status=? WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'')='enviado'").bind(cancelado ? "cancelado" : "faturado", id));
       soltas++;
-      if (faturado) faturados.push(id); // vai aparecer em "Pedidos Syntech" (separação) logo abaixo
     }
     // CANCELADO no Syntech: se a aprovação já tinha criado o registro de conferência, remove ele
     // ENQUANTO ainda não entrou em produção (status aguardando_*). Se já foi produzido/explodido,
@@ -3576,9 +3579,10 @@ integracao.post("/loja-pedidos-status", async (c) => {
     }
   }
   if (stmts.length) await c.env.DB.batch(stmts);
-  // VENDA que FATUROU → aparece em "Pedidos Syntech" pra conferência/separação (idempotente).
+  // VENDA APROVADA/separada/faturada → aparece em "Pedidos Syntech" pra conferência/separação.
+  // garantirConferenciaVenda é idempotente (não duplica) — por isso roda em todo aprovado.
   let em_conferencia = 0;
-  for (const id of faturados) {
+  for (const id of conferir) {
     try { if (await garantirConferenciaVenda(c.env, id)) em_conferencia++; } catch { /* não quebra a resposta pra ponte */ }
   }
   return c.json({ ok: true, atualizados: itens.length, reservas_soltas: soltas, aprovados, em_conferencia });
