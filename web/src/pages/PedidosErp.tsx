@@ -355,7 +355,7 @@ export function PedidosErp() {
                   <button className="ds-btn ds-sec" onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
                   <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
                   <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
-                  <button className="ds-btn ds-pri" disabled={preparando || !!ocupado} onClick={() => abrirProduzir(selecionados)}><IcoYarn />Produzir</button>
+                  <button className="ds-btn ds-pri" disabled={preparando || !!ocupado} onClick={() => abrirProduzir(selecionados)}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>
                 </>
               ) : (
                 <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
@@ -425,7 +425,7 @@ export function PedidosErp() {
                 <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-sec" onClick={fecharConfig}>Cancelar</button>
-                <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
+                <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />{config.temProd ? "Produzir" : "Separação"}</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
               </>)}
             </div>
           </div>
@@ -513,11 +513,12 @@ function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImpr
         <div className="ds-win-foot">
           <span className="ds-muted" style={{ fontSize: 12.5 }}>{pronto ? <>{itens.length} itens · <b className="ds-num">{total}</b> peças{nPe > 0 ? ` · ${nProd} produção · ${nPe} pronta entrega` : ""}</> : carregando ? "Carregando…" : "—"}</span>
           <span className="ds-sp" />
-          <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a folha de PRODUÇÃO (tecelagem, sem preço)"} onClick={() => onImprimir("producao")}><IcoPrinter />Produção</button>
+          {nProd > 0 && <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a folha de PRODUÇÃO (tecelagem)"} onClick={() => onImprimir("producao")}><IcoPrinter />Produção</button>}
+          {nPe > 0 && <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title="Imprimir a folha de PRONTA ENTREGA (separação no estoque)" onClick={() => onImprimir("pronta")}><IcoPrinter />Pronta entrega</button>}
           <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a cópia do CLIENTE (com preço)"} onClick={() => onImprimir("cliente")}><IcoPrinter />Cliente</button>
           <button className="ds-btn ds-sm ds-danger" disabled={ocupado} onClick={onRecusar}>Recusar</button>
           {!held && <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={onAceitar}>Aceitar (segurar)</button>}
-          <button className="ds-btn ds-sm ds-pri" disabled={ocupado || !pronto} onClick={onProduzir}><IcoYarn />Produzir</button>
+          <button className="ds-btn ds-sm ds-pri" disabled={ocupado || !pronto} onClick={onProduzir}><IcoYarn />{nProd > 0 ? "Produzir" : "Separação"}</button>
         </div>
       </div>
     </Backdrop>

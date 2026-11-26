@@ -511,7 +511,8 @@ integracao.get("/pendentes", async (c) => {
             cl.cidade AS cidade, cl.uf AS uf,
             COALESCE(NULLIF(TRIM(COALESCE(p.vendedor,'')),''), NULLIF(TRIM(COALESCE(cl.representante,'')),'')) AS representante,
             (SELECT COUNT(*) FROM pedido_itens i WHERE i.pedido_id = p.id) AS linhas,
-            (SELECT COALESCE(SUM(i.qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas
+            (SELECT COALESCE(SUM(i.qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas,
+            (SELECT CASE WHEN COUNT(*)>0 AND SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)=0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS so_pe
        FROM pedidos p
        LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_integracao,0) = 1 AND p.status IN ('aguardando_aprovacao','aguardando_explosao')

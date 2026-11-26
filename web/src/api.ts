@@ -808,6 +808,7 @@ export interface ErpPendente {
   data_pedido: string | null; data_entrega: string | null; created_at: string;
   linhas: number; pecas: number;
   cidade?: string | null; uf?: string | null; representante?: string | null;
+  so_pe?: number; // 1 = só pronta entrega (KT/ED) → vai pra Separação, não Produção
 }
 export interface ReservaProtegida {
   id: string; erp_numero: number | null; cliente_nome: string | null; vendedor: string | null;
