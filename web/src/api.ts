@@ -1999,7 +1999,7 @@ export const api = {
   // PDF padrão Big Tricot (com campos de ticar). separar=true -> explosão sai 1 folha por pedido.
   pdfProducao: async (id: string, separar?: boolean) => {
     const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${separar ? "?separar=1" : ""}`);
-    if (!res.ok) throw new Error(`Erro ${res.status}`);
+    if (!res.ok) { let m = `Erro ${res.status}`; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
   pdfCliente: async (id: string, separar?: boolean) => {

@@ -1328,8 +1328,9 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
   const partesDe = async (sub: (ItemBase & { origem_cliente?: string | null })[], numero: string, cliente: string): Promise<Uint8Array[]> => {
     const cl = classificar(sub, modelos);
-    const kitItens = sub.filter((it) => ehKit(it, modelos));
-    const jobs = [...montarJobs(cl), ...buildPEJobs(kitItens, {}, "junto", modelos, numero)];
+    // SÓ a produção da tecelagem (o que vai ser tecido). A PRONTA ENTREGA NÃO passa pela tecelagem
+    // — ela sai só na folha de "Pronta entrega (separação)". Por isso buildPEJobs não entra aqui.
+    const jobs = montarJobs(cl);
     for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
     const cores = await coresParaPdf(c.env, coresUsadas(sub));
     const info: PedidoInfo = { cliente, representante: ped.vendedor || "—", numero, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
@@ -1352,7 +1353,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   } else {
     partes = await partesDe(itens, baseNum, ped.cliente_nome);
   }
-  if (!partes.length) return c.json({ error: "nada para produzir" }, 400);
+  if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use a folha de “Pronta entrega (separação)”." }, 400);
   const pdf = await mergePdfs(partes);
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
