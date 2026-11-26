@@ -281,8 +281,10 @@ Já no ar recentemente:
 - **Venda da loja → "Pedidos Syntech" já na APROVAÇÃO:** quando a Big **aprova** a venda no Syntech
   (status 10), ela **já** aparece em "Pedidos Syntech" pra conferência/separação — não espera mais o
   faturamento. Criada por `garantirConferenciaVenda` (`integracao.ts`), chamada na **porta de entrada
-  `/pedido`** (aprovação) e **também** no faturamento como rede de segurança (idempotente, não
-  duplica). Roteia pela regra do **código** (3.2): `KT`/`ED` → separação (kit=1); número → tecelagem.
+  `/pedido`** (aprovação) e no **`/loja-pedidos-status`** em TODO status aprovado (10/20/30) — este é
+  lido **por NÚMERO** pela ponte (`rodadaStatusPedidos`), então **pega até pedido que já estava
+  aprovado/separado antes** (não depende da marca `DATA_ALT_REG`). Idempotente (não duplica).
+  Roteia pela regra do **código** (3.2): `KT`/`ED` → separação (kit=1); número → tecelagem.
   **NÃO baixa estoque na aprovação** — só quando o PCP aprovar/produzir. Se o pedido for **cancelado**
   no Syntech antes de entrar em produção, o registro de conferência é removido (via
   `/loja-pedidos-status`). As 2 travas antigas que apagavam a venda ao aprovar foram removidas.
