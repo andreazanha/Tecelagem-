@@ -233,12 +233,19 @@ export async function gerarPdfParte(
       T("BIG TRICOT", ix, 44, 24, bld, WHITE);
       T("HOME DECOR", ix + 2, 60, 8, reg, hx("#c7d2e0"));
     }
-    T(modo === "revisao" ? "Relação de Revisão" : "Ordem de Produção", ix + 230, 40, 16, bld, WHITE);
-    T(subtitulo, ix + 230, 58, 10, reg, hx("#c7d2e0"));
-    TR(`Gerado em ${geradoEm()}`, ix + iw, 34, 8.5, reg, hx("#aab8cc"));
     const pw = 16 + bld.widthOfTextAtSize(parteLabel, 9);
-    R(ix + iw - pw, 46, pw, 20, bandaColor);
-    T(parteLabel, ix + iw - pw + 8, 60, 9, bld, bandaTxt);
+    // Título: na PRONTA ENTREGA (banda verde) é "Romaneio de Separação", não "Ordem de Produção".
+    const tituloTopo = modo === "revisao" ? "Relação de Revisão" : (banda === "green" ? "Romaneio de Separação" : "Ordem de Produção");
+    // Ajusta o tamanho do título pra caber ENTRE ix+230 e o selo à direita (sem sobrepor nada).
+    const tMaxW = iw - pw - 230 - 14;
+    let tSize = 16; while (tSize > 11 && bld.widthOfTextAtSize(tituloTopo, tSize) > tMaxW) tSize -= 0.5;
+    T(tituloTopo, ix + 230, 40, tSize, bld, WHITE);
+    // Subtítulo CLIPADO pra nunca encostar/sobrepor o selo (parteLabel) à direita.
+    T(fit(subtitulo, reg, 10, iw - pw - 230 - 12), ix + 230, 58, 10, reg, hx("#c7d2e0"));
+    R(ix + iw - pw, 42, pw, 20, bandaColor);
+    T(parteLabel, ix + iw - pw + 8, 56, 9, bld, bandaTxt);
+    // "Gerado em" no rodapé da faixa (direita), longe do título — não sobrepõe mais.
+    TR(`Gerado em ${geradoEm()}`, ix + iw, 80, 8, reg, hx("#8fa0b8"));
     // dados — CABEÇALHO CURTO na produção: só NOME do cliente + NÚMERO do pedido
     // (+ datas e observação, que a produção precisa). Sem CNPJ/endereço/telefone etc.
     let y = bh + 26;
