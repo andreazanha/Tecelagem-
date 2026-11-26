@@ -391,7 +391,7 @@ export function PedidosErp() {
                   <button className="ds-btn ds-sec" onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
                   <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
                   <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
-                  <button className="ds-btn ds-pri" disabled={preparando || !!ocupado} onClick={() => abrirProduzir(selecionados)}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>
+                  <button className="ds-btn ds-pri" disabled={!!ocupado} onClick={() => setConfWin(selecionados[0])}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>
                 </>
               ) : (
                 <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
@@ -402,12 +402,10 @@ export function PedidosErp() {
       )}
 
       {/* ── JANELA: Conferência ── */}
-      {confWin && <JanelaConferencia p={confWin} prodView={prodView} setProdView={setProdView} ocupado={ocupado === confWin.id || ocupado === "__sel__"}
+      {confWin && <JanelaPedido p={confWin}
         onFechar={() => setConfWin(null)}
-        onImprimir={(tipo) => imprimirPedido(confWin.id, confWin.numero_erp, tipo)}
-        onAceitar={async () => { setOcupado(confWin.id); try { await aceitarUm(confWin); toast(`Pedido ${confWin.numero_erp} aceito.`); setConfWin(null); } catch { dialog.erro("Não consegui aceitar."); } finally { setOcupado(null); } }}
-        onRecusar={async () => { if (!(await dialog.confirmar({ titulo: `Recusar o pedido ${confWin.numero_erp}?`, texto: "Ele NÃO entra na produção e será removido da fila.", okLabel: "Recusar", perigo: true }))) return; setOcupado(confWin.id); try { await api.erpRecusar(confWin.id); setLista((xs) => xs.filter((x) => x.id !== confWin.id)); removeSel(confWin.id); toast(`Pedido ${confWin.numero_erp} recusado.`); setConfWin(null); } catch { dialog.erro("Não consegui recusar."); } finally { setOcupado(null); } }}
-        onProduzir={() => { const p = confWin; setConfWin(null); setSel(new Set([p.id])); abrirProduzir([p]); }} />}
+        onConcluido={(msg) => { const id = confWin.id; setConfWin(null); removeSel(id); carregar(); if (msg) toast(msg); }}
+        toast={toast} />}
 
       {/* ── JANELA: Produzir / Explodir ── */}
       {config && (
@@ -481,85 +479,145 @@ export function PedidosErp() {
   );
 }
 
-// ───────────────────────────── JANELA DE CONFERÊNCIA ─────────────────────────────
-function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImprimir, onAceitar, onRecusar, onProduzir }: {
-  p: ErpPendente; prodView: boolean; setProdView: (v: boolean) => void; ocupado: boolean;
-  onFechar: () => void; onImprimir: (tipo: Versao) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
+// ───────────── JANELA ÚNICA DO PEDIDO (etapas) ─────────────
+// Conferência → [Configuração, só quando misto] → Documentos → Aprovação.
+// NADA move o pedido antes da APROVAÇÃO. Cancelar, fechar a janela ou o app não encaminham nada.
+type PassoPedido = "conferencia" | "configuracao" | "documentos" | "aprovacao";
+const ROT_PASSO: Record<PassoPedido, string> = { conferencia: "Conferência", configuracao: "Configuração", documentos: "Documentos", aprovacao: "Aprovação" };
+function DocLinha({ titulo, onAbrir }: { titulo: string; onAbrir: () => void }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, border: "1px solid var(--ds-line)", borderRadius: "var(--ds-radius-sm)", padding: "11px 13px" }}>
+      <span style={{ fontWeight: 600, fontSize: 14 }}>{titulo}</span>
+      <button className="ds-btn ds-sm ds-sec" onClick={onAbrir}><IcoPrinter />Visualizar / Imprimir</button>
+    </div>
+  );
+}
+function JanelaPedido({ p, onFechar, onConcluido, toast }: {
+  p: ErpPendente; onFechar: () => void; onConcluido: (msg: string) => void; toast: (t: string) => void;
 }) {
   const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
-  const [aba, setAba] = useState<"itens" | "dados">("itens");
+  const [passo, setPasso] = useState<PassoPedido>("conferencia");
+  const [escolha, setEscolha] = useState<"junto" | "separado">("junto");
+  const [dataEntrega, setDataEntrega] = useState<string>((p.data_entrega || "").slice(0, 10));
+  const [ocupado, setOcupado] = useState(false);
   function carregar() { setCarregando(true); setErro(false); api.erpPendenteDetalhe(p.id).then((d) => { setDet(d); setCarregando(false); }).catch(() => { setDet(null); setErro(true); setCarregando(false); }); }
   useEffect(carregar, [p.id]);
+
   const held = p.status === "aguardando_explosao";
-  const itens = det ? (prodView ? juntarCapaAlmofada(det.itens) : det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, valor_unit: it.valor_unit || 0, _junta: false }))) : [];
+  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0 })) : [];
   const total = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nProd = total - nPe;
+  const temProd = nProd > 0, temPE = nPe > 0, temBoth = temProd && temPE;
   const pronto = !!det && !carregando && !erro;
+
+  // Configuração só existe quando há decisão real (misto: junto/separado).
+  const passos: PassoPedido[] = temBoth ? ["conferencia", "configuracao", "documentos", "aprovacao"] : ["conferencia", "documentos", "aprovacao"];
+  const idx = Math.max(0, passos.indexOf(passo));
+  const avancar = () => setPasso(passos[Math.min(idx + 1, passos.length - 1)]);
+  const voltar = () => setPasso(passos[Math.max(idx - 1, 0)]);
+
+  async function salvarData(iso: string) { setDataEntrega(iso); try { await api.erpSetDataEntrega(p.id, iso || null); } catch { /* best-effort, não bloqueia */ } }
+  async function imprimir(tipo: Versao) {
+    try {
+      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(p.id)
+        : tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
+        : tipo === "producao" ? await api.pdfProducao(p.id)
+        : await api.pdfCliente(p.id);
+      verPdf(blob, `${tipo}-${p.numero_erp}.pdf`);
+    } catch (e) { dialog.erro(tipo === "cliente" ? "Cópia do cliente" : "Documento", e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
+  }
+  async function aceitar() { setOcupado(true); try { await api.erpAceitar(p.id); onConcluido(`Pedido ${p.numero_erp} aceito (segurado).`); } catch { dialog.erro("Não consegui aceitar."); setOcupado(false); } }
+  async function recusar() {
+    if (!(await dialog.confirmar({ titulo: `Recusar o pedido ${p.numero_erp}?`, texto: "Ele NÃO entra na produção e sai da fila.", okLabel: "Recusar", perigo: true }))) return;
+    setOcupado(true);
+    try { await api.erpRecusar(p.id); onConcluido(`Pedido ${p.numero_erp} recusado.`); } catch { dialog.erro("Não consegui recusar."); setOcupado(false); }
+  }
+  async function aprovar() {
+    setOcupado(true);
+    try { await api.erpAprovar(p.id, temBoth ? escolha : undefined); onConcluido(temProd ? `Pedido ${p.numero_erp} aprovado — foi para a produção.` : `Pedido ${p.numero_erp} aprovado — foi para a separação.`); }
+    catch { dialog.erro("Não consegui aprovar o pedido."); setOcupado(false); }
+  }
+  const destinoTxt = temBoth ? "Misto (produção + separação)" : temProd ? "Produção (tecelagem)" : "Separação (estoque / pronta entrega)";
+
   return (
     <Backdrop onFechar={onFechar}>
-      <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Conferência · Pedido {p.numero_erp} — {p.cliente_nome}</span>
+      <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Pedido {p.numero_erp} — {p.cliente_nome}</span>
           <span className="ds-mw"><button className="ds-wc ds-cl" onClick={onFechar} title="Fechar"><IcoClose /></button></span></div>
-        <div className="ds-win-tabs">
-          <button className={"ds-tab" + (aba === "itens" ? " ds-on" : "")} onClick={() => setAba("itens")}>Itens do pedido</button>
-          <button className={"ds-tab" + (aba === "dados" ? " ds-on" : "")} onClick={() => setAba("dados")}>Dados gerais</button>
+        <div className="ds-steps">
+          {passos.map((s, i) => (<div key={s} className={"ds-step" + (s === passo ? " ds-on" : i < idx ? " ds-done" : "")}><span className="ds-stepn">{i + 1}</span>{ROT_PASSO[s]}</div>))}
         </div>
-        <div className="ds-win-body" style={{ minHeight: 300 }}>
-          {aba === "dados" ? (
-            <div>
-              <div className="ds-seclab">Dados do pedido</div>
-              <div className="ds-fgrid ds-c3">
-                <div className="ds-field ds-ro"><label>Cliente</label><input readOnly value={p.cliente_nome} /></div>
-                <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
-                <div className="ds-field ds-ro"><label>Cidade / UF</label><input readOnly value={(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"} /></div>
-                <div className="ds-field ds-ro"><label>Nº Syntech</label><input readOnly value={p.numero_erp} /></div>
-                <div className="ds-field ds-ro"><label>Emissão</label><input readOnly value={dataBR(p.data_pedido)} /></div>
-                <div className="ds-field ds-ro"><label>Entrega</label><input readOnly value={dataBR(p.data_entrega)} /></div>
-                <div className="ds-field ds-ro"><label>Situação</label><input readOnly value={held ? "Aceito · aguardando explosão" : "A conferir"} /></div>
-                <div className="ds-field ds-ro"><label>Linhas</label><input readOnly value={String(p.linhas ?? "—")} /></div>
-                <div className="ds-field ds-ro"><label>Peças</label><input readOnly value={String(p.pecas ?? "—")} /></div>
-              </div>
+        <div className="ds-win-body" style={{ minHeight: 320 }}>
+          {!pronto ? (
+            carregando ? <div className="ds-muted" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 220 }}>Carregando itens…</div>
+              : <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 11, height: 220, color: "var(--ds-muted)" }}><span>Não consegui carregar os itens.</span><button className="ds-btn ds-sm ds-sec" onClick={carregar}><IcoRefresh s={14} />Tentar de novo</button></div>
+          ) : passo === "conferencia" ? (<>
+            <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
+              <div className="ds-field ds-ro"><label>Cliente</label><input readOnly value={p.cliente_nome} /></div>
+              <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
+              <div className="ds-field ds-ro"><label>Cidade / UF</label><input readOnly value={(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"} /></div>
+              <div className="ds-field ds-ro"><label>Emissão</label><input readOnly value={dataBR(p.data_pedido)} /></div>
+              <div className="ds-field"><label>Entrega (dá pra trocar)</label><input type="date" value={dataEntrega} onChange={(e) => salvarData(e.target.value)} /></div>
+              <div className="ds-field ds-ro"><label>Tipo</label><input readOnly value={temBoth ? "Misto" : temProd ? "Produção" : "Pronta entrega"} /></div>
             </div>
-          ) : (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 13, flexWrap: "wrap" }}>
-                <button type="button" className={"ds-toggle" + (prodView ? " ds-on" : "")} disabled={!pronto} onClick={() => setProdView(!prodView)}><span className="ds-sw" />Juntar capa + almofada <span className="ds-muted" style={{ fontSize: 12 }}>(visão de produção)</span></button>
-                <span className="ds-muted" style={{ fontSize: 12.5 }}>Mostra capa e almofada do mesmo código somadas, como vão pra máquina.</span>
-              </div>
-              {carregando ? (
-                <div className="ds-muted" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 170 }}>Carregando itens…</div>
-              ) : erro ? (
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 11, height: 170, color: "var(--ds-muted)" }}>
-                  <span>Não consegui carregar os itens do pedido.</span>
-                  <button className="ds-btn ds-sm ds-sec" onClick={carregar}><IcoRefresh s={14} />Tentar de novo</button>
-                </div>
-              ) : (
-                <table className="ds-itab">
-                  <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
-                  <tbody>{itens.map((it, i) => (
-                    <tr key={i}><td>{it.produto}{(it as ItemProd)._junta ? <span className="ds-tag">capa+almofada</span> : null}</td>
-                      <td className="ds-ref">{it.ref || "—"}</td><td>{it.cor || "—"}</td><td className="ds-num">{it.tamanho || "—"}</td>
-                      <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
-                      <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
-                  ))}</tbody>
-                </table>
-              )}
-              <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>KT/ED vão para <b>separação / pronta entrega</b> (nunca tecelagem). Demais códigos vão para <b>produção</b>. Produto sob encomenda não trava por estoque.</div>
-            </>
-          )}
+            <table className="ds-itab">
+              <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
+              <tbody>{itens.map((it, i) => (
+                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{it.produto}{it.tamanho ? ` · ${it.tamanho}` : ""}</td><td>{it.cor || "—"}</td>
+                  <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
+                  <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
+              ))}</tbody>
+            </table>
+          </>) : passo === "configuracao" ? (<>
+            <div className="ds-seclab">Como enviar a pronta entrega?</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginBottom: 12 }}>Este pedido tem <b>{nProd} de produção</b> e <b>{nPe} de pronta entrega</b>. A produção vai pra tecelagem; a pronta entrega você escolhe:</div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, maxWidth: 520 }}>
+              <label className={"ds-radiocard" + (escolha === "junto" ? " ds-on" : "")} onClick={() => setEscolha("junto")}><span className="ds-rdot" /><span className="ds-rtx"><span className="ds-rt">Enviar junto com a produção</span></span></label>
+              <label className={"ds-radiocard" + (escolha === "separado" ? " ds-on" : "")} onClick={() => setEscolha("separado")}><span className="ds-rdot" /><span className="ds-rtx"><span className="ds-rt">Enviar separado (antecipado)</span></span></label>
+            </div>
+          </>) : passo === "documentos" ? (<>
+            <div className="ds-seclab">Documentos do pedido</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginBottom: 12 }}>Provisórios — o pedido ainda <b>não</b> foi aprovado. Imprima o que precisar; fechar o PDF volta pra cá.</div>
+            <div style={{ display: "grid", gap: 10, maxWidth: 560 }}>
+              {temProd && <DocLinha titulo="Ordem de Produção (tecelagem)" onAbrir={() => imprimir("producao")} />}
+              {temPE && <DocLinha titulo="Romaneio de Separação (pronta entrega)" onAbrir={() => imprimir("pronta")} />}
+              <DocLinha titulo="Cópia do cliente (com valores)" onAbrir={() => imprimir("cliente")} />
+              <DocLinha titulo="Romaneio de tassel" onAbrir={() => imprimir("romaneio")} />
+            </div>
+          </>) : (<>
+            <div className="ds-seclab">Aprovação do pedido</div>
+            <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
+              <div className="ds-field ds-ro"><label>Pedido</label><input readOnly value={p.numero_erp} /></div>
+              <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={destinoTxt} /></div>
+              <div className="ds-field ds-ro"><label>Entrega</label><input readOnly value={dataEntrega ? dataBR(dataEntrega) : "—"} /></div>
+              <div className="ds-field ds-ro"><label>Produção</label><input readOnly value={`${nProd} peças`} /></div>
+              <div className="ds-field ds-ro"><label>Pronta entrega</label><input readOnly value={`${nPe} peças`} /></div>
+              {temBoth && <div className="ds-field ds-ro"><label>Pronta entrega vai</label><input readOnly value={escolha === "junto" ? "junto com a produção" : "separada (antecipada)"} /></div>}
+            </div>
+            <div className="ds-muted" style={{ fontSize: 12.5 }}>O pedido só é encaminhado quando você clica em <b>Aprovar pedido</b>. Fechar ou cancelar não move nada.</div>
+          </>)}
         </div>
         <div className="ds-win-foot">
-          <span className="ds-muted" style={{ fontSize: 12.5 }}>{pronto ? <>{itens.length} itens · <b className="ds-num">{total}</b> peças{nPe > 0 ? ` · ${nProd} produção · ${nPe} pronta entrega` : ""}</> : carregando ? "Carregando…" : "—"}</span>
-          <span className="ds-sp" />
-          {nProd > 0 && <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a folha de PRODUÇÃO (tecelagem)"} onClick={() => onImprimir("producao")}><IcoPrinter />Produção</button>}
-          {nPe > 0 && <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title="Imprimir a folha de PRONTA ENTREGA (separação no estoque)" onClick={() => onImprimir("pronta")}><IcoPrinter />Pronta entrega</button>}
-          <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a cópia do CLIENTE (com preço)"} onClick={() => onImprimir("cliente")}><IcoPrinter />Cliente</button>
-          <button className="ds-btn ds-sm ds-danger" disabled={ocupado} onClick={onRecusar}>Recusar</button>
-          {!held && <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={onAceitar}>Aceitar (segurar)</button>}
-          <button className="ds-btn ds-sm ds-pri" disabled={ocupado || !pronto} onClick={onProduzir}><IcoYarn />{nProd > 0 ? "Produzir" : "Separação"}</button>
+          {passo === "conferencia" ? (<>
+            <button className="ds-btn ds-sm ds-danger" disabled={ocupado} onClick={recusar}>Recusar</button>
+            {!held && <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={aceitar}>Aceitar (segurar)</button>}
+            <span className="ds-sp" />
+            <button className="ds-btn ds-sm ds-sec" onClick={onFechar}>Cancelar</button>
+            <button className="ds-btn ds-sm ds-pri" disabled={!pronto} onClick={avancar}>Avançar</button>
+          </>) : passo === "aprovacao" ? (<>
+            <button className="ds-btn ds-sm ds-sec" onClick={onFechar}>Cancelar</button>
+            <span className="ds-sp" />
+            <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={voltar}>Voltar</button>
+            <button className="ds-btn ds-sm ds-pri" disabled={ocupado} onClick={aprovar}><IcoCheck />Aprovar pedido</button>
+          </>) : (<>
+            <button className="ds-btn ds-sm ds-sec" onClick={onFechar}>Cancelar</button>
+            <span className="ds-sp" />
+            <button className="ds-btn ds-sm ds-out" onClick={voltar}>Voltar</button>
+            <button className="ds-btn ds-sm ds-pri" onClick={avancar}>Avançar</button>
+          </>)}
         </div>
       </div>
     </Backdrop>

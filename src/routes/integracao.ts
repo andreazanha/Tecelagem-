@@ -526,6 +526,18 @@ integracao.get("/pendentes", async (c) => {
   return c.json(results);
 });
 
+// Troca a DATA DE ENTREGA de um pedido do Syntech (é só um dado/metadado — NÃO move o pedido,
+// não aprova, não explode). O PCP pode ajustar na janela do pedido. Espera ISO (yyyy-mm-dd) ou vazio.
+integracao.post("/pendentes/:id/data-entrega", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const body = await c.req.json<{ data_entrega?: string | null }>().catch(() => ({} as { data_entrega?: string | null }));
+  const raw = (body.data_entrega ?? "").toString().trim();
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null; // só aceita ISO; qualquer outra coisa limpa
+  await c.env.DB.prepare("UPDATE pedidos SET data_entrega = ? WHERE id = ? AND COALESCE(erp_integracao,0) = 1").bind(d, id).run();
+  return c.json({ ok: true, data_entrega: d });
+});
+
 // Config "pcp_popup_usuarios": lista de IDs (separados por vírgula) que DEVEM ver o pop-up
 // "Aprovar pedido no Syntech". VAZIA → mantém o padrão antigo (admin + usuários legados).
 async function idsPopupPcp(env: Env): Promise<Set<string>> {
