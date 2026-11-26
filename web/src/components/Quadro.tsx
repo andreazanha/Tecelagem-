@@ -232,10 +232,10 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const podeVisualNovo = ehAdmin && cfg.setor === "tecelagem" && !!cfg.painel && !cfg.pcp;
   const [visualNovo, setVisualNovo] = useState<boolean>(() => {
     // Padrão: visual NOVO (a Tecelagem abre direto nele). Quem quiser volta ao antigo (grava "0").
-    try { return localStorage.getItem("tec_visual_novo") !== "0"; } catch { return true; }
+    try { return localStorage.getItem("tec_visual_v2") !== "0"; } catch { return true; }
   });
   const alternarVisual = () => setVisualNovo((v) => {
-    const nv = !v; try { localStorage.setItem("tec_visual_novo", nv ? "1" : "0"); } catch { /* ignore */ }
+    const nv = !v; try { localStorage.setItem("tec_visual_v2", nv ? "1" : "0"); } catch { /* ignore */ }
     return nv;
   });
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
