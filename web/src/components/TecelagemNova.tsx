@@ -488,7 +488,7 @@ function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?
           {expl && <button className="tnv-b sec" disabled={ocupado} title="Imprimir SEPARADO por pedido — pra saber de quem são as peças" onClick={() => imprimir("producao", true)}><Icon i={I.printer} s={14} />Separado</button>}
           <button className="tnv-b sec" disabled={ocupado} title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimir("cliente", expl)}><Icon i={I.printer} s={14} />Cliente</button>
           <span className="sp" />
-          {expl && !!card.bloqueado && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
+          {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
