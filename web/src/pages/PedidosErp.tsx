@@ -59,6 +59,10 @@ const GRID_MINW = 1348; // soma mínima das colunas — abaixo disso a tabela ro
 type ItemIn = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number };
 type ItemProd = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number; _junta?: boolean };
 function codigoBase(ref: string | null): string { const r = String(ref || "").trim(); const m = r.match(/^(\d+)[A-Za-z]*$/); return m ? m[1] : r; }
+// Na conferência, o item de pronta entrega (kit) mostra "Almofada" no lugar de "Kit" (confunde
+// menos — o pessoal entende almofada, não kit) e sem o "(com/sem enchimento)".
+const nomeConf = (s: string | null) => String(s || "").replace(/^\s*kit\b\s*/i, "Almofada ").replace(/\s+/g, " ").trim();
+const limparEnch = (s: string | null) => String(s || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
 function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
   const map = new Map<string, ItemProd & { _n: number }>();
   const out: (ItemProd & { _n: number })[] = [];
@@ -566,7 +570,7 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             <table className="ds-itab">
               <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
               <tbody>{itens.map((it, i) => (
-                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{it.produto}{it.tamanho ? ` · ${it.tamanho}` : ""}</td><td>{it.cor || "—"}</td>
+                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{it.tamanho ? ` · ${limparEnch(it.tamanho)}` : ""}</td><td>{it.cor || "—"}</td>
                   <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
                   <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
               ))}</tbody>
