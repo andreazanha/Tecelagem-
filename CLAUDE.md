@@ -257,20 +257,23 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
-- **Pedidos Syntech no Design System** (branch `claude/pedidos-syntech-ds`, aguardando aprovação do
-  André — NÃO publicado): `web/src/pages/PedidosErp.tsx` reescrita no DS (indicadores, barra de
-  integração compacta, toolbar de filtros, tabela em grade com divisórias, barra de ações da
-  seleção) + janelas internas (Conferência, Produzir/Explodir, Estoque Syntech com abas) + **janela
-  de confirmação padrão** `web/src/ds/dialog.tsx` (`dialog.confirmar/.avisar/.erro/.sucesso` +
-  `<DialogHost/>` no `main.tsx`) no lugar de `alert()/confirm()`. Backend só ganhou LEITURA de
-  Cidade/UF e Representante (join `clientes` em `/pendentes`). Nenhuma regra/integração/movimentação
-  mudou. Componentes novos entraram no `ds.css` (ver `DESIGN_SYSTEM.md`).
 - **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
 - **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
 - **Chat interno por setor** (`chat.ts`, `setores.ts`).
 
 Já no ar recentemente:
+- **Pedidos Syntech no Design System** (`web/src/pages/PedidosErp.tsx`): tela reescrita no padrão DS
+  — indicadores (A conferir / Aceitos filtram), barra de integração compacta com "Consultar estoque",
+  toolbar de filtros (número/cliente, situação, representante, período), tabela em grade (cabeçalho
+  escuro, divisórias verticais, zebra, faixa de situação) e barra de ações da seleção (Visualizar,
+  Aceitar, Recusar, Produzir, Explodir). Janelas internas: Conferência, Produzir/Explodir (escolha
+  junto/separado preservada) e Estoque Syntech (abas Buscar/Diagnóstico de kit/Espelho + Zerar).
+  **Janela de confirmação padrão** do ERP: `web/src/ds/dialog.tsx` (`dialog.confirmar/.avisar/.erro/
+  .sucesso` + `<DialogHost/>` em `main.tsx`), centralizada e sem desfoque, no lugar de
+  `alert()/confirm()`. Só aparência + LEITURA de Cidade/UF e Representante (join `clientes` em
+  `/api/integracao/pendentes`) — nenhuma regra/integração/permissão/movimentação mudou. Componentes
+  novos no `ds.css` (ver `DESIGN_SYSTEM.md`).
 - **Volta do pedido da loja consertada** (`integracao.ts` `/loja-pedidos-status` + `web/src/pages/LojaPedidos.tsx`):
   a ponte lê o status pelo **NÚMERO** (não por data — fim do furo do carimbo de meia-noite); o cliente
   passa a ver "Aprovado"/"Faturado"/"Cancelado" e a tela "Pedidos da Loja" mostra o status real com a
