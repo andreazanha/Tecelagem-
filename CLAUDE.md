@@ -263,6 +263,17 @@ Frentes abertas / em evolução (atualizar conforme avança):
 - **Chat interno por setor** (`chat.ts`, `setores.ts`).
 
 Já no ar recentemente:
+- **Pedidos Syntech no Design System** (`web/src/pages/PedidosErp.tsx`): tela reescrita no padrão DS
+  — indicadores (A conferir / Aceitos filtram), barra de integração compacta com "Consultar estoque",
+  toolbar de filtros (número/cliente, situação, representante, período), tabela em grade (cabeçalho
+  escuro, divisórias verticais, zebra, faixa de situação) e barra de ações da seleção (Visualizar,
+  Aceitar, Recusar, Produzir, Explodir). Janelas internas: Conferência, Produzir/Explodir (escolha
+  junto/separado preservada) e Estoque Syntech (abas Buscar/Diagnóstico de kit/Espelho + Zerar).
+  **Janela de confirmação padrão** do ERP: `web/src/ds/dialog.tsx` (`dialog.confirmar/.avisar/.erro/
+  .sucesso` + `<DialogHost/>` em `main.tsx`), centralizada e sem desfoque, no lugar de
+  `alert()/confirm()`. Só aparência + LEITURA de Cidade/UF e Representante (join `clientes` em
+  `/api/integracao/pendentes`) — nenhuma regra/integração/permissão/movimentação mudou. Componentes
+  novos no `ds.css` (ver `DESIGN_SYSTEM.md`).
 - **Volta do pedido da loja consertada** (`integracao.ts` `/loja-pedidos-status` + `web/src/pages/LojaPedidos.tsx`):
   a ponte lê o status pelo **NÚMERO** (não por data — fim do furo do carimbo de meia-noite); o cliente
   passa a ver "Aprovado"/"Faturado"/"Cancelado" e a tela "Pedidos da Loja" mostra o status real com a

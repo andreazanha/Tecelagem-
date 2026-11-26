@@ -12,8 +12,8 @@
   /* estrutura */
   --ds-navy:#17253f; --ds-navy-2:#223256;
   --ds-surface:#ffffff; --ds-ground:#eef1f5; --ds-raised:#eef1f6;
-  --ds-line:#dce1e9; --ds-rowline:#e6eaf0; --ds-zebra:#f5f7fa; --ds-hover:#eaeef3;
-  --ds-colh:#e9edf2; --ds-grph:#e4e8ef;
+  --ds-line:#dce1e9; --ds-rowline:#ccd4df; --ds-zebra:#f3f5f9; --ds-hover:#e7ecf2; --ds-colsep:#dde3ec;
+  --ds-colh:#d3dbe7; --ds-grph:#c9d2df;
   --ds-ink:#16202f; --ds-ink-2:#2e3a4c; --ds-muted:#565e6c; --ds-faint:#838b99;
   /* ação */
   --ds-teal:#0f766e; --ds-teal-ink:#0b5a53; --ds-teal-soft:#e7f5f1; --ds-teal-line:#bfe6dc;
@@ -60,7 +60,7 @@
 
 /* ---- TABELA ---- */
 .ds-table{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; }
-.ds-colh{ background:var(--ds-colh); border-bottom:1px solid var(--ds-line); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ds-muted); }
+.ds-colh{ background:var(--ds-colh); border-bottom:1px solid #b9c3d1; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#3d4553; }
 .ds-colh .r{ text-align:right; } .ds-colh .c{ text-align:center; }
 .ds-grph{ display:flex; align-items:center; gap:9px; height:33px; padding:0 16px; background:var(--ds-grph); border-bottom:1px solid var(--ds-line);
   font-size:12.5px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--ds-ink-2); }
@@ -142,3 +142,91 @@
 .ds-win-body{ flex:1 1 auto; overflow:auto; padding:16px 18px; }
 .ds-win-foot{ flex:0 0 auto; display:flex; align-items:center; gap:9px; padding:11px 14px; border-top:1px solid var(--ds-line); background:#fafbfd; }
 .ds-win-foot .ds-sp{ flex:1; }
+
+/* ============================================================================
+   PÁGINA / LISTAGEM — cabeçalho, barra de integração, toolbar de filtros,
+   grade de tabela (divisórias verticais), barra de ações da seleção.
+   ========================================================================== */
+.ds-pagehd{ display:flex; align-items:center; gap:14px; margin:2px 0 15px; }
+.ds-pagehd .ds-sp{ flex:1; }
+.ds-crumb{ font-size:12px; color:var(--ds-faint); font-weight:600; letter-spacing:.02em; text-transform:uppercase; }
+
+/* barra discreta de situação da integração Syntech */
+.ds-syncbar{ display:flex; align-items:center; gap:12px; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:8px 14px; margin-bottom:14px; font-size:13px; color:var(--ds-ink-2); flex-wrap:wrap; }
+.ds-syncbar .ds-sdot{ width:9px; height:9px; border-radius:50%; flex:0 0 auto; }
+.ds-syncbar .ds-sk{ color:var(--ds-muted); } .ds-syncbar .ds-sp{ flex:1; }
+
+/* toolbar de filtros/pesquisa */
+.ds-toolbar{ display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:12px 14px; margin-bottom:14px; }
+.ds-toolbar .ds-grow{ flex:1 1 300px; min-width:240px; }
+.ds-toolbar .ds-sp{ flex:1; }
+
+/* grade de tabela de dados: use junto de .ds-table/.ds-colh/.ds-row.
+   A tela define as colunas por style={{gridTemplateColumns:...}}. Divisórias
+   verticais discretas entre as colunas + separadores horizontais fortes. */
+.ds-dt-row{ display:grid; column-gap:0; }
+.ds-dt-row.ds-h{ height:43px; } .ds-dt-row.ds-b{ height:51px; font-size:13.5px; color:var(--ds-ink-2); }
+.ds-dt-row > span{ display:flex; align-items:center; height:100%; padding:0 13px; border-right:1px solid var(--ds-colsep); overflow:hidden; min-width:0; }
+.ds-dt-row > span:last-child{ border-right:0; }
+.ds-dt-row.ds-h > span{ border-right-color:#c2ccd9; }
+.ds-dt-row .ds-c{ justify-content:center; } .ds-dt-row .ds-r{ justify-content:flex-end; }
+.ds-dt-row.ds-sel{ background:var(--ds-teal-soft) !important; }
+.ds-dt-row > span.ds-dt-cli{ flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; }
+.ds-dt-cli .ds-cn{ font-weight:600; color:var(--ds-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.ds-dt-cli .ds-cs{ color:var(--ds-muted); font-size:12.5px; }
+
+/* barra de ações da seleção (presa no rodapé da tabela) */
+.ds-actbar{ position:sticky; bottom:0; display:flex; align-items:center; gap:9px; background:var(--ds-surface); border:1px solid var(--ds-line); border-top:2px solid var(--ds-teal); border-radius:0 0 var(--ds-radius) var(--ds-radius); padding:10px 14px; margin-top:-1px; box-shadow:0 -6px 18px rgba(18,28,48,.06); flex-wrap:wrap; }
+.ds-actbar .ds-ai{ font-size:13px; color:var(--ds-ink-2); } .ds-actbar .ds-ai b{ color:var(--ds-ink); }
+.ds-actbar .ds-sp{ flex:1; }
+
+/* ============================================================================
+   FORMULÁRIO DESKTOP (dentro das janelas) — padrão definitivo do ERP.
+   ========================================================================== */
+.ds-fgrid{ display:grid; gap:13px 16px; }
+.ds-fgrid.ds-c2{ grid-template-columns:1fr 1fr; } .ds-fgrid.ds-c3{ grid-template-columns:1fr 1fr 1fr; } .ds-fgrid.ds-c4{ grid-template-columns:repeat(4,1fr); }
+.ds-seclab{ display:flex; align-items:center; gap:9px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--ds-navy); margin:4px 0 11px; }
+.ds-seclab::after{ content:""; flex:1; height:1px; background:var(--ds-line); }
+.ds-ro input, .ds-ro select, .ds-ro textarea{ background:var(--ds-raised) !important; color:var(--ds-ink-2) !important; border-style:dashed !important; }
+.ds-req{ color:var(--ds-red); font-weight:800; }
+.ds-vmsg{ font-size:12px; color:var(--ds-red); margin-top:5px; }
+
+/* cartão de opção (radio) bem marcado */
+.ds-radiocard{ display:flex; gap:10px; align-items:flex-start; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:11px 13px; cursor:pointer; background:var(--ds-surface); }
+.ds-radiocard.ds-on{ border-color:var(--ds-teal); box-shadow:inset 0 0 0 1px var(--ds-teal); background:var(--ds-teal-soft); }
+.ds-radiocard .ds-rdot{ width:18px; height:18px; border-radius:50%; border:2px solid #9aa3b2; flex:0 0 auto; margin-top:1px; position:relative; }
+.ds-radiocard.ds-on .ds-rdot{ border-color:var(--ds-teal); } .ds-radiocard.ds-on .ds-rdot::after{ content:""; position:absolute; inset:3px; border-radius:50%; background:var(--ds-teal); }
+.ds-radiocard .ds-rtx{ flex:1; } .ds-radiocard .ds-rt{ display:block; font-size:13.5px; font-weight:600; color:var(--ds-ink); } .ds-radiocard .ds-rd{ display:block; font-size:12.5px; color:var(--ds-muted); margin-top:3px; line-height:1.45; }
+
+/* faixa-resumo (números grandes de contexto) */
+.ds-summary{ display:flex; gap:22px; background:var(--ds-raised); border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:11px 15px; margin-bottom:14px; flex-wrap:wrap; }
+.ds-summary .ds-sv{ font-size:19px; font-weight:800; color:var(--ds-navy); line-height:1; }
+.ds-summary .ds-sl{ font-size:11.5px; color:var(--ds-muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; margin-top:4px; }
+
+/* tabela interna (dentro de janela) */
+.ds-itab{ width:100%; border-collapse:collapse; font-size:13px; }
+.ds-itab th{ background:var(--ds-colh); border-bottom:1px solid #b9c3d1; text-align:left; padding:8px 12px; font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#3d4553; white-space:nowrap; }
+.ds-itab th.ds-r, .ds-itab td.ds-r{ text-align:right; } .ds-itab th.ds-c, .ds-itab td.ds-c{ text-align:center; }
+.ds-itab td{ border-bottom:1px solid var(--ds-rowline); padding:9px 12px; color:var(--ds-ink-2); }
+.ds-itab tr:nth-child(even) td{ background:var(--ds-zebra); }
+.ds-itab .ds-ref{ font-weight:700; color:var(--ds-ink); font-variant-numeric:tabular-nums; }
+.ds-tag{ font-size:11px; font-weight:700; color:var(--ds-teal-ink); background:var(--ds-teal-soft); border-radius:4px; padding:1px 6px; margin-left:6px; }
+.ds-zero{ color:var(--ds-red); font-weight:700; }
+
+/* toggle (pílula de ligar/desligar uma opção) */
+.ds-toggle{ display:inline-flex; align-items:center; gap:9px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:7px 11px; font-size:13px; color:var(--ds-ink-2); background:var(--ds-surface); cursor:pointer; }
+.ds-toggle .ds-sw{ width:34px; height:20px; border-radius:999px; background:#c4ccd8; position:relative; flex:0 0 auto; transition:background .12s; }
+.ds-toggle .ds-sw::after{ content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:left .12s; }
+.ds-toggle.ds-on .ds-sw{ background:var(--ds-teal); } .ds-toggle.ds-on .ds-sw::after{ left:16px; }
+
+/* ============================================================================
+   JANELA DE CONFIRMAÇÃO PADRÃO (confirm/aviso/erro) — centralizada, fundo
+   escurecido SEM desfoque. No lugar de alert()/confirm()/prompt() do navegador.
+   ========================================================================== */
+.ds-dlg-bg{ position:fixed; inset:0; z-index:120; display:flex; align-items:center; justify-content:center; background:rgba(16,22,33,.55); padding:16px; }
+.ds-dlg{ width:440px; max-width:94vw; background:#fff; border-radius:var(--ds-radius); box-shadow:var(--ds-shadow-win); overflow:hidden; border:1px solid #b4bdcc; }
+.ds-dlg .ds-dh{ display:flex; align-items:center; gap:11px; padding:15px 18px 6px; }
+.ds-dlg .ds-dic{ width:38px; height:38px; border-radius:9px; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+.ds-dlg .ds-dt{ font-size:16px; font-weight:700; color:var(--ds-ink); }
+.ds-dlg .ds-db{ padding:4px 18px 16px 67px; font-size:13.5px; color:var(--ds-muted); line-height:1.5; }
+.ds-dlg .ds-df{ display:flex; justify-content:flex-end; gap:9px; padding:12px 16px; border-top:1px solid var(--ds-line); background:#fafbfd; }
