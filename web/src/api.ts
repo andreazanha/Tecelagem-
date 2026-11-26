@@ -807,6 +807,7 @@ export interface ErpPendente {
   id: string; numero_erp: string; cliente_nome: string; status: string;
   data_pedido: string | null; data_entrega: string | null; created_at: string;
   linhas: number; pecas: number;
+  cidade?: string | null; uf?: string | null; representante?: string | null;
 }
 export interface ReservaProtegida {
   id: string; erp_numero: number | null; cliente_nome: string | null; vendedor: string | null;

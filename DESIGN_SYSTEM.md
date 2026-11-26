@@ -58,8 +58,22 @@ genérico ou "feito por IA".
 | Formulário | `.ds-field` (label + input/select/textarea); busca: `.ds-search` |
 | Janela interna | `.ds-win` + `.ds-win-t` (`.ds-tt`, `.ds-mw`, `.ds-wc`, `.ds-cl`) + `.ds-win-tabs` (`.ds-tab`, `.ds-on`) + `.ds-win-body` + `.ds-win-foot` |
 | Título / rótulo | `.ds-title`, `.ds-h`, `.ds-label`, `.ds-muted`, `.ds-num` |
+| Cabeçalho de página | `.ds-pagehd` + `.ds-crumb` (migalha) + `.ds-title` |
+| Barra de integração (status compacto) | `.ds-syncbar` (`.ds-sdot`, `.ds-sk`, `.ds-sp`) |
+| Toolbar de filtros/pesquisa | `.ds-toolbar` (`.ds-grow`, `.ds-sp`) com `.ds-field`/`.ds-search` dentro |
+| Grade de tabela de dados (divisórias verticais) | `.ds-table` + `.ds-colh`/`.ds-row` + `.ds-dt-row` (`.ds-h`/`.ds-b`, `.ds-c`/`.ds-r`, `.ds-sel`, `.ds-dt-cli` com `.ds-cn`/`.ds-cs`). A tela define `gridTemplateColumns`. |
+| Barra de ações da seleção | `.ds-actbar` (`.ds-ai`, `.ds-sp`) |
+| Formulário desktop | `.ds-fgrid` (`.ds-c2`/`.ds-c3`/`.ds-c4`) + `.ds-seclab` (cabeçalho de seção) + `.ds-field` + `.ds-ro` (campo bloqueado) + `.ds-req` (obrigatório) + `.ds-vmsg` (validação) |
+| Cartão de opção (radio) | `.ds-radiocard` (`.ds-on`, `.ds-rdot`, `.ds-rtx`/`.ds-rt`/`.ds-rd`) |
+| Faixa-resumo (números de contexto) | `.ds-summary` (`.ds-sv`, `.ds-sl`) |
+| Tabela interna (dentro de janela) | `.ds-itab` (`.ds-r`/`.ds-c`, `.ds-ref`, `.ds-tag`, `.ds-zero`) |
+| Toggle (ligar/desligar opção) | `.ds-toggle` (`.ds-on`, `.ds-sw`) |
+| Confirmação / aviso / erro | **`dialog`** de `web/src/ds/dialog.tsx` → `.ds-dlg-bg` + `.ds-dlg` (centralizada, fundo escurecido sem desfoque). Monte `<DialogHost/>` uma vez. |
 
 **Ícones:** SVG simples (estilo Lucide), nunca emoji na interface nova.
+
+**Confirmações/avisos:** use SEMPRE `dialog.confirmar/.avisar/.erro/.sucesso` (janela padrão
+centralizada). **Nunca** `alert()`, `confirm()` ou `prompt()` do navegador, nem alerta no topo da tela.
 
 ## Como trabalhar (obrigatório)
 

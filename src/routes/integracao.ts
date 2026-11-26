@@ -486,11 +486,17 @@ integracao.post("/clientes-sync", async (c) => {
 // ── LISTA os pedidos do ERP aguardando conferência ──────────────────────────────
 integracao.get("/pendentes", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  // Cidade/UF e Representante vêm do CADASTRO do cliente (LEFT JOIN, só leitura — não altera
+  // regra, integração nem movimentação). Representante: usa o vendedor do pedido quando houver
+  // (pedido de rep); senão o representante do cadastro do cliente.
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.numero_erp, p.cliente_nome, p.status, p.data_pedido, p.data_entrega, p.created_at,
+            cl.cidade AS cidade, cl.uf AS uf,
+            COALESCE(NULLIF(TRIM(COALESCE(p.vendedor,'')),''), NULLIF(TRIM(COALESCE(cl.representante,'')),'')) AS representante,
             (SELECT COUNT(*) FROM pedido_itens i WHERE i.pedido_id = p.id) AS linhas,
             (SELECT COALESCE(SUM(i.qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas
        FROM pedidos p
+       LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_integracao,0) = 1 AND p.status IN ('aguardando_aprovacao','aguardando_explosao')
       ORDER BY p.created_at DESC, p.numero_erp DESC`
   ).all();

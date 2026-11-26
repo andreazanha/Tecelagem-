@@ -1,123 +1,207 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
+import { dialog } from "../ds/dialog";
 
 const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
 
 // Há quanto tempo foi a última sincronização (verde = fresco, laranja = atrasando, vermelho = parado).
 function haQuanto(ult: string | null, agoraIso: string): { txt: string; cor: string } {
-  if (!ult) return { txt: "nunca sincronizou", cor: "#b91c1c" };
+  if (!ult) return { txt: "nunca sincronizou", cor: "var(--ds-red)" };
   const t = new Date(ult.replace(" ", "T") + (ult.includes("Z") ? "" : "Z")).getTime();
   const now = new Date(agoraIso).getTime();
   const min = Math.max(0, Math.round((now - t) / 60000));
   const txt = min < 1 ? "agora mesmo" : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dia(s)`;
-  const cor = min <= 5 ? "#15803d" : min <= 30 ? "#b45309" : "#b91c1c";
+  const cor = min <= 5 ? "var(--ds-green)" : min <= 30 ? "var(--ds-orange)" : "var(--ds-red)";
   return { txt, cor };
 }
+
+// ─────────────────────── ícones (SVG estilo Lucide, sem emoji) ───────────────────────
+const IcoRefresh = (p: { s?: number }) => <svg width={p.s || 15} height={p.s || 15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5" /></svg>;
+const IcoBox = (p: { s?: number }) => <svg width={p.s || 15} height={p.s || 15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><path d="M3.3 7 12 12l8.7-5M12 22V12" /></svg>;
+const IcoSearch = (p: { s?: number }) => <svg width={p.s || 16} height={p.s || 16} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>;
+const IcoEye = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>;
+const IcoCheck = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>;
+const IcoX = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>;
+const IcoYarn = (p: { s?: number }) => <svg width={p.s || 15} height={p.s || 15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>;
+const IcoExpl = (p: { s?: number }) => <svg width={p.s || 15} height={p.s || 15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M12 2v6m0 8v6M4.9 4.9l4.2 4.2m5.8 5.8 4.2 4.2M2 12h6m8 0h6" /></svg>;
+const IcoPrinter = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5h20v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z" /></svg>;
+const IcoTrash = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></svg>;
+const IcoClose = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>;
+const IcoDoc = () => <svg width={16} height={16} fill="none" stroke="#9fb0cc" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /></svg>;
+
+// backdrop leve de janela interna (não escurece a tela toda)
+function Backdrop({ children, onFechar }: { children: ReactNode; onFechar: () => void }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "40px 16px", background: "rgba(23,37,63,.20)" }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      {children}
+    </div>
+  );
+}
+
+const GRID_COLS = "48px 96px minmax(230px,1.3fr) 158px 182px 112px 112px 88px 196px 110px";
+
+// visão de produção: capa+almofada do mesmo código base somam (não muda o pedido)
+type ItemIn = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number };
+type ItemProd = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number; _junta?: boolean };
+function codigoBase(ref: string | null): string { const r = String(ref || "").trim(); const m = r.match(/^(\d+)[A-Za-z]*$/); return m ? m[1] : r; }
+function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
+  const map = new Map<string, ItemProd & { _n: number }>();
+  const out: (ItemProd & { _n: number })[] = [];
+  for (const it of itens) {
+    const base = codigoBase(it.ref);
+    const modelo = String(it.produto || "").replace(/^\s*(CAPAS?|ALMOFADAS?)\s+/i, "").trim() || String(it.produto || "");
+    const q = Number(it.qtd) || 0;
+    const key = `${base}|${String(it.cor || "").toUpperCase()}|${String(it.tamanho || "").toUpperCase()}`;
+    let g = map.get(key);
+    if (!g) { g = { produto: modelo, ref: base, cor: it.cor, tamanho: it.tamanho, qtd: 0, valor_unit: 0, _n: 0 }; map.set(key, g); out.push(g); }
+    g.qtd += q; g._n += 1;
+  }
+  return out.map(({ _n, ...r }) => ({ ...r, _junta: _n > 1 }));
+}
+// KT/ED = pronta entrega (separação); demais = produção (tecelagem). Regra do CLAUDE.md §3.2.
+function classificaItens(itens: { ref: string | null }[]): { prod: boolean; pe: boolean; both: boolean } {
+  let prod = false, pe = false;
+  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
+  return { prod, pe, both: prod && pe };
+}
+function destinoRef(ref: string | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
 
 export function PedidosErp() {
   const [lista, setLista] = useState<ErpPendente[]>([]);
   const [carregando, setCarregando] = useState(true);
-  const [aberto, setAberto] = useState<string | null>(null);
-  const [detalhe, setDetalhe] = useState<ErpPendenteDetalhe | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [explodindo, setExplodindo] = useState(false);
   const [preparando, setPreparando] = useState(false);
-  // Tela de configuração (junto/separado) antes de Produzir/Explodir.
+  // filtros
+  const [busca, setBusca] = useState("");
+  const [fSit, setFSit] = useState<"todas" | "aguardando_aprovacao" | "aguardando_explosao">("todas");
+  const [fRep, setFRep] = useState("todos");
+  const [fPer, setFPer] = useState<"todos" | "30" | "mes">("todos");
+  // janelas
+  const [confWin, setConfWin] = useState<ErpPendente | null>(null);
+  const [estWin, setEstWin] = useState(false);
+  const [prodView, setProdView] = useState(true);
+  // config produzir/explodir
   type ConfigTela = { modo: "produzir" | "explodir"; pedidos: ErpPendente[]; temBoth: Record<string, boolean>; escolha: Record<string, "junto" | "separado"> };
   const [config, setConfig] = useState<ConfigTela | null>(null);
-  const [prodView, setProdView] = useState(true);  // junta capa+almofada (mesma peça na máquina)
-
-  // Para a PRODUÇÃO, capa e almofada do mesmo modelo+cor+tamanho são a MESMA peça
-  // tricotada (a almofada é a capa com enchimento). Junta as quantidades. Não muda o
-  // pedido — é só a visão de quanto tricotar. Peseira e demais ficam como estão.
-  type ItemIn = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number };
-  type ItemProd = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number; _junta?: boolean };
-  // Código "base" do produto: tira o sufixo de letra (A = almofada, C = capa) que só existe
-  // por limitação de cadastro no Syntech. 1091A / 1091C → 1091. KT/ED (pronta entrega) ficam.
-  function codigoBase(ref: string | null): string {
-    const r = String(ref || "").trim();
-    const m = r.match(/^(\d+)[A-Za-z]*$/);
-    return m ? m[1] : r;
-  }
-  // Visão de produção: capa e almofada do MESMO código base + cor + tamanho são a mesma peça
-  // tricotada → junta as quantidades e mostra só o código base (sem A/C). Não muda o pedido.
-  function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
-    const map = new Map<string, ItemProd & { _n: number }>();
-    const out: (ItemProd & { _n: number })[] = [];
-    for (const it of itens) {
-      const base = codigoBase(it.ref);
-      const modelo = String(it.produto || "").replace(/^\s*(CAPAS?|ALMOFADAS?)\s+/i, "").trim() || String(it.produto || "");
-      const q = Number(it.qtd) || 0;
-      const key = `${base}|${String(it.cor || "").toUpperCase()}|${String(it.tamanho || "").toUpperCase()}`;
-      let g = map.get(key);
-      if (!g) { g = { produto: modelo, ref: base, cor: it.cor, tamanho: it.tamanho, qtd: 0, valor_unit: 0, _n: 0 }; map.set(key, g); out.push(g); }
-      g.qtd += q; g._n += 1;
-    }
-    return out.map(({ _n, ...r }) => ({ ...r, _junta: _n > 1 }));
-  }
 
   function carregar() { setCarregando(true); api.erpPendentes().then(setLista).catch(() => setLista([])).finally(() => { setCarregando(false); setSel(new Set()); }); }
   useEffect(carregar, []);
+  function toast(t: string) { setMsg(t); setTimeout(() => setMsg(""), 4000); }
 
-  // Status da sincronização de estoque (pra saber se o espelho do Syntech está atualizando).
+  // sincronização do espelho de estoque do Syntech
   const [sync, setSync] = useState<{ estoque: { itens: number; atualizado_em: string | null }; diag?: { proc?: string; com_cor?: number; sem_detalhe?: number; itens?: number; produtos?: number; erro?: string; em?: string } | null; agora: string } | null>(null);
   const carregarSync = () => api.erpSyncStatus().then(setSync).catch(() => setSync(null));
   useEffect(() => { carregarSync(); }, []);
 
-  // Busca o estoque espelhado por cor (pra conferir o que a ponte trouxe do Syntech).
+  // busca / diagnóstico de estoque
   const [estBusca, setEstBusca] = useState("");
   const [estRows, setEstRows] = useState<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; saldo: number; atualizado_em: string }[] | null>(null);
   const [estLoad, setEstLoad] = useState(false);
-  function buscarEstoque() {
-    const b = estBusca.trim(); if (!b) { setEstRows(null); return; }
-    setEstLoad(true);
-    api.erpEstoque({ busca: b }).then((r) => setEstRows(r)).catch(() => setEstRows([])).finally(() => setEstLoad(false));
-  }
-
-  // Diagnóstico de kit: mostra a receita + saldo por cor/tamanho de cada peça.
+  function buscarEstoque() { const b = estBusca.trim(); if (!b) { setEstRows(null); return; } setEstLoad(true); api.erpEstoque({ busca: b }).then(setEstRows).catch(() => setEstRows([])).finally(() => setEstLoad(false)); }
   const [diag, setDiag] = useState<Awaited<ReturnType<typeof api.erpDiagProduto>> | null>(null);
   const [diagLoad, setDiagLoad] = useState(false);
-  function rodarDiag() {
-    const b = estBusca.trim() || "balls";
-    setDiagLoad(true);
-    api.erpDiagProduto(b).then((r) => setDiag(r)).catch(() => setDiag(null)).finally(() => setDiagLoad(false));
+  function rodarDiag() { const b = estBusca.trim() || "balls"; setDiagLoad(true); api.erpDiagProduto(b).then(setDiag).catch(() => setDiag(null)).finally(() => setDiagLoad(false)); }
+  async function zerarEspelho() {
+    if (!(await dialog.confirmar({ titulo: "Zerar o espelho de estoque?", texto: "O espelho de estoque do Syntech será apagado. Em ~2 minutos a ponte repõe tudo automaticamente, já com a correção de cor. Durante esse tempo o catálogo pode mostrar produtos como indisponíveis.", okLabel: "Zerar espelho", perigo: true }))) return;
+    try { await api.erpEstoqueReset(); setTimeout(carregarSync, 500); dialog.sucesso("Estoque zerado.", "Em ~2 min a ponte repõe tudo."); }
+    catch { dialog.erro("Não consegui zerar o espelho."); }
   }
 
   const toggleSel = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const removeSel = (id: string) => setSel((s) => { if (!s.has(id)) return s; const n = new Set(s); n.delete(id); return n; });
 
-  async function abrir(id: string) {
-    if (aberto === id) { setAberto(null); setDetalhe(null); return; }
-    setAberto(id); setDetalhe(null);
-    try { setDetalhe(await api.erpPendenteDetalhe(id)); } catch { /* ignore */ }
-  }
-  async function aprovar(p: ErpPendente) {
-    if (!confirm(`Produzir o pedido ${p.numero_erp} (${p.cliente_nome})? Vai pra produção.`)) return;
-    setOcupado(p.id);
-    try { await api.erpAprovar(p.id); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); setMsg(`✓ Pedido ${p.numero_erp} foi pra produção.`); setTimeout(() => setMsg(""), 4000); }
-    catch { alert("Não consegui enviar pra produção."); }
+  // ── derivados ──
+  const pendentes = lista.filter((p) => p.status === "aguardando_aprovacao");
+  const aceitos = lista.filter((p) => p.status === "aguardando_explosao");
+  const totPecasFila = lista.reduce((s, p) => s + (Number(p.pecas) || 0), 0);
+  const representantes = useMemo(() => Array.from(new Set(lista.map((p) => (p.representante || "").trim()).filter(Boolean))).sort(), [lista]);
+  const temFiltro = busca.trim() !== "" || fSit !== "todas" || fRep !== "todos" || fPer !== "todos";
+  const filtrados = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const agora = Date.now();
+    return lista.filter((p) => {
+      if (fSit !== "todas" && p.status !== fSit) return false;
+      if (fRep !== "todos" && (p.representante || "") !== fRep) return false;
+      if (q && !(`${p.numero_erp}`.toLowerCase().includes(q) || (p.cliente_nome || "").toLowerCase().includes(q))) return false;
+      if (fPer !== "todos") {
+        const d = p.data_pedido ? new Date(p.data_pedido.replace(" ", "T")).getTime() : NaN;
+        if (!Number.isFinite(d)) return false;
+        if (fPer === "30" && agora - d > 30 * 86400000) return false;
+        if (fPer === "mes") { const dt = new Date(d), n = new Date(); if (dt.getMonth() !== n.getMonth() || dt.getFullYear() !== n.getFullYear()) return false; }
+      }
+      return true;
+    });
+  }, [lista, busca, fSit, fRep, fPer]);
+
+  const selecionados = lista.filter((p) => sel.has(p.id));
+  const totPecasSel = selecionados.reduce((s, p) => s + (Number(p.pecas) || 0), 0);
+  const podeAceitar = selecionados.some((p) => p.status === "aguardando_aprovacao");
+  const limparFiltros = () => { setBusca(""); setFSit("todas"); setFRep("todos"); setFPer("todos"); };
+
+  function toggleSitKpi(v: "aguardando_aprovacao" | "aguardando_explosao") { setFSit((cur) => (cur === v ? "todas" : v)); }
+
+  // ── ações (regras preservadas) ──
+  async function aceitarUm(p: ErpPendente) { await api.erpAceitar(p.id); setLista((xs) => xs.map((x) => x.id === p.id ? { ...x, status: "aguardando_explosao" } : x)); }
+  async function aceitarSel() {
+    const alvo = selecionados.filter((p) => p.status === "aguardando_aprovacao");
+    if (!alvo.length) return;
+    setOcupado("__sel__");
+    try { for (const p of alvo) await aceitarUm(p); toast(`${alvo.length} pedido(s) aceito(s) — guardado(s) pra explodir depois.`); }
+    catch { dialog.erro("Não consegui aceitar."); }
     finally { setOcupado(null); }
   }
-  async function aceitar(p: ErpPendente) {
-    setOcupado(p.id);
-    try { await api.erpAceitar(p.id); setLista((xs) => xs.map((x) => x.id === p.id ? { ...x, status: "aguardando_explosao" } : x)); setMsg(`📥 Pedido ${p.numero_erp} aceito — guardado pra explodir depois.`); setTimeout(() => setMsg(""), 4000); }
-    catch { alert("Não consegui aceitar."); }
+  async function recusarSel() {
+    if (!selecionados.length) return;
+    const nums = selecionados.map((p) => p.numero_erp).join(", ");
+    if (!(await dialog.confirmar({ titulo: selecionados.length === 1 ? `Recusar o pedido ${nums}?` : `Recusar ${selecionados.length} pedidos?`, texto: `${selecionados.length === 1 ? "Ele" : "Eles"} NÃO ${selecionados.length === 1 ? "entra" : "entram"} na produção e ${selecionados.length === 1 ? "será removido" : "serão removidos"} da fila. (${nums})`, okLabel: "Recusar", perigo: true }))) return;
+    setOcupado("__sel__");
+    try { for (const p of selecionados) { await api.erpRecusar(p.id); } const ids = new Set(selecionados.map((p) => p.id)); setLista((xs) => xs.filter((x) => !ids.has(x.id))); setSel(new Set()); toast(`${selecionados.length} pedido(s) recusado(s).`); }
+    catch { dialog.erro("Não consegui recusar."); }
     finally { setOcupado(null); }
   }
-  async function recusar(p: ErpPendente) {
-    if (!confirm(`Recusar/descartar o pedido ${p.numero_erp} (${p.cliente_nome})? Ele NÃO entra na produção e será removido.`)) return;
-    setOcupado(p.id);
-    try { await api.erpRecusar(p.id); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); setMsg(`Pedido ${p.numero_erp} recusado.`); setTimeout(() => setMsg(""), 4000); }
-    catch { alert("Não consegui recusar."); }
-    finally { setOcupado(null); }
+
+  // Abre a config (junto/separado) — NÃO grava nada. Só lê os itens pra saber se tem os 2 tipos.
+  async function abrirProduzir(peds: ErpPendente[]) {
+    if (!peds.length) return;
+    setPreparando(true);
+    try {
+      const dets = await Promise.all(peds.map((p) => api.erpPendenteDetalhe(p.id).catch(() => null)));
+      const temBoth: Record<string, boolean> = {};
+      const escolha: Record<string, "junto" | "separado"> = {};
+      peds.forEach((p, i) => { if (classificaItens(dets[i]?.itens || []).both) { temBoth[p.id] = true; escolha[p.id] = "junto"; } });
+      setConfig({ modo: peds.length === 1 ? "produzir" : "explodir", pedidos: peds, temBoth, escolha });
+    } finally { setPreparando(false); }
   }
-  // Abre o pedido numa página limpa (documento) pra visualizar/imprimir/salvar em PDF.
+  const setEscolha = (id: string, v: "junto" | "separado") => setConfig((c) => c && { ...c, escolha: { ...c.escolha, [id]: v } });
+  const totConfig = config ? config.pedidos.reduce((s, p) => s + (Number(p.pecas) || 0), 0) : 0;
+  async function confirmarConfig() {
+    if (!config) return;
+    const cfg = config; setConfig(null);
+    if (cfg.modo === "produzir") {
+      const p = cfg.pedidos[0]; setOcupado(p.id);
+      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); toast(`Pedido ${p.numero_erp} foi pra produção.`); }
+      catch { dialog.erro("Não consegui enviar pra produção."); }
+      finally { setOcupado(null); }
+    } else {
+      const ids = cfg.pedidos.map((p) => p.id);
+      const entregas: Record<string, string> = {};
+      for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
+      setExplodindo(true);
+      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); toast(`${r.pedidos} pedidos explodidos na Explosão ${r.codigo_pai}.`); }
+      catch { dialog.erro("Não consegui explodir juntos."); }
+      finally { setExplodindo(false); }
+    }
+  }
+
+  // Documento imprimível (inalterado, só sem emoji no aviso).
   function escH(s: unknown) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-  async function visualizar(p: ErpPendente) {
-    const d = (aberto === p.id && detalhe) ? detalhe : await api.erpPendenteDetalhe(p.id).catch(() => null);
-    if (!d) { alert("Não consegui carregar os itens do pedido."); return; }
+  async function visualizar(p: ErpPendente, det?: ErpPendenteDetalhe | null) {
+    const d = det || await api.erpPendenteDetalhe(p.id).catch(() => null);
+    if (!d) { dialog.erro("Não consegui carregar os itens do pedido."); return; }
     const itens: ItemProd[] = prodView ? juntarCapaAlmofada(d.itens) : d.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, valor_unit: 0 }));
     const totPec = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
     const rows = itens.map((it) => { const q = Number(it.qtd) || 0; return `<tr><td class="b">${escH(it.produto)}${it._junta ? '<span class="tag">capa+almofada</span>' : ""}</td><td class="m">${escH(it.ref || "—")}</td><td>${escH(it.cor || "—")}</td><td>${escH(it.tamanho || "—")}</td><td class="n">${q}</td></tr>`; }).join("");
@@ -140,296 +224,340 @@ export function PedidosErp() {
       .pr{background:#ae5033;color:#fff}
       @media print{ body{background:#fff;padding:0} .doc{box-shadow:none;border-radius:0;max-width:none} .acts{display:none} }
     </style></head><body>
-      <div class="acts"><button class="pr" onclick="window.print()">🖨️ Imprimir / Salvar PDF</button></div>
+      <div class="acts"><button class="pr" onclick="window.print()">Imprimir / Salvar PDF</button></div>
       <div class="doc">
         <div class="hd">
           <div class="logo">BIG TRICOT<small>Pedido para produção</small></div>
           <div class="meta"><b>Pedido nº ${escH(p.numero_erp)}</b><br>${escH(p.cliente_nome || "")}<br>Pedido: ${escH(dataBR(p.data_pedido))}${p.data_entrega ? `<br>Entrega: ${escH(dataBR(p.data_entrega))}` : ""}</div>
         </div>
-        ${prodView ? '<div style="font-size:12px;color:#8a8278;margin-bottom:6px">🧶 Visão de produção — capa e almofada do mesmo modelo/cor/tamanho estão somadas.</div>' : ""}
+        ${prodView ? '<div style="font-size:12px;color:#8a8278;margin-bottom:6px">Visão de produção — capa e almofada do mesmo modelo/cor/tamanho estão somadas.</div>' : ""}
         <table><thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th class="n">Qtd</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr><td colspan="4">Total · ${totPec} peça(s)</td><td class="n">${totPec}</td></tr></tfoot></table>
       </div>
     </body></html>`;
     const win = window.open("", "_blank");
-    if (!win) { alert("O navegador bloqueou a janela. Permita pop-ups pra visualizar o pedido."); return; }
+    if (!win) { dialog.erro("O navegador bloqueou a janela.", "Permita pop-ups pra visualizar/imprimir o pedido."); return; }
     win.document.open(); win.document.write(html); win.document.close();
   }
-  const pendentes = lista.filter((p) => p.status === "aguardando_aprovacao");
-  const aceitos = lista.filter((p) => p.status === "aguardando_explosao");
-  // Seleção: pedidos marcados + total de peças (recalcula sozinho ao marcar/desmarcar).
-  // Usa a contagem que já vem do backend (p.pecas = soma das qtd), sem duplicar.
-  const selecionados = lista.filter((p) => sel.has(p.id));
-  const totPecasSel = selecionados.reduce((s, p) => s + (Number(p.pecas) || 0), 0);
-  // Identifica, pelos itens, se o pedido tem PRODUÇÃO e/ou PRONTA ENTREGA (código KT/ED).
-  function classificaItens(itens: { ref: string | null }[]): { prod: boolean; pe: boolean; both: boolean } {
-    let prod = false, pe = false;
-    for (const it of itens) {
-      const r = String(it.ref || "").toUpperCase().trim();
-      if (r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true;
-    }
-    return { prod, pe, both: prod && pe };
-  }
-  // PRODUZIR (1 pedido): SEMPRE abre a tela de configuração (confirmação explícita).
-  // NUNCA aprova direto — a aprovação / criação de OP só acontece quando a pessoa clica no
-  // botão "Produzir" DENTRO da tela de config (confirmarConfig). Abrir a config não grava nada:
-  // é só estado de tela (setConfig) depois de LER os itens (erpPendenteDetalhe, consulta).
-  // O junto/separado só aparece quando o pedido tem produção E pronta entrega (temBoth).
-  async function produzirUm() {
-    if (selecionados.length !== 1) return;
-    const p = selecionados[0];
-    setPreparando(true);
-    try {
-      const det = await api.erpPendenteDetalhe(p.id).catch(() => null);
-      const both = classificaItens(det?.itens || []).both;
-      setConfig({ modo: "produzir", pedidos: [p], temBoth: { [p.id]: both }, escolha: { [p.id]: "junto" } });
-    } finally { setPreparando(false); }
-  }
-  // EXPLODIR (2+): abre a tela de config (envio junto/separado por pedido que tiver os 2 tipos).
-  async function explodirConfig() {
-    const peds = lista.filter((p) => sel.has(p.id));
-    if (peds.length < 2) return;
-    setPreparando(true);
-    try {
-      const dets = await Promise.all(peds.map((p) => api.erpPendenteDetalhe(p.id).catch(() => null)));
-      const temBoth: Record<string, boolean> = {};
-      const escolha: Record<string, "junto" | "separado"> = {};
-      peds.forEach((p, i) => { if (classificaItens(dets[i]?.itens || []).both) { temBoth[p.id] = true; escolha[p.id] = "junto"; } });
-      setConfig({ modo: "explodir", pedidos: peds, temBoth, escolha });
-    } finally { setPreparando(false); }
-  }
-  const setEscolha = (id: string, v: "junto" | "separado") => setConfig((c) => c && { ...c, escolha: { ...c.escolha, [id]: v } });
-  // Confirma a tela de config: dispara produzir (1) ou explodir (2+) com as escolhas.
-  async function confirmarConfig() {
-    if (!config) return;
-    const cfg = config;
-    setConfig(null);
-    if (cfg.modo === "produzir") {
-      const p = cfg.pedidos[0];
-      setOcupado(p.id);
-      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); setMsg(`✓ Pedido ${p.numero_erp} foi pra produção.`); setTimeout(() => setMsg(""), 4000); }
-      catch { alert("Não consegui enviar pra produção."); }
-      finally { setOcupado(null); }
-    } else {
-      const ids = cfg.pedidos.map((p) => p.id);
-      const entregas: Record<string, string> = {};
-      for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
-      setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); setLista((xs) => xs.filter((x) => !sel.has(x.id))); setSel(new Set()); setMsg(`✓ ${r.pedidos} pedidos explodidos na Explosão ${r.codigo_pai}.`); setTimeout(() => setMsg(""), 5000); }
-      catch { alert("Não consegui explodir juntos."); }
-      finally { setExplodindo(false); }
-    }
-  }
-  const totConfig = config ? config.pedidos.reduce((s, p) => s + (Number(p.pecas) || 0), 0) : 0;
 
-  function Card({ p, held }: { p: ErpPendente; held: boolean }) {
-    return (
-      <div className="card pad">
-        <div className="row-gap" style={{ alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <input type="checkbox" checked={sel.has(p.id)} onChange={() => toggleSel(p.id)} title="Selecionar pra explodir junto" style={{ width: 18, height: 18, cursor: "pointer" }} />
-          <div style={{ flex: 1, minWidth: 220 }}>
-            <div style={{ fontWeight: 800, fontSize: 16 }}>{p.numero_erp} <span className="muted" style={{ fontWeight: 400 }}>· {p.cliente_nome}</span></div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              {p.linhas} linha(s) · <b>{p.pecas}</b> peça(s) · pedido {dataBR(p.data_pedido)}{p.data_entrega ? ` · entrega ${dataBR(p.data_entrega)}` : ""}
-            </div>
-          </div>
-          <button className="btn btn-soft" style={{ padding: "7px 12px" }} onClick={() => abrir(p.id)}>{aberto === p.id ? "Ocultar itens" : "👁 Conferir itens"}</button>
-          <button className="btn btn-soft" style={{ padding: "7px 12px" }} onClick={() => visualizar(p)}>📄 Visualizar pedido</button>
-          <button className="btn btn-ok" style={{ padding: "7px 12px" }} disabled={ocupado === p.id} onClick={() => aprovar(p)}>{ocupado === p.id ? "…" : (held ? "💥 Explodir" : "✓ Aprovar e explodir")}</button>
-          {!held && <button className="btn btn-soft" style={{ padding: "7px 12px" }} disabled={ocupado === p.id} onClick={() => aceitar(p)}>📥 Aceitar (segurar)</button>}
-          <button className="btn btn-danger" style={{ padding: "7px 12px" }} disabled={ocupado === p.id} onClick={() => recusar(p)}>✗ Recusar</button>
-        </div>
+  const situacaoBadge = (status: string) => status === "aguardando_explosao"
+    ? <span className="ds-chip-expl"><IcoExpl s={11} />Aceito · explosão</span>
+    : <span className="ds-badge ds-tec">A conferir</span>;
+  const cidadeUf = (p: ErpPendente) => { const c = (p.cidade || "").trim(); const u = (p.uf || "").trim(); return c || u ? `${c}${c && u ? "/" : ""}${u}` : "—"; };
 
-        {aberto === p.id && (
-          <div style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-            {!detalhe ? <p className="muted">Carregando itens…</p> : (
-              <>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, marginBottom: 8, cursor: "pointer" }}>
-                  <input type="checkbox" checked={prodView} onChange={(e) => setProdView(e.target.checked)} style={{ width: 16, height: 16, cursor: "pointer" }} />
-                  🧶 <b>Juntar capa + almofada</b> <span className="muted">(visão de produção — mesma peça na máquina)</span>
-                </label>
-                <div style={{ overflowX: "auto" }}>
-                  <table className="table" style={{ minWidth: 520 }}>
-                    <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="num">Qtd</th></tr></thead>
-                    <tbody>
-                      {(prodView ? juntarCapaAlmofada(detalhe.itens) : detalhe.itens).map((it, i) => (
-                        <tr key={i}>
-                          <td className="strong">{it.produto}{(it as ItemProd)._junta ? <span className="muted" style={{ fontWeight: 400, fontSize: 11 }}> · capa+almofada</span> : null}</td>
-                          <td className="muted">{it.ref || "—"}</td>
-                          <td>{it.cor || "—"}</td><td>{it.tamanho || "—"}</td>
-                          <td className="num" style={{ fontWeight: 700 }}>{it.qtd}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
+  const cabecalho = (
+    <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: GRID_COLS }}>
+      <span className="ds-c"><input type="checkbox" className="ds-chkbox" checked={filtrados.length > 0 && filtrados.every((p) => sel.has(p.id))}
+        onChange={(e) => setSel(e.target.checked ? new Set(filtrados.map((p) => p.id)) : new Set())} title="Selecionar todos" style={{ width: 17, height: 17, cursor: "pointer" }} /></span>
+      <span>Nº</span><span>Cliente</span><span>Cidade/UF</span><span>Representante</span><span>Emissão</span><span>Entrega</span><span className="ds-r">Peças</span><span>Situação</span><span className="ds-c">Ações</span>
+    </div>
+  );
 
   return (
     <>
-      <div className="page-head"><div><h1>Pedidos Syntech</h1><div className="breadcrumb">PCP › Pedidos Syntech (conferência)</div></div>
-        <button className="btn btn-soft" onClick={carregar}>↻ Atualizar</button>
+      <div className="ds-pagehd">
+        <div><div className="ds-crumb">PCP › Pedidos Syntech</div><h1 className="ds-title">Pedidos Syntech</h1></div>
+        <span className="ds-sp" />
       </div>
 
-      {sync && (() => { const s = haQuanto(sync.estoque.atualizado_em, sync.agora); return (
-        <div className="card pad" style={{ marginBottom: 14, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
-          <span style={{ width: 10, height: 10, borderRadius: "50%", background: s.cor, display: "inline-block", flex: "0 0 auto" }} />
-          <span>📦 <b>Estoque do Syntech:</b> {sync.estoque.itens.toLocaleString("pt-BR")} itens no espelho · <b style={{ color: s.cor }}>última atualização {s.txt}</b>{sync.estoque.atualizado_em ? <span className="muted"> ({dataBR(sync.estoque.atualizado_em)})</span> : null}</span>
-          <button className="btn btn-soft" style={{ marginLeft: "auto", fontSize: 12 }} onClick={carregarSync}>↻ Checar estoque</button>
-          <button className="btn btn-soft" style={{ fontSize: 12, color: "#b91c1c" }} title="Apaga o estoque espelhado; a ponte repõe tudo na próxima rodada"
-            onClick={() => { if (confirm("Zerar o estoque espelhado?\n\nA ponte vai repor tudo na próxima rodada (~2 min), já com a correção de cor. Durante esse tempo o catálogo pode mostrar os produtos como indisponíveis.")) api.erpEstoqueReset().then(() => { setTimeout(carregarSync, 500); alert("Estoque zerado. Em ~2 min a ponte repõe tudo."); }).catch(() => alert("Não consegui zerar.")); }}>🧹 Zerar espelho</button>
-          {sync.diag ? (
-            <div style={{ width: "100%", fontSize: 12, color: "#64748b" }}>
-              Sincronização por cor: <b style={{ color: (sync.diag.com_cor || 0) > 0 ? "#15803d" : "#b91c1c" }}>{sync.diag.com_cor || 0}</b> produto(s) com estoque por cor
-              {(sync.diag.sem_detalhe || 0) > 0 ? <> · <b style={{ color: "#b45309" }}>{sync.diag.sem_detalhe}</b> sem detalhe</> : null}
-              {" · "}{sync.diag.itens || 0} linha(s){sync.diag.produtos ? <> de {sync.diag.produtos} produto(s)</> : null}
-              {sync.diag.erro ? <div style={{ color: "#b91c1c", marginTop: 2 }}>último erro: {sync.diag.erro}</div> : null}
-            </div>
-          ) : null}
-          <div style={{ display: "flex", gap: 6, alignItems: "center", width: "100%", marginTop: 6 }}>
-            <input value={estBusca} placeholder="Conferir estoque por cor: digite o nome ou código do produto…" style={{ flex: 1, padding: "6px 10px", fontSize: 13 }}
-              onChange={(e) => setEstBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") buscarEstoque(); }} />
-            <button className="btn btn-soft" style={{ fontSize: 12 }} disabled={estLoad} onClick={buscarEstoque}>{estLoad ? "…" : "🔍 Buscar"}</button>
-            <button className="btn btn-soft" style={{ fontSize: 12 }} disabled={diagLoad} onClick={rodarDiag} title="Mostra a receita do kit e o saldo por cor/tamanho de cada peça">{diagLoad ? "…" : "🧩 Diagnóstico kit"}</button>
-          </div>
-          {diag != null && (
-            <div style={{ width: "100%", marginTop: 8, background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8, padding: "10px 12px" }}>
-              <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>🧩 Diagnóstico de "{diag.busca}"</div>
-              <div style={{ fontSize: 12, color: "#555", marginBottom: 4 }}>Produtos (erp_produtos):</div>
-              <table className="table" style={{ fontSize: 12, marginBottom: 10 }}>
-                <thead><tr><th>Ref</th><th>Nome</th><th className="num">Est. geral</th><th className="num">#cores</th><th className="num">#tam</th><th>inativo</th></tr></thead>
-                <tbody>{diag.produtos.map((p, i) => {
-                  let nc = 0, nt = 0; try { nc = (JSON.parse(p.cores || "[]") as unknown[]).length; } catch { /* */ } try { nt = (JSON.parse(p.tamanhos || "[]") as unknown[]).length; } catch { /* */ }
-                  return <tr key={i}><td className="strong">{p.ref}</td><td>{p.nome}</td><td className="num">{p.estoque_geral ?? "—"}</td><td className="num">{nc}</td><td className="num">{nt}</td><td>{p.inativo ? "sim" : "não"}</td></tr>;
-                })}</tbody>
-              </table>
-              <div style={{ fontSize: 12, color: "#555", marginBottom: 4 }}>Receita do(s) kit(s):</div>
-              <table className="table" style={{ fontSize: 12, marginBottom: 10 }}>
-                <thead><tr><th>Kit</th><th>Componente</th><th className="num">Qtd</th><th>Tam</th></tr></thead>
-                <tbody>{diag.receita.length ? diag.receita.map((r, i) => <tr key={i}><td className="strong">{r.kit_ref}</td><td>{r.componente_ref}</td><td className="num">{r.quantidade}</td><td>{r.tamanho || "—"}</td></tr>) : <tr><td colSpan={4} className="muted">nenhum kit</td></tr>}</tbody>
-              </table>
-              <div style={{ fontSize: 12, color: "#555", marginBottom: 4 }}>Saldo por cor e tamanho de cada peça (erp_estoque):</div>
-              {Object.keys(diag.estoque_por_peca).length === 0 && <div className="muted" style={{ fontSize: 12 }}>nenhuma peça com saldo no espelho</div>}
-              {Object.entries(diag.estoque_por_peca).map(([ref, rows]) => (
-                <div key={ref} style={{ marginBottom: 8 }}>
-                  <div style={{ fontWeight: 700, fontSize: 12.5 }}>{ref} <span className="muted" style={{ fontWeight: 400 }}>({rows.length} linha{rows.length === 1 ? "" : "s"})</span></div>
-                  <table className="table" style={{ fontSize: 12 }}>
-                    <thead><tr><th>Tam.</th><th>Cor</th><th className="num">Saldo</th></tr></thead>
-                    <tbody>{rows.map((e, i) => <tr key={i}><td>{e.tamanho || "—"}</td><td>{e.cor || "—"}</td><td className="num" style={{ fontWeight: 700 }}>{(Number(e.saldo) || 0).toLocaleString("pt-BR")}</td></tr>)}</tbody>
-                  </table>
-                </div>
-              ))}
-              {diag.pecas_sem_espelho.length > 0 && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 4 }}>Peças SEM saldo no espelho (não espelhadas por cor): {diag.pecas_sem_espelho.join(", ")}</div>}
-            </div>
-          )}
-          {estRows != null ? (
-            <div style={{ width: "100%", marginTop: 4 }}>
-              {estRows.length === 0 ? (
-                <div className="muted" style={{ fontSize: 12.5 }}>Nada no espelho para "{estBusca}". Se o produto existe no Syntech com estoque, a ponte ainda não trouxe o saldo por cor dele.</div>
-              ) : (
-                <table className="table" style={{ fontSize: 12.5 }}>
-                  <thead><tr><th>Produto</th><th>Cód.</th><th>Cor</th><th>Tam.</th><th className="num">Saldo</th><th>Atualizado</th></tr></thead>
-                  <tbody>
-                    {estRows.slice(0, 60).map((r, i) => (
-                      <tr key={i}><td>{r.produto || "—"}</td><td className="strong">{r.ref || "—"}</td><td>{r.cor || "—"}</td><td>{r.tamanho || "—"}</td><td className="num" style={{ fontWeight: 700 }}>{(Number(r.saldo) || 0).toLocaleString("pt-BR")}</td><td className="muted">{dataBR(r.atualizado_em)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          ) : null}
+      {/* indicadores (A conferir / Aceitos funcionam como filtro) */}
+      <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
+        <button className={"ds-kpi" + (fSit === "aguardando_aprovacao" ? " ds-on" : "")} onClick={() => toggleSitKpi("aguardando_aprovacao")}>
+          <span className="ds-ic ds-ic-blue"><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M9 11l3 3 8-8" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">A conferir</span><span className="ds-kn" style={{ color: "var(--ds-blue)" }}>{pendentes.length}</span></span>
+        </button>
+        <button className={"ds-kpi" + (fSit === "aguardando_explosao" ? " ds-on" : "")} onClick={() => toggleSitKpi("aguardando_explosao")}>
+          <span className="ds-ic" style={{ background: "var(--ds-amber-soft)", color: "var(--ds-amber)" }}><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M10 9v6M14 9v6" /><rect x="3" y="4" width="18" height="16" rx="2" /></svg></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Aceitos (aguard. explosão)</span><span className="ds-kn" style={{ color: "var(--ds-amber)" }}>{aceitos.length}</span></span>
+        </button>
+        <div className="ds-kpi" style={{ cursor: "default" }}>
+          <span className="ds-ic ds-ic-teal"><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /><path d="M8 6v12" /></svg></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Selecionados</span><span className="ds-kn" style={{ color: "var(--ds-teal)" }}>{sel.size}</span></span>
+        </div>
+        <div className="ds-kpi" style={{ cursor: "default" }}>
+          <span className="ds-ic ds-ic-green"><IcoYarn s={22} /></span>
+          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Peças na fila</span><span className="ds-kn" style={{ color: "var(--ds-green)" }}>{totPecasFila}</span></span>
+        </div>
+      </div>
+
+      {/* barra compacta de integração */}
+      {(() => { const s = sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null; return (
+        <div className="ds-syncbar">
+          <span className="ds-sdot" style={{ background: s?.cor || "var(--ds-faint)", boxShadow: "0 0 0 3px rgba(23,37,63,.06)" }} />
+          <span><b>Integração Syntech</b> {sync ? <span className="ds-sk">· última sincronização {s?.txt}</span> : <span className="ds-sk">· carregando…</span>}</span>
+          {sync ? <span className="ds-sk">· espelho de estoque: <b className="ds-num">{sync.estoque.itens.toLocaleString("pt-BR")}</b> itens{sync.estoque.atualizado_em ? <> · {dataBR(sync.estoque.atualizado_em)}</> : null}</span> : null}
+          <span className="ds-sp" />
+          <button className="ds-btn ds-sm ds-ghost" onClick={carregarSync}><IcoRefresh s={14} />Checar agora</button>
+          <button className="ds-btn ds-sm ds-sec" onClick={() => setEstWin(true)}><IcoBox s={14} />Consultar estoque</button>
         </div>
       ); })()}
 
-      <div className="card pad" style={{ marginBottom: 14, background: "#f8fafc", borderStyle: "dashed" }}>
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-          Pedidos vindos do ERP (Syntech) chegam aqui <b>antes</b> da produção. Você pode:
-          <b style={{ color: "#16a34a" }}> ✓ Aprovar e explodir</b> (vai pra produção agora),
-          <b> 📥 Aceitar (segurar)</b> (guarda pra explodir depois — bom pra juntar pedidos pequenos),
-          ou <b style={{ color: "#dc2626" }}>✗ Recusar</b> (descarta). Marque vários e use <b>💥 Explodir juntos</b> pra render mais na tecelagem.
-        </p>
+      {/* toolbar de filtros */}
+      <div className="ds-toolbar">
+        <div className="ds-field ds-grow"><label>Pesquisar por número ou cliente</label>
+          <div className="ds-search"><IcoSearch /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Ex.: 10482 ou Casa Bella" /></div>
+        </div>
+        <div className="ds-field" style={{ width: 160 }}><label>Situação</label>
+          <select value={fSit} onChange={(e) => setFSit(e.target.value as typeof fSit)}><option value="todas">Todas</option><option value="aguardando_aprovacao">A conferir</option><option value="aguardando_explosao">Aceito</option></select>
+        </div>
+        <div className="ds-field" style={{ width: 180 }}><label>Representante</label>
+          <select value={fRep} onChange={(e) => setFRep(e.target.value)}><option value="todos">Todos</option>{representantes.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+        </div>
+        <div className="ds-field" style={{ width: 160 }}><label>Período (emissão)</label>
+          <select value={fPer} onChange={(e) => setFPer(e.target.value as typeof fPer)}><option value="todos">Todos</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option></select>
+        </div>
+        <span className="ds-sp" />
+        <button className="ds-btn ds-sec" onClick={carregar}><IcoRefresh />Atualizar</button>
+        <button className="ds-btn ds-ghost" onClick={limparFiltros} disabled={!temFiltro}>Limpar filtros</button>
       </div>
 
-      {msg && <div className="card pad" style={{ marginBottom: 14, background: "#f0fdf4", color: "#15803d", fontWeight: 600 }}>{msg}</div>}
+      {msg && <div className="ds-badge ds-prod" style={{ marginBottom: 12 }}><IcoCheck />{msg}</div>}
 
-      {sel.size >= 1 && (
-        <div className="card pad" style={{ marginBottom: 14, display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", background: "#eef2ff", borderColor: "#c7d2fe", position: "sticky", top: 8, zIndex: 5 }}>
-          <b style={{ color: "#3730a3", fontSize: 15 }}>{sel.size} pedido{sel.size > 1 ? "s" : ""} selecionado{sel.size > 1 ? "s" : ""}</b>
-          <b style={{ color: "#3730a3", fontSize: 15 }}>· {totPecasSel} peça{totPecasSel === 1 ? "" : "s"}</b>
-          <span className="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 120 }}>
-            {sel.size === 1 ? "Enviar este pedido para produção." : "Juntar numa explosão (código pai) — desmembra depois por pedido."}
-          </span>
-          <button className="btn btn-soft" onClick={() => setSel(new Set())}>Limpar</button>
-          {sel.size === 1 ? (
-            <button className="btn btn-primary" disabled={!!ocupado || preparando} onClick={produzirUm}>{ocupado || preparando ? "…" : "🧶 Produzir"}</button>
-          ) : (
-            <button className="btn btn-primary" disabled={explodindo || preparando} onClick={explodirConfig}>{explodindo ? "Explodindo…" : preparando ? "…" : `💥 Explodir (${sel.size})`}</button>
+      {/* tabela */}
+      {carregando ? <div className="ds-table"><div className="ds-muted" style={{ padding: 18 }}>Carregando…</div></div> : (
+        <div className="ds-table">
+          {cabecalho}
+          {filtrados.length === 0 ? (
+            <div className="ds-muted" style={{ padding: "22px 16px" }}>{lista.length === 0 ? "Nenhum pedido do Syntech na fila. 👍" : "Nenhum pedido com esses filtros."}</div>
+          ) : filtrados.map((p, i) => {
+            const marc = sel.has(p.id);
+            const held = p.status === "aguardando_explosao";
+            return (
+              <div key={p.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "") + (held ? " ds-urg" : " ds-run")}
+                style={{ gridTemplateColumns: GRID_COLS }} onDoubleClick={() => setConfWin(p)}>
+                <span className="ds-c"><button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleSel(p.id)} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
+                <span className="ds-num" style={{ fontWeight: 700, color: "var(--ds-ink)" }}>{p.numero_erp}</span>
+                <span className="ds-dt-cli"><span className="ds-cn">{p.cliente_nome}</span><span className="ds-cs">{p.linhas} linha(s) · {p.pecas} peças</span></span>
+                <span>{cidadeUf(p)}</span>
+                <span>{p.representante || "—"}</span>
+                <span className="ds-num">{dataBR(p.data_pedido)}</span>
+                <span className="ds-num">{dataBR(p.data_entrega)}</span>
+                <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{p.pecas}</span>
+                <span>{situacaoBadge(p.status)}</span>
+                <span className="ds-c"><button className="ds-btn ds-sm ds-sec" onClick={() => setConfWin(p)}>Abrir</button></span>
+              </div>
+            );
+          })}
+          {/* barra de ações (seleção) */}
+          {sel.size >= 1 && (
+            <div className="ds-actbar">
+              <span className="ds-ai"><b>{sel.size}</b> pedido{sel.size > 1 ? "s" : ""} selecionado{sel.size > 1 ? "s" : ""} · <b className="ds-num">{totPecasSel}</b> peças</span>
+              <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())}>Limpar seleção</button>
+              <span className="ds-sp" />
+              <button className="ds-btn ds-sec" disabled={sel.size !== 1} title={sel.size !== 1 ? "Selecione 1 pedido" : ""} onClick={() => visualizar(selecionados[0])}><IcoEye />Visualizar</button>
+              <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
+              <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
+              <button className="ds-btn ds-sec" disabled={sel.size !== 1 || preparando || !!ocupado} title={sel.size !== 1 ? "Selecione 1 pedido para produzir" : ""} onClick={() => abrirProduzir(selecionados)}><IcoYarn />Produzir</button>
+              <button className="ds-btn ds-pri" disabled={sel.size < 2 || explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir{sel.size >= 2 ? ` (${sel.size})` : ""}</button>
+            </div>
           )}
         </div>
       )}
 
-      {carregando ? <p className="muted pad">Carregando…</p> : lista.length === 0 ? (
-        <div className="card pad"><p className="muted" style={{ margin: 0 }}>Nenhum pedido do ERP na fila. 👍</p></div>
-      ) : (
-        <>
-          <h2 style={{ fontSize: 16, margin: "4px 0 10px" }}>📥 Para conferir <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>({pendentes.length})</span></h2>
-          {pendentes.length === 0 ? <p className="muted" style={{ marginBottom: 16 }}>Nada pra conferir.</p> : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>{pendentes.map((p) => <Card key={p.id} p={p} held={false} />)}</div>
-          )}
+      {/* ── JANELA: Conferência ── */}
+      {confWin && <JanelaConferencia p={confWin} prodView={prodView} setProdView={setProdView} ocupado={ocupado === confWin.id || ocupado === "__sel__"}
+        onFechar={() => setConfWin(null)}
+        onImprimir={(d) => visualizar(confWin, d)}
+        onAceitar={async () => { setOcupado(confWin.id); try { await aceitarUm(confWin); toast(`Pedido ${confWin.numero_erp} aceito.`); setConfWin(null); } catch { dialog.erro("Não consegui aceitar."); } finally { setOcupado(null); } }}
+        onRecusar={async () => { if (!(await dialog.confirmar({ titulo: `Recusar o pedido ${confWin.numero_erp}?`, texto: "Ele NÃO entra na produção e será removido da fila.", okLabel: "Recusar", perigo: true }))) return; setOcupado(confWin.id); try { await api.erpRecusar(confWin.id); setLista((xs) => xs.filter((x) => x.id !== confWin.id)); removeSel(confWin.id); toast(`Pedido ${confWin.numero_erp} recusado.`); setConfWin(null); } catch { dialog.erro("Não consegui recusar."); } finally { setOcupado(null); } }}
+        onProduzir={() => { const p = confWin; setConfWin(null); setSel(new Set([p.id])); abrirProduzir([p]); }} />}
 
-          {aceitos.length > 0 && (
-            <>
-              <h2 style={{ fontSize: 16, margin: "4px 0 10px" }}>⏸️ Aceitos — aguardando explosão <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>({aceitos.length})</span></h2>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{aceitos.map((p) => <Card key={p.id} p={p} held={true} />)}</div>
-            </>
-          )}
-        </>
-      )}
-
+      {/* ── JANELA: Produzir / Explodir ── */}
       {config && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(20,25,40,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setConfig(null)}>
-          <div className="card pad" style={{ maxWidth: 560, width: "100%", maxHeight: "86vh", overflow: "auto", background: "#fff" }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: "0 0 4px" }}>{config.modo === "produzir" ? "🧶 Enviar para produção" : `💥 Explodir ${config.pedidos.length} pedidos`}</h3>
-            <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
-              {config.pedidos.length} pedido{config.pedidos.length > 1 ? "s" : ""} · <b>{totConfig}</b> peça{totConfig === 1 ? "" : "s"}
-              {config.modo === "explodir" ? " — viram uma explosão (código pai), desmembra depois por pedido." : ""}
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 8 }}>
+        <Backdrop onFechar={() => setConfig(null)}>
+          <div className="ds-win" style={{ position: "relative", width: config.modo === "produzir" ? "min(620px,96vw)" : "min(720px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
+            <div className="ds-win-t">{config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{config.modo === "produzir" ? `Enviar para produção · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
+              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={() => setConfig(null)}><IcoClose /></button></span></div>
+            <div className="ds-win-body">
+              <div className="ds-summary">
+                <div><div className="ds-sv ds-num">{config.pedidos.length}</div><div className="ds-sl">{config.modo === "produzir" ? "Pedido" : "Pedidos"}</div></div>
+                <div><div className="ds-sv ds-num">{totConfig}</div><div className="ds-sl">Peças</div></div>
+                {config.modo === "explodir" && <div><div className="ds-sv ds-num">1</div><div className="ds-sl">Pedido consolidado</div></div>}
+              </div>
+              {config.modo === "explodir" && <div className="ds-muted" style={{ fontSize: 12.5, margin: "-4px 0 14px" }}>Viram 1 pedido consolidado (código-pai) para render mais na tecelagem. Cada item guarda sua origem (pedido/cliente) para desmembrar na entrega. Os pedidos individuais somem da fila.</div>}
+              <div className="ds-seclab">{config.modo === "produzir" ? "Pedido" : "Pedidos nesta explosão"}</div>
               {config.pedidos.map((p) => (
-                <div key={p.id} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px" }}>
-                  <div style={{ fontWeight: 700 }}>{p.numero_erp} <span className="muted" style={{ fontWeight: 400 }}>· {p.cliente_nome} · {p.pecas} peça(s)</span></div>
+                <div key={p.id} style={{ border: "1px solid var(--ds-line)", borderRadius: "var(--ds-radius-sm)", padding: "12px 13px", marginBottom: 11 }}>
+                  <div style={{ marginBottom: config.temBoth[p.id] ? 9 : 0 }}><b className="ds-num">{p.numero_erp}</b> <span className="ds-muted" style={{ fontSize: 13 }}>· {p.cliente_nome}{p.cidade ? ` · ${cidadeUf(p)}` : ""} · {p.pecas} peças</span></div>
                   {config.temBoth[p.id] ? (
-                    <div style={{ marginTop: 6 }}>
-                      <div className="muted" style={{ fontSize: 12.5, marginBottom: 4 }}>Este pedido tem produção <b>e</b> pronta entrega. Como enviar a pronta entrega?</div>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, marginRight: 16, cursor: "pointer" }}>
-                        <input type="radio" name={`e-${p.id}`} checked={config.escolha[p.id] === "junto"} onChange={() => setEscolha(p.id, "junto")} /> Enviar tudo junto
-                      </label>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                        <input type="radio" name={`e-${p.id}`} checked={config.escolha[p.id] === "separado"} onChange={() => setEscolha(p.id, "separado")} /> Enviar separado (antecipado)
-                      </label>
-                    </div>
-                  ) : (
-                    <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Só um tipo de produto — sem opção de envio.</div>
-                  )}
+                    <>
+                      <div className="ds-muted" style={{ fontSize: 12.5, marginBottom: 8 }}>Tem produção <b style={{ color: "var(--ds-ink)" }}>e</b> pronta entrega — como enviar a pronta entrega?</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                        <label className={"ds-radiocard" + (config.escolha[p.id] === "junto" ? " ds-on" : "")} onClick={() => setEscolha(p.id, "junto")}><span className="ds-rdot" /><span className="ds-rtx"><span className="ds-rt">Enviar tudo junto</span></span></label>
+                        <label className={"ds-radiocard" + (config.escolha[p.id] === "separado" ? " ds-on" : "")} onClick={() => setEscolha(p.id, "separado")}><span className="ds-rdot" /><span className="ds-rtx"><span className="ds-rt">Enviar separado (antecipado)</span></span></label>
+                      </div>
+                    </>
+                  ) : <div className="ds-muted" style={{ fontSize: 12.5 }}>Só um tipo de produto — sem opção de envio.</div>}
                 </div>
               ))}
             </div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
-              <button className="btn btn-soft" onClick={() => setConfig(null)}>Cancelar</button>
-              <button className="btn btn-primary" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>
-                {config.modo === "produzir" ? "🧶 Produzir" : `💥 Explodir (${config.pedidos.length})`}
-              </button>
+            <div className="ds-win-foot">
+              <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
+              <span className="ds-sp" />
+              <button className="ds-btn ds-sm ds-sec" onClick={() => setConfig(null)}>Cancelar</button>
+              <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length})</>}</button>
             </div>
           </div>
-        </div>
+        </Backdrop>
       )}
+
+      {/* ── JANELA: Estoque Syntech ── */}
+      {estWin && <JanelaEstoque onFechar={() => setEstWin(false)} sync={sync} syncFresco={sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null}
+        estBusca={estBusca} setEstBusca={setEstBusca} estRows={estRows} estLoad={estLoad} buscarEstoque={buscarEstoque}
+        diag={diag} diagLoad={diagLoad} rodarDiag={rodarDiag} onChecar={carregarSync} onZerar={zerarEspelho} />}
     </>
+  );
+}
+
+// ───────────────────────────── JANELA DE CONFERÊNCIA ─────────────────────────────
+function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImprimir, onAceitar, onRecusar, onProduzir }: {
+  p: ErpPendente; prodView: boolean; setProdView: (v: boolean) => void; ocupado: boolean;
+  onFechar: () => void; onImprimir: (d: ErpPendenteDetalhe | null) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
+}) {
+  const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);
+  const [aba, setAba] = useState<"itens" | "dados">("itens");
+  useEffect(() => { api.erpPendenteDetalhe(p.id).then(setDet).catch(() => setDet(null)); }, [p.id]);
+  const held = p.status === "aguardando_explosao";
+  const itens = det ? (prodView ? juntarCapaAlmofada(det.itens) : det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, valor_unit: it.valor_unit || 0, _junta: false }))) : [];
+  const total = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
+  const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
+  const nProd = total - nPe;
+  return (
+    <Backdrop onFechar={onFechar}>
+      <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Conferência · Pedido {p.numero_erp} — {p.cliente_nome}</span>
+          <span className="ds-mw"><button className="ds-wc ds-cl" onClick={onFechar}><IcoClose /></button></span></div>
+        <div className="ds-win-tabs">
+          <button className={"ds-tab" + (aba === "itens" ? " ds-on" : "")} onClick={() => setAba("itens")}>Itens do pedido</button>
+          <button className={"ds-tab" + (aba === "dados" ? " ds-on" : "")} onClick={() => setAba("dados")}>Dados gerais</button>
+        </div>
+        <div className="ds-win-body">
+          {aba === "dados" ? (
+            <div className="ds-opw-gf">
+              <span><span className="k">Cliente: </span><span className="v">{p.cliente_nome}</span></span>
+              <span><span className="k">Representante: </span><span className="v">{p.representante || "—"}</span></span>
+              <span><span className="k">Cidade/UF: </span><span className="v">{(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"}</span></span>
+              <span><span className="k">Nº Syntech: </span><span className="v ds-num">{p.numero_erp}</span></span>
+              <span><span className="k">Emissão: </span><span className="v ds-num">{dataBR(p.data_pedido)}</span></span>
+              <span><span className="k">Entrega: </span><span className="v ds-num">{dataBR(p.data_entrega)}</span></span>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 13, flexWrap: "wrap" }}>
+                <button type="button" className={"ds-toggle" + (prodView ? " ds-on" : "")} onClick={() => setProdView(!prodView)}><span className="ds-sw" />Juntar capa + almofada <span className="ds-muted" style={{ fontSize: 12 }}>(visão de produção)</span></button>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Mostra capa e almofada do mesmo código somadas, como vão pra máquina.</span>
+              </div>
+              {!det ? <div className="ds-muted" style={{ padding: "12px 2px" }}>Carregando itens…</div> : (
+                <table className="ds-itab">
+                  <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
+                  <tbody>{itens.map((it, i) => (
+                    <tr key={i}><td>{it.produto}{(it as ItemProd)._junta ? <span className="ds-tag">capa+almofada</span> : null}</td>
+                      <td className="ds-ref">{it.ref || "—"}</td><td>{it.cor || "—"}</td><td className="ds-num">{it.tamanho || "—"}</td>
+                      <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
+                      <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
+                  ))}</tbody>
+                </table>
+              )}
+              <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>KT/ED vão para <b>separação / pronta entrega</b> (nunca tecelagem). Demais códigos vão para <b>produção</b>. Produto sob encomenda não trava por estoque.</div>
+            </>
+          )}
+        </div>
+        <div className="ds-win-foot">
+          <span className="ds-muted" style={{ fontSize: 12.5 }}>{det ? <>{itens.length} itens · <b className="ds-num">{total}</b> peças{nPe > 0 ? ` · ${nProd} produção · ${nPe} pronta entrega` : ""}</> : "—"}</span>
+          <span className="ds-sp" />
+          <button className="ds-btn ds-sm ds-sec" onClick={() => onImprimir(det)}><IcoPrinter />Imprimir</button>
+          <button className="ds-btn ds-sm ds-danger" disabled={ocupado} onClick={onRecusar}>Recusar</button>
+          {!held && <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={onAceitar}>Aceitar (segurar)</button>}
+          <button className="ds-btn ds-sm ds-pri" disabled={ocupado} onClick={onProduzir}><IcoYarn />Produzir</button>
+        </div>
+      </div>
+    </Backdrop>
+  );
+}
+
+// ───────────────────────────── JANELA DE ESTOQUE SYNTECH ─────────────────────────────
+function JanelaEstoque({ onFechar, sync, syncFresco, estBusca, setEstBusca, estRows, estLoad, buscarEstoque, diag, diagLoad, rodarDiag, onChecar, onZerar }: {
+  onFechar: () => void;
+  sync: { estoque: { itens: number; atualizado_em: string | null }; diag?: { com_cor?: number; sem_detalhe?: number; itens?: number; produtos?: number; erro?: string } | null; agora: string } | null;
+  syncFresco: { txt: string; cor: string } | null;
+  estBusca: string; setEstBusca: (v: string) => void; estRows: { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; saldo: number; atualizado_em: string }[] | null; estLoad: boolean; buscarEstoque: () => void;
+  diag: Awaited<ReturnType<typeof api.erpDiagProduto>> | null; diagLoad: boolean; rodarDiag: () => void;
+  onChecar: () => void; onZerar: () => void;
+}) {
+  const [aba, setAba] = useState<"buscar" | "diag" | "espelho">("buscar");
+  return (
+    <Backdrop onFechar={onFechar}>
+      <div className="ds-win" style={{ position: "relative", width: "min(980px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="ds-win-t"><IcoBox s={16} /><span className="ds-tt">Estoque Syntech (espelho)</span>
+          <span className="ds-mw"><button className="ds-wc ds-cl" onClick={onFechar}><IcoClose /></button></span></div>
+        <div className="ds-win-tabs">
+          <button className={"ds-tab" + (aba === "buscar" ? " ds-on" : "")} onClick={() => setAba("buscar")}>Buscar estoque</button>
+          <button className={"ds-tab" + (aba === "diag" ? " ds-on" : "")} onClick={() => setAba("diag")}>Diagnóstico de kit</button>
+          <button className={"ds-tab" + (aba === "espelho" ? " ds-on" : "")} onClick={() => setAba("espelho")}>Espelho</button>
+        </div>
+        <div className="ds-win-body">
+          {aba === "buscar" && (<>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", marginBottom: 13 }}>
+              <div className="ds-field" style={{ flex: 1 }}><label>Buscar por nome, código ou cor</label>
+                <div className="ds-search"><IcoSearch /><input value={estBusca} onChange={(e) => setEstBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") buscarEstoque(); }} placeholder="Ex.: begonia ou 1065C" /></div>
+              </div>
+              <button className="ds-btn ds-pri" disabled={estLoad} onClick={buscarEstoque}>{estLoad ? "Buscando…" : "Buscar"}</button>
+            </div>
+            {estRows == null ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Digite um nome, código ou cor e clique em Buscar.</div>
+              : estRows.length === 0 ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Nada no espelho para "{estBusca}". Se o produto existe no Syntech com estoque, a ponte ainda não trouxe o saldo por cor dele.</div>
+                : <table className="ds-itab"><thead><tr><th>Produto</th><th>Cód.</th><th>Cor</th><th>Tam.</th><th className="ds-r">Saldo</th><th>Atualizado</th></tr></thead>
+                  <tbody>{estRows.slice(0, 60).map((r, i) => { const n = Number(r.saldo) || 0; return <tr key={i}><td>{r.produto || "—"}</td><td className="ds-ref">{r.ref || "—"}</td><td>{r.cor || "—"}</td><td className="ds-num">{r.tamanho || "—"}</td><td className={"ds-r ds-num" + (n <= 0 ? " ds-zero" : "")} style={{ fontWeight: 700 }}>{n.toLocaleString("pt-BR")}</td><td className="ds-num ds-muted">{dataBR(r.atualizado_em)}</td></tr>; })}</tbody></table>}
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só KT/ED têm estoque limitado (consultam saldo e reserva). Demais produtos são sob encomenda — ilimitados.</div>
+          </>)}
+
+          {aba === "diag" && (<>
+            <div style={{ display: "flex", gap: 10, alignItems: "flex-end", marginBottom: 13 }}>
+              <div className="ds-field" style={{ flex: 1 }}><label>Diagnóstico de kit (nome ou código)</label>
+                <div className="ds-search"><IcoSearch /><input value={estBusca} onChange={(e) => setEstBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") rodarDiag(); }} placeholder="Ex.: KT1012" /></div>
+              </div>
+              <button className="ds-btn ds-pri" disabled={diagLoad} onClick={rodarDiag}>{diagLoad ? "Analisando…" : "Diagnosticar"}</button>
+            </div>
+            {diag == null ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Mostra a receita do kit e o saldo por cor/tamanho de cada peça.</div> : (<>
+              <div className="ds-seclab">Produtos (erp_produtos)</div>
+              <table className="ds-itab" style={{ marginBottom: 14 }}><thead><tr><th>Ref</th><th>Nome</th><th className="ds-r">Est. geral</th><th className="ds-r">#cores</th><th className="ds-r">#tam</th><th>Inativo</th></tr></thead>
+                <tbody>{diag.produtos.map((pr, i) => { let nc = 0, nt = 0; try { nc = (JSON.parse(pr.cores || "[]") as unknown[]).length; } catch { /* */ } try { nt = (JSON.parse(pr.tamanhos || "[]") as unknown[]).length; } catch { /* */ } return <tr key={i}><td className="ds-ref">{pr.ref}</td><td>{pr.nome}</td><td className="ds-r ds-num">{pr.estoque_geral ?? "—"}</td><td className="ds-r ds-num">{nc}</td><td className="ds-r ds-num">{nt}</td><td>{pr.inativo ? "sim" : "não"}</td></tr>; })}</tbody></table>
+              <div className="ds-seclab">Receita do(s) kit(s)</div>
+              <table className="ds-itab" style={{ marginBottom: 14 }}><thead><tr><th>Kit</th><th>Componente</th><th className="ds-r">Qtd</th><th>Tam</th></tr></thead>
+                <tbody>{diag.receita.length ? diag.receita.map((r, i) => <tr key={i}><td className="ds-ref">{r.kit_ref}</td><td>{r.componente_ref}</td><td className="ds-r ds-num">{r.quantidade}</td><td>{r.tamanho || "—"}</td></tr>) : <tr><td colSpan={4} className="ds-muted">nenhum kit</td></tr>}</tbody></table>
+              <div className="ds-seclab">Saldo por cor e tamanho (erp_estoque)</div>
+              {Object.keys(diag.estoque_por_peca).length === 0 && <div className="ds-muted" style={{ fontSize: 12.5 }}>nenhuma peça com saldo no espelho</div>}
+              {Object.entries(diag.estoque_por_peca).map(([ref, rows]) => (
+                <div key={ref} style={{ marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>{ref} <span className="ds-muted" style={{ fontWeight: 400 }}>({rows.length} linha{rows.length === 1 ? "" : "s"})</span></div>
+                  <table className="ds-itab"><thead><tr><th>Tam.</th><th>Cor</th><th className="ds-r">Saldo</th></tr></thead>
+                    <tbody>{rows.map((e, i) => <tr key={i}><td className="ds-num">{e.tamanho || "—"}</td><td>{e.cor || "—"}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{(Number(e.saldo) || 0).toLocaleString("pt-BR")}</td></tr>)}</tbody></table>
+                </div>
+              ))}
+              {diag.pecas_sem_espelho.length > 0 && <div style={{ fontSize: 12.5, color: "var(--ds-red)", marginTop: 6 }}>Peças SEM saldo no espelho (não espelhadas por cor): {diag.pecas_sem_espelho.join(", ")}</div>}
+            </>)}
+          </>)}
+
+          {aba === "espelho" && (
+            <div className="ds-fgrid ds-c2" style={{ maxWidth: 560 }}>
+              <div className="ds-field ds-ro"><label>Itens no espelho</label><input readOnly value={sync ? sync.estoque.itens.toLocaleString("pt-BR") : "—"} /></div>
+              <div className="ds-field ds-ro"><label>Última atualização</label><input readOnly value={sync?.estoque.atualizado_em ? dataBR(sync.estoque.atualizado_em) : "—"} /></div>
+              <div className="ds-field ds-ro"><label>Produtos com estoque por cor</label><input readOnly value={sync?.diag ? String(sync.diag.com_cor ?? 0) : "—"} /></div>
+              <div className="ds-field ds-ro"><label>Sem detalhe por cor</label><input readOnly value={sync?.diag ? String(sync.diag.sem_detalhe ?? 0) : "—"} /></div>
+              <div style={{ gridColumn: "1 / -1" }} className="ds-muted" >
+                {syncFresco ? <>Situação: <b style={{ color: syncFresco.cor }}>{syncFresco.txt}</b>. </> : null}
+                {sync?.diag?.erro ? <span style={{ color: "var(--ds-red)" }}>Último erro: {sync.diag.erro}</span> : "A ponte sincroniza o espelho a cada 2 minutos."}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="ds-win-foot">
+          <span className="ds-muted" style={{ fontSize: 12.5 }}>{sync ? <>Espelho: <b className="ds-num">{sync.estoque.itens.toLocaleString("pt-BR")}</b> itens{sync.diag ? <> · com cor <b className="ds-num">{sync.diag.com_cor ?? 0}</b> · sem detalhe <b className="ds-num">{sync.diag.sem_detalhe ?? 0}</b></> : null}</> : "—"}</span>
+          <span className="ds-sp" />
+          <button className="ds-btn ds-sm ds-sec" onClick={onChecar}><IcoRefresh s={14} />Checar estoque</button>
+          <button className="ds-btn ds-sm ds-danger" onClick={onZerar}><IcoTrash />Zerar espelho</button>
+        </div>
+      </div>
+    </Backdrop>
   );
 }

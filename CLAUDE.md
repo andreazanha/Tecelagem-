@@ -257,6 +257,14 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Pedidos Syntech no Design System** (branch `claude/pedidos-syntech-ds`, aguardando aprovação do
+  André — NÃO publicado): `web/src/pages/PedidosErp.tsx` reescrita no DS (indicadores, barra de
+  integração compacta, toolbar de filtros, tabela em grade com divisórias, barra de ações da
+  seleção) + janelas internas (Conferência, Produzir/Explodir, Estoque Syntech com abas) + **janela
+  de confirmação padrão** `web/src/ds/dialog.tsx` (`dialog.confirmar/.avisar/.erro/.sucesso` +
+  `<DialogHost/>` no `main.tsx`) no lugar de `alert()/confirm()`. Backend só ganhou LEITURA de
+  Cidade/UF e Representante (join `clientes` em `/pendentes`). Nenhuma regra/integração/movimentação
+  mudou. Componentes novos entraram no `ds.css` (ver `DESIGN_SYSTEM.md`).
 - **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
 - **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
