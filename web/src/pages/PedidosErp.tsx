@@ -39,7 +39,8 @@ function Backdrop({ children, onFechar }: { children: ReactNode; onFechar: () =>
   );
 }
 
-const GRID_COLS = "48px 96px minmax(230px,1.3fr) 158px 182px 112px 112px 88px 196px 110px";
+const GRID_COLS = "44px 92px minmax(190px,1.3fr) 150px 168px 106px 106px 80px 184px 100px";
+const GRID_MINW = 1220; // soma mínima das colunas — abaixo disso a tabela rola na horizontal (só ela)
 
 // visão de produção: capa+almofada do mesmo código base somam (não muda o pedido)
 type ItemIn = { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number };
@@ -248,8 +249,9 @@ export function PedidosErp() {
 
   const cabecalho = (
     <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: GRID_COLS }}>
-      <span className="ds-c"><input type="checkbox" className="ds-chkbox" checked={filtrados.length > 0 && filtrados.every((p) => sel.has(p.id))}
-        onChange={(e) => setSel(e.target.checked ? new Set(filtrados.map((p) => p.id)) : new Set())} title="Selecionar todos" style={{ width: 17, height: 17, cursor: "pointer" }} /></span>
+      <span className="ds-c"><button type="button" title="Selecionar todos" style={{ width: 20, height: 20 }}
+        className={"ds-chk" + (filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)) ? " ds-on" : "")}
+        onClick={() => { const all = filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)); setSel(all ? new Set() : new Set(filtrados.map((p) => p.id))); }} /></span>
       <span>Nº</span><span>Cliente</span><span>Cidade/UF</span><span>Representante</span><span>Emissão</span><span>Entrega</span><span className="ds-r">Peças</span><span>Situação</span><span className="ds-c">Ações</span>
     </div>
   );
@@ -288,7 +290,7 @@ export function PedidosErp() {
           <span><b>Integração Syntech</b> {sync ? <span className="ds-sk">· última sincronização {s?.txt}</span> : <span className="ds-sk">· carregando…</span>}</span>
           {sync ? <span className="ds-sk">· espelho de estoque: <b className="ds-num">{sync.estoque.itens.toLocaleString("pt-BR")}</b> itens{sync.estoque.atualizado_em ? <> · {dataBR(sync.estoque.atualizado_em)}</> : null}</span> : null}
           <span className="ds-sp" />
-          <button className="ds-btn ds-sm ds-ghost" onClick={carregarSync}><IcoRefresh s={14} />Checar agora</button>
+          <button className="ds-btn ds-sm ds-sec" onClick={carregarSync}><IcoRefresh s={14} />Checar agora</button>
           <button className="ds-btn ds-sm ds-sec" onClick={() => setEstWin(true)}><IcoBox s={14} />Consultar estoque</button>
         </div>
       ); })()}
@@ -317,6 +319,8 @@ export function PedidosErp() {
       {/* tabela */}
       {carregando ? <div className="ds-table"><div className="ds-muted" style={{ padding: 18 }}>Carregando…</div></div> : (
         <div className="ds-table">
+          <div style={{ overflowX: "auto" }}>
+          <div style={{ minWidth: GRID_MINW }}>
           {cabecalho}
           {filtrados.length === 0 ? (
             <div className="ds-muted" style={{ padding: "22px 16px" }}>{lista.length === 0 ? "Nenhum pedido do Syntech na fila. 👍" : "Nenhum pedido com esses filtros."}</div>
@@ -339,17 +343,24 @@ export function PedidosErp() {
               </div>
             );
           })}
+          </div>
+          </div>
           {/* barra de ações (seleção) */}
           {sel.size >= 1 && (
             <div className="ds-actbar">
               <span className="ds-ai"><b>{sel.size}</b> pedido{sel.size > 1 ? "s" : ""} selecionado{sel.size > 1 ? "s" : ""} · <b className="ds-num">{totPecasSel}</b> peças</span>
               <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())}>Limpar seleção</button>
               <span className="ds-sp" />
-              <button className="ds-btn ds-sec" disabled={sel.size !== 1} title={sel.size !== 1 ? "Selecione 1 pedido" : ""} onClick={() => visualizar(selecionados[0])}><IcoEye />Visualizar</button>
-              <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
-              <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
-              <button className="ds-btn ds-sec" disabled={sel.size !== 1 || preparando || !!ocupado} title={sel.size !== 1 ? "Selecione 1 pedido para produzir" : ""} onClick={() => abrirProduzir(selecionados)}><IcoYarn />Produzir</button>
-              <button className="ds-btn ds-pri" disabled={sel.size < 2 || explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir{sel.size >= 2 ? ` (${sel.size})` : ""}</button>
+              {sel.size === 1 ? (
+                <>
+                  <button className="ds-btn ds-sec" onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
+                  <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
+                  <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
+                  <button className="ds-btn ds-pri" disabled={preparando || !!ocupado} onClick={() => abrirProduzir(selecionados)}><IcoYarn />Produzir</button>
+                </>
+              ) : (
+                <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
+              )}
             </div>
           )}
         </div>
@@ -396,7 +407,7 @@ export function PedidosErp() {
               <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
               <span className="ds-sp" />
               <button className="ds-btn ds-sm ds-sec" onClick={() => setConfig(null)}>Cancelar</button>
-              <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length})</>}</button>
+              <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
             </div>
           </div>
         </Backdrop>
@@ -440,13 +451,16 @@ function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImpr
           {aba === "dados" ? (
             <div>
               <div className="ds-seclab">Dados do pedido</div>
-              <div className="ds-opw-gf">
-                <span><span className="k">Cliente: </span><span className="v">{p.cliente_nome}</span></span>
-                <span><span className="k">Representante: </span><span className="v">{p.representante || "—"}</span></span>
-                <span><span className="k">Cidade/UF: </span><span className="v">{(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"}</span></span>
-                <span><span className="k">Nº Syntech: </span><span className="v ds-num">{p.numero_erp}</span></span>
-                <span><span className="k">Emissão: </span><span className="v ds-num">{dataBR(p.data_pedido)}</span></span>
-                <span><span className="k">Entrega: </span><span className="v ds-num">{dataBR(p.data_entrega)}</span></span>
+              <div className="ds-fgrid ds-c3">
+                <div className="ds-field ds-ro"><label>Cliente</label><input readOnly value={p.cliente_nome} /></div>
+                <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
+                <div className="ds-field ds-ro"><label>Cidade / UF</label><input readOnly value={(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"} /></div>
+                <div className="ds-field ds-ro"><label>Nº Syntech</label><input readOnly value={p.numero_erp} /></div>
+                <div className="ds-field ds-ro"><label>Emissão</label><input readOnly value={dataBR(p.data_pedido)} /></div>
+                <div className="ds-field ds-ro"><label>Entrega</label><input readOnly value={dataBR(p.data_entrega)} /></div>
+                <div className="ds-field ds-ro"><label>Situação</label><input readOnly value={held ? "Aceito · aguardando explosão" : "A conferir"} /></div>
+                <div className="ds-field ds-ro"><label>Linhas</label><input readOnly value={String(p.linhas ?? "—")} /></div>
+                <div className="ds-field ds-ro"><label>Peças</label><input readOnly value={String(p.pecas ?? "—")} /></div>
               </div>
             </div>
           ) : (

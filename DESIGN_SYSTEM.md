@@ -50,7 +50,7 @@ genérico ou "feito por IA".
 | Para... | Use |
 |---|---|
 | Botão | `.ds-btn` + `.ds-pri / .ds-sec / .ds-out / .ds-ghost / .ds-danger` (+ `.ds-sm`) |
-| Cabeçalho de seção (azul-marinho) | `.ds-sec` + `.ds-sec-h` (`.ds-dot`, `.ds-name`, `.ds-sep`, `.ds-fin`, `.ds-count`) |
+| Cabeçalho de seção (azul-marinho) | `.ds-sec-box` + `.ds-sec-h` (`.ds-dot`, `.ds-name`, `.ds-sep`, `.ds-fin`, `.ds-count`). **Não use `.ds-sec`** (é o botão secundário). |
 | Tabela | `.ds-table` + `.ds-colh` + `.ds-grph` + `.ds-row` (`.ds-alt`, faixas `.ds-run/paus/urg/late`) |
 | Indicador (KPI) | `.ds-kpis` + `.ds-kpi` (`.ds-ic` + `.ds-ic-blue/green/orange/teal/red`, `.ds-kl`, `.ds-kn`, `.ds-on`) |
 | Filtro | `.ds-filter` (`.ds-ft`, `.ds-clr`) |
@@ -101,6 +101,14 @@ Passadoria) primeiro; os demais módulos **só com autorização dele**.
 - Botões de uma **mesma barra de ações**: **mesma altura** e **alinhados** (use `.ds-btn`
   com o mesmo tamanho — ou todos `.ds-sm`, ou todos normais; nunca misture alturas na mesma
   barra). Padronize ícone, espaçamento interno, fonte e borda.
+- **Alinhamento vem do COMPONENTE, não de gambiarra:** o alinhamento sai dos **containers e
+  alturas padronizados** do `ds.css` (`.ds-toolbar`, `.ds-win-foot`, `.ds-actbar`, `.ds-field`,
+  `.ds-btn`), **nunca** de `margin`/`height` improvisado numa tela pra "disfarçar" desalinhamento.
+  Numa toolbar, **campos e botões têm a MESMA altura** (o `.ds-toolbar` já padroniza 38px e
+  alinha pela base). Se um alinhamento não sai do componente, **conserte o componente no `ds.css`**
+  (e confira que não quebra as telas já aprovadas) — não remende na tela.
+- **Botão de verdade:** ação é **botão** com borda/altura do DS (`.ds-btn`), nunca texto solto.
+  `.ds-ghost` só para ação terciária (ex.: "Limpar"), mantendo a mesma altura da barra.
 - Nenhum botão **cortado, sobreposto ou desalinhado** em resoluções diferentes.
 - **Responsivo** em computador, notebook e tablet.
 - **Sem rolagem horizontal** da página inteira.
