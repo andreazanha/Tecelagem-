@@ -1004,6 +1004,7 @@ function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
       <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
       <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
       <span className="tecn-act">
+        <button className="tecn-btn" style={{ color: "#c0392b", marginRight: 6 }} title="Desfazer — o pedido volta pra A conferir (só antes de começar a separar/tecer)" onClick={async (e) => { e.stopPropagation(); if (!(await dialog.confirmar({ titulo: "Desfazer este pedido?", texto: "Ele volta pra “A conferir” em Pedidos Syntech. Só dá antes de alguém começar a separar/tecer de verdade.", okLabel: "Desfazer", perigo: true }))) return; try { const r = await api.erpDesfazerExplosao(c.pedido_id); if (r.ok) onRecarregar(); else dialog.erro("Não consegui desfazer."); } catch { dialog.erro("Não consegui desfazer.", "Talvez já tenham começado — aí não dá pra desfazer."); } }}>↩ Desfazer</button>
         {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); setSep(c); }} title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão">📷 Separado ▶ Revisão</button>}
       </span>
     </div>
