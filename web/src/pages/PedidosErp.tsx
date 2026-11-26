@@ -560,7 +560,7 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
               <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
               <div className="ds-field ds-ro"><label>Cidade / UF</label><input readOnly value={(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"} /></div>
               <div className="ds-field ds-ro"><label>Emissão</label><input readOnly value={dataBR(p.data_pedido)} /></div>
-              <div className="ds-field"><label>Entrega (dá pra trocar)</label><input type="date" value={dataEntrega} onChange={(e) => salvarData(e.target.value)} /></div>
+              <div className="ds-field"><label>Data de entrega</label><input type="date" value={dataEntrega} onChange={(e) => salvarData(e.target.value)} /></div>
               <div className="ds-field ds-ro"><label>Tipo</label><input readOnly value={temBoth ? "Misto" : temProd ? "Produção" : "Pronta entrega"} /></div>
             </div>
             <table className="ds-itab">
