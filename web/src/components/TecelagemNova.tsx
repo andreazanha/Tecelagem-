@@ -348,7 +348,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         <div className="tnv-pcpop">
           <div className="tnv-pcpop-h"><Icon i={I.lock} s={14} /> Aguardando PCP <b>({bloqueados.length})</b><button onClick={() => setConsulta(false)}><Icon i={I.x} s={13} /></button></div>
           <div className="tnv-pcpop-b">
-            {bloqueados.length ? bloqueados.map((c) => <div key={key(c)} className="tnv-pcpop-row"><span className="n tnv-num">{numCompacto(c)}</span><span className="cl">{c.cliente_nome}</span><span className="pz tnv-num">{pad2(c.pecas)} pç</span></div>) : <div className="tnv-pcpop-vaz">Nenhum pedido preso no PCP.</div>}
+            {bloqueados.length ? bloqueados.map((c) => <div key={key(c)} className="tnv-pcpop-row" style={{ cursor: "pointer" }} title="clique p/ abrir o pedido (ver itens, imprimir, desfazer)" onClick={() => { setConsulta(false); setJanela(c); }}><span className="n tnv-num">{numCompacto(c)}</span><span className="cl">{c.cliente_nome}</span><span className="pz tnv-num">{pad2(c.pecas)} pç</span></div>) : <div className="tnv-pcpop-vaz">Nenhum pedido preso no PCP.</div>}
           </div>
         </div>
       )}
