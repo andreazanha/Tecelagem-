@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
+import { verPdf } from "../ds/pdfView";
+import { dialog } from "../ds/dialog";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
@@ -2629,7 +2631,16 @@ function CardModal({
             </div>
           </div>
 
-          <button className="btn btn-primary" style={{ width: "100%", margin: "2px 0 12px" }} onClick={() => setVerPedido(true)}>📄 Visualizar pedido</button>
+          <button className="btn btn-primary" style={{ width: "100%", margin: "2px 0 8px" }} onClick={() => setVerPedido(true)}>📄 Visualizar pedido</button>
+
+          {cfg.pcp && (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 12px" }} title="Reimprimir as folhas deste pedido (caso perca alguma)">
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id), `producao-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Produção{card.codigo_pai ? " (junta)" : ""}</button>
+              {card.codigo_pai && <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id, true), `producao-sep-${card.codigo_pai}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Separado</button>}
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfCliente(card.pedido_id, !!card.codigo_pai), `cliente-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Cliente</button>
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.romaneioTasselPdf(card.pedido_id), `romaneio-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Romaneio de tassel", e instanceof Error ? e.message : undefined); } }}>🖨 Romaneio</button>
+            </div>
+          )}
 
           <div className="modal-grid">
             <Campo l="TIPO" v={tipoLabel} />

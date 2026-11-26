@@ -93,7 +93,21 @@ export function PedidosErp() {
   const [config, setConfig] = useState<ConfigTela | null>(null);
   // Depois de explodir/produzir, a janela vira a tela de IMPRIMIR (o PCP imprime tudo ali).
   const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean } | null>(null);
-  const fecharConfig = () => { setConfig(null); setFeito(null); };
+  const [imprimiu, setImprimiu] = useState(false);
+  const fecharConfig = () => { setConfig(null); setFeito(null); setImprimiu(false); };
+  // Fechar com confirmação: se explodiu/produziu e NÃO imprimiu nada, pergunta antes (na explosão,
+  // oferece desfazer pra voltar pra "A conferir"). Evita ir pro PCP sem imprimir sem querer.
+  async function tentarFechar() {
+    if (feito && !imprimiu) {
+      if (feito.expl) {
+        const desfazer = await dialog.confirmar({ titulo: "Você não imprimiu nenhuma folha", texto: "Quer DESFAZER a explosão? Os pedidos voltam pra “A conferir”. Se preferir deixar no PCP mesmo assim (dá pra reimprimir lá depois), clique em “Deixar no PCP”.", okLabel: "Desfazer", cancelLabel: "Deixar no PCP", perigo: true });
+        if (desfazer) { try { await api.erpDesfazerExplosao(feito.id); } catch { /* best-effort */ } carregar(); }
+      } else {
+        if (!(await dialog.confirmar({ titulo: "Fechar sem imprimir?", texto: "O pedido já está no PCP (Aguardando PCP). Dá pra reimprimir lá depois.", okLabel: "Fechar assim mesmo", cancelLabel: "Voltar" }))) return;
+      }
+    }
+    fecharConfig();
+  }
 
   function carregar() { setCarregando(true); api.erpPendentes().then(setLista).catch(() => setLista([])).finally(() => { setCarregando(false); setSel(new Set()); }); }
   useEffect(carregar, []);
@@ -206,6 +220,7 @@ export function PedidosErp() {
 
   // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
   async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
+    setImprimiu(true);
     try {
       const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(id)
         : tipo === "producao" ? await api.pdfProducao(id, separar)
@@ -348,10 +363,10 @@ export function PedidosErp() {
 
       {/* ── JANELA: Produzir / Explodir ── */}
       {config && (
-        <Backdrop onFechar={fecharConfig}>
+        <Backdrop onFechar={tentarFechar}>
           <div className="ds-win" style={{ position: "relative", width: config.modo === "produzir" ? "min(620px,96vw)" : "min(720px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
             <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.expl ? "Explodido — imprima as folhas" : "Enviado para produção — imprima as folhas") : config.modo === "produzir" ? `Enviar para produção · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
-              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={fecharConfig}><IcoClose /></button></span></div>
+              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={tentarFechar}><IcoClose /></button></span></div>
             <div className="ds-win-body">
               {feito ? (
                 <>
@@ -392,7 +407,7 @@ export function PedidosErp() {
               {feito ? (<>
                 <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima quantas folhas quiser. Feche quando terminar.</span>
                 <span className="ds-sp" />
-                <button className="ds-btn ds-sm ds-pri" onClick={fecharConfig}>Fechar</button>
+                <button className="ds-btn ds-sm ds-pri" onClick={tentarFechar}>Fechar</button>
               </>) : (<>
                 <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
                 <span className="ds-sp" />
