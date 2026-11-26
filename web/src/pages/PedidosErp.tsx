@@ -187,7 +187,7 @@ export function PedidosErp() {
     const cfg = config; setConfig(null);
     if (cfg.modo === "produzir") {
       const p = cfg.pedidos[0]; setOcupado(p.id);
-      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); toast(`Pedido ${p.numero_erp} foi pra produção.`); }
+      try { await api.erpAprovar(p.id, cfg.escolha[p.id]); setLista((xs) => xs.filter((x) => x.id !== p.id)); removeSel(p.id); dialog.sucesso("Enviado para produção!", `O pedido ${p.numero_erp} foi para a Tecelagem — nasce em "Aguardando PCP" (o PCP libera).`); }
       catch { dialog.erro("Não consegui enviar pra produção."); }
       finally { setOcupado(null); }
     } else {
@@ -195,7 +195,7 @@ export function PedidosErp() {
       const entregas: Record<string, string> = {};
       for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
       setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); toast(`${r.pedidos} pedidos explodidos na Explosão ${r.codigo_pai}.`); }
+      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); dialog.sucesso("Explodido!", `${r.pedidos} pedidos viraram a Explosão ${r.codigo_pai} — está em "Aguardando PCP" na Tecelagem.`); }
       catch { dialog.erro("Não consegui explodir juntos."); }
       finally { setExplodindo(false); }
     }
