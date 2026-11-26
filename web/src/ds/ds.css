@@ -49,7 +49,9 @@
 .ds-btn:disabled{ opacity:.6; cursor:default; }
 
 /* ---- CABEÇALHO DE SEÇÃO (azul-marinho) ---- */
-.ds-sec{ background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; margin-bottom:13px; }
+/* Container da seção. NÃO usar `.ds-sec` (colidia com o botão secundário .ds-btn.ds-sec,
+   vazando margin-bottom e desalinhando os botões). O container agora é `.ds-sec-box`. */
+.ds-sec-box{ background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; margin-bottom:13px; }
 .ds-sec-h{ display:flex; align-items:center; gap:12px; height:46px; padding:0 16px; background:var(--ds-navy); color:#fff; user-select:none; }
 .ds-sec-h .ds-dot{ width:9px; height:9px; border-radius:50%; }
 .ds-sec-h .ds-name{ font-size:16px; font-weight:700; letter-spacing:-.01em; }
@@ -160,6 +162,10 @@
 .ds-toolbar{ display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:12px 14px; margin-bottom:14px; }
 .ds-toolbar .ds-grow{ flex:1 1 300px; min-width:240px; }
 .ds-toolbar .ds-sp{ flex:1; }
+/* Altura ÚNICA de todos os controles da toolbar (campos e botões) — alinhamento
+   perfeito na mesma linha, sem altura improvisada tela a tela. */
+.ds-toolbar .ds-field input, .ds-toolbar .ds-field select, .ds-toolbar .ds-search input{ height:38px; box-sizing:border-box; }
+.ds-toolbar .ds-btn{ height:38px; box-sizing:border-box; }
 
 /* grade de tabela de dados: use junto de .ds-table/.ds-colh/.ds-row.
    A tela define as colunas por style={{gridTemplateColumns:...}}. Divisórias

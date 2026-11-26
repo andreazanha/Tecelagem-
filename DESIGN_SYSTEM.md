@@ -50,7 +50,7 @@ genérico ou "feito por IA".
 | Para... | Use |
 |---|---|
 | Botão | `.ds-btn` + `.ds-pri / .ds-sec / .ds-out / .ds-ghost / .ds-danger` (+ `.ds-sm`) |
-| Cabeçalho de seção (azul-marinho) | `.ds-sec` + `.ds-sec-h` (`.ds-dot`, `.ds-name`, `.ds-sep`, `.ds-fin`, `.ds-count`) |
+| Cabeçalho de seção (azul-marinho) | `.ds-sec-box` + `.ds-sec-h` (`.ds-dot`, `.ds-name`, `.ds-sep`, `.ds-fin`, `.ds-count`). **Não use `.ds-sec`** (é o botão secundário). |
 | Tabela | `.ds-table` + `.ds-colh` + `.ds-grph` + `.ds-row` (`.ds-alt`, faixas `.ds-run/paus/urg/late`) |
 | Indicador (KPI) | `.ds-kpis` + `.ds-kpi` (`.ds-ic` + `.ds-ic-blue/green/orange/teal/red`, `.ds-kl`, `.ds-kn`, `.ds-on`) |
 | Filtro | `.ds-filter` (`.ds-ft`, `.ds-clr`) |
@@ -91,6 +91,47 @@ nada sozinha**. As telas migram **uma de cada vez**, cada uma mostrada e
 aprovada antes de publicar. Ordem combinada com o André: **Tecelagem** (quadro,
 janela de visualização do pedido, envio parcial, recebimento de remessas na
 Passadoria) primeiro; os demais módulos **só com autorização dele**.
+
+## Regras OBRIGATÓRIAS de alinhamento, responsividade e validação
+
+> Valem para **toda tela reformulada** e **toda funcionalidade nova**. Não basta o
+> código funcionar — a interface precisa estar **visualmente correta**.
+
+### Alinhamento e responsividade
+- Botões de uma **mesma barra de ações**: **mesma altura** e **alinhados** (use `.ds-btn`
+  com o mesmo tamanho — ou todos `.ds-sm`, ou todos normais; nunca misture alturas na mesma
+  barra). Padronize ícone, espaçamento interno, fonte e borda.
+- **Alinhamento vem do COMPONENTE, não de gambiarra:** o alinhamento sai dos **containers e
+  alturas padronizados** do `ds.css` (`.ds-toolbar`, `.ds-win-foot`, `.ds-actbar`, `.ds-field`,
+  `.ds-btn`), **nunca** de `margin`/`height` improvisado numa tela pra "disfarçar" desalinhamento.
+  Numa toolbar, **campos e botões têm a MESMA altura** (o `.ds-toolbar` já padroniza 38px e
+  alinha pela base). Se um alinhamento não sai do componente, **conserte o componente no `ds.css`**
+  (e confira que não quebra as telas já aprovadas) — não remende na tela.
+- **Botão de verdade:** ação é **botão** com borda/altura do DS (`.ds-btn`), nunca texto solto.
+  `.ds-ghost` só para ação terciária (ex.: "Limpar"), mantendo a mesma altura da barra.
+- Nenhum botão **cortado, sobreposto ou desalinhado** em resoluções diferentes.
+- **Responsivo** em computador, notebook e tablet.
+- **Sem rolagem horizontal** da página inteira.
+- Cabeçalho e rodapé das **janelas internas ficam visíveis** quando o conteúdo rola
+  (`.ds-win` já faz: título/abas/rodapé fixos, só o `.ds-win-body` rola).
+
+### Janelas internas
+- **Centralizadas** na horizontal e na vertical.
+- **Dimensões consistentes** ao trocar de aba (reserve altura mínima — evita "pulo").
+- Barra de título **azul-marinho** (`.ds-win-t`), rodapé de ações **fixo** (`.ds-win-foot`).
+- **Sem mudança brusca de tamanho** durante o carregamento (reserve o espaço).
+- Informação em **grupos com cabeçalho** (`.ds-seclab`), nunca texto solto.
+
+### Formulários
+- Campos **compactos, alinhados, com borda visível** (`.ds-field`).
+- **Rótulos padronizados**. Campo **só-leitura** com cara diferente do editável (`.ds-ro`).
+- **Datas** em **DD/MM/AAAA**.
+- Nada de informação como texto solto/desorganizado — use `.ds-fgrid` / `.ds-opw-gf`.
+
+### Validação visual OBRIGATÓRIA (antes de dar uma tela por pronta)
+Confira à vista: alinhamento dos botões · alinhamento dos campos · altura dos componentes ·
+espaçamentos · legibilidade · contraste · divisões das tabelas · responsividade ·
+consistência com as demais telas do ERP. Gere um screenshot e **olhe** antes de publicar.
 
 ## O que NÃO muda
 
