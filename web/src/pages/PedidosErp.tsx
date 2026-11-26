@@ -377,7 +377,7 @@ export function PedidosErp() {
       {config && (
         <Backdrop onFechar={tentarFechar}>
           <div className="ds-win" style={{ position: "relative", width: config.modo === "produzir" ? "min(620px,96vw)" : "min(720px,96vw)", maxHeight: "88vh" }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.expl ? "Explodido — imprima as folhas" : "Enviado para produção — imprima as folhas") : config.modo === "produzir" ? `Enviar para produção · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
+            <div className="ds-win-t">{feito ? <IcoCheck /> : config.modo === "produzir" ? <IcoYarn /> : <IcoExpl />}<span className="ds-tt">{feito ? (feito.expl ? "Explodido — imprima as folhas" : feito.temProd ? "Enviado para produção — imprima as folhas" : "Enviado para separação — imprima as folhas") : config.modo === "produzir" ? `${config.temProd ? "Enviar para produção" : "Enviar para separação"} · Pedido ${config.pedidos[0].numero_erp}` : `Explodir ${config.pedidos.length} pedidos juntos`}</span>
               <span className="ds-mw"><button className="ds-wc ds-cl" onClick={tentarFechar}><IcoClose /></button></span></div>
             <div className="ds-win-body">
               {feito ? (
@@ -422,7 +422,7 @@ export function PedidosErp() {
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-pri" onClick={tentarFechar}>Fechar</button>
               </>) : (<>
-                <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>{config.temProd ? "Nasce bloqueado — o PCP libera para a tecelagem depois." : "Vai para a Separação (estoque) — o pessoal separa as peças. Não passa pela tecelagem."}</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-sec" onClick={fecharConfig}>Cancelar</button>
                 <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />{config.temProd ? "Produzir" : "Separação"}</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
