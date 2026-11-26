@@ -215,10 +215,15 @@ integracao.post("/pedido", async (c) => {
         c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=?").bind(lojaPed.id),
         c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(lojaPed.id),
         c.env.DB.prepare("INSERT INTO reserva_historico (id, pedido_id, evento, telefone, detalhe) VALUES (?,?,?,?,?)")
-          .bind(uid(), lojaPed.id, "liberacao_aprovacao", null, `nº ${numero} aprovado no Syntech - reserva liberada (pedido do catálogo NÃO produz)`),
+          .bind(uid(), lojaPed.id, "liberacao_aprovacao", null, `nº ${numero} aprovado no Syntech - reserva liberada`),
       ]);
+      // JÁ NA APROVAÇÃO (status 10): a venda da loja cai em "Pedidos Syntech" pra conferência/
+      // separação — não espera mais o faturamento. Idempotente (não duplica quando faturar) e
+      // respeita a blindagem do Celine (KT/ED → separação; número → tecelagem). NÃO baixa estoque
+      // aqui: a baixa só acontece quando o PCP aprovar/produzir lá.
+      await garantirConferenciaVenda(c.env, lojaPed.id).catch(() => false);
     } catch { /* best-effort; nunca quebra a resposta pra ponte */ }
-    return c.json({ ok: true, loja: true, pedido_loja_id: lojaPed.id, numero, produz: false });
+    return c.json({ ok: true, loja: true, pedido_loja_id: lojaPed.id, numero, produz: false, conferencia: true });
   }
 
   const pedidoId = uid();
@@ -3539,6 +3544,7 @@ integracao.post("/loja-pedidos-status", async (c) => {
   for (const it of itens) {
     const id = String(it.id || "").trim();
     if (!id) continue;
+    const num = it.numero_erp != null ? String(it.numero_erp).trim() : "";
     const status = it.status != null && String(it.status).trim() !== "" ? Math.trunc(Number(it.status)) : null;
     const canc = it.canc != null ? String(it.canc).trim().toUpperCase() : null;
     // Registra o status real lido (pra tela mostrar o status + a hora).
@@ -3560,6 +3566,13 @@ integracao.post("/loja-pedidos-status", async (c) => {
       stmts.push(c.env.DB.prepare("UPDATE pedidos SET erp_sync_status=? WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'')='enviado'").bind(cancelado ? "cancelado" : "faturado", id));
       soltas++;
       if (faturado) faturados.push(id); // vai aparecer em "Pedidos Syntech" (separação) logo abaixo
+    }
+    // CANCELADO no Syntech: se a aprovação já tinha criado o registro de conferência, remove ele
+    // ENQUANTO ainda não entrou em produção (status aguardando_*). Se já foi produzido/explodido,
+    // não mexe (não desfaz produção). Evita pedido fantasma em "Pedidos Syntech".
+    if (cancelado && num) {
+      stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (SELECT id FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao'))").bind(num));
+      stmts.push(c.env.DB.prepare("DELETE FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(num));
     }
   }
   if (stmts.length) await c.env.DB.batch(stmts);
