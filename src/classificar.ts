@@ -242,7 +242,11 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const tipo = kit ? "" : tipoDe(it.produto, it.tamanho);
     // código do MODELO (cadastro) — ignora a grade do ERP quando o modelo é conhecido;
     // assim os produtos do mesmo modelo/cor ficam num bloco só (ex.: Aspen Almofada + Manta).
-    const ref = info?.codigo || (it.ref || "").trim();
+    // KIT (pronta entrega): mantém o prefixo KT/ED no código (o código do modelo é só "1082";
+    // o pessoal da produção distingue pronta entrega × produção pelo KT/ED).
+    const refBase = info?.codigo || (it.ref || "").trim();
+    const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
+    const ref = kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase;
     const cor = (it.cor_grade || "").trim();
     // Bloco = modelo + cor; o TIPO vai na linha do tamanho (Almofada 55X35, Peseira 70X250).
     const key = `${modelo}|${cor}`;
