@@ -820,6 +820,9 @@ export interface ErpPendenteDetalhe {
   pedido: { id: string; numero_erp: string; cliente_nome: string; data_pedido: string | null; data_entrega: string | null };
   itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number }[];
 }
+export interface ErpImpressaoLinha { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number }
+export interface ErpImpressaoPedido { numero: string; cliente: string; data_pedido: string | null; data_entrega: string | null; itens: ErpImpressaoLinha[] }
+export interface ErpImpressao { explosao: boolean; codigo_pai: string | null; pedidos: ErpImpressaoPedido[] }
 export interface LojaPedido {
   id: string; cliente_nome: string | null; cliente_cnpj: string | null;
   valor_total: number | null; data_pedido: string | null; created_at: string | null;
@@ -1490,6 +1493,10 @@ export const api = {
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
+  // Dados prontos pra IMPRIMIR (cópia produção / cliente), já separados por pedido de origem.
+  erpImpressao: (id: string) => fetch(`/api/integracao/impressao/${encodeURIComponent(id)}`).then((r) => j<ErpImpressao>(r)),
+  // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
+  erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),
   // ETAPA 5 — pop-up do PCP (pedidos recém-chegados em "Para conferir", ainda não tratados).
   pcpNotificacoes: () => fetch("/api/integracao/pcp-notificacoes").then((r) => j<{ agora: string; notificacoes: PcpNotificacao[] }>(r)),
   pcpNotificacaoVista: (id: string) => jsonPost("/api/integracao/pcp-notificacoes/visto", { id }).then((r) => j<{ ok: boolean }>(r)),
