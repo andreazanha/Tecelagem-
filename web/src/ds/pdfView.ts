@@ -1,0 +1,43 @@
+// Visualizador de PDF DENTRO do app (sem pop-up — o window.open é bloqueado no aplicativo).
+// Mostra o PDF (blob) numa janela por cima, com Imprimir / Baixar / Fechar. O PDF é o padrão
+// Big Tricot gerado no Worker (gerarPdfParte / gerarPdfCliente), com os campos de ticar.
+
+export function verPdf(blob: Blob, nome = "documento.pdf") {
+  const url = URL.createObjectURL(blob);
+  const bg = document.createElement("div");
+  bg.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(15,20,30,.55);display:flex;flex-direction:column;";
+
+  const bar = document.createElement("div");
+  bar.style.cssText = "display:flex;gap:8px;align-items:center;padding:8px 14px;background:#22416b;color:#fff;font:600 13px Inter,system-ui,sans-serif;flex:0 0 auto;";
+  const titulo = document.createElement("span");
+  titulo.textContent = nome;
+  titulo.style.cssText = "margin-right:auto;font-weight:600;letter-spacing:.01em;";
+  const mkBtn = (txt: string, forte = false) => {
+    const b = document.createElement("button");
+    b.textContent = txt;
+    b.style.cssText = "border:0;border-radius:6px;padding:7px 15px;font:600 13px Inter,system-ui,sans-serif;cursor:pointer;" +
+      (forte ? "background:#1f7a4d;color:#fff;" : "background:rgba(255,255,255,.16);color:#fff;");
+    return b;
+  };
+  const bImp = mkBtn("Imprimir", true);
+  const bBaixar = mkBtn("Baixar");
+  const bFechar = mkBtn("Fechar");
+  bar.append(titulo, bImp, bBaixar, bFechar);
+
+  const frame = document.createElement("iframe");
+  frame.src = url;
+  frame.title = nome;
+  frame.style.cssText = "flex:1 1 auto;border:0;width:100%;background:#fff;";
+
+  bg.append(bar, frame);
+  document.body.appendChild(bg);
+
+  const baixar = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
+  const fechar = () => { try { document.body.removeChild(bg); } catch { /* ok */ } setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ok */ } }, 2000); };
+  bFechar.onclick = fechar;
+  bBaixar.onclick = baixar;
+  bImp.onclick = () => { try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
+  bg.addEventListener("mousedown", (e) => { if (e.target === bg) fechar(); });
+  const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") { fechar(); window.removeEventListener("keydown", onEsc); } };
+  window.addEventListener("keydown", onEsc);
+}

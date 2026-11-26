@@ -231,7 +231,8 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const ehAdmin = !!getUser()?.admin;
   const podeVisualNovo = ehAdmin && cfg.setor === "tecelagem" && !!cfg.painel && !cfg.pcp;
   const [visualNovo, setVisualNovo] = useState<boolean>(() => {
-    try { return localStorage.getItem("tec_visual_novo") === "1"; } catch { return false; }
+    // Padrão: visual NOVO (a Tecelagem abre direto nele). Quem quiser volta ao antigo (grava "0").
+    try { return localStorage.getItem("tec_visual_novo") !== "0"; } catch { return true; }
   });
   const alternarVisual = () => setVisualNovo((v) => {
     const nv = !v; try { localStorage.setItem("tec_visual_novo", nv ? "1" : "0"); } catch { /* ignore */ }
@@ -517,7 +518,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
-              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} />
+              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />

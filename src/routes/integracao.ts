@@ -12,7 +12,7 @@ import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuar
 import { usuarioLogado } from "../sessao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
-import { consumoDoPedido, baixarPorPedido, type Autor } from "../estoque-baixa";
+import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
 import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
@@ -149,9 +149,21 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
     "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 LIMIT 1"
   ).bind(num).first().catch(() => null);
   if (existe) return false;
+  // BLINDAGEM (bug "o pedido explodido volta sozinho"): quando a venda da loja é EXPLODIDA, os
+  // pedidos individuais somem e viram UMA OP consolidada cujo numero_erp é a lista juntada
+  // ("34, 33"). Aí o teste exato acima não acha mais o "34", e a ponte (que vê a venda ainda
+  // aprovada no Syntech) recria a conferência -> o pedido reaparece em "A conferir" e corre o
+  // risco de ser produzido EM DOBRO. Então: se o número já entrou numa explosão (virou item com
+  // origem = número, dentro de um pedido de integração), NÃO recria. O "Desfazer explosão"
+  // remove esses itens, então aí ele volta a aparecer — do jeito certo.
+  const naExplosao = await env.DB.prepare(
+    `SELECT 1 AS x FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
+      WHERE COALESCE(p.erp_integracao,0)=1 AND CAST(pi.origem AS TEXT)=CAST(? AS TEXT) LIMIT 1`
+  ).bind(num).first().catch(() => null);
+  if (naExplosao) return false;
   const itensRaw = (await env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
-  ).bind(lojaId).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number | null; kit: number; cod_cor: number | null }>().catch(() => ({ results: [] }))).results;
+    "SELECT produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
+  ).bind(lojaId).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number | null; kit: number; cod_cor: number | null; valor_unit: number | null }>().catch(() => ({ results: [] }))).results;
   if (!itensRaw.length) return false;
   const confId = uid();
   const stmts: D1PreparedStatement[] = [
@@ -163,8 +175,8 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
     const sigla = String(it.ref || "").trim().toUpperCase();
     const vaiSeparar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED");
     stmts.push(env.DB.prepare(
-      "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, parte) VALUES (?,?,?,?,?,?,?,?,?,?, 'unico')"
-    ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, vaiSeparar ? 1 : 0, it.cod_cor));
+      "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'unico')"
+    ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, vaiSeparar ? 1 : 0, it.cod_cor, Number(it.valor_unit) || 0));
   }
   await env.DB.batch(stmts);
   return true;
@@ -677,8 +689,8 @@ integracao.post("/aprovar-lote", async (c) => {
   if (peds.length < 2) return c.json({ error: "pedidos_nao_encontrados" }, 400);
 
   const { results: itens } = await c.env.DB.prepare(
-    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd FROM pedido_itens WHERE pedido_id IN (${ph}) ORDER BY produto, tamanho`
-  ).bind(...ids).all<{ pedido_id: string; produto: string; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number }>();
+    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id IN (${ph}) ORDER BY produto, tamanho`
+  ).bind(...ids).all<{ pedido_id: string; produto: string; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number; valor_unit: number | null }>();
 
   const porId = new Map(peds.map((p) => [p.id, p]));
   const numeros = peds.map((p) => p.numero_erp).join(", ");
@@ -710,8 +722,8 @@ integracao.post("/aprovar-lote", async (c) => {
     const org = porId.get(it.pedido_id);
     stmts.push(
       c.env.DB.prepare(
-        "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente) VALUES (?, ?, ?, ?, ?, ?, ?, 'unico', ?, ?)"
-      ).bind(uid(), novoId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, org?.numero_erp || null, org?.cliente_nome || null)
+        "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, valor_unit, parte, origem, origem_cliente) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unico', ?, ?)"
+      ).bind(uid(), novoId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, Number(it.valor_unit) || 0, org?.numero_erp || null, org?.cliente_nome || null)
     );
   }
   // Remove os pedidos individuais (viraram a OP consolidada).
@@ -722,6 +734,79 @@ integracao.post("/aprovar-lote", async (c) => {
   await c.env.DB.batch(stmts);
   await posProcessar(c.env, novoId, { id: g.u.id, nome: g.u.nome });
   return c.json({ ok: true, pedido_id: novoId, codigo_pai: codigoPai, pedidos: peds.length });
+});
+
+// ── DESFAZER EXPLOSÃO: volta os pedidos pra "A conferir" ─────────────────────────
+// Reverte uma explosão/OP consolidada ENQUANTO ninguém começou a tecer (nenhum card iniciado).
+// Devolve o estoque consumido (estorno exato), remove os cards e a OP, e recria cada pedido de
+// ORIGEM de volta em "Pedidos Syntech" (status 'aguardando_aprovacao' = A conferir). Pros pedidos
+// de VENDA DA LOJA, recria da FONTE (loja_b2b) via garantirConferenciaVenda — que agora só volta a
+// funcionar porque a explosão foi apagada (fim do item 1). Serve pro teste (repetir sem criar pedido
+// novo) e pra vida real (explodiu errado → desfaz). Idempotente o bastante: se nada der pra reverter,
+// não quebra.
+integracao.post("/explosao/:id/desfazer", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const ped = await c.env.DB.prepare(
+    "SELECT id, codigo_pai FROM pedidos WHERE id=? AND COALESCE(erp_integracao,0)=1 LIMIT 1"
+  ).bind(id).first<{ id: string; codigo_pai: string | null }>().catch(() => null);
+  if (!ped) return c.json({ error: "nao_encontrado" }, 404);
+  // Reversível só se NENHUM card começou (sem operador/início/fim e não 'fazendo'/'pronto').
+  const iniciado = await c.env.DB.prepare(
+    `SELECT 1 AS x FROM producao WHERE pedido_id=?
+       AND (operador IS NOT NULL OR iniciado_em IS NOT NULL OR finalizado_em IS NOT NULL OR status IN ('fazendo','pronto')) LIMIT 1`
+  ).bind(id).first().catch(() => null);
+  if (iniciado) return c.json({ error: "ja_comecou" }, 409);
+  // Guarda os itens (com a ORIGEM) pra reconstruir os pedidos individuais.
+  const { results: itens } = await c.env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, origem, origem_cliente FROM pedido_itens WHERE pedido_id=? ORDER BY origem, rowid"
+  ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; origem: string | null; origem_cliente: string | null }>();
+  // 1) Devolve o estoque que a explosão consumiu (estorno exato, não dobra).
+  await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
+  // 2) Remove os cards da explosão + os itens + a própria OP consolidada.
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(id),
+    c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(id),
+    c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(id),
+  ]);
+  // 3) Recria cada pedido de ORIGEM de volta em "A conferir".
+  const porOrigem = new Map<string, { cliente: string; itens: typeof itens }>();
+  for (const it of itens) {
+    const org = String(it.origem || "").trim();
+    if (!org) continue;
+    if (!porOrigem.has(org)) porOrigem.set(org, { cliente: it.origem_cliente || "", itens: [] });
+    porOrigem.get(org)!.itens.push(it);
+  }
+  let voltaram = 0;
+  for (const [org, info] of porOrigem) {
+    // VENDA DA LOJA: recria da FONTE (tem erp_tamanho/cod_cor/kit certinhos).
+    const loja = await c.env.DB.prepare(
+      "SELECT id FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT) LIMIT 1"
+    ).bind(org).first<{ id: string }>().catch(() => null);
+    if (loja?.id && (await garantirConferenciaVenda(c.env, loja.id).catch(() => false))) { voltaram++; continue; }
+    // Já existe uma conferência com esse número (ex.: o próprio bug tinha recriado)? Não duplica.
+    const jaTem = await c.env.DB.prepare(
+      "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 LIMIT 1"
+    ).bind(org).first().catch(() => null);
+    if (jaTem) { voltaram++; continue; }
+    // Pedido direto do Syntech (não-loja): reconstrói do que a explosão guardou.
+    const confId = uid();
+    const rec: D1PreparedStatement[] = [
+      c.env.DB.prepare(
+        "INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?, 'pedido', 'aguardando_aprovacao', 1, 0, 0, datetime('now'))"
+      ).bind(confId, org, info.cliente),
+    ];
+    for (const it of info.itens) {
+      const sigla = String(it.ref || "").trim().toUpperCase();
+      const kit = sigla.startsWith("KT") || sigla.startsWith("ED") ? 1 : 0;
+      rec.push(c.env.DB.prepare(
+        "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, kit, parte) VALUES (?,?,?,?,?,?,?,?, 'unico')"
+      ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, kit));
+    }
+    await c.env.DB.batch(rec);
+    voltaram++;
+  }
+  return c.json({ ok: true, voltaram });
 });
 
 // ── ESTOQUE DE PRODUTOS (espelho do ERP) ────────────────────────────────────────

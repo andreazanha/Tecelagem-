@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
+import { verPdf } from "../ds/pdfView";
+
+type Versao = "producao" | "cliente";
 
 const dataBR = (s: string | null) => s ? (s.includes("T") || s.includes(" ") ? s.replace("T", " ").slice(0, 16) : s.split("-").reverse().join("/")) : "—";
 
@@ -198,48 +201,12 @@ export function PedidosErp() {
     }
   }
 
-  // Documento imprimível (inalterado, só sem emoji no aviso).
-  function escH(s: unknown) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-  async function visualizar(p: ErpPendente, det?: ErpPendenteDetalhe | null) {
-    const d = det || await api.erpPendenteDetalhe(p.id).catch(() => null);
-    if (!d) { dialog.erro("Não consegui carregar os itens do pedido."); return; }
-    const itens: ItemProd[] = prodView ? juntarCapaAlmofada(d.itens) : d.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, valor_unit: 0 }));
-    const totPec = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
-    const rows = itens.map((it) => { const q = Number(it.qtd) || 0; return `<tr><td class="b">${escH(it.produto)}${it._junta ? '<span class="tag">capa+almofada</span>' : ""}</td><td class="m">${escH(it.ref || "—")}</td><td>${escH(it.cor || "—")}</td><td>${escH(it.tamanho || "—")}</td><td class="n">${q}</td></tr>`; }).join("");
-    const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pedido ${escH(p.numero_erp)} — Big Tricot</title><style>
-      *{box-sizing:border-box} body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#2c2721;margin:0;padding:26px;background:#f3f1ec}
-      .doc{max-width:820px;margin:0 auto;background:#fff;border-radius:10px;box-shadow:0 2px 16px rgba(0,0,0,.08);padding:28px 30px}
-      .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #ae5033;padding-bottom:14px;margin-bottom:16px;gap:16px}
-      .logo{font-family:Georgia,serif;font-weight:700;font-size:24px;letter-spacing:.02em}
-      .logo small{display:block;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#ae5033;font-weight:600;font-family:-apple-system,Arial,sans-serif}
-      .meta{text-align:right;font-size:13px;color:#5f584e;line-height:1.5}
-      .meta b{color:#2c2721;font-size:15px}
-      table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
-      th{text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#8a8278;border-bottom:1px solid #e6e1d8;padding:8px 10px}
-      td{padding:9px 10px;border-bottom:1px solid #f0ece4}
-      td.b{font-weight:600} td.m{color:#8a8278;font-size:12px} td.n{text-align:right;font-weight:700} th.n{text-align:right}
-      .tag{display:inline-block;margin-left:7px;font-size:10px;font-weight:600;color:#8a8278;background:#f1ece3;border-radius:5px;padding:1px 6px}
-      tfoot td{border-top:2px solid #e6e1d8;font-weight:700;padding-top:10px}
-      .acts{max-width:820px;margin:0 auto 14px;display:flex;gap:10px;justify-content:flex-end}
-      .acts button{border:0;border-radius:8px;padding:9px 16px;font-size:14px;font-weight:600;cursor:pointer}
-      .pr{background:#ae5033;color:#fff}
-      @media print{ body{background:#fff;padding:0} .doc{box-shadow:none;border-radius:0;max-width:none} .acts{display:none} }
-    </style></head><body>
-      <div class="acts"><button class="pr" onclick="window.print()">Imprimir / Salvar PDF</button></div>
-      <div class="doc">
-        <div class="hd">
-          <div class="logo">BIG TRICOT<small>Pedido para produção</small></div>
-          <div class="meta"><b>Pedido nº ${escH(p.numero_erp)}</b><br>${escH(p.cliente_nome || "")}<br>Pedido: ${escH(dataBR(p.data_pedido))}${p.data_entrega ? `<br>Entrega: ${escH(dataBR(p.data_entrega))}` : ""}</div>
-        </div>
-        ${prodView ? '<div style="font-size:12px;color:#8a8278;margin-bottom:6px">Visão de produção — capa e almofada do mesmo modelo/cor/tamanho estão somadas.</div>' : ""}
-        <table><thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th class="n">Qtd</th></tr></thead>
-        <tbody>${rows}</tbody>
-        <tfoot><tr><td colspan="4">Total · ${totPec} peça(s)</td><td class="n">${totPec}</td></tr></tfoot></table>
-      </div>
-    </body></html>`;
-    const win = window.open("", "_blank");
-    if (!win) { dialog.erro("O navegador bloqueou a janela.", "Permita pop-ups pra visualizar/imprimir o pedido."); return; }
-    win.document.open(); win.document.write(html); win.document.close();
+  // Imprime o PDF PADRÃO Big Tricot (com os campos de ticar) de UM pedido — produção ou cliente.
+  async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
+    try {
+      const blob = tipo === "producao" ? await api.pdfProducao(id, separar) : await api.pdfCliente(id, separar);
+      verPdf(blob, `${tipo}-${numero}.pdf`);
+    } catch { dialog.erro("Não consegui gerar o PDF."); }
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
@@ -369,7 +336,7 @@ export function PedidosErp() {
       {/* ── JANELA: Conferência ── */}
       {confWin && <JanelaConferencia p={confWin} prodView={prodView} setProdView={setProdView} ocupado={ocupado === confWin.id || ocupado === "__sel__"}
         onFechar={() => setConfWin(null)}
-        onImprimir={(d) => visualizar(confWin, d)}
+        onImprimir={(tipo) => imprimirPedido(confWin.id, confWin.numero_erp, tipo)}
         onAceitar={async () => { setOcupado(confWin.id); try { await aceitarUm(confWin); toast(`Pedido ${confWin.numero_erp} aceito.`); setConfWin(null); } catch { dialog.erro("Não consegui aceitar."); } finally { setOcupado(null); } }}
         onRecusar={async () => { if (!(await dialog.confirmar({ titulo: `Recusar o pedido ${confWin.numero_erp}?`, texto: "Ele NÃO entra na produção e será removido da fila.", okLabel: "Recusar", perigo: true }))) return; setOcupado(confWin.id); try { await api.erpRecusar(confWin.id); setLista((xs) => xs.filter((x) => x.id !== confWin.id)); removeSel(confWin.id); toast(`Pedido ${confWin.numero_erp} recusado.`); setConfWin(null); } catch { dialog.erro("Não consegui recusar."); } finally { setOcupado(null); } }}
         onProduzir={() => { const p = confWin; setConfWin(null); setSel(new Set([p.id])); abrirProduzir([p]); }} />}
@@ -406,6 +373,10 @@ export function PedidosErp() {
             <div className="ds-win-foot">
               <span className="ds-muted" style={{ fontSize: 12.5 }}>Nasce bloqueado — o PCP libera para a tecelagem depois.</span>
               <span className="ds-sp" />
+              {config.modo === "produzir" && <>
+                <button className="ds-btn ds-sm ds-sec" title="Imprimir a folha de PRODUÇÃO (tecelagem, com os campos de ticar)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "producao")}><IcoPrinter />Produção</button>
+                <button className="ds-btn ds-sm ds-sec" title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimirPedido(config.pedidos[0].id, config.pedidos[0].numero_erp, "cliente")}><IcoPrinter />Cliente</button>
+              </>}
               <button className="ds-btn ds-sm ds-sec" onClick={() => setConfig(null)}>Cancelar</button>
               <button className="ds-btn ds-sm ds-pri" disabled={explodindo || !!ocupado} onClick={confirmarConfig}>{config.modo === "produzir" ? <><IcoYarn />Produzir</> : <><IcoExpl />Explodir ({config.pedidos.length} pedidos)</>}</button>
             </div>
@@ -424,7 +395,7 @@ export function PedidosErp() {
 // ───────────────────────────── JANELA DE CONFERÊNCIA ─────────────────────────────
 function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImprimir, onAceitar, onRecusar, onProduzir }: {
   p: ErpPendente; prodView: boolean; setProdView: (v: boolean) => void; ocupado: boolean;
-  onFechar: () => void; onImprimir: (d: ErpPendenteDetalhe | null) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
+  onFechar: () => void; onImprimir: (tipo: Versao) => void; onAceitar: () => void; onRecusar: () => void; onProduzir: () => void;
 }) {
   const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -494,7 +465,8 @@ function JanelaConferencia({ p, prodView, setProdView, ocupado, onFechar, onImpr
         <div className="ds-win-foot">
           <span className="ds-muted" style={{ fontSize: 12.5 }}>{pronto ? <>{itens.length} itens · <b className="ds-num">{total}</b> peças{nPe > 0 ? ` · ${nProd} produção · ${nPe} pronta entrega` : ""}</> : carregando ? "Carregando…" : "—"}</span>
           <span className="ds-sp" />
-          <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : ""} onClick={() => onImprimir(det)}><IcoPrinter />Imprimir</button>
+          <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a folha de PRODUÇÃO (tecelagem, sem preço)"} onClick={() => onImprimir("producao")}><IcoPrinter />Produção</button>
+          <button className="ds-btn ds-sm ds-sec" disabled={!pronto} title={!pronto ? "Aguarde os itens carregarem" : "Imprimir a cópia do CLIENTE (com preço)"} onClick={() => onImprimir("cliente")}><IcoPrinter />Cliente</button>
           <button className="ds-btn ds-sm ds-danger" disabled={ocupado} onClick={onRecusar}>Recusar</button>
           {!held && <button className="ds-btn ds-sm ds-out" disabled={ocupado} onClick={onAceitar}>Aceitar (segurar)</button>}
           <button className="ds-btn ds-sm ds-pri" disabled={ocupado || !pronto} onClick={onProduzir}><IcoYarn />Produzir</button>

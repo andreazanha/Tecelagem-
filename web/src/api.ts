@@ -1490,6 +1490,8 @@ export const api = {
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
+  // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
+  erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),
   // ETAPA 5 — pop-up do PCP (pedidos recém-chegados em "Para conferir", ainda não tratados).
   pcpNotificacoes: () => fetch("/api/integracao/pcp-notificacoes").then((r) => j<{ agora: string; notificacoes: PcpNotificacao[] }>(r)),
   pcpNotificacaoVista: (id: string) => jsonPost("/api/integracao/pcp-notificacoes/visto", { id }).then((r) => j<{ ok: boolean }>(r)),
@@ -1992,6 +1994,17 @@ export const api = {
       }
       throw new Error(msg);
     }
+    return res.blob();
+  },
+  // PDF padrão Big Tricot (com campos de ticar). separar=true -> explosão sai 1 folha por pedido.
+  pdfProducao: async (id: string, separar?: boolean) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${separar ? "?separar=1" : ""}`);
+    if (!res.ok) throw new Error(`Erro ${res.status}`);
+    return res.blob();
+  },
+  pdfCliente: async (id: string, separar?: boolean) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${separar ? "?separar=1" : ""}`);
+    if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
   importarPdf: (file: File) => {

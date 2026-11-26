@@ -13,6 +13,8 @@
 // ============================================================================
 import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
+import { dialog } from "../ds/dialog";
+import { verPdf } from "../ds/pdfView";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
@@ -129,7 +131,7 @@ function diasRest(d: string | null): { txt: string; cls: string } {
 }
 
 /* ========================================================================== */
-export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onVoltar, onPausar, onRetomar }: {
+export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onVoltar, onPausar, onRetomar, onRecarregar }: {
   cfg: QuadroCfg;
   cards: CardProducao[];
   onAbrir?: (c: CardProducao) => void;
@@ -139,6 +141,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   onVoltar?: () => void;
   onPausar?: (c: CardProducao) => void;
   onRetomar?: (c: CardProducao) => void;
+  onRecarregar?: () => void;
 }) {
   const demo = isDemo();
   const cards = demo ? (demoCards() as CardProducao[]) : propCards;
@@ -350,14 +353,33 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         </div>
       )}
 
-      {janela && <JanelaPedido card={janela as DemoCard} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }) {
+function JanelaPedido({ card, demo, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
+  const [ocupado, setOcupado] = useState(false);
+  async function imprimir(tipo: "producao" | "cliente", separar?: boolean) {
+    if (demo) { dialog.avisar("No modo demonstração a impressão não vale.", "Desligue o demo pra imprimir de verdade."); return; }
+    try {
+      const blob = tipo === "producao" ? await api.pdfProducao(card.pedido_id, separar) : await api.pdfCliente(card.pedido_id, separar);
+      verPdf(blob, `${tipo}-${card.codigo_pai || card.numero_erp || card.pedido_id}.pdf`);
+    } catch { dialog.erro("Não consegui gerar o PDF."); }
+  }
+  async function desfazer() {
+    if (demo) { dialog.avisar("No modo demonstração não dá pra desfazer."); return; }
+    if (!(await dialog.confirmar({ titulo: "Desfazer esta explosão?", texto: "Os pedidos voltam pra \"A conferir\" em Pedidos Syntech e o estoque é devolvido. Só funciona enquanto ninguém começou a tecer.", okLabel: "Desfazer", perigo: true }))) return;
+    setOcupado(true);
+    try {
+      const r = await api.erpDesfazerExplosao(card.pedido_id);
+      if (r.ok) { dialog.sucesso(`Explosão desfeita — ${r.voltaram} pedido(s) voltaram pra "A conferir".`); onClose(); onDesfez?.(); }
+      else dialog.erro("Não consegui desfazer.");
+    } catch { dialog.erro("Não consegui desfazer.", "Talvez a produção já tenha começado — aí não dá pra desfazer."); }
+    finally { setOcupado(false); }
+  }
   const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
   const [aba, setAba] = useState(0);
   const [max, setMax] = useState(false);
@@ -462,11 +484,11 @@ function JanelaPedido({ card, onClose }: { card: DemoCard; onClose: () => void }
           )}
         </div>
         <div className="tnv-win-f">
-          <button className="tnv-b sec"><Icon i={I.printer} s={14} />Imprimir</button>
-          <button className="tnv-b sec"><Icon i={I.tag} s={14} />Etiquetas</button>
-          <button className="tnv-b sec"><Icon i={I.list} s={14} />{expl ? "Ver Pedidos" : "Ver Pedido"}</button>
+          <button className="tnv-b sec" disabled={ocupado} title={expl ? "Imprimir a produção JUNTA (tudo numa folha, por modelo em ordem alfabética)" : "Imprimir a folha de produção (tecelagem, com campos de ticar)"} onClick={() => imprimir("producao")}><Icon i={I.printer} s={14} />{expl ? "Produção (junta)" : "Produção"}</button>
+          {expl && <button className="tnv-b sec" disabled={ocupado} title="Imprimir SEPARADO por pedido — pra saber de quem são as peças" onClick={() => imprimir("producao", true)}><Icon i={I.printer} s={14} />Separado</button>}
+          <button className="tnv-b sec" disabled={ocupado} title="Imprimir a cópia do CLIENTE (com preço)" onClick={() => imprimir("cliente", expl)}><Icon i={I.printer} s={14} />Cliente</button>
           <span className="sp" />
-          <button className="tnv-b pri"><Icon i={I.edit} s={14} />Editar</button>
+          {expl && !!card.bloqueado && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
