@@ -314,7 +314,10 @@ export async function gerarPdfParte(
     T("Modelo:", tx, y + 17, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Modelo:", 9.5) + 6;
     T(b.modelo, tx, y + 17, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
     T("Ref:", tx, y + 17, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
-    const refProd = codigoBase(b.ref) || "—"; // só o número (sem a letra A/C)
+    // Código COM o prefixo KT/ED quando houver (o pessoal da produção distingue PE × produção
+    // pelo prefixo). codigoBase já mantém KT/ED e tira só a letra final (A/C); aqui tiramos o
+    // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
+    const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
     if (b.comp) T("· " + b.comp, tx, y + 17, 8.5, bld, REDC);
     const corKey = (b.cor || "").toUpperCase();
@@ -342,12 +345,14 @@ export async function gerarPdfParte(
     }
     // cabeçalho tabela — 3 colunas, cada uma com seu quadradinho:
     // QUANTIDADE PEDIDA (☐ + qtd, bem à esquerda, perto do tamanho) · ENVIADO (☐) · PASSADORIA (☐).
-    const qpx = ix + iw * 0.33;    // quadradinho + quantidade (puxado p/ esquerda)
-    const cEnv = ix + iw * 0.58;   // centro do quadradinho "Enviado"
-    const cPass = ix + iw * 0.73;  // centro do quadradinho "Passadoria"
+    const qpx = ix + iw * 0.42;    // quadradinho + quantidade (jogado p/ o lado — sobra espaço p/ produto com texto maior)
+    const cEnv = ix + iw * 0.67;   // centro do 1º quadradinho (Enviado/Separado)
+    const cPass = ix + iw * 0.83;  // centro do 2º quadradinho (Passadoria/Revisado)
     const GOLDLBL = hx("#8a6d2f");
-    const lbl2 = modo === "revisao" ? "SEPARADO" : "ENVIADO";
-    const lbl3 = modo === "revisao" ? "REVISADO" : "PASSADORIA";
+    // Pronta entrega (banda verde) e revisão usam SEPARADO/REVISADO; produção usa ENVIADO/PASSADORIA.
+    const peOuRev = modo === "revisao" || banda === "green";
+    const lbl2 = peOuRev ? "SEPARADO" : "ENVIADO";
+    const lbl3 = peOuRev ? "REVISADO" : "PASSADORIA";
     T("PRODUTO / TAMANHO", ix + 10, ry + 13, 8, bld, MUTE);
     T("QUANTIDADE PEDIDA", qpx, ry + 13, 8, bld, MUTE);
     T(lbl2, cEnv - bld.widthOfTextAtSize(lbl2, 7.5) / 2, ry + 13, 7.5, bld, GOLDLBL);
@@ -355,7 +360,12 @@ export async function gerarPdfParte(
     L(ix, ry + 18, ix + iw, LINEC, 1);
     ry += 18;
     for (const s of b.sizes) {
-      T(`${s.tipo ? s.tipo + " " : ""}${s.tamanho}`, ix + 10, ry + 14, 10, bld);
+      // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+        .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      T(prodTxt, ix + 10, ry + 14, 10, bld);
       RB(qpx, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Quantidade pedida
       T(`${s.qtd} ${s.qtd === 1 ? "peça" : "peças"}`, qpx + 18, ry + 14, 10, bld, QBLUE);
       RB(cEnv - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2);  // ☐ Enviado
@@ -657,7 +667,12 @@ export async function gerarPdfCliente(
     ry += 18;
     for (const s of b.sizes) {
       const vu = s.valorUnit || 0;
-      T(`${s.tipo ? s.tipo + " " : ""}${s.tamanho}`, ix + 10, ry + 14, 10, bld);
+      // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+        .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      T(prodTxt, ix + 10, ry + 14, 10, bld);
       TR(String(s.qtd), cQtd + 26, ry + 14, 10, bld, QBLUE);
       TR(vu ? money(vu) : "—", cUnit, ry + 14, 9.5, reg);
       TR(vu ? money(s.qtd * vu) : "—", cTot, ry + 14, 9.5, bld);
