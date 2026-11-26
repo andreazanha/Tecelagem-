@@ -1489,6 +1489,7 @@ export const api = {
   // Integração ERP — pedidos aguardando conferência (porta de entrada).
   erpPendentes: () => fetch("/api/integracao/pendentes").then((r) => j<ErpPendente[]>(r)),
   erpPendenteDetalhe: (id: string) => fetch(`/api/integracao/pendentes/${encodeURIComponent(id)}`).then((r) => j<ErpPendenteDetalhe>(r)),
+  erpSetDataEntrega: (id: string, dataISO: string | null) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/data-entrega`, { data_entrega: dataISO }).then((r) => j<{ ok: boolean; data_entrega: string | null }>(r)),
   erpAprovar: (id: string, entrega?: "junto" | "separado") => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aprovar`, entrega ? { entrega } : {}).then((r) => j<{ ok: boolean }>(r)),
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),

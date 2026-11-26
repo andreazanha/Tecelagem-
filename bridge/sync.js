@@ -273,6 +273,7 @@ async function processarPedido(db, ped) {
   const payload = {
     numero: String(ped.NUMERO),
     data: toISO(ped.DATA),
+    data_entrega: toISO(ped.DATA_ENTR), // data de entrega do Syntech (null se a base não tiver)
     cliente: { nome: clienteNome || "SEM CLIENTE" },
     itens,
   };
@@ -1392,13 +1393,18 @@ async function rodada() {
     try { await rodadaPrazos(db); } catch (e) { log("! prazos:", e.message); }
     try { await rodadaGravarClientes(db); } catch (e) { log("! clientes→ERP:", e.message); }
     // Pedidos reais (10 aprovado / 20 separado / 30 faturado), não cancelados, alterados depois da última vez.
-    const SQL_PEDIDOS =
-      `SELECT NUMERO, DATA, COD_CLI, STATUS, CANC, DATA_ALT_REG
+    // DATA_ENTR = data de entrega (a mesma da página de aprovação do Syntech). Leitura só.
+    // Com proteção: se a coluna não existir nessa base, cai no SELECT sem ela e segue sem a data
+    // (nunca quebra a importação dos pedidos).
+    const SQL_PEDIDOS = (comEntrega) =>
+      `SELECT NUMERO, DATA, ${comEntrega ? "DATA_ENTR, " : ""}COD_CLI, STATUS, CANC, DATA_ALT_REG
          FROM PEDIDO
         WHERE STATUS IN (${STATUS_INGEST.join(",")}) AND COALESCE(CANC, 'N') <> 'S' AND DATA_ALT_REG > ?
         ORDER BY DATA_ALT_REG`;
     const desdeReler = RELER_MIN > 0 ? recuarMin(desde, RELER_MIN) : desde;
-    const pedidos = await query(db, SQL_PEDIDOS, [desdeReler]);
+    let pedidos;
+    try { pedidos = await query(db, SQL_PEDIDOS(true), [desdeReler]); }
+    catch (e) { log(`  (DATA_ENTR indisponível — ${e.message}; importando sem data de entrega)`); pedidos = await query(db, SQL_PEDIDOS(false), [desdeReler]); }
     if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaProdutos(db, estado); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } return; }
 
     log(`${pedidos.length} pedido(s) aprovado(s) novo(s)/alterado(s)`);
