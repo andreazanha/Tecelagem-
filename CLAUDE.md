@@ -278,10 +278,14 @@ Já no ar recentemente:
   a ponte lê o status pelo **NÚMERO** (não por data — fim do furo do carimbo de meia-noite); o cliente
   passa a ver "Aprovado"/"Faturado"/"Cancelado" e a tela "Pedidos da Loja" mostra o status real com a
   hora (status oficiais 1/5/10/20/30 — ver 3.5).
-- **Venda da loja → "Pedidos Syntech" → separação:** quando a venda **FATURA**, ela aparece em
-  "Pedidos Syntech" pra conferência (`garantirConferenciaVenda` em `integracao.ts`). Roteia pela regra
-  do **código** (3.2): `KT`/`ED` → separação (kit=1); número → tecelagem. As 2 travas antigas que
-  apagavam a venda ao aprovar foram removidas.
+- **Venda da loja → "Pedidos Syntech" já na APROVAÇÃO:** quando a Big **aprova** a venda no Syntech
+  (status 10), ela **já** aparece em "Pedidos Syntech" pra conferência/separação — não espera mais o
+  faturamento. Criada por `garantirConferenciaVenda` (`integracao.ts`), chamada na **porta de entrada
+  `/pedido`** (aprovação) e **também** no faturamento como rede de segurança (idempotente, não
+  duplica). Roteia pela regra do **código** (3.2): `KT`/`ED` → separação (kit=1); número → tecelagem.
+  **NÃO baixa estoque na aprovação** — só quando o PCP aprovar/produzir. Se o pedido for **cancelado**
+  no Syntech antes de entrar em produção, o registro de conferência é removido (via
+  `/loja-pedidos-status`). As 2 travas antigas que apagavam a venda ao aprovar foram removidas.
 - **Menus reorganizados** (`web/src/components/Layout.tsx` + guards de rota em `web/src/main.tsx`):
   - Novo menu **"Comercial"** (equipe): Cadastros da Loja, Abrir a loja, Representantes, Abrir área
     do representante. Liberado por permissão `comercial` **ou** `representantes` (tela Acessos).
