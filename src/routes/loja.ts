@@ -129,9 +129,15 @@ async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, n
   env.DB.prepare("DELETE FROM loja_sessoes WHERE expira_em < datetime('now')").run().catch(() => {}); // faxina das expiradas
   return token;
 }
+// O "crachá" da sessão vem do COOKIE (navegador normal) OU do cabeçalho X-Loja-Sessao
+// (quando o app embute a loja numa janela que NÃO guarda cookie — "Visualização"). O header é
+// o mesmo token; a loja o guarda no aparelho ao entrar e o manda em cada chamada /api/loja/*.
+function tokenSessao(c: { req: { header: (n: string) => string | undefined } }): string {
+  return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
+}
 type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null };
 async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
-  const tok = lerCookie(c.req.header("cookie"), COOKIE_LOJA);
+  const tok = tokenSessao(c);
   if (!tok) return null;
   const r = await c.env.DB.prepare("SELECT tipo, ref, nome FROM loja_sessoes WHERE token = ? AND expira_em > datetime('now')")
     .bind(tok).first<{ tipo: string; ref: string; nome: string | null }>().catch(() => null);
@@ -139,7 +145,7 @@ async function sessaoLoja(c: { req: { header: (n: string) => string | undefined 
   return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome };
 }
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
-  const tok = lerCookie(c.req.header("cookie"), COOKIE_LOJA);
+  const tok = tokenSessao(c);
   if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
 }
 // O representante (id da sessão) pode montar pedido para ESTE cliente? (mesma regra da carteira:
@@ -197,7 +203,7 @@ loja.post("/entrar", async (c) => {
   const tokenSess = await criarSessaoLoja(c.env, "cliente", cnpjDig, cli.nome || null);
   c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
   return c.json({
-    ok: true, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, sessao: tokenSess, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });
@@ -321,7 +327,7 @@ loja.post("/rep-entrar", async (c) => {
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
   c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
-  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Recarregar a sessão do rep (sem senha): devolve a carteira atualizada.
