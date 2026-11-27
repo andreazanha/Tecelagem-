@@ -87,6 +87,15 @@ export function Reposicao() {
   }, []);
   useEffect(() => { if (aba === "lancamento") carregarLanc(); if (aba === "historico") carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-atualiza o Histórico enquanto houver lote "Aguardando integração" (a ponte roda a cada ~2 min):
+  // assim a situação/número do Pedido de Compra aparece sozinho, sem precisar clicar.
+  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao"), [lotes]);
+  useEffect(() => {
+    if (aba !== "historico" || !temIntegrando) return;
+    const t = setInterval(() => { carregarLotes(); carregarLista(); }, 15000);
+    return () => clearInterval(t);
+  }, [aba, temIntegrando]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Enquanto a janela está aberta, trava a rolagem da PÁGINA de trás (só a janela rola).
   useEffect(() => {
     if (!win) return;
@@ -336,7 +345,7 @@ export function Reposicao() {
         <span><b>Integração Syntech</b> <span className="ds-sk">· {compraLigado ? "ativa — criando pedidos de compra" : "desativada"}</span></span>
         <span className="ds-sp" />
         {souAdmin && <button className={"ds-btn ds-sm " + (compraLigado ? "ds-out" : "ds-pri")} onClick={toggleCompra}>{compraLigado ? "Desligar integração" : "Ligar integração"}</button>}
-        <button className="ds-btn ds-sm ds-sec" onClick={carregarLista}><IcoRefresh />Atualizar</button>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => { carregarLista(); if (aba === "historico") carregarLotes(); else if (aba === "lancamento") carregarLanc(); }}><IcoRefresh />Atualizar</button>
       </div>
 
       <div className="ds-tabs2">
