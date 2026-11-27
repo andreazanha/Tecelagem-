@@ -80,7 +80,7 @@ function demoCards(): DemoCard[] {
   return [
     // PARTE 1
     c({ numero_erp: "10402", cliente_nome: "Lar Doce Lar Atacado", parte: "parte-1", status: "fazendo", pecas: 120, data_entrega: dISO(3), prioridade: 1, iniciado_em: minsAgo(134), _itens: alana }),
-    c({ numero_erp: "10415", cliente_nome: "Atelier do Lar Enxovais", parte: "parte-1", status: "fazendo", pecas: 64, data_entrega: dISO(4), iniciado_em: minsAgo(100), pausado_em: minsAgo(10), pausa_seg: 0, _itens: alana }),
+    c({ numero_erp: "10415", cliente_nome: "Atelier do Lar Enxovais", parte: "parte-1", status: "fazendo", pecas: 64, data_entrega: dISO(4), iniciado_em: minsAgo(100), pausado_em: minsAgo(10), pausa_seg: 0, pausa_motivo: "Falta de matéria-prima", _itens: alana }),
     c({ numero_erp: "10407", cliente_nome: "Decor Prime Casa", parte: "parte-1", status: "fazendo", pecas: 30, data_entrega: dISO(5), iniciado_em: minsAgo(48), _itens: alana }),
     c({ numero_erp: "10428", cliente_nome: "Casa & Lar Decorações", parte: "parte-1", status: "aguardando", pecas: 48, data_entrega: dISO(-2), prioridade: 1, _itens: alana }),
     c({ numero_erp: "10402,10419", codigo_pai: "204", cliente_nome: "Explosão · Kit Balls Queen", parte: "parte-1", status: "aguardando", pecas: 48, data_entrega: dISO(2), prioridade: 1, _itens: balls, _reunidos: [{ num: "10402", cli: "Lar Doce Lar Atacado" }, { num: "10419", cli: "Casa Nova Enxovais" }] }),
@@ -198,7 +198,8 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   function tempoCel(c: CardProducao, grupo: "prod" | "lib" | "tec") {
     if (grupo === "prod") {
       const paus = ehPausado(c);
-      return <span className={"tnv-tempo " + (paus ? "paus" : "run")}><Icon i={paus ? I.pause : I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span>{paus && <span className="tnv-pz">pausado</span>}</span>;
+      const pz = paus && c.pausado_em ? hhmm(Math.max(0, Date.now() - (parseDt(c.pausado_em)?.getTime() || Date.now()))) : "";
+      return <span className={"tnv-tempo " + (paus ? "paus" : "run")}><Icon i={paus ? I.pause : I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span>{paus && <span className="tnv-pz">pausado há {pz}</span>}</span>;
     }
     if (grupo === "tec") {
       const fim = parseDt(c.finalizado_em);
@@ -227,7 +228,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
               : <span className="xp" onClick={() => toggle(setAbertos, k)} title="ver detalhe rápido"><Icon i={I.chevR} s={15} /></span>}
           </div>
           <div className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</div>
-          <div className="tnv-cli">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</div>
+          <div className="tnv-cli"><span className="tnv-clinm">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehPausado(c) && c.pausa_motivo && <span className="tnv-mot"><Icon i={I.pause} s={11} />{c.pausa_motivo}</span>}</div>
           <div className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></div>
           <div className="tnv-dt tnv-num">{br(prazoDe(c))}</div>
           <div className={"tnv-dias " + dd.cls}>{dd.txt}</div>

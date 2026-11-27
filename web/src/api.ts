@@ -414,6 +414,7 @@ export interface CardProducao {
   finalizado_em?: string | null;
   pausado_em?: string | null; // carimbo da pausa em curso (null = tecendo); cronômetro para aqui
   pausa_seg?: number; // segundos já acumulados em pausas anteriores
+  pausa_motivo?: string | null; // motivo da pausa em curso (vem do histórico aberto) — mostra na linha
   numero_erp?: string | null;
   cliente_nome: string;
   codigo_terceiro?: string | null;
@@ -1457,11 +1458,22 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then((r) => j<{ ok: boolean; desmembrou?: boolean; conclusaoSuspeita?: boolean; foraSetor?: boolean }>(r)),
-  // Pausar/Retomar a tecelagem (para/continua o cronômetro; o status segue 'fazendo').
-  pausarProducao: (pedido_id: string, parte: string) =>
-    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/pausar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  // Pausar/Retomar a produção (para/continua o cronômetro; o status segue 'fazendo').
+  // Pausar EXIGE um motivo (validado no backend); observação é opcional.
+  pausarProducao: (pedido_id: string, parte: string, motivo_id: string, observacao?: string) =>
+    jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/pausar`, { motivo_id, observacao: observacao || "" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   retomarProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/retomar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  // Motivos de pausa ativos para um setor (usado pela janela de pausa).
+  pausaMotivos: (setor: string) =>
+    fetch(`/api/pausas/motivos?setor=${encodeURIComponent(setor)}`).then((r) => j<{ id: string; nome: string }[]>(r)),
+  // Cadastro de motivos (Master): listar todos, criar e editar (ativar/desativar, setores, nome).
+  pausaMotivosTodos: () =>
+    fetch(`/api/pausas/motivos/todos`).then((r) => j<{ id: string; nome: string; ativo: boolean; setores: string[] }[]>(r)),
+  criarPausaMotivo: (body: { nome: string; setores?: string[]; ativo?: boolean }) =>
+    jsonPost(`/api/pausas/motivos`, body).then((r) => j<{ ok?: boolean; id?: string; error?: string; msg?: string }>(r)),
+  editarPausaMotivo: (id: string, body: { nome?: string; setores?: string[]; ativo?: boolean }) =>
+    fetch(`/api/pausas/motivos/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   desmembrarProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/desmembrar`, { method: "POST" }).then((r) => j<{ ok: boolean; criados: number }>(r)),
   // Retirada de emergência: tira 1 pedido inteiro da explosão (segue individual até o Corte).

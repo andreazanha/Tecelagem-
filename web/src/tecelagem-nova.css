@@ -104,7 +104,10 @@
 .tnv-ck.on::after{ content:""; position:absolute; left:5px; top:2px; width:5px; height:9px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
 .tnv-cnum{ font-size:14px; font-weight:700; color:var(--ink); }
 .tnv-expl{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:var(--purple); background:var(--purple-soft); border:1px solid #e2d6ee; border-radius:5px; padding:2px 8px; }
-.tnv-cli{ font-size:14px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tnv-cli{ font-size:14px; color:var(--ink2); min-width:0; }
+.tnv-cli .tnv-clinm{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tnv-mot{ display:inline-flex; align-items:center; gap:5px; margin-top:4px; font-size:11.5px; font-weight:700; color:var(--orange); background:var(--orange-soft); border:1px solid #f0d49a; border-radius:5px; padding:1px 7px; max-width:100%; }
+.tnv-mot svg{ flex:0 0 auto; }
 .tnv-uni{ margin-left:6px; font-size:9px; font-weight:800; letter-spacing:.3px; color:#6d28d9; background:#ede9fe; border-radius:4px; padding:1px 5px; vertical-align:1px; }
 .tnv-pcs{ font-size:14px; font-weight:700; color:var(--ink); text-align:right; }
 .tnv-pcs .u{ font-weight:400; font-size:12px; color:var(--faint); }

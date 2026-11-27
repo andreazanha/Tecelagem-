@@ -5,6 +5,7 @@ import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { necessidadeProducao } from "../loja-estoque";
 import { enviarWhatsapp } from "./atendimento";
+import { motivoValeNoSetor } from "./pausas";
 
 export const producao = new Hono<{ Bindings: Env }>();
 
@@ -495,6 +496,7 @@ producao.get("/", async (c) => {
             p.numero_erp, COALESCE(NULLIF(pr.cliente, ''), p.cliente_nome) AS cliente_nome,
             p.data_pedido, p.data_entrega, p.data_tecelagem, p.codigo_terceiro, p.codigo_pai, p.observacao, p.reposicao,
             COALESCE(pr.bloqueado, 0) AS bloqueado,
+            (SELECT pz.motivo_nome FROM producao_pausas pz WHERE pz.pedido_id = pr.pedido_id AND pz.parte = pr.parte AND pz.retomada_em IS NULL ORDER BY pz.iniciada_em DESC LIMIT 1) AS pausa_motivo,
             (SELECT GROUP_CONCAT(a.texto, char(10)) FROM pedido_avisos a WHERE a.pedido_id = pr.pedido_id AND a.setor = pr.setor) AS aviso
        FROM producao pr
        JOIN pedidos p ON p.id = pr.pedido_id
@@ -629,22 +631,57 @@ producao.post("/retirar-explosao/:pedido_id/:origem", async (c) => {
   return c.json(r);
 });
 
-// PAUSAR a tecelagem: para o cronômetro SEM mudar o status (o card continua 'fazendo',
-// então a tela atual não muda). Só marca pausado_em. Só vale pra parte em produção.
+// Fecha a pausa EM CURSO (retomada_em = NULL) de uma parte, carimbando quem/quando/duração.
+// Usada ao RETOMAR, ao FINALIZAR e ao reiniciar/trocar de setor (onde a pausa é abandonada).
+async function fecharPausaAberta(env: Env, pedido_id: string, parte: string, comoFechou: string, porId: string | null, porNome: string | null) {
+  await env.DB.prepare(
+    `UPDATE producao_pausas
+        SET retomada_em = datetime('now'), retomada_por_id = ?, retomada_por = ?, retomada_motivo = ?,
+            duracao_seg = CAST((julianday('now') - julianday(iniciada_em)) * 86400 AS INTEGER)
+      WHERE pedido_id = ? AND parte = ? AND retomada_em IS NULL`
+  ).bind(porId, porNome, comoFechou, pedido_id, parte).run();
+}
+
+// PAUSAR a produção: para o cronômetro SEM mudar o status (o card continua 'fazendo', então a
+// tela atual não muda). Exige um MOTIVO (validado no backend) e grava o histórico da pausa.
+// Impede pausa duplicada (só pausa quem está tecendo e não está pausado).
 producao.post("/:pedido_id/:parte/pausar", async (c) => {
   const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro;
+  const u = g.u;
   const pedido_id = c.req.param("pedido_id");
   const parte = decodeURIComponent(c.req.param("parte"));
+  const b = await c.req.json<{ motivo_id?: string; observacao?: string }>().catch(() => ({} as { motivo_id?: string; observacao?: string }));
+  const motivoId = String(b.motivo_id || "").trim();
+  if (!motivoId) return c.json({ error: "motivo_obrigatorio", msg: "Escolha o motivo da pausa." }, 400);
+  // Setor da parte (para validar o motivo e carimbar no histórico).
+  const linha = await c.env.DB.prepare(
+    "SELECT COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id = ? AND parte = ?"
+  ).bind(pedido_id, parte).first<{ setor: string }>();
+  const setor = linha?.setor || "tecelagem";
+  // Motivo precisa existir, estar ativo e valer para o setor.
+  const motivo = await c.env.DB.prepare("SELECT id, nome, ativo, setores FROM pausa_motivos WHERE id = ?")
+    .bind(motivoId).first<{ id: string; nome: string; ativo: number; setores: string }>();
+  if (!motivo || !motivo.ativo || !motivoValeNoSetor(motivo.setores, setor))
+    return c.json({ error: "motivo_invalido", msg: "Esse motivo não está disponível para este setor." }, 400);
+  // Trava: não pausar duas vezes. Só marca pausado_em se estiver tecendo e sem pausa aberta.
   const r = await c.env.DB.prepare(
     "UPDATE producao SET pausado_em = datetime('now') WHERE pedido_id = ? AND parte = ? AND status = 'fazendo' AND pausado_em IS NULL"
   ).bind(pedido_id, parte).run();
-  if (!r.meta.changes) return c.json({ error: "nao_pausou", msg: "Só dá pra pausar um pedido que está sendo tecido." }, 409);
+  if (!r.meta.changes) return c.json({ error: "nao_pausou", msg: "Só dá pra pausar um pedido que está sendo tecido (e que não esteja já pausado)." }, 409);
+  // Histórico: abre a pausa (retomada_em = NULL). motivo_nome é um retrato — não muda se editarem o cadastro.
+  const obs = String(b.observacao || "").trim().slice(0, 500) || null;
+  await c.env.DB.prepare(
+    `INSERT INTO producao_pausas (id, pedido_id, parte, setor, motivo_id, motivo_nome, observacao, iniciada_em, iniciada_por_id, iniciada_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?, ?)`
+  ).bind("pz_" + crypto.randomUUID().slice(0, 12), pedido_id, parte, setor, motivo.id, motivo.nome, obs, u.id, u.nome).run();
   return c.json({ ok: true });
 });
 
 // RETOMAR: soma o tempo da pausa no acumulado e volta a contar. Status continua 'fazendo'.
+// Fecha a pausa aberta no histórico (quem retomou, quando, duração).
 producao.post("/:pedido_id/:parte/retomar", async (c) => {
   const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro;
+  const u = g.u;
   const pedido_id = c.req.param("pedido_id");
   const parte = decodeURIComponent(c.req.param("parte"));
   const r = await c.env.DB.prepare(
@@ -654,6 +691,7 @@ producao.post("/:pedido_id/:parte/retomar", async (c) => {
       WHERE pedido_id = ? AND parte = ? AND pausado_em IS NOT NULL`
   ).bind(pedido_id, parte).run();
   if (!r.meta.changes) return c.json({ error: "nao_retomou", msg: "Este pedido não está pausado." }, 409);
+  await fecharPausaAberta(c.env, pedido_id, parte, "retomar", u.id, u.nome);
   return c.json({ ok: true });
 });
 
@@ -742,6 +780,11 @@ producao.post("/:pedido_id/:parte", async (c) => {
   await c.env.DB.prepare(`UPDATE producao SET ${sets.join(", ")} WHERE pedido_id = ? AND parte = ?`)
     .bind(...binds)
     .run();
+
+  // Fecha no histórico qualquer pausa que ficou aberta: finalizar FECHA a pausa; reiniciar/trocar
+  // de setor abandona a pausa (zera o cronômetro). Mantém os registros anteriores intactos.
+  if (b.setor || status === "fazendo") await fecharPausaAberta(c.env, pedido_id, parte, "reinicio", null, null);
+  else if (status === "pronto") await fecharPausaAberta(c.env, pedido_id, parte, "finalizar", null, null);
 
   // Registra o evento (linha do tempo): estado resultante após a mudança.
   const after = await c.env.DB.prepare(

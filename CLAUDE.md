@@ -264,6 +264,22 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Motivos de pausa na produção (componente compartilhado — começa na Tecelagem)** — ao clicar em
+  **Pausar** abre a janela `web/src/ds/JanelaPausa.tsx` (DS): escolhe o **motivo** (obrigatório),
+  observação opcional, e só então o cronômetro para (cancelar/fechar NÃO pausa). A **linha pausada**
+  fica laranja, mostra o **motivo** embaixo do nome, o **tempo de pausa correndo** e **Retomar**
+  (`web/src/components/TecelagemNova.tsx`). Backend em `src/routes/producao.ts` (pausar exige motivo
+  válido p/ o setor + **impede pausa duplicada**; retomar fecha a pausa; finalizar/reiniciar também
+  fecham) e `src/routes/pausas.ts` (catálogo de motivos + histórico). Dados em
+  **migração 0238→0239**: `pausa_motivos` (catálogo) e `producao_pausas` (histórico: 1 linha por
+  pausa — ordem, setor, motivo, observação, quem/quando pausou e retomou, duração; `motivo_nome` é
+  retrato, não muda se editarem o cadastro). O cronômetro em curso continua em
+  `producao.pausado_em`/`pausa_seg` (não mudou). Tela do **Master** (só admin) em Configurações ›
+  **Motivos de pausa** (`web/src/pages/MotivosPausa.tsx`, rota `/config-pausas`): cadastrar/editar,
+  ativar/desativar e escolher setores. Relatórios (pausas por motivo, tempo perdido etc.) ficam pra
+  depois — o histórico já está estruturado pra isso. Uma ordem pode ter **várias pausas** sem perder
+  registros. Endpoints: `GET/POST/PATCH /api/pausas/motivos*`, `GET /api/pausas/historico`,
+  `POST /api/producao/:pedido_id/:parte/pausar` (com `{motivo_id, observacao}`) e `.../retomar`.
 - **Cabeçalho global novo — padrão de navegação (em etapas)** — `web/src/components/Layout.tsx` + CSS
   em `web/src/styles.css` (bloco "NOVO CABEÇALHO GLOBAL"). **Etapa 1 (feita):** cabeçalho em 2 linhas —
   linha 1 azul-marinho (marca + controles da direita: **sino** push, **TV**, **Ferramentas** ⚙ e

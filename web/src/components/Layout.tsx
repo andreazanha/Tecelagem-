@@ -315,6 +315,7 @@ const GRUPOS: MenuGrupo[] = [
   },
   {
     id: "config", icon: "⚙️", label: "Configurações", itens: [
+      { to: "/config-pausas", icon: "⏸️", label: "Motivos de pausa", admin: true },
       { icon: "🎛️", label: "Parâmetros", soon: true },
       { icon: "💤", label: "Proteção de Tela", soon: true },
       { icon: "🔌", label: "Integrações", soon: true },
