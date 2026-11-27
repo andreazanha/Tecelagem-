@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
+import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido, type PreparaEntradaOp } from "../api";
 import { dialog } from "../ds/dialog";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -40,6 +40,13 @@ export function Reposicao() {
   const [salvando, setSalvando] = useState(false);
   const gradeRef = useRef<HTMLDivElement>(null);
 
+  // Aguardando lançamento (R2): OPs de estoque prontas (reaproveita a lista do "Preparar entrada").
+  const [lancOps, setLancOps] = useState<PreparaEntradaOp[]>([]);
+  const [selLanc, setSelLanc] = useState<Set<string>>(new Set());
+  const [carregLanc, setCarregLanc] = useState(false);
+  const [lancando, setLancando] = useState(false);
+  const carregarLanc = () => { setCarregLanc(true); api.prepararEntrada().then((r) => setLancOps(r.ops || [])).catch(() => setLancOps([])).finally(() => setCarregLanc(false)); };
+
   const carregarLista = () => api.reposicaoLista().then((r) => setLista(r.lista || [])).catch(() => {});
   useEffect(() => {
     api.reposicaoCatalogo().then((r) => {
@@ -48,6 +55,7 @@ export function Reposicao() {
     }).catch(() => { setErro("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
   }, []);
+  useEffect(() => { if (aba === "lancamento") carregarLanc(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modelos SEMPRE em ordem alfabética (independe das quantidades). Filtra por categoria + busca.
   const modelos = useMemo(() => {
@@ -123,6 +131,25 @@ export function Reposicao() {
   }
 
   const kpiAguard = useMemo(() => lista.filter((p) => p.sync === "pendente" || p.sync === "aguardando").length, [lista]);
+
+  // Peças totais de uma OP (kit já explodido nas peças pelo backend).
+  const opPecas = (o: PreparaEntradaOp) => o.itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
+  const prontasLanc = useMemo(() => lancOps.filter((o) => o.pronta), [lancOps]);
+  const selPecasLanc = useMemo(() => lancOps.filter((o) => selLanc.has(o.id)).reduce((s, o) => s + opPecas(o), 0), [lancOps, selLanc]);
+  const toggleLanc = (id: string) => setSelLanc((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  async function lancar() {
+    const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
+    if (!ids.length) return;
+    if (!(await dialog.confirmar({ titulo: "Aprovar lançamento?", texto: `Vai lançar ${ids.length} lote(s) · ${selPecasLanc} peças. Tira da fila e registra o lote (na R3 vira Pedido de Compra no Syntech). Não mexe no estoque.`, okLabel: "Aprovar lançamento" }))) return;
+    setLancando(true);
+    try {
+      const r = await api.reposicaoLancar(ids);
+      if (r.error) { dialog.erro("Não consegui lançar.", r.msg); setLancando(false); return; }
+      dialog.sucesso(`Lançamento aprovado — ${r.pecas} peças em ${r.ops} lote(s).`, "Fica aguardando a integração (R3).");
+      setSelLanc(new Set()); carregarLanc(); carregarLista();
+    } catch (e) { dialog.erro("Não consegui lançar.", e instanceof Error ? e.message : undefined); }
+    finally { setLancando(false); }
+  }
 
   const emBreve = (texto: string) => <div className="ds-table"><div className="ds-muted" style={{ padding: "28px 16px", textAlign: "center" }}>{texto}</div></div>;
 
@@ -255,7 +282,32 @@ export function Reposicao() {
           </div>
         )
         : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
-        : emBreve("A central de “Aguardando lançamento” (juntar vários numa compra) é o miolo da etapa R2.")}
+        : (
+          <>
+            <div className="ds-table">
+              <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: LANC_COLS }}><span className="ds-c" /><span>Origem</span><span>Modelo</span><span className="ds-r">Peças</span><span>Situação</span></div>
+              {carregLanc ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
+                : lancOps.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nada aguardando lançamento no momento.</div>
+                : lancOps.map((o, i) => { const marc = selLanc.has(o.id); return (
+                  <div key={o.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "")} style={{ gridTemplateColumns: LANC_COLS }}>
+                    <span className="ds-c">{o.pronta ? <button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleLanc(o.id)} title="selecionar lote" style={{ width: 20, height: 20 }} /> : <span className="ds-muted" style={{ fontSize: 16 }}>·</span>}</span>
+                    <span className="ds-ref">{o.numero || o.pedido_id.slice(0, 6)}</span>
+                    <span>{o.modelo}</span>
+                    <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{opPecas(o)}</span>
+                    <span>{o.pronta ? <span className="ds-badge ds-tec">Pronta</span> : <span className="ds-badge ds-lib">Em produção</span>}</span>
+                  </div>); })}
+            </div>
+            {prontasLanc.length > 0 && (
+              <div className="ds-actbar">
+                <span className="ds-ai"><b>{[...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length}</b> lote(s) · <b className="ds-num">{selPecasLanc}</b> peças</span>
+                <button className="ds-btn ds-ghost" onClick={() => setSelLanc(new Set())}>Limpar</button>
+                <span className="ds-sp" />
+                <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
+              </div>
+            )}
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; na <b>R3</b> ele vira o Pedido de Compra no Syntech (por ora fica aguardando integração). Não mexe no estoque.</div>
+          </>
+        )}
 
       {/* JANELA DE ETAPAS — Conferência → Aprovação */}
       {win && (
@@ -302,6 +354,7 @@ export function Reposicao() {
 }
 
 const HIST_COLS = "minmax(140px,1fr) 120px 90px 140px 180px";
+const LANC_COLS = "44px 120px minmax(180px,1fr) 90px 160px";
 
 function Kpi({ cor, ic, label, valor, dica }: { cor: "red" | "teal" | "amber" | "blue"; ic: "alert" | "yarn" | "check" | "truck"; label: string; valor: string; dica?: string }) {
   const map = { red: ["#fde8e8", "#b91c1c"], teal: ["var(--ds-teal-soft)", "var(--ds-teal-ink)"], amber: ["var(--ds-amber-soft)", "var(--ds-amber)"], blue: ["#e7eefb", "var(--ds-blue)"] } as const;
