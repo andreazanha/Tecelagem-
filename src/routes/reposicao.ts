@@ -22,7 +22,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
-import { flagLigado, FLAG_REPOSICAO_SYNTECH } from "../flags";
+import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
 
@@ -383,5 +383,24 @@ reposicao.post("/syntech-flag", async (c) => {
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
   ).bind(FLAG_REPOSICAO_SYNTECH, valor).run();
+  return c.json({ ok: true, ligado: valor === "1" });
+});
+
+// ── R3: LIGAR/DESLIGAR a criação do PEDIDO DE COMPRA no Syntech (SÓ ADMIN) ─────
+// Interruptor reposicao_compra_ativo. DESLIGADO por padrão. Quando LIGADO, a ponte, na próxima
+// rodada (~2 min), pega os lotes em "Aguardando integração" e cria um Pedido de Compra pra cada
+// no Syntech. Só o admin (👑) liga/desliga. GET devolve o estado atual (pro botão da tela).
+reposicao.get("/compra-flag", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  return c.json({ ligado: await flagLigado(c.env, FLAG_REPOSICAO_COMPRA) });
+});
+reposicao.post("/compra-flag", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar a criação do Pedido de Compra no Syntech." }, 403);
+  const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
+  const valor = b.ligar ? "1" : "0";
+  await c.env.DB.prepare(
+    "INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
+  ).bind(FLAG_REPOSICAO_COMPRA, valor).run();
   return c.json({ ok: true, ligado: valor === "1" });
 });
