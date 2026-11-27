@@ -1722,7 +1722,9 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
   if (!(await flagLigado(c.env, FLAG_REPOSICAO_COMPRA))) return c.json({ lotes: [], desligado: true });
 
   type Lote = { id: string };
-  const lotes = ((await c.env.DB.prepare("SELECT id FROM reposicao_lancamentos WHERE status='aguardando_integracao' ORDER BY criado_em ASC LIMIT 20").all<Lote>().catch(() => ({ results: [] as Lote[] }))).results) || [];
+  // Pega os que ainda não integraram E os que deram erro (pra reprocessar sozinho depois de um ajuste;
+  // o interruptor fica desligado fora do teste, então não fica tentando em produção).
+  const lotes = ((await c.env.DB.prepare("SELECT id FROM reposicao_lancamentos WHERE status IN ('aguardando_integracao','erro') ORDER BY criado_em ASC LIMIT 20").all<Lote>().catch(() => ({ results: [] as Lote[] }))).results) || [];
   if (!lotes.length) return c.json({ lotes: [] });
 
   type Op = { id: string; lancamento_id: string; ref: string; cor: string; tamanho: string | null; tipo: string; modelo: string; qtd: number };
