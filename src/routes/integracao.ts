@@ -1661,6 +1661,43 @@ integracao.post("/preparar-entrada/:id/feita", async (c) => {
   return c.json({ ok: true });
 });
 
+// R2 — LANÇAMENTO de reposição: agrupa OPs PRONTAS (card em 'estoque') num LOTE. Marca as OPs
+// como lançadas (fecha a OP e tira o card, igual ao "já dei entrada" de hoje) e guarda o lote em
+// reposicao_lancamentos pra, na R3, virar um Pedido de Compra no Syntech. NÃO mexe em estoque.
+// Só lote COMPLETO (a OP inteira). Idempotente: ignora OP já concluída/lançada.
+integracao.post("/reposicao-lancar", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const u = await usuarioLogado(c.env, c);
+  const b = await c.req.json<{ op_ids?: string[] }>().catch(() => ({} as { op_ids?: string[] }));
+  const ids = Array.isArray(b.op_ids) ? [...new Set(b.op_ids.filter(Boolean))] : [];
+  if (!ids.length) return c.json({ error: "sem_ops", msg: "Selecione ao menos um lote pronto." }, 400);
+  type OpRow = { id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; em_estoque: number };
+  const ph = ids.map(() => "?").join(",");
+  const ops = ((await c.env.DB.prepare(
+    `SELECT o.id, o.pedido_id, o.ref, COALESCE(o.cor,'') AS cor, COALESCE(o.tamanho,'') AS tamanho,
+            COALESCE(o.tipo,'') AS tipo, COALESCE(o.modelo,o.ref) AS modelo, COALESCE(o.qtd,0) AS qtd,
+            COALESCE(ped.numero_erp,'') AS numero,
+            (SELECT COUNT(*) FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor='estoque') AS em_estoque
+       FROM producao_op_estoque o JOIN pedidos ped ON ped.id=o.pedido_id
+      WHERE o.id IN (${ph}) AND o.concluida_em IS NULL AND o.lancamento_id IS NULL`
+  ).bind(...ids).all<OpRow>().catch(() => ({ results: [] as OpRow[] }))).results) || [];
+  const prontas = ops.filter((o) => o.em_estoque > 0); // só lança o que está PRONTO
+  if (!prontas.length) return c.json({ error: "nada_a_lancar", msg: "Nenhum dos lotes selecionados está pronto pra lançar." }, 400);
+  const loteId = uid();
+  const totalPecas = prontas.reduce((s, o) => s + (Number(o.qtd) || 0), 0);
+  const itensJson = JSON.stringify(prontas.map((o) => ({ ref: o.ref, cor: o.cor, tamanho: o.tamanho, tipo: o.tipo, modelo: o.modelo, qtd: o.qtd, numero: o.numero })));
+  const stmts = [
+    c.env.DB.prepare("INSERT INTO reposicao_lancamentos (id, criado_por, total_pecas, ops, itens_json) VALUES (?,?,?,?,?)")
+      .bind(loteId, u?.id || null, totalPecas, prontas.length, itensJson),
+  ];
+  for (const o of prontas) {
+    stmts.push(c.env.DB.prepare("UPDATE producao_op_estoque SET lancamento_id=?, concluida_em=datetime('now') WHERE id=?").bind(loteId, o.id));
+    stmts.push(c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(o.pedido_id));
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, lote_id: loteId, pecas: totalPecas, ops: prontas.length });
+});
+
 // AVISAR NO WHATSAPP: manda pro(s) número(s) de estoque (config 'estoque_whatsapp') um texto
 // pedindo pra concluir a entrada no Syntech — com a ordem e o que está entrando (modelo, cor,
 // código do tamanho, qtd; kit explodido nas peças). O envio usa o Z-API já conectado.
