@@ -15,7 +15,7 @@ const PASSOS: { t: string; d: string }[] = [
 //  • desligado → um botão discreto para ligar;
 //  • ligado → uma faixa fixa no topo + guia de passos + aviso quando algo é
 //    "salvo" (na verdade nada é gravado — só um toast).
-export function DemoMode() {
+export function DemoMode({ semBotao = false }: { semBotao?: boolean } = {}) {
   const [on, setOn] = useState(isDemo());
   const [guia, setGuia] = useState(true);
   const [toast, setToast] = useState(false);
@@ -32,6 +32,8 @@ export function DemoMode() {
   function desligar() { setDemo(false); }
 
   if (!on) {
+    // No cabeçalho novo o "ligar" fica no menu Ferramentas → aqui não mostra botão (só a faixa quando ligado).
+    if (semBotao) return null;
     return (
       <button className="demo-enter" onClick={ligar} title="Testar o sistema sem gravar nada">
         🎭 Testar (demo)

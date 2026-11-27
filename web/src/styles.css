@@ -3050,3 +3050,108 @@ body.dark .com-badge.off { background: #1e293b; color: #94a3b8; }
   margin-top: 14px; background: none; border: none; cursor: pointer;
   font-size: 13px; color: #64748b; text-decoration: underline;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   NOVO CABEÇALHO GLOBAL (Etapa 1): 2 linhas (azul + cinza) + rodapé de status.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.app.topnav-app {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 56px 34px minmax(0, 1fr) 24px;
+  grid-template-areas: "top" "menu" "main" "status";
+}
+/* LINHA 1 — barra azul-marinho */
+.topnav-app .topbar {
+  grid-area: top; height: 56px; background: #17253f; border-bottom: 1px solid #ffffff14;
+  display: flex; align-items: stretch; justify-content: flex-start; padding: 0 12px; gap: 0; color: #fff;
+}
+.topnav-app .brand { padding: 0 12px 0 2px; align-self: center; gap: 0; }
+.topnav-app .brand-logo { height: 34px; }
+.hdr-div { width: 1px; background: #ffffff24; align-self: center; height: 30px; flex: 0 0 auto; }
+.hdr-center { flex: 1 1 auto; min-width: 0; }
+.hdr-right { display: flex; align-items: center; gap: 2px; padding-left: 8px; }
+.hdr-ic { display: block; }
+.hdr-ctrl { height: 40px; min-width: 40px; padding: 0 9px; border: 0; background: transparent; color: #cdd7e6; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; position: relative; }
+.hdr-ctrl:hover:not(:disabled), .hdr-ctrl.on { background: #ffffff14; color: #fff; }
+.hdr-ctrl:disabled { opacity: .5; cursor: default; }
+.hdr-dot { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: #1a9a54; border: 1.5px solid #17253f; }
+.hdr-user { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 6px; border: 0; background: transparent; color: #eaf0f7; border-radius: 8px; cursor: pointer; }
+.hdr-user:hover, .hdr-user.on { background: #ffffff14; }
+.hdr-av { width: 28px; height: 28px; border-radius: 50%; background: #2d4169; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; flex: 0 0 auto; }
+.hdr-av.lg { width: 38px; height: 38px; font-size: 14px; }
+.hdr-un { font-size: 12.5px; font-weight: 600; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hdr-user .hdr-ic { color: #9fb0cc; }
+.hdr-m { position: relative; display: inline-flex; }
+/* dropdowns do lado direito */
+.hdr-dd { position: absolute; top: calc(100% + 4px); background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 18px 44px rgba(18,28,48,.22); padding: 5px; min-width: 264px; z-index: 60; }
+.hdr-dd.hdr-dd-r { right: 0; left: auto; }
+.hdr-dd-grp { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #838b99; padding: 8px 10px 3px; }
+.hdr-dd-i { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: transparent; border-radius: 6px; color: #2e3a4c; font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
+.hdr-dd-i:hover:not(.disabled):not(:disabled) { background: #eef1f5; color: #16202f; }
+.hdr-dd-i .hdr-ic { color: #565e6c; flex: 0 0 auto; }
+.hdr-dd-i.disabled { color: #9aa3b2; cursor: default; }
+.hdr-dd-i.disabled .hdr-ic { color: #c2cad6; }
+.hdr-dd-i:disabled { opacity: .45; cursor: default; }
+.hdr-dd-i.danger { color: #d23b32; }
+.hdr-dd-i.danger .hdr-ic { color: #d23b32; }
+.hdr-dd-i.danger:hover { background: #fbeae8; }
+.hdr-dd-ic { display: inline-flex; } .hdr-dd-ic svg { width: 17px; height: 17px; }
+.hdr-dd-rt { margin-left: auto; font-size: 11px; color: #838b99; font-variant-numeric: tabular-nums; }
+.hdr-tog { margin-left: auto; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; background: #eceff4; color: #565e6c; letter-spacing: .02em; }
+.hdr-tog.on { background: #e7f5f1; color: #0b5a53; }
+.hdr-soon { margin-left: auto; font-size: 9.5px; font-weight: 700; color: #7d879e; background: #eef1f5; border-radius: 6px; padding: 1px 7px; }
+.hdr-dd-sep { height: 1px; background: var(--line); margin: 5px 6px; }
+.hdr-edit { display: flex; flex-direction: column; gap: 5px; padding: 2px 10px 9px 38px; }
+.hdr-edit input { width: 86px; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; font: inherit; font-size: 14px; font-weight: 700; text-align: center; }
+.hdr-edit span { font-size: 11px; color: #565e6c; line-height: 1.4; }
+.hdr-link { background: 0; border: 0; color: #0b5a53; font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+.hdr-dd .instalar-app { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; background: transparent; border-radius: 6px; color: #2e3a4c; font: inherit; font-size: 13px; font-weight: 400; text-align: left; }
+.hdr-dd .instalar-app:hover { background: #eef1f5; filter: none; }
+.hdr-uhead { display: flex; gap: 11px; align-items: center; padding: 10px 11px 9px; }
+.hdr-unm { font-size: 13.5px; font-weight: 700; color: #16202f; }
+.hdr-usb { font-size: 11.5px; color: #565e6c; margin-top: 1px; }
+.hdr-pf { display: inline-block; margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #0b5a53; background: #e7f5f1; border: 1px solid #bfe6dc; border-radius: 5px; padding: 1px 7px; }
+/* LINHA 2 — menu principal (cinza) */
+.topmenu { grid-area: menu; background: #eef1f5; border-bottom: 1px solid #dce1e9; display: flex; align-items: stretch; padding: 0; min-width: 0; overflow: hidden; }
+.topmenu .topnav { flex: 1 1 auto; min-width: 0; height: 34px; }
+.topmenu .topnav-groups { gap: 0; height: 34px; border-left: 1px solid #e0e5ec; }
+.topmenu .topnav-grp { border-right: 1px solid #e0e5ec; }
+.topmenu .topnav-btn { height: 34px; border-radius: 0; padding: 0 13px; color: #2e3a4c; font-size: 12.5px; font-weight: 600; gap: 6px; }
+.topmenu .topnav-btn:hover { background: #e3e8ef; color: #16202f; }
+.topmenu .topnav-btn.on, .topmenu .topnav-grp.open > .topnav-btn { background: #fff; color: #17253f; box-shadow: inset 0 -2px 0 #17253f; }
+/* Módulos como TEXTO (sem ícone), rótulo e seta SEMPRE visíveis (anula a media query antiga). */
+.topmenu .topnav-btn .tn-ic { display: none; }
+.topmenu .topnav-btn .tn-lbl { display: inline; }
+.topmenu .topnav-btn .tn-car { display: inline-flex; opacity: .55; }
+.topmenu .tn-car svg { width: 13px; height: 13px; }
+/* RODAPÉ — barra de status */
+.statusbar { grid-area: status; height: 24px; background: #eef1f5; border-top: 1px solid #dce1e9; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 11.5px; color: #565e6c; }
+.st-left, .st-right { display: flex; align-items: center; gap: 8px; }
+.st-conn { display: inline-flex; align-items: center; gap: 7px; }
+.st-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+.st-conn-q { color: #838b99; }
+.st-brand { font-weight: 700; color: #2e3a4c; }
+.st-ver { font-variant-numeric: tabular-nums; }
+/* WhatsApp flutuante: subir pra não cobrir o rodapé de status */
+.chat-fab { bottom: 34px; }
+/* Modal "Alterar senha" */
+.hdr-modal-bg { position: fixed; inset: 0; background: rgba(15,22,36,.5); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.hdr-modal { width: 360px; max-width: 100%; background: #fff; border-radius: 12px; box-shadow: 0 24px 60px rgba(18,28,48,.32); overflow: hidden; }
+.hdr-modal-h { height: 46px; background: #17253f; color: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.hdr-modal-h b { flex: 1; font-size: 14px; font-weight: 600; }
+.hdr-modal-h .hdr-ic { color: #cdd7e6; }
+.hdr-modal-x { width: 28px; height: 28px; border: 0; background: transparent; color: #cdd7e6; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.hdr-modal-x:hover { background: #ffffff1a; color: #fff; }
+.hdr-modal-b { padding: 16px; display: flex; flex-direction: column; }
+.hdr-modal-b label { font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #565e6c; margin: 10px 0 4px; }
+.hdr-modal-b label:first-child { margin-top: 0; }
+.hdr-hint { text-transform: none; letter-spacing: 0; font-weight: 500; color: #838b99; }
+.hdr-modal-b input { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; }
+.hdr-modal-b input:focus { outline: 0; border-color: #0f766e; box-shadow: 0 0 0 3px #0f766e22; }
+.hdr-erro { margin-top: 10px; color: #b91c1c; font-size: 12.5px; font-weight: 600; }
+.hdr-ok { font-size: 14px; color: #0b5a53; font-weight: 600; margin-bottom: 14px; }
+.hdr-modal-f { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.hdr-btn { height: 36px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; padding: 0 16px; cursor: pointer; border: 1px solid transparent; }
+.hdr-btn.pri { background: #0f766e; color: #fff; } .hdr-btn.pri:hover { background: #0b5a53; } .hdr-btn.pri:disabled { opacity: .6; cursor: default; }
+.hdr-btn.sec { background: #fff; color: #2e3a4c; border-color: var(--line); } .hdr-btn.sec:hover { background: #eef1f5; }
+/* responsivo: esconde o nome ao lado do avatar em telas estreitas */
+@media (max-width: 900px) { .hdr-un { display: none; } }

@@ -4,7 +4,7 @@ import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao } from "../permissoes";
-import { COOKIE_SESSAO, lerCookie } from "../sessao";
+import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
 // Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
@@ -871,6 +871,28 @@ usuarios.post("/definir-senha", async (c) => {
   if (row.senha_definida) return c.json({ ok: false, ja_definida: true, erro: "Este usuário já tem senha. Faça login normalmente." }, 400);
   await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1, senha_atualizada_em = datetime('now') WHERE id = ?").bind(await hashSenha(senha), row.id).run();
   return respostaLogin(c, row);
+});
+
+// TROCA DE SENHA (self-service): o próprio funcionário LOGADO troca a senha, informando a atual.
+// Diferente de /definir-senha (que é só o 1º acesso, sem senha anterior). Carimba senha_atualizada_em.
+usuarios.post("/trocar-senha", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ ok: false, erro: "nao_autenticado" }, 401);
+  const b = await c.req.json<{ senha_atual?: string; nova?: string }>().catch(() => ({} as { senha_atual?: string; nova?: string }));
+  const atual = String(b.senha_atual || "");
+  const nova = String(b.nova || "").trim();
+  if (nova.length < 8) return c.json({ ok: false, erro: "A nova senha precisa ter pelo menos 8 caracteres." }, 400);
+  const row = await c.env.DB.prepare("SELECT id, COALESCE(senha,'') AS senha FROM usuarios WHERE id = ?").bind(u.id).first<{ id: string; senha: string }>();
+  if (!row) return c.json({ ok: false }, 401);
+  const guardada = row.senha || "";
+  // Se já tem senha, confere a ATUAL (hash novo ou texto antigo). Sem senha definida ainda: aceita criar.
+  if (guardada) {
+    const okAtual = ehHash(guardada) ? await conferirSenha(atual, guardada) : (guardada === atual);
+    if (!okAtual) return c.json({ ok: false, erro: "Senha atual incorreta." }, 401);
+  }
+  if (nova === atual) return c.json({ ok: false, erro: "A nova senha precisa ser diferente da atual." }, 400);
+  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1, senha_atualizada_em = datetime('now') WHERE id = ?").bind(await hashSenha(nova), row.id).run();
+  return c.json({ ok: true });
 });
 
 // Valida a senha do operador selecionado (usado ao iniciar produção).

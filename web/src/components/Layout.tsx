@@ -8,9 +8,34 @@ import { pushSuportado, pushAtivo, ativarPush, desativarPush } from "../push";
 import { Icon } from "./Icon";
 import { InstalarApp } from "./InstalarApp";
 import { DemoMode } from "./DemoMode";
+import { isDemo, setDemo } from "../demo";
 import { PcpNovoPedidoPopup } from "./PcpNovoPedidoPopup";
 import { CrmPedidoPopup } from "./CrmPedidoPopup";
 import { ChatWidget } from "./ChatWidget";
+
+// Ícones de chrome do cabeçalho (monocromáticos, estilo Lucide, herdam a cor via currentColor).
+const HICONS: Record<string, string> = {
+  bell: '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/>',
+  tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v2.5M12 19.5V22M5 5l1.8 1.8M17.2 17.2 19 19M2 12h2.5M19.5 12H22M5 19l1.8-1.8M17.2 6.8 19 5"/>',
+  user: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  undo: '<path d="M9 7 4 12l5 5"/><path d="M4 12h11a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="m15 7 5 5-5 5"/><path d="M20 12H9a5 5 0 0 0 0 10h3"/>',
+  play: '<path d="M7 5v14l11-7z"/>',
+  moon: '<path d="M20 15a8 8 0 0 1-11-11 7 7 0 1 0 11 11"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+  key: '<circle cx="8" cy="12" r="4"/><path d="M11 11h9M17 11v3M20 11v4"/>',
+  logout: '<path d="M15 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3"/><path d="M10 12H3m0 0 3.5-3.5M3 12l3.5 3.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  sliders: '<path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+  conn: '<path d="M5 12a10 10 0 0 1 14 0M8 15a6 6 0 0 1 8 0"/><circle cx="12" cy="18" r="1"/>',
+};
+function HIc({ n, s = 18 }: { n: string; s?: number }) {
+  return <svg className="hdr-ic" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: HICONS[n] || "" }} />;
+}
 
 // Aviso de NOVA VERSÃO pra TODOS os usuários: compara o "hash" do build que este navegador carregou
 // com o que o servidor está entregando agora. Assim que sai um deploy novo (o arquivo muda de hash),
@@ -94,12 +119,13 @@ function SinoPush() {
   }
   return (
     <button
-      className="ur-btn"
+      className={"hdr-ctrl" + (ocupado ? " busy" : "")}
       onClick={alternar}
       disabled={ocupado}
       title={ativo ? "Avisos de pedido novo LIGADOS neste aparelho. Clique para desligar." : "Receber aviso (notificação) quando entrar pedido novo, mesmo com o sistema fechado."}
     >
-      {ativo ? "🔔" : "🔕"}
+      <HIc n="bell" />
+      {ativo && <span className="hdr-dot" aria-hidden="true" />}
     </button>
   );
 }
@@ -536,7 +562,7 @@ function SideNav({ u, onNav }: { u: NonNullable<ReturnType<typeof getUser>>; onN
 // Indicador de status da PONTE do ERP no topo: mostra se a ponte (que roda no PC
 // da fábrica e manda os pedidos do Syntech) está sincronizando. Consulta o
 // "último contato" a cada 60s. Verde = em dia, amarelo = atrasada, vermelho = parada.
-function PonteStatus() {
+function PonteStatus({ footer }: { footer?: boolean } = {}) {
   const [st, setSt] = useState<{ status: string; ha_segundos: number | null; ultimo_contato: string | null; versao?: string | null } | null>(null);
   useEffect(() => {
     let vivo = true;
@@ -560,6 +586,14 @@ function PonteStatus() {
     st.status === "parada" ? "PARADA — os pedidos do ERP não estão entrando" :
     "ainda sem contato registrado";
   const titulo = `Ponte do ERP (Syntech) — ${explica}` + (st.ultimo_contato ? `\nÚltima sincronização: ${new Date(st.ultimo_contato).toLocaleString("pt-BR")}` : "") + (st.versao ? `\nVersão da ponte: v${st.versao}` : "");
+  if (footer) {
+    return (
+      <span className="st-conn" title={titulo}>
+        <span className="st-dot" style={{ background: cor }} />
+        Ponte do ERP <span className="st-conn-q">{quando}</span>
+      </span>
+    );
+  }
   return (
     <span
       title={titulo}
@@ -583,18 +617,152 @@ function TvMenu({ tvs }: { tvs: typeof TVS }) {
   }, []);
   if (!tvs.length) return null;
   return (
-    <div className="tvmenu">
-      <button className="ur-btn" onClick={() => setAberto((v) => !v)} title="Painéis de TV">📺 TV ▾</button>
+    <div className="hdr-m tvmenu">
+      <button className={"hdr-ctrl" + (aberto ? " on" : "")} onClick={() => setAberto((v) => !v)} title="Painéis de TV"><HIc n="tv" /></button>
       {aberto && (
-        <div className="topnav-dd tv">
+        <div className="hdr-dd hdr-dd-r">
+          <div className="hdr-dd-grp">Painéis de TV</div>
           {tvs.map((t) => (
-            <a key={t.to} className="topnav-dd-i" href={t.to} target="_blank" rel="noopener noreferrer" onClick={() => setAberto(false)}>
-              <span className="tn-dd-ic"><Icon emoji={t.icon} /></span>
-              <span className="tn-dd-lbl">{t.label}</span>
+            <a key={t.to} className="hdr-dd-i" href={t.to} target="_blank" rel="noopener noreferrer" onClick={() => setAberto(false)}>
+              <span className="hdr-dd-ic"><Icon emoji={t.icon} /></span>
+              <span>{t.label}</span>
             </a>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// Menu FERRAMENTAS (engrenagem): Desfazer/Refazer, Ambiente de demonstração, Protetor de tela,
+// Bloquear tela, Atualizar, Instalar app. Reúne o que antes ficava solto na barra do topo.
+function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: { ssMin: number; mudarSs: (v: number) => void; lockMin: number; mudarLock: (v: number) => void; onTestarLock: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<"" | "ss" | "lock">("");
+  const [demo, setDemoOn] = useState(isDemo());
+  const [, forcar] = useReducer((x) => x + 1, 0);
+  useEffect(() => historico.subscribe(forcar), []);
+  useEffect(() => { const f = () => setDemoOn(isDemo()); window.addEventListener("demo-change", f); return () => window.removeEventListener("demo-change", f); }, []);
+  useEffect(() => {
+    function od(e: MouseEvent) { if (!(e.target as HTMLElement).closest?.(".hdr-m-ferr")) { setOpen(false); setEdit(""); } }
+    function ok(e: KeyboardEvent) { if (e.key === "Escape") { setOpen(false); setEdit(""); } }
+    document.addEventListener("mousedown", od); document.addEventListener("keydown", ok);
+    return () => { document.removeEventListener("mousedown", od); document.removeEventListener("keydown", ok); };
+  }, []);
+  return (
+    <div className="hdr-m hdr-m-ferr">
+      <button className={"hdr-ctrl" + (open ? " on" : "")} onClick={() => setOpen((o) => !o)} title="Ferramentas"><HIc n="gear" /></button>
+      {open && (
+        <div className="hdr-dd hdr-dd-r">
+          <div className="hdr-dd-grp">Edição</div>
+          <button className="hdr-dd-i" disabled={!historico.podeDesfazer()} onClick={() => historico.desfazer().catch((e) => alert((e as Error).message))}><HIc n="undo" />Desfazer<span className="hdr-dd-rt">Ctrl+Z</span></button>
+          <button className="hdr-dd-i" disabled={!historico.podeRefazer()} onClick={() => historico.refazer().catch((e) => alert((e as Error).message))}><HIc n="redo" />Refazer<span className="hdr-dd-rt">Ctrl+Y</span></button>
+          <div className="hdr-dd-sep" />
+          <div className="hdr-dd-grp">Ambiente</div>
+          <button className="hdr-dd-i" onClick={() => setDemo(!demo)}><HIc n="play" />Ambiente de demonstração<span className={"hdr-tog" + (demo ? " on" : "")}>{demo ? "ligado" : "off"}</span></button>
+          <button className="hdr-dd-i" onClick={() => setEdit(edit === "ss" ? "" : "ss")}><HIc n="moon" />Protetor de tela<span className={"hdr-tog" + (ssMin > 0 ? " on" : "")}>{ssMin > 0 ? `${ssMin} min` : "off"}</span></button>
+          {edit === "ss" && <div className="hdr-edit"><input type="number" min={0} max={240} value={ssMin} onChange={(e) => mudarSs(Number(e.target.value))} autoFocus /><span>min sem uso · 0 = desligado. Abre o Painel TV.</span></div>}
+          <button className="hdr-dd-i" onClick={() => setEdit(edit === "lock" ? "" : "lock")}><HIc n="lock" />Bloquear tela<span className={"hdr-tog" + (lockMin > 0 ? " on" : "")}>{lockMin > 0 ? `${lockMin} min` : "off"}</span></button>
+          {edit === "lock" && <div className="hdr-edit"><input type="number" min={0} max={120} value={lockMin} onChange={(e) => mudarLock(Number(e.target.value))} autoFocus /><span>min sem uso · tranca e pede a senha. <button type="button" className="hdr-link" onClick={() => { setOpen(false); onTestarLock(); }}>Testar agora</button></span></div>}
+          <div className="hdr-dd-sep" />
+          <div className="hdr-dd-grp">Sistema</div>
+          <button className="hdr-dd-i" onClick={() => window.location.reload()}><HIc n="refresh" />Atualizar (recarregar)</button>
+          <InstalarApp />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Menu do PERFIL (usuário): identificação + perfil de acesso + Alterar senha + Sair.
+// Meu perfil / Preferências / Sobre o sistema / Personalizar atalhos aparecem como "em breve".
+function PerfilMenu({ u, onSair, onAlterarSenha }: { u: NonNullable<ReturnType<typeof getUser>>; onSair: () => void; onAlterarSenha: () => void }) {
+  const [open, setOpen] = useState(false);
+  const iniciais = u.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+  useEffect(() => {
+    function od(e: MouseEvent) { if (!(e.target as HTMLElement).closest?.(".hdr-m-perf")) setOpen(false); }
+    function ok(e: KeyboardEvent) { if (e.key === "Escape") setOpen(false); }
+    document.addEventListener("mousedown", od); document.addEventListener("keydown", ok);
+    return () => { document.removeEventListener("mousedown", od); document.removeEventListener("keydown", ok); };
+  }, []);
+  return (
+    <div className="hdr-m hdr-m-perf">
+      <button className={"hdr-user" + (open ? " on" : "")} onClick={() => setOpen((o) => !o)} title={`${u.nome} · ${u.usuario}`}>
+        <span className="hdr-av">{iniciais || "?"}</span>
+        <span className="hdr-un">{u.nome.split(/\s+/)[0]}</span>
+        <HIc n="chevron" s={14} />
+      </button>
+      {open && (
+        <div className="hdr-dd hdr-dd-r">
+          <div className="hdr-uhead">
+            <span className="hdr-av lg">{iniciais || "?"}</span>
+            <div className="hdr-uinfo">
+              <div className="hdr-unm">{u.nome}</div>
+              <div className="hdr-usb">{u.usuario} · Big Tricot</div>
+              <span className="hdr-pf">{u.admin ? "Administrador" : "Equipe"}</span>
+            </div>
+          </div>
+          <div className="hdr-dd-sep" />
+          <span className="hdr-dd-i disabled"><HIc n="user" />Meu perfil<span className="hdr-soon">em breve</span></span>
+          <button className="hdr-dd-i" onClick={() => { setOpen(false); onAlterarSenha(); }}><HIc n="key" />Alterar senha</button>
+          <span className="hdr-dd-i disabled"><HIc n="sliders" />Preferências<span className="hdr-soon">em breve</span></span>
+          <span className="hdr-dd-i disabled"><HIc n="grid" />Personalizar meus atalhos<span className="hdr-soon">em breve</span></span>
+          <div className="hdr-dd-sep" />
+          <span className="hdr-dd-i disabled"><HIc n="info" />Sobre o sistema<span className="hdr-soon">em breve</span></span>
+          <div className="hdr-dd-sep" />
+          <button className="hdr-dd-i danger" onClick={onSair}><HIc n="logout" />Sair</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Modal "Alterar senha" (self-service): senha atual + nova (mín. 8) → POST /api/usuarios/trocar-senha.
+function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
+  const [atual, setAtual] = useState("");
+  const [nova, setNova] = useState("");
+  const [conf, setConf] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setErro("");
+    if (nova.length < 8) { setErro("A nova senha precisa ter pelo menos 8 caracteres."); return; }
+    if (nova !== conf) { setErro("A confirmação não bate com a nova senha."); return; }
+    setBusy(true);
+    try {
+      const r = await fetch("/api/usuarios/trocar-senha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ senha_atual: atual, nova }) });
+      const j = await r.json().catch(() => ({} as { ok?: boolean; erro?: string }));
+      if (r.ok && j.ok) setOk(true); else setErro(j.erro || "Não consegui trocar a senha. Tente de novo.");
+    } catch { setErro("Sem conexão. Tente de novo."); } finally { setBusy(false); }
+  }
+  return (
+    <div className="hdr-modal-bg" onClick={onClose}>
+      <form className="hdr-modal" onClick={(e) => e.stopPropagation()} onSubmit={salvar}>
+        <div className="hdr-modal-h"><HIc n="key" s={18} /><b>Alterar senha</b><button type="button" className="hdr-modal-x" onClick={onClose} aria-label="Fechar">✕</button></div>
+        {ok ? (
+          <div className="hdr-modal-b">
+            <div className="hdr-ok">Senha alterada com sucesso. ✅</div>
+            <button type="button" className="hdr-btn pri" onClick={onClose}>Fechar</button>
+          </div>
+        ) : (
+          <div className="hdr-modal-b">
+            <label>Senha atual</label>
+            <input type="password" value={atual} onChange={(e) => { setAtual(e.target.value); setErro(""); }} autoFocus autoComplete="current-password" />
+            <label>Nova senha <span className="hdr-hint">(mín. 8 caracteres)</span></label>
+            <input type="password" value={nova} onChange={(e) => { setNova(e.target.value); setErro(""); }} autoComplete="new-password" />
+            <label>Repita a nova senha</label>
+            <input type="password" value={conf} onChange={(e) => { setConf(e.target.value); setErro(""); }} autoComplete="new-password" />
+            {erro && <div className="hdr-erro">{erro}</div>}
+            <div className="hdr-modal-f">
+              <button type="button" className="hdr-btn sec" onClick={onClose}>Cancelar</button>
+              <button type="submit" className="hdr-btn pri" disabled={busy}>{busy ? "Salvando…" : "Salvar"}</button>
+            </div>
+          </div>
+        )}
+      </form>
     </div>
   );
 }
@@ -606,6 +774,7 @@ export function Layout() {
   const ehCRM = false;
   const [sideOpen, setSideOpen] = useState(false); // barra lateral: aberta como gaveta no celular
   const [moreOpen, setMoreOpen] = useState(false);  // no celular: ações secundárias num menu "⋯"
+  const [senhaOpen, setSenhaOpen] = useState(false); // modal "Alterar senha"
   const [ssMin, setSsMin] = useState(() => Number(localStorage.getItem("ssMin") || "0"));
   const [ssOpen, setSsOpen] = useState(false);
   function mudarSs(v: number) {
@@ -686,87 +855,43 @@ export function Layout() {
   const iniciais = u.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   return (
     <div className={"app " + (ehCRM ? "sidenav-app" + (sideOpen ? " side-open" : "") : "topnav-app")}>
+      {/* LINHA 1 — barra azul-marinho: marca · (atalhos: Etapa 2) · controles da direita */}
       <header className="topbar">
-        {ehCRM && <button className="side-burger" onClick={() => setSideOpen((o) => !o)} title="Menu" aria-label="Abrir menu">☰</button>}
         <Link to="/" className="brand" title="Início">
           <img className="brand-logo" src="/logo-bigtricot.png" alt="Big Tricot Home Decor" />
         </Link>
-        {!ehCRM && <TopNav u={u} />}
-        <button className="topbar-more" onClick={() => setMoreOpen((v) => !v)} title="Mais ações" aria-label="Mais ações">⋯</button>
-        <div className={"topbar-right" + (moreOpen ? " open" : "")}>
-          <UndoRedo />
-          <DemoMode />
-          {ehApp && (
-            <button className="ur-btn" onClick={() => window.location.reload()} title="Atualizar (recarregar, igual F5)">⟳ Atualizar</button>
-          )}
+        <span className="hdr-div" />
+        <div className="hdr-center" />{/* atalhos personalizados — Etapa 2 */}
+        <span className="hdr-div" />
+        <div className="hdr-right">
           <SinoPush />
           <TvMenu tvs={tvsVisiveis} />
-          {/* Protetor de tela (abre para baixo aqui no topo). */}
-          <div className="ss-wrap">
-            <button
-              className={"ur-btn ss-mini" + (ssOpen ? " on" : "")}
-              onClick={() => setSsOpen((o) => !o)}
-              title="Protetor de tela: após esse tempo sem uso, abre o Painel TV. Clique para ajustar."
-            >
-              💤<span className="ss-mini-v">{ssMin > 0 ? `${ssMin} min` : "off"}</span>
-            </button>
-            {ssOpen && (
-              <>
-                <div className="ss-pop-bg" onClick={() => setSsOpen(false)} />
-                <div className="ss-pop down" onClick={(e) => e.stopPropagation()}>
-                  <div className="ss-pop-top">💤 Protetor de tela</div>
-                  <div className="ss-pop-row">
-                    <input type="number" min={0} max={240} value={ssMin} onChange={(e) => mudarSs(Number(e.target.value))} autoFocus />
-                    <span>minutos</span>
-                  </div>
-                  <div className="ss-pop-hint">0 = desligado. Abre o Painel TV após esse tempo parado.</div>
-                </div>
-              </>
-            )}
-          </div>
-          {/* Bloquear tela: após esse tempo sem uso, tranca e pede a senha pra continuar. */}
-          <div className="ss-wrap">
-            <button
-              className={"ur-btn ss-mini" + (lockOpen ? " on" : "")}
-              onClick={() => setLockOpen((o) => !o)}
-              title="Bloqueio de tela: depois desse tempo sem uso, tranca e pede a senha pra continuar. Clique para ligar/ajustar."
-            >
-              🔒<span className="ss-mini-v">{lockMin > 0 ? `${lockMin} min` : "off"}</span>
-            </button>
-            {lockOpen && (
-              <>
-                <div className="ss-pop-bg" onClick={() => setLockOpen(false)} />
-                <div className="ss-pop down" onClick={(e) => e.stopPropagation()}>
-                  <div className="ss-pop-top">🔒 Bloquear tela</div>
-                  <div className="ss-pop-row">
-                    <input type="number" min={0} max={120} value={lockMin} onChange={(e) => mudarLock(Number(e.target.value))} autoFocus />
-                    <span>min sem uso</span>
-                  </div>
-                  <div className="ss-pop-hint">0 = desligado. Depois desse tempo parado, tranca a tela e pede a senha da pessoa pra continuar (não desloga). Vale só neste computador.</div>
-                  <button className="ur-btn" style={{ marginTop: 8, width: "100%" }} onClick={() => { setLockOpen(false); setLocked(true); }}>Testar agora 🔒</button>
-                </div>
-              </>
-            )}
-          </div>
-          <PonteStatus />
-          <InstalarApp />
-          <span className="avatar" title={`${u.nome} · ${VERSION}`}>{iniciais || "?"}</span>
-          <span className="topnav-username" title={`Logado como ${u.usuario}`}>{u.nome}</span>
-          <span className="app-ver" title={`Versão do sistema · ${VERSION_SHA} · ${VERSION_DATA}`}>{VERSION}</span>
-          <button className="ur-btn" onClick={sair} title="Sair">Sair</button>
+          <FerramentasMenu ssMin={ssMin} mudarSs={mudarSs} lockMin={lockMin} mudarLock={mudarLock} onTestarLock={() => setLocked(true)} />
+          <PerfilMenu u={u} onSair={sair} onAlterarSenha={() => setSenhaOpen(true)} />
         </div>
       </header>
-      {moreOpen && <div className="topbar-more-bg" onClick={() => setMoreOpen(false)} />}
+      {/* LINHA 2 — menu principal (cinza) */}
+      <div className="topmenu"><TopNav u={u} /></div>
 
       {ehCRM && <SideNav u={u} onNav={() => setSideOpen(false)} />}
       {ehCRM && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
       <main className="content">
         <Outlet />
       </main>
+      {/* RODAPÉ — barra de status: conexão à esquerda, Big Tricot · versão à direita */}
+      <footer className="statusbar">
+        <div className="st-left"><PonteStatus footer /></div>
+        <div className="st-right">
+          <span className="st-brand">Big Tricot</span>
+          <span className="st-ver" title={`Versão do sistema · ${VERSION_SHA} · ${VERSION_DATA}`}>{VERSION}</span>
+        </div>
+      </footer>
       <AvisoNovaVersao />
       {pode(u, "pedidos") && <PcpNovoPedidoPopup />}
       <CrmPedidoPopup />
       <ChatWidget />
+      <DemoMode semBotao />
+      {senhaOpen && <AlterarSenhaModal onClose={() => setSenhaOpen(false)} />}
       {locked && (
         <div className="lock-screen" role="dialog" aria-modal="true">
           <form className="lock-card" onSubmit={(e) => { e.preventDefault(); desbloquear(); }}>
