@@ -256,7 +256,7 @@ loja.get("/acesso", async (c) => {
 // DEFINIR / TROCAR A SENHA. Dois caminhos: (1) pelo token do link (primeiro acesso), ou
 // (2) logado: CNPJ + senha_atual. Depois de definir, já devolve a sessão (liberado etc.).
 loja.post("/definir-senha", async (c) => {
-  let b: { token?: string; cnpj?: string; senha_atual?: string; nova?: string; esqueci?: boolean } = {};
+  let b: { token?: string; cnpj?: string; senha_atual?: string; nova?: string } = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const nova = String(b.nova || "");
   if (nova.length < 4) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 4 caracteres." }, 400);
@@ -276,10 +276,15 @@ loja.post("/definir-senha", async (c) => {
       "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
     ).bind(cnpjDig).first();
     if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "CNPJ não encontrado." }, 404);
-    // SEM self-service pelo CNPJ: quem já tem senha só troca sabendo a senha atual. Redefinição
-    // de quem esqueceu a senha é SEMPRE por LINK (token) reenviado pela Big — nunca pelo CNPJ só
-    // (senão qualquer um que saiba o CNPJ trocaria a senha e entraria como o cliente).
-    if (cli.senha_hash && !(await conferirSenha(String(b.senha_atual || ""), cli.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, peça um novo link à Big Tricot." }, 401);
+    // Sem link (token): só define/troca a senha quem está LOGADO como ESTE cliente (sessão válida),
+    // trocando a própria senha. Sem sessão: quem NÃO tem senha redefine pelo LINK da Big; quem TEM,
+    // só sabendo a senha atual. Nunca criar senha só com o CNPJ (senão qualquer um que o saiba entra).
+    const sess = await sessaoLoja(c);
+    const logadoComoEle = !!sess && sess.tipo === "cliente" && soDigitos(sess.ref) === cnpjDig;
+    if (!logadoComoEle) {
+      if (!cli.senha_hash) return c.json({ erro: "precisa_link", msg: "Para criar ou redefinir sua senha, use o link que a Big Tricot te envia. Não dá pra criar senha só com o CNPJ." }, 403);
+      if (!(await conferirSenha(String(b.senha_atual || ""), cli.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, peça um novo link à Big Tricot." }, 401);
+    }
   }
 
   const hash = await hashSenha(nova);
@@ -291,6 +296,8 @@ loja.post("/definir-senha", async (c) => {
   } else {
     await c.env.DB.prepare("UPDATE clientes SET senha_hash=? WHERE id=?").bind(hash, cli.id).run();
   }
+  // Token de link é de USO ÚNICO: some depois de criar a senha (não reaproveita o mesmo link).
+  if (viaToken) await c.env.DB.prepare("UPDATE clientes SET acesso_token=NULL WHERE id=?").bind(cli.id).run().catch(() => {});
   return c.json({
     ok: true, nome: cli.nome || "", cnpj: soDigitos(cli.cnpj), regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, statusFinal, cli.rep_codigo),
@@ -398,7 +405,7 @@ loja.get("/rep-acesso", async (c) => {
 
 // Definir/trocar a senha do rep (via token do link, ou e-mail + senha atual).
 loja.post("/rep-definir-senha", async (c) => {
-  let b: { token?: string; email?: string; senha_atual?: string; nova?: string; esqueci?: boolean } = {};
+  let b: { token?: string; email?: string; senha_atual?: string; nova?: string } = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const nova = String(b.nova || "");
   if (nova.length < 4) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 4 caracteres." }, 400);
@@ -415,10 +422,18 @@ loja.post("/rep-definir-senha", async (c) => {
     // SEM self-service pelo e-mail: quem já tem senha só troca sabendo a senha atual. Quem esqueceu
     // redefine SEMPRE pelo LINK (token) enviado por e-mail via /rep-esqueci — nunca só com o e-mail
     // (senão qualquer um que saiba o e-mail do rep trocaria a senha e entraria como ele).
-    if (rep.senha_hash && !(await conferirSenha(String(b.senha_atual || ""), rep.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, use o link enviado no seu e-mail." }, 401);
+    // Igual ao cliente: sem link, só troca quem está LOGADO como ESTE representante (sessão válida).
+    const sess = await sessaoLoja(c);
+    const logadoComoEle = !!sess && sess.tipo === "rep" && sess.ref === rep.id;
+    if (!logadoComoEle) {
+      if (!rep.senha_hash) return c.json({ erro: "precisa_link", msg: "Para criar ou redefinir sua senha, use o link enviado no seu e-mail. Não dá pra criar senha só com o e-mail." }, 403);
+      if (!(await conferirSenha(String(b.senha_atual || ""), rep.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, use o link enviado no seu e-mail." }, 401);
+    }
   }
   const hash = await hashSenha(nova);
   await c.env.DB.prepare("UPDATE representantes SET senha_hash=? WHERE id=?").bind(hash, rep.id).run();
+  // Token de link é de USO ÚNICO: some depois de criar a senha.
+  if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
