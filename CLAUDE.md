@@ -273,8 +273,16 @@ Frentes abertas / em evolução (atualizar conforme avança):
   identificação + **Alterar senha** (self-service novo, `POST /api/usuarios/trocar-senha`) + Sair;
   Meu perfil/Preferências/Sobre/Personalizar atalhos aparecem como "em breve". **Rodapé de status**
   (24px): conexão (Ponte) à esquerda, **Big Tricot + versão** à direita (a versão saiu do topo).
-  Mesmas rotas/permissões/atalhos de teclado. **Etapa 2 (a fazer):** barra de **atalhos
-  personalizados** por usuário (salvos no banco), janela de personalização e padrão por setor (Master).
+  Mesmas rotas/permissões/atalhos de teclado. **Etapa 2 (feita):** barra de **atalhos
+  personalizados** no centro da linha azul, salvos **no banco** por usuário (`usuario_atalhos`;
+  padrão por setor em `setor_atalhos` — migração 0238). Endpoints em `catalogo.ts` (Hono `usuarios`):
+  `GET/POST /api/usuarios/atalhos`, `/atalhos/restaurar`, `/atalhos-setor/:setor` e `/atalhos-setor`
+  (os de setor só admin). O front resolve a chave (rota) → item do menu e **filtra por permissão**
+  (tirar permissão some o atalho). Barra com **excedentes (»)**, botão **+** e **botão direito**
+  (adicionar/remover). Janela de personalização (`JanelaAtalhos`): buscar, módulos com checkbox,
+  prévia, reordenar (arrastar ou ↑↓), restaurar padrão, esconder a barra, e — pro admin — aba
+  **"Padrão do setor"**. ⚠️ **Toda chamada `fetch` crua do Layout precisa do header `authH()`** (o
+  wrapper de token do `api.ts` só vale dentro do `api.ts`).
 - **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
 - **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).

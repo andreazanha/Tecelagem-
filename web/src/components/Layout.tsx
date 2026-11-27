@@ -1,8 +1,8 @@
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
-import { getUser, setUser, pode, podeAlgum, podeFuncao } from "../auth";
+import { getUser, setUser, pode, podeAlgum, podeFuncao, getToken } from "../auth";
 import { api, type MaterialCategoriaDef } from "../api";
 import { pushSuportado, pushAtivo, ativarPush, desativarPush } from "../push";
 import { Icon } from "./Icon";
@@ -32,10 +32,21 @@ const HICONS: Record<string, string> = {
   sliders: '<path d="M4 8h10M18 8h2M4 16h2M10 16h10"/><circle cx="16" cy="8" r="2"/><circle cx="8" cy="16" r="2"/>',
   grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   conn: '<path d="M5 12a10 10 0 0 1 14 0M8 15a6 6 0 0 1 8 0"/><circle cx="12" cy="18" r="1"/>',
+  plus: '<path d="M5 12h14M12 5v14"/>',
+  chevrons: '<path d="m7 7 5 5-5 5M13 7l5 5-5 5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  grip: '<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  shield: '<path d="M12 3 5 6v5c0 4 3 7 7 9 4-2 7-5 7-9V6z"/>',
 };
 function HIc({ n, s = 18 }: { n: string; s?: number }) {
   return <svg className="hdr-ic" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: HICONS[n] || "" }} />;
 }
+// Cabeçalho de autenticação (token da sessão) — o fetch "cru" do Layout NÃO passa pelo wrapper do api.ts.
+const authH = (): Record<string, string> => { const t = getToken(); return t ? { Authorization: "Bearer " + t } : {}; };
 
 // Aviso de NOVA VERSÃO pra TODOS os usuários: compara o "hash" do build que este navegador carregou
 // com o que o servidor está entregando agora. Assim que sai um deploy novo (o arquivo muda de hash),
@@ -354,8 +365,9 @@ const ddClasse = (ativo: boolean) => () => "topnav-dd-i" + (ativo ? " active" : 
 
 // Menu no TOPO: grupos como abas horizontais na barra azul; cada grupo abre um
 // dropdown com seus itens. Sem barra lateral — o conteúdo usa a largura toda.
-function TopNav({ u }: { u: NonNullable<ReturnType<typeof getUser>> }) {
+function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCtx?: (e: React.MouseEvent, a: { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }) => void }) {
   const loc = useLocation();
+  const ctxDe = (it: MenuItem): React.MouseEventHandler | undefined => (onCtx && it.to ? (e) => onCtx(e, { key: it.to!, label: it.label, icon: it.icon, to: it.to!, ext: it.ext, modulo: "" }) : undefined);
   const [aberto, setAberto] = useState<string | null>(null);
   const [subs, setSubs] = useState<Set<string>>(() => new Set()); // submenus abertos (por clique, não hover)
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -468,12 +480,13 @@ function TopNav({ u }: { u: NonNullable<ReturnType<typeof getUser>> }) {
       // Usa window.open no clique pra garantir aba do navegador mesmo quando o sistema
       // está instalado como app (aí o target=_blank abriria como janela de app).
       return <a href={it.to} target="_blank" rel="noopener noreferrer" key={ctx + it.label} className="topnav-dd-i" title={it.label}
+        onContextMenu={ctxDe(it)}
         onClick={(e) => { e.preventDefault(); window.open(it.to!, "_blank", "noopener,noreferrer"); setAberto(null); }}>{inner}</a>;
     }
     return desativado ? (
       <span className="topnav-dd-i disabled" key={ctx + it.label} title={it.label + (it.soon ? " — em breve" : "")}>{inner}</span>
     ) : (
-      <NavLink to={it.to!} key={ctx + it.label} className={ddClasse(ativo)} title={it.label}>{inner}</NavLink>
+      <NavLink to={it.to!} key={ctx + it.label} className={ddClasse(ativo)} title={it.label} onContextMenu={ctxDe(it)}>{inner}</NavLink>
     );
   };
 
@@ -676,7 +689,7 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
 
 // Menu do PERFIL (usuário): identificação + perfil de acesso + Alterar senha + Sair.
 // Meu perfil / Preferências / Sobre o sistema / Personalizar atalhos aparecem como "em breve".
-function PerfilMenu({ u, onSair, onAlterarSenha }: { u: NonNullable<ReturnType<typeof getUser>>; onSair: () => void; onAlterarSenha: () => void }) {
+function PerfilMenu({ u, onSair, onAlterarSenha, onPersonalizar }: { u: NonNullable<ReturnType<typeof getUser>>; onSair: () => void; onAlterarSenha: () => void; onPersonalizar: () => void }) {
   const [open, setOpen] = useState(false);
   const iniciais = u.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   useEffect(() => {
@@ -706,7 +719,7 @@ function PerfilMenu({ u, onSair, onAlterarSenha }: { u: NonNullable<ReturnType<t
           <span className="hdr-dd-i disabled"><HIc n="user" />Meu perfil<span className="hdr-soon">em breve</span></span>
           <button className="hdr-dd-i" onClick={() => { setOpen(false); onAlterarSenha(); }}><HIc n="key" />Alterar senha</button>
           <span className="hdr-dd-i disabled"><HIc n="sliders" />Preferências<span className="hdr-soon">em breve</span></span>
-          <span className="hdr-dd-i disabled"><HIc n="grid" />Personalizar meus atalhos<span className="hdr-soon">em breve</span></span>
+          <button className="hdr-dd-i" onClick={() => { setOpen(false); onPersonalizar(); }}><HIc n="grid" />Personalizar meus atalhos</button>
           <div className="hdr-dd-sep" />
           <span className="hdr-dd-i disabled"><HIc n="info" />Sobre o sistema<span className="hdr-soon">em breve</span></span>
           <div className="hdr-dd-sep" />
@@ -733,7 +746,7 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
     if (nova !== conf) { setErro("A confirmação não bate com a nova senha."); return; }
     setBusy(true);
     try {
-      const r = await fetch("/api/usuarios/trocar-senha", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ senha_atual: atual, nova }) });
+      const r = await fetch("/api/usuarios/trocar-senha", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ senha_atual: atual, nova }) });
       const j = await r.json().catch(() => ({} as { ok?: boolean; erro?: string }));
       if (r.ok && j.ok) setOk(true); else setErro(j.erro || "Não consegui trocar a senha. Tente de novo.");
     } catch { setErro("Sem conexão. Tente de novo."); } finally { setBusy(false); }
@@ -767,6 +780,183 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
+interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
+// Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
+function catalogoAtalhos(u: NonNullable<ReturnType<typeof getUser>>): AtalhoDef[] {
+  const out: AtalhoDef[] = []; const seen = new Set<string>();
+  const push = (g: MenuGrupo, it: MenuItem) => {
+    if (it.children && it.children.length) { for (const ch of it.children) push(g, ch); return; }
+    if (it.soon || !it.to || it.dyn) return;
+    if (!itemVisivel(u, it)) return;
+    if (seen.has(it.to)) return; seen.add(it.to);
+    out.push({ key: it.to, label: it.label, icon: it.icon, to: it.to, ext: it.ext, modulo: g.label });
+  };
+  for (const g of GRUPOS) for (const it of g.itens) push(g, it);
+  return out;
+}
+// Rótulo CURTO do atalho (nome embaixo do ícone). Mapa curado p/ os nomes compridos; senão, 1ª palavra.
+const ATALHO_CURTO: Record<string, string> = {
+  "Criar pedido": "Criar", "Pedidos Syntech": "Syntech", "Separação Pronta Entrega": "Separação",
+  "Ordens de compra": "Compras", "Reposição (novo)": "Reposição", "Criar reposição": "Criar rep.",
+  "Visão do Estoque": "Estoque", "Impressão de etiquetas": "Etiquetas", "Cadastros da Loja": "Cadastros",
+  "Estoque & Reposição": "Est.+Rep.", "Estoque do Syntech": "Est. ERP", "Precisa Produzir": "Produzir",
+  "Baixa de Estoque": "Baixa", "Ficha Técnica": "Ficha", "Separação Pronta Entrega ": "Separação",
+  "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
+  "Abrir a loja (catálogo)": "Loja", "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
+  "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",
+};
+const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
+
+// Um atalho (na barra ou no menu de excedentes).
+function AtalhoChip({ a, ativo, naLista, onCtx }: { a: AtalhoDef; ativo: boolean; naLista?: boolean; onCtx?: (e: React.MouseEvent, a: AtalhoDef) => void }) {
+  const ctx = onCtx ? (e: React.MouseEvent) => { e.preventDefault(); onCtx(e, a); } : undefined;
+  const inner = <><span className="sc-ic"><Icon emoji={a.icon} /></span><span className="sc-lb">{naLista ? a.label : rotuloCurto(a.label)}</span></>;
+  const cls = naLista ? "hdr-dd-i" : ("sc" + (ativo ? " on" : ""));
+  if (a.ext) return <a className={cls} href={a.to} target="_blank" rel="noopener noreferrer" title={a.label} onContextMenu={ctx} onClick={(e) => { e.preventDefault(); window.open(a.to, "_blank", "noopener,noreferrer"); }}>{inner}</a>;
+  return <NavLink className={cls} to={a.to} title={a.label} onContextMenu={ctx}>{inner}</NavLink>;
+}
+
+// Barra de atalhos no centro: mostra o que cabe; o resto vai pro menu de excedentes (»).
+function ShortcutBar({ u, atalhos, oculto, onAbrir, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; atalhos: string[]; oculto: boolean; onAbrir: () => void; onCtx: (e: React.MouseEvent, a: AtalhoDef) => void }) {
+  const loc = useLocation();
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const cat = useMemo(() => new Map(catalogoAtalhos(u).map((a) => [a.key, a])), [u]);
+  const itens = useMemo(() => atalhos.map((k) => cat.get(k)).filter(Boolean) as AtalhoDef[], [atalhos, cat]);
+  useEffect(() => { const el = ref.current; if (!el) return; const ro = new ResizeObserver((ents) => { for (const en of ents) setW(en.contentRect.width); }); ro.observe(el); return () => ro.disconnect(); }, []);
+  useEffect(() => { function od(e: MouseEvent) { if (!(e.target as HTMLElement).closest?.(".sc-morew")) setMoreOpen(false); } document.addEventListener("mousedown", od); return () => document.removeEventListener("mousedown", od); }, []);
+  useEffect(() => { setMoreOpen(false); }, [loc.pathname, loc.search]);
+  if (oculto) return <div className="hdr-center" />;
+  const SCW = 66, ADD = 40, MORE = 38;
+  let maxVis = itens.length;
+  if (w > 0 && itens.length) {
+    const cabe = Math.floor((w - ADD) / SCW);
+    maxVis = cabe >= itens.length ? itens.length : Math.max(0, Math.floor((w - ADD - MORE) / SCW));
+  }
+  const vis = itens.slice(0, maxVis); const over = itens.slice(maxVis);
+  const ehAtivo = (a: AtalhoDef) => itemAtivo(a.to, loc) > 0;
+  return (
+    <div className="hdr-center" ref={ref}>
+      <div className="shorts">
+        {vis.map((a) => <AtalhoChip key={a.key} a={a} ativo={ehAtivo(a)} onCtx={onCtx} />)}
+        {over.length > 0 && (
+          <div className="sc-morew">
+            <button className={"sc-more" + (moreOpen ? " on" : "")} title={`Mais ${over.length} atalho(s)`} onClick={() => setMoreOpen((o) => !o)}><HIc n="chevrons" s={18} /></button>
+            {moreOpen && <div className="hdr-dd hdr-dd-r sc-more-dd"><div className="hdr-dd-grp">Mais atalhos</div>{over.map((a) => <AtalhoChip key={a.key} a={a} ativo={ehAtivo(a)} naLista onCtx={onCtx} />)}</div>}
+          </div>
+        )}
+        <button className="sc-add" title="Adicionar / personalizar atalhos" onClick={onAbrir}><HIc n="plus" s={18} /></button>
+      </div>
+    </div>
+  );
+}
+
+// Menu de contexto (botão direito) num item do menu ou num atalho: adicionar/remover dos meus atalhos.
+function CtxAtalho({ ctx, tem, onToggle, onFechar }: { ctx: { x: number; y: number; a: AtalhoDef }; tem: boolean; onToggle: (a: AtalhoDef) => void; onFechar: () => void }) {
+  useEffect(() => { const f = () => onFechar(); document.addEventListener("mousedown", f); document.addEventListener("scroll", f, true); const k = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); }; document.addEventListener("keydown", k); return () => { document.removeEventListener("mousedown", f); document.removeEventListener("scroll", f, true); document.removeEventListener("keydown", k); }; }, [onFechar]);
+  const x = Math.min(ctx.x, window.innerWidth - 240), y = Math.min(ctx.y, window.innerHeight - 70);
+  return (
+    <div className="hdr-dd ctx-atalho" style={{ position: "fixed", top: y, left: x, zIndex: 1200, minWidth: 220 }} onMouseDown={(e) => e.stopPropagation()}>
+      <button className="hdr-dd-i" onClick={() => { onToggle(ctx.a); onFechar(); }}>
+        <HIc n={tem ? "x" : "plus"} />{tem ? "Remover dos meus atalhos" : "Adicionar aos meus atalhos"}
+      </button>
+    </div>
+  );
+}
+
+// Janela de personalização dos atalhos (buscar · por módulo · prévia · reordenar · salvar).
+// Admin pode alternar para "Padrão do setor" (configura a barra inicial de um setor).
+function JanelaAtalhos({ u, atalhosAtuais, setores, onSalvar, onRestaurar, onFechar }: { u: NonNullable<ReturnType<typeof getUser>>; atalhosAtuais: string[]; setores: { id: string; nome: string }[]; onSalvar: (lista: string[], oculto: boolean) => void; onRestaurar: () => void; onFechar: () => void }) {
+  const cat = useMemo(() => catalogoAtalhos(u), [u]);
+  const catMap = useMemo(() => new Map(cat.map((a) => [a.key, a])), [cat]);
+  const porModulo = useMemo(() => { const m = new Map<string, AtalhoDef[]>(); for (const a of cat) { const l = m.get(a.modulo) || []; l.push(a); m.set(a.modulo, l); } return [...m.entries()]; }, [cat]);
+  const [modo, setModo] = useState<"meus" | "setor">("meus");
+  const [setorSel, setSetorSel] = useState<string>(setores[0]?.id || "");
+  const [lista, setLista] = useState<string[]>(atalhosAtuais);
+  const [oculto, setOculto] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [dragIx, setDragIx] = useState<number | null>(null);
+  // ao entrar no modo setor, carrega o padrão daquele setor
+  useEffect(() => {
+    if (modo !== "setor" || !setorSel) return;
+    let vivo = true;
+    fetch(`/api/usuarios/atalhos-setor/${encodeURIComponent(setorSel)}`, { headers: authH() }).then((r) => r.json()).then((j) => { if (vivo && j && Array.isArray(j.atalhos)) setLista(j.atalhos.filter((k: string) => catMap.has(k))); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [modo, setorSel, catMap]);
+  const nq = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const filtro = nq(busca.trim());
+  const temKey = (k: string) => lista.includes(k);
+  const toggleKey = (k: string) => setLista((l) => l.includes(k) ? l.filter((x) => x !== k) : [...l, k]);
+  const removeIx = (i: number) => setLista((l) => l.filter((_, ix) => ix !== i));
+  const mover = (i: number, d: number) => setLista((l) => { const j = i + d; if (j < 0 || j >= l.length) return l; const n = l.slice(); const t = n[i]; n[i] = n[j]; n[j] = t; return n; });
+  const onDrop = (i: number) => setLista((l) => { if (dragIx === null || dragIx === i) return l; const n = l.slice(); const [x] = n.splice(dragIx, 1); n.splice(i, 0, x); return n; });
+  function salvar() {
+    if (modo === "setor") {
+      fetch("/api/usuarios/atalhos-setor", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ setor: setorSel, atalhos: lista }) }).then(() => onFechar()).catch(() => alert("Não consegui salvar o padrão do setor."));
+    } else { onSalvar(lista, oculto); onFechar(); }
+  }
+  const listaDefs = lista.map((k) => catMap.get(k)).filter(Boolean) as AtalhoDef[];
+  return (
+    <div className="hdr-modal-bg" onClick={onFechar}>
+      <div className="atalho-win" onClick={(e) => e.stopPropagation()}>
+        <div className="hdr-modal-h"><HIc n="grid" s={18} /><b>{modo === "setor" ? "Atalhos padrão por setor" : "Personalizar meus atalhos"}</b>
+          {u.admin && <div className="atalho-modo"><button className={modo === "meus" ? "on" : ""} onClick={() => { setModo("meus"); setLista(atalhosAtuais); }}>Meus atalhos</button><button className={modo === "setor" ? "on" : ""} onClick={() => setModo("setor")}>Padrão do setor</button></div>}
+          <button type="button" className="hdr-modal-x" onClick={onFechar} aria-label="Fechar"><HIc n="x" s={15} /></button>
+        </div>
+        {modo === "setor" && (
+          <div className="atalho-setorbar">
+            <span>Setor:</span>
+            <select value={setorSel} onChange={(e) => setSetorSel(e.target.value)}>{setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select>
+            <span className="atalho-hint">Não sobrescreve quem já personalizou a própria barra.</span>
+          </div>
+        )}
+        <div className="atalho-body">
+          <div className="atalho-col-l">
+            <div className="atalho-srch"><HIc n="search" s={15} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar funcionalidade…" /></div>
+            <div className="atalho-mods">
+              {porModulo.map(([mod, arr]) => {
+                const vis = arr.filter((a) => !filtro || nq(a.label).includes(filtro) || nq(mod).includes(filtro));
+                if (!vis.length) return null;
+                return <div key={mod}><div className="atalho-grp">{mod}</div>{vis.map((a) => (
+                  <button key={a.key} className="atalho-chk" onClick={() => toggleKey(a.key)}>
+                    <span className={"atalho-box" + (temKey(a.key) ? " ck" : "")}>{temKey(a.key) && <HIc n="check" s={11} />}</span>
+                    <span className="sc-ic"><Icon emoji={a.icon} /></span><span className="atalho-chk-l">{a.label}</span>
+                  </button>
+                ))}</div>;
+              })}
+            </div>
+          </div>
+          <div className="atalho-col-r">
+            <div className="atalho-lbl">Prévia da barra</div>
+            <div className="atalho-prev">{listaDefs.length ? listaDefs.map((a) => <div className="sc" key={a.key}><span className="sc-ic"><Icon emoji={a.icon} /></span><span className="sc-lb">{rotuloCurto(a.label)}</span></div>) : <span className="atalho-vazio">Nenhum atalho ainda — marque ao lado.</span>}</div>
+            <div className="atalho-lbl">Ordem {listaDefs.length > 1 && <span className="atalho-hint">(arraste ou use ↑↓)</span>}</div>
+            <div className="atalho-reord">
+              {listaDefs.map((a, i) => (
+                <div key={a.key} className={"atalho-ritem" + (dragIx === i ? " drag" : "")} draggable onDragStart={() => setDragIx(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => onDrop(i)} onDragEnd={() => setDragIx(null)}>
+                  <span className="atalho-grip"><HIc n="grip" s={16} /></span>
+                  <span className="sc-ic"><Icon emoji={a.icon} /></span><span className="atalho-ritem-l">{a.label}</span>
+                  <button className="atalho-mv" title="Subir" onClick={() => mover(i, -1)} disabled={i === 0}><HIc n="up" s={14} /></button>
+                  <button className="atalho-mv" title="Descer" onClick={() => mover(i, 1)} disabled={i === listaDefs.length - 1}><HIc n="down" s={14} /></button>
+                  <button className="atalho-rm" title="Remover" onClick={() => removeIx(i)}><HIc n="x" s={14} /></button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="hdr-modal-f atalho-f">
+          {modo === "meus" ? <button type="button" className="hdr-btn ghost" onClick={() => { onRestaurar(); onFechar(); }}><HIc n="refresh" s={15} />Restaurar padrão</button> : <span />}
+          {modo === "meus" && <label className="atalho-oculto"><input type="checkbox" checked={oculto} onChange={(e) => setOculto(e.target.checked)} />Esconder a barra de atalhos</label>}
+          <div className="atalho-f-sp" />
+          <button type="button" className="hdr-btn sec" onClick={onFechar}>Cancelar</button>
+          <button type="button" className="hdr-btn pri" onClick={salvar}><HIc n="check" s={15} />Salvar</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Layout() {
   const u = getUser();
   const nav = useNavigate();
@@ -775,6 +965,12 @@ export function Layout() {
   const [sideOpen, setSideOpen] = useState(false); // barra lateral: aberta como gaveta no celular
   const [moreOpen, setMoreOpen] = useState(false);  // no celular: ações secundárias num menu "⋯"
   const [senhaOpen, setSenhaOpen] = useState(false); // modal "Alterar senha"
+  // Atalhos personalizados (Etapa 2) — guardados no banco (por usuário).
+  const [atalhos, setAtalhos] = useState<string[]>([]);
+  const [atalhosOcultos, setAtalhosOcultos] = useState(false);
+  const [persOpen, setPersOpen] = useState(false);
+  const [ctxAt, setCtxAt] = useState<{ x: number; y: number; a: AtalhoDef } | null>(null);
+  const [setoresLista, setSetoresLista] = useState<{ id: string; nome: string }[]>([]);
   const [ssMin, setSsMin] = useState(() => Number(localStorage.getItem("ssMin") || "0"));
   const [ssOpen, setSsOpen] = useState(false);
   function mudarSs(v: number) {
@@ -806,6 +1002,24 @@ export function Layout() {
     document.body.classList.remove("dark");
     try { localStorage.setItem("tema", "claro"); } catch { /* ok */ }
   }, []);
+  // Carrega os atalhos do usuário (do banco) e, se admin, a lista de setores (pro padrão do Master).
+  useEffect(() => {
+    if (!u) return;
+    fetch("/api/usuarios/atalhos", { headers: authH() }).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(j.atalhos); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
+    if (u.admin) fetch("/api/setores", { headers: authH() }).then((r) => r.json()).then((j) => { const arr = (Array.isArray(j) ? j : (j?.setores || j?.lista || [])) as { id: string; nome: string }[]; setSetoresLista(arr.filter((s) => s && s.id).map((s) => ({ id: s.id, nome: s.nome || s.id }))); }).catch(() => {});
+  }, [u?.id]);
+  function salvarAtalhos(lista: string[], oculto: boolean) {
+    setAtalhos(lista); setAtalhosOcultos(oculto);
+    fetch("/api/usuarios/atalhos", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ atalhos: lista, oculto }) }).catch(() => {});
+  }
+  function restaurarAtalhos() {
+    fetch("/api/usuarios/atalhos/restaurar", { method: "POST", headers: authH() }).then(() => fetch("/api/usuarios/atalhos", { headers: authH() })).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(j.atalhos); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
+  }
+  function toggleAtalho(a: AtalhoDef) {
+    const nova = atalhos.includes(a.key) ? atalhos.filter((k) => k !== a.key) : [...atalhos, a.key];
+    salvarAtalhos(nova, atalhosOcultos);
+  }
+  const onCtxAtalho = (e: React.MouseEvent, a: AtalhoDef) => { e.preventDefault(); setCtxAt({ x: e.clientX, y: e.clientY, a }); };
   function sair() {
     // Encerra a sessão NO SERVIDOR (apaga o crachá do banco + o cookie) — essencial em PC
     // compartilhado. keepalive garante que a chamada completa mesmo saindo da página.
@@ -861,17 +1075,17 @@ export function Layout() {
           <img className="brand-logo" src="/logo-bigtricot.png" alt="Big Tricot Home Decor" />
         </Link>
         <span className="hdr-div" />
-        <div className="hdr-center" />{/* atalhos personalizados — Etapa 2 */}
+        <ShortcutBar u={u} atalhos={atalhos} oculto={atalhosOcultos} onAbrir={() => setPersOpen(true)} onCtx={onCtxAtalho} />
         <span className="hdr-div" />
         <div className="hdr-right">
           <SinoPush />
           <TvMenu tvs={tvsVisiveis} />
           <FerramentasMenu ssMin={ssMin} mudarSs={mudarSs} lockMin={lockMin} mudarLock={mudarLock} onTestarLock={() => setLocked(true)} />
-          <PerfilMenu u={u} onSair={sair} onAlterarSenha={() => setSenhaOpen(true)} />
+          <PerfilMenu u={u} onSair={sair} onAlterarSenha={() => setSenhaOpen(true)} onPersonalizar={() => setPersOpen(true)} />
         </div>
       </header>
       {/* LINHA 2 — menu principal (cinza) */}
-      <div className="topmenu"><TopNav u={u} /></div>
+      <div className="topmenu"><TopNav u={u} onCtx={onCtxAtalho} /></div>
 
       {ehCRM && <SideNav u={u} onNav={() => setSideOpen(false)} />}
       {ehCRM && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
@@ -892,6 +1106,8 @@ export function Layout() {
       <ChatWidget />
       <DemoMode semBotao />
       {senhaOpen && <AlterarSenhaModal onClose={() => setSenhaOpen(false)} />}
+      {persOpen && <JanelaAtalhos u={u} atalhosAtuais={atalhos} setores={setoresLista} onSalvar={salvarAtalhos} onRestaurar={restaurarAtalhos} onFechar={() => setPersOpen(false)} />}
+      {ctxAt && <CtxAtalho ctx={ctxAt} tem={atalhos.includes(ctxAt.a.key)} onToggle={toggleAtalho} onFechar={() => setCtxAt(null)} />}
       {locked && (
         <div className="lock-screen" role="dialog" aria-modal="true">
           <form className="lock-card" onSubmit={(e) => { e.preventDefault(); desbloquear(); }}>

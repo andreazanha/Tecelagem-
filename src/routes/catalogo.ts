@@ -895,6 +895,63 @@ usuarios.post("/trocar-senha", async (c) => {
   return c.json({ ok: true });
 });
 
+// ── ATALHOS personalizados do cabeçalho (Etapa 2) — guardados no BANCO, por usuário ──────────
+// Só armazena a lista ORDENADA de chaves (rotas); o front resolve rótulo/ícone e filtra por permissão.
+const lerLista = (s: unknown): string[] => { try { const a = JSON.parse(String(s || "[]")); return Array.isArray(a) ? a.filter((x) => typeof x === "string").slice(0, 40) : []; } catch { return []; } };
+
+// Atalhos do usuário LOGADO: a personalização dele; se não tiver, o padrão do setor; senão vazio.
+usuarios.get("/atalhos", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ erro: "nao_autenticado" }, 401);
+  const row = await c.env.DB.prepare("SELECT atalhos, oculto FROM usuario_atalhos WHERE usuario_id=?").bind(u.id).first<{ atalhos: string; oculto: number }>().catch(() => null);
+  if (row) return c.json({ atalhos: lerLista(row.atalhos), oculto: !!row.oculto, origem: "pessoal" });
+  const ur = await c.env.DB.prepare("SELECT COALESCE(setor_principal,'') AS setor FROM usuarios WHERE id=?").bind(u.id).first<{ setor: string }>().catch(() => null);
+  const setor = String(ur?.setor || "").trim();
+  if (setor) {
+    const sr = await c.env.DB.prepare("SELECT atalhos FROM setor_atalhos WHERE setor=?").bind(setor).first<{ atalhos: string }>().catch(() => null);
+    if (sr) return c.json({ atalhos: lerLista(sr.atalhos), oculto: false, origem: "setor" });
+  }
+  return c.json({ atalhos: [], oculto: false, origem: "vazio" });
+});
+
+// Salva a personalização do usuário LOGADO (vira "pessoal" — não é mais mexido pelo padrão do setor).
+usuarios.post("/atalhos", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ erro: "nao_autenticado" }, 401);
+  const b = await c.req.json<{ atalhos?: unknown; oculto?: unknown }>().catch(() => ({} as { atalhos?: unknown; oculto?: unknown }));
+  const atalhos = lerLista(JSON.stringify(Array.isArray(b.atalhos) ? b.atalhos : []));
+  const oculto = b.oculto ? 1 : 0;
+  await c.env.DB.prepare("INSERT INTO usuario_atalhos (usuario_id, atalhos, oculto, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(usuario_id) DO UPDATE SET atalhos=excluded.atalhos, oculto=excluded.oculto, atualizado_em=datetime('now')").bind(u.id, JSON.stringify(atalhos), oculto).run();
+  return c.json({ ok: true });
+});
+
+// Restaura o padrão (apaga a personalização → volta a seguir o padrão do setor).
+usuarios.post("/atalhos/restaurar", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ erro: "nao_autenticado" }, 401);
+  await c.env.DB.prepare("DELETE FROM usuario_atalhos WHERE usuario_id=?").bind(u.id).run();
+  return c.json({ ok: true });
+});
+
+// Padrão por SETOR (só Master/admin): ler e salvar.
+usuarios.get("/atalhos-setor/:setor", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ erro: "so_admin" }, 403);
+  const setor = c.req.param("setor");
+  const sr = await c.env.DB.prepare("SELECT atalhos FROM setor_atalhos WHERE setor=?").bind(setor).first<{ atalhos: string }>().catch(() => null);
+  return c.json({ setor, atalhos: lerLista(sr?.atalhos) });
+});
+usuarios.post("/atalhos-setor", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ erro: "so_admin" }, 403);
+  const b = await c.req.json<{ setor?: unknown; atalhos?: unknown }>().catch(() => ({} as { setor?: unknown; atalhos?: unknown }));
+  const setor = String(b.setor || "").trim().slice(0, 60);
+  if (!setor) return c.json({ erro: "setor_invalido" }, 400);
+  const atalhos = lerLista(JSON.stringify(Array.isArray(b.atalhos) ? b.atalhos : []));
+  await c.env.DB.prepare("INSERT INTO setor_atalhos (setor, atalhos, atualizado_em) VALUES (?,?,datetime('now')) ON CONFLICT(setor) DO UPDATE SET atalhos=excluded.atalhos, atualizado_em=datetime('now')").bind(setor, JSON.stringify(atalhos)).run();
+  return c.json({ ok: true });
+});
+
 // Valida a senha do operador selecionado (usado ao iniciar produção).
 operadores.post("/validar", async (c) => {
   const b = await c.req.json<{ id?: string; senha?: string }>();
