@@ -827,9 +827,9 @@ loja.post("/pedido", async (c) => {
 
   // 1) cliente pelo CNPJ (comparando só os dígitos), não bloqueado E liberado (aprovado)
   const cli = await c.env.DB.prepare(
-    "SELECT id, nome, cnpj, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status FROM clientes " +
+    "SELECT id, nome, cnpj, loja_regiao, uf, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
+  ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; loja_regiao: string | null; uf: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
@@ -903,6 +903,36 @@ loja.post("/pedido", async (c) => {
   if (!resolvidos.length) return c.json({ erro: "sem_itens_validos", msg: "Não há itens válidos no pedido." }, 400);
   // Se faltou identificar a cor/produto de algum item, NÃO grava (evita pedido errado no Syntech).
   if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Alguns itens não puderam ser identificados automaticamente. Fale com a Big Tricot.", detalhe: [...new Set(erros)] }, 422);
+
+  // PREÇO AUTORITATIVO — o servidor RECALCULA o preço pela região do cliente, nunca confia no
+  // it.preco que veio do navegador (senão dá pra mandar um preço menor e fraudar). Reusa o mesmo
+  // catálogo da loja (gerarCatalogoSite: sul/norte por linha/tamanho, já com desconto EL). Se não
+  // achar o item (ex.: kit/sob encomenda sem mapeamento), mantém o preço do cliente e segue — não
+  // quebra o checkout — e registra pra gente ver.
+  const regiaoCli = regiaoDoCliente(cli.loja_regiao, cli.uf);
+  // Medida normalizada: tolera "55 × 35" / "55X35" / "55x35" (×/x/espaço/pontuação).
+  const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
+  let precoReprecificados = 0, precoNaoAchados = 0;
+  try {
+    const catal = await gerarCatalogoSite(c.env);
+    const medDoTam = new Map<string, string>();
+    for (const t of (catal.banco_tamanhos || [])) medDoTam.set(String(t.id), String(t.medida || t.nome || ""));
+    type LinhaCat = { cod?: string; id_tamanho?: string; sul?: number; norte?: number };
+    type ProdCat = { grupos?: { linhas?: LinhaCat[] }[] };
+    const precoMap = new Map<string, { sul: number; norte: number }>();
+    for (const p of (catal.produtos as ProdCat[]) || []) {
+      for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
+        const med = medDoTam.get(String(l.id_tamanho || "")) || "";
+        precoMap.set(norm(l.cod) + "|" + normMed(med), { sul: Number(l.sul) || 0, norte: Number(l.norte) || 0 });
+      }
+    }
+    for (const r of resolvidos) {
+      const srv = precoMap.get(norm(r.ref) + "|" + normMed(r.medida));
+      const pc = srv ? (regiaoCli === "norte" ? srv.norte : srv.sul) : 0;
+      if (pc > 0) { r.preco = Math.round(pc * 100) / 100; precoReprecificados++; } else precoNaoAchados++;
+    }
+  } catch (e) { console.log("preço servidor: catálogo falhou —", (e as Error)?.message); }
+  if (precoNaoAchados) console.log(`preço servidor: ${precoReprecificados} reprecificado(s), ${precoNaoAchados} mantido(s) do cliente (não achados no catálogo)`);
 
   const total = Math.round(resolvidos.reduce((s, r) => s + r.qtd * r.preco, 0) * 100) / 100;
 
