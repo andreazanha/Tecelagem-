@@ -514,7 +514,7 @@ clientes.post("/definir-senha-loja", async (c) => {
   const id = String(b.id || "").trim();
   const cnpjDig = String(b.cnpj || "").replace(/\D+/g, "");
   const senha = String(b.senha || "");
-  if (senha.length < 4) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 4 caracteres." }, 400);
+  if (senha.length < 8) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 8 caracteres." }, 400);
   const regiao = String(b.regiao || "").toLowerCase() === "norte" ? "norte" : "sul";
   const codPrazo = String(b.cod_prazo || "").trim() || null;
   let cli: { id: string; nome: string | null } | null = null;
@@ -524,7 +524,7 @@ clientes.post("/definir-senha-loja", async (c) => {
   if (!cli) return c.json({ error: "cliente_nao_encontrado", msg: "Não achei esse cliente. Confira o CNPJ." }, 404);
   const hash = await hashSenha(senha);
   await c.env.DB.prepare(
-    "UPDATE clientes SET senha_hash=?, loja_regiao=?, loja_cod_prazo=?, loja_status=CASE WHEN COALESCE(loja_status,'') <> 'recusado' THEN 'aprovado' ELSE loja_status END WHERE id=?"
+    "UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), loja_regiao=?, loja_cod_prazo=?, loja_status=CASE WHEN COALESCE(loja_status,'') <> 'recusado' THEN 'aprovado' ELSE loja_status END WHERE id=?"
   ).bind(hash, regiao, codPrazo, cli.id).run();
   return c.json({ ok: true, nome: cli.nome || "" });
 });
@@ -536,11 +536,11 @@ clientes.post("/definir-senha-rep", async (c) => {
   const id = String(b.id || "").trim();
   const senha = String(b.senha || "");
   if (!id) return c.json({ error: "informe_id" }, 400);
-  if (senha.length < 4) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 4 caracteres." }, 400);
+  if (senha.length < 8) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 8 caracteres." }, 400);
   const rep = await c.env.DB.prepare("SELECT id, nome, email FROM representantes WHERE id=?").bind(id).first<{ id: string; nome: string; email: string | null }>();
   if (!rep) return c.json({ error: "rep_nao_encontrado", msg: "Representante não encontrado." }, 200);
   if (!String(rep.email || "").trim()) return c.json({ error: "sem_email", msg: "Esse representante não tem e-mail no cadastro — e o e-mail é o login dele. Cadastre o e-mail do rep e tente de novo." }, 200);
   const hash = await hashSenha(senha);
-  await c.env.DB.prepare("UPDATE representantes SET senha_hash=? WHERE id=?").bind(hash, id).run();
+  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, id).run();
   return c.json({ ok: true, nome: rep.nome, email: rep.email || "" });
 });

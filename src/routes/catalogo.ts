@@ -779,7 +779,7 @@ usuarios.post("/:id/bloquear", async (c) => {
 usuarios.post("/:id/resetar-senha", async (c) => {
   const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
-  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0 WHERE id=? AND usuario <> 'admin'").bind(id).run();
+  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
   return c.json({ ok: !!(r as { meta?: { changes?: number } }).meta?.changes || true });
 });
@@ -862,14 +862,14 @@ usuarios.post("/definir-senha", async (c) => {
   const b = await c.req.json<{ usuario?: string; senha?: string }>().catch(() => ({}) as { usuario?: string; senha?: string });
   const usuario = (b.usuario || "").trim().toLowerCase();
   const senha = (b.senha || "").trim();
-  if (senha.length < 4) return c.json({ ok: false, erro: "A senha precisa ter pelo menos 4 caracteres." }, 400);
+  if (senha.length < 8) return c.json({ ok: false, erro: "A senha precisa ter pelo menos 8 caracteres." }, 400);
   const row = await c.env.DB.prepare("SELECT id, nome, usuario, admin, paginas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_definida,1) AS senha_definida FROM usuarios WHERE usuario = ?")
     .bind(usuario)
     .first<{ id: string; nome: string; usuario: string; admin: number; paginas: string; bloqueado: number; senha_definida: number }>();
   if (!row) return c.json({ ok: false }, 401);
   if (row.bloqueado) return c.json({ ok: false, bloqueado: true, erro: "Acesso bloqueado. Fale com o administrador." }, 403);
   if (row.senha_definida) return c.json({ ok: false, ja_definida: true, erro: "Este usuário já tem senha. Faça login normalmente." }, 400);
-  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1 WHERE id = ?").bind(await hashSenha(senha), row.id).run();
+  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1, senha_atualizada_em = datetime('now') WHERE id = ?").bind(await hashSenha(senha), row.id).run();
   return respostaLogin(c, row);
 });
 

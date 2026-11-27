@@ -62,7 +62,7 @@ export function Login() {
   async function criar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
-    if (novaSenha.length < 4) return setErro("A senha precisa ter pelo menos 4 caracteres.");
+    if (novaSenha.length < 8) return setErro("A senha precisa ter pelo menos 8 caracteres.");
     if (novaSenha !== confirma) return setErro("As senhas não são iguais.");
     setCarregando(true);
     try {

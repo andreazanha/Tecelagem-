@@ -221,7 +221,7 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
   // A Big cria a senha do cliente direto (mais seguro). Já grava região/prazo e libera.
   async function criarSenha() {
     if (!sel) return;
-    if (senha.trim().length < 4) { setMsg("A senha precisa ter pelo menos 4 caracteres."); return; }
+    if (senha.trim().length < 8) { setMsg("A senha precisa ter pelo menos 8 caracteres."); return; }
     setBusy(true); setMsg(""); setSenhaOk("");
     try {
       const r = await api.cadastroDefinirSenha({ id: sel.id, senha: senha.trim(), regiao, cod_prazo: prazo });
@@ -310,7 +310,7 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
               <input value={senha} onChange={(e) => { setSenha(e.target.value); setSenhaOk(""); }} placeholder="defina a senha dele"
                 style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", fontSize: 13 }} />
             </label>
-            <button className="btn btn-primary" disabled={busy || senha.trim().length < 4} onClick={criarSenha}>{busy ? "Salvando…" : "🔒 Criar senha"}</button>
+            <button className="btn btn-primary" disabled={busy || senha.trim().length < 8} onClick={criarSenha}>{busy ? "Salvando…" : "🔒 Criar senha"}</button>
             <button className="btn" disabled={busy} onClick={gerar} title="Em vez de você criar a senha, gera um link pro cliente criar sozinho" style={{ marginLeft: "auto" }}>{busy ? "…" : link ? "Gerar link de novo" : "🔗 Gerar link (cliente cria)"}</button>
           </div>
           {senhaOk && <div style={{ fontSize: 12.5, fontWeight: 700, color: "#166534", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "9px 11px" }}>{senhaOk}</div>}
@@ -345,7 +345,7 @@ function AcessoRepresentante() {
   const repSel = (reps || []).find((r) => r.id === sel);
   async function criarSenhaRep() {
     if (!sel) { setMsg("Escolha um representante."); return; }
-    if (senha.trim().length < 4) { setMsg("A senha precisa ter pelo menos 4 caracteres."); return; }
+    if (senha.trim().length < 8) { setMsg("A senha precisa ter pelo menos 8 caracteres."); return; }
     setBusy(true); setMsg(""); setSenhaOk("");
     try {
       const r = await api.repDefinirSenha(sel, senha.trim());
@@ -385,7 +385,7 @@ function AcessoRepresentante() {
             <input value={senha} onChange={(e) => { setSenha(e.target.value); setSenhaOk(""); }} placeholder="defina a senha dele"
               style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", fontSize: 13 }} />
           </label>
-          <button className="btn btn-primary" disabled={busy || senha.trim().length < 4} onClick={criarSenhaRep}>{busy ? "Salvando…" : "🔒 Criar senha"}</button>
+          <button className="btn btn-primary" disabled={busy || senha.trim().length < 8} onClick={criarSenhaRep}>{busy ? "Salvando…" : "🔒 Criar senha"}</button>
           <button className="btn" disabled={busy} onClick={gerar} title="Em vez de você criar a senha, gera um link pro rep criar sozinho">{busy ? "…" : "🔗 Gerar link (rep cria)"}</button>
         </div>
       )}

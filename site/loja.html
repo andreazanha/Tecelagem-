@@ -1972,7 +1972,7 @@
   function salvarNovaSenha(){
     var nova=(document.getElementById("snNova").value||""); var conf=(document.getElementById("snConf").value||"");
     var msg=document.getElementById("snMsg"), btn=document.getElementById("snBtn");
-    if(nova.length<4){ msg.style.color="#b91c1c"; msg.textContent="A senha precisa ter pelo menos 4 caracteres."; return; }
+    if(nova.length<8){ msg.style.color="#b91c1c"; msg.textContent="A senha precisa ter pelo menos 8 caracteres."; return; }
     if(nova!==conf){ msg.style.color="#b91c1c"; msg.textContent="As senhas não são iguais."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Salvando…";
     // Definir senha só pelo LINK (token) do 1º acesso, ou logado (sessão) trocando a própria senha.
@@ -2481,7 +2481,7 @@
     var senha=g("cSenha"), senha2=g("cSenha2");
     var body={ nome:g("cNome"), fantasia:g("cFant"), cnpj:g("cCnpj"), inscricao:g("cIe"), endereco:g("cEnd"), numero:g("cNum"), bairro:g("cBai"), cep:g("cCep"), uf:g("cUf"), cidade:g("cCid"), email:g("cEmail"), whatsapp:g("cTel"), telefone:g("cTel"), senha:senha };
     if(!body.nome || !body.cidade || !body.uf || body.cnpj.replace(/\D/g,"").length<11){ msg.style.color="#b91c1c"; msg.textContent="Preencha pelo menos Razão social, CNPJ, Cidade e UF."; return; }
-    if(senha.length<4){ msg.style.color="#b91c1c"; msg.textContent="Crie uma senha com pelo menos 4 caracteres."; return; }
+    if(senha.length<8){ msg.style.color="#b91c1c"; msg.textContent="Crie uma senha com pelo menos 8 caracteres."; return; }
     if(senha!==senha2){ msg.style.color="#b91c1c"; msg.textContent="As senhas não são iguais."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Enviando…";
     fetch("/api/loja/cadastro",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
