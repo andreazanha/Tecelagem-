@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.1";
+const PONTE_VERSAO = "2026-11-27.2";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1073,8 +1073,11 @@ async function rodadaReposicaoCompra(db) {
          VALUES (?, ?, ?, ?, 0, 'N', 3, 0, ?, ?, ?)
          RETURNING NUMERO`,
         [h.cod_forn, h.cod_prazo, valorTotal, dataD, h.cod_dig, prevD, h.obs || ""]);
-      const numero = ins && ins[0] ? Number(ins[0].NUMERO ?? ins[0].numero) : 0;
-      if (!numero) throw new Error("PED_COMPRA não devolveu NUMERO");
+      // node-firebird devolve o RETURNING como OBJETO ({NUMERO: n}), não como array de linhas —
+      // aceita os dois formatos (e qualquer caixa da coluna) pra ler a chave primária de volta.
+      const rowN = Array.isArray(ins) ? ins[0] : ins;
+      const numero = rowN ? Number(rowN.NUMERO ?? rowN.numero ?? rowN.Numero) : 0;
+      if (!numero) throw new Error("PED_COMPRA não devolveu NUMERO (retorno: " + JSON.stringify(ins) + ")");
 
       // 2) Itens (ID = NUMERO do pedido). QUANT_PEDIDO/PRECO_PED espelham QUANT_PED/PRECO.
       for (const it of itens) {
