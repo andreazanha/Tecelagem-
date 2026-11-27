@@ -25,7 +25,7 @@ const casos = []; const check = (n, ok, d) => { casos.push({ n, ok }); console.l
 
 async function main() {
   const CNPJ_SUL = "33.333.333/0001-33", DIG_SUL = "33333333000133";
-  const CNPJ_ANALISE = "55.555.555/0001-55", DIG_ANALISE = "55555555000155";
+  const CNPJ_ANALISE = "88.888.888/0001-88", DIG_ANALISE = "88888888000188";
 
   // limpa
   sql("DELETE FROM erp_produtos WHERE ref='8019C'");

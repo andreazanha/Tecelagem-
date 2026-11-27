@@ -253,7 +253,7 @@ loja.get("/sessao", async (c) => {
   // Não exige mais senha_hash: com a senha padrão, o cliente pode nem ter senha individual.
   if (!cli || Number(cli.bloqueado) === 1) return c.json({ ok: false });
   return c.json({
-    ok: true, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, nome: cli.nome || "", cnpj: cnpjDig, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });

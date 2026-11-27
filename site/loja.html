@@ -800,6 +800,7 @@
   var PRECOS = {};
   var regiao = "sul";
   var LIBERADO = false;   // pode ver preços e comprar? (cliente aprovado / já é nosso)
+  var CLI_CNPJ = "";      // CNPJ do cliente logado — vem da SESSÃO (/sessao), não da URL/navegador
   var filtroTxt = "";
   var sel = { prod:null, corId:null, qtd:{} }; // qtd["corId|cod|idtam"] = n
   var CART = carregarCart();
@@ -1311,7 +1312,9 @@
   }
 
   // ---------- CARRINHO ----------
-  function cnpjSalvo(){ try{ return localStorage.getItem("bt_cnpj")||""; }catch(e){ return ""; } }
+  // CNPJ do cliente: SEMPRE o da sessão (CLI_CNPJ, vindo de /sessao). O localStorage é só um
+  // cache de paint; o servidor nunca confia nele (toda rota confere a sessão).
+  function cnpjSalvo(){ if(CLI_CNPJ) return CLI_CNPJ; try{ return localStorage.getItem("bt_cnpj")||""; }catch(e){ return ""; } }
   function hashStr(s){ var h=5381,i=s.length; while(i){ h=(h*33)^s.charCodeAt(--i); } return (h>>>0).toString(36); }
   function carregarCart(){ try{ return JSON.parse(localStorage.getItem("bt_carrinho")||"[]")||[]; }catch(e){ return []; } }
   function salvarCart(){ try{ localStorage.setItem("bt_carrinho", JSON.stringify(CART)); }catch(e){} }
@@ -1447,9 +1450,8 @@
   function atualizarStatusReserva(rerender){
     var pid=getCartPid();
     if(!pid || !podeReservar()){ _rsvStatus=null; pararTimer(); return Promise.resolve(); }
-    var q="pedido_id="+encodeURIComponent(pid)+"&cnpj="+encodeURIComponent(compradorCnpj());
-    if(REP_CLIENTE) q+="&vendedor="+encodeURIComponent((REP&&REP.nome)||"");
-    return fetch("/api/loja/carrinho-status?"+q).then(function(r){return r.json();}).then(function(d){
+    /* dono conferido pela sessão (CNPJ/vendedor não vão na URL) */
+    return fetch("/api/loja/carrinho-status?pedido_id="+encodeURIComponent(pid)).then(function(r){return r.json();}).then(function(d){
       if(!d||!d.ok) return;
       _rsvStatus=d;
       if(d.existe===false){ _rsvStatus=null; if(CART.length) expirarCarrinhoLocal(); else { setCartPid(""); pararTimer(); } return; }
@@ -1482,7 +1484,7 @@
     var cnpj=cnpjSalvo(); MEUS_CNPJ=cnpj;
     if(!cnpj){ pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Entre com o CNPJ da sua loja para ver seus pedidos.</div></div>'; abrirEntrada(); return; }
     pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Carregando seus pedidos…</div></div>';
-    fetch("/api/loja/meus-pedidos?cnpj="+encodeURIComponent(cnpj)).then(function(r){return r.json();}).then(function(d){ renderMeus(d.pedidos||[]); })
+    fetch("/api/loja/meus-pedidos").then(function(r){return r.json();}).then(function(d){ renderMeus(d.pedidos||[]); })  /* CNPJ vem da sessão, não da URL */
       .catch(function(){ pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Não consegui carregar agora. Tente de novo.</div></div>'; });
   }
   function fmtDataHora(s){
@@ -1639,7 +1641,7 @@
   window.__fecharPed=function(){ document.getElementById("pedModal").classList.remove("show","pd2mode"); document.body.style.overflow="hidden"; };
   // Baixa o PDF do pedido DIRETO (dl=1 → attachment), sem abrir visualizador/impressora.
   window.baixarPedidoPdf=function(id){
-    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1"+(MEUS_CNPJ?("&cnpj="+encodeURIComponent(MEUS_CNPJ)):"");
+    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1";  /* dono conferido pela sessão */
     var a=document.createElement("a"); a.href=url; a.download="pedido-"+String(id).slice(0,8)+".pdf"; document.body.appendChild(a); a.click(); setTimeout(function(){ try{a.remove();}catch(e){} },200);
   };
   // CLIENTE cancela o próprio pedido (enquanto "Aguardando aprovação"). Devolve o estoque.
@@ -1809,8 +1811,7 @@
   // No TABLET/CELULAR, o fluxo é mandar pelo WhatsApp → usa o compartilhar do aparelho.
   function ehDispositivoToque(){ try{ return (navigator.maxTouchPoints||0) > 1 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||""); }catch(e){ return false; } }
   function repCompartilharPdf(id){
-    var cnpj=String((REP_CLIENTE&&REP_CLIENTE.cnpj)||"").replace(/\D/g,"");
-    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+(cnpj?("?cnpj="+cnpj):"");
+    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id);  /* dono (rep) conferido pela sessão */
     var nomeArq="pedido-"+String(id).slice(0,8)+".pdf";
     // Desktop (sem toque): abre numa aba nova pra ver/salvar/imprimir.
     if(!ehDispositivoToque()){ try{ window.open(url,"_blank"); }catch(e){ location.href=url; } return Promise.resolve(); }
@@ -1923,9 +1924,10 @@
       var e2=document.getElementById("entrarLoja"); if(e2) e2.onclick=function(){ mostrarEnt(); abrirEntrada(); };
     }
   }
-  function aplicarSessao(nome,reg,liberado){
+  function aplicarSessao(nome,reg,liberado,cnpj){
     regiao = (reg==="norte")?"norte":"sul";
     LIBERADO = !!liberado;
+    if(cnpj){ CLI_CNPJ=String(cnpj).replace(/\D+/g,""); try{ localStorage.setItem("bt_cnpj", CLI_CNPJ); }catch(e){} } // CNPJ pela sessão
     try{ localStorage.setItem("bt_cli", JSON.stringify({nome:nome||"", regiao:regiao, liberado:LIBERADO})); }catch(e){}
     mostrarSaudacao(nome);
     document.getElementById("entrada").style.display="none";
@@ -1980,7 +1982,7 @@
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ try{ localStorage.setItem("bt_cnpj", cnpj); }catch(e){} if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
+        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); }
         else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
@@ -2023,7 +2025,7 @@
           try{ history.replaceState(null,"",location.pathname); }catch(e){}
           if(res.j.sessao) setLojaTok(res.j.sessao);
           if(ehRep){ TOKEN_REP=""; aplicarRep(res.j.rep, res.j.clientes); }
-          else { try{ if(res.j.cnpj) localStorage.setItem("bt_cnpj", res.j.cnpj); }catch(e){} aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado); }
+          else { aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj); }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui salvar a senha."; }
       })
@@ -2079,7 +2081,7 @@
   function carregarRepVendas(){
     if(!REP||!REP.id) return;
     var host=document.getElementById("rdChart"); if(!host) return;
-    fetch("/api/loja/rep-vendas?rep="+encodeURIComponent(REP.id))
+    fetch("/api/loja/rep-vendas")  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
       .then(function(j){
         if(!j||!j.ok){ host.innerHTML='<div class="rd-empty">Não consegui carregar as vendas agora.</div>'; return; }
@@ -2164,7 +2166,7 @@
     var box=document.getElementById("repPedLista");
     box.innerHTML='<div class="rep-vazio">Carregando…</div>';
     if(!REP_PRAZOS.length){ fetch("/api/loja/prazos").then(function(r){return r.json();}).then(function(j){ if(Array.isArray(j)) REP_PRAZOS=j; }).catch(function(){}); }
-    fetch("/api/loja/rep-pedidos?rep="+encodeURIComponent((REP&&REP.id)||""))
+    fetch("/api/loja/rep-pedidos")  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
       .then(function(j){ renderRepPedidos((j&&j.pedidos)||[]); })
       .catch(function(){ box.innerHTML='<div class="rep-vazio">Não consegui carregar seus pedidos. Tente de novo.</div>'; });
@@ -2198,7 +2200,7 @@
     var sheet=document.getElementById("pedSheet");
     var m=document.getElementById("pedModal"); m.classList.add("pd2mode","show"); document.body.style.overflow="hidden";
     sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()" aria-label="Fechar">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Carregando…</div></div>';
-    fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id)+"&rep="+encodeURIComponent((REP&&REP.id)||""))
+    fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
       .then(function(d){ if(!d||!d.ok){ sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Não consegui carregar os itens.</div></div>'; return; } sheet.innerHTML=__repPedSheetHtml(d,id); })
       .catch(function(){ sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Sem conexão. Tente de novo.</div></div>'; });
@@ -2223,7 +2225,7 @@
   function carregarRepPedDet(id){
     var el=document.getElementById("rpd-"+id); if(!el) return;
     el.innerHTML='<div class="rep-vazio" style="padding:12px">Carregando itens…</div>';
-    fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id)+"&rep="+encodeURIComponent((REP&&REP.id)||""))
+    fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
       .then(function(d){ if(!d||!d.ok){ el.innerHTML='<div class="rep-vazio" style="padding:12px">Não consegui carregar os itens.</div>'; return; } el.innerHTML=renderRepPedDet(d,id); })
       .catch(function(){ el.innerHTML='<div class="rep-vazio" style="padding:12px">Sem conexão. Tente de novo.</div>'; });
@@ -2280,7 +2282,7 @@
   }
   // Reabrir um pedido EM ESPERA no catálogo pra adicionar mais itens (atualiza o mesmo rascunho).
   window.__repReabrir=function(id){
-    fetch("/api/loja/rep-pedido-itens?id="+encodeURIComponent(id)+"&rep="+encodeURIComponent((REP&&REP.id)||""))
+    fetch("/api/loja/rep-pedido-itens?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         if(!(res.ok && res.j.ok)){ alert((res.j&&res.j.msg)||"Não consegui reabrir o pedido."); return; }
@@ -2525,7 +2527,7 @@
         btn.disabled=false; btn.textContent="Enviar cadastro";
         if(res.j.ok){
           // Cadastro novo criado: já loga (em análise, sem preços). Senão, mostra a mensagem.
-          if(res.j.criado){ try{ localStorage.setItem("bt_cnpj", body.cnpj); }catch(e){} aplicarSessao(body.nome, "sul", false); }
+          if(res.j.criado){ aplicarSessao(body.nome, "sul", false, body.cnpj); }
           else { msg.style.color="#166534"; msg.textContent=res.j.msg||"Cadastro recebido!"; btn.style.display="none"; var grid=document.querySelector("#cadView [style*='grid']"); if(grid) grid.style.display="none"; }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; if(res.j.erro==="ja_cadastrado") setTimeout(mostrarEnt,2200); }
@@ -2566,7 +2568,7 @@
       var repJa = repSalvo();
       if(repJa && repJa.id){
         try{ history.replaceState(null,"",location.pathname+"?rep=1"); }catch(e){}
-        fetch("/api/loja/rep-carteira?rep="+encodeURIComponent(repJa.id))
+        fetch("/api/loja/rep-carteira")  /* rep vem da sessão */
           .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
           .then(function(res){ if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); } else { try{ localStorage.removeItem("bt_rep"); }catch(e){} mostrarRepView(); } })
           .catch(function(){ aplicarRep(repJa, []); });
@@ -2590,15 +2592,11 @@
     //     Só abre a área do rep aqui; no /loja puro nunca cai na tela do representante.
     var ehPortalRep = window.__REP_PORTAL__===true || (qs && qs.get("rep")==="1");
     if(ehPortalRep){
-      var rep=repSalvo();
-      if(rep && rep.id){
-        fetch("/api/loja/rep-carteira?rep="+encodeURIComponent(rep.id))
-          .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-          .then(function(res){ if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); } else { try{ localStorage.removeItem("bt_rep"); }catch(e){} mostrarRepView(); } })
-          .catch(function(){ aplicarRep(rep, []); });
-      } else {
-        mostrarRepView();  // portal do rep sem login → tela de login do representante
-      }
+      // Identidade do rep vem da SESSÃO (cookie/token), não do bt_rep. Logado → carteira; senão → login.
+      fetch("/api/loja/rep-carteira")
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
+        .then(function(res){ if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); } else { try{ localStorage.removeItem("bt_rep"); }catch(e){} mostrarRepView(); } })
+        .catch(function(){ var rep=repSalvo(); if(rep && rep.id) aplicarRep(rep, []); else mostrarRepView(); });
       return;
     }
     // ---- daqui pra baixo é o CATÁLOGO DO CLIENTE (nunca abre a área do representante) ----
@@ -2618,14 +2616,12 @@
         .catch(function(){ TOKEN_ACESSO=""; abrirEntrada(); });
       return;
     }
-    // 2) Sessão já salva: confirma rapidinho (sem senha) o estado atual.
-    var dig=(cnpjSalvo()||"").replace(/\D+/g,"");
-    if(dig.length>=11){
-      fetch("/api/loja/sessao?cnpj="+encodeURIComponent(cnpjSalvo()))
-        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-        .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado); } else { sairLoja(); } })
-        .catch(function(){ /* offline: segue com o que estava salvo */ });
-    } else { abrirEntrada(); }
+    // 2) Confirma a sessão pelo COOKIE/token (sem CNPJ na URL — a identidade é só da sessão).
+    //    Logado → aplica (CNPJ vem do servidor); senão → login (limpa um cache velho, se houver).
+    fetch("/api/loja/sessao")
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
+      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
+      .catch(function(){ if(!cnpjSalvo()) abrirEntrada(); });
   })();
 })();
 </script>
