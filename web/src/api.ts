@@ -1597,6 +1597,12 @@ export const api = {
     jsonPost("/api/integracao/reposicao-lancar", { op_ids }).then((r) => j<{ ok?: boolean; lote_id?: string; pecas?: number; ops?: number; error?: string; msg?: string }>(r)),
   reposicaoLancamentos: () =>
     fetch("/api/integracao/reposicao-lancamentos").then((r) => j<{ lancamentos: ReposicaoLote[] }>(r)),
+  reposicaoLancamentoDetalhe: (id: string) =>
+    fetch("/api/reposicao/lancamento/" + encodeURIComponent(id)).then((r) => j<{
+      lote?: { id: string; criado_em: string; status: string; pc_numero: string | null; integrado_em: string | null; erro: string | null; total_pecas: number; fornecedor: string; total_valor: number };
+      itens?: { cod_prod: string; modelo: string; cor: string; tamanho: string; qtd: number; preco: number }[];
+      erro?: string; msg?: string;
+    }>(r)),
   // R2b — cria as OPs do módulo novo. modo "produzir" = vai pra produção; "pronto" = nasce pronto (estoque pronto).
   reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], modo: "produzir" | "pronto") =>
     jsonPost("/api/integracao/reposicao-produzir", { itens, modo }).then((r) => j<{ ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string }>(r)),

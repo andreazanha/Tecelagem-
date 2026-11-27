@@ -56,6 +56,20 @@ export function Reposicao() {
   const [lotes, setLotes] = useState<ReposicaoLote[]>([]);
   const [carregLotes, setCarregLotes] = useState(false);
   const carregarLotes = () => { setCarregLotes(true); api.reposicaoLancamentos().then((r) => setLotes(r.lancamentos || [])).catch(() => setLotes([])).finally(() => setCarregLotes(false)); };
+  // Conferência: abre um lote pra ver o que tem no Pedido de Compra (itens explodidos nas peças).
+  type DetLote = { id: string; criado_em: string; status: string; pc_numero: string | null; integrado_em: string | null; erro: string | null; total_pecas: number; fornecedor: string; total_valor: number };
+  type DetItem = { cod_prod: string; modelo: string; cor: string; tamanho: string; qtd: number; preco: number };
+  const [detId, setDetId] = useState<string | null>(null);
+  const [det, setDet] = useState<null | { lote: DetLote; itens: DetItem[] }>(null);
+  const [carregDet, setCarregDet] = useState(false);
+  const abrirDetalhe = (id: string) => {
+    setDetId(id); setDet(null); setCarregDet(true);
+    api.reposicaoLancamentoDetalhe(id)
+      .then((r) => { if (r.lote && r.itens) setDet({ lote: r.lote, itens: r.itens }); else { dialog.erro("Não consegui abrir o lote.", r.msg); setDetId(null); } })
+      .catch(() => { dialog.erro("Não consegui abrir o lote."); setDetId(null); })
+      .finally(() => setCarregDet(false));
+  };
+  const fecharDet = () => { setDetId(null); setDet(null); };
 
   // Interruptor R3 (criar Pedido de Compra no Syntech) — estado ao vivo; só admin liga/desliga.
   const souAdmin = getUser()?.admin === true;
@@ -98,11 +112,11 @@ export function Reposicao() {
 
   // Enquanto a janela está aberta, trava a rolagem da PÁGINA de trás (só a janela rola).
   useEffect(() => {
-    if (!win) return;
+    if (!win && !detId) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
-  }, [!!win]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!win, !!detId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modelos SEMPRE em ordem alfabética (independe das quantidades). Filtra por categoria + busca.
   const modelos = useMemo(() => {
@@ -360,7 +374,7 @@ export function Reposicao() {
           {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
             : lotes.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum lançamento ainda.</div>
             : lotes.map((l, i) => (
-              <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS }}>
+              <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS, cursor: "pointer" }} title="Clique pra conferir o que tem neste pedido" onClick={() => abrirDetalhe(l.id)}>
                 <span className="ds-ref">{l.id.slice(0, 8)}</span>
                 <span className="ds-num">{brData(l.criado_em)}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
@@ -433,6 +447,44 @@ export function Reposicao() {
                 ? <button className="ds-btn ds-sm ds-pri" disabled={salvando || !linhas.length} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>
                 : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
+          </div>
+        </Backdrop>
+      )}
+
+      {/* CONFERÊNCIA — o que tem no Pedido de Compra deste lote (itens explodidos) */}
+      {detId && (
+        <Backdrop onFechar={fecharDet} z={90} pad="18px 14px">
+          <div className="ds-win" onMouseDown={(e) => e.stopPropagation()} style={{ position: "relative", width: "min(920px,96vw)", maxHeight: "92vh" }}>
+            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Conferir pedido{det?.lote.pc_numero ? " — PC " + det.lote.pc_numero : ""}</span>
+              <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={fecharDet}><IcoClose /></button></span></div>
+            <div className="ds-win-body">
+              {carregDet && !det ? <div className="ds-muted" style={{ padding: 28, textAlign: "center" }}>Carregando…</div>
+                : det ? (
+                  <>
+                    <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
+                      <div className="ds-field ds-ro"><label>Fornecedor</label><input readOnly value={det.lote.fornecedor} /></div>
+                      <div className="ds-field ds-ro"><label>Compra Syntech</label><input readOnly value={det.lote.pc_numero ? "PC " + det.lote.pc_numero : "—"} /></div>
+                      <div className="ds-field ds-ro"><label>Peças · Valor</label><input readOnly value={`${det.lote.total_pecas} · R$ ${det.lote.total_valor.toFixed(2)}`} /></div>
+                    </div>
+                    {det.itens.length === 0 ? <div className="ds-muted" style={{ padding: 18, textAlign: "center" }}>Sem itens pra mostrar.</div>
+                      : (
+                        <table className="ds-itab">
+                          <thead><tr><th>Código</th><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th><th className="ds-r">Preço</th><th className="ds-r">Total</th></tr></thead>
+                          <tbody>{det.itens.map((it, k) => (
+                            <tr key={k}>
+                              <td className="ds-ref">{it.cod_prod}</td><td>{it.modelo}</td><td>{it.cor}</td>
+                              <td className="ds-num">{it.tamanho}</td>
+                              <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
+                              <td className="ds-r ds-num">{it.preco.toFixed(2)}</td>
+                              <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{(it.qtd * it.preco).toFixed(2)}</td>
+                            </tr>))}
+                          </tbody>
+                        </table>
+                      )}
+                  </>
+                ) : null}
+            </div>
+            <div className="ds-win-foot"><span className="ds-sp" /><button className="ds-btn ds-sm ds-pri" onClick={fecharDet}>Fechar</button></div>
           </div>
         </Backdrop>
       )}

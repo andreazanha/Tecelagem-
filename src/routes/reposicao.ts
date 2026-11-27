@@ -231,6 +231,73 @@ reposicao.get("/catalogo", async (c) => {
   return c.json({ produtos, categorias, total: produtos.length });
 });
 
+// ── DETALHE de um lote de lançamento — pra CONFERIR o que tem no Pedido de Compra ────────────
+// Explode os kits nas peças (igual a ponte manda pro Syntech) e resolve o preço por tamanho.
+// Só leitura.
+reposicao.get("/lancamento/:id", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const loteId = String(c.req.param("id") || "").trim();
+  if (!loteId) return c.json({ erro: "id_invalido" }, 400);
+  const lote = await c.env.DB.prepare(
+    "SELECT id, criado_em, total_pecas, status, syntech_pc_numero, integrado_em, erro FROM reposicao_lancamentos WHERE id=? LIMIT 1"
+  ).bind(loteId).first<{ id: string; criado_em: string; total_pecas: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null }>();
+  if (!lote) return c.json({ erro: "nao_encontrado", msg: "Lote não encontrado." }, 404);
+
+  type Op = { ref: string; cor: string; tamanho: string | null; tipo: string; modelo: string; qtd: number };
+  const ops = ((await c.env.DB.prepare(
+    "SELECT ref, COALESCE(cor,'') AS cor, tamanho, COALESCE(tipo,'kit') AS tipo, COALESCE(modelo,ref) AS modelo, COALESCE(qtd,0) AS qtd FROM producao_op_estoque WHERE lancamento_id=?"
+  ).bind(loteId).all<Op>().catch(() => ({ results: [] as Op[] }))).results) || [];
+
+  const kitRefs = [...new Set(ops.filter((o) => o.tipo === "kit").map((o) => o.ref))];
+  const recPorKit = new Map<string, { ref: string; tam: string; qtd: number }[]>();
+  if (kitRefs.length) {
+    const ph = kitRefs.map(() => "?").join(",");
+    for (const r of (((await c.env.DB.prepare(`SELECT kit_ref, componente_ref, tamanho, quantidade FROM erp_kit_receita WHERE kit_ref IN (${ph})`).bind(...kitRefs).all<{ kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number }>().catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number }[] }))).results) || [])) {
+      const a = recPorKit.get(r.kit_ref) || []; a.push({ ref: String(r.componente_ref || "").trim(), tam: String(r.tamanho || "").trim(), qtd: Number(r.quantidade) || 1 }); recPorKit.set(r.kit_ref, a);
+    }
+  }
+  const pecaRefs = new Set<string>();
+  for (const o of ops) { if (o.tipo === "kit") for (const comp of recPorKit.get(o.ref) || []) pecaRefs.add(comp.ref); else pecaRefs.add(o.ref); }
+  const prodByRef = new Map<string, TamErp[]>();
+  const refsArr = [...pecaRefs];
+  for (let i = 0; i < refsArr.length; i += 100) {
+    const bloco = refsArr.slice(i, i + 100); const ph = bloco.map(() => "?").join(",");
+    for (const p of (((await c.env.DB.prepare(`SELECT ref, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...bloco).all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null }[] }))).results) || [])) {
+      prodByRef.set(String(p.ref).toUpperCase(), parseJsonArr<TamErp>(p.tamanhos));
+    }
+  }
+  const normT = (s: string) => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/X/g, "");
+  const tamInfo = (ref: string, tam: string) => {
+    const ts = prodByRef.get(ref.toUpperCase()) || [];
+    const m = ts.find((x) => normT(String(x.tamanho || "")) === normT(tam) || normT(String(x.medida || "")) === normT(tam)) || ts[0];
+    return { medida: String(m?.medida || m?.tamanho || tam || ""), preco: Math.round((Number(m?.atacado) || Number(m?.varejo) || 0) * 100) / 100 };
+  };
+
+  type Linha = { cod_prod: string; modelo: string; cor: string; tamanho: string; qtd: number; preco: number };
+  const linhas: Linha[] = [];
+  for (const o of ops) {
+    if (o.tipo === "kit") {
+      for (const comp of recPorKit.get(o.ref) || []) {
+        const ti = tamInfo(comp.ref, comp.tam);
+        linhas.push({ cod_prod: comp.ref, modelo: o.modelo, cor: o.cor, tamanho: ti.medida, qtd: comp.qtd * o.qtd, preco: ti.preco });
+      }
+    } else {
+      const ti = tamInfo(o.ref, o.tamanho || "");
+      linhas.push({ cod_prod: o.ref, modelo: o.modelo, cor: o.cor, tamanho: ti.medida, qtd: o.qtd, preco: ti.preco });
+    }
+  }
+  const ed = linhas.length > 0 && linhas.every((l) => /^ED\d/i.test(l.cod_prod));
+  const total = linhas.reduce((s, l) => s + l.qtd * l.preco, 0);
+  return c.json({
+    lote: {
+      id: lote.id, criado_em: lote.criado_em, status: lote.status, pc_numero: lote.syntech_pc_numero,
+      integrado_em: lote.integrado_em, erro: lote.erro, total_pecas: lote.total_pecas,
+      fornecedor: ed ? "Edição Limitada (411)" : "BIG TRICOT (1)", total_valor: Math.round(total * 100) / 100,
+    },
+    itens: linhas.sort((a, b) => (a.modelo + a.cor + a.tamanho).localeCompare(b.modelo + b.cor + b.tamanho, "pt-BR")),
+  });
+});
+
 // ── CRIAR uma reposição ──────────────────────────────────────────────────────
 // body: { itens: [{ tipo:'kit'|'avulso', ref, cor, tamanho?, qtd }], observacao? }
 reposicao.post("/criar", async (c) => {
