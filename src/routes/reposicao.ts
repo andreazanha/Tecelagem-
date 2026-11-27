@@ -199,13 +199,34 @@ reposicao.get("/catalogo", async (c) => {
     produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
   }
 
-  // ── EDIÇÃO LIMITADA (ED): NÃO entra na reposição do nosso sistema. Decisão do André: as sobras de
-  //    ED são repostas DIRETO no Syntech. (Se um dia precisar de kit especial — ex.: kit de almofada
-  //    com 3 cores, que o Syntech não monta — a gente cadastra como KIT de Pronta Entrega, igual aos
-  //    Balls/Celine; aí ele aparece aqui pela regra ?C normal, sem precisar de seção própria.)
+  // ── EDIÇÃO LIMITADA (ED): entra na reposição SÓ como ENTRADA DE SOBRAS — NUNCA é tecida. Cada
+  //    produto ED (ref começa com ED+dígito, ex.: ED1058-C) vira um modelo; as colunas são os
+  //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
+  //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
+  //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
+  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1);
+  for (const p of edProds) {
+    const ref = String(p.ref || "").trim();
+    const nome = String(p.nome || ref).trim();
+    const tams = parseJsonArr<TamErp>(p.tamanhos);
+    const cores = parseJsonArr<CorErp>(p.cores);
+    if (!tams.length || !cores.length) continue;
+    const coresItens = cores.map((cc) => {
+      const corNome = String(cc.nome || "").trim();
+      const itens: Item[] = tams.map((t) => {
+        const codigo = String(t.tamanho || t.medida || "").trim();
+        let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
+        const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
+        return { sku: ref, tipo: "avulso" as const, label: medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+      }).filter((it) => it.codigo);
+      return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
+    }).filter((c) => c.nome && c.itens.length);
+    if (!coresItens.length) continue;
+    produtos.push({ ref: "ED-" + ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens });
+  }
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  const ordem = ["Pronta Entrega"];
+  const ordem = ["Pronta Entrega", "Edição Limitada"];
   const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
   return c.json({ produtos, categorias, total: produtos.length });
 });
