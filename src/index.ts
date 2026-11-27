@@ -94,6 +94,8 @@ app.use("*", async (c, next) => {
     h.set("Referrer-Policy", "no-referrer");
     h.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     h.set("Content-Security-Policy", "frame-ancestors 'self' https://vendas.bigtricot.com.br https://sistema.bigtricot.com.br");
+    // Nenhuma tela usa câmera/microfone/localização — desliga essas permissões no navegador.
+    h.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers: h });
   } catch { /* não quebra a resposta se algo der errado */ }
 });

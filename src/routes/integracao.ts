@@ -3667,11 +3667,16 @@ export async function construirLojaHtml(env: Env, repPortal = false): Promise<st
     // _kit/_edicao_limitada) continua. O preço vem de /api/loja/precos e o estoque de
     // /api/loja/disponibilidade — ambos SÓ com sessão e só o que é do cliente.
     for (const p0 of dados.produtos) {
-      const p = p0 as { grupos?: { linhas?: Record<string, unknown>[] }[] } & Record<string, unknown>;
+      const p = p0 as { grupos?: ({ linhas?: Record<string, unknown>[] } & Record<string, unknown>)[] } & Record<string, unknown>;
       if (!p || typeof p !== "object") continue;
       delete p.estoque_geral;
-      for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
-        if (l && typeof l === "object") { delete l.sul; delete l.norte; delete l.sul0; delete l.norte0; }
+      delete p.estoque;      // nenhum saldo em nível de produto (defensivo)
+      delete p._desc_pct;    // % de desconto (riscado) vem só do /api/loja/precos, com sessão
+      for (const g of (p.grupos || [])) {
+        if (g && typeof g === "object") delete g.estoque;   // saldo do grupo NÃO vai no HTML público
+        for (const l of (g.linhas || [])) {
+          if (l && typeof l === "object") { delete l.sul; delete l.norte; delete l.sul0; delete l.norte0; }
+        }
       }
     }
     dados.estoque = { atualizadoMs: 0, itens: {} };
