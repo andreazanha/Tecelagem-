@@ -148,6 +148,30 @@ async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => str
   const tok = tokenSessao(c);
   if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
 }
+
+// ── Limite de tentativas de login (loja/rep): 5 erros seguidos → 15 min de bloqueio ──────────
+const LOGIN_MAX_ERROS = 5, LOGIN_BLOQUEIO_MIN = 15;
+// Minutos restantes de bloqueio (>0 = bloqueado), senão 0.
+async function loginBloqueado(env: Env, chave: string): Promise<number> {
+  const r = await env.DB.prepare(
+    "SELECT CAST((julianday(bloqueado_ate) - julianday('now')) * 1440 AS INTEGER) + 1 AS faltam FROM login_tentativas WHERE chave=? AND bloqueado_ate > datetime('now')"
+  ).bind(chave).first<{ faltam: number }>().catch(() => null);
+  return r && r.faltam > 0 ? r.faltam : 0;
+}
+async function loginRegistrarFalha(env: Env, chave: string): Promise<void> {
+  await env.DB.prepare(
+    "INSERT INTO login_tentativas (chave, erros, atualizado_em) VALUES (?, 1, datetime('now')) " +
+    "ON CONFLICT(chave) DO UPDATE SET erros = erros + 1, atualizado_em = datetime('now')"
+  ).bind(chave).run().catch(() => {});
+  const r = await env.DB.prepare("SELECT erros FROM login_tentativas WHERE chave=?").bind(chave).first<{ erros: number }>().catch(() => null);
+  if (r && r.erros >= LOGIN_MAX_ERROS) {
+    await env.DB.prepare("UPDATE login_tentativas SET bloqueado_ate = datetime('now', '+' || ? || ' minutes'), erros = 0 WHERE chave=?")
+      .bind(LOGIN_BLOQUEIO_MIN, chave).run().catch(() => {});
+  }
+}
+async function loginLimpar(env: Env, chave: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM login_tentativas WHERE chave=?").bind(chave).run().catch(() => {});
+}
 // O representante (id da sessão) pode montar pedido para ESTE cliente? (mesma regra da carteira:
 // ve_todos vê todos; senão bate rep_codigo, ou representante pelo nome quando não tem rep_codigo.)
 async function repVeCliente(env: Env, repId: string, cliRepCodigo: string, cliRepresentante: string): Promise<boolean> {
@@ -176,6 +200,9 @@ loja.post("/entrar", async (c) => {
   const cnpjDig = soDigitos(body.cnpj);
   const senha = String(body.senha || "");
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido." }, 400);
+  const chaveLogin = "cli:" + cnpjDig;
+  const faltamBloq = await loginBloqueado(c.env, chaveLogin);
+  if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
 
   const cli = await c.env.DB.prepare(
     "SELECT nome, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
@@ -187,7 +214,7 @@ loja.post("/entrar", async (c) => {
   // revela se o CNPJ está cadastrado (evita descobrir clientes por tentativa). Mantém o convite a
   // cadastrar na própria mensagem, pra quem é novo. "bloqueado" segue com aviso próprio (de propósito).
   const credInvalidas = () => c.json({ erro: "credenciais_invalidas", msg: "CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇" }, 401);
-  if (!cli) return credInvalidas();
+  if (!cli) { await loginRegistrarFalha(c.env, chaveLogin); return credInvalidas(); }
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
 
   // Aceita a SENHA PADRÃO da loja (uma só pra todos — config 'loja_senha_padrao') OU a senha
@@ -197,7 +224,8 @@ loja.post("/entrar", async (c) => {
   const senhaPadrao = ((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_senha_padrao' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
   const okPadrao = senha.length > 0 && senhaPadrao.length > 0 && senha === senhaPadrao;
   const okIndividual = senha.length > 0 && !!cli.senha_hash && (await conferirSenha(senha, cli.senha_hash));
-  if (!okPadrao && !okIndividual) return credInvalidas();
+  if (!okPadrao && !okIndividual) { await loginRegistrarFalha(c.env, chaveLogin); return credInvalidas(); }
+  await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
 
   // Cria a SESSÃO do cliente (crachá no servidor) e manda num cookie HttpOnly.
   const tokenSess = await criarSessaoLoja(c.env, "cliente", cnpjDig, cli.nome || null);
@@ -312,13 +340,16 @@ loja.post("/rep-entrar", async (c) => {
   const email = String(b.email || "").trim().toLowerCase();
   const senha = String(b.senha || "");
   if (!email) return c.json({ erro: "email_invalido", msg: "Informe o seu e-mail." }, 400);
+  const chaveLogin = "rep:" + email;
+  const faltamBloq = await loginBloqueado(c.env, chaveLogin);
+  if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
   const rep = await c.env.DB.prepare(
     "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1"
   ).bind(email).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
   // SEGURANÇA (item 8): "e-mail não existe" e "senha errada" devolvem a MESMA resposta genérica
   // (não revela se o e-mail é de um representante). "inativo"/"sem senha" seguem com aviso próprio.
   const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "E-mail ou senha incorretos." }, 401);
-  if (!rep) return credRep();
+  if (!rep) { await loginRegistrarFalha(c.env, chaveLogin); return credRep(); }
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
   // Igual ao cliente: aceita a SENHA PADRÃO do representante (config 'rep_senha_padrao'; se não
   // existir, cai na mesma 'loja_senha_padrao' do cliente) OU a senha individual (quem já criou a
@@ -330,7 +361,8 @@ loja.post("/rep-entrar", async (c) => {
   );
   const okPadrao = senha.length > 0 && senhaPadrao.length > 0 && senha === senhaPadrao;
   const okIndividual = senha.length > 0 && !!rep.senha_hash && (await conferirSenha(senha, rep.senha_hash));
-  if (!okPadrao && !okIndividual) return credRep();
+  if (!okPadrao && !okIndividual) { await loginRegistrarFalha(c.env, chaveLogin); return credRep(); }
+  await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
   c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
