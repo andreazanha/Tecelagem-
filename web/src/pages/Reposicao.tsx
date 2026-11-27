@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
 import { dialog } from "../ds/dialog";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo novo no Design System (R1: telas + fluxo interno).
-// NÃO toca no Syntech e NÃO movimenta estoque. "Produzir para estoque" e "Estoque
-// pronto" reaproveitam o catálogo/criação que já existem; o lançamento (Pedido de
-// Compra) e a reposição inteligente (saldo do Syntech) vêm nas etapas R2/R3.
+// NÃO toca no Syntech e NÃO movimenta estoque. Seleção em 3 painéis (modelos ·
+// grade cor×tamanho · resumo) reaproveitando o catálogo/criação existentes. O
+// lançamento (Pedido de Compra) e a reposição inteligente vêm nas etapas R2/R3.
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Aba = "inteligente" | "produzir" | "pronto" | "lancamento" | "historico";
+type Col = { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" };
 type ItemSel = { ref: string; nome: string; sku: string; cor: string; tam: string; label: string; tipo: "kit" | "avulso"; qtd: number };
 const keyDe = (ref: string, sku: string, cor: string, tam: string) => `${ref}|${sku}|${cor}|${tam}`;
 type Passo = "conferencia" | "aprovacao";
@@ -19,6 +20,7 @@ const brData = (s: string | null) => {
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
 };
+const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
 
 export function Reposicao() {
   const [produtos, setProdutos] = useState<ReposicaoProduto[]>([]);
@@ -30,13 +32,13 @@ export function Reposicao() {
   const [aba, setAba] = useState<Aba>("produzir");
   const [categoria, setCategoria] = useState("");
   const [busca, setBusca] = useState("");
-  const [abertoRef, setAbertoRef] = useState<string | null>(null); // produto expandido
+  const [modeloRef, setModeloRef] = useState<string | null>(null);
   const [itens, setItens] = useState<Record<string, ItemSel>>({});
   const [observacao, setObservacao] = useState("");
 
-  // janela de etapas (Conferência → Aprovação). modoPronto = lançar estoque pronto.
   const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo }>(null);
   const [salvando, setSalvando] = useState(false);
+  const gradeRef = useRef<HTMLDivElement>(null);
 
   const carregarLista = () => api.reposicaoLista().then((r) => setLista(r.lista || [])).catch(() => {});
   useEffect(() => {
@@ -47,25 +49,65 @@ export function Reposicao() {
     carregarLista();
   }, []);
 
-  const filtrados = useMemo(() => {
+  // Modelos SEMPRE em ordem alfabética (independe das quantidades). Filtra por categoria + busca.
+  const modelos = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const base = categoria ? produtos.filter((p) => p.categoria === categoria) : produtos;
-    return q ? base.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q)) : base;
+    let base = categoria ? produtos.filter((p) => p.categoria === categoria) : produtos;
+    if (q) base = base.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q));
+    return [...base].sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   }, [produtos, categoria, busca]);
+  const selModelo = useMemo(() => modelos.find((p) => p.ref === modeloRef) || modelos[0] || null, [modelos, modeloRef]);
 
-  const setQtd = (p: ReposicaoProduto, corNome: string, it: { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" }, v: string) => {
-    const k = keyDe(p.ref, it.sku, corNome, it.codigo);
-    const q = Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0);
-    setItens((m) => {
-      const n = { ...m };
-      if (q > 0) n[k] = { ref: p.ref, nome: p.nome, sku: it.sku, cor: corNome, tam: it.codigo, label: it.label, tipo: it.tipo, qtd: q };
-      else delete n[k];
-      return n;
-    });
-  };
+  // Colunas da grade = itens distintos (sku+código) do modelo selecionado, em ordem de cadastro.
+  const colunas = useMemo<Col[]>(() => {
+    if (!selModelo) return [];
+    const map = new Map<string, Col>(); const ordem: string[] = [];
+    for (const cc of selModelo.cores) for (const it of cc.itens) {
+      const k = `${it.sku}|${it.codigo}`;
+      if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, label: it.label, tipo: it.tipo }); ordem.push(k); }
+    }
+    return ordem.map((k) => map.get(k)!);
+  }, [selModelo]);
+
   const linhas = Object.entries(itens);
-  const totalSel = linhas.reduce((s, [, it]) => s + it.qtd, 0);
+  const setQtyKey = (k: string, meta: Omit<ItemSel, "qtd">, v: string) => {
+    const q = soInt(v);
+    setItens((m) => { const n = { ...m }; if (q > 0) n[k] = { ...meta, qtd: q }; else delete n[k]; return n; });
+  };
+  const qtdDe = (ref: string, sku: string, cor: string, codigo: string) => itens[keyDe(ref, sku, cor, codigo)]?.qtd || 0;
+  const selDoModelo = (ref: string) => linhas.filter(([, it]) => it.ref === ref).reduce((s, [, it]) => s + it.qtd, 0);
   const limpar = () => { setItens({}); setObservacao(""); };
+
+  // Totais do rodapé — distingue KIT, CAPA avulsa e ALMOFADA avulsa pelo cadastro (tipo + nome).
+  const tot = useMemo(() => {
+    let kits = 0, capas = 0, almof = 0;
+    for (const [, it] of linhas) {
+      if (it.tipo === "kit") { kits += it.qtd; continue; }
+      const nm = `${it.nome} ${it.label}`.toLowerCase();
+      if (nm.includes("almofada")) almof += it.qtd; else capas += it.qtd;
+    }
+    return { kits, capas, almof, modelos: new Set(linhas.map(([, it]) => it.ref)).size };
+  }, [itens]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Resumo (direita) agrupado por modelo.
+  const resumo = useMemo(() => {
+    const porRef = new Map<string, { ref: string; nome: string; itens: { k: string; cor: string; label: string; qtd: number; meta: Omit<ItemSel, "qtd"> }[] }>();
+    for (const [k, it] of linhas) {
+      const g = porRef.get(it.ref) || { ref: it.ref, nome: it.nome, itens: [] };
+      const { qtd, ...meta } = it;
+      g.itens.push({ k, cor: it.cor, label: it.label || it.tam, qtd, meta });
+      porRef.set(it.ref, g);
+    }
+    return [...porRef.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
+  }, [itens]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Enter = pula pro próximo campo da grade (digitação rápida de chão de fábrica).
+  const onEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return; e.preventDefault();
+    const campos = Array.from(gradeRef.current?.querySelectorAll<HTMLInputElement>("input[data-rpqi]") || []);
+    const i = campos.indexOf(e.currentTarget);
+    if (i >= 0 && campos[i + 1]) campos[i + 1].focus();
+  };
 
   async function aprovar() {
     if (!linhas.length) return;
@@ -74,74 +116,97 @@ export function Reposicao() {
       const body: ReposicaoItemIn[] = linhas.map(([, it]) => ({ tipo: it.tipo, ref: it.sku, cor: it.cor, tamanho: it.tam, qtd: it.qtd }));
       const r = await api.reposicaoCriar(body, observacao.trim() || undefined);
       if (r.erro) { dialog.erro("Não consegui criar a reposição.", r.erro); setSalvando(false); return; }
-      dialog.sucesso(win?.modoPronto ? "Lançamento registrado." : "Reposição criada — segue pra produção interna.", r.aviso);
+      dialog.sucesso(win?.modoPronto ? "Lançamento registrado (aguardando lançamento)." : "Reposição criada — segue pra produção interna.", r.aviso);
       setWin(null); limpar(); carregarLista();
     } catch (e) { dialog.erro("Não consegui criar a reposição.", e instanceof Error ? e.message : undefined); }
     finally { setSalvando(false); }
   }
 
-  const kpi = useMemo(() => {
-    const aguard = lista.filter((p) => p.sync === "pendente" || p.sync === "aguardando").length;
-    return { aguard, total: lista.length };
-  }, [lista]);
+  const kpiAguard = useMemo(() => lista.filter((p) => p.sync === "pendente" || p.sync === "aguardando").length, [lista]);
 
-  const emBreve = (texto: string) => (
-    <div className="ds-table"><div className="ds-muted" style={{ padding: "28px 16px", textAlign: "center" }}>{texto}</div></div>
-  );
+  const emBreve = (texto: string) => <div className="ds-table"><div className="ds-muted" style={{ padding: "28px 16px", textAlign: "center" }}>{texto}</div></div>;
 
-  // ---- SELEÇÃO (Produzir para estoque / Estoque pronto) ----
+  // ---- 3 PAINÉIS (Produzir para estoque / Estoque pronto) ----
   const painelSelecao = (modoPronto: boolean) => (
     <>
-      <div className="ds-toolbar">
-        <div className="ds-field ds-grow"><label>Buscar produto ou código</label>
-          <div className="ds-search"><IcoSearch /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Ex.: Celine ou KT1082" /></div>
+      <div className="rp-op">
+        {/* ESQUERDA — modelos (categoria ACIMA da busca) */}
+        <div className="rp-col">
+          <div className="rp-ch">Modelos</div>
+          <div className="rp-lf">
+            <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
+          </div>
+          <div className="rp-body">
+            {carregando ? <div className="rp-empty">Carregando catálogo…</div>
+              : erro ? <div className="rp-empty">{erro}</div>
+              : modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
+              : modelos.map((p) => { const n = selDoModelo(p.ref); const on = selModelo?.ref === p.ref; return (
+                <button key={p.ref} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
+                  {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
+                </button>); })}
+          </div>
         </div>
-        <div className="ds-field" style={{ width: 200 }}><label>Categoria</label>
-          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+
+        {/* CENTRO — grade cor × tamanho */}
+        <div className="rp-col mid">
+          <div className="rp-ch">Reposição | {selModelo?.nome || "—"}</div>
+          <div className="rp-body" ref={gradeRef}>
+            {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
+              : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
+              : (
+                <table className="rp-grid">
+                  <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.label || c.codigo}{c.tipo === "avulso" ? <><br /><span style={{ fontWeight: 400, textTransform: "none" }}>(avulsa)</span></> : null}</th>)}</tr></thead>
+                  <tbody>{selModelo.cores.map((cc) => (
+                    <tr key={cc.nome}><td className="cor">{cc.nome}</td>
+                      {colunas.map((c) => {
+                        const it = cc.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
+                        if (!it) return <td key={c.sku + c.codigo} className="block" />;
+                        const q = qtdDe(selModelo.ref, it.sku, cc.nome, it.codigo);
+                        return (<td key={c.sku + c.codigo} className="cell">
+                          <input data-rpqi inputMode="numeric" className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
+                            onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
+                            onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
+                        </td>);
+                      })}
+                    </tr>))}
+                  </tbody>
+                </table>
+              )}
+          </div>
         </div>
-        <span className="ds-sp" />
-        {modoPronto && <span className="ds-badge ds-tec">Não passa pela tecelagem</span>}
-      </div>
-      <div className="ds-table">
-        <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: SEL_COLS }}><span>Código</span><span>Produto</span><span>Cores / tamanhos</span><span className="ds-r">Selecionado</span></div>
-        {carregando ? <div className="ds-muted" style={{ padding: 18 }}>Carregando catálogo…</div>
-          : erro ? <div className="ds-muted" style={{ padding: 18 }}>{erro}</div>
-          : filtrados.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum produto com esses filtros.</div>
-          : filtrados.map((p, i) => {
-            const nSel = linhas.filter(([, it]) => it.ref === p.ref).reduce((s, [, it]) => s + it.qtd, 0);
-            const open = abertoRef === p.ref;
-            return (
-              <div key={p.ref}>
-                <div className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: SEL_COLS, cursor: "pointer" }} onClick={() => setAbertoRef(open ? null : p.ref)}>
-                  <span className="ds-ref">{p.ref}</span>
-                  <span>{p.nome}</span>
-                  <span className="ds-muted" style={{ fontSize: 12.5 }}>{p.cores.length} cor(es) · clique pra escolher</span>
-                  <span className="ds-r ds-num" style={{ fontWeight: 700, color: nSel ? "var(--ds-teal-ink)" : "var(--ds-muted)" }}>{nSel || "—"}</span>
+
+        {/* DIREITA — resumo editável */}
+        <div className="rp-col">
+          <div className="rp-ch">Resumo da reposição</div>
+          <div className="rp-body rp-sum">
+            {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
+              : resumo.map((g) => (
+                <div key={g.ref} className="rp-sg">
+                  <div className="rp-sgh">{g.nome}</div>
+                  {g.itens.map((i) => (
+                    <div key={i.k} className="rp-si">
+                      <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
+                      <input inputMode="numeric" value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
+                      <button className="rx" title="remover" onClick={() => setQtyKey(i.k, i.meta, "0")}>✕</button>
+                    </div>
+                  ))}
                 </div>
-                {open && (
-                  <div style={{ padding: "10px 14px 14px", background: "var(--ds-raised)", borderBottom: "1px solid var(--ds-line)" }}>
-                    {p.cores.length === 0 ? <div className="ds-muted" style={{ fontSize: 12.5 }}>Sem cores cadastradas no ERP pra este produto.</div> : (
-                      <table className="ds-itab"><thead><tr><th>Cor</th><th>Tamanho</th><th className="ds-r">Quantidade</th></tr></thead>
-                        <tbody>{p.cores.flatMap((cc) => cc.itens.map((t) => {
-                          const k = keyDe(p.ref, t.sku, cc.nome, t.codigo);
-                          return (<tr key={k}><td>{cc.nome}</td><td className="ds-num">{t.label || t.codigo}</td>
-                            <td className="ds-r"><input className="ds-qi" inputMode="numeric" value={itens[k]?.qtd ?? ""} onChange={(e) => setQtd(p, cc.nome, t, e.target.value)} placeholder="0" style={{ width: 80, textAlign: "right" }} /></td></tr>);
-                        }))}</tbody></table>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-      </div>
-      {totalSel > 0 && (
-        <div className="ds-actbar">
-          <span className="ds-ai">Selecionado: <b className="ds-num">{totalSel}</b> peças · <b className="ds-num">{linhas.length}</b> linha(s)</span>
-          <button className="ds-btn ds-ghost" onClick={limpar}>Limpar</button>
-          <span className="ds-sp" />
-          <button className="ds-btn ds-pri" onClick={() => setWin({ modoPronto, passo: "conferencia" })}><IcoArrow />{modoPronto ? "Conferir lançamento" : "Avançar"}</button>
+              ))}
+          </div>
         </div>
-      )}
+      </div>
+
+      {/* RODAPÉ FIXO */}
+      <div className="rp-foot">
+        <span className="tt">Kits: <b>{tot.kits}</b></span>
+        <span className="tt">Capas avulsas: <b>{tot.capas}</b></span>
+        <span className="tt">Almofadas avulsas: <b>{tot.almof}</b></span>
+        <span className="tt">Modelos: <b>{tot.modelos}</b></span>
+        <span className="sp" />
+        <button className="ds-btn ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
+        <button className="ds-btn ds-pri" disabled={!linhas.length} onClick={() => setWin({ modoPronto, passo: "conferencia" })}><IcoArrow />Avançar</button>
+      </div>
     </>
   );
 
@@ -150,15 +215,13 @@ export function Reposicao() {
       <div className="ds-pagehd">
         <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Reposição de estoque</h1></div>
         <span className="ds-sp" />
-        <button className="ds-btn ds-pri" onClick={() => setAba("produzir")}><IcoPlus />Nova reposição</button>
-        <button className="ds-btn ds-sec" onClick={() => setAba("pronto")}><IcoBox />Lançar estoque pronto</button>
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-        <Kpi cor="red" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech (R2/R3)" />
-        <Kpi cor="teal" label="Em produção" valor="—" dica="reposição em fabricação" />
-        <Kpi cor="amber" label="Aguardando lançamento" valor={String(kpi.aguard)} />
-        <Kpi cor="blue" label="Aguardando recebimento" valor="—" dica="depois da integração (R3)" />
+        <Kpi cor="red" ic="alert" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech (R2/R3)" />
+        <Kpi cor="teal" ic="yarn" label="Em produção" valor="—" dica="reposição em fabricação" />
+        <Kpi cor="amber" ic="check" label="Aguardando lançamento" valor={String(kpiAguard)} />
+        <Kpi cor="blue" ic="truck" label="Aguardando recebimento" valor="—" dica="depois da integração (R3)" />
       </div>
 
       <div className="ds-syncbar">
@@ -207,15 +270,15 @@ export function Reposicao() {
             </div>
             <div className="ds-win-body" style={{ minHeight: 300 }}>
               {win.passo === "conferencia" ? (
-                <table className="ds-itab"><thead><tr><th>Código</th><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
-                  <tbody>{linhas.map(([k, it]) => (<tr key={k}><td className="ds-ref">{it.sku}</td><td>{it.nome}</td><td>{it.cor}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
+                <table className="ds-itab"><thead><tr><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
+                  <tbody>{linhas.map(([k, it]) => (<tr key={k}><td>{it.nome}</td><td>{it.cor}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
                 </table>
               ) : (
                 <>
                   <div className="ds-seclab">Aprovação</div>
                   <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
-                    <div className="ds-field ds-ro"><label>Itens</label><input readOnly value={`${linhas.length} linha(s)`} /></div>
-                    <div className="ds-field ds-ro"><label>Total</label><input readOnly value={`${totalSel} peças`} /></div>
+                    <div className="ds-field ds-ro"><label>Kits</label><input readOnly value={String(tot.kits)} /></div>
+                    <div className="ds-field ds-ro"><label>Avulsos (capa / almofada)</label><input readOnly value={`${tot.capas} / ${tot.almof}`} /></div>
                     <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={win.modoPronto ? "Aguardando lançamento" : "Produção interna (PCP)"} /></div>
                   </div>
                   <div className="ds-field"><label>Observação (opcional)</label><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: reposição coleção verão" /></div>
@@ -238,15 +301,14 @@ export function Reposicao() {
   );
 }
 
-const SEL_COLS = "120px minmax(180px,1.4fr) minmax(220px,2fr) 120px";
 const HIST_COLS = "minmax(140px,1fr) 120px 90px 140px 180px";
 
-function Kpi({ cor, label, valor, dica }: { cor: "red" | "teal" | "amber" | "blue"; label: string; valor: string; dica?: string }) {
+function Kpi({ cor, ic, label, valor, dica }: { cor: "red" | "teal" | "amber" | "blue"; ic: "alert" | "yarn" | "check" | "truck"; label: string; valor: string; dica?: string }) {
   const map = { red: ["#fde8e8", "#b91c1c"], teal: ["var(--ds-teal-soft)", "var(--ds-teal-ink)"], amber: ["var(--ds-amber-soft)", "var(--ds-amber)"], blue: ["#e7eefb", "var(--ds-blue)"] } as const;
   const [bg, fg] = map[cor];
   return (
     <div className="ds-kpi" title={dica || ""}>
-      <span className="ds-ic" style={{ background: bg, color: fg, width: 42, height: 42, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center" }}><IcoBox s={20} /></span>
+      <span className="ds-ic" style={{ background: bg, color: fg, width: 42, height: 42, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center" }}><Ico ic={ic} /></span>
       <span style={{ display: "flex", flexDirection: "column", gap: 4 }}><span className="ds-kl">{label}</span><span className="ds-kn" style={{ color: fg }}>{valor}</span></span>
     </div>
   );
@@ -259,9 +321,13 @@ function Backdrop({ children, onFechar }: { children: ReactNode; onFechar: () =>
   );
 }
 
-const IcoSearch = () => <svg width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>;
-const IcoPlus = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>;
-const IcoBox = (p: { s?: number }) => <svg width={p.s || 15} height={p.s || 15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><path d="M3.3 7 12 12l8.7-5M12 22V12" /></svg>;
+const Ico = ({ ic }: { ic: "alert" | "yarn" | "check" | "truck" }) => {
+  const p = { width: 20, height: 20, fill: "none", stroke: "currentColor", strokeWidth: 1.7, viewBox: "0 0 24 24" } as const;
+  if (ic === "alert") return <svg {...p}><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>;
+  if (ic === "yarn") return <svg {...p}><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>;
+  if (ic === "truck") return <svg {...p}><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7zM5.5 19a2 2 0 1 0 0-.1M18.5 19a2 2 0 1 0 0-.1" /></svg>;
+  return <svg {...p}><path d="M9 11l3 3 8-8M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>;
+};
 const IcoRefresh = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5" /></svg>;
 const IcoArrow = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
 const IcoCheck = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>;
