@@ -26,15 +26,33 @@ import { ehClienteInterno } from "./funil";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
+// TOKEN DA PONTE — aceita o ATUAL e um SEGUNDO token (rotação sem parar). Durante a troca, os
+// dois valem; fora dela, só INTEGRACAO_TOKEN. Comparação de tempo constante (não vaza o token
+// medindo o tempo de resposta).
+function igualConstante(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+function tokenPonteOk(env: Env, recebidoRaw: string): boolean {
+  const recebido = (recebidoRaw || "").trim();
+  if (!recebido) return false;
+  for (const t of [env.INTEGRACAO_TOKEN, env.INTEGRACAO_TOKEN_2]) {
+    const esperado = (t || "").trim();
+    if (esperado && igualConstante(recebido, esperado)) return true;
+  }
+  return false;
+}
+
 // ── HEARTBEAT DA PONTE ───────────────────────────────────────────────────────
 // Toda chamada autenticada com o token da integração (ou seja, vinda da PONTE)
 // grava o horário do "último contato". Serve só pro indicador de status no
 // sistema — é fire-and-forget e NUNCA atrapalha a resposta da ponte.
 integracao.use("*", async (c, next) => {
   try {
-    const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
     const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-    if (esperado && recebido && recebido === esperado) {
+    if (tokenPonteOk(c.env, recebido)) {
       // A ponte manda a versão dela no cabeçalho X-Ponte-Versao → guardamos pra mostrar no sistema
       // ("rodando + versão X") sem precisar abrir o PC da fábrica.
       const versao = (c.req.header("X-Ponte-Versao") || "").trim().slice(0, 40);
@@ -57,9 +75,8 @@ integracao.use("*", async (c, next) => {
 // atualiza sozinha. Protegido pelo mesmo token. O conteúdo é gerado no build a
 // partir de bridge/sync.js (scripts/gen-bridge-script.mjs).
 integracao.get("/bridge-sync", (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   return new Response(SYNC_JS, {
     status: 200,
     headers: {
@@ -83,9 +100,8 @@ const inteiro = (v: unknown) => Math.max(0, Math.trunc(Number(v) || 0));
 integracao.get("/_teste-reserva-whats", async (c) => {
   // Token SÓ no cabeçalho X-Integracao-Token (nunca na URL — evita vazar em histórico/logs). Chame
   // pelo console do navegador: fetch('…?tel=…',{headers:{'X-Integracao-Token':'<token staging>'}}).
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado", msg: "Token só no cabeçalho X-Integracao-Token." }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado", msg: "Token só no cabeçalho X-Integracao-Token." }, 401);
   if (String(c.env.AMBIENTE || "").toLowerCase() !== "staging") return c.json({ error: "somente_staging" }, 403);
   const tel = String(c.req.query("tel") || "").replace(/\D+/g, "");
   if (tel.length < 10) return c.json({ error: "tel_invalido", msg: "Informe ?tel= com DDI+DDD+numero, só dígitos (ex.: 55DDDNÚMERO)." }, 400);
@@ -192,9 +208,8 @@ type PedidoIn = {
 // ── PORTA DE ENTRADA: recebe um pedido do ERP (via ponte) ───────────────────────
 integracao.post("/pedido", async (c) => {
   // Autenticação por token (segredo do ambiente). Sem token configurado → recusa tudo.
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
 
   const b = await c.req.json<PedidoIn>().catch(() => ({} as PedidoIn));
   const numero = str(b.numero);
@@ -278,9 +293,8 @@ integracao.post("/pedido", async (c) => {
 // senão cria (casando por nome EXATO quando houver, sem roubar o código de outro).
 type GuiaIn = { codigo?: string | number; fantasia?: string; nome?: string; cpf?: string; uf?: string; cidade?: string; telefone?: string; email?: string; comissao?: number | string; bloqueado?: string | number | boolean };
 integracao.post("/representantes", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
 
   const b = await c.req.json<{ representantes?: GuiaIn[] }>().catch(() => ({} as { representantes?: GuiaIn[] }));
   const lista = Array.isArray(b.representantes) ? b.representantes : [];
@@ -375,9 +389,8 @@ integracao.post("/representantes", async (c) => {
 // texto clientes.representante (nada é apagado); a contagem por código tem prioridade.
 type CarteiraIn = { cod?: string | number; cnpj?: string; guia?: string | number };
 integracao.post("/carteira-codigos", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
 
   const b = await c.req.json<{ mapa?: CarteiraIn[] }>().catch(() => ({} as { mapa?: CarteiraIn[] }));
   const mapa = Array.isArray(b.mapa) ? b.mapa : [];
@@ -444,9 +457,8 @@ integracao.post("/carteira-codigos", async (c) => {
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
 type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string };
 integracao.post("/clientes-sync", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const b = await c.req.json<{ clientes?: ClienteSyncIn[] }>().catch(() => ({} as { clientes?: ClienteSyncIn[] }));
   const lista = Array.isArray(b.clientes) ? b.clientes : [];
   if (!lista.length) return c.json({ error: "sem_clientes", msg: "Envie { clientes: [...] }." }, 400);
@@ -866,9 +878,8 @@ async function medidasDeRefs(env: Env, refsIn: string[]): Promise<Map<string, st
 }
 
 integracao.post("/estoque", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
 
   type EstoqueIn = { produto?: string; ref?: string; cor?: string; tamanho?: string; saldo?: number | string; unidade?: string; producao?: number | string; pedido?: number | string; ped_compra?: number | string };
   const b = await c.req.json<{ itens?: EstoqueIn[]; full?: boolean; lote?: string; fim?: boolean }>().catch(() => ({} as { itens?: EstoqueIn[]; full?: boolean; lote?: string; fim?: boolean }));
@@ -1716,9 +1727,8 @@ integracao.get("/reposicao-lancamentos", async (c) => {
 // consolidado por produto/tamanho/cor). Só devolve se o interruptor reposicao_compra_ativo estiver
 // LIGADO. NÃO escreve nada — é só a montagem. A ponte faz os INSERTs e chama /reposicao-lote-integrado.
 integracao.post("/reposicao-lotes-pendentes", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   if (!(await flagLigado(c.env, FLAG_REPOSICAO_COMPRA))) return c.json({ lotes: [], desligado: true });
 
   type Lote = { id: string };
@@ -1824,9 +1834,8 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
 
 // R3 — a PONTE avisa o resultado da criação do Pedido de Compra de um lote.
 integracao.post("/reposicao-lote-integrado", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const b = await c.req.json<{ lote_id?: string; pc_numero?: string | number; erro?: string }>().catch(() => ({} as { lote_id?: string; pc_numero?: string | number; erro?: string }));
   const loteId = String(b.lote_id ?? "").trim();
   if (!loteId) return c.json({ error: "lote_obrigatorio" }, 400);
@@ -1844,9 +1853,8 @@ integracao.post("/reposicao-lote-integrado", async (c) => {
 // R3 — a ponte pergunta quais lotes estão "Aguardando recebimento" (pra conferir no Syntech se já
 // foram recebidos). Só leitura do nosso lado; devolve o número do Pedido de Compra de cada um.
 integracao.post("/reposicao-recebimento-pendentes", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   type Row = { id: string; pc: string };
   const lotes = ((await c.env.DB.prepare(
     "SELECT id, COALESCE(syntech_pc_numero,'') AS pc FROM reposicao_lancamentos WHERE status='aguardando_recebimento' AND COALESCE(syntech_pc_numero,'') <> '' ORDER BY integrado_em ASC LIMIT 50"
@@ -1857,9 +1865,8 @@ integracao.post("/reposicao-recebimento-pendentes", async (c) => {
 // R3 — a ponte avisa que um Pedido de Compra foi RECEBIDO no Syntech (entrada confirmada): o lote
 // passa pra 'entrada_confirmada'. NÃO mexe no estoque daqui — quem incorpora é o Syntech.
 integracao.post("/reposicao-lote-recebido", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const b = await c.req.json<{ lote_id?: string }>().catch(() => ({} as { lote_id?: string }));
   const loteId = String(b.lote_id ?? "").trim();
   if (!loteId) return c.json({ error: "lote_obrigatorio" }, 400);
@@ -2042,9 +2049,8 @@ integracao.get("/reposicao-aviso", async (c) => {
 integracao.get("/diag-produto", async (c) => {
   // Aceita sessão (UI) OU o token de integração (?token=) — assim dá pra abrir direto
   // no navegador pra diagnosticar o estoque por cor das peças. Só leitura.
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  if (!(!!esperado && recebido === esperado)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
+  if (!tokenPonteOk(c.env, recebido)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
   const busca = (c.req.query("busca") || "balls").trim().toLowerCase();
   const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch] || ch));
   // 1) produtos (erp_produtos) que casam a busca — inclui kit e peças (KT…).
@@ -2107,9 +2113,8 @@ integracao.get("/diag-produto", async (c) => {
 // outros diag. Lido em /api/integracao/diag-auditoria (?format=json pro JSON cru).
 integracao.get("/diag-auditoria", async (c) => {
   // Auditoria é sensível (lista produtos/estoque/receitas) → exige ADMIN logado (ou o token da ponte).
-  const espAud = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recAud = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  if (!(!!espAud && recAud === espAud)) {
+  if (!tokenPonteOk(c.env, recAud)) {
     const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
     if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode abrir a auditoria." }, 403);
   }
@@ -2252,9 +2257,8 @@ integracao.post("/estoque-reset", async (c) => {
 
 // A ponte reporta o resultado da sincronização de estoque por cor (diagnóstico).
 integracao.post("/estoque-diag", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const b = await c.req.json().catch(() => ({}));
   const valor = JSON.stringify({ ...(b as Record<string, unknown>), em: new Date().toISOString() }).slice(0, 4000);
   await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('estoque_diag', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(valor).run();
@@ -2265,9 +2269,8 @@ integracao.post("/estoque-diag", async (c) => {
 // Guardo cru na config (chave erp_diag) pra inspecionar os nomes das colunas de
 // preço por tamanho. POST protegido por token (vem da ponte); GET pede sessão.
 integracao.post("/diag", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const txt = await c.req.text();
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
@@ -2277,9 +2280,8 @@ integracao.post("/diag", async (c) => {
 // Diagnóstico LEVE das procedures APP_* (Fase 4). Guardado numa chave própria pra não
 // colidir com o diagnóstico grande (erp_diag). Lido via GET /diag?pedido=procs.
 integracao.post("/diag-procs", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const txt = await c.req.text();
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_procs', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
@@ -2289,9 +2291,8 @@ integracao.post("/diag-procs", async (c) => {
 // Diagnóstico de ESTOQUE (viabilidade de dar entrada pela ponte): procedures + tabelas de
 // movimento/entrada (só estrutura, sem dados). Lido via GET /diag?pedido=estoque.
 integracao.post("/diag-estoque", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const txt = await c.req.text();
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_estoque', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
@@ -2301,9 +2302,8 @@ integracao.post("/diag-estoque", async (c) => {
 // Diagnóstico da ORDEM DE PRODUÇÃO (OP) do Syntech: tabelas/colunas/procedures/geradores
 // de produção + amostra das OPs mais novas (pra mapear a OP criada lá). Lido via GET /diag?pedido=producao.
 integracao.post("/diag-producao", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const txt = await c.req.text();
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_producao', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
@@ -2312,9 +2312,8 @@ integracao.post("/diag-producao", async (c) => {
 });
 // Diagnóstico da RECEITA DO KIT no Syntech (tabelas/colunas com KIT). Lido via GET /diag?pedido=kit.
 integracao.post("/diag-kit", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   const txt = await c.req.text();
   await c.env.DB.prepare(
     "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_kit', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
@@ -2324,9 +2323,8 @@ integracao.post("/diag-kit", async (c) => {
 // RECEITA DO KIT (tabela INSUMOS_PROD do Syntech). A ponte manda a lista toda e aqui
 // a gente SUBSTITUI a tabela erp_kit_receita inteira (é pequena). Protegido por token.
 integracao.post("/kits", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
   type KitIn = { kit?: string; componente?: string; quantidade?: number | string; tamanho?: string };
   const b = await c.req.json<{ itens?: KitIn[] }>().catch(() => ({} as { itens?: KitIn[] }));
   const itens: KitIn[] = Array.isArray(b.itens) ? b.itens : [];
@@ -2409,9 +2407,8 @@ integracao.get("/diag", async (c) => {
     return c.json({ total_fichas: todos.length, com_ball_ou_kit: lista });
   }
   // Aceita sessão (UI) OU o token de integração (pra eu, dev, inspecionar sem login).
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  const temToken = !!esperado && recebido === esperado;
+  const temToken = tokenPonteOk(c.env, recebido);
   if (!temToken) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
   // ?pedido=tabelas → só o ESQUEMA (nomes de tabela + colunas) que a ponte já mapeou,
   // do diagnóstico guardado (erp_diag). Nada de dados. Protegido (exige login OU token,
@@ -2564,9 +2561,8 @@ integracao.get("/diag", async (c) => {
 // Mostra uma amostra legível (ref, nome, cada tamanho com atacado/varejo) pra
 // confirmar que o preço por tamanho chegou. Token OU sessão.
 integracao.get("/catalogo-precos", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  if (!(esperado && recebido === esperado)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
+  if (!tokenPonteOk(c.env, recebido)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
   const { results } = await c.env.DB.prepare(
     "SELECT ref, nome, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 ORDER BY nome LIMIT 25"
   ).all<{ ref: string; nome: string | null; tamanhos: string | null }>();
@@ -3699,9 +3695,8 @@ integracao.get("/loja", async (c) => {
 // FASE 4 — Pedido da loja B2B → Syntech (via ponte + procedures APP_*)
 // ════════════════════════════════════════════════════════════════════════════
 const tokenOk = (c: { env: Env; req: { header: (k: string) => string | undefined; query: (k: string) => string | undefined } }) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  return !!esperado && recebido === esperado;
+  return tokenPonteOk(c.env, recebido);
 };
 const lerCfg = async (env: Env, k: string) => ((await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
 // Modo de envio da loja → ERP: 'off' (nada), 'teste' (só os liberados), 'on' (todos).
@@ -4161,9 +4156,8 @@ integracao.get("/site/firebase-check", async (c) => {
 // amostra com os códigos/preços por tamanho (cod, id_tamanho, sul, norte). Serve
 // pra eu entender como casar os preços do ERP sem mudar o layout. Token ou sessão.
 integracao.get("/site/inspecionar", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
-  if (!(esperado && recebido === esperado)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
+  if (!tokenPonteOk(c.env, recebido)) { const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro; }
   const alvo = c.req.query("alvo") === "teste" ? "teste" : "main";
   try {
     const doc = (await lerDocumento(c.env, "catalogo/" + alvo)) as Record<string, unknown> | null;
@@ -4297,9 +4291,8 @@ integracao.get("/catalogo-preview", async (c) => {
 // body: { itens: [{ ref, nome, unidade, classe, grupo, preco_atacado, preco_varejo,
 //   preco_atacado_promo, preco_varejo_promo, estoque_geral, inativo, cores:[...], tamanhos:[...] }] }
 integracao.post("/produtos", async (c) => {
-  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
-  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
 
   type ProdIn = {
     ref?: string; nome?: string; unidade?: string; classe?: string; grupo?: string;
