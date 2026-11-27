@@ -1616,7 +1616,7 @@ integracao.get("/preparar-entrada", async (c) => {
             (SELECT COUNT(*) FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor<>'estoque'
                 AND (pr.finalizado_em IS NULL)) AS em_producao
        FROM producao_op_estoque o JOIN pedidos ped ON ped.id=o.pedido_id
-      WHERE o.concluida_em IS NULL AND COALESCE(ped.status,'') NOT IN ('cancelado','recusado')
+      WHERE o.concluida_em IS NULL AND o.lancamento_id IS NULL AND COALESCE(ped.status,'') NOT IN ('cancelado','recusado')
       ORDER BY (SELECT COUNT(*) FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor='estoque') DESC, o.criado_em DESC`
   ).all<{ id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; em_estoque: number; em_producao: number }>().catch(() => ({ results: [] as { id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; em_estoque: number; em_producao: number }[] }))).results) || [];
   // receitas dos kits envolvidos
@@ -1691,11 +1691,24 @@ integracao.post("/reposicao-lancar", async (c) => {
       .bind(loteId, u?.id || null, totalPecas, prontas.length, itensJson),
   ];
   for (const o of prontas) {
-    stmts.push(c.env.DB.prepare("UPDATE producao_op_estoque SET lancamento_id=?, concluida_em=datetime('now') WHERE id=?").bind(loteId, o.id));
-    stmts.push(c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(o.pedido_id));
+    // Só MARCA como lançado (lote "aguardando integração"). NÃO fecha a OP (concluida_em) nem tira
+    // o card: o estoque só é incorporado na R3 (Pedido de Compra) + confirmação da entrada no Syntech.
+    stmts.push(c.env.DB.prepare("UPDATE producao_op_estoque SET lancamento_id=? WHERE id=?").bind(loteId, o.id));
   }
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, lote_id: loteId, pecas: totalPecas, ops: prontas.length });
+});
+
+// HISTÓRICO dos lotes de lançamento, com os estados (aguardando integração / recebimento / entrada
+// confirmada / erro). Só leitura.
+integracao.get("/reposicao-lancamentos", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  type LoteRow = { id: string; criado_em: string; criado_por: string | null; total_pecas: number; ops: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null };
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, criado_em, criado_por, total_pecas, ops, status, syntech_pc_numero, integrado_em, erro
+       FROM reposicao_lancamentos ORDER BY criado_em DESC LIMIT 200`
+  ).all<LoteRow>().catch(() => ({ results: [] as LoteRow[] }));
+  return c.json({ lancamentos: results || [] });
 });
 
 // AVISAR NO WHATSAPP: manda pro(s) número(s) de estoque (config 'estoque_whatsapp') um texto

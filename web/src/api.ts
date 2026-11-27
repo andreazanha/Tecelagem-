@@ -862,6 +862,7 @@ export interface ProdutoBusca { ref: string; nome: string; cores: string[]; tama
 export interface InventarioItem { produto: string | null; ref: string; cor: string; tamanho: string; medida: string | null; sistema: number; contado: number | null; diferenca: number | null; reservado: number; motivo_provavel: string; motivo: string }
 export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number }
 export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[] }
+export interface ReposicaoLote { id: string; criado_em: string; criado_por: string | null; total_pecas: number; ops: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null }
 
 export interface MaquinaTec { id: string; nome: string; ordem: number; ativo: number }
 export interface MotivoTec { id: string; codigo: string; nome: string | null; tipo: string; ordem: number; ativo: number }
@@ -1594,6 +1595,8 @@ export const api = {
   // R2 — lança um LOTE de reposição (OPs prontas). Marca como lançadas e registra o lote (sem Syntech).
   reposicaoLancar: (op_ids: string[]) =>
     jsonPost("/api/integracao/reposicao-lancar", { op_ids }).then((r) => j<{ ok?: boolean; lote_id?: string; pecas?: number; ops?: number; error?: string; msg?: string }>(r)),
+  reposicaoLancamentos: () =>
+    fetch("/api/integracao/reposicao-lancamentos").then((r) => j<{ lancamentos: ReposicaoLote[] }>(r)),
   // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
   avisarEntradaWpp: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/avisar-wpp`, {}).then((r) => j<{ ok?: boolean; enviados?: number; total?: number; texto?: string; error?: string; msg?: string }>(r)),

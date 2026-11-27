@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido, type PreparaEntradaOp } from "../api";
+import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -46,6 +46,10 @@ export function Reposicao() {
   const [carregLanc, setCarregLanc] = useState(false);
   const [lancando, setLancando] = useState(false);
   const carregarLanc = () => { setCarregLanc(true); api.prepararEntrada().then((r) => setLancOps(r.ops || [])).catch(() => setLancOps([])).finally(() => setCarregLanc(false)); };
+  // Histórico: lotes de lançamento com os estados.
+  const [lotes, setLotes] = useState<ReposicaoLote[]>([]);
+  const [carregLotes, setCarregLotes] = useState(false);
+  const carregarLotes = () => { setCarregLotes(true); api.reposicaoLancamentos().then((r) => setLotes(r.lancamentos || [])).catch(() => setLotes([])).finally(() => setCarregLotes(false)); };
 
   const carregarLista = () => api.reposicaoLista().then((r) => setLista(r.lista || [])).catch(() => {});
   useEffect(() => {
@@ -55,7 +59,7 @@ export function Reposicao() {
     }).catch(() => { setErro("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
   }, []);
-  useEffect(() => { if (aba === "lancamento") carregarLanc(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (aba === "lancamento") carregarLanc(); if (aba === "historico") carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modelos SEMPRE em ordem alfabética (independe das quantidades). Filtra por categoria + busca.
   const modelos = useMemo(() => {
@@ -269,14 +273,15 @@ export function Reposicao() {
         : aba === "historico" ? (
           <div className="ds-table">
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: HIST_COLS }}><span>Lote</span><span>Data</span><span className="ds-r">Peças</span><span>Compra Syntech</span><span>Situação</span></div>
-            {lista.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhuma reposição ainda.</div>
-              : lista.map((p, i) => (
-                <div key={p.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS }}>
-                  <span className="ds-ref">{p.label || p.id.slice(0, 8)}</span>
-                  <span className="ds-num">{brData(p.data)}</span>
-                  <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{p.pecas}</span>
-                  <span className="ds-ref">{p.erp_numero ? `PC ${p.erp_numero}` : "—"}</span>
-                  <span><span className="ds-badge ds-lib">{p.sync || "—"}</span></span>
+            {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
+              : lotes.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum lançamento ainda.</div>
+              : lotes.map((l, i) => (
+                <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS }}>
+                  <span className="ds-ref">{l.id.slice(0, 8)}</span>
+                  <span className="ds-num">{brData(l.criado_em)}</span>
+                  <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
+                  <span className="ds-ref">{l.syntech_pc_numero ? `PC ${l.syntech_pc_numero}` : "—"}</span>
+                  <span>{loteBadge(l.status, l.erro)}</span>
                 </div>
               ))}
           </div>
@@ -355,6 +360,12 @@ export function Reposicao() {
 
 const HIST_COLS = "minmax(140px,1fr) 120px 90px 140px 180px";
 const LANC_COLS = "44px 120px minmax(180px,1fr) 90px 160px";
+function loteBadge(status: string, erro: string | null) {
+  if (status === "erro") return <span className="ds-badge" style={{ color: "var(--ds-red)", background: "#fde8e8" }} title={erro || ""}>Erro de integração</span>;
+  if (status === "entrada_confirmada") return <span className="ds-badge ds-prod">Entrada confirmada</span>;
+  if (status === "aguardando_recebimento") return <span className="ds-badge ds-tec">Aguardando recebimento</span>;
+  return <span className="ds-badge ds-paus">Aguardando integração</span>;
+}
 
 function Kpi({ cor, ic, label, valor, dica }: { cor: "red" | "teal" | "amber" | "blue"; ic: "alert" | "yarn" | "check" | "truck"; label: string; valor: string; dica?: string }) {
   const map = { red: ["#fde8e8", "#b91c1c"], teal: ["var(--ds-teal-soft)", "var(--ds-teal-ink)"], amber: ["var(--ds-amber-soft)", "var(--ds-amber)"], blue: ["#e7eefb", "var(--ds-blue)"] } as const;
