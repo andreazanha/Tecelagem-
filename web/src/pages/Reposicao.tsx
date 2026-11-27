@@ -127,7 +127,14 @@ export function Reposicao() {
   const limpar = () => { setItens({}); setObservacao(""); };
 
   // Abrir/fechar a janela de lançamento.
-  const abrirWin = (modoPronto: boolean) => { limpar(); setBusca(""); setWin({ modoPronto, passo: "selecao", max: false }); };
+  // Edição Limitada só entra como "estoque pronto" (nunca produção), então some do "Nova reposição".
+  const catsVisiveis = (pronto: boolean) => (pronto ? categorias : categorias.filter((c) => c !== "Edição Limitada"));
+  const abrirWin = (modoPronto: boolean) => {
+    limpar(); setBusca("");
+    const cats = catsVisiveis(modoPronto);
+    if (!cats.includes(categoria)) setCategoria(cats[0] || "");
+    setWin({ modoPronto, passo: "selecao", max: false });
+  };
   const fecharWin = async () => {
     if (linhas.length && !(await dialog.confirmar({
       titulo: "Descartar a reposição?",
@@ -225,7 +232,7 @@ export function Reposicao() {
       <div className="rp-col">
         <div className="rp-ch">Modelos</div>
         <div className="rp-lf">
-          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{catsVisiveis(!!win?.modoPronto).map((c) => <option key={c} value={c}>{c}</option>)}</select>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
         </div>
         <div className="rp-body" tabIndex={0} ref={listaRef} onKeyDown={onListaKey} title="use ↑/↓ pra trocar de modelo · Enter vai pra quantidade">

@@ -1803,12 +1803,20 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
       const co = coMap.get(ck) || { cod_prod: p.cod_prod, tamanho: p.tam, cod_cor: p.cod_cor, quant: 0 };
       co.quant += p.qtd; coMap.set(ck, co);
     }
+    // Fornecedor/prazo pelo CÓDIGO: ED… → Edição Limitada (forn 411, prazo 13); o resto → BIG TRICOT
+    // (forn 1, prazo 9). NÃO mistura num mesmo lote (seria 1 pedido com 2 fornecedores).
+    const temED = pecas.some((p) => /^ED\d/i.test(String(p.cod_prod || "")));
+    const temNormal = pecas.some((p) => !/^ED\d/i.test(String(p.cod_prod || "")));
+    if (temED && temNormal) faltas.push("lote misto: Edição Limitada + normal — separe em lançamentos diferentes");
+    const header = temED && !temNormal
+      ? { cod_forn: 411, cod_prazo: 13, data: hoje, data_prev: hoje, cod_dig: 4, obs: `Reposicao Edicao Limitada (lote ${l.id})` }
+      : { cod_forn: 1, cod_prazo: 9, data: hoje, data_prev: hoje, cod_dig: 4, obs: `Reposicao de estoque (lote ${l.id})` };
     return {
       lote_id: l.id,
-      header: { cod_forn: 1, cod_prazo: 9, data: hoje, data_prev: hoje, cod_dig: 4, obs: `Reposicao de estoque (lote ${l.id})` },
+      header,
       itens: [...itMap.values()],
       cores: [...coMap.values()],
-      faltas: [...new Set(faltas)], // se tiver falta (preço/cor), a ponte NÃO deve gravar — avisa
+      faltas: [...new Set(faltas)], // se tiver falta (preço/cor/misto), a ponte NÃO deve gravar — avisa
     };
   });
   return c.json({ lotes: saida });
@@ -1852,6 +1860,11 @@ integracao.post("/reposicao-produzir", async (c) => {
     qtd: Math.max(1, Math.round(Number(it.qtd) || 0)),
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // Edição Limitada (ED…) NUNCA é tecida — só entra como estoque pronto. Trava de servidor
+  // (a tela já esconde ED no "Produzir", isto é a rede de segurança).
+  if (modo === "produzir" && itens.some((it) => /^ED\d/i.test(it.ref))) {
+    return c.json({ error: "ed_nao_produz", msg: "Edição Limitada não passa pela tecelagem. Use “Lançar estoque pronto”." }, 400);
+  }
   const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
   for (const it of itens) {
     const pedidoId = uid();
