@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.4";
+const PONTE_VERSAO = "2026-11-27.5";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1067,6 +1067,13 @@ async function rodadaReposicaoCompra(db) {
       const valorTotal = itens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.quant) || 0), 0);
 
       tr = await transacao(db);
+      // DIAGNÓSTICO TEMPORÁRIO (v*.5 — remover depois): descobre o nome REAL da coluna de unidade
+      // em ITENS_PED_COMPRA e um valor que já existe num item real. Lê só (não grava) e aborta.
+      {
+        const dcols = await trQuery(tr, "SELECT TRIM(RDB$FIELD_NAME) AS F FROM RDB$RELATION_FIELDS WHERE RDB$RELATION_NAME='ITENS_PED_COMPRA' AND RDB$FIELD_NAME LIKE '%UNID%'", []);
+        const dsamp = await trQuery(tr, "SELECT FIRST 1 UNIDADE_PED FROM ITENS_PED_COMPRA WHERE COALESCE(UNIDADE_PED,'') <> '' ORDER BY ID DESC", []);
+        throw new Error("DIAG colsUNID=" + JSON.stringify((dcols || []).map((x) => x.F ?? x.f)) + " exUNIDADE_PED=" + JSON.stringify(dsamp));
+      }
       // 1) Cabeçalho do Pedido de Compra. A chave primária NUMERO volta no RETURNING.
       const ins = await trQuery(tr,
         `INSERT INTO PED_COMPRA (COD_FORN, COD_PRAZO, VALOR, DATA, VALOR_DIF, CANC, TIPO, VLR_FALTA, COD_DIG, DATA_PREV, OBSERVACAO)
@@ -1082,8 +1089,8 @@ async function rodadaReposicaoCompra(db) {
       // 2) Itens (ID = NUMERO do pedido). QUANT_PEDIDO/PRECO_PED espelham QUANT_PED/PRECO.
       for (const it of itens) {
         await trQuery(tr,
-          `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
-           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
+          `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
+           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
           [numero, it.cod_prod, Number(it.preco) || 0, Number(it.quant) || 0, it.tamanho, Number(it.quant) || 0, Number(it.preco) || 0]);
       }
       // 3) Cores (NUMERO = NUMERO do pedido). A soma das cores = QUANT_PED do item.
