@@ -26,6 +26,22 @@ const uid = () => crypto.randomUUID();
 const soDigitos = (s: unknown) => String(s ?? "").replace(/\D+/g, "");
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
+// VALIDADE DO LINK MÁGICO (acesso/redefinir senha): padrão 30 min, ajustável sem deploy pela
+// config 'loja_link_validade_min'. Vale pra cliente E rep.
+async function linkValidadeMin(env: Env): Promise<number> {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave='loja_link_validade_min' LIMIT 1").first<{ valor: string | null }>().catch(() => null);
+  const n = Math.trunc(Number(r?.valor));
+  return Number.isFinite(n) && n > 0 ? n : 30;
+}
+// true = link vencido (ou sem carimbo = link antigo, pré-expiração → pede um novo).
+function linkVencido(acessoTokenEm: string | null | undefined, min: number): boolean {
+  const em = String(acessoTokenEm || "").trim();
+  if (!em) return true;
+  const t = Date.parse(em.replace(" ", "T") + "Z");  // datetime('now') é UTC "YYYY-MM-DD HH:MM:SS"
+  if (!Number.isFinite(t)) return true;
+  return (Date.now() - t) > min * 60000;
+}
+
 // Região de PREÇO da loja: Norte+Nordeste usam a tabela "norte"; o resto, "sul".
 // (mesma lógica do catálogo em atendimento.ts). A região do CADASTRO tem prioridade.
 const UF_NORTE = new Set(["AC", "AP", "AM", "PA", "RO", "RR", "TO", "AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"]);
@@ -268,13 +284,17 @@ loja.post("/sair", async (c) => {
 
 // LINK DE ACESSO — o gestor gera um link com token e envia pro cliente. Ao abrir, o cliente
 // confirma quem é (nome + CNPJ mascarado) e cria a senha dele. GET valida o token.
-loja.get("/acesso", async (c) => {
-  const token = String(c.req.query("token") || "").trim();
+loja.post("/acesso", async (c) => {
+  // POST (token no CORPO, não na URL). O front limpa o ?acesso= da barra antes de chamar.
+  let b: { token?: string } = {};
+  try { b = await c.req.json(); } catch { /* body opcional */ }
+  const token = String(b.token || c.req.query("token") || "").trim();
   if (token.length < 10) return c.json({ erro: "token_invalido", msg: "Link inválido." }, 400);
   const cli = await c.env.DB.prepare(
-    "SELECT nome, cnpj, senha_hash, COALESCE(bloqueado,0) AS bloqueado FROM clientes WHERE acesso_token = ? LIMIT 1"
-  ).bind(token).first<{ nome: string | null; cnpj: string | null; senha_hash: string | null; bloqueado: number }>();
+    "SELECT nome, cnpj, senha_hash, acesso_token_em, COALESCE(bloqueado,0) AS bloqueado FROM clientes WHERE acesso_token = ? LIMIT 1"
+  ).bind(token).first<{ nome: string | null; cnpj: string | null; senha_hash: string | null; acesso_token_em: string | null; bloqueado: number }>();
   if (!cli) return c.json({ erro: "token_invalido", msg: "Link inválido ou expirado. Peça um novo à Big Tricot." }, 404);
+  if (linkVencido(cli.acesso_token_em, await linkValidadeMin(c.env))) return c.json({ erro: "link_expirado", msg: "Esse link venceu. Peça um novo à Big Tricot." }, 403);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Cadastro bloqueado." }, 403);
   const dig = soDigitos(cli.cnpj);
   const mascara = dig.length >= 6 ? dig.slice(0, 2) + "•••" + dig.slice(-4) : "";
@@ -293,9 +313,10 @@ loja.post("/definir-senha", async (c) => {
   const token = String(b.token || "").trim();
   if (token.length >= 10) {
     cli = await c.env.DB.prepare(
-      "SELECT id, nome, cnpj, uf, loja_regiao, senha_hash, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(bloqueado,0) AS bloqueado FROM clientes WHERE acesso_token = ? LIMIT 1"
+      "SELECT id, nome, cnpj, uf, loja_regiao, senha_hash, acesso_token_em, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(bloqueado,0) AS bloqueado FROM clientes WHERE acesso_token = ? LIMIT 1"
     ).bind(token).first();
     if (!cli) return c.json({ erro: "token_invalido", msg: "Link inválido. Peça um novo à Big Tricot." }, 404);
+    if (linkVencido((cli as { acesso_token_em?: string | null }).acesso_token_em, await linkValidadeMin(c.env))) return c.json({ erro: "link_expirado", msg: "Esse link venceu. Peça um novo à Big Tricot." }, 403);
   } else {
     const cnpjDig = soDigitos(b.cnpj);
     if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "CNPJ inválido." }, 400);
@@ -422,13 +443,17 @@ loja.get("/rep-vendas", async (c) => {
 });
 
 // Link de acesso do rep: valida o token e mostra quem é.
-loja.get("/rep-acesso", async (c) => {
-  const token = String(c.req.query("token") || "").trim();
+loja.post("/rep-acesso", async (c) => {
+  // POST (token no CORPO). O front limpa o ?c=/?rep_acesso= da barra antes de chamar.
+  let b: { token?: string } = {};
+  try { b = await c.req.json(); } catch { /* body opcional */ }
+  const token = String(b.token || c.req.query("token") || "").trim();
   if (token.length < 10) return c.json({ erro: "token_invalido", msg: "Link inválido." }, 400);
   const rep = await c.env.DB.prepare(
-    "SELECT nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE acesso_token=? LIMIT 1"
-  ).bind(token).first<{ nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
+    "SELECT nome, email, senha_hash, acesso_token_em, COALESCE(ativo,1) AS ativo FROM representantes WHERE acesso_token=? LIMIT 1"
+  ).bind(token).first<{ nome: string; email: string | null; senha_hash: string | null; acesso_token_em: string | null; ativo: number }>();
   if (!rep) return c.json({ erro: "token_invalido", msg: "Link inválido ou expirado. Peça um novo à Big Tricot." }, 404);
+  if (linkVencido(rep.acesso_token_em, await linkValidadeMin(c.env))) return c.json({ erro: "link_expirado", msg: "Esse link venceu. Peça um novo à Big Tricot." }, 403);
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Acesso inativo." }, 403);
   const em = String(rep.email || "");
   const mask = em ? em.replace(/^(.{1,2})[^@]*(@.*)$/, "$1•••$2") : "";
@@ -444,8 +469,10 @@ loja.post("/rep-definir-senha", async (c) => {
   let rep: { id: string; nome: string; email: string | null; senha_hash: string | null } | null = null;
   const token = String(b.token || "").trim();
   if (token.length >= 10) {
-    rep = await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE acesso_token=? LIMIT 1").bind(token).first();
-    if (!rep) return c.json({ erro: "token_invalido", msg: "Link inválido. Peça um novo à Big Tricot." }, 404);
+    const r = await c.env.DB.prepare("SELECT id, nome, email, senha_hash, acesso_token_em FROM representantes WHERE acesso_token=? LIMIT 1").bind(token).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; acesso_token_em: string | null }>();
+    if (!r) return c.json({ erro: "token_invalido", msg: "Link inválido. Peça um novo à Big Tricot." }, 404);
+    if (linkVencido(r.acesso_token_em, await linkValidadeMin(c.env))) return c.json({ erro: "link_expirado", msg: "Esse link venceu. Peça um novo à Big Tricot." }, 403);
+    rep = { id: r.id, nome: r.nome, email: r.email, senha_hash: r.senha_hash };
   } else {
     const email = String(b.email || "").trim().toLowerCase();
     if (!email) return c.json({ erro: "email_invalido", msg: "Informe o e-mail." }, 400);
@@ -519,7 +546,7 @@ loja.post("/rep-esqueci", async (c) => {
   // Só envia de fato se achou um representante ATIVO com e-mail; a resposta é igual nos dois casos.
   if (rep && Number(rep.ativo) !== 0 && String(rep.email || "").trim()) {
     const token = gerarCodigoCurto(10);
-    await c.env.DB.prepare("UPDATE representantes SET acesso_token=? WHERE id=?").bind(token, rep.id).run();
+    await c.env.DB.prepare("UPDATE representantes SET acesso_token=?, acesso_token_em=datetime('now') WHERE id=?").bind(token, rep.id).run();
     const link = `https://vendas.bigtricot.com.br/r/?c=${token}`;
     try { await enviarEmailReset(c.env, String(rep.email), rep.nome || "", link); } catch { /* não revela falha de envio */ }
   }
