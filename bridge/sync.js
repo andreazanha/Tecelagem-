@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-24.1";
+const PONTE_VERSAO = "2026-11-27.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1018,6 +1018,88 @@ async function rodadaGravarPedidos(db) {
     }
   }
 }
+// ── R3: cria o PEDIDO DE COMPRA no Syntech pros lotes de reposição ────────────
+// DESLIGADO por padrão no servidor (FLAG_REPOSICAO_COMPRA). O endpoint só devolve lotes quando a
+// Big liga o interruptor. Pra cada lote (sem "faltas"), grava TUDO OU NADA numa transação:
+// PED_COMPRA (devolve NUMERO) → ITENS_PED_COMPRA → CORES_PED_COMPRA; depois avisa o worker com o
+// número do pedido (ou o erro). Idempotência fica no worker (ele só manda lote 'aguardando_integracao'
+// e, ao receber o número, muda pra 'aguardando_recebimento' — não repete).
+async function avisarLoteIntegrado(base, body) {
+  try {
+    await fetch(base + "/api/integracao/reposicao-lote-integrado", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: JSON.stringify(body),
+    });
+  } catch { /* tenta de novo na próxima rodada */ }
+}
+async function rodadaReposicaoCompra(db) {
+  const base = CONFIG.api.base.replace(/\/+$/, "");
+  let lotes = [];
+  try {
+    const r = await fetch(base + "/api/integracao/reposicao-lotes-pendentes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: "{}",
+    });
+    if (!r.ok) return;
+    const j = await r.json().catch(() => ({}));
+    if (j && j.desligado) return;              // interruptor OFF no servidor → nada a fazer
+    lotes = Array.isArray(j.lotes) ? j.lotes : [];
+  } catch (e) { log("! reposição→compra: não busquei lotes —", e.message); return; }
+  if (!lotes.length) return;
+  log(`reposição→compra: ${lotes.length} lote(s) de reposição pra gravar Pedido de Compra`);
+  for (const lote of lotes) {
+    // Lote com faltas (preço ou cor não resolvidos): NÃO grava — avisa o erro e segue.
+    if (Array.isArray(lote.faltas) && lote.faltas.length) {
+      log(`  ! lote ${lote.lote_id}: faltam dados — ${lote.faltas.join("; ")}`);
+      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, erro: "Faltam dados: " + lote.faltas.join("; ") });
+      continue;
+    }
+    let tr = null;
+    try {
+      const h = lote.header || {};
+      const itens = Array.isArray(lote.itens) ? lote.itens : [];
+      const cores = Array.isArray(lote.cores) ? lote.cores : [];
+      if (!itens.length) throw new Error("lote sem itens");
+      const dataD = new Date(String(h.data || "") + "T00:00:00");
+      const prevD = new Date(String(h.data_prev || h.data || "") + "T00:00:00");
+      const valorTotal = itens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.quant) || 0), 0);
+
+      tr = await transacao(db);
+      // 1) Cabeçalho do Pedido de Compra. A chave primária NUMERO volta no RETURNING.
+      const ins = await trQuery(tr,
+        `INSERT INTO PED_COMPRA (COD_FORN, COD_PRAZO, VALOR, DATA, VALOR_DIF, CANC, TIPO, VLR_FALTA, COD_DIG, DATA_PREV, OBSERVACAO)
+         VALUES (?, ?, ?, ?, 0, 'N', 3, 0, ?, ?, ?)
+         RETURNING NUMERO`,
+        [h.cod_forn, h.cod_prazo, valorTotal, dataD, h.cod_dig, prevD, h.obs || ""]);
+      const numero = ins && ins[0] ? Number(ins[0].NUMERO ?? ins[0].numero) : 0;
+      if (!numero) throw new Error("PED_COMPRA não devolveu NUMERO");
+
+      // 2) Itens (ID = NUMERO do pedido). QUANT_PEDIDO/PRECO_PED espelham QUANT_PED/PRECO.
+      for (const it of itens) {
+        await trQuery(tr,
+          `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
+           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
+          [numero, it.cod_prod, Number(it.preco) || 0, Number(it.quant) || 0, it.tamanho, Number(it.quant) || 0, Number(it.preco) || 0]);
+      }
+      // 3) Cores (NUMERO = NUMERO do pedido). A soma das cores = QUANT_PED do item.
+      for (const co of cores) {
+        await trQuery(tr,
+          `INSERT INTO CORES_PED_COMPRA (NUMERO, COD_PROD, COD_COR, QUANT, TAMANHO, QUANT_ENTR)
+           VALUES (?, ?, ?, ?, ?, 0)`,
+          [numero, co.cod_prod, co.cod_cor, Number(co.quant) || 0, co.tamanho]);
+      }
+      await trCommit(tr); tr = null;
+      log(`  ✓ lote ${lote.lote_id} → Pedido de Compra NÚMERO ${numero}`);
+      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, pc_numero: String(numero) });
+    } catch (e) {
+      if (tr) { try { await trRollback(tr); } catch { /* ignora */ } }
+      log(`  ! lote ${lote.lote_id}: ${e.message}`);
+      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, erro: e.message });
+    }
+  }
+}
 // Lê o STATUS/CANC atual (no Syntech) dos pedidos da loja que estão 'enviado' e devolve pro
 // worker. Só LEITURA no Firebird (SELECT). O worker usa isso pra soltar a reserva quando o
 // pedido é FATURADO (estoque já baixou) ou CANCELADO, e pra mostrar o número do status no painel.
@@ -1389,6 +1471,8 @@ async function rodada() {
     try { await rodadaDiagProducao(db, estado); } catch (e) { log("! diag-producao:", e.message); }
     // Envia pros Syntech os pedidos da loja B2B liberados (Fase 4).
     try { await rodadaGravarPedidos(db); } catch (e) { log("! loja→ERP:", e.message); }
+    // R3: cria o Pedido de Compra no Syntech pros lotes de reposição (DESLIGADO por padrão no servidor).
+    try { await rodadaReposicaoCompra(db); } catch (e) { log("! reposição→compra:", e.message); }
     // Espelha as formas de pagamento (PRAZO) e cria os clientes aprovados no Syntech (Fase S).
     try { await rodadaPrazos(db); } catch (e) { log("! prazos:", e.message); }
     try { await rodadaGravarClientes(db); } catch (e) { log("! clientes→ERP:", e.message); }

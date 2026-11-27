@@ -20,7 +20,7 @@ import { SITE_LOJA_HTML } from "../siteLoja";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
-import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH } from "../flags";
+import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
 
@@ -1709,6 +1709,126 @@ integracao.get("/reposicao-lancamentos", async (c) => {
        FROM reposicao_lancamentos ORDER BY criado_em DESC LIMIT 200`
   ).all<LoteRow>().catch(() => ({ results: [] as LoteRow[] }));
   return c.json({ lancamentos: results || [] });
+});
+
+// R3 — a PONTE busca aqui os lotes "aguardando integração" já PRONTOS pra virar Pedido de Compra
+// no Syntech (header + itens + cores, kit explodido em peças, preço de venda, código interno da cor,
+// consolidado por produto/tamanho/cor). Só devolve se o interruptor reposicao_compra_ativo estiver
+// LIGADO. NÃO escreve nada — é só a montagem. A ponte faz os INSERTs e chama /reposicao-lote-integrado.
+integracao.post("/reposicao-lotes-pendentes", async (c) => {
+  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  if (!(await flagLigado(c.env, FLAG_REPOSICAO_COMPRA))) return c.json({ lotes: [], desligado: true });
+
+  type Lote = { id: string };
+  const lotes = ((await c.env.DB.prepare("SELECT id FROM reposicao_lancamentos WHERE status='aguardando_integracao' ORDER BY criado_em ASC LIMIT 20").all<Lote>().catch(() => ({ results: [] as Lote[] }))).results) || [];
+  if (!lotes.length) return c.json({ lotes: [] });
+
+  type Op = { id: string; lancamento_id: string; ref: string; cor: string; tamanho: string | null; tipo: string; modelo: string; qtd: number };
+  const loteIds = lotes.map((l) => l.id);
+  const phL = loteIds.map(() => "?").join(",");
+  const ops = ((await c.env.DB.prepare(
+    `SELECT id, lancamento_id, ref, COALESCE(cor,'') AS cor, tamanho, COALESCE(tipo,'kit') AS tipo, COALESCE(modelo,ref) AS modelo, COALESCE(qtd,0) AS qtd
+       FROM producao_op_estoque WHERE lancamento_id IN (${phL})`
+  ).bind(...loteIds).all<Op>().catch(() => ({ results: [] as Op[] }))).results) || [];
+
+  // receitas dos kits
+  const kitRefs = [...new Set(ops.filter((o) => o.tipo === "kit").map((o) => o.ref))];
+  const recPorKit = new Map<string, { ref: string; tam: string; qtd: number }[]>();
+  if (kitRefs.length) {
+    const ph = kitRefs.map(() => "?").join(",");
+    for (const r of (((await c.env.DB.prepare(`SELECT kit_ref, componente_ref, tamanho, quantidade FROM erp_kit_receita WHERE kit_ref IN (${ph})`).bind(...kitRefs).all<{ kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number }>().catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number }[] }))).results) || [])) {
+      const a = recPorKit.get(r.kit_ref) || []; a.push({ ref: String(r.componente_ref || "").trim(), tam: String(r.tamanho || "").trim(), qtd: Number(r.quantidade) || 1 }); recPorKit.set(r.kit_ref, a);
+    }
+  }
+  // dados dos produtos-peça: tamanhos (preço) + cores (código interno)
+  const pecaRefs = new Set<string>();
+  for (const o of ops) { if (o.tipo === "kit") for (const comp of recPorKit.get(o.ref) || []) pecaRefs.add(comp.ref); else pecaRefs.add(o.ref); }
+  type Prod = { tamanhos: { tamanho?: string; medida?: string; atacado?: number; varejo?: number }[]; cores: { numero?: number; nome?: string }[] };
+  const prodByRef = new Map<string, Prod>();
+  const refsArr = [...pecaRefs];
+  for (let i = 0; i < refsArr.length; i += 100) {
+    const lote = refsArr.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
+    for (const p of (((await c.env.DB.prepare(`SELECT ref, tamanhos, cores FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; tamanhos: string | null; cores: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null; cores: string | null }[] }))).results) || [])) {
+      let tamanhos: Prod["tamanhos"] = []; let cores: Prod["cores"] = [];
+      try { tamanhos = JSON.parse(p.tamanhos || "[]"); } catch { /* */ }
+      try { cores = JSON.parse(p.cores || "[]"); } catch { /* */ }
+      prodByRef.set(String(p.ref).toUpperCase(), { tamanhos, cores });
+    }
+  }
+  const norm = (s: string) => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/X/g, ""); // 55X35 ~ 5535, 1,40 ~ 140
+  const codCor = (ref: string, corNome: string): number | null => {
+    const cs = prodByRef.get(ref.toUpperCase())?.cores || [];
+    const m = cs.find((x) => String(x.nome || "").trim().toUpperCase() === corNome.trim().toUpperCase());
+    return m && m.numero != null ? Number(m.numero) : null;
+  };
+  const tamInfo = (ref: string, tam: string): { codigo: string; preco: number } => {
+    const ts = prodByRef.get(ref.toUpperCase())?.tamanhos || [];
+    const m = ts.find((x) => norm(String(x.tamanho || "")) === norm(tam) || norm(String(x.medida || "")) === norm(tam)) || ts[0];
+    const preco = Math.round((Number(m?.atacado) || Number(m?.varejo) || 0) * 100) / 100;
+    return { codigo: String(m?.tamanho || tam || "").slice(0, 3), preco };
+  };
+
+  const hoje = new Date().toISOString().slice(0, 10);
+  const saida = lotes.map((l) => {
+    const loteOps = ops.filter((o) => o.lancamento_id === l.id);
+    // explode em peças (cod_prod, tam, cor, qtd, preco)
+    type Peca = { cod_prod: string; tam: string; cor: string; qtd: number; preco: number; cod_cor: number | null };
+    const pecas: Peca[] = [];
+    for (const o of loteOps) {
+      if (o.tipo === "kit") {
+        for (const comp of recPorKit.get(o.ref) || []) {
+          const ti = tamInfo(comp.ref, comp.tam);
+          pecas.push({ cod_prod: comp.ref, tam: ti.codigo, cor: o.cor, qtd: comp.qtd * o.qtd, preco: ti.preco, cod_cor: codCor(comp.ref, o.cor) });
+        }
+      } else {
+        const ti = tamInfo(o.ref, o.tamanho || "");
+        pecas.push({ cod_prod: o.ref, tam: ti.codigo, cor: o.cor, qtd: o.qtd, preco: ti.preco, cod_cor: codCor(o.ref, o.cor) });
+      }
+    }
+    // consolida itens por (cod_prod, tam) e cores por (cod_prod, tam, cod_cor)
+    const itMap = new Map<string, { cod_prod: string; tamanho: string; preco: number; quant: number }>();
+    const coMap = new Map<string, { cod_prod: string; tamanho: string; cod_cor: number | null; quant: number }>();
+    const faltas: string[] = [];
+    for (const p of pecas) {
+      if (p.preco <= 0) faltas.push(`${p.cod_prod}: sem preço`);
+      if (p.cod_cor == null) faltas.push(`${p.cod_prod}/${p.cor}: sem código de cor`);
+      const ik = `${p.cod_prod}|${p.tam}`;
+      const it = itMap.get(ik) || { cod_prod: p.cod_prod, tamanho: p.tam, preco: p.preco, quant: 0 };
+      it.quant += p.qtd; if (!it.preco && p.preco) it.preco = p.preco; itMap.set(ik, it);
+      const ck = `${p.cod_prod}|${p.tam}|${p.cod_cor}`;
+      const co = coMap.get(ck) || { cod_prod: p.cod_prod, tamanho: p.tam, cod_cor: p.cod_cor, quant: 0 };
+      co.quant += p.qtd; coMap.set(ck, co);
+    }
+    return {
+      lote_id: l.id,
+      header: { cod_forn: 1, cod_prazo: 9, data: hoje, data_prev: hoje, cod_dig: 4, obs: `Reposicao de estoque (lote ${l.id})` },
+      itens: [...itMap.values()],
+      cores: [...coMap.values()],
+      faltas: [...new Set(faltas)], // se tiver falta (preço/cor), a ponte NÃO deve gravar — avisa
+    };
+  });
+  return c.json({ lotes: saida });
+});
+
+// R3 — a PONTE avisa o resultado da criação do Pedido de Compra de um lote.
+integracao.post("/reposicao-lote-integrado", async (c) => {
+  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ lote_id?: string; pc_numero?: string | number; erro?: string }>().catch(() => ({} as { lote_id?: string; pc_numero?: string | number; erro?: string }));
+  const loteId = String(b.lote_id ?? "").trim();
+  if (!loteId) return c.json({ error: "lote_obrigatorio" }, 400);
+  if (b.erro) {
+    await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='erro', erro=? WHERE id=?").bind(String(b.erro).slice(0, 500), loteId).run();
+    return c.json({ ok: true, status: "erro" });
+  }
+  const pc = String(b.pc_numero ?? "").trim();
+  if (!pc) return c.json({ error: "pc_numero_obrigatorio" }, 400);
+  // aguardando_recebimento: o Pedido de Compra foi criado; o saldo sobe quando a entrada for confirmada.
+  await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='aguardando_recebimento', syntech_pc_numero=?, integrado_em=datetime('now'), erro=NULL WHERE id=?").bind(pc, loteId).run();
+  return c.json({ ok: true, status: "aguardando_recebimento" });
 });
 
 // R2b — cria as OPs de estoque do módulo novo de Reposição. Uma OP por item (ref+cor+tamanho).

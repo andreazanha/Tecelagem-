@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
+import { getUser } from "../auth";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -56,6 +57,25 @@ export function Reposicao() {
   const [carregLotes, setCarregLotes] = useState(false);
   const carregarLotes = () => { setCarregLotes(true); api.reposicaoLancamentos().then((r) => setLotes(r.lancamentos || [])).catch(() => setLotes([])).finally(() => setCarregLotes(false)); };
 
+  // Interruptor R3 (criar Pedido de Compra no Syntech) — estado ao vivo; só admin liga/desliga.
+  const souAdmin = getUser()?.admin === true;
+  const [compraLigado, setCompraLigado] = useState(false);
+  async function toggleCompra() {
+    const ligar = !compraLigado;
+    if (ligar && !(await dialog.confirmar({
+      titulo: "Ligar a criação de Pedido de Compra?",
+      texto: "A ponte vai criar, no Syntech, um Pedido de Compra pra CADA lote em “Aguardando integração” na próxima rodada (~2 min). Confira no Histórico quantos estão nesse estado antes de ligar.",
+      okLabel: "Ligar",
+    }))) return;
+    try {
+      const r = await api.reposicaoCompraFlag(ligar);
+      if (r.erro) { dialog.erro("Não consegui mudar o interruptor.", r.msg); return; }
+      setCompraLigado(!!r.ligado);
+      if (r.ligado) { dialog.sucesso("Criação de Pedido de Compra LIGADA.", "A ponte processa os lotes na próxima rodada (~2 min). Acompanhe no Histórico."); setAba("historico"); carregarLotes(); }
+      else dialog.sucesso("Criação de Pedido de Compra desligada.");
+    } catch (e) { dialog.erro("Não consegui mudar o interruptor.", e instanceof Error ? e.message : undefined); }
+  }
+
   const carregarLista = () => api.reposicaoLista().then((r) => setLista(r.lista || [])).catch(() => {});
   useEffect(() => {
     api.reposicaoCatalogo().then((r) => {
@@ -63,6 +83,7 @@ export function Reposicao() {
       setCategoria((r.categorias || [])[0] || ""); setCarregando(false);
     }).catch(() => { setErro("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
+    api.reposicaoCompraFlagLer().then((r) => setCompraLigado(!!r.ligado)).catch(() => {});
   }, []);
   useEffect(() => { if (aba === "lancamento") carregarLanc(); if (aba === "historico") carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -304,9 +325,10 @@ export function Reposicao() {
       </div>
 
       <div className="ds-syncbar">
-        <span className="ds-sdot" style={{ background: "var(--ds-faint)" }} />
-        <span><b>Integração Syntech</b> <span className="ds-sk">· desligada (entra na R3, depois de homologar)</span></span>
+        <span className="ds-sdot" style={{ background: compraLigado ? "var(--ds-teal)" : "var(--ds-faint)" }} />
+        <span><b>Integração Syntech</b> <span className="ds-sk">· {compraLigado ? "ativa — criando pedidos de compra" : "desativada"}</span></span>
         <span className="ds-sp" />
+        {souAdmin && <button className={"ds-btn ds-sm " + (compraLigado ? "ds-out" : "ds-pri")} onClick={toggleCompra}>{compraLigado ? "Desligar integração" : "Ligar integração"}</button>}
         <button className="ds-btn ds-sm ds-sec" onClick={carregarLista}><IcoRefresh />Atualizar</button>
       </div>
 
