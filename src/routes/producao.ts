@@ -704,9 +704,12 @@ producao.post("/:pedido_id/:parte", async (c) => {
     .catch(() => ({}) as { status?: string; setor?: string; maquina?: string; operador?: string; agente?: string });
   // Trava do PCP: cadeado é POR PARTE (card). A parte bloqueada não anda na produção
   // até o PCP liberar ESSA parte — liberar a Parte 1 não solta a Parte 2.
-  const trava = await c.env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id = ? AND parte = ?")
-    .bind(pedido_id, parte).first<{ b: number }>();
+  const trava = await c.env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id = ? AND parte = ?")
+    .bind(pedido_id, parte).first<{ b: number; pausado_em: string | null }>();
   if (trava?.b) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — entre em contato com o PCP." }, 423);
+  // Trava da pausa: não finalizar enquanto estiver pausado — exige retomar antes.
+  if (b.status === "pronto" && !b.setor && trava?.pausado_em)
+    return c.json({ error: "pausado", msg: "O pedido está pausado. Retome a produção antes de finalizar." }, 409);
   // Permissão conforme a ação pretendida (o mesmo endpoint atende vários botões).
   if (b.status === "fazendo") { const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro; }
   else if (b.status === "pronto") { const g = await exigirFuncao(c, "producao.finalizar"); if ("erro" in g) return g.erro; }

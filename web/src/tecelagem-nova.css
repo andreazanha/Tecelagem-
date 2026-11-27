@@ -68,10 +68,11 @@
 .tnv-sech .sfin{ font-size:14px; font-weight:500; color:#b9c5da; }
 .tnv-sech .scount{ margin-left:auto; display:flex; align-items:center; gap:18px; font-size:12.5px; color:#b9c5da; }
 .tnv-sech .scount b{ color:#fff; font-weight:600; }
+.tnv-sech .scount .pa b{ color:#f0b765; }
 .tnv-sech .schev{ display:flex; transition:transform .15s; } .tnv-sec.closed .schev{ transform:rotate(-90deg); }
 .tnv-sec.closed .tnv-secbody{ display:none; }
 
-.tnv-colh,.tnv-row{ display:grid; grid-template-columns:34px 96px minmax(200px,1fr) 84px 92px 70px 132px 128px 62px 230px; align-items:center; column-gap:14px; padding:0 16px; }
+.tnv-colh,.tnv-row{ display:grid; grid-template-columns:34px 92px minmax(170px,1fr) 76px 88px 58px 146px 188px 54px 220px; align-items:center; column-gap:13px; padding:0 16px; }
 .tnv-colh{ height:34px; background:var(--colh); border-bottom:1px solid var(--line); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
 .tnv-colh .r{ text-align:right; } .tnv-colh .c{ text-align:center; }
 
@@ -82,6 +83,8 @@
 .tnv-grph .gchev{ display:flex; color:var(--muted); transition:transform .15s; } .tnv-grp.closed .gchev{ transform:rotate(-90deg); }
 .tnv-grph .gt{ font-size:12.5px; font-weight:600; letter-spacing:.02em; text-transform:uppercase; color:var(--ink2); }
 .tnv-grph .gc{ font-size:12px; font-weight:700; color:var(--muted); background:#fff; border:1px solid var(--line); border-radius:999px; min-width:20px; text-align:center; padding:0 7px; }
+.tnv-grp.gpaus > .tnv-grph{ box-shadow:inset 3px 0 0 var(--orange); }
+.tnv-grp.gpaus > .tnv-grph .gt{ color:var(--orange); }
 .tnv-grp.closed .tnv-rows{ display:none; }
 .tnv-vaz{ padding:7px 16px 7px 46px; font-size:12.5px; color:var(--faint); font-style:italic; }
 
@@ -106,8 +109,12 @@
 .tnv-expl{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:var(--purple); background:var(--purple-soft); border:1px solid #e2d6ee; border-radius:5px; padding:2px 8px; }
 .tnv-cli{ font-size:14px; color:var(--ink2); min-width:0; }
 .tnv-cli .tnv-clinm{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.tnv-mot{ display:inline-flex; align-items:center; gap:5px; margin-top:4px; font-size:11.5px; font-weight:700; color:var(--orange); background:var(--orange-soft); border:1px solid #f0d49a; border-radius:5px; padding:1px 7px; max-width:100%; }
-.tnv-mot svg{ flex:0 0 auto; }
+/* Situação / Motivo — pausado: PAUSADO (laranja) + motivo (texto escuro), sem fundo/borda/cápsula */
+.tnv-csit{ min-width:0; }
+.tnv-situp{ display:flex; flex-direction:column; gap:1px; line-height:1.22; min-width:0; }
+.tnv-situp .st{ display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; letter-spacing:.05em; color:var(--orange); }
+.tnv-situp .st svg{ flex:0 0 auto; }
+.tnv-situp .mt{ font-size:12.5px; color:var(--ink); white-space:normal; }
 .tnv-uni{ margin-left:6px; font-size:9px; font-weight:800; letter-spacing:.3px; color:#6d28d9; background:#ede9fe; border-radius:4px; padding:1px 5px; vertical-align:1px; }
 .tnv-pcs{ font-size:14px; font-weight:700; color:var(--ink); text-align:right; }
 .tnv-pcs .u{ font-weight:400; font-size:12px; color:var(--faint); }
@@ -119,6 +126,12 @@
 .tnv-tempo .tnv-pz{ font-size:11px; font-weight:500; color:var(--orange); }
 .tnv-tempo.done{ flex-direction:column; align-items:flex-start; gap:0; color:var(--ink2); }
 .tnv-tempo.done .s{ font-size:11.5px; font-weight:400; color:var(--muted); }
+/* pausado: Produção (normal) + Pausa (laranja), números alinhados pela largura do rótulo */
+.tnv-tempo.pz2{ flex-direction:column; align-items:flex-start; gap:2px; }
+.tnv-tempo.pz2 .l{ display:flex; align-items:baseline; gap:6px; font-size:12.5px; }
+.tnv-tempo.pz2 .l .k{ min-width:60px; color:var(--muted); font-weight:500; }
+.tnv-tempo.pz2 .l .v{ font-weight:700; color:var(--ink); }
+.tnv-tempo.pz2 .l.pa .k,.tnv-tempo.pz2 .l.pa .v{ color:var(--orange); }
 .tnv-badge{ display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; padding:3px 11px; border-radius:6px; white-space:nowrap; }
 .tnv-badge.prod{ color:var(--green); background:var(--green-soft); }
 .tnv-badge.paus{ color:var(--orange); background:var(--orange-soft); }
@@ -191,4 +204,6 @@
 .tnv-crono .cr .d{ width:120px; font-weight:700; color:var(--ink); } .tnv-crono .cr .t{ color:var(--muted); font-size:13.5px; }
 .tnv-win-f{ flex:0 0 auto; display:flex; align-items:center; gap:9px; padding:11px 14px; border-top:1px solid var(--line); background:#fafbfd; }
 .tnv-win-f .sp{ flex:1; }
+.tnv-win-ph{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:var(--orange); margin-right:4px; }
+.tnv-win-ph svg{ flex:0 0 auto; }
 .tnv-win-rez{ position:absolute; right:0; bottom:0; width:16px; height:16px; cursor:nwse-resize; background:linear-gradient(135deg,transparent 50%,#c3cbd7 50%,#c3cbd7 60%,transparent 60%,transparent 72%,#c3cbd7 72%,#c3cbd7 82%,transparent 82%); }

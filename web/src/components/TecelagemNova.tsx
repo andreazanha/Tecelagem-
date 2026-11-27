@@ -91,7 +91,7 @@ function demoCards(): DemoCard[] {
     c({ numero_erp: "10391", cliente_nome: "Sonho Têxtil Enxovais", parte: "parte-1", status: "pronto", pecas: 40, data_entrega: dISO(7), iniciado_em: minsAgo(480), finalizado_em: minsAgo(300), _itens: alana }),
     c({ numero_erp: "10372", cliente_nome: "Aurora Lar Decorações", parte: "parte-unica", status: "pronto", pecas: 20, galga: 3, data_entrega: dISO(8), iniciado_em: minsAgo(260), finalizado_em: minsAgo(180), _itens: alana }),
     // PARTE 2
-    c({ numero_erp: "10410", cliente_nome: "Villa Têxtil Atacado", parte: "parte-unica", galga: 7, status: "fazendo", pecas: 45, data_entrega: dISO(4), iniciado_em: minsAgo(65), _itens: alana }),
+    c({ numero_erp: "10410", cliente_nome: "Villa Têxtil Atacado", parte: "parte-unica", galga: 7, status: "fazendo", pecas: 45, data_entrega: dISO(4), iniciado_em: minsAgo(65), pausado_em: minsAgo(5), pausa_seg: 540, pausa_motivo: "Priorizar outro pedido", _itens: alana }),
     c({ numero_erp: "10471", cliente_nome: "Ninho Decor Lar", parte: "parte-2", status: "aguardando", pecas: 54, data_entrega: dISO(10), _itens: alana }),
     c({ numero_erp: "10360", cliente_nome: "Requinte Lar Decorações", parte: "parte-2", status: "pronto", pecas: 18, data_entrega: dISO(6), iniciado_em: minsAgo(200), finalizado_em: minsAgo(120), _itens: alana }),
     // REPOSIÇÃO
@@ -188,18 +188,30 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   ];
   const GRUPOS = [
     { key: "prod" as const, nome: "Produzindo" },
+    { key: "paus" as const, nome: "Pausados" },
     { key: "lib" as const, nome: "Liberados para produção" },
     { key: "tec" as const, nome: "Tecidos, aguardando envio" },
   ];
+  type GKey = "prod" | "paus" | "lib" | "tec";
 
   const selCards = operacional.filter((c) => sel.has(key(c)) && c.status === "pronto");
   const selPecas = selCards.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
 
-  function tempoCel(c: CardProducao, grupo: "prod" | "lib" | "tec") {
+  // Tempo total de pausa (ms): pausas anteriores + a pausa em curso (até agora).
+  const pausaTotalMs = (c: CardProducao) => (Number(c.pausa_seg) || 0) * 1000 + (c.pausado_em ? Math.max(0, Date.now() - (parseDt(c.pausado_em)?.getTime() || Date.now())) : 0);
+
+  function tempoCel(c: CardProducao, grupo: GKey) {
+    if (grupo === "paus") {
+      // Duas linhas: Produção (tempo efetivo, congelado) e Pausa (total, correndo em laranja).
+      return (
+        <span className="tnv-tempo pz2">
+          <span className="l"><span className="k">Produção:</span> <span className="tnv-num v">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>
+          <span className="l pa"><span className="k">Pausa:</span> <span className="tnv-num v">{hhmm(pausaTotalMs(c))}</span></span>
+        </span>
+      );
+    }
     if (grupo === "prod") {
-      const paus = ehPausado(c);
-      const pz = paus && c.pausado_em ? hhmm(Math.max(0, Date.now() - (parseDt(c.pausado_em)?.getTime() || Date.now()))) : "";
-      return <span className={"tnv-tempo " + (paus ? "paus" : "run")}><Icon i={paus ? I.pause : I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span>{paus && <span className="tnv-pz">pausado há {pz}</span>}</span>;
+      return <span className="tnv-tempo run"><Icon i={I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
     }
     if (grupo === "tec") {
       const fim = parseDt(c.finalizado_em);
@@ -210,38 +222,40 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
     return <span className="tnv-tempo off">—</span>;
   }
 
-  function linha(c: CardProducao, grupo: "prod" | "lib" | "tec", i: number) {
+  function linha(c: CardProducao, grupo: GKey, i: number) {
     const k = key(c);
     const dd = diasRest(prazoDe(c));
-    const side = ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : ehPausado(c) ? " s-paus" : c.status === "fazendo" ? " s-run" : "";
+    const side = grupo === "paus" ? " s-paus" : ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : c.status === "fazendo" ? " s-run" : "";
     const expl = ehConsolidada(c) || !!c.codigo_pai;
     const open = abertos.has(k);
-    const badge = grupo === "prod"
-      ? (ehPausado(c) ? <span className="tnv-badge paus">Pausado</span> : <span className="tnv-badge prod">Produzindo</span>)
-      : grupo === "tec" ? <span className="tnv-badge tec">Tecido</span> : <span className="tnv-badge lib">Liberado</span>;
+    const situ = grupo === "paus"
+      ? <span className="tnv-situp"><span className="st"><Icon i={I.pause} s={12} />PAUSADO</span><span className="mt">{c.pausa_motivo || "—"}</span></span>
+      : grupo === "prod" ? <span className="tnv-badge prod">Produzindo</span>
+      : grupo === "tec" ? <span className="tnv-badge tec">Tecido</span>
+      : <span className="tnv-badge lib">Liberado</span>;
     return (
       <div key={k}>
-        <div className={"tnv-row" + side + (c.status === "fazendo" && !ehPausado(c) ? " run" : "") + (i % 2 ? " alt" : "") + (open ? " open" : "")} onClick={() => setJanela(c)} title="clique p/ abrir o pedido">
+        <div className={"tnv-row" + side + (grupo === "prod" ? " run" : "") + (i % 2 ? " alt" : "") + (open ? " open" : "")} onClick={() => setJanela(c)} title="clique p/ abrir o pedido">
           <div className="tnv-c0" onClick={(e) => e.stopPropagation()}>
             {grupo === "tec"
               ? <span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={() => toggle(setSel, k)} title="selecionar p/ envio em lote" />
               : <span className="xp" onClick={() => toggle(setAbertos, k)} title="ver detalhe rápido"><Icon i={I.chevR} s={15} /></span>}
           </div>
           <div className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</div>
-          <div className="tnv-cli"><span className="tnv-clinm">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehPausado(c) && c.pausa_motivo && <span className="tnv-mot"><Icon i={I.pause} s={11} />{c.pausa_motivo}</span>}</div>
+          <div className="tnv-cli"><span className="tnv-clinm">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></div>
           <div className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></div>
           <div className="tnv-dt tnv-num">{br(prazoDe(c))}</div>
           <div className={"tnv-dias " + dd.cls}>{dd.txt}</div>
           {tempoCel(c, grupo)}
-          <div>{badge}</div>
+          <div className="tnv-csit">{situ}</div>
           <div className="tnv-cpri" onClick={(e) => e.stopPropagation()}>
             {grupo !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade (passar na frente)" onClick={() => onPrioridade(c)}><Icon i={c.prioridade ? I.starF : I.starO} s={17} /></button>}
           </div>
           <div className="tnv-cact" onClick={(e) => e.stopPropagation()}>
             {grupo === "lib" && podeAcao("fazer") && <button className="tnv-b pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Iniciar</button>}
-            {grupo === "prod" && !ehPausado(c) && podeAcao("fazer") && onPausar && <button className="tnv-b sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>}
-            {grupo === "prod" && ehPausado(c) && podeAcao("fazer") && onRetomar && <button className="tnv-b out" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>}
+            {grupo === "prod" && podeAcao("fazer") && onPausar && <button className="tnv-b sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>}
             {grupo === "prod" && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>}
+            {grupo === "paus" && podeAcao("fazer") && onRetomar && <button className="tnv-b pri" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>}
             {grupo === "tec" && podeAcao("enviar") && <button className="tnv-b out" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>}
           </div>
         </div>
@@ -293,12 +307,13 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
       {SECOES.map((sec) => {
         const base = operacional.filter((c) => colDe(c) === sec.key);
         const porGrupo = {
-          prod: base.filter((c) => c.status === "fazendo").sort(porDataDesc),
+          prod: base.filter((c) => c.status === "fazendo" && !ehPausado(c)).sort(porDataDesc),
+          paus: base.filter((c) => c.status === "fazendo" && ehPausado(c)).sort(porDataDesc),
           lib: base.filter((c) => c.status === "aguardando").sort(ordenarFila),
           tec: base.filter((c) => c.status === "pronto").sort(porDataDesc),
         };
         const secFechada = fechados.has("sec:" + sec.key);
-        const total = porGrupo.prod.length + porGrupo.lib.length + porGrupo.tec.length;
+        const total = porGrupo.prod.length + porGrupo.paus.length + porGrupo.lib.length + porGrupo.tec.length;
         if (q && total === 0) return null; // na busca, some seção vazia
         return (
           <div key={sec.key} className={"tnv-sec" + (secFechada ? " closed" : "")}>
@@ -306,12 +321,14 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
               <span className="sdot" style={{ background: sec.dot }} />
               <span className="sname">{sec.nome}</span><span className="sbar" /><span className="sfin">{sec.fin}</span>
               <span className="scount">
-                <span><b>{porGrupo.prod.length}</b> produzindo</span><span><b>{porGrupo.lib.length}</b> liberados</span><span><b>{porGrupo.tec.length}</b> aguard. envio</span>
+                <span><b>{porGrupo.prod.length}</b> produzindo</span>
+                {porGrupo.paus.length > 0 && <span className="pa"><b>{porGrupo.paus.length}</b> pausados</span>}
+                <span><b>{porGrupo.lib.length}</b> liberados</span><span><b>{porGrupo.tec.length}</b> aguard. envio</span>
                 <span className="schev"><Icon i={I.chevD} s={18} /></span>
               </span>
             </div>
             <div className="tnv-secbody">
-              <div className="tnv-colh"><span /><span>Nº / Explosão</span><span>Cliente</span><span className="r">Peças</span><span>Entrega</span><span className="r">Dias</span><span>Tempo</span><span>Situação</span><span className="c">Prior.</span><span className="r">Ações</span></div>
+              <div className="tnv-colh"><span /><span>Nº / Explosão</span><span>Cliente</span><span className="r">Peças</span><span>Entrega</span><span className="r">Dias</span><span>Tempo</span><span>Situação / Motivo</span><span className="c">Prior.</span><span className="r">Ações</span></div>
               {GRUPOS.map((g) => {
                 if (filtro && filtro !== "urg" && filtro !== g.key) return null;
                 let l = porGrupo[g.key];
@@ -319,7 +336,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
                 const gid = "grp:" + sec.key + ":" + g.key;
                 const gFechado = fechados.has(gid);
                 return (
-                  <div key={g.key} className={"tnv-grp" + (gFechado ? " closed" : "")}>
+                  <div key={g.key} className={"tnv-grp" + (g.key === "paus" ? " gpaus" : "") + (gFechado ? " closed" : "")}>
                     <div className="tnv-grph" onClick={() => toggleFechado(gid)}>
                       <span className="gchev"><Icon i={I.chevD} s={14} /></span>
                       <span className="gt">{g.nome}</span><span className="gc">{l.length}</span>
@@ -366,6 +383,7 @@ function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCar
   // conclui o pedido — ele só sai da Tecelagem quando a pessoa clica em "Concluir".
   async function concluir() {
     if (ocupado || !onAcao) return;
+    if (card.pausado_em) { dialog.avisar("O pedido está pausado.", "Retome a produção antes de finalizar."); return; }
     if (!(await dialog.confirmar({ titulo: "Concluir este pedido?", texto: "Ele sai da Tecelagem como TECIDO e segue pra Passadoria. Só conclua quando terminar de tecer — fechar a janela não conclui.", okLabel: "Concluir" }))) return;
     onAcao([card], "finalizar");
     onClose();
@@ -488,8 +506,9 @@ function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCar
           <span className="sp" />
           {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
+            {card.pausado_em && <span className="tnv-win-ph"><Icon i={I.pause} s={13} />Retome antes de finalizar</span>}
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
-            <button className="tnv-b pri" disabled={ocupado} title="Marca o pedido como TECIDO e envia pra Passadoria. Só conclua quando terminar de tecer." onClick={concluir}><Icon i={I.check} s={14} />Concluir</button>
+            <button className="tnv-b pri" disabled={ocupado || !!card.pausado_em} title={card.pausado_em ? "Retome a produção antes de finalizar." : "Marca o pedido como TECIDO e envia pra Passadoria. Só conclua quando terminar de tecer."} onClick={concluir}><Icon i={I.check} s={14} />Concluir</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
