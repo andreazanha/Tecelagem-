@@ -3,17 +3,20 @@ import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp
 import { dialog } from "../ds/dialog";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// REPOSIÇÃO DE ESTOQUE — módulo novo no Design System (R1: telas + fluxo interno).
-// NÃO toca no Syntech e NÃO movimenta estoque. Seleção em 3 painéis (modelos ·
-// grade cor×tamanho · resumo) reaproveitando o catálogo/criação existentes. O
-// lançamento (Pedido de Compra) e a reposição inteligente vêm nas etapas R2/R3.
+// REPOSIÇÃO DE ESTOQUE — módulo no Design System.
+// A PÁGINA é só de GESTÃO/acompanhamento (Aguardando lançamento · Histórico ·
+// Reposição inteligente). O LANÇAMENTO acontece numa JANELA INTERNA ampla
+// (padrão PCP): cabeçalho azul-marinho, maximizar/restaurar, fechar, rodapé
+// SEMPRE visível, e as 3 etapas (Seleção → Conferência → Aprovação) na MESMA
+// janela — o operador nunca rola a página pra achar o "Avançar".
+// NÃO toca no Syntech e NÃO movimenta estoque (integração entra na R3).
 // ─────────────────────────────────────────────────────────────────────────────
 
-type Aba = "inteligente" | "produzir" | "pronto" | "lancamento" | "historico";
+type Aba = "lancamento" | "historico" | "inteligente";
 type Col = { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" };
 type ItemSel = { ref: string; nome: string; sku: string; cor: string; tam: string; label: string; tipo: "kit" | "avulso"; qtd: number };
 const keyDe = (ref: string, sku: string, cor: string, tam: string) => `${ref}|${sku}|${cor}|${tam}`;
-type Passo = "conferencia" | "aprovacao";
+type Passo = "selecao" | "conferencia" | "aprovacao";
 
 const brData = (s: string | null) => {
   if (!s) return "—";
@@ -29,14 +32,14 @@ export function Reposicao() {
   const [erro, setErro] = useState("");
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
 
-  const [aba, setAba] = useState<Aba>("produzir");
+  const [aba, setAba] = useState<Aba>("lancamento");
   const [categoria, setCategoria] = useState("");
   const [busca, setBusca] = useState("");
   const [modeloRef, setModeloRef] = useState<string | null>(null);
   const [itens, setItens] = useState<Record<string, ItemSel>>({});
   const [observacao, setObservacao] = useState("");
 
-  const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo }>(null);
+  const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo; max: boolean }>(null);
   const [salvando, setSalvando] = useState(false);
   const gradeRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
@@ -62,6 +65,14 @@ export function Reposicao() {
     carregarLista();
   }, []);
   useEffect(() => { if (aba === "lancamento") carregarLanc(); if (aba === "historico") carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Enquanto a janela está aberta, trava a rolagem da PÁGINA de trás (só a janela rola).
+  useEffect(() => {
+    if (!win) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [!!win]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Modelos SEMPRE em ordem alfabética (independe das quantidades). Filtra por categoria + busca.
   const modelos = useMemo(() => {
@@ -93,6 +104,17 @@ export function Reposicao() {
   const qtdDe = (ref: string, sku: string, cor: string, codigo: string) => itens[keyDe(ref, sku, cor, codigo)]?.qtd || 0;
   const selDoModelo = (ref: string) => linhas.filter(([, it]) => it.ref === ref).reduce((s, [, it]) => s + it.qtd, 0);
   const limpar = () => { setItens({}); setObservacao(""); };
+
+  // Abrir/fechar a janela de lançamento.
+  const abrirWin = (modoPronto: boolean) => { limpar(); setBusca(""); setWin({ modoPronto, passo: "selecao", max: false }); };
+  const fecharWin = async () => {
+    if (linhas.length && !(await dialog.confirmar({
+      titulo: "Descartar a reposição?",
+      texto: "Há quantidades preenchidas que ainda não foram aprovadas. Se fechar agora, elas serão descartadas. Nada é criado e o estoque não é mexido.",
+      okLabel: "Descartar",
+    }))) return;
+    setWin(null); limpar();
+  };
 
   // Totais do rodapé — distingue KIT, CAPA avulsa e ALMOFADA avulsa pelo cadastro (tipo + nome).
   const tot = useMemo(() => {
@@ -139,14 +161,15 @@ export function Reposicao() {
   };
 
   async function aprovar() {
-    if (!linhas.length) return;
+    if (!linhas.length || !win) return;
     setSalvando(true);
     try {
       const body = linhas.map(([, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd }));
-      const r = await api.reposicaoProduzir(body, win?.modoPronto ? "pronto" : "produzir");
+      const r = await api.reposicaoProduzir(body, win.modoPronto ? "pronto" : "produzir");
       if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
-      dialog.sucesso(win?.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
+      dialog.sucesso(win.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
       setWin(null); limpar(); carregarLista();
+      if (win.modoPronto) { setAba("lancamento"); carregarLanc(); }
     } catch (e) { dialog.erro("Não consegui criar a reposição.", e instanceof Error ? e.message : undefined); }
     finally { setSalvando(false); }
   }
@@ -174,87 +197,93 @@ export function Reposicao() {
 
   const emBreve = (texto: string) => <div className="ds-table"><div className="ds-muted" style={{ padding: "28px 16px", textAlign: "center" }}>{texto}</div></div>;
 
-  // ---- 3 PAINÉIS (Produzir para estoque / Estoque pronto) ----
-  const painelSelecao = (modoPronto: boolean) => (
+  // ---- 3 PAINÉIS (dentro da janela, preenchendo a altura) ----
+  const conteudoSelecao = () => (
+    <div className="rp-op rp-fill">
+      {/* ESQUERDA — modelos (categoria ACIMA da busca) */}
+      <div className="rp-col">
+        <div className="rp-ch">Modelos</div>
+        <div className="rp-lf">
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
+        </div>
+        <div className="rp-body" tabIndex={0} ref={listaRef} onKeyDown={onListaKey} title="use ↑/↓ pra trocar de modelo · Enter vai pra quantidade">
+          {carregando ? <div className="rp-empty">Carregando catálogo…</div>
+            : erro ? <div className="rp-empty">{erro}</div>
+            : modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
+            : modelos.map((p) => { const n = selDoModelo(p.ref); const on = selModelo?.ref === p.ref; return (
+              <div key={p.ref} ref={on ? selRowRef : undefined} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
+                {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
+              </div>); })}
+        </div>
+      </div>
+
+      {/* CENTRO — grade cor × tamanho */}
+      <div className="rp-col mid">
+        <div className="rp-ch">Reposição | {selModelo?.nome || "—"}</div>
+        <div className="rp-body" ref={gradeRef}>
+          {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
+            : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
+            : (
+              <table className="rp-grid">
+                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.label || c.codigo}{c.tipo === "avulso" ? <><br /><span style={{ fontWeight: 400, textTransform: "none" }}>(avulsa)</span></> : null}</th>)}</tr></thead>
+                <tbody>{selModelo.cores.map((cc) => (
+                  <tr key={cc.nome}><td className="cor">{cc.nome}</td>
+                    {colunas.map((c) => {
+                      const it = cc.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
+                      if (!it) return <td key={c.sku + c.codigo} className="block" />;
+                      const q = qtdDe(selModelo.ref, it.sku, cc.nome, it.codigo);
+                      return (<td key={c.sku + c.codigo} className="cell">
+                        <input data-rpqi inputMode="numeric" className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
+                          onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
+                          onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
+                      </td>);
+                    })}
+                  </tr>))}
+                </tbody>
+              </table>
+            )}
+        </div>
+      </div>
+
+      {/* DIREITA — resumo editável */}
+      <div className="rp-col">
+        <div className="rp-ch">Resumo da reposição</div>
+        <div className="rp-body rp-sum">
+          {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
+            : resumo.map((g) => (
+              <div key={g.ref} className="rp-sg">
+                <div className="rp-sgh">{g.nome}</div>
+                {g.itens.map((i) => (
+                  <div key={i.k} className="rp-si">
+                    <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
+                    <input inputMode="numeric" value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
+                    <button className="rx" title="remover" onClick={() => setQtyKey(i.k, i.meta, "0")}>✕</button>
+                  </div>
+                ))}
+              </div>
+            ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  const conteudoConferencia = () => (
+    <table className="ds-itab"><thead><tr><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
+      <tbody>{linhas.map(([k, it]) => (<tr key={k}><td>{it.nome}</td><td>{it.cor}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
+    </table>
+  );
+
+  const conteudoAprovacao = () => (
     <>
-      <div className="rp-op">
-        {/* ESQUERDA — modelos (categoria ACIMA da busca) */}
-        <div className="rp-col">
-          <div className="rp-ch">Modelos</div>
-          <div className="rp-lf">
-            <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
-          </div>
-          <div className="rp-body" tabIndex={0} ref={listaRef} onKeyDown={onListaKey} title="use ↑/↓ pra trocar de modelo · Enter vai pra quantidade">
-            {carregando ? <div className="rp-empty">Carregando catálogo…</div>
-              : erro ? <div className="rp-empty">{erro}</div>
-              : modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
-              : modelos.map((p) => { const n = selDoModelo(p.ref); const on = selModelo?.ref === p.ref; return (
-                <div key={p.ref} ref={on ? selRowRef : undefined} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
-                  {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
-                </div>); })}
-          </div>
-        </div>
-
-        {/* CENTRO — grade cor × tamanho */}
-        <div className="rp-col mid">
-          <div className="rp-ch">Reposição | {selModelo?.nome || "—"}</div>
-          <div className="rp-body" ref={gradeRef}>
-            {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
-              : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
-              : (
-                <table className="rp-grid">
-                  <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.label || c.codigo}{c.tipo === "avulso" ? <><br /><span style={{ fontWeight: 400, textTransform: "none" }}>(avulsa)</span></> : null}</th>)}</tr></thead>
-                  <tbody>{selModelo.cores.map((cc) => (
-                    <tr key={cc.nome}><td className="cor">{cc.nome}</td>
-                      {colunas.map((c) => {
-                        const it = cc.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
-                        if (!it) return <td key={c.sku + c.codigo} className="block" />;
-                        const q = qtdDe(selModelo.ref, it.sku, cc.nome, it.codigo);
-                        return (<td key={c.sku + c.codigo} className="cell">
-                          <input data-rpqi inputMode="numeric" className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
-                            onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
-                            onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
-                        </td>);
-                      })}
-                    </tr>))}
-                  </tbody>
-                </table>
-              )}
-          </div>
-        </div>
-
-        {/* DIREITA — resumo editável */}
-        <div className="rp-col">
-          <div className="rp-ch">Resumo da reposição</div>
-          <div className="rp-body rp-sum">
-            {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
-              : resumo.map((g) => (
-                <div key={g.ref} className="rp-sg">
-                  <div className="rp-sgh">{g.nome}</div>
-                  {g.itens.map((i) => (
-                    <div key={i.k} className="rp-si">
-                      <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
-                      <input inputMode="numeric" value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
-                      <button className="rx" title="remover" onClick={() => setQtyKey(i.k, i.meta, "0")}>✕</button>
-                    </div>
-                  ))}
-                </div>
-              ))}
-          </div>
-        </div>
+      <div className="ds-seclab">Aprovação</div>
+      <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
+        <div className="ds-field ds-ro"><label>Kits</label><input readOnly value={String(tot.kits)} /></div>
+        <div className="ds-field ds-ro"><label>Avulsos (capa / almofada)</label><input readOnly value={`${tot.capas} / ${tot.almof}`} /></div>
+        <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={win!.modoPronto ? "Aguardando lançamento" : "Produção interna (PCP)"} /></div>
       </div>
-
-      {/* RODAPÉ FIXO */}
-      <div className="rp-foot">
-        <span className="tt">Kits: <b>{tot.kits}</b></span>
-        <span className="tt">Capas avulsas: <b>{tot.capas}</b></span>
-        <span className="tt">Almofadas avulsas: <b>{tot.almof}</b></span>
-        <span className="tt">Modelos: <b>{tot.modelos}</b></span>
-        <span className="sp" />
-        <button className="ds-btn ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
-        <button className="ds-btn ds-pri" disabled={!linhas.length} onClick={() => setWin({ modoPronto, passo: "conferencia" })}><IcoArrow />Avançar</button>
-      </div>
+      <div className="ds-field"><label>Observação (opcional)</label><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: reposição coleção verão" /></div>
+      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win!.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. (Integração Syntech desligada.)</div>
     </>
   );
 
@@ -263,6 +292,8 @@ export function Reposicao() {
       <div className="ds-pagehd">
         <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Reposição de estoque</h1></div>
         <span className="ds-sp" />
+        <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>
+        <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -280,30 +311,27 @@ export function Reposicao() {
       </div>
 
       <div className="ds-tabs2">
-        {([["inteligente", "Reposição inteligente"], ["produzir", "Produzir para estoque"], ["pronto", "Estoque pronto"], ["lancamento", "Aguardando lançamento"], ["historico", "Histórico"]] as [Aba, string][]).map(([a, l]) => (
+        {([["lancamento", "Aguardando lançamento"], ["historico", "Histórico"], ["inteligente", "Reposição inteligente"]] as [Aba, string][]).map(([a, l]) => (
           <button key={a} className={"ds-tab2" + (aba === a ? " ds-on" : "")} onClick={() => setAba(a)}>{l}</button>
         ))}
       </div>
 
-      {aba === "produzir" ? painelSelecao(false)
-        : aba === "pronto" ? painelSelecao(true)
-        : aba === "historico" ? (
-          <div className="ds-table">
-            <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: HIST_COLS }}><span>Lote</span><span>Data</span><span className="ds-r">Peças</span><span>Compra Syntech</span><span>Situação</span></div>
-            {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
-              : lotes.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum lançamento ainda.</div>
-              : lotes.map((l, i) => (
-                <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS }}>
-                  <span className="ds-ref">{l.id.slice(0, 8)}</span>
-                  <span className="ds-num">{brData(l.criado_em)}</span>
-                  <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
-                  <span className="ds-ref">{l.syntech_pc_numero ? `PC ${l.syntech_pc_numero}` : "—"}</span>
-                  <span>{loteBadge(l.status, l.erro)}</span>
-                </div>
-              ))}
-          </div>
-        )
-        : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
+      {aba === "historico" ? (
+        <div className="ds-table">
+          <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: HIST_COLS }}><span>Lote</span><span>Data</span><span className="ds-r">Peças</span><span>Compra Syntech</span><span>Situação</span></div>
+          {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
+            : lotes.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum lançamento ainda.</div>
+            : lotes.map((l, i) => (
+              <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS }}>
+                <span className="ds-ref">{l.id.slice(0, 8)}</span>
+                <span className="ds-num">{brData(l.criado_em)}</span>
+                <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
+                <span className="ds-ref">{l.syntech_pc_numero ? `PC ${l.syntech_pc_numero}` : "—"}</span>
+                <span>{loteBadge(l.status, l.erro)}</span>
+              </div>
+            ))}
+        </div>
+      ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
         : (
           <>
             <div className="ds-table">
@@ -331,42 +359,41 @@ export function Reposicao() {
           </>
         )}
 
-      {/* JANELA DE ETAPAS — Conferência → Aprovação */}
+      {/* JANELA INTERNA DE LANÇAMENTO — Seleção → Conferência → Aprovação (na MESMA janela) */}
       {win && (
-        <Backdrop onFechar={() => setWin(null)}>
-          <div className="ds-win" style={{ position: "relative", width: "min(860px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
+        <Backdrop onFechar={fecharWin} z={90} pad={win.max ? 0 : "18px 14px"}>
+          <div className="ds-win" onMouseDown={(e) => e.stopPropagation()}
+            style={win.max
+              ? { position: "relative", width: "100vw", height: "100vh", maxWidth: "none", borderRadius: 0 }
+              : { position: "relative", width: "min(1320px,97vw)", height: "min(880px,94vh)" }}>
             <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
-              <span className="ds-mw"><button className="ds-wc ds-cl" onClick={() => setWin(null)}><IcoClose /></button></span></div>
+              <span className="ds-mw">
+                <button className="ds-wc" title={win.max ? "Restaurar" : "Maximizar"} onClick={() => setWin({ ...win, max: !win.max })}>{win.max ? <IcoRestore /> : <IcoMax />}</button>
+                <button className="ds-wc ds-cl" title="Fechar" onClick={fecharWin}><IcoClose /></button>
+              </span>
+            </div>
             <div className="ds-steps">
-              <div className="ds-step ds-done"><span className="ds-stepn">1</span>Seleção</div>
-              <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : " ds-done")}><span className="ds-stepn">2</span>Conferência</div>
+              <div className={"ds-step" + (win.passo === "selecao" ? " ds-on" : " ds-done")}><span className="ds-stepn">1</span>Seleção</div>
+              <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : win.passo === "aprovacao" ? " ds-done" : "")}><span className="ds-stepn">2</span>Conferência</div>
               <div className={"ds-step" + (win.passo === "aprovacao" ? " ds-on" : "")}><span className="ds-stepn">3</span>Aprovação</div>
             </div>
-            <div className="ds-win-body" style={{ minHeight: 300 }}>
-              {win.passo === "conferencia" ? (
-                <table className="ds-itab"><thead><tr><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
-                  <tbody>{linhas.map(([k, it]) => (<tr key={k}><td>{it.nome}</td><td>{it.cor}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
-                </table>
-              ) : (
-                <>
-                  <div className="ds-seclab">Aprovação</div>
-                  <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
-                    <div className="ds-field ds-ro"><label>Kits</label><input readOnly value={String(tot.kits)} /></div>
-                    <div className="ds-field ds-ro"><label>Avulsos (capa / almofada)</label><input readOnly value={`${tot.capas} / ${tot.almof}`} /></div>
-                    <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={win.modoPronto ? "Aguardando lançamento" : "Produção interna (PCP)"} /></div>
-                  </div>
-                  <div className="ds-field"><label>Observação (opcional)</label><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: reposição coleção verão" /></div>
-                  <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. (Integração Syntech desligada.)</div>
-                </>
-              )}
-            </div>
+
+            {win.passo === "selecao"
+              ? <div className="ds-win-body" style={{ padding: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>{conteudoSelecao()}</div>
+              : <div className="ds-win-body">{win.passo === "conferencia" ? conteudoConferencia() : conteudoAprovacao()}</div>}
+
             <div className="ds-win-foot">
-              <button className="ds-btn ds-sm ds-sec" onClick={() => setWin(null)}>Cancelar</button>
+              <span className="rp-tt">Kits <b>{tot.kits}</b></span>
+              <span className="rp-tt">Capas avulsas <b>{tot.capas}</b></span>
+              <span className="rp-tt">Almofadas avulsas <b>{tot.almof}</b></span>
+              <span className="rp-tt">Modelos <b>{tot.modelos}</b></span>
               <span className="ds-sp" />
-              {win.passo === "aprovacao" && <button className="ds-btn ds-sm ds-out" disabled={salvando} onClick={() => setWin({ ...win, passo: "conferencia" })}>Voltar</button>}
-              {win.passo === "conferencia"
-                ? <button className="ds-btn ds-sm ds-pri" onClick={() => setWin({ ...win, passo: "aprovacao" })}><IcoArrow />Avançar</button>
-                : <button className="ds-btn ds-sm ds-pri" disabled={salvando} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>}
+              {win.passo === "selecao" && <button className="ds-btn ds-sm ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>}
+              <button className="ds-btn ds-sm ds-out" disabled={salvando} onClick={fecharWin}>Cancelar</button>
+              {win.passo !== "selecao" && <button className="ds-btn ds-sm ds-out" disabled={salvando} onClick={() => setWin({ ...win, passo: win.passo === "aprovacao" ? "conferencia" : "selecao" })}>Voltar</button>}
+              {win.passo === "aprovacao"
+                ? <button className="ds-btn ds-sm ds-pri" disabled={salvando || !linhas.length} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>
+                : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
           </div>
         </Backdrop>
@@ -395,9 +422,9 @@ function Kpi({ cor, ic, label, valor, dica }: { cor: "red" | "teal" | "amber" | 
   );
 }
 
-function Backdrop({ children, onFechar }: { children: ReactNode; onFechar: () => void }) {
+function Backdrop({ children, onFechar, z = 80, pad = "24px 16px" }: { children: ReactNode; onFechar: () => void; z?: number; pad?: number | string }) {
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 80, display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 16px", background: "rgba(23,37,63,.20)" }}
+    <div style={{ position: "fixed", inset: 0, zIndex: z, display: "flex", alignItems: "center", justifyContent: "center", padding: pad, background: "rgba(23,37,63,.28)" }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>{children}</div>
   );
 }
@@ -414,3 +441,7 @@ const IcoArrow = () => <svg width={14} height={14} fill="none" stroke="currentCo
 const IcoCheck = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></svg>;
 const IcoClose = () => <svg width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>;
 const IcoDoc = () => <svg width={16} height={16} fill="none" stroke="#9fb0cc" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5" /></svg>;
+const IcoMax = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" /></svg>;
+const IcoRestore = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="13" rx="1.5" /><path d="M3 8v12a1 1 0 0 0 1 1h12" /></svg>;
+const IcoPlus = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>;
+const IcoBox = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M21 8 12 3 3 8l9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg>;
