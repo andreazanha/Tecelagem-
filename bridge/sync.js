@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.6";
+const PONTE_VERSAO = "2026-11-27.7";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1067,13 +1067,6 @@ async function rodadaReposicaoCompra(db) {
       const valorTotal = itens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.quant) || 0), 0);
 
       tr = await transacao(db);
-      // DIAGNÓSTICO TEMPORÁRIO (v*.6 — remover depois): o gatilho valida a unidade PELO PRODUTO.
-      // Mostra o COD_PROD enviado, se ele casa com PRODUTOS.CODIGO e qual a UNIDADE cadastrada lá.
-      {
-        const it0 = itens[0] || {};
-        const prod = await trQuery(tr, "SELECT FIRST 1 CODIGO, UNIDADE, INATIVO FROM PRODUTOS WHERE CODIGO = ?", [it0.cod_prod]);
-        throw new Error("DIAG cod_prod=" + JSON.stringify(it0.cod_prod) + " tam=" + JSON.stringify(it0.tamanho) + " produto=" + JSON.stringify(prod));
-      }
       // 1) Cabeçalho do Pedido de Compra. A chave primária NUMERO volta no RETURNING.
       const ins = await trQuery(tr,
         `INSERT INTO PED_COMPRA (COD_FORN, COD_PRAZO, VALOR, DATA, VALOR_DIF, CANC, TIPO, VLR_FALTA, COD_DIG, DATA_PREV, OBSERVACAO)
@@ -1087,11 +1080,16 @@ async function rodadaReposicaoCompra(db) {
       if (!numero) throw new Error("PED_COMPRA não devolveu NUMERO (retorno: " + JSON.stringify(ins) + ")");
 
       // 2) Itens (ID = NUMERO do pedido). QUANT_PEDIDO/PRECO_PED espelham QUANT_PED/PRECO.
+      //    UNIDADE_PED = a unidade DO PRÓPRIO PRODUTO (PRODUTOS.UNIDADE, ex.: 'PC'/'UN') — o gatilho
+      //    BI_ITENS_PED_COMPRA valida a unidade pelo produto, então não dá pra fixar 'UN'.
       for (const it of itens) {
+        const pu = await trQuery(tr, "SELECT FIRST 1 UNIDADE FROM PRODUTOS WHERE CODIGO = ?", [it.cod_prod]);
+        const puRow = Array.isArray(pu) ? pu[0] : pu;
+        const unid = (puRow && String(puRow.UNIDADE ?? puRow.unidade ?? "").trim()) || "UN";
         await trQuery(tr,
           `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
-           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
-          [numero, it.cod_prod, Number(it.preco) || 0, Number(it.quant) || 0, it.tamanho, Number(it.quant) || 0, Number(it.preco) || 0]);
+           VALUES (?, ?, 3, ?, ?, 0, ?, ?, ?, ?, 0, 0, 0, 0, 'S')`,
+          [numero, it.cod_prod, Number(it.preco) || 0, Number(it.quant) || 0, it.tamanho, unid, Number(it.quant) || 0, Number(it.preco) || 0]);
       }
       // 3) Cores (NUMERO = NUMERO do pedido). A soma das cores = QUANT_PED do item.
       for (const co of cores) {
