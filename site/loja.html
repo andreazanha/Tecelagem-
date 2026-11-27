@@ -1975,18 +1975,11 @@
     if(nova.length<4){ msg.style.color="#b91c1c"; msg.textContent="A senha precisa ter pelo menos 4 caracteres."; return; }
     if(nova!==conf){ msg.style.color="#b91c1c"; msg.textContent="As senhas não são iguais."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Salvando…";
-    var ehRep, url, body;
-    if(MODO_ESQUECI){
-      // Redefinir senha direto (self-service): cliente pelo CNPJ, rep pelo e-mail — sem
-      // a senha antiga (esqueci:true).
-      ehRep=ESQUECI_REP;
-      url=ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
-      body=ehRep ? {email:ESQUECI_CHAVE, nova:nova, esqueci:true} : {cnpj:ESQUECI_CHAVE, nova:nova, esqueci:true};
-    } else {
-      ehRep = !!TOKEN_REP;
-      url = ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
-      body = ehRep ? {token:TOKEN_REP, nova:nova} : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
-    }
+    // Definir senha só pelo LINK (token) do 1º acesso, ou logado (sessão) trocando a própria senha.
+    // Não existe mais o modo "redefinir só pelo CNPJ/e-mail sem token" (removido por segurança).
+    var ehRep = !!TOKEN_REP;
+    var url = ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
+    var body = ehRep ? {token:TOKEN_REP, nova:nova} : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
     fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
@@ -2002,18 +1995,10 @@
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Salvar e entrar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
-  // Abre a tela "criar senha" no modo REDEFINIR (self-service, sem senha antiga).
+  // REMOVIDO por segurança: a função abrirResetSenha e o modo "redefinir sem token" (esqueci:true).
+  // Criar/trocar senha agora é SÓ pelo LINK (token) ou logado (sessão). MODO_ESQUECI fica sempre false
+  // (mantido só porque outros trechos leem a variável).
   var MODO_ESQUECI=false, ESQUECI_REP=false, ESQUECI_CHAVE="";
-  function abrirResetSenha(ehRep, chave){
-    MODO_ESQUECI=true; ESQUECI_REP=!!ehRep; ESQUECI_CHAVE=chave||"";
-    try{ document.getElementById("snNova").value=""; document.getElementById("snConf").value=""; }catch(e){}
-    ["entView","cadView","repView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; });
-    document.getElementById("senhaView").style.display="block";
-    document.getElementById("senhaQuem").innerHTML = ehRep ? 'Crie uma <b>nova senha</b> de representante.' : ('Crie uma <b>nova senha</b> para o CNPJ <b>'+esc(chave)+'</b>.');
-    var sm=document.getElementById("snMsg"); if(sm) sm.textContent="";
-    var ov=document.getElementById("entrada"); if(ov){ ov.style.display="flex"; document.body.style.overflow="hidden"; }
-    setTimeout(function(){ try{ document.getElementById("snNova").focus(); }catch(e){} },50);
-  }
   document.getElementById("snBtn").addEventListener("click",salvarNovaSenha);
   (function(){ var v=document.getElementById("snVoltar"); if(v) v.addEventListener("click",function(){ var eraRep=ESQUECI_REP; MODO_ESQUECI=false; if(eraRep||ehPortalRep()) mostrarRepView(); else mostrarEnt(); }); })();
 
