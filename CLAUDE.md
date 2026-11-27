@@ -264,6 +264,17 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Cabeçalho global novo — padrão de navegação (em etapas)** — `web/src/components/Layout.tsx` + CSS
+  em `web/src/styles.css` (bloco "NOVO CABEÇALHO GLOBAL"). **Etapa 1 (feita):** cabeçalho em 2 linhas —
+  linha 1 azul-marinho (marca + controles da direita: **sino** push, **TV**, **Ferramentas** ⚙ e
+  **perfil**) e linha 2 cinza com os módulos em menus suspensos (texto, sem emoji). **Ferramentas**
+  reúne Desfazer/Refazer, Ambiente de demonstração (ex-botão roxo "Testar"), Protetor de tela e
+  Bloquear tela (os 2 controles que ficam "off"), Atualizar e Instalar app. **Menu do perfil:**
+  identificação + **Alterar senha** (self-service novo, `POST /api/usuarios/trocar-senha`) + Sair;
+  Meu perfil/Preferências/Sobre/Personalizar atalhos aparecem como "em breve". **Rodapé de status**
+  (24px): conexão (Ponte) à esquerda, **Big Tricot + versão** à direita (a versão saiu do topo).
+  Mesmas rotas/permissões/atalhos de teclado. **Etapa 2 (a fazer):** barra de **atalhos
+  personalizados** por usuário (salvos no banco), janela de personalização e padrão por setor (Master).
 - **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
 - **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
