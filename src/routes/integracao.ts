@@ -1711,6 +1711,55 @@ integracao.get("/reposicao-lancamentos", async (c) => {
   return c.json({ lancamentos: results || [] });
 });
 
+// R2b — cria as OPs de estoque do módulo novo de Reposição. Uma OP por item (ref+cor+tamanho).
+//  • modo "produzir": a OP NASCE na produção (bloqueada no PCP, igual /producao-op) → esteira
+//    Tecelagem→…→Revisão→pronta. O card da Tecelagem é criado pelo garantirCards.
+//  • modo "pronto": já fabricado/conferido → nasce PRONTO no Estoque (card setor='estoque'), SEM
+//    passar pela produção → já cai em "Aguardando lançamento".
+// NÃO mexe em estoque e NÃO vai pro Syntech.
+integracao.post("/reposicao-produzir", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const u = await usuarioLogado(c.env, c);
+  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string };
+  const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
+  const modo = b.modo === "pronto" ? "pronto" : "produzir";
+  const bruto = Array.isArray(b.itens) ? b.itens : [];
+  const itens = bruto.map((it) => ({
+    ref: String(it.ref ?? "").trim(), cor: String(it.cor ?? "").trim(), tamanho: String(it.tamanho ?? "").trim(),
+    tipo: it.tipo === "avulso" ? "avulso" : "kit", modelo: String(it.modelo ?? it.ref ?? "").trim(),
+    qtd: Math.max(1, Math.round(Number(it.qtd) || 0)),
+  })).filter((it) => it.ref && it.cor && it.qtd > 0);
+  if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
+  for (const it of itens) {
+    const pedidoId = uid();
+    const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
+    const desc = `${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd}`;
+    const bloq = modo === "pronto" ? 0 : 1; // produzir nasce travado (PCP libera); pronto não
+    stmts.push(c.env.DB.prepare(
+      `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
+       VALUES (?, ?, 'PRODUÇÃO ESTOQUE', 'auto', 1, date('now'), ?, 'novo', ?)`
+    ).bind(pedidoId, numero, (modo === "pronto" ? "Estoque pronto — " : "Produção p/ estoque — ") + desc, bloq));
+    stmts.push(c.env.DB.prepare(
+      `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, valor_unit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'kit', ?, 0)`
+    ).bind(uid(), pedidoId, it.modelo, it.ref, it.cor, it.tamanho || null, it.qtd, it.tipo === "kit" ? 1 : 0));
+    stmts.push(c.env.DB.prepare(
+      `INSERT INTO producao_op_estoque (id, ref, cor, tamanho, tipo, modelo, pedido_id, qtd, criado_em, criado_por)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
+    ).bind(uid(), it.ref, it.cor.toLowerCase(), it.tamanho || null, it.tipo, it.modelo, pedidoId, it.qtd, u?.id || null));
+    if (modo === "pronto") {
+      // nasce PRONTO no Estoque (não passa pela Tecelagem). garantirCards não recria (já tem card).
+      stmts.push(c.env.DB.prepare(
+        `INSERT INTO producao (pedido_id, parte, setor, status, pecas, resumo, bloqueado)
+         VALUES (?, 'unico', 'estoque', 'pronto', ?, 'estoque pronto', 0) ON CONFLICT(pedido_id, parte) DO NOTHING`
+      ).bind(pedidoId, it.qtd));
+    }
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, criadas: itens.length, modo });
+});
+
 // AVISAR NO WHATSAPP: manda pro(s) número(s) de estoque (config 'estoque_whatsapp') um texto
 // pedindo pra concluir a entrada no Syntech — com a ordem e o que está entrando (modelo, cor,
 // código do tamanho, qtd; kit explodido nas peças). O envio usa o Z-API já conectado.

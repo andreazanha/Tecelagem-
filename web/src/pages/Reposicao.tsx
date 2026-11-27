@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
+import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -39,6 +39,8 @@ export function Reposicao() {
   const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo }>(null);
   const [salvando, setSalvando] = useState(false);
   const gradeRef = useRef<HTMLDivElement>(null);
+  const listaRef = useRef<HTMLDivElement>(null);
+  const selRowRef = useRef<HTMLDivElement>(null);
 
   // Aguardando lançamento (R2): OPs de estoque prontas (reaproveita a lista do "Preparar entrada").
   const [lancOps, setLancOps] = useState<PreparaEntradaOp[]>([]);
@@ -69,6 +71,8 @@ export function Reposicao() {
     return [...base].sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   }, [produtos, categoria, busca]);
   const selModelo = useMemo(() => modelos.find((p) => p.ref === modeloRef) || modelos[0] || null, [modelos, modeloRef]);
+  // Acompanha a rolagem pra manter o modelo selecionado visível (sem rolar a página inteira).
+  useEffect(() => { selRowRef.current?.scrollIntoView({ block: "nearest" }); }, [selModelo?.ref]);
 
   // Colunas da grade = itens distintos (sku+código) do modelo selecionado, em ordem de cadastro.
   const colunas = useMemo<Col[]>(() => {
@@ -115,20 +119,33 @@ export function Reposicao() {
 
   // Enter = pula pro próximo campo da grade (digitação rápida de chão de fábrica).
   const onEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") { e.preventDefault(); listaRef.current?.focus(); return; } // Esc: volta pra lista
     if (e.key !== "Enter") return; e.preventDefault();
     const campos = Array.from(gradeRef.current?.querySelectorAll<HTMLInputElement>("input[data-rpqi]") || []);
     const i = campos.indexOf(e.currentTarget);
     if (i >= 0 && campos[i + 1]) campos[i + 1].focus();
+  };
+  // Teclado na LISTA de modelos: ↑/↓ trocam o modelo (atualiza o centro), Enter → 1ª quantidade.
+  const navModelo = (dir: 1 | -1) => {
+    const arr = modelos; if (!arr.length) return;
+    const cur = Math.max(0, arr.findIndex((p) => p.ref === selModelo?.ref));
+    const nx = Math.min(arr.length - 1, Math.max(0, cur + dir));
+    if (arr[nx]) setModeloRef(arr[nx].ref);
+  };
+  const onListaKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); navModelo(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); navModelo(-1); }
+    else if (e.key === "Enter") { e.preventDefault(); gradeRef.current?.querySelector<HTMLInputElement>("input[data-rpqi]")?.focus(); }
   };
 
   async function aprovar() {
     if (!linhas.length) return;
     setSalvando(true);
     try {
-      const body: ReposicaoItemIn[] = linhas.map(([, it]) => ({ tipo: it.tipo, ref: it.sku, cor: it.cor, tamanho: it.tam, qtd: it.qtd }));
-      const r = await api.reposicaoCriar(body, observacao.trim() || undefined);
-      if (r.erro) { dialog.erro("Não consegui criar a reposição.", r.erro); setSalvando(false); return; }
-      dialog.sucesso(win?.modoPronto ? "Lançamento registrado (aguardando lançamento)." : "Reposição criada — segue pra produção interna.", r.aviso);
+      const body = linhas.map(([, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd }));
+      const r = await api.reposicaoProduzir(body, win?.modoPronto ? "pronto" : "produzir");
+      if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
+      dialog.sucesso(win?.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
       setWin(null); limpar(); carregarLista();
     } catch (e) { dialog.erro("Não consegui criar a reposição.", e instanceof Error ? e.message : undefined); }
     finally { setSalvando(false); }
@@ -168,14 +185,14 @@ export function Reposicao() {
             <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
             <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
           </div>
-          <div className="rp-body">
+          <div className="rp-body" tabIndex={0} ref={listaRef} onKeyDown={onListaKey} title="use ↑/↓ pra trocar de modelo · Enter vai pra quantidade">
             {carregando ? <div className="rp-empty">Carregando catálogo…</div>
               : erro ? <div className="rp-empty">{erro}</div>
               : modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
               : modelos.map((p) => { const n = selDoModelo(p.ref); const on = selModelo?.ref === p.ref; return (
-                <button key={p.ref} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
+                <div key={p.ref} ref={on ? selRowRef : undefined} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
                   {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
-                </button>); })}
+                </div>); })}
           </div>
         </div>
 
