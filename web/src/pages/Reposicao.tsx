@@ -103,7 +103,7 @@ export function Reposicao() {
 
   // Auto-atualiza o Histórico enquanto houver lote "Aguardando integração" (a ponte roda a cada ~2 min):
   // assim a situação/número do Pedido de Compra aparece sozinho, sem precisar clicar.
-  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao"), [lotes]);
+  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao" || l.status === "aguardando_recebimento"), [lotes]);
   useEffect(() => {
     if (aba !== "historico" || !temIntegrando) return;
     const t = setInterval(() => { carregarLotes(); carregarLista(); }, 15000);

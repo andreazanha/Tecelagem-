@@ -1841,6 +1841,34 @@ integracao.post("/reposicao-lote-integrado", async (c) => {
   return c.json({ ok: true, status: "aguardando_recebimento" });
 });
 
+// R3 — a ponte pergunta quais lotes estão "Aguardando recebimento" (pra conferir no Syntech se já
+// foram recebidos). Só leitura do nosso lado; devolve o número do Pedido de Compra de cada um.
+integracao.post("/reposicao-recebimento-pendentes", async (c) => {
+  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  type Row = { id: string; pc: string };
+  const lotes = ((await c.env.DB.prepare(
+    "SELECT id, COALESCE(syntech_pc_numero,'') AS pc FROM reposicao_lancamentos WHERE status='aguardando_recebimento' AND COALESCE(syntech_pc_numero,'') <> '' ORDER BY integrado_em ASC LIMIT 50"
+  ).all<Row>().catch(() => ({ results: [] as Row[] }))).results) || [];
+  return c.json({ lotes: lotes.map((l) => ({ lote_id: l.id, pc_numero: l.pc })) });
+});
+
+// R3 — a ponte avisa que um Pedido de Compra foi RECEBIDO no Syntech (entrada confirmada): o lote
+// passa pra 'entrada_confirmada'. NÃO mexe no estoque daqui — quem incorpora é o Syntech.
+integracao.post("/reposicao-lote-recebido", async (c) => {
+  const esperado = (c.env.INTEGRACAO_TOKEN || "").trim();
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!esperado || recebido !== esperado) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ lote_id?: string }>().catch(() => ({} as { lote_id?: string }));
+  const loteId = String(b.lote_id ?? "").trim();
+  if (!loteId) return c.json({ error: "lote_obrigatorio" }, 400);
+  await c.env.DB.prepare(
+    "UPDATE reposicao_lancamentos SET status='entrada_confirmada', recebido_em=datetime('now') WHERE id=? AND status='aguardando_recebimento'"
+  ).bind(loteId).run();
+  return c.json({ ok: true, status: "entrada_confirmada" });
+});
+
 // R2b — cria as OPs de estoque do módulo novo de Reposição. Uma OP por item (ref+cor+tamanho).
 //  • modo "produzir": a OP NASCE na produção (bloqueada no PCP, igual /producao-op) → esteira
 //    Tecelagem→…→Revisão→pronta. O card da Tecelagem é criado pelo garantirCards.
