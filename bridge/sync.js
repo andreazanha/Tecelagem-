@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.5";
+const PONTE_VERSAO = "2026-11-27.6";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1067,12 +1067,12 @@ async function rodadaReposicaoCompra(db) {
       const valorTotal = itens.reduce((s, it) => s + (Number(it.preco) || 0) * (Number(it.quant) || 0), 0);
 
       tr = await transacao(db);
-      // DIAGNÓSTICO TEMPORÁRIO (v*.5 — remover depois): descobre o nome REAL da coluna de unidade
-      // em ITENS_PED_COMPRA e um valor que já existe num item real. Lê só (não grava) e aborta.
+      // DIAGNÓSTICO TEMPORÁRIO (v*.6 — remover depois): o gatilho valida a unidade PELO PRODUTO.
+      // Mostra o COD_PROD enviado, se ele casa com PRODUTOS.CODIGO e qual a UNIDADE cadastrada lá.
       {
-        const dcols = await trQuery(tr, "SELECT TRIM(RDB$FIELD_NAME) AS F FROM RDB$RELATION_FIELDS WHERE RDB$RELATION_NAME='ITENS_PED_COMPRA' AND RDB$FIELD_NAME LIKE '%UNID%'", []);
-        const dsamp = await trQuery(tr, "SELECT FIRST 1 UNIDADE_PED FROM ITENS_PED_COMPRA WHERE COALESCE(UNIDADE_PED,'') <> '' ORDER BY ID DESC", []);
-        throw new Error("DIAG colsUNID=" + JSON.stringify((dcols || []).map((x) => x.F ?? x.f)) + " exUNIDADE_PED=" + JSON.stringify(dsamp));
+        const it0 = itens[0] || {};
+        const prod = await trQuery(tr, "SELECT FIRST 1 CODIGO, UNIDADE, INATIVO FROM PRODUTOS WHERE CODIGO = ?", [it0.cod_prod]);
+        throw new Error("DIAG cod_prod=" + JSON.stringify(it0.cod_prod) + " tam=" + JSON.stringify(it0.tamanho) + " produto=" + JSON.stringify(prod));
       }
       // 1) Cabeçalho do Pedido de Compra. A chave primária NUMERO volta no RETURNING.
       const ins = await trQuery(tr,
