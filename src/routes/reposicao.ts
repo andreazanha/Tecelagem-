@@ -218,7 +218,9 @@ reposicao.get("/catalogo", async (c) => {
         let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
         return { sku: ref, tipo: "avulso" as const, label: medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
-      }).filter((it) => it.codigo);
+        // SÓ cor+tamanho que EXISTE no cadastro do Syntech: saldoPeca != null = o item é sincronizado
+        // (tem registro no estoque do Syntech, mesmo saldo 0). Null = combinação que não existe → fora.
+      }).filter((it) => it.codigo && it.saldo != null);
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
     if (!coresItens.length) continue;
