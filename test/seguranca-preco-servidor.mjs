@@ -30,7 +30,7 @@ async function main() {
   // CNPJs exclusivos deste teste (dígitos) — evita colidir com clientes de OUTROS testes, que
   // o /pedido acharia primeiro (ele pega o 1º match por CNPJ).
   const CNPJ_SUL = "33.333.333/0001-33", DIG_SUL = "33333333000133";
-  const CNPJ_NORTE = "44.444.444/0001-44", DIG_NORTE = "44444444000144";
+  const CNPJ_NORTE = "66.666.666/0001-66", DIG_NORTE = "66666666000166";
 
   // --- limpa resíduos de execuções anteriores ---
   for (const r of ["8019C", "KT9999"]) sql(`DELETE FROM erp_produtos WHERE ref='${r}'`);

@@ -16,7 +16,7 @@ import { fotosProdutoDoPedido } from "../catalogo-fotos";
 import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
-import { gerarCatalogoSite } from "./integracao";
+import { gerarCatalogoSite, gerarDocSite } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 
@@ -1057,6 +1057,9 @@ loja.post("/pedido", async (c) => {
 // outros clientes: a última unidade some das opções assim que alguém a coloca no carrinho.
 // Só LÊ — não reserva nada. Nunca derruba a loja (em erro, devolve vazio).
 loja.get("/disponibilidade", async (c) => {
+  // SÓ com sessão: o estoque NÃO vai mais no HTML público — quem não está logado não vê saldo.
+  const sess = await sessaoLoja(c);
+  if (!sess) return c.json({ ok: false, itens: {} }, 401);
   try {
     await expirarCarrinhosVencidos(c.env).catch(() => 0); // solta carrinhos vencidos antes de medir
     const cat = await gerarCatalogoSite(c.env);
@@ -1064,6 +1067,50 @@ loja.get("/disponibilidade", async (c) => {
   } catch {
     return c.json({ ok: false, itens: {} });
   }
+});
+
+// PREÇOS DO CLIENTE — o preço NÃO vem mais no HTML público (qualquer um via as duas regiões no
+// código-fonte). A loja busca aqui, SÓ com sessão, e recebe apenas o preço da região do cliente
+// (rep recebe a referência = sul). Chave por linha = "cod|id_tamanho" → { p: preço, p0: preço
+// cheio p/ o riscado da Edição Limitada }. Cliente em análise/bloqueado recebe mapa vazio.
+loja.get("/precos", async (c) => {
+  const sess = await sessaoLoja(c);
+  if (!sess) return c.json({ erro: "nao_autorizado", relogar: true, precos: {} }, 401);
+  let regiao: "sul" | "norte" = "sul";
+  if (sess.tipo === "cliente") {
+    const cli = await c.env.DB.prepare(
+      "SELECT loja_regiao, uf, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status, COALESCE(bloqueado,0) AS bloqueado FROM clientes " +
+      "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
+    ).bind(sess.ref).first<{ loja_regiao: string | null; uf: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number }>();
+    // Só cliente liberado (e não bloqueado) vê preço.
+    if (!cli || Number(cli.bloqueado) === 1 || !clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) {
+      return c.json({ ok: true, regiao: "sul", precos: {} });
+    }
+    regiao = regiaoDoCliente(cli.loja_regiao, cli.uf);
+  }
+  // Rep é staff logado e atende clientes de qualquer região → recebe AS DUAS (p/p0 = sul,
+  // pn/pn0 = norte). Cliente recebe SÓ a região dele (só p/p0).
+  const ehRep = sess.tipo === "rep";
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const precos: Record<string, { p: number; p0: number; pn?: number; pn0?: number }> = {};
+  try {
+    const doc = await gerarDocSite(c.env);
+    const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
+    const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
+    const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
+    type L = { cod?: string; id_tamanho?: string; sul?: number; norte?: number; sul0?: number; norte0?: number };
+    for (const p of [...normais, ...limitada] as { grupos?: { linhas?: L[] }[] }[]) {
+      for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
+        const sul = Number(l.sul) || 0, sul0 = Number(l.sul0 ?? l.sul) || 0;
+        const norte = Number(l.norte) || 0, norte0 = Number(l.norte0 ?? l.norte) || 0;
+        const key = String(l.cod) + "|" + String(l.id_tamanho || "");
+        if (ehRep) precos[key] = { p: r2(sul), p0: r2(sul0), pn: r2(norte), pn0: r2(norte0) };
+        else if (regiao === "norte") precos[key] = { p: r2(norte), p0: r2(norte0) };
+        else precos[key] = { p: r2(sul), p0: r2(sul0) };
+      }
+    }
+  } catch { /* vazio em erro — não derruba a loja */ }
+  return c.json({ ok: true, regiao: ehRep ? "rep" : regiao, precos });
 });
 
 // STATUS DA RESERVA DO CARRINHO (Etapa 2) — fonte de verdade do PRAZO. Varre os vencidos e
@@ -1131,6 +1178,9 @@ loja.post("/carrinho-limpar", async (c) => {
 
 // Formas de pagamento (prazos do Syntech) — o rep escolhe uma antes de enviar o pedido.
 loja.get("/prazos", async (c) => {
+  // Só com sessão (o rep usa isso pra montar o pedido): não expõe as formas de pagamento ao público.
+  const sess = await sessaoLoja(c);
+  if (!sess) return c.json([], 401);
   const { results } = await c.env.DB.prepare(
     "SELECT codigo, descricao FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
   ).all<{ codigo: string; descricao: string }>();
