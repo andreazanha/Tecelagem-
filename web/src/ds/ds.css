@@ -105,6 +105,14 @@
 .ds-badge.ds-lock{ color:var(--ds-muted); background:var(--ds-raised); }
 .ds-chip-expl{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:var(--ds-purple); background:var(--ds-purple-soft); border:1px solid #e2d6ee; border-radius:5px; padding:2px 8px; }
 
+/* Abas de PÁGINA (pílulas teal) — ex.: módulo de Reposição */
+.ds-tabs2{ display:flex; gap:7px; margin:14px 0; flex-wrap:wrap; }
+.ds-tab2{ padding:9px 15px; border:1px solid var(--ds-line); background:#fff; border-radius:var(--ds-radius-sm); font:inherit; font-weight:600; font-size:13.5px; color:var(--ds-ink); cursor:pointer; white-space:nowrap; }
+.ds-tab2.ds-on{ background:var(--ds-teal); color:#fff; border-color:var(--ds-teal); }
+/* input de quantidade compacto (tabelas de seleção) */
+.ds-qi{ padding:6px 8px; border:1px solid var(--ds-line); border-radius:6px; font:inherit; font-size:13.5px; text-align:right; background:#fff; }
+.ds-qi:focus{ outline:none; border-color:var(--ds-teal); }
+
 /* Indicador de ETAPAS (janela única do pedido: Conferência → Configuração → Documentos → Aprovação) */
 .ds-steps{ display:flex; gap:6px; align-items:center; padding:11px 18px; border-bottom:1px solid var(--ds-line); background:var(--ds-raised); flex-wrap:wrap; }
 .ds-step{ display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; color:var(--ds-muted); }

@@ -199,6 +199,7 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/estoque-visao", icon: "📊", label: "Visão do Estoque", page: "pedidos" },
       { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
       { to: "/estoque-reposicao", icon: "📦", label: "Estoque & Reposição", page: "pedidos" },
+      { to: "/reposicao", icon: "🧶", label: "Reposição (novo)", func: "estoque.criar_reposicao" },
       { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
       { to: "/estoque-syntech", icon: "🔎", label: "Estoque do Syntech", page: "pedidos" },
       { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
