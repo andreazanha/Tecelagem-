@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type 
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
 import { verPdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
+import { JanelaPausa } from "../ds/JanelaPausa";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
@@ -226,6 +227,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [liberarCard, setLiberarCard] = useState<CardProducao | null>(null); // PCP: pedido a liberar
   const [wppCfg, setWppCfg] = useState(false); // Separação: cadastrar número do WhatsApp de estoque
   const [romaneioCorte, setRomaneioCorte] = useState<CardProducao | null>(null); // Corte: gerar romaneio
+  const [pausaCard, setPausaCard] = useState<CardProducao | null>(null); // pedido a pausar (abre a janela de motivo)
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO da Tecelagem (experimental, só admin). Preferência por-usuário no navegador —
@@ -404,12 +406,9 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     recarregar();
   }
 
-  // Pausar / retomar a tecelagem (para/continua o cronômetro; status segue 'fazendo').
-  async function pausarCard(c: CardProducao) {
-    try { const r = await api.pausarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
-    catch (e) { alert((e as Error).message); }
-    finally { recarregar(); }
-  }
+  // Pausar / retomar a produção (para/continua o cronômetro; status segue 'fazendo').
+  // Pausar abre a janela de MOTIVO (obrigatório) — o cronômetro só para após confirmar.
+  function pausarCard(c: CardProducao) { setPausaCard(c); }
   async function retomarCard(c: CardProducao) {
     try { const r = await api.retomarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
     catch (e) { alert((e as Error).message); }
@@ -579,6 +578,15 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       )}
 
       {wppCfg && <WppEstoqueModal onFechar={() => setWppCfg(false)} />}
+
+      {pausaCard && (
+        <JanelaPausa
+          card={pausaCard}
+          setor={cfg.setor}
+          onFechar={() => setPausaCard(null)}
+          onConfirmado={() => { setPausaCard(null); recarregar(); }}
+        />
+      )}
 
       {romaneioCorte && (
         <RomaneioModal

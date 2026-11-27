@@ -303,3 +303,31 @@
 .ds-dlg .ds-dt{ font-size:16px; font-weight:700; color:var(--ds-ink); }
 .ds-dlg .ds-db{ padding:4px 18px 16px 67px; font-size:13.5px; color:var(--ds-muted); line-height:1.5; }
 .ds-dlg .ds-df{ display:flex; justify-content:flex-end; gap:9px; padding:12px 16px; border-top:1px solid var(--ds-line); background:#fafbfd; }
+
+/* ── JANELA DE PAUSA (componente compartilhado) ──────────────────────────────
+   Centralizada (reusa .ds-dlg-bg como fundo). Título azul-marinho, motivos em
+   lista selecionável (laranja = situação de pausa), observação opcional. */
+.ds-pw{ width:452px; max-width:94vw; background:#fff; border:1px solid #b4bdcc; border-radius:var(--ds-radius); box-shadow:var(--ds-shadow-win); overflow:hidden; }
+.ds-pw .ds-df{ display:flex; justify-content:flex-end; gap:9px; padding:12px 16px; border-top:1px solid var(--ds-line); background:#fafbfd; }
+.ds-pw-t{ height:42px; background:var(--ds-navy); color:#fff; display:flex; align-items:center; gap:10px; padding:0 8px 0 15px; }
+.ds-pw-ic{ color:#f0b765; display:flex; } .ds-pw-tt{ font-size:14.5px; font-weight:600; }
+.ds-pw-x{ margin-left:auto; width:30px; height:28px; display:flex; align-items:center; justify-content:center; color:#aeb9cc; border:0; background:transparent; border-radius:6px; cursor:pointer; }
+.ds-pw-x:hover{ background:var(--ds-navy-2); color:#fff; } .ds-pw-x:disabled{ cursor:default; opacity:.5; }
+.ds-pw-sub{ padding:11px 18px; border-bottom:1px solid var(--ds-line); background:#fafbfd; font-size:13px; color:var(--ds-muted); }
+.ds-pw-sub b{ color:var(--ds-ink); font-weight:700; }
+.ds-pw-b{ padding:16px 18px; }
+.ds-pw-lbl{ font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--ds-faint); margin:0 0 9px; }
+.ds-pw-lbl .req{ color:var(--ds-red); } .ds-pw-lbl .opt{ color:var(--ds-faint); font-weight:600; letter-spacing:0; text-transform:none; }
+.ds-pw-mot{ display:flex; flex-direction:column; gap:8px; margin-bottom:17px; }
+.ds-pw-load{ font-size:13px; color:var(--ds-muted); padding:10px 2px; line-height:1.45; }
+.ds-pw-op{ display:flex; align-items:center; gap:11px; height:44px; padding:0 13px; border:1px solid var(--ds-line); border-radius:8px; cursor:pointer; background:#fff; font:inherit; font-size:14px; font-weight:500; color:var(--ds-ink-2); text-align:left; }
+.ds-pw-op:hover{ border-color:#c3cbd7; }
+.ds-pw-op .rad{ width:18px; height:18px; border-radius:50%; border:2px solid #c3cbd7; flex:0 0 auto; position:relative; }
+.ds-pw-op.on{ border-color:var(--ds-orange); background:var(--ds-orange-soft); color:var(--ds-ink); font-weight:600; }
+.ds-pw-op.on .rad{ border-color:var(--ds-orange); } .ds-pw-op.on .rad::after{ content:""; position:absolute; inset:3px; border-radius:50%; background:var(--ds-orange); }
+.ds-pw-obs{ width:100%; min-height:62px; resize:vertical; border:1px solid var(--ds-line); border-radius:8px; padding:9px 11px; font:inherit; font-size:13.5px; color:var(--ds-ink); background:#fff; }
+.ds-pw-obs::placeholder{ color:var(--ds-faint); } .ds-pw-obs:focus{ outline:2px solid var(--ds-teal-line); outline-offset:-1px; }
+.ds-pw-hint{ font-size:12px; color:var(--ds-faint); margin-top:9px; display:flex; align-items:center; gap:6px; }
+.ds-pw-erro{ font-size:12.5px; color:var(--ds-red); font-weight:600; margin-top:9px; }
+.ds-btn.ds-pausa{ background:var(--ds-orange); color:#fff; border-color:var(--ds-orange); }
+.ds-btn.ds-pausa:hover{ background:#c0730b; } .ds-btn.ds-pausa:disabled{ opacity:.55; cursor:default; }

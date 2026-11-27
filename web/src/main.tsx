@@ -67,6 +67,7 @@ import { ComprasMateriais } from "./pages/Cadastros";
 import { OrdensCompra } from "./pages/OrdensCompra";
 import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
+import MotivosPausa from "./pages/MotivosPausa";
 import ImagensLoja from "./pages/ImagensLoja";
 import AuditoriaCatalogo from "./pages/AuditoriaCatalogo";
 import "./ds/ds.css"; // Design System (folha central) — base do visual; ver DESIGN_SYSTEM.md
@@ -162,6 +163,7 @@ const NOMES_ROTA: Record<string, string> = {
   "treinar-bia": "Treinar Bia", "setores-atendimento": "Setores", "painel-atendimento": "Painel",
   romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Pedidos da Loja", "reservas-protegidas": "Reservas",
   "estoque-syntech": "Estoque Syntech", catalogo: "Catálogo", "config-loja": "Configurar Catálogo",
+  "config-pausas": "Motivos de pausa",
   "imagens-loja": "Imagens da Loja", "auditoria-catalogo": "Auditoria", acessos: "Acessos",
   producao: "Produção", "controle-tecelagem": "Controle Tecelagem", passadoria: "Passadoria",
   corte: "Corte", costura: "Costura", revisao: "Revisão", estoque: "Estoque", "fio-por-cor": "Fio por Cor",
@@ -238,6 +240,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/diag-syntech" element={<Protegido admin><DiagSyntech /></Protegido>} />
           <Route path="/catalogo" element={<Protegido page={["catalogo", "produtos", "comercial", "pedidos", "atendimento"]}><Catalogo /></Protegido>} />
           <Route path="/config-loja" element={<Protegido admin><ConfigLoja /></Protegido>} />
+          <Route path="/config-pausas" element={<Protegido admin><MotivosPausa /></Protegido>} />
           <Route path="/imagens-loja" element={<Protegido admin><ImagensLoja /></Protegido>} />
           <Route path="/auditoria-catalogo" element={<Protegido admin><AuditoriaCatalogo /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
