@@ -51,6 +51,9 @@ export interface Env {
   // Definida como SEGREDO do ambiente (não vai no código). A ponte envia no header
   // X-Integracao-Token; se não bater (ou não estiver definida), a entrada é recusada.
   INTEGRACAO_TOKEN?: string;
+  // SEGUNDO token da ponte, SÓ para ROTAÇÃO sem parar: durante a troca, o sistema aceita
+  // INTEGRACAO_TOKEN e INTEGRACAO_TOKEN_2 ao mesmo tempo. Fora da troca, fica vazio/ausente.
+  INTEGRACAO_TOKEN_2?: string;
   // Conta de serviço do Firebase (projeto bigtricot-catalogo) para escrever o
   // catálogo no site. É o JSON inteiro da chave, guardado como SEGREDO no
   // Cloudflare. Nunca vai no código/repositório.
