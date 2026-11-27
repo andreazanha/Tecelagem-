@@ -39,10 +39,10 @@ const tokenDe = (tabela, id) => (sql(`SELECT acesso_token FROM ${tabela} WHERE i
 function semear() {
   sql("DELETE FROM clientes WHERE id IN ('segA','segB','segC')");
   sql("DELETE FROM representantes WHERE id IN ('segRepA')");
-  sql(`INSERT INTO clientes (id,nome,cnpj,senha_hash,acesso_token,codigo_erp,loja_status) VALUES
-    ('segA','SEG_CLI_A_SEM_SENHA','11.111.111/0001-11',NULL,NULL,'','aprovado'),
-    ('segB','SEG_CLI_B_COM_SENHA','22.222.222/0001-22','pbkdf2$100000$AAAA$AAAA',NULL,'','aprovado'),
-    ('segC','SEG_CLI_C_COM_TOKEN','33.333.333/0001-33',NULL,'SEGTOKENabc123','','aprovado')`);
+  sql(`INSERT INTO clientes (id,nome,cnpj,senha_hash,acesso_token,acesso_token_em,codigo_erp,loja_status) VALUES
+    ('segA','SEG_CLI_A_SEM_SENHA','11.111.111/0001-11',NULL,NULL,NULL,'','aprovado'),
+    ('segB','SEG_CLI_B_COM_SENHA','22.222.222/0001-22','pbkdf2$100000$AAAA$AAAA',NULL,NULL,'','aprovado'),
+    ('segC','SEG_CLI_C_COM_TOKEN','33.333.333/0001-33',NULL,'SEGTOKENabc123',datetime('now'),'','aprovado')`);
   sql(`INSERT INTO representantes (id,nome,email,senha_hash,ativo,acesso_token) VALUES
     ('segRepA','SEG_REP_A_SEM_SENHA','segrepa@test.com',NULL,1,NULL)`);
 }

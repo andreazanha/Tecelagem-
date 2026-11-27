@@ -478,7 +478,7 @@ clientes.post("/gerar-acesso-loja", async (c) => {
   // Gerar o link = o gestor confirma que é cliente nosso → grava região + prazo e já LIBERA
   // (vê preços). Não mexe no loja_criar_erp (não cria no Syntech aqui). 'recusado' não reativa.
   await c.env.DB.prepare(
-    "UPDATE clientes SET acesso_token=?, loja_regiao=?, loja_cod_prazo=?, loja_status=CASE WHEN COALESCE(loja_status,'') <> 'recusado' THEN 'aprovado' ELSE loja_status END WHERE id=?"
+    "UPDATE clientes SET acesso_token=?, acesso_token_em=datetime('now'), loja_regiao=?, loja_cod_prazo=?, loja_status=CASE WHEN COALESCE(loja_status,'') <> 'recusado' THEN 'aprovado' ELSE loja_status END WHERE id=?"
   ).bind(token, regiao, codPrazo, cli.id).run();
   const origin = new URL(c.req.url).origin;
   const link = `${origin}/api/integracao/loja?acesso=${token}`;
@@ -498,7 +498,7 @@ clientes.post("/gerar-acesso-rep", async (c) => {
   const alfabeto = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   const aleat = new Uint8Array(10); crypto.getRandomValues(aleat);
   let token = ""; for (const n of aleat) token += alfabeto[n % alfabeto.length];
-  await c.env.DB.prepare("UPDATE representantes SET acesso_token=? WHERE id=?").bind(token, id).run();
+  await c.env.DB.prepare("UPDATE representantes SET acesso_token=?, acesso_token_em=datetime('now') WHERE id=?").bind(token, id).run();
   // Link curto e com domínio da loja. Usa ?c=CODIGO (query) em vez de /CODIGO no
   // caminho, pra funcionar só com o index.html da pasta /r/ (sem depender do .htaccess).
   const link = `https://vendas.bigtricot.com.br/r/?c=${token}`;

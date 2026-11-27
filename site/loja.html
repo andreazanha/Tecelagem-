@@ -2574,16 +2574,17 @@
           .catch(function(){ aplicarRep(repJa, []); });
         return;
       }
-      fetch("/api/loja/rep-acesso?token="+encodeURIComponent(rtok))
+      try{ history.replaceState(null,"",location.pathname+"?rep=1"); }catch(e){}   // tira o token da barra (mantém o modo rep)
+      fetch("/api/loja/rep-acesso",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:rtok})})
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
         .then(function(res){
           if(res.ok && res.j.ok){
             // Já tem senha → login normal do rep (não fica pedindo pra criar de novo).
             // Só cai em "criar senha" no 1º acesso (ainda sem senha).
-            if(res.j.tem_senha){ try{ history.replaceState(null,"",location.pathname+"?rep=1"); }catch(e){} mostrarRepView(); }
+            if(res.j.tem_senha){ mostrarRepView(); }
             else { TOKEN_REP=rtok; mostrarCriarSenha(res.j.nome, ""); }
           }
-          else { mostrarRepView(); }   // link inválido/expirado → login do rep (ele pode pedir um novo)
+          else { if(res.j&&res.j.erro==="link_expirado"){ try{ alert(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarRepView(); }   // inválido/expirado → login do rep (pede novo)
         })
         .catch(function(){ mostrarRepView(); });
       return;
@@ -2605,13 +2606,14 @@
     var tok=""; try{ tok=qs?(qs.get("acesso")||""):""; }catch(e){}
     if(tok){
       TOKEN_ACESSO=tok;
-      fetch("/api/loja/acesso?token="+encodeURIComponent(tok))
+      try{ history.replaceState(null,"",location.pathname); }catch(e){}   // tira o token da barra/histórico (antes de validar)
+      fetch("/api/loja/acesso",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:tok})})
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
         .then(function(res){
           if(res.ok && res.j.ok){
             if(res.j.tem_senha){ TOKEN_ACESSO=""; mostrarEnt(); abrirEntrada(); }   // já tem senha → login normal
             else { mostrarCriarSenha(res.j.nome, res.j.cnpj_mascara); }               // 1º acesso → cria senha
-          } else { TOKEN_ACESSO=""; mostrarEnt(); abrirEntrada(); }
+          } else { TOKEN_ACESSO=""; if(res.j&&res.j.erro==="link_expirado"){ try{ alert(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarEnt(); abrirEntrada(); }   // inválido/expirado → login (pede novo)
         })
         .catch(function(){ TOKEN_ACESSO=""; abrirEntrada(); });
       return;
