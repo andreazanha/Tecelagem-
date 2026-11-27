@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.2";
+const PONTE_VERSAO = "2026-11-27.3";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1082,8 +1082,8 @@ async function rodadaReposicaoCompra(db) {
       // 2) Itens (ID = NUMERO do pedido). QUANT_PEDIDO/PRECO_PED espelham QUANT_PED/PRECO.
       for (const it of itens) {
         await trQuery(tr,
-          `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
-           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
+          `INSERT INTO ITENS_PED_COMPRA (ID, COD_PROD, TIPO, PRECO, QUANT_PED, QUANT_ENTR, TAMANHO, UNIDADE, UNIDADE_PED, QUANT_PEDIDO, PRECO_PED, PERC_IMPOSTO, VALOR_IMPOSTO, PERC_IMPOSTO2, VALOR_IMPOSTO2, SOMA_IMPOSTO2)
+           VALUES (?, ?, 3, ?, ?, 0, ?, 'UN', 'UN', ?, ?, 0, 0, 0, 0, 'S')`,
           [numero, it.cod_prod, Number(it.preco) || 0, Number(it.quant) || 0, it.tamanho, Number(it.quant) || 0, Number(it.preco) || 0]);
       }
       // 3) Cores (NUMERO = NUMERO do pedido). A soma das cores = QUANT_PED do item.
