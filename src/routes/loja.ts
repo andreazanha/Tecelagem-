@@ -347,8 +347,13 @@ loja.post("/definir-senha", async (c) => {
   }
   // Token de link é de USO ÚNICO: some depois de criar a senha (não reaproveita o mesmo link).
   if (viaToken) await c.env.DB.prepare("UPDATE clientes SET acesso_token=NULL WHERE id=?").bind(cli.id).run().catch(() => {});
+  // Já cria a SESSÃO e devolve o token (igual ao login). Essencial no iframe do iPhone, onde o
+  // cookie de terceiro é bloqueado: sem o token, o 1º acesso pelo link ficaria "logado" na tela
+  // mas sem sessão (preço/checkout dariam 401). O front guarda o token e manda no X-Loja-Sessao.
+  const tokenSess = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj), cli.nome || null);
+  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
   return c.json({
-    ok: true, nome: cli.nome || "", cnpj: soDigitos(cli.cnpj), regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, sessao: tokenSess, nome: cli.nome || "", cnpj: soDigitos(cli.cnpj), regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, statusFinal, cli.rep_codigo),
     status: statusFinal,
   });
@@ -493,7 +498,10 @@ loja.post("/rep-definir-senha", async (c) => {
   await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, rep.id).run();
   // Token de link é de USO ÚNICO: some depois de criar a senha.
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
-  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  // Cria a SESSÃO e devolve o token (igual ao login) — p/ funcionar no iframe do iPhone (sem cookie).
+  const tokenSess = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
+  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
+  return c.json({ ok: true, sessao: tokenSess, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Código curto (10 chars, sem caracteres ambíguos) para o link de acesso/redefinição.
