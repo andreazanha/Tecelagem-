@@ -66,11 +66,25 @@ async function main() {
     const h = (sql("SELECT senha_hash FROM clientes WHERE id='lnkE'")[0] || {}).senha_hash;
     check("/definir-senha token expirado → 403 e NÃO grava senha", status === 403 && j && j.erro === "link_expirado" && h == null, "status=" + status + " erro=" + (j && j.erro) + " hash=" + (h ? "SET" : "null"));
   }
-  // 7) /definir-senha com token fresco GRAVA a senha e o token vira USO ÚNICO (some)
+  // 7) /definir-senha com token fresco GRAVA a senha, vira USO ÚNICO e JÁ DEVOLVE a sessão (token).
+  //    O token de sessão tem que autenticar SEM cookie (caso do iframe no iPhone).
   {
     const { status, j } = await req("POST", "/api/loja/definir-senha", { token: "TOKCLIFRESH01", nova: "12345678" });
     const row = sql("SELECT senha_hash, acesso_token FROM clientes WHERE id='lnkF'")[0] || {};
     check("/definir-senha token fresco grava senha e zera o token (uso único)", status < 400 && j && j.ok === true && !!row.senha_hash && row.acesso_token == null, "status=" + status + " hash=" + (row.senha_hash ? "SET" : "null") + " token=" + (row.acesso_token || "null"));
+    check("/definir-senha já devolve a sessão (token) — essencial no iframe", !!(j && j.sessao), "sessao=" + (j && j.sessao ? "SET" : "falta"));
+    // o token de sessão autentica /sessao SÓ pelo cabeçalho (sem cookie)
+    const sessTok = j && j.sessao;
+    const r = sessTok ? await fetch(BASE + "/api/loja/sessao", { headers: { "X-Loja-Sessao": sessTok } }).then((x) => x.json()).catch(() => null) : null;
+    check("sessão do /definir-senha autentica sem cookie (só cabeçalho)", !!(r && r.ok === true), "ok=" + (r && r.ok));
+  }
+  // 7b) /rep-definir-senha com token fresco também devolve sessão que autentica sem cookie
+  {
+    const { j } = await req("POST", "/api/loja/rep-definir-senha", { token: "TOKREPFRESH01", nova: "12345678" });
+    const sessTok = j && j.sessao;
+    check("/rep-definir-senha devolve sessão (token)", !!sessTok, "sessao=" + (sessTok ? "SET" : "falta"));
+    const r = sessTok ? await fetch(BASE + "/api/loja/rep-carteira", { headers: { "X-Loja-Sessao": sessTok } }).then((x) => x.json()).catch(() => null) : null;
+    check("sessão do rep autentica rep-carteira sem cookie", !!(r && r.ok === true && r.rep && r.rep.id === "lnkRF"), "ok=" + (r && r.ok) + " rep=" + (r && r.rep && r.rep.id));
   }
 
   // 8) config loja_link_validade_min ajusta a janela (1 min → token de 2 min vira expirado)

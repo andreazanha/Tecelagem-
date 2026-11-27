@@ -1641,8 +1641,7 @@
   window.__fecharPed=function(){ document.getElementById("pedModal").classList.remove("show","pd2mode"); document.body.style.overflow="hidden"; };
   // Baixa o PDF do pedido DIRETO (dl=1 → attachment), sem abrir visualizador/impressora.
   window.baixarPedidoPdf=function(id){
-    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1";  /* dono conferido pela sessão */
-    var a=document.createElement("a"); a.href=url; a.download="pedido-"+String(id).slice(0,8)+".pdf"; document.body.appendChild(a); a.click(); setTimeout(function(){ try{a.remove();}catch(e){} },200);
+    abrirPdfPedido(id);  /* fetch→blob em aparelho de toque (funciona no iframe do iPhone, leva a sessão) */
   };
   // CLIENTE cancela o próprio pedido (enquanto "Aguardando aprovação"). Devolve o estoque.
   window.__cancelarPedido=function(id){
@@ -1826,6 +1825,19 @@
       var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=nomeArq; document.body.appendChild(a); a.click(); a.remove();
       try{ setTimeout(function(){ URL.revokeObjectURL(a.href); },5000); }catch(e){}
     });
+  }
+  // Baixa/abre o PDF via fetch→blob (leva o X-Loja-Sessao pelo wrapper). No iframe do iPhone o
+  // cookie de terceiro é bloqueado, então navegar direto pro /pedido-pdf daria 401 — por isso em
+  // aparelho de TOQUE a gente busca com sessão e abre o blob. No desktop (com cookie) abre direto.
+  function abrirPdfPedido(id){
+    var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1";
+    var nomeArq="pedido-"+String(id).slice(0,8)+".pdf";
+    if(!ehDispositivoToque()){ var a=document.createElement("a"); a.href=url; a.download=nomeArq; document.body.appendChild(a); a.click(); setTimeout(function(){ try{a.remove();}catch(e){} },200); return; }
+    fetch(url).then(function(r){ if(!r.ok) throw new Error("pdf"); return r.blob(); }).then(function(blob){
+      var burl=URL.createObjectURL(blob);
+      try{ if(!window.open(burl,"_blank")){ var a=document.createElement("a"); a.href=burl; a.download=nomeArq; document.body.appendChild(a); a.click(); a.remove(); } }catch(e){ location.href=burl; }
+      try{ setTimeout(function(){ URL.revokeObjectURL(burl); },8000); }catch(e){}
+    }).catch(function(){ try{ window.open(url,"_blank"); }catch(e){ location.href=url; } });
   }
   function repGerarPdfEnviar(){
     if(!CART.length) return;
@@ -2257,7 +2269,7 @@
     return '<div class="rped-body">'+grid+tbl+acoes+'</div>';
   }
   // Baixar o PDF DIRETO (dl=1 → download, sem abrir visualizador/impressora).
-  window.__repPedPdf=function(id){ var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1"; var a=document.createElement("a"); a.href=url; a.download="pedido-"+String(id).slice(0,8)+".pdf"; document.body.appendChild(a); a.click(); setTimeout(function(){ try{a.remove();}catch(e){} },200); };
+  window.__repPedPdf=function(id){ abrirPdfPedido(id); };  /* fetch→blob no toque (iframe do iPhone leva a sessão) */
   // Recompõe um item salvo (cod/medida/cor) nas chaves do catálogo (pid/grupo/id_tamanho/corId),
   // pra ele casar com o catálogo ao reabrir (somar quantidade ao adicionar o mesmo produto de novo).
   function reconstruirItemCart(it){
