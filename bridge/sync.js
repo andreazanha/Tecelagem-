@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.7";
+const PONTE_VERSAO = "2026-11-27.8";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1108,6 +1108,41 @@ async function rodadaReposicaoCompra(db) {
     }
   }
 }
+// R3 — Entrada confirmada: pergunta ao worker quais lotes estão "Aguardando recebimento" e, pra cada
+// um, LÊ no Syntech (só SELECT) se o Pedido de Compra já foi recebido (quantidade entregue >= pedida).
+// Quando sim, avisa o worker pra marcar o lote como "Entrada confirmada". NÃO escreve nada no Syntech.
+async function rodadaReposicaoRecebimento(db) {
+  const base = CONFIG.api.base.replace(/\/+$/, "");
+  let lotes = [];
+  try {
+    const r = await fetch(base + "/api/integracao/reposicao-recebimento-pendentes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: "{}",
+    });
+    if (!r.ok) return;
+    const j = await r.json().catch(() => ({}));
+    lotes = Array.isArray(j.lotes) ? j.lotes : [];
+  } catch (e) { log("! reposição→recebimento: não busquei pendentes —", e.message); return; }
+  if (!lotes.length) return;
+  for (const lote of lotes) {
+    const num = Math.trunc(Number(lote.pc_numero) || 0);
+    if (!num) continue;
+    try {
+      const rs = await query(db, "SELECT COALESCE(SUM(QUANT_PED),0) AS PED, COALESCE(SUM(QUANT_ENTR),0) AS ENT FROM ITENS_PED_COMPRA WHERE ID = ?", [num]);
+      const ped = rs && rs[0] ? Number(rs[0].PED) || 0 : 0;
+      const ent = rs && rs[0] ? Number(rs[0].ENT) || 0 : 0;
+      if (ped > 0 && ent >= ped) {
+        await fetch(base + "/api/integracao/reposicao-lote-recebido", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+          body: JSON.stringify({ lote_id: lote.lote_id }),
+        });
+        log(`  ✓ lote ${lote.lote_id}: Pedido de Compra ${num} RECEBIDO (${ent}/${ped}) → entrada confirmada`);
+      }
+    } catch (e) { /* pula; tenta de novo na próxima rodada */ }
+  }
+}
 // Lê o STATUS/CANC atual (no Syntech) dos pedidos da loja que estão 'enviado' e devolve pro
 // worker. Só LEITURA no Firebird (SELECT). O worker usa isso pra soltar a reserva quando o
 // pedido é FATURADO (estoque já baixou) ou CANCELADO, e pra mostrar o número do status no painel.
@@ -1481,6 +1516,8 @@ async function rodada() {
     try { await rodadaGravarPedidos(db); } catch (e) { log("! loja→ERP:", e.message); }
     // R3: cria o Pedido de Compra no Syntech pros lotes de reposição (DESLIGADO por padrão no servidor).
     try { await rodadaReposicaoCompra(db); } catch (e) { log("! reposição→compra:", e.message); }
+    // R3: marca "Entrada confirmada" quando o Pedido de Compra for recebido no Syntech (só leitura).
+    try { await rodadaReposicaoRecebimento(db); } catch (e) { log("! reposição→recebimento:", e.message); }
     // Espelha as formas de pagamento (PRAZO) e cria os clientes aprovados no Syntech (Fase S).
     try { await rodadaPrazos(db); } catch (e) { log("! prazos:", e.message); }
     try { await rodadaGravarClientes(db); } catch (e) { log("! clientes→ERP:", e.message); }
