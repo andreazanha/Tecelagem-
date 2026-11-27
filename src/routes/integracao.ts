@@ -3666,6 +3666,19 @@ export async function construirLojaHtml(env: Env, repPortal = false): Promise<st
       whatsapp = String(w?.valor || "").replace(/\D+/g, "");
     } catch { whatsapp = ""; }
     dados = { produtos: [...normais, ...limitada], banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
+    // 🔒 SEGURANÇA: preço e estoque NÃO vão no HTML público (qualquer visitante via as duas
+    // regiões e o saldo no código-fonte). A estrutura (produtos/cores/tamanhos/seções/flags
+    // _kit/_edicao_limitada) continua. O preço vem de /api/loja/precos e o estoque de
+    // /api/loja/disponibilidade — ambos SÓ com sessão e só o que é do cliente.
+    for (const p0 of dados.produtos) {
+      const p = p0 as { grupos?: { linhas?: Record<string, unknown>[] }[] } & Record<string, unknown>;
+      if (!p || typeof p !== "object") continue;
+      delete p.estoque_geral;
+      for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
+        if (l && typeof l === "object") { delete l.sul; delete l.norte; delete l.sul0; delete l.norte0; }
+      }
+    }
+    dados.estoque = { atualizadoMs: 0, itens: {} };
   }
   const json = JSON.stringify(dados).split("<").join("\\u003c").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029");
   let inject = `<script>window.__DADOS__=${json};</script>`;

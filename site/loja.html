@@ -795,6 +795,9 @@
   var CORES = {}; (D.banco_cores||[]).forEach(function(c){CORES[c.id]=c;});
   var TAM = {}; (D.banco_tamanhos||[]).forEach(function(t){TAM[t.id]=t;});
   var EST = (D.estoque&&D.estoque.itens)?D.estoque.itens:{};
+  // PREÇO não vem mais no HTML: é buscado em /api/loja/precos (só com sessão, só a região do
+  // cliente) e guardado aqui por chave "cod|id_tamanho" → { p: preço, p0: preço cheio (riscado) }.
+  var PRECOS = {};
   var regiao = "sul";
   var LIBERADO = false;   // pode ver preços e comprar? (cliente aprovado / já é nosso)
   var filtroTxt = "";
@@ -813,21 +816,37 @@
   function brl(v){ v=Number(v)||0; return "R$ "+v.toFixed(2).replace(".",","); }
   // Preço só aparece pra cliente LIBERADO. Em análise, mostra um cadeado no lugar.
   function precoVis(v){ return LIBERADO ? brl(v) : '<span style="color:#b08968">🔒</span>'; }
-  function precoLinha(l){ return Number(regiao==="norte"? l.norte : l.sul)||0; }
+  // Preço da linha, lido do PRECOS (buscado após login). Sem login/sem carregar → 0 (mostra 🔒).
+  // Cliente recebe só a região dele (p/p0). Rep recebe as duas (pn/pn0 = norte) e escolhe por
+  // 'regiao' (que acompanha o cliente que ele está atendendo).
+  function precoDe(l){ var e=l&&PRECOS[String(l.cod)+"|"+String(l.id_tamanho||"")]; return e||null; }
+  function precoLinha(l){ var e=precoDe(l); if(!e) return 0; if(regiao==="norte"&&e.pn!=null) return Number(e.pn)||0; return Number(e.p)||0; }
   // Preço CHEIO da linha (antes do desconto da Edição Limitada). Cai no próprio preço quando
-  // não há desconto (sul0/norte0 ausentes), então nunca risca sem motivo.
-  function precoLinha0(l){ return Number(regiao==="norte"? (l.norte0||l.norte) : (l.sul0||l.sul))||0; }
+  // não há desconto (p0 ausente/igual), então nunca risca sem motivo.
+  function precoLinha0(l){ var e=precoDe(l); if(!e) return 0; if(regiao==="norte"&&e.pn!=null) return Number(e.pn0||e.pn)||0; return Number(e.p0||e.p)||0; }
   // Preço da linha COM o "de/por": risca o cheio e destaca o com desconto quando o cheio é maior.
   function precoVisL(l){
     if(!LIBERADO) return '<span style="color:#b08968">🔒</span>';
     var v=precoLinha(l), o=precoLinha0(l);
+    if(v<=0) return '<span style="opacity:.5">…</span>';   // preço ainda carregando do servidor
     if(o>v) return '<s style="color:#9c7b4a;font-weight:600">'+brl(o)+'</s> <b style="color:#b45309">'+brl(v)+'</b>';
     return brl(v);
   }
   function menorPreco(p){ var m=Infinity; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){var v=precoLinha(l); if(v>0&&v<m)m=v;});}); return m===Infinity?0:m; }
   // Menor preço CHEIO (antes do desconto) — pro card mostrar "de X por Y" na Edição Limitada.
   function menorPreco0(p){ var m=Infinity; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){var v=precoLinha0(l); if(v>0&&v<m)m=v;});}); return m===Infinity?0:m; }
-  function estoqueProduto(p){ var tot=Number(p.estoque_geral)||0; return tot; }
+  // Estoque do produto p/ o SELO do card: o total não vem mais no HTML. Deriva do EST (ao vivo,
+  // de /api/loja/disponibilidade, só com sessão): retorna >0 se houver QUALQUER saldo nas linhas
+  // do produto. Só KT/ED têm EST; sob encomenda não entra aqui. Usado só como "tem/não tem".
+  function estoqueProduto(p){
+    if(!temLimiteEstoque(p)) return 0;
+    var achou=0;
+    (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){
+      var m=EST[l.cod]; if(!m) return;
+      Object.keys(m).forEach(function(tk){ var byc=m[tk]; if(byc&&typeof byc==="object") Object.keys(byc).forEach(function(cid){ if((Number(byc[cid])||0)>0) achou=1; }); });
+    });});
+    return achou;
+  }
   function inicial(nome){ return (String(nome||"?").trim()[0]||"?").toUpperCase(); }
   function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
   function findProd(id){ return PRODUTOS.filter(function(x){return String(x.id)===String(id);})[0]; }
@@ -1316,6 +1335,17 @@
 
   // Relê a disponibilidade ao vivo (saldo − TODAS as reservas ativas) e redesenha o produto aberto.
   var _dispBusy=false;
+  // Busca o preço da região do cliente (só com sessão) e re-renderiza. Sem sessão/em análise,
+  // o servidor devolve {precos:{}} e tudo segue com 🔒. Nunca derruba a loja em erro.
+  var _precosBusy=false;
+  function carregarPrecos(){
+    if(_precosBusy) return Promise.resolve();
+    _precosBusy=true;
+    return fetch("/api/loja/precos").then(function(r){return r.json();}).then(function(d){
+      if(d && d.precos && typeof d.precos==="object"){ PRECOS=d.precos; render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe(); }
+    }).catch(function(){}).then(function(){ _precosBusy=false; });
+  }
+
   function atualizarDisponibilidade(){
     if(_dispBusy) return Promise.resolve();
     _dispBusy=true;
@@ -1902,7 +1932,11 @@
     document.body.style.overflow="";
     atualizarAvisoLib();
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
-    if(LIBERADO){ try{ atualizarStatusReserva(); }catch(e){} } // retoma a contagem da reserva ao entrar
+    if(LIBERADO){
+      try{ carregarPrecos(); }catch(e){}        // preço agora vem do servidor (só a região do cliente)
+      try{ atualizarDisponibilidade(); }catch(e){} // estoque ao vivo (estoque saiu do HTML público)
+      try{ atualizarStatusReserva(); }catch(e){}   // retoma a contagem da reserva ao entrar
+    }
   }
   // Faixa de aviso no topo pra cliente em análise (preços/pedidos ainda bloqueados).
   function atualizarAvisoLib(){
@@ -2038,6 +2072,7 @@
     document.getElementById("repNome").textContent=rep.nome||"";
     document.getElementById("repOla").textContent=(String(rep.nome||"").split(" ")[0]||"");
     document.getElementById("repTileCount").textContent=REP_CLIENTES.length+" cliente"+(REP_CLIENTES.length===1?"":"s");
+    try{ carregarPrecos(); }catch(e){}   // preço vem do servidor; p/ o rep traz as duas regiões
     __repHome();
   }
   // Mini painel de vendas: busca os números reais do rep e desenha o gráfico de barras.
