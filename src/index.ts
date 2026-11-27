@@ -76,6 +76,23 @@ const ORIGENS_OK = new Set([
   "https://cadastro.bigtricot.com.br",   // auto-cadastro da loja
   "https://rolagem-de-fase.andre-sellmac.workers.dev", // app da equipe / desktop
 ]);
+// ── CABEÇALHOS DE SEGURANÇA em TODA resposta (API + SPA + estáticos) ──────────
+// nosniff: o navegador não "adivinha" o tipo do conteúdo. frame-ancestors: só a área do rep e o
+// app da equipe podem embutir num iframe (no lugar do X-Frame-Options, que não aceita 2 domínios).
+// no-referrer: não vaza a URL (que pode ter token) pra outros sites. HSTS: sempre HTTPS.
+app.use("*", async (c, next) => {
+  await next();
+  try {
+    // Reembrulha a resposta com uma cópia MUTÁVEL dos cabeçalhos (set direto nem sempre persiste
+    // em respostas de assets/SPA) e adiciona os cabeçalhos de segurança.
+    const h = new Headers(c.res.headers);
+    h.set("X-Content-Type-Options", "nosniff");
+    h.set("Referrer-Policy", "no-referrer");
+    h.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    h.set("Content-Security-Policy", "frame-ancestors 'self' https://vendas.bigtricot.com.br https://sistema.bigtricot.com.br");
+    c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers: h });
+  } catch { /* não quebra a resposta se algo der errado */ }
+});
 app.use("/api/*", cors({
   origin: (o) => (o && ORIGENS_OK.has(o) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
   allowHeaders: ["Content-Type", "Authorization", "X-Auth-Token", "X-Integracao-Token"],

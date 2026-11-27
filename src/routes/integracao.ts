@@ -2106,6 +2106,13 @@ integracao.get("/diag-produto", async (c) => {
 // nomes duplicados). Aberto sem login (só dados de catálogo, nada sensível), igual aos
 // outros diag. Lido em /api/integracao/diag-auditoria (?format=json pro JSON cru).
 integracao.get("/diag-auditoria", async (c) => {
+  // Auditoria é sensível (lista produtos/estoque/receitas) → exige ADMIN logado (ou o token da ponte).
+  const espAud = (c.env.INTEGRACAO_TOKEN || "").trim();
+  const recAud = (c.req.header("X-Integracao-Token") || c.req.query("token") || "").trim();
+  if (!(!!espAud && recAud === espAud)) {
+    const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+    if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode abrir a auditoria." }, 403);
+  }
   const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch] || ch));
   const ehMedida = (m: string) => /\d\s*[x×]\s*\d/i.test(String(m || ""));
   const { results: prods } = await c.env.DB.prepare(

@@ -259,7 +259,7 @@ loja.post("/definir-senha", async (c) => {
   let b: { token?: string; cnpj?: string; senha_atual?: string; nova?: string } = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const nova = String(b.nova || "");
-  if (nova.length < 4) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 4 caracteres." }, 400);
+  if (nova.length < 8) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 caracteres." }, 400);
 
   let cli: { id: string; nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; senha_hash: string | null; loja_status: string; codigo_erp: string; rep_codigo: string } | null = null;
   const token = String(b.token || "").trim();
@@ -292,9 +292,9 @@ loja.post("/definir-senha", async (c) => {
   const viaToken = token.length >= 10;
   const statusFinal = viaToken && String(cli.loja_status) !== "recusado" ? "aprovado" : ((cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""));
   if (viaToken && String(cli.loja_status) !== "recusado") {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, loja_status='aprovado' WHERE id=?").bind(hash, cli.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, loja_status='aprovado', senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, cli.id).run();
   } else {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=? WHERE id=?").bind(hash, cli.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, cli.id).run();
   }
   // Token de link é de USO ÚNICO: some depois de criar a senha (não reaproveita o mesmo link).
   if (viaToken) await c.env.DB.prepare("UPDATE clientes SET acesso_token=NULL WHERE id=?").bind(cli.id).run().catch(() => {});
@@ -408,7 +408,7 @@ loja.post("/rep-definir-senha", async (c) => {
   let b: { token?: string; email?: string; senha_atual?: string; nova?: string } = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const nova = String(b.nova || "");
-  if (nova.length < 4) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 4 caracteres." }, 400);
+  if (nova.length < 8) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 caracteres." }, 400);
   let rep: { id: string; nome: string; email: string | null; senha_hash: string | null } | null = null;
   const token = String(b.token || "").trim();
   if (token.length >= 10) {
@@ -431,7 +431,7 @@ loja.post("/rep-definir-senha", async (c) => {
     }
   }
   const hash = await hashSenha(nova);
-  await c.env.DB.prepare("UPDATE representantes SET senha_hash=? WHERE id=?").bind(hash, rep.id).run();
+  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, rep.id).run();
   // Token de link é de USO ÚNICO: some depois de criar a senha.
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
@@ -1179,7 +1179,7 @@ loja.post("/cadastro", async (c) => {
   const senha = String(b.senha || "");
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido." }, 400);
   if (!nome || !cidade || !uf) return c.json({ erro: "faltam_dados", msg: "Preencha ao menos a razão social, cidade e UF." }, 400);
-  if (senha.length < 4) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 4 caracteres." }, 400);
+  if (senha.length < 8) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 caracteres." }, 400);
 
   const ex = await c.env.DB.prepare(
     "SELECT id, codigo_erp, COALESCE(loja_status,'') AS loja_status FROM clientes " +
@@ -1198,13 +1198,13 @@ loja.post("/cadastro", async (c) => {
   };
   if (ex) {
     await c.env.DB.prepare(
-      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, complemento=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=?, simples_nacional=?, senha_hash=?, " +
+      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, complemento=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=?, simples_nacional=?, senha_hash=?, senha_atualizada_em=datetime('now'), " +
       "origem='loja', loja_status='pendente', loja_cadastro_em=datetime('now') WHERE id=?"
     ).bind(campos.nome, campos.fantasia, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash, ex.id).run();
   } else {
     await c.env.DB.prepare(
-      "INSERT INTO clientes (id, nome, fantasia, cnpj, inscricao_estadual, endereco, numero, complemento, bairro, cep, cidade, uf, email, telefone, whatsapp, simples_nacional, senha_hash, origem, loja_status, loja_cadastro_em) " +
-      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'loja', 'pendente', datetime('now'))"
+      "INSERT INTO clientes (id, nome, fantasia, cnpj, inscricao_estadual, endereco, numero, complemento, bairro, cep, cidade, uf, email, telefone, whatsapp, simples_nacional, senha_hash, origem, loja_status, loja_cadastro_em, senha_atualizada_em) " +
+      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'loja', 'pendente', datetime('now'), datetime('now'))"
     ).bind(uid(), campos.nome, campos.fantasia, campos.cnpj, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash).run();
   }
   return c.json({ ok: true, pendente: true, criado: true, msg: "Recebemos seu cadastro! 🎉 Você já pode ver o catálogo; os preços e pedidos liberam assim que a Big Tricot aprovar seu acesso." }, 201);
