@@ -146,6 +146,11 @@
 .rp-foot .tt{ font-size:13px; color:#334155; } .rp-foot .tt b{ font-size:16px; color:#17253F; }
 .rp-foot .sp{ flex:1; }
 .rp-empty{ color:var(--ds-muted); font-size:13px; padding:28px 14px; text-align:center; }
+/* Dentro da janela interna: os 3 painéis PREENCHEM a altura disponível (sem altura fixa);
+   cada painel rola sozinho. Cabeçalho/rodapé da janela ficam fixos. */
+.rp-op.rp-fill{ height:auto; flex:1 1 auto; min-height:0; border:0; border-radius:0; }
+/* Totais no rodapé da janela (mesma leitura do rp-foot, mas dentro do ds-win-foot). */
+.rp-tt{ font-size:13px; color:#334155; white-space:nowrap; } .rp-tt b{ font-size:15.5px; color:#17253F; margin-left:4px; }
 
 /* Abas de PÁGINA (pílulas teal) — ex.: módulo de Reposição */
 .ds-tabs2{ display:flex; gap:7px; margin:14px 0; flex-wrap:wrap; }
