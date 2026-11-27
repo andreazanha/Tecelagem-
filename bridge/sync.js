@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.3";
+const PONTE_VERSAO = "2026-11-27.4";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1099,7 +1099,7 @@ async function rodadaReposicaoCompra(db) {
     } catch (e) {
       if (tr) { try { await trRollback(tr); } catch { /* ignora */ } }
       log(`  ! lote ${lote.lote_id}: ${e.message}`);
-      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, erro: e.message });
+      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, erro: "[v" + PONTE_VERSAO + "] " + e.message });
     }
   }
 }
