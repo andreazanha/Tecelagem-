@@ -18,6 +18,7 @@ export const FLAG_PCP_POPUP = "pcp_popup_ativo";   // pop-up "Para conferir" no 
 export const FLAG_CRM_POPUP = "crm_popup_ativo";   // pop-up individual "seu cliente fez um pedido" no CRM
 export const FLAG_AVISO_CARRINHO = "aviso_carrinho_ativo"; // lembrete no WhatsApp ~1h após criar o pedido e NÃO enviar ao ERP
 export const FLAG_REPOSICAO_SYNTECH = "reposicao_syntech_ativo"; // ESCREVE a reposição no Syntech (prazo 9/forma 5). OFF por padrão até validar.
+export const FLAG_REPOSICAO_COMPRA = "reposicao_compra_ativo"; // R3: a ponte cria o PEDIDO DE COMPRA no Syntech pros lotes de lançamento. OFF por padrão.
 
 // true SOMENTE quando config.<chave> == "1" (após trim). Qualquer outro caso → false.
 // Nunca lança: em erro de banco, devolve false (desligado) — o lado seguro.
