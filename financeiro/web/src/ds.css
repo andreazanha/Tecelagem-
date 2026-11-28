@@ -98,6 +98,7 @@ button{ font-family:inherit; }
 .ds-dt-row.ds-b:last-child{ border-bottom:0; }
 .ds-dt-row.ds-b.ds-alt{ background:var(--ds-zebra); }
 .ds-dt-row.ds-b:hover{ background:var(--ds-hover); }
+.ds-dt-row.ds-b.ds-sel{ background:var(--ds-teal-soft); }
 .ds-dt-row > span{ display:flex; align-items:center; height:100%; padding:0 13px; border-right:1px solid var(--ds-colsep); overflow:hidden; min-width:0; }
 .ds-dt-row > span:last-child{ border-right:0; }
 .ds-dt-row.ds-h > span{ border-right-color:#c2ccd9; }
@@ -169,3 +170,46 @@ button{ font-family:inherit; }
 .btf-login-h .t{ font-size:19px; font-weight:800; letter-spacing:-.01em; }
 .btf-login-h .s{ font-size:12.5px; color:#b9c5da; margin-top:3px; }
 .btf-login-b{ padding:22px 24px 24px; display:flex; flex-direction:column; gap:14px; }
+
+/* CHECKBOX (marcação de linha) */
+.ds-chk{ width:20px; height:20px; border:2px solid #9aa3b2; border-radius:5px; background:#fff; position:relative; cursor:pointer; flex:0 0 auto; padding:0; }
+.ds-chk:hover{ border-color:var(--ds-teal); }
+.ds-chk.ds-on{ background:var(--ds-teal); border-color:var(--ds-teal); }
+.ds-chk.ds-on::after{ content:""; position:absolute; left:5px; top:1px; width:6px; height:11px; border:solid #fff; border-width:0 2.4px 2.4px 0; transform:rotate(45deg); }
+
+/* BARRA DE AÇÃO DA SELEÇÃO (presa no rodapé) */
+.ds-actbar{ position:sticky; bottom:0; display:flex; align-items:center; gap:12px; background:var(--ds-surface); border:1px solid var(--ds-line); border-top:2px solid var(--ds-teal); border-radius:0 0 var(--ds-radius) var(--ds-radius); padding:11px 16px; margin-top:-1px; box-shadow:0 -6px 18px rgba(18,28,48,.06); flex-wrap:wrap; z-index:5; }
+.ds-actbar .ds-ai{ font-size:13.5px; color:var(--ds-ink-2); } .ds-actbar .ds-ai b{ color:var(--ds-ink); }
+.ds-actbar .ds-sp{ flex:1; }
+
+/* ANEXOS */
+.btf-anexo{ display:flex; align-items:center; gap:10px; padding:8px 11px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:var(--ds-surface); margin-bottom:7px; }
+.btf-anexo a{ color:var(--ds-teal-ink); font-weight:600; text-decoration:none; }
+.btf-anexo a:hover{ text-decoration:underline; }
+.btf-anexo .sz{ color:var(--ds-faint); font-size:12px; }
+
+/* clipe (contagem de anexos na linha) */
+.btf-clip{ display:inline-flex; align-items:center; gap:3px; font-size:11.5px; color:var(--ds-muted); background:var(--ds-raised); border-radius:5px; padding:1px 6px; }
+
+/* ============================================================================
+   IMPRESSÃO (relatório em PDF pelo navegador)
+   ========================================================================== */
+.rel-print{ background:#fff; }
+@media screen { .rel-print{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:22px; } }
+@media print {
+  .no-print{ display:none !important; }
+  body{ background:#fff; }
+  .btf-top, .btf-foot, .btf-nav{ display:none !important; }
+  .btf-main{ padding:0; max-width:none; }
+  .rel-print{ border:0; padding:0; }
+  .rel-print table{ font-size:11px; }
+}
+.rel-h{ display:flex; align-items:baseline; gap:12px; border-bottom:2px solid var(--ds-navy); padding-bottom:10px; margin-bottom:16px; }
+.rel-h .rt{ font-size:20px; font-weight:800; color:var(--ds-navy); }
+.rel-h .rp{ color:var(--ds-muted); font-size:13px; }
+.rel-tab{ width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+.rel-tab th{ text-align:left; background:var(--ds-colh); color:#3d4553; font-size:11px; text-transform:uppercase; letter-spacing:.03em; padding:8px 10px; border-bottom:1px solid #b9c3d1; }
+.rel-tab th.r, .rel-tab td.r{ text-align:right; }
+.rel-tab td{ padding:7px 10px; border-bottom:1px solid var(--ds-rowline); color:var(--ds-ink-2); }
+.rel-tab tfoot td{ font-weight:800; color:var(--ds-navy); border-top:2px solid var(--ds-navy); }
+.rel-tab tbody tr:nth-child(even) td{ background:var(--ds-zebra); }

@@ -4,9 +4,10 @@ import { Icon } from "./ui";
 import Login from "./pages/Login";
 import ContasPagar from "./pages/ContasPagar";
 import Previsao from "./pages/Previsao";
+import Relatorios from "./pages/Relatorios";
 import Cadastros from "./pages/Cadastros";
 
-type Page = "contas" | "previsao" | "cadastros";
+type Page = "contas" | "previsao" | "relatorios" | "cadastros";
 
 export default function App() {
   const [carregando, setCarregando] = useState(true);
@@ -41,6 +42,7 @@ export default function App() {
   const navItens: { id: Page; nome: string; icone: Parameters<typeof Icon>[0]["n"] }[] = [
     { id: "contas", nome: "Contas a Pagar", icone: "wallet" },
     { id: "previsao", nome: "Previsão", icone: "chart" },
+    { id: "relatorios", nome: "Relatórios", icone: "report" },
     { id: "cadastros", nome: "Cadastros", icone: "list" },
   ];
 
@@ -67,6 +69,7 @@ export default function App() {
       <main className="btf-main">
         {page === "contas" && <ContasPagar />}
         {page === "previsao" && <Previsao />}
+        {page === "relatorios" && <Relatorios />}
         {page === "cadastros" && <Cadastros />}
       </main>
 

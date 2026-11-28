@@ -33,6 +33,20 @@ export const api = {
   del: <T = any>(p: string) => req<T>("DELETE", p),
 };
 
+// Upload de anexo (arquivo bruto; o wrapper api.* só serve JSON).
+export async function uploadAnexo(contaId: string, file: File): Promise<any> {
+  const headers: Record<string, string> = { "Content-Type": file.type || "application/octet-stream" };
+  const t = getToken(); if (t) headers["Authorization"] = "Bearer " + t;
+  const r = await fetch(`/api/contas-pagar/${contaId}/anexos?nome=${encodeURIComponent(file.name)}`, { method: "POST", headers, body: file });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) throw new ApiErro(r.status, data?.error || "erro", data?.msg || "Erro ao enviar o arquivo.");
+  return data;
+}
+// URL para abrir/baixar um anexo (token via ?auth= porque <a>/<img> não mandam header).
+export function anexoUrl(anexoId: string): string {
+  return `/api/contas-pagar/anexo/${anexoId}?auth=${encodeURIComponent(getToken())}`;
+}
+
 // ------- Formatação (pt-BR) -------
 export function fmtMoeda(v: number | null | undefined): string {
   return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });

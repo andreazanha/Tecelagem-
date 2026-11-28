@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, fmtMoeda, fmtData, hojeISO, parseMoeda, ApiErro } from "../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, fmtMoeda, fmtData, hojeISO, parseMoeda, ApiErro, uploadAnexo, anexoUrl } from "../api";
 import { Icon, Modal, Campo } from "../ui";
 
 interface Conta {
@@ -7,14 +7,14 @@ interface Conta {
   categoria_id: string | null; categoria_nome: string | null; documento: string | null;
   valor: number; valor_pago: number; vencimento: string; competencia: string | null;
   status: string; parcela_num: number; parcela_total: number; grupo_id: string | null;
-  conta_bancaria_id: string | null; observacao: string | null;
+  conta_bancaria_id: string | null; observacao: string | null; anexos_qtd?: number;
 }
 interface Resumo { aberto_total: number; vencido_total: number; hoje_total: number; semana_total: number; vencido_qtd: number; aberto_qtd: number; pago_mes: number; }
 interface Cat { id: string; nome: string; ativo: number }
 interface Credor { id: string; nome: string; ativo: number }
 interface ContaBanco { id: string; nome: string; ativo: number }
 
-const COLS = "112px 1fr 150px 108px 120px 112px 120px 104px";
+const COLS = "38px 110px 1fr 148px 100px 118px 110px 118px 104px";
 
 export default function ContasPagar() {
   const [contas, setContas] = useState<Conta[]>([]);
@@ -35,6 +35,8 @@ export default function ContasPagar() {
   // janelas
   const [editar, setEditar] = useState<Conta | "nova" | null>(null);
   const [pagar, setPagar] = useState<Conta | null>(null);
+  const [pagarLote, setPagarLote] = useState<Conta[] | null>(null);
+  const [sel, setSel] = useState<Set<string>>(new Set());
 
   function aviso(tipo: "ok" | "erro", texto: string) { setMsg({ tipo, texto }); setTimeout(() => setMsg(null), 4000); }
 
@@ -62,7 +64,7 @@ export default function ContasPagar() {
         api.get<{ contas: Conta[] }>("/contas-pagar?" + p.toString()),
         api.get<Resumo>("/contas-pagar/resumo"),
       ]);
-      setContas(lista.contas); setResumo(res);
+      setContas(lista.contas); setResumo(res); setSel(new Set());
     } catch (e) {
       aviso("erro", e instanceof ApiErro ? e.message : "Erro ao carregar.");
     }
@@ -84,6 +86,12 @@ export default function ContasPagar() {
   }
 
   const totalLista = useMemo(() => contas.reduce((s, c) => s + (c.status === "cancelada" ? 0 : (c.valor - c.valor_pago)), 0), [contas]);
+  const pagaveis = useMemo(() => contas.filter((c) => c.status === "aberta" || c.status === "parcial"), [contas]);
+  const selecionadas = useMemo(() => contas.filter((c) => sel.has(c.id)), [contas, sel]);
+  const totalSel = useMemo(() => selecionadas.reduce((s, c) => s + (c.valor - c.valor_pago), 0), [selecionadas]);
+  const todasMarcadas = pagaveis.length > 0 && pagaveis.every((c) => sel.has(c.id));
+  function toggleSel(id: string) { setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  function toggleTodas() { setSel(todasMarcadas ? new Set() : new Set(pagaveis.map((c) => c.id))); }
 
   async function excluir(c: Conta) {
     if (!confirm(`Excluir a conta "${c.descricao}"? Esta ação não pode ser desfeita.`)) return;
@@ -169,6 +177,7 @@ export default function ContasPagar() {
       {/* Tabela */}
       <div className="ds-table">
         <div className="ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
+          <span className="ds-c"><button className={"ds-chk" + (todasMarcadas ? " ds-on" : "")} title="Selecionar todas pagáveis" onClick={toggleTodas} disabled={pagaveis.length === 0} /></span>
           <span>Vencimento</span><span>Descrição</span><span>Categoria</span><span>Documento</span>
           <span className="ds-r">Valor</span><span className="ds-r">Em aberto</span><span>Situação</span><span className="ds-c">Ações</span>
         </div>
@@ -180,11 +189,17 @@ export default function ContasPagar() {
           const s = situacao(c);
           const aberto = c.status === "cancelada" ? 0 : (c.valor - c.valor_pago);
           return (
-            <div key={c.id} className={"ds-dt-row ds-b " + (i % 2 ? "ds-alt " : "") + s.cls} style={{ gridTemplateColumns: COLS }}>
+            <div key={c.id} className={"ds-dt-row ds-b " + (i % 2 ? "ds-alt " : "") + s.cls + (sel.has(c.id) ? " ds-sel" : "")} style={{ gridTemplateColumns: COLS }}>
+              <span className="ds-c">{(c.status === "aberta" || c.status === "parcial") ? <button className={"ds-chk" + (sel.has(c.id) ? " ds-on" : "")} onClick={() => toggleSel(c.id)} /> : null}</span>
               <span className="ds-num">{fmtData(c.vencimento)}</span>
               <span className="ds-strut">
                 <span className="ds-cn">{c.descricao}{c.parcela_total > 1 ? ` (${c.parcela_num}/${c.parcela_total})` : ""}</span>
-                {c.credor_nome && <span className="ds-cs">{c.credor_nome}</span>}
+                {(c.credor_nome || c.anexos_qtd) ? (
+                  <span className="ds-cs">
+                    {c.credor_nome || ""}
+                    {c.anexos_qtd ? <span className="btf-clip" style={{ marginLeft: c.credor_nome ? 8 : 0 }}><Icon n="paperclip" size={11} />{c.anexos_qtd}</span> : null}
+                  </span>
+                ) : null}
               </span>
               <span className="ds-muted">{c.categoria_nome || "—"}</span>
               <span className="ds-muted">{c.documento || "—"}</span>
@@ -207,6 +222,16 @@ export default function ContasPagar() {
         })}
       </div>
 
+      {sel.size > 0 && (
+        <div className="ds-actbar">
+          <span className="ds-ai"><b>{sel.size}</b> conta(s) selecionada(s)</span>
+          <span className="ds-ai">Total a pagar: <b>{fmtMoeda(totalSel)}</b></span>
+          <div className="ds-sp" />
+          <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())}>Limpar</button>
+          <button className="ds-btn ds-pri" onClick={() => setPagarLote(selecionadas)}><Icon n="check" />Pagar selecionadas</button>
+        </div>
+      )}
+
       {!carregando && contas.length > 0 && (
         <div className="ds-summary" style={{ marginTop: 13 }}>
           <div><div className="ds-sv">{contas.length}</div><div className="ds-sl">contas na lista</div></div>
@@ -225,7 +250,73 @@ export default function ContasPagar() {
           onFechar={() => setPagar(null)}
           onSalvo={(texto) => { setPagar(null); aviso("ok", texto); carregar(); }} />
       )}
+      {pagarLote && (
+        <FormPagarLote contas={pagarLote} bancos={bancos}
+          onFechar={() => setPagarLote(null)}
+          onSalvo={(texto) => { setPagarLote(null); setSel(new Set()); aviso("ok", texto); carregar(); }} />
+      )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ Pagar em lote
+function FormPagarLote({ contas, bancos, onFechar, onSalvo }: {
+  contas: Conta[]; bancos: ContaBanco[]; onFechar: () => void; onSalvo: (t: string) => void;
+}) {
+  const total = contas.reduce((s, c) => s + (c.valor - c.valor_pago), 0);
+  const [data, setData] = useState(hojeISO());
+  const [contaBancariaId, setContaBancariaId] = useState("");
+  const [forma, setForma] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  async function salvar() {
+    setErro("");
+    setEnviando(true);
+    try {
+      const r = await api.post<{ pagas: number; total: number }>("/contas-pagar/pagar-lote", {
+        ids: contas.map((c) => c.id), data_pagamento: data,
+        conta_bancaria_id: contaBancariaId || null, forma: forma.trim() || null,
+      });
+      onSalvo(`${r.pagas} conta(s) paga(s) — ${fmtMoeda(r.total)}.`);
+    } catch (e) { setErro(e instanceof ApiErro ? e.message : "Erro ao pagar em lote."); setEnviando(false); }
+  }
+
+  return (
+    <Modal sm titulo="Pagar várias de uma vez" onClose={onFechar}
+      footer={<>
+        {erro && <span className="ds-vmsg" style={{ marginRight: "auto" }}>{erro}</span>}
+        <button className="ds-btn ds-sec" onClick={onFechar} disabled={enviando}>Cancelar</button>
+        <button className="ds-btn ds-pri" onClick={salvar} disabled={enviando}>{enviando ? "Pagando…" : "Confirmar pagamento"}</button>
+      </>}>
+      <div className="ds-summary" style={{ marginBottom: 16 }}>
+        <div><div className="ds-sv" style={{ fontSize: 16 }}>{contas.length} conta(s)</div><div className="ds-sl">selecionadas</div></div>
+        <div style={{ marginLeft: "auto" }}><div className="ds-sv">{fmtMoeda(total)}</div><div className="ds-sl">total a pagar</div></div>
+      </div>
+      <div className="ds-muted" style={{ fontSize: 12.5, marginBottom: 13 }}>
+        Cada conta é paga pelo seu saldo em aberto, na mesma data. (Juros/desconto individuais ficam na baixa de uma conta só.)
+      </div>
+      <div className="ds-fgrid ds-c2">
+        <Campo label="Data do pagamento" obrig><input type="date" value={data} onChange={(e) => setData(e.target.value)} /></Campo>
+        <Campo label="Forma"><input value={forma} onChange={(e) => setForma(e.target.value)} placeholder="PIX, boleto…" /></Campo>
+      </div>
+      <div className="ds-fgrid" style={{ gridTemplateColumns: "1fr", marginTop: 13 }}>
+        <Campo label="Pago pela conta">
+          <select value={contaBancariaId} onChange={(e) => setContaBancariaId(e.target.value)}>
+            <option value="">— não baixar de conta —</option>
+            {bancos.filter((b) => b.ativo).map((b) => <option key={b.id} value={b.id}>{b.nome}</option>)}
+          </select>
+        </Campo>
+      </div>
+      <div style={{ marginTop: 14, maxHeight: 180, overflow: "auto", border: "1px solid var(--ds-line)", borderRadius: 7 }}>
+        {contas.map((c, i) => (
+          <div key={c.id} style={{ display: "flex", gap: 10, padding: "7px 11px", fontSize: 13, borderBottom: i < contas.length - 1 ? "1px solid var(--ds-rowline)" : "0", background: i % 2 ? "var(--ds-zebra)" : "#fff" }}>
+            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.descricao}</span>
+            <span className="ds-num" style={{ fontWeight: 600 }}>{fmtMoeda(c.valor - c.valor_pago)}</span>
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }
 
@@ -348,7 +439,49 @@ function FormConta({ conta, cats, credores, bancos, onFechar, onSalvo, onErro, o
           <textarea value={observacao} onChange={(e) => setObservacao(e.target.value)} rows={2} placeholder="opcional" />
         </Campo>
       </div>
+      {ed && <Anexos contaId={conta!.id} onErro={onErro} />}
     </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ Anexos (boleto/comprovante)
+function Anexos({ contaId, onErro }: { contaId: string; onErro: (t: string) => void }) {
+  const [itens, setItens] = useState<any[]>([]);
+  const [enviando, setEnviando] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  async function carregar() { try { const r = await api.get<{ anexos: any[] }>(`/contas-pagar/${contaId}/anexos`); setItens(r.anexos); } catch {} }
+  useEffect(() => { carregar(); /* eslint-disable-next-line */ }, []);
+  async function enviar(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]; if (!file) return;
+    setEnviando(true);
+    try { await uploadAnexo(contaId, file); await carregar(); }
+    catch (err) { onErro(err instanceof ApiErro ? err.message : "Erro ao enviar o arquivo."); }
+    setEnviando(false);
+    if (inputRef.current) inputRef.current.value = "";
+  }
+  async function remover(id: string) {
+    if (!confirm("Remover este anexo?")) return;
+    try { await api.del(`/contas-pagar/anexo/${id}`); carregar(); } catch { onErro("Erro ao remover."); }
+  }
+  const kb = (n: number) => n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  return (
+    <div style={{ marginTop: 18 }}>
+      <div className="ds-seclab">Anexos (boleto / comprovante)</div>
+      {itens.map((a) => (
+        <div key={a.id} className="btf-anexo">
+          <Icon n="paperclip" size={15} />
+          <a href={anexoUrl(a.id)} target="_blank" rel="noreferrer">{a.nome}</a>
+          <span className="sz">{kb(a.tamanho)}</span>
+          <span style={{ flex: 1 }} />
+          <button className="ds-btn ds-ghost ds-sm" type="button" title="Remover" onClick={() => remover(a.id)}><Icon n="trash" size={14} /></button>
+        </div>
+      ))}
+      <input ref={inputRef} type="file" accept="application/pdf,image/*" style={{ display: "none" }} onChange={enviar} />
+      <button className="ds-btn ds-sec ds-sm" type="button" disabled={enviando} onClick={() => inputRef.current?.click()}>
+        <Icon n="paperclip" size={14} />{enviando ? "Enviando…" : "Anexar arquivo"}
+      </button>
+      <div className="ds-muted" style={{ fontSize: 11.5, marginTop: 6 }}>PDF ou imagem, até 10 MB.</div>
+    </div>
   );
 }
 

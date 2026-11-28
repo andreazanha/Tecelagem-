@@ -1,9 +1,11 @@
 // Componentes visuais compartilhados: ícones (SVG estilo Lucide), janela (modal) e campo.
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 type IconName =
   | "wallet" | "alert" | "calendar" | "check" | "plus" | "search" | "x"
-  | "edit" | "trash" | "logout" | "bank" | "list" | "chart" | "clock" | "ban" | "money";
+  | "edit" | "trash" | "logout" | "bank" | "list" | "chart" | "clock" | "ban" | "money"
+  | "report" | "paperclip" | "print" | "download";
 
 const PATHS: Record<IconName, ReactNode> = {
   wallet: <><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2H5a2 2 0 0 1-2-2Z"/><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5"/><circle cx="16" cy="13" r="1.3"/></>,
@@ -22,6 +24,10 @@ const PATHS: Record<IconName, ReactNode> = {
   clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
   ban: <><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></>,
   money: <><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/></>,
+  report: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8M8 9h2"/></>,
+  paperclip: <path d="M21.4 11.1 12 20.5a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.1-8.1"/>,
+  print: <><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></>,
+  download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></>,
 };
 
 export function Icon({ n, size = 16, className }: { n: IconName; size?: number; className?: string }) {
@@ -36,6 +42,11 @@ export function Icon({ n, size = 16, className }: { n: IconName; size?: number; 
 export function Modal({ titulo, onClose, children, footer, sm }: {
   titulo: string; onClose: () => void; children: ReactNode; footer?: ReactNode; sm?: boolean;
 }) {
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={"ds-dlg" + (sm ? " ds-sm" : "")} role="dialog" aria-modal="true">

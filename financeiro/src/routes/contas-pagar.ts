@@ -70,7 +70,8 @@ app.get("/", async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT id, descricao, credor_id, credor_nome, categoria_id, categoria_nome, documento,
             valor, valor_pago, vencimento, competencia, status, parcela_num, parcela_total,
-            grupo_id, conta_bancaria_id, observacao, criado_em
+            grupo_id, conta_bancaria_id, observacao, criado_em,
+            (SELECT COUNT(*) FROM anexos a WHERE a.conta_id = contas_pagar.id) AS anexos_qtd
        FROM contas_pagar ${where}
       ORDER BY vencimento ASC, criado_em ASC
       LIMIT 1000`
@@ -103,6 +104,70 @@ app.get("/resumo", async (c) => {
     vencido_qtd: r?.vencido_qtd || 0,
     aberto_qtd: r?.aberto_qtd || 0,
     pago_mes: round2(pago?.pago_mes || 0),
+  });
+});
+
+// ---------- RELATÓRIO (por período + categoria) ----------
+app.get("/relatorio", async (c) => {
+  const de = (c.req.query("de") || "").trim();
+  const ate = (c.req.query("ate") || "").trim();
+  const categoria = (c.req.query("categoria_id") || "").trim();
+  const temDe = /^\d{4}-\d{2}-\d{2}$/.test(de);
+  const temAte = /^\d{4}-\d{2}-\d{2}$/.test(ate);
+
+  // A PAGAR: contas (não canceladas) com vencimento no período.
+  const condP: string[] = ["status <> 'cancelada'"];
+  const bindP: any[] = [];
+  if (temDe) { condP.push("vencimento >= ?"); bindP.push(de); }
+  if (temAte) { condP.push("vencimento <= ?"); bindP.push(ate); }
+  if (categoria) { condP.push("categoria_id = ?"); bindP.push(categoria); }
+  const whereP = "WHERE " + condP.join(" AND ");
+
+  const contas = await c.env.DB.prepare(
+    `SELECT id, descricao, credor_nome, categoria_id, categoria_nome, documento, valor, valor_pago, vencimento, status
+       FROM contas_pagar ${whereP} ORDER BY vencimento ASC`
+  ).bind(...bindP).all();
+
+  const porCategoria = await c.env.DB.prepare(
+    `SELECT COALESCE(categoria_nome,'(sem categoria)') AS categoria,
+            COUNT(*) AS qtd,
+            COALESCE(SUM(valor),0) AS total,
+            COALESCE(SUM(valor_pago),0) AS pago,
+            COALESCE(SUM(valor - valor_pago),0) AS em_aberto
+       FROM contas_pagar ${whereP} GROUP BY COALESCE(categoria_nome,'(sem categoria)') ORDER BY total DESC`
+  ).bind(...bindP).all();
+
+  const porStatus = await c.env.DB.prepare(
+    `SELECT status, COUNT(*) AS qtd, COALESCE(SUM(valor),0) AS total FROM contas_pagar ${whereP} GROUP BY status`
+  ).bind(...bindP).all();
+
+  const totP = await c.env.DB.prepare(
+    `SELECT COALESCE(SUM(valor),0) AS total, COALESCE(SUM(valor - valor_pago),0) AS em_aberto FROM contas_pagar ${whereP}`
+  ).bind(...bindP).first<{ total: number; em_aberto: number }>();
+
+  // PAGO: pagamentos efetuados no período (por data_pagamento). Filtra categoria via join.
+  const condG: string[] = [];
+  const bindG: any[] = [];
+  if (temDe) { condG.push("pg.data_pagamento >= ?"); bindG.push(de); }
+  if (temAte) { condG.push("pg.data_pagamento <= ?"); bindG.push(ate); }
+  if (categoria) { condG.push("cp.categoria_id = ?"); bindG.push(categoria); }
+  const whereG = condG.length ? "WHERE " + condG.join(" AND ") : "";
+  const pagoTot = await c.env.DB.prepare(
+    `SELECT COALESCE(SUM(pg.valor),0) AS pago, COALESCE(SUM(pg.juros),0) AS juros, COALESCE(SUM(pg.desconto),0) AS desconto, COUNT(*) AS qtd
+       FROM conta_pagamentos pg JOIN contas_pagar cp ON cp.id = pg.conta_id ${whereG}`
+  ).bind(...bindG).first<{ pago: number; juros: number; desconto: number; qtd: number }>();
+
+  return c.json({
+    periodo: { de: temDe ? de : null, ate: temAte ? ate : null },
+    a_pagar_total: round2(totP?.total || 0),
+    a_pagar_em_aberto: round2(totP?.em_aberto || 0),
+    pago_total: round2(pagoTot?.pago || 0),
+    pago_juros: round2(pagoTot?.juros || 0),
+    pago_desconto: round2(pagoTot?.desconto || 0),
+    pago_qtd: pagoTot?.qtd || 0,
+    por_categoria: (porCategoria.results || []).map((x: any) => ({ categoria: x.categoria, qtd: x.qtd, total: round2(x.total), pago: round2(x.pago), em_aberto: round2(x.em_aberto) })),
+    por_status: porStatus.results || [],
+    contas: contas.results || [],
   });
 });
 
@@ -237,6 +302,85 @@ app.post("/:id/pagar", async (c) => {
   await recalcular(c.env, id);
   const atual = await c.env.DB.prepare(`SELECT status, valor, valor_pago FROM contas_pagar WHERE id = ?`).bind(id).first<any>();
   return c.json({ ok: true, status: atual?.status });
+});
+
+// ---------- PAGAR EM LOTE (várias de uma vez; cada uma paga o saldo total) ----------
+app.post("/pagar-lote", async (c) => {
+  const u = c.get("usuario");
+  const b = await c.req.json().catch(() => ({}));
+  const ids: string[] = Array.isArray(b.ids) ? b.ids.map(String) : [];
+  const data = String(b.data_pagamento || hoje()).trim();
+  if (!ids.length) return c.json({ error: "sem_ids", msg: "Selecione ao menos uma conta." }, 400);
+  if (!ehDataISO(data)) return c.json({ error: "data_invalida" }, 400);
+  const contaBancariaId = b.conta_bancaria_id ? String(b.conta_bancaria_id) : null;
+  const forma = b.forma ? String(b.forma).trim() : null;
+
+  let pagas = 0, total = 0;
+  for (const id of ids) {
+    const conta = await c.env.DB.prepare(`SELECT valor, valor_pago, status FROM contas_pagar WHERE id = ?`).bind(id).first<any>();
+    if (!conta || (conta.status !== "aberta" && conta.status !== "parcial")) continue;
+    const saldo = round2(conta.valor - conta.valor_pago);
+    if (!(saldo > 0)) continue;
+    await c.env.DB.prepare(
+      `INSERT INTO conta_pagamentos (id, conta_id, valor, juros, desconto, data_pagamento, conta_bancaria_id, forma, criado_por)
+       VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?)`
+    ).bind(novoId(), id, saldo, data, contaBancariaId, forma, u.id).run();
+    await recalcular(c.env, id);
+    pagas++; total = round2(total + saldo);
+  }
+  if (contaBancariaId && total > 0) {
+    await c.env.DB.prepare(`UPDATE contas_bancarias SET saldo_atual = saldo_atual - ? WHERE id = ?`).bind(total, contaBancariaId).run();
+  }
+  return c.json({ ok: true, pagas, total });
+});
+
+// ---------- ANEXOS (boleto/comprovante no R2) ----------
+app.post("/:id/anexos", async (c) => {
+  const u = c.get("usuario");
+  const id = c.req.param("id");
+  const conta = await c.env.DB.prepare(`SELECT id FROM contas_pagar WHERE id = ?`).bind(id).first<{ id: string }>();
+  if (!conta) return c.json({ error: "nao_encontrada" }, 404);
+  const TIPOS_OK = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"];
+  const MAX_BYTES = 10 * 1024 * 1024;
+  const nome = String(c.req.query("nome") || "arquivo").slice(0, 200);
+  const tipo = c.req.header("content-type") || "application/octet-stream";
+  if (!TIPOS_OK.includes(tipo)) return c.json({ error: "tipo_invalido", msg: "Envie um PDF ou imagem (PDF, JPG, PNG)." }, 400);
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength === 0) return c.json({ error: "vazio", msg: "Arquivo vazio." }, 400);
+  if (buf.byteLength > MAX_BYTES) return c.json({ error: "grande", msg: "Arquivo maior que 10 MB." }, 400);
+  const anexoId = novoId();
+  const key = `anexos/${id}/${anexoId}`;
+  await c.env.BUCKET.put(key, buf, { httpMetadata: { contentType: tipo } });
+  await c.env.DB.prepare(
+    `INSERT INTO anexos (id, conta_id, nome, tipo, tamanho, r2_key, criado_por) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).bind(anexoId, id, nome, tipo, buf.byteLength, key, u.id).run();
+  return c.json({ ok: true, id: anexoId, nome, tipo, tamanho: buf.byteLength });
+});
+
+app.get("/:id/anexos", async (c) => {
+  const id = c.req.param("id");
+  const r = await c.env.DB.prepare(`SELECT id, nome, tipo, tamanho, criado_em FROM anexos WHERE conta_id = ? ORDER BY criado_em ASC`).bind(id).all();
+  return c.json({ anexos: r.results || [] });
+});
+
+app.get("/anexo/:anexoId", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT nome, tipo, r2_key FROM anexos WHERE id = ?`).bind(c.req.param("anexoId")).first<{ nome: string; tipo: string; r2_key: string }>();
+  if (!row) return c.json({ error: "nao_encontrado" }, 404);
+  const obj = await c.env.BUCKET.get(row.r2_key);
+  if (!obj) return c.json({ error: "arquivo_sumiu" }, 404);
+  const headers = new Headers();
+  headers.set("Content-Type", row.tipo || "application/octet-stream");
+  headers.set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(row.nome)}`);
+  headers.set("Cache-Control", "private, max-age=60");
+  return new Response(obj.body, { headers });
+});
+
+app.delete("/anexo/:anexoId", async (c) => {
+  const row = await c.env.DB.prepare(`SELECT r2_key FROM anexos WHERE id = ?`).bind(c.req.param("anexoId")).first<{ r2_key: string }>();
+  if (!row) return c.json({ error: "nao_encontrado" }, 404);
+  await c.env.BUCKET.delete(row.r2_key);
+  await c.env.DB.prepare(`DELETE FROM anexos WHERE id = ?`).bind(c.req.param("anexoId")).run();
+  return c.json({ ok: true });
 });
 
 // ---------- CANCELAR ----------
