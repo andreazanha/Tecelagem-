@@ -181,6 +181,12 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   const [maxi, setMaxi] = useState(false);
   const [colW, setColW] = useState<Partial<Record<ColKey, number>>>({});
   const [avail, setAvail] = useState(0);
+  // Celular: abaixo de ~760px a tabela vira CARTÕES empilhados (mesmos dados e ações).
+  const [mobile, setMobile] = useState<boolean>(() => typeof window !== "undefined" && window.innerWidth < 760);
+  useEffect(() => {
+    const onR = () => setMobile(window.innerWidth < 760);
+    window.addEventListener("resize", onR); return () => window.removeEventListener("resize", onR);
+  }, []);
   const [prodCache, setProdCache] = useState<Record<string, ItemDemo[] | "loading">>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [, tick] = useState(0);
@@ -427,6 +433,34 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
             <button className="tnv-ab pri sm" onClick={() => { onAcao(selCards, "enviar"); setSel(new Set()); }}><Icon i={I.arrow} s={13} />Enviar em lote à Passadoria</button>
           </div>
         )}
+        {mobile ? (
+          <div className="tnv-scroll tnv-mcards" ref={scrollRef}>
+            {linhas.length ? linhas.map((c) => {
+              const expl = ehConsolidada(c) || !!c.codigo_pai;
+              const dd = diasRest(prazoDe(c));
+              const side = c.bloqueado ? " s-ret" : estado(c) === "paus" ? " s-paus" : ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : estado(c) === "prod" ? " s-run" : estado(c) === "tec" ? " s-tec" : "";
+              return (
+                <div key={key(c)} className={"tnv-mcard" + side} onClick={() => setJanela(c)}>
+                  <div className="tnv-mc-top">
+                    <span className="tnv-mc-num tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span>
+                    <span className="tnv-mc-pcs tnv-num">{pad2(c.pecas)} pç</span>
+                    {estado(c) !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={18} /></button>}
+                  </div>
+                  <div className="tnv-mc-cli">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</div>
+                  <div className="tnv-mc-meta">
+                    <span>{ehRep(c) ? "Reposição · Kit" : basePart(c.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1 · Finura 3"}</span>
+                    <span className="sep">·</span><span>Entrega {brLong(prazoDe(c))}</span>
+                    <span className={"tnv-dias " + dd.cls}>{dd.txt}</span>
+                  </div>
+                  <div className="tnv-mc-bot">
+                    <span className="tnv-mc-sit">{situCel(c)}{tempoCel(c)}</span>
+                    <span className="tnv-mc-acts" onClick={(e) => e.stopPropagation()}>{acoesCel(c)}</span>
+                  </div>
+                </div>
+              );
+            }) : <div className="tnv-vaz2">— nenhuma ordem para este filtro</div>}
+          </div>
+        ) : (
         <div className="tnv-scroll" ref={scrollRef}>
           <table className="tnv-grid" style={{ width: totalW + "px" }}>
             <colgroup>{vcols.map((c) => <col key={c.key} style={{ width: w[c.key] + "px" }} />)}</colgroup>
@@ -473,6 +507,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* rodapé */}
@@ -484,13 +519,13 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} onAcao={onAcao} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
+      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} mobile={mobile} onAcao={onAcao} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
+function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; mobile?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
   // Envio parcial por peças (docs/14): manda X peças já prontas pra frente, abatendo do pedido.
@@ -573,13 +608,16 @@ function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCar
   const itens: ItemDemo[] = card._itens || itensReais || [];
   const parteLabel = ehRep(card) ? "Reposição · Kit" : basePart(card.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1 · Finura 3";
 
-  const style: CSSProperties = max
+  // No celular a janela vira uma folha em tela cheia (não arrastável).
+  const style: CSSProperties = mobile
+    ? { left: 0, top: 0, width: "100vw", height: "100dvh", borderRadius: 0 }
+    : max
     ? { left: 12, top: 64, width: "calc(100vw - 24px)", height: "calc(100vh - 80px)" }
     : { left: pos.x, top: pos.y, width: size.w, height: min ? undefined : size.h };
 
   return (
-    <div className="tnv-win" style={style} onMouseDown={(e) => e.stopPropagation()}>
-      <div className="tnv-win-t" onMouseDown={(e) => { if (!max) drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}>
+    <div className={"tnv-win" + (mobile ? " tnv-win-mob" : "")} style={style} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="tnv-win-t" onMouseDown={(e) => { if (!max && !mobile) drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}>
         <span className="ic"><Icon i={expl ? I.split : I.file} s={16} /></span>
         <span className="tt">{expl ? "Explosão de Pedido — " + (card.codigo_pai ? "EXPL-" + card.codigo_pai : n) : "Pedido " + n + " — " + card.cliente_nome}</span>
         <span className="mw">

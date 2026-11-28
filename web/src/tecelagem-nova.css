@@ -241,3 +241,46 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-win-ph{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:var(--orange); margin-right:4px; }
 .tnv-win-ph svg{ flex:0 0 auto; }
 .tnv-win-rez{ position:absolute; right:0; bottom:0; width:16px; height:16px; cursor:nwse-resize; background:linear-gradient(135deg,transparent 50%,#c3cbd7 50%,#c3cbd7 60%,transparent 60%,transparent 72%,#c3cbd7 72%,#c3cbd7 82%,transparent 82%); }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   CELULAR: a tabela larga vira CARTÕES empilhados (mesmos dados e ações).
+   ───────────────────────────────────────────────────────────────────────────── */
+.tnv-mcards{ padding:8px; display:flex; flex-direction:column; gap:8px; overflow:visible; }
+.tnv-mcard{ position:relative; background:#fff; border:1px solid var(--line); border-radius:9px; padding:10px 12px 10px 15px; cursor:pointer; overflow:hidden; }
+.tnv-mcard::before{ content:""; position:absolute; left:0; top:0; bottom:0; width:4px; background:transparent; }
+.tnv-mcard.s-run::before{ background:var(--teal); } .tnv-mcard.s-paus::before{ background:var(--orange); }
+.tnv-mcard.s-urg::before{ background:var(--amber); } .tnv-mcard.s-late::before{ background:var(--red); }
+.tnv-mcard.s-tec::before{ background:var(--teal-line); } .tnv-mcard.s-ret::before{ background:var(--red); }
+.tnv-mc-top{ display:flex; align-items:center; gap:8px; }
+.tnv-mc-num{ font-weight:800; font-size:15px; color:var(--ink); white-space:nowrap; }
+.tnv-mc-pcs{ margin-left:auto; font-weight:700; font-size:13.5px; color:var(--ink2); }
+.tnv-mc-top .tnv-star{ width:30px; height:30px; }
+.tnv-mc-cli{ margin-top:3px; font-size:14px; font-weight:600; color:#2e3a4c; }
+.tnv-mc-cli .tnv-uni{ margin-left:6px; }
+.tnv-mc-meta{ margin-top:4px; display:flex; flex-wrap:wrap; align-items:center; gap:7px; font-size:12px; color:var(--muted); }
+.tnv-mc-meta .sep{ opacity:.45; }
+.tnv-mc-bot{ margin-top:10px; display:flex; align-items:flex-end; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.tnv-mc-sit{ display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; }
+.tnv-mc-acts{ margin-left:auto; }
+
+@media (max-width:760px){
+  .tnv-app{ height:auto; min-height:0; }
+  .tnv-faixa{ flex-wrap:wrap; height:auto; min-height:42px; padding:8px 12px; gap:8px 10px; border-radius:9px 9px 0 0; }
+  .tnv-faixa h1{ font-size:16px; }
+  .tnv-tools{ flex-wrap:wrap; gap:8px; }
+  .tnv-search{ flex:1 1 100%; max-width:none; }
+  .tnv-dtabs{ overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+  .tnv-dtabs::-webkit-scrollbar{ display:none; }
+  .tnv-dtab{ flex:0 0 auto; min-width:128px; }
+  .tnv-kstrip{ overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .tnv-ki{ flex:0 0 auto; min-width:96px; }
+  .tnv-tblbox{ min-height:50vh; }
+  .tnv-foot{ flex-wrap:wrap; gap:6px 14px; }
+}
+/* janela do pedido em TELA CHEIA no celular (folha, não arrastável) */
+.tnv-win-mob{ border-radius:0 !important; box-shadow:none; }
+.tnv-win-mob .tnv-win-rez{ display:none; }
+.tnv-win-mob .tnv-win-t{ cursor:default; }
+.tnv-win-mob .tnv-win-t .mw button[title="minimizar"],
+.tnv-win-mob .tnv-win-t .mw button[title="maximizar"],
+.tnv-win-mob .tnv-win-t .mw button[title="restaurar"]{ display:none; }
