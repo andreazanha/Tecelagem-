@@ -309,7 +309,7 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Passar</button>;
     else if (st === "prod") {
       if (podeAcao("fazer") && onPausar) left = <button className="tnv-ab sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>;
-      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Enviar esta parte para o Corte" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar p/ corte</button>;
+      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Enviar esta parte para o Corte" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>;
     } else if (st === "paus") { if (podeAcao("fazer") && onRetomar) right = <button className="tnv-ab pri" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>; }
     return <div className="tnv-acts">{left || <span className="tnv-slot" />}{right}</div>;
   }
