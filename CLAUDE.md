@@ -264,6 +264,26 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Tecelagem — visual NOVO reformulado (tabela única, aprovado pelo André)** —
+  `web/src/components/TecelagemNova.tsx` + `web/src/tecelagem-nova.css`. **Só aparência**:
+  reaproveita 100% dos dados e das AÇÕES reais (via props do `Quadro`: onAcao fazer/finalizar/enviar,
+  onPausar, onRetomar, onPrioridade, onLiberar), NÃO muda regra, cronômetro, histórico, PCP nem
+  permissão. Fica **atrás do botão experimental** (`tec_visual_v2`, padrão LIGADO só p/ **admin**;
+  botão "Voltar ao atual" chama `alternarVisual` no `Quadro`) — a equipe continua no visual antigo
+  (`PainelTecelagem`). Estrutura: faixa + barra de ferramentas (busca, **Aguardando PCP** com
+  contador+popover que **Libera** via `onLiberar`, Filtros, Atualizar, Maximizar) + **abas de
+  divisão em botões** (Todas/Parte 1/Parte 2/Reposição, contadores; fora de "Todas" oculta a coluna
+  Parte/Finura) + **6 indicadores que filtram** (contam conforme a aba) + **TABELA ÚNICA** (sem
+  grupos expansíveis): cabeçalho fixo, zebra, divisórias, **colunas redimensionáveis e ordenáveis**,
+  faixa lateral de situação, **expandir a linha** p/ ver os produtos (lazy `api.detalheProducao`),
+  **Situação em texto colorido+ícone** (Produzindo verde / Liberado azul / Pausado laranja + motivo /
+  Tecido verde-petróleo), **coluna Ações padronizada em 2 posições fixas** (secundária branca à
+  esquerda, principal verde-petróleo à direita; botões 100×28) + rodapé com totais. **Regra do PCP
+  (só visibilidade):** pedido retido **e ainda não iniciado** some da lista e dos contadores; ao
+  liberar reaparece; se **já estiver em produção**, fica visível com o sinal "Retido no PCP" (faixa
+  vermelha) — não oculta nem interrompe. A **janela interna do pedido** (`JanelaPedido`) é a mesma.
+  Protótipo navegável de referência: `prototipo/tecelagem-experimental.html` (standalone, só p/
+  avaliação — NÃO é servido nem entra no deploy).
 - **Motivos de pausa na produção (componente compartilhado — começa na Tecelagem)** — ao clicar em
   **Pausar** abre a janela `web/src/ds/JanelaPausa.tsx` (DS): escolhe o **motivo** (obrigatório),
   observação opcional, e só então o cronômetro para (cancelar/fechar NÃO pausa). A **linha pausada**
