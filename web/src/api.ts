@@ -1464,6 +1464,12 @@ export const api = {
     jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/pausar`, { motivo_id, observacao: observacao || "" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   retomarProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/retomar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  // Envio parcial por peças (docs/14): manda X peças já prontas de um setor p/ o próximo.
+  enviarParcialProducao: (pedido_id: string, parte: string, pecas: number, de_setor?: string) =>
+    jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-parcial`, { pecas, de_setor }).then((r) => j<{ ok?: boolean; enviadas?: number; restante?: number; destino?: string; parcial?: boolean; error?: string; msg?: string }>(r)),
+  // Ficha de peças por setor + últimos envios (para mostrar "X enviadas / Y faltam").
+  fichaPecasProducao: (pedido_id: string, parte: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/pecas`).then((r) => j<{ setores: { setor: string; pecas: number; status: string }[]; envios: { de_setor: string; para_setor: string; pecas: number; parcial: number; por: string; em: string }[] }>(r)),
   // Motivos de pausa ativos para um setor (usado pela janela de pausa).
   pausaMotivos: (setor: string) =>
     fetch(`/api/pausas/motivos?setor=${encodeURIComponent(setor)}`).then((r) => j<{ id: string; nome: string }[]>(r)),

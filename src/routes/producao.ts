@@ -756,7 +756,9 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   if (!destino) return c.json({ error: "sem_destino", msg: "Este setor não tem próximo setor para envio." }, 400);
   const origem = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).first<{ pecas: number; status: string }>();
   if (!origem || Number(origem.pecas) <= 0) return c.json({ error: "sem_pecas", msg: "Não há peças neste setor para enviar." }, 409);
-  if (origem.status !== "pronto") return c.json({ error: "nao_pronto", msg: "Só dá pra enviar peças já finalizadas neste setor." }, 409);
+  // Pode enviar a parte já pronta mesmo com o resto ainda em produção (pedido grande).
+  // Só não dá pra enviar o que nem começou (aguardando).
+  if (origem.status === "aguardando") return c.json({ error: "nao_iniciado", msg: "Comece a produzir antes de enviar as peças prontas." }, 409);
   if (qtd > Number(origem.pecas)) return c.json({ error: "qtd_excede", msg: `Só há ${origem.pecas} peças prontas neste setor.` }, 409);
   const restante = Number(origem.pecas) - qtd;
   const parcial = restante > 0 ? 1 : 0;
