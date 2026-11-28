@@ -493,7 +493,7 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
 
   return (
     <nav className={"topnav" + (mobileOpen ? " open" : "")}>
-      <button className="topnav-burger" onClick={() => setMobileOpen(true)} title="Menu" aria-label="Abrir menu">☰</button>
+      <button className="topnav-burger" onClick={() => setMobileOpen(true)} title="Menu" aria-label="Abrir menu"><span className="tn-burger-ic">☰</span><span className="tn-burger-lbl">Menu</span></button>
       {mobileOpen && <div className="topnav-backdrop" onClick={() => setMobileOpen(false)} />}
       <div className="topnav-groups" onClick={(e) => { const t = e.target as HTMLElement; if (t.closest(".topnav-dd-i") && !t.closest(".disabled")) setMobileOpen(false); }}>
         <div className="topnav-drawer-head">
