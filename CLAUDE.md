@@ -284,6 +284,24 @@ Frentes abertas / em evolução (atualizar conforme avança):
   vermelha) — não oculta nem interrompe. A **janela interna do pedido** (`JanelaPedido`) é a mesma.
   Protótipo navegável de referência: `prototipo/tecelagem-experimental.html` (standalone, só p/
   avaliação — NÃO é servido nem entra no deploy).
+- **Passadoria — MESMO visual NOVO (tabela única, aprovado pelo André)** —
+  `web/src/components/PassadoriaNova.tsx` (reaproveita a folha `tecelagem-nova.css` e os componentes
+  `tnv-*` da Tecelagem). **Só aparência**, com os **dados e o FLUXO REAIS da Passadoria**:
+  **Aguardando → (Passar) → Passando → (Enviar p/ corte) → Corte**. Reaproveita 100% das AÇÕES reais
+  (props do `Quadro`: onAcao **fazer**/**enviar**, onPrioridade, onLiberar, onPausar, onRetomar).
+  Fica **atrás do botão experimental** próprio (`pass_visual_v2`, chave separada da Tecelagem, padrão
+  LIGADO só p/ **admin**; "Voltar ao atual" volta ao `PainelTec`). Estrutura igual à Tecelagem: faixa
+  + barra de ferramentas + **abas de divisão** (Todas / Parte 1 / Parte 2 / Kits — **sem Finura**, que
+  é da Tecelagem) + **5 indicadores que filtram** (Todos / Aguardando / Passando / Pausados /
+  Urgentes) + **TABELA ÚNICA** (colunas reais: Nº/Explosão, Cliente/Reposição, Parte, Peças, Entrega,
+  Dias, Prior., Tempo, Situação/Motivo, Ações) + rodapé. Ações: **Passar** (aguardando) · **Pausar** +
+  **Enviar p/ corte** (passando) · **Retomar** (pausado); seleção em lote envia Passando ao Corte.
+  ⚠️ **DECISÃO do André (28/nov):** o sistema hoje **não conta peça a peça** (recebidas/passadas/
+  faltam da Tecelagem) — trabalha por **parte inteira**. Por isso a tela **não** tem as colunas
+  Recebidas/Passadas/Faltam do protótipo (seriam número inventado); se um dia criarmos essa contagem
+  de verdade (back + Tecelagem mandando parcial), aí essas colunas ganham dado real. Wiring no
+  `Quadro.tsx` (branch `cfg.setor === "passadoria"`; `podeVisualNovo`/`visualKey` agora servem os dois
+  setores). Protótipo de referência: `prototipo/passadoria-experimental.html` (standalone, NÃO deploy).
 - **Motivos de pausa na produção (componente compartilhado — começa na Tecelagem)** — ao clicar em
   **Pausar** abre a janela `web/src/ds/JanelaPausa.tsx` (DS): escolhe o **motivo** (obrigatório),
   observação opcional, e só então o cronômetro para (cancelar/fechar NÃO pausa). A **linha pausada**
