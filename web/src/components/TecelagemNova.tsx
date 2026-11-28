@@ -528,22 +528,25 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; mobile?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
-  // Envio parcial por peças (docs/14): manda X peças já prontas pra frente, abatendo do pedido.
+  // Envio parcial POR COR (docs/14): quando uma cor termina, manda a cor INTEIRA pra frente.
   const [parcialOn, setParcialOn] = useState(false);
-  const [parcialQtd, setParcialQtd] = useState(1);
-  async function enviarParcial() {
-    const n = Math.floor(Number(parcialQtd) || 0);
-    const max = Number(card.pecas) || 0;
-    if (n <= 0 || n > max) { dialog.avisar("Quantidade inválida", `Escolha entre 1 e ${max} peças.`); return; }
-    if (ocupado) return;
-    if (demo) { dialog.sucesso(`(demonstração) ${n} peça(s) enviada(s) pra frente — nada é salvo.`); setParcialOn(false); return; }
-    setOcupado(true);
+  const [enviadosCor, setEnviadosCor] = useState<Set<string>>(new Set());
+  const [corBusy, setCorBusy] = useState<string | null>(null);
+  async function carregarEnviados() {
+    if (demo) return;
+    try { const f = await api.fichaPecasProducao(card.pedido_id, card.parte); setEnviadosCor(new Set((f.envios || []).map((e) => e.rotulo).filter((x): x is string => !!x))); } catch { /* ok */ }
+  }
+  useEffect(() => { carregarEnviados(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [card.pedido_id, card.parte]);
+  async function enviarCor(cor: string, pecas: number) {
+    if (corBusy) return;
+    if (demo) { setEnviadosCor((s) => new Set([...s, cor])); dialog.sucesso(`(demonstração) cor ${cor} enviada (${pecas} peças) — nada é salvo.`); return; }
+    setCorBusy(cor);
     try {
-      const r = await api.enviarParcialProducao(card.pedido_id, card.parte, n);
-      if (r.ok) { dialog.sucesso(`${r.enviadas} peça(s) enviada(s)${r.restante ? ` — faltam ${r.restante} neste pedido` : " (restante do pedido)"}.`); onClose(); onDesfez?.(); }
-      else dialog.erro("Não consegui enviar parcial", r.msg);
-    } catch { dialog.erro("Não consegui enviar parcial."); }
-    finally { setOcupado(false); }
+      const r = await api.enviarParcialProducao(card.pedido_id, card.parte, pecas, cor);
+      if (r.ok) { setEnviadosCor((s) => new Set([...s, cor])); dialog.sucesso(`Cor ${cor} enviada (${pecas} peças)${r.restante ? ` — faltam ${r.restante} neste pedido` : " — pedido completo seguiu"}.`); carregarEnviados(); onDesfez?.(); }
+      else dialog.erro("Não consegui enviar a cor", r.msg);
+    } catch { dialog.erro("Não consegui enviar a cor."); }
+    finally { setCorBusy(null); }
   }
   // Concluir é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela ou o app NUNCA
   // conclui o pedido — ele só sai da Tecelagem quando a pessoa clica em "Concluir".
@@ -672,31 +675,48 @@ function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card:
           )}
         </div>
         <div className="tnv-win-f">
-          {(card.status === "fazendo" || card.status === "pronto") && !card.pausado_em && onAcao && podeAcao("enviar") && (
-            parcialOn ? (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, marginRight: "auto", fontSize: 13, color: "var(--ds-ink)" }}>
-                <span>Enviar</span>
-                <input type="number" min={1} max={Number(card.pecas) || 1} value={parcialQtd}
-                  onChange={(e) => setParcialQtd(Math.max(1, Math.min(Number(card.pecas) || 1, Math.floor(Number(e.target.value) || 1))))}
-                  style={{ width: 70, height: 28, border: "1px solid var(--ds-line)", borderRadius: 6, padding: "0 8px", font: "inherit", fontWeight: 700, textAlign: "center" }} />
-                <span>de {Number(card.pecas) || 0} peças prontas</span>
-                <button className="tnv-b pri" disabled={ocupado} onClick={enviarParcial}><Icon i={I.down} s={13} />Enviar parcial</button>
-                <button className="tnv-b sec" onClick={() => setParcialOn(false)}>Cancelar</button>
-              </span>
-            ) : (
-              <button className="tnv-b sec" style={{ marginRight: "auto" }} title="Enviar parte das peças já prontas pro próximo setor (o resto continua aqui)" onClick={() => { setParcialQtd(1); setParcialOn(true); }}><Icon i={I.down} s={13} />Enviar parcial</button>
-            )
-          )}
-          <span className="sp" />
           {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
+          <span className="sp" />
           {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
             {card.pausado_em && <span className="tnv-win-ph"><Icon i={I.pause} s={13} />Retome antes de finalizar</span>}
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
+            {!card.pausado_em && podeAcao("enviar") && <button className="tnv-b sec" title="Enviar uma cor que já terminou pro próximo setor (o resto continua aqui)" onClick={() => setParcialOn(true)}><Icon i={I.down} s={13} />Enviar parcial</button>}
             <button className="tnv-b pri" disabled={ocupado || !!card.pausado_em} title={card.pausado_em ? "Retome a produção antes de finalizar." : "Marca o pedido como TECIDO e envia pra Passadoria. Só conclua quando terminar de tecer."} onClick={concluir}><Icon i={I.check} s={14} />Concluir</button>
+          </>) : card.status === "pronto" && onAcao && podeAcao("enviar") && !card.pausado_em ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            <button className="tnv-b pri" title="Enviar uma cor que já terminou pro próximo setor (o resto continua aqui)" onClick={() => setParcialOn(true)}><Icon i={I.down} s={13} />Enviar parcial</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
         </div>
+        {parcialOn && (() => {
+          const m = new Map<string, { cor: string; hex: string; pecas: number }>();
+          for (const it of itens) { const kc = it.cor || "—"; const g = m.get(kc) || { cor: kc, hex: it.hex, pecas: 0 }; g.pecas += Number(it.qtd) || 0; if (!g.hex) g.hex = it.hex; m.set(kc, g); }
+          const cores = [...m.values()];
+          return (
+            <div className="tnv-parcbg" onClick={() => setParcialOn(false)}>
+              <div className="tnv-parc" onClick={(e) => e.stopPropagation()}>
+                <div className="tnv-parc-h"><Icon i={I.down} s={15} />Enviar cor pronta pra frente<button className="x" onClick={() => setParcialOn(false)}><Icon i={I.x} s={14} /></button></div>
+                <div className="tnv-parc-b">
+                  <p>Envie a cor que já <b>terminou</b> — ela vai <b>inteira</b> pro próximo setor; o resto do pedido continua aqui.</p>
+                  {cores.length ? cores.map((g) => {
+                    const done = enviadosCor.has(g.cor);
+                    return (
+                      <div key={g.cor} className={"tnv-parc-row" + (done ? " done" : "")}>
+                        <span className="tnv-sw" style={{ background: g.hex || "#cbd2dc" }} />
+                        <span className="nm">{g.cor}</span>
+                        <span className="pc tnv-num">{g.pecas} peças</span>
+                        {done ? <span className="feito"><Icon i={I.check} s={13} />enviada</span>
+                          : <button className="tnv-ab pri sm" disabled={!!corBusy} onClick={() => enviarCor(g.cor, g.pecas)}><Icon i={I.arrow} s={13} />{corBusy === g.cor ? "Enviando…" : "Enviar cor"}</button>}
+                      </div>
+                    );
+                  }) : <div className="tnv-det-vaz">Sem cores cadastradas neste pedido.</div>}
+                </div>
+                <div className="tnv-parc-f"><button className="tnv-ab sec sm" onClick={() => setParcialOn(false)}>Fechar</button></div>
+              </div>
+            </div>
+          );
+        })()}
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
       </>)}
     </div>

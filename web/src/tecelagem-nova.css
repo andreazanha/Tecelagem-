@@ -284,3 +284,19 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-win-mob .tnv-win-t .mw button[title="minimizar"],
 .tnv-win-mob .tnv-win-t .mw button[title="maximizar"],
 .tnv-win-mob .tnv-win-t .mw button[title="restaurar"]{ display:none; }
+
+/* ───── painel ENVIAR PARCIAL POR COR (dentro da janela do pedido) ───── */
+.tnv-parcbg{ position:absolute; inset:0; background:#17253f55; display:flex; align-items:center; justify-content:center; z-index:30; border-radius:inherit; padding:14px; }
+.tnv-parc{ width:min(430px, 100%); max-height:100%; display:flex; flex-direction:column; background:#fff; border:1px solid var(--line); border-radius:11px; box-shadow:0 18px 50px #0f172a40; overflow:hidden; }
+.tnv-parc-h{ display:flex; align-items:center; gap:8px; padding:12px 14px; background:var(--navy); color:#fff; font-size:13.5px; font-weight:700; }
+.tnv-parc-h svg{ color:#9fb0cc; } .tnv-parc-h .x{ margin-left:auto; border:0; background:transparent; color:#aeb9cc; display:flex; cursor:pointer; }
+.tnv-parc-b{ padding:12px 14px; overflow:auto; }
+.tnv-parc-b p{ margin:0 0 11px; font-size:12.5px; color:var(--muted); line-height:1.45; }
+.tnv-parc-row{ display:flex; align-items:center; gap:10px; padding:9px 11px; border:1px solid var(--line); border-radius:9px; margin-bottom:8px; }
+.tnv-parc-row.done{ background:var(--ground); border-style:dashed; }
+.tnv-parc-row .nm{ font-weight:700; font-size:14px; color:var(--ink); }
+.tnv-parc-row.done .nm{ color:var(--muted); }
+.tnv-parc-row .pc{ margin-left:auto; font-size:13px; color:var(--muted); font-weight:600; white-space:nowrap; }
+.tnv-parc-row .feito{ display:inline-flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; color:var(--teal-ink); white-space:nowrap; }
+.tnv-parc-row .tnv-ab{ height:28px; padding:0 12px; font-size:12px; white-space:nowrap; }
+.tnv-parc-f{ display:flex; justify-content:flex-end; padding:10px 14px; border-top:1px solid var(--line); background:#fafbfd; }

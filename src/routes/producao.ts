@@ -734,7 +734,7 @@ producao.get("/:pedido_id/:parte/pecas", async (c) => {
   const parte = decodeURIComponent(c.req.param("parte"));
   await garantirFichaPecas(c.env, pedido_id, parte);
   const setores = await c.env.DB.prepare("SELECT setor, pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0 ORDER BY setor").bind(pedido_id, parte).all<FichaRow>();
-  const envios = await c.env.DB.prepare("SELECT de_setor, para_setor, pecas, parcial, por, em FROM producao_envios WHERE pedido_id=? AND parte=? ORDER BY em DESC LIMIT 50").bind(pedido_id, parte).all();
+  const envios = await c.env.DB.prepare("SELECT de_setor, para_setor, pecas, parcial, rotulo, por, em FROM producao_envios WHERE pedido_id=? AND parte=? ORDER BY em DESC LIMIT 50").bind(pedido_id, parte).all();
   return c.json({ setores: setores.results || [], envios: envios.results || [] });
 });
 // AÇÃO: envia X peças já FINALIZADAS de um setor para o próximo (abate na origem, soma no destino).
@@ -743,7 +743,8 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const u = g.u;
   const pedido_id = c.req.param("pedido_id");
   const parte = decodeURIComponent(c.req.param("parte"));
-  const b = await c.req.json<{ pecas?: number; de_setor?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string });
+  const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
+  const rotulo = String(b.rotulo || "").trim().slice(0, 80) || null;
   const qtd = Math.floor(Number(b.pecas) || 0);
   if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
   await garantirFichaPecas(c.env, pedido_id, parte);
@@ -767,7 +768,7 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const jaTem = await c.env.DB.prepare("SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, destino).first();
   if (jaTem) await c.env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(qtd, pedido_id, parte, destino).run();
   else await c.env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando')").bind(pedido_id, parte, destino, qtd).run();
-  await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,por_id,por) VALUES (?,?,?,?,?,?,?,?)").bind(pedido_id, parte, de, destino, qtd, parcial, u.id, u.nome).run();
+  await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,?,?,?,?,?,?,?)").bind(pedido_id, parte, de, destino, qtd, parcial, rotulo, u.id, u.nome).run();
   await ressincronizarMestre(c.env, pedido_id, parte);
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
 });

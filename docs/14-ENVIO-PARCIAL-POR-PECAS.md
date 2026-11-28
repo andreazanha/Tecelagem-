@@ -15,9 +15,11 @@ avançar. A fábrica quer **mandar uma parte pra frente** (passar, cortar, costu
 
 ## 2. As regras combinadas
 
-1. **O parcial é por QUANTIDADE DE PEÇAS.** A pessoa manda "X peças" pra frente; o pedido fica
-   **"X enviadas / Y faltam"** e vai **abatendo** conforme as peças avançam. (Não é por cor/tamanho
-   nem por pedido-dentro-da-explosão — é por quantidade.)
+1. **O parcial é por COR COMPLETA** (corrigido pelo André em 28/nov, depois do 1º teste). Quando uma
+   **cor termina**, manda-se **a cor inteira** pra frente — **nunca um pedaço da cor** (se tem 10 de
+   uma cor, ou vão as 10 ou não vai nenhuma). Caso típico: **pedido grande, terminou uma cor → já
+   manda essa cor**, e o resto continua. O pedido vai **abatendo** cor a cor. (NÃO é um número cego
+   "manda X de N" — é escolher a COR pronta.)
 
 2. **Qualquer setor de produção pode fracionar.** Não é só a Tecelagem: Tecelagem, Passadoria,
    Corte e Costura — cada um pode processar uma parte e **já empurrar pra frente**, segurando o
