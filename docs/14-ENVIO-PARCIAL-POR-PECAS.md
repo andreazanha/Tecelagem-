@@ -71,6 +71,25 @@ card com a sua fatia; quando a fatia de um setor zera, o card some de lá.
 4. **Passadoria, Corte e Costura** — mesmo mecanismo; a **Revisão** consolida até o pedido fechar.
 5. **Rastreabilidade/relatórios** — já saem do passo 1 (quem enviou, quando, quantas).
 
+## 4.1 Decisão técnica (base) — "ficha de peças por setor"
+
+> Decidido por leitura do código (o André não precisa entrar nisso). Status: **passo 1 feito**
+> (migração `0240_producao_pecas.sql`), atrás de branch, ainda não publicado.
+
+- Hoje a tabela `producao` tem **1 linha por (pedido_id, parte)** com **um `setor` só** — por isso o
+  pedido mora num setor de cada vez. Mudar isso direto seria arriscado (mexe em todas as telas).
+- **Escolha:** manter `producao` como está e **adicionar** uma tabela nova `producao_pecas`
+  (pedido_id, parte, **setor**, pecas, status, cronômetros) — a "ficha de peças por setor". Assim o
+  mesmo pedido pode ter **várias linhas ao mesmo tempo** (ex.: 50 no corte, 30 na tecelagem), que é
+  o "card único por setor que soma". Mais a tabela `producao_envios` para a **rastreabilidade**
+  (quem mandou, quando, quantas, de→para).
+- Enquanto o envio parcial **não é usado**, as tabelas ficam vazias e **nada muda** no sistema atual.
+- O **visual novo** (experimental) vai ler dessa ficha; o visual antigo da equipe só muda quando o
+  André aprovar cada passo. Consolidação final continua na **Revisão**.
+
+Progresso: **[x] passo 1 (banco)** · [ ] passo 2 (backend enviar parcial) · [ ] passo 3 (botão na
+Tecelagem, visual experimental) · [ ] passo 4 (Passadoria/Corte/Costura + Revisão).
+
 ## 5. Pontos ainda a confirmar com o André (um de cada vez)
 
 - [ ] Dá pra enviar parcial de peças que ainda **não foram processadas** naquele setor, ou só do que
