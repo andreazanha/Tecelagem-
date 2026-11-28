@@ -14,6 +14,17 @@ export default function App() {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
   const [precisaBootstrap, setPrecisaBootstrap] = useState(false);
   const [page, setPage] = useState<Page>("contas");
+  const [aviso, setAviso] = useState<{ vencidas: number; hoje: number }>({ vencidas: 0, hoje: 0 });
+  const [irVencidas, setIrVencidas] = useState(0);
+
+  async function carregarAviso() {
+    try { const r = await api.get<any>("/contas-pagar/resumo"); setAviso({ vencidas: r.vencido_qtd || 0, hoje: r.hoje_qtd || 0 }); } catch {}
+  }
+  // Ao entrar: gera as contas fixas do mês (idempotente) e carrega os avisos.
+  useEffect(() => {
+    if (!usuario) return;
+    (async () => { try { await api.post("/recorrencias/gerar"); } catch {} carregarAviso(); })();
+  }, [usuario]);
 
   useEffect(() => {
     (async () => {
@@ -52,6 +63,13 @@ export default function App() {
         <div className="btf-top1">
           <div className="btf-brand">Big Tricot <span className="btf-badge">Financeiro</span></div>
           <div className="btf-sp" />
+          {(aviso.vencidas + aviso.hoje) > 0 && (
+            <button className="btf-bell" title={`${aviso.vencidas} vencida(s) · ${aviso.hoje} vence(m) hoje`}
+              onClick={() => { setIrVencidas((v) => v + 1); setPage("contas"); }}>
+              <Icon n="bell" size={17} />
+              <span className="btf-bell-badge">{aviso.vencidas + aviso.hoje}</span>
+            </button>
+          )}
           <div className="btf-user">{usuario.nome}</div>
           <button className="btf-iconbtn" title="Sair" onClick={sair}><Icon n="logout" size={17} /></button>
         </div>
@@ -67,7 +85,7 @@ export default function App() {
       </header>
 
       <main className="btf-main">
-        {page === "contas" && <ContasPagar />}
+        {page === "contas" && <ContasPagar irVencidas={irVencidas} onMudou={carregarAviso} />}
         {page === "previsao" && <Previsao />}
         {page === "relatorios" && <Relatorios />}
         {page === "cadastros" && <Cadastros />}

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 type IconName =
   | "wallet" | "alert" | "calendar" | "check" | "plus" | "search" | "x"
   | "edit" | "trash" | "logout" | "bank" | "list" | "chart" | "clock" | "ban" | "money"
-  | "report" | "paperclip" | "print" | "download";
+  | "report" | "paperclip" | "print" | "download" | "bell" | "repeat";
 
 const PATHS: Record<IconName, ReactNode> = {
   wallet: <><path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2H5a2 2 0 0 1-2-2Z"/><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5"/><circle cx="16" cy="13" r="1.3"/></>,
@@ -28,6 +28,8 @@ const PATHS: Record<IconName, ReactNode> = {
   paperclip: <path d="M21.4 11.1 12 20.5a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.7 1.7 0 0 1-2.4-2.4l8.1-8.1"/>,
   print: <><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></>,
   download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></>,
+  repeat: <><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></>,
 };
 
 export function Icon({ n, size = 16, className }: { n: IconName; size?: number; className?: string }) {

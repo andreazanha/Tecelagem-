@@ -26,5 +26,7 @@
   "r2_buckets": [
     { "binding": "BUCKET", "bucket_name": "bigtricot-financeiro-arquivos" }
   ],
+  // Gera as contas fixas (recorrentes) do mês, todo dia ~6h de Brasília (9h UTC).
+  "triggers": { "crons": ["0 9 * * *"] },
   "observability": { "enabled": true }
 }

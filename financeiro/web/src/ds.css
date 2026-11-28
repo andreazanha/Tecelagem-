@@ -154,6 +154,14 @@ button{ font-family:inherit; }
 .btf-user{ display:flex; align-items:center; gap:10px; font-size:13px; color:#c6d0e0; }
 .btf-iconbtn{ width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border:0; background:#ffffff14; color:#dbe3f0; border-radius:var(--ds-radius-sm); cursor:pointer; }
 .btf-iconbtn:hover{ background:#ffffff26; color:#fff; }
+.btf-bell{ position:relative; width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; border:0; background:#ffffff14; color:#ffd9a8; border-radius:var(--ds-radius-sm); cursor:pointer; }
+.btf-bell:hover{ background:#ffffff26; }
+.btf-bell-badge{ position:absolute; top:-5px; right:-5px; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:var(--ds-red); color:#fff; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; border:2px solid var(--ds-navy); }
+/* faixa de aviso de vencimento (tela de contas) */
+.btf-alert{ display:flex; align-items:center; gap:11px; background:var(--ds-red-soft); border:1px solid var(--ds-red-line); color:#9a2a22; border-radius:var(--ds-radius-sm); padding:10px 14px; margin-bottom:14px; font-size:13.5px; font-weight:600; }
+.btf-alert.ds-amber{ background:var(--ds-amber-soft); border-color:#ecd9a6; color:#8a6410; }
+.btf-alert .ds-sp{ flex:1; }
+.btf-alert button{ font:inherit; font-weight:700; color:inherit; background:#ffffffaa; border:1px solid #0000001a; border-radius:6px; padding:5px 10px; cursor:pointer; }
 .btf-nav{ background:var(--ds-navy-2); }
 .btf-nav-in{ display:flex; gap:2px; height:42px; padding:0 12px; max-width:1280px; margin:0 auto; width:100%; overflow-x:auto; }
 .btf-navi{ display:inline-flex; align-items:center; gap:7px; padding:0 15px; height:42px; border:0; background:transparent; color:#c3cfe2; font:inherit; font-size:13.5px; font-weight:600; cursor:pointer; border-bottom:3px solid transparent; white-space:nowrap; }

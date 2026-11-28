@@ -9,14 +9,14 @@ interface Conta {
   status: string; parcela_num: number; parcela_total: number; grupo_id: string | null;
   conta_bancaria_id: string | null; observacao: string | null; anexos_qtd?: number;
 }
-interface Resumo { aberto_total: number; vencido_total: number; hoje_total: number; semana_total: number; vencido_qtd: number; aberto_qtd: number; pago_mes: number; }
+interface Resumo { aberto_total: number; vencido_total: number; hoje_total: number; semana_total: number; vencido_qtd: number; hoje_qtd: number; aberto_qtd: number; pago_mes: number; }
 interface Cat { id: string; nome: string; ativo: number }
 interface Credor { id: string; nome: string; ativo: number }
 interface ContaBanco { id: string; nome: string; ativo: number }
 
 const COLS = "38px 110px 1fr 148px 100px 118px 110px 118px 104px";
 
-export default function ContasPagar() {
+export default function ContasPagar({ irVencidas, onMudou }: { irVencidas?: number; onMudou?: () => void } = {}) {
   const [contas, setContas] = useState<Conta[]>([]);
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [cats, setCats] = useState<Cat[]>([]);
@@ -64,7 +64,7 @@ export default function ContasPagar() {
         api.get<{ contas: Conta[] }>("/contas-pagar?" + p.toString()),
         api.get<Resumo>("/contas-pagar/resumo"),
       ]);
-      setContas(lista.contas); setResumo(res); setSel(new Set());
+      setContas(lista.contas); setResumo(res); setSel(new Set()); onMudou?.();
     } catch (e) {
       aviso("erro", e instanceof ApiErro ? e.message : "Erro ao carregar.");
     }
@@ -72,6 +72,7 @@ export default function ContasPagar() {
   }
 
   useEffect(() => { carregarListas(); }, []);
+  useEffect(() => { if (irVencidas) setStatus("vencidas"); /* eslint-disable-next-line */ }, [irVencidas]);
   useEffect(() => { carregar(); /* eslint-disable-next-line */ }, [status, categoria, de, ate]);
   // busca com debounce
   useEffect(() => { const t = setTimeout(carregar, 350); return () => clearTimeout(t); /* eslint-disable-next-line */ }, [q]);
@@ -127,6 +128,19 @@ export default function ContasPagar() {
         <div style={{ marginBottom: 12, padding: "9px 13px", borderRadius: 8, fontSize: 13, fontWeight: 600,
           background: msg.tipo === "ok" ? "var(--ds-green-soft)" : "var(--ds-red-soft)",
           color: msg.tipo === "ok" ? "var(--ds-green)" : "var(--ds-red)" }}>{msg.texto}</div>
+      )}
+
+      {resumo && (resumo.vencido_qtd > 0 || resumo.hoje_qtd > 0) && status !== "vencidas" && (
+        <div className={"btf-alert" + (resumo.vencido_qtd === 0 ? " ds-amber" : "")}>
+          <Icon n="alert" size={17} />
+          <span>
+            {resumo.vencido_qtd > 0 ? <>{resumo.vencido_qtd} conta(s) <b>vencida(s)</b> ({fmtMoeda(resumo.vencido_total)})</> : null}
+            {resumo.vencido_qtd > 0 && resumo.hoje_qtd > 0 ? " · " : null}
+            {resumo.hoje_qtd > 0 ? <>{resumo.hoje_qtd} <b>vence(m) hoje</b> ({fmtMoeda(resumo.hoje_total)})</> : null}
+          </span>
+          <span className="ds-sp" />
+          {resumo.vencido_qtd > 0 && <button onClick={() => setStatus("vencidas")}>Ver vencidas</button>}
+        </div>
       )}
 
       {/* KPIs */}

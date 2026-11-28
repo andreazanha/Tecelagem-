@@ -10,6 +10,7 @@ import auth from "./routes/auth";
 import contasPagar from "./routes/contas-pagar";
 import cadastros from "./routes/cadastros";
 import dashboard from "./routes/dashboard";
+import recorrencias, { gerarRecorrencias } from "./routes/recorrencias";
 
 export interface Env {
   DB: D1Database;
@@ -57,8 +58,15 @@ app.route("/api/auth", auth);
 app.route("/api/contas-pagar", contasPagar);
 app.route("/api/cadastros", cadastros);
 app.route("/api/dashboard", dashboard);
+app.route("/api/recorrencias", recorrencias);
 
 // ---- Qualquer outra coisa: a SPA (assets) ----
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
-export default app;
+// fetch (HTTP) + scheduled (cron diário: gera as contas fixas do mês).
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(gerarRecorrencias(env));
+  },
+};

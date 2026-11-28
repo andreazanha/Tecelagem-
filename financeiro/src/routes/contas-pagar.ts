@@ -90,9 +90,10 @@ app.get("/resumo", async (c) => {
         COALESCE(SUM(CASE WHEN status IN ('aberta','parcial') AND vencimento = ? THEN valor - valor_pago END),0) AS hoje_total,
         COALESCE(SUM(CASE WHEN status IN ('aberta','parcial') AND vencimento > ? AND vencimento <= ? THEN valor - valor_pago END),0) AS semana_total,
         SUM(CASE WHEN status IN ('aberta','parcial') AND vencimento < ? THEN 1 ELSE 0 END) AS vencido_qtd,
+        SUM(CASE WHEN status IN ('aberta','parcial') AND vencimento = ? THEN 1 ELSE 0 END) AS hoje_qtd,
         SUM(CASE WHEN status IN ('aberta','parcial') THEN 1 ELSE 0 END) AS aberto_qtd
        FROM contas_pagar`
-  ).bind(d, d, d, addDias(d, 7), d).first<any>();
+  ).bind(d, d, d, addDias(d, 7), d, d).first<any>();
   const pago = await c.env.DB.prepare(
     `SELECT COALESCE(SUM(valor),0) AS pago_mes FROM conta_pagamentos WHERE data_pagamento >= ?`
   ).bind(mesIni).first<{ pago_mes: number }>();
@@ -102,6 +103,7 @@ app.get("/resumo", async (c) => {
     hoje_total: round2(r?.hoje_total || 0),
     semana_total: round2(r?.semana_total || 0),
     vencido_qtd: r?.vencido_qtd || 0,
+    hoje_qtd: r?.hoje_qtd || 0,
     aberto_qtd: r?.aberto_qtd || 0,
     pago_mes: round2(pago?.pago_mes || 0),
   });
