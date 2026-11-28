@@ -227,7 +227,7 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-ptbl .pr:last-child{ border-bottom:0; } .tnv-ptbl .pr.alt{ background:var(--zebra); }
 .tnv-ptbl .pref{ display:flex; align-items:center; gap:8px; font-weight:700; color:var(--ink); } .tnv-ptbl .pref svg{ color:var(--teal); }
 .tnv-ptbl .r{ text-align:right; }
-.sw{ display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; vertical-align:-1px; border:1px solid #0000001f; }
+.tnv-sw{ display:inline-block; width:12px; height:12px; border-radius:50%; margin-right:8px; vertical-align:-1px; border:1px solid #0000001f; }
 .tnv-win-vaz{ padding:26px 10px; text-align:center; font-size:13.5px; color:var(--faint); }
 .tnv-crono{ display:flex; flex-direction:column; gap:0; }
 .tnv-crono .cr{ display:flex; align-items:center; gap:14px; padding:11px 4px; border-bottom:1px solid var(--rowline); }
