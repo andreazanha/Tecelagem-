@@ -11,13 +11,13 @@
 // • Modo DEMONSTRAÇÃO (demo.ts): quando ligado, a tela usa uma simulação local
 //   (dados fictícios) — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
-import { useEffect, useRef, useState, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
+import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
-  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, br, ordenarFila, desde,
+  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde,
 } from "./Quadro";
 import "../tecelagem-nova.css";
 
@@ -55,6 +55,10 @@ const I = {
   box: svg("M21 8l-9-5-9 5v8l9 5 9-5z|M3 8l9 5 9-5|M12 13v9"),
   yarn: svg("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z|M8 5c3 3 3 11 0 14|M16 5c-3 3-3 11 0 14"),
   grid: svg("M4 6h16M4 12h16M4 18h16"),
+  refresh: svg("M21 12a9 9 0 1 1-2.6-6.4|M21 3v6h-6"),
+  maxic: svg("M8 3H5a2 2 0 0 0-2 2v3|M16 3h3a2 2 0 0 1 2 2v3|M8 21H5a2 2 0 0 1-2-2v-3|M16 21h3a2 2 0 0 0 2-2v-3"),
+  sliders: svg("M3 5h18|M6 12h12|M10 19h4"),
+  down: svg("M12 3v12|M8 11l4 4 4-4|M5 21h14"),
 };
 const Icon = ({ i, s = 16 }: { i: (s: number) => ReactNode; s?: number }) => <>{i(s)}</>;
 
@@ -129,8 +133,28 @@ function diasRest(d: string | null): { txt: string; cls: string } {
   return { txt: `${n}d`, cls: "ok" };
 }
 
+/* ── colunas da tabela única (visual aprovado) ───────────────────────────── */
+type ColKey = "_exp" | "numero" | "cliente" | "parteLabel" | "pecas" | "entrega" | "dias" | "prioridade" | "tempo" | "situacao" | "acoes";
+type GKey = "prod" | "paus" | "lib" | "tec";
+const COLS: { key: ColKey; label: string; w: number; align: "" | "r" | "c"; sort?: boolean }[] = [
+  { key: "_exp", label: "", w: 44, align: "" },
+  { key: "numero", label: "Nº / Explosão", w: 98, align: "", sort: true },
+  { key: "cliente", label: "Cliente / Reposição", w: 160, align: "", sort: true },
+  { key: "parteLabel", label: "Parte / Finura", w: 136, align: "", sort: true },
+  { key: "pecas", label: "Peças", w: 72, align: "r", sort: true },
+  { key: "entrega", label: "Entrega", w: 110, align: "", sort: true },
+  { key: "dias", label: "Dias", w: 62, align: "r", sort: true },
+  { key: "prioridade", label: "Prior.", w: 56, align: "c", sort: true },
+  { key: "tempo", label: "Tempo", w: 138, align: "" },
+  { key: "situacao", label: "Situação / Motivo", w: 166, align: "", sort: true },
+  { key: "acoes", label: "Ações", w: 228, align: "r" },
+];
+// Sobra de largura (telas largas) distribuída entre colunas de texto; Ações e numéricas ficam fixas.
+const PESOS: Partial<Record<ColKey, number>> = { cliente: 2.6, situacao: 2, tempo: 1.3, entrega: 1, numero: 0.6 };
+const diasN = (d: string | null): number => { if (!d) return 9999; const h = new Date(); h.setHours(0, 0, 0, 0); const e = new Date(d.slice(0, 10) + "T00:00:00"); const n = Math.round((e.getTime() - h.getTime()) / 86400000); return isNaN(n) ? 9999 : n; };
+
 /* ========================================================================== */
-export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onVoltar, onPausar, onRetomar, onRecarregar }: {
+export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, onLiberar, onVoltar, onPausar, onRetomar, onRecarregar }: {
   cfg: QuadroCfg;
   cards: CardProducao[];
   onAbrir?: (c: CardProducao) => void;
@@ -145,14 +169,31 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   const demo = isDemo();
   const cards = demo ? (demoCards() as CardProducao[]) : propCards;
   const [busca, setBusca] = useState("");
+  const [tab, setTab] = useState<"todas" | "p1" | "p2" | "rep">("todas");
   const [filtro, setFiltro] = useState<null | "lib" | "prod" | "paus" | "urg" | "tec">(null);
-  const [fechados, setFechados] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem("tnv_fechados") || "[]")); } catch { return new Set(); } });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [janela, setJanela] = useState<CardProducao | null>(null);
   const [consulta, setConsulta] = useState(false);
+  const [maisFiltros, setMaisFiltros] = useState(false);
+  const [extra, setExtra] = useState({ atrasados: false, urgentes: false });
+  const [sort, setSort] = useState<{ col: ColKey; dir: 1 | -1 }>({ col: "entrega", dir: 1 });
+  const [maxi, setMaxi] = useState(false);
+  const [colW, setColW] = useState<Partial<Record<ColKey, number>>>({});
+  const [avail, setAvail] = useState(0);
+  const [prodCache, setProdCache] = useState<Record<string, ItemDemo[] | "loading">>({});
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    const el = scrollRef.current; if (!el) return;
+    const med = () => setAvail(el.clientWidth);
+    med();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(med) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", med);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", med); };
+  }, [maxi]);
 
   const hoje = new Date().toISOString().slice(0, 10);
   const key = (c: CardProducao) => c.pedido_id + c.parte;
@@ -160,215 +201,288 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   const ehUnica = (c: CardProducao) => basePart(c.parte) === "parte-unica";
   const colDe = (c: CardProducao): "p1" | "p2" | "rep" =>
     ehRep(c) ? "rep" : basePart(c.parte) === "parte-2" ? "p2" : basePart(c.parte) === "parte-1" ? "p1" : galgaDe(c) === 7 ? "p2" : "p1";
+  const estado = (c: CardProducao): GKey => c.status === "pronto" ? "tec" : c.status === "fazendo" ? (ehPausado(c) ? "paus" : "prod") : "lib";
   const ehAtrasado = (c: CardProducao) => c.status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
   const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
-  const porDataDesc = (a: CardProducao, b: CardProducao) => { const x = prazoDe(a) || "", y = prazoDe(b) || ""; return x < y ? 1 : x > y ? -1 : 0; };
+  // PCP: retido + ainda NÃO iniciado → some da Tecelagem (e dos contadores). Já iniciado → fica, com sinal.
+  const iniciado = (c: CardProducao) => c.status !== "aguardando";
+  const retidoOculto = (c: CardProducao) => !!c.bloqueado && !iniciado(c);
 
-  // busca local (não grava nada)
-  const q = busca.trim().toLowerCase();
-  const visiveis = q ? cards.filter((c) => (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q)) : cards;
-  const operacional = visiveis.filter((c) => !c.bloqueado); // bloqueados do PCP saem da fila
-  const bloqueados = visiveis.filter((c) => !!c.bloqueado);
+  const naTela = cards.filter((c) => c.status !== "defeito" && !retidoOculto(c));
+  const ocultosPcp = cards.filter(retidoOculto);
+  const daParte = (c: CardProducao) => tab === "todas" || colDe(c) === tab;
+  const daTab = naTela.filter(daParte);
+  const ocultosPcpTab = ocultosPcp.filter(daParte);
 
   const kpi = {
-    lib: operacional.filter((c) => c.status === "aguardando").length,
-    prod: operacional.filter((c) => c.status === "fazendo" && !ehPausado(c)).length,
-    paus: operacional.filter((c) => c.status === "fazendo" && ehPausado(c)).length,
-    urg: operacional.filter(ehUrgente).length,
-    tec: operacional.filter((c) => c.status === "pronto").length,
+    todos: daTab.length,
+    prod: daTab.filter((c) => estado(c) === "prod").length,
+    paus: daTab.filter((c) => estado(c) === "paus").length,
+    lib: daTab.filter((c) => estado(c) === "lib").length,
+    urg: daTab.filter(ehUrgente).length,
+    tec: daTab.filter((c) => estado(c) === "tec").length,
   };
+  const divCount = (k: "todas" | "p1" | "p2" | "rep") => naTela.filter((c) => k === "todas" || colDe(c) === k).length;
+
+  const q = busca.trim().toLowerCase();
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q);
+  let linhas = daTab.filter(matchBusca);
+  if (filtro === "prod" || filtro === "paus" || filtro === "lib" || filtro === "tec") linhas = linhas.filter((c) => estado(c) === filtro);
+  else if (filtro === "urg") linhas = linhas.filter(ehUrgente);
+  if (extra.atrasados) linhas = linhas.filter(ehAtrasado);
+  if (extra.urgentes) linhas = linhas.filter(ehUrgente);
+  const sortVal = (c: CardProducao): string | number => {
+    switch (sort.col) {
+      case "pecas": return Number(c.pecas) || 0;
+      case "dias": return diasN(prazoDe(c));
+      case "entrega": return prazoDe(c) || "";
+      case "prioridade": return c.prioridade ? 1 : 0;
+      case "situacao": return { prod: 0, paus: 1, lib: 2, tec: 3 }[estado(c)];
+      case "numero": return (c.codigo_pai || c.numero_erp || "");
+      case "cliente": return (c.cliente_nome || "");
+      case "parteLabel": return colDe(c);
+      default: return "";
+    }
+  };
+  linhas = linhas.slice().sort((a, b) => { const x = sortVal(a), y = sortVal(b); return x < y ? -sort.dir : x > y ? sort.dir : 0; });
+
+  const totalPecas = linhas.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  const selCards = linhas.filter((c) => sel.has(key(c)) && estado(c) === "tec");
+
+  // colunas visíveis (fora de "Todas" oculta Parte/Finura) + larguras distribuídas
+  const vcols = COLS.filter((c) => !(tab !== "todas" && c.key === "parteLabel"));
+  const w: Record<string, number> = {}; let baseSum = 0;
+  vcols.forEach((c) => { w[c.key] = colW[c.key] ?? c.w; baseSum += w[c.key]; });
+  if (avail > baseSum + 1) {
+    const ex = avail - baseSum; let totP = 0;
+    vcols.forEach((c) => { if (PESOS[c.key]) totP += PESOS[c.key] as number; });
+    let dado = 0;
+    vcols.forEach((c) => { if (PESOS[c.key]) { const add = Math.floor(ex * (PESOS[c.key] as number) / totP); w[c.key] += add; dado += add; } });
+    w.cliente += (ex - dado);
+  }
+  let totalW = 0; vcols.forEach((c) => totalW += w[c.key]);
 
   const toggle = (set: Dispatch<SetStateAction<Set<string>>>, id: string) => set((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const toggleFechado = (id: string) => setFechados((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); try { localStorage.setItem("tnv_fechados", JSON.stringify([...n])); } catch { /* ignore */ } return n; });
+  function ordenar(col: ColKey) { setSort((s) => s.col === col ? { col, dir: (s.dir === 1 ? -1 : 1) } : { col, dir: 1 }); }
+  function trocarTab(t: "todas" | "p1" | "p2" | "rep") { setTab(t); setFiltro(null); }
 
-  const SECOES = [
-    { key: "p1" as const, nome: "Parte 1", fin: "Finura 3", dot: "#5b8fd6" },
-    { key: "p2" as const, nome: "Parte 2", fin: "Finura 7", dot: "#8d6ba3" },
-    { key: "rep" as const, nome: "Reposição de estoque", fin: "kits para repor o estoque", dot: "#2f9c8f" },
-  ];
-  const GRUPOS = [
-    { key: "prod" as const, nome: "Produzindo" },
-    { key: "paus" as const, nome: "Pausados" },
-    { key: "lib" as const, nome: "Liberados para produção" },
-    { key: "tec" as const, nome: "Tecidos, aguardando envio" },
-  ];
-  type GKey = "prod" | "paus" | "lib" | "tec";
+  const drag = useRef<{ key: ColKey; x: number; w: number } | null>(null);
+  useEffect(() => {
+    const mv = (e: MouseEvent) => { if (!drag.current) return; const nw = Math.max(44, drag.current.w + (e.clientX - drag.current.x)); setColW((p) => ({ ...p, [drag.current!.key]: nw })); };
+    const up = () => { if (drag.current) { drag.current = null; document.body.style.cursor = ""; } };
+    window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    return () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+  }, []);
 
-  const selCards = operacional.filter((c) => sel.has(key(c)) && c.status === "pronto");
-  const selPecas = selCards.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
-
-  // Tempo total de pausa (ms): pausas anteriores + a pausa em curso (até agora).
-  const pausaTotalMs = (c: CardProducao) => (Number(c.pausa_seg) || 0) * 1000 + (c.pausado_em ? Math.max(0, Date.now() - (parseDt(c.pausado_em)?.getTime() || Date.now())) : 0);
-
-  function tempoCel(c: CardProducao, grupo: GKey) {
-    if (grupo === "paus") {
-      // Duas linhas: Produção (tempo efetivo, congelado) e Pausa (total, correndo em laranja).
-      return (
-        <span className="tnv-tempo pz2">
-          <span className="l"><span className="k">Produção:</span> <span className="tnv-num v">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>
-          <span className="l pa"><span className="k">Pausa:</span> <span className="tnv-num v">{hhmm(pausaTotalMs(c))}</span></span>
-        </span>
-      );
-    }
-    if (grupo === "prod") {
-      return <span className="tnv-tempo run"><Icon i={I.play} s={14} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
-    }
-    if (grupo === "tec") {
-      const fim = parseDt(c.finalizado_em);
-      const tec = c.iniciado_em && fim ? hhmm(efetivoMs(c)) : null;
-      const ag = fim ? desde(c.finalizado_em).replace("há ", "") : "";
-      return <span className="tnv-tempo done">{tec ? tec + " de tecimento" : "tecido"}{ag && <span className="s">aguardando {ag}</span>}</span>;
-    }
-    return <span className="tnv-tempo off">—</span>;
+  function abrirDetalhe(c: CardProducao) {
+    const k = key(c);
+    const estavaAberto = abertos.has(k);
+    toggle(setAbertos, k);
+    const dc = c as DemoCard;
+    if (estavaAberto || dc._itens || prodCache[k]) return;
+    setProdCache((p) => ({ ...p, [k]: "loading" }));
+    api.detalheProducao(c.pedido_id, c.parte).then((d) => {
+      const flat: ItemDemo[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+      setProdCache((p) => ({ ...p, [k]: flat }));
+    }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
 
-  function linha(c: CardProducao, grupo: GKey, i: number) {
-    const k = key(c);
-    const dd = diasRest(prazoDe(c));
-    const side = grupo === "paus" ? " s-paus" : ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : c.status === "fazendo" ? " s-run" : "";
-    const expl = ehConsolidada(c) || !!c.codigo_pai;
-    const open = abertos.has(k);
-    const situ = grupo === "paus"
-      ? <span className="tnv-situp"><span className="st"><Icon i={I.pause} s={12} />PAUSADO</span><span className="mt">{c.pausa_motivo || "—"}</span></span>
-      : grupo === "prod" ? <span className="tnv-badge prod">Produzindo</span>
-      : grupo === "tec" ? <span className="tnv-badge tec">Tecido</span>
-      : <span className="tnv-badge lib">Liberado</span>;
-    return (
-      <div key={k}>
-        <div className={"tnv-row" + side + (grupo === "prod" ? " run" : "") + (i % 2 ? " alt" : "") + (open ? " open" : "")} onClick={() => setJanela(c)} title="clique p/ abrir o pedido">
-          <div className="tnv-c0" onClick={(e) => e.stopPropagation()}>
-            {grupo === "tec"
-              ? <span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={() => toggle(setSel, k)} title="selecionar p/ envio em lote" />
-              : <span className="xp" onClick={() => toggle(setAbertos, k)} title="ver detalhe rápido"><Icon i={I.chevR} s={15} /></span>}
-          </div>
-          <div className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</div>
-          <div className="tnv-cli"><span className="tnv-clinm">{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></div>
-          <div className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></div>
-          <div className="tnv-dt tnv-num">{br(prazoDe(c))}</div>
-          <div className={"tnv-dias " + dd.cls}>{dd.txt}</div>
-          {tempoCel(c, grupo)}
-          <div className="tnv-csit">{situ}</div>
-          <div className="tnv-cpri" onClick={(e) => e.stopPropagation()}>
-            {grupo !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade (passar na frente)" onClick={() => onPrioridade(c)}><Icon i={c.prioridade ? I.starF : I.starO} s={17} /></button>}
-          </div>
-          <div className="tnv-cact" onClick={(e) => e.stopPropagation()}>
-            {grupo === "lib" && podeAcao("fazer") && <button className="tnv-b pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Iniciar</button>}
-            {grupo === "prod" && podeAcao("fazer") && onPausar && <button className="tnv-b sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>}
-            {grupo === "prod" && podeAcao("finalizar") && <button className="tnv-b pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>}
-            {grupo === "paus" && podeAcao("fazer") && onRetomar && <button className="tnv-b pri" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>}
-            {grupo === "tec" && podeAcao("enviar") && <button className="tnv-b out" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>}
-          </div>
-        </div>
-        {open && (
-          <div className="tnv-det">
-            {expl ? (<>
-              <h5>Pedidos reunidos nesta explosão</h5>
-              <div className="pds">{(c.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean).map((n) => <span key={n} className="pd">{n}</span>)}</div>
-            </>) : (<>
-              <h5>Resumo do pedido</h5>
-              <div className="rz">{c.resumo || `${pad2(c.pecas)} peças · entrega ${brLong(prazoDe(c))} · clique na linha para abrir a janela do pedido.`}</div>
-            </>)}
-          </div>
-        )}
+  const pausaTotalMs = (c: CardProducao) => (Number(c.pausa_seg) || 0) * 1000 + (c.pausado_em ? Math.max(0, Date.now() - (parseDt(c.pausado_em)?.getTime() || Date.now())) : 0);
+
+  function tempoCel(c: CardProducao) {
+    const st = estado(c);
+    if (st === "paus") return (
+      <div className="tnv-tempo pz2">
+        <span className="l"><span className="k">Produção:</span> <span className="tnv-num v">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>
+        <span className="l pa"><span className="k">Pausa:</span> <span className="tnv-num v">{hhmm(pausaTotalMs(c))}</span></span>
       </div>
     );
+    if (st === "prod") return <span className="tnv-tempo run"><Icon i={I.play} s={13} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
+    if (st === "tec") { const fim = parseDt(c.finalizado_em); const tec = c.iniciado_em && fim ? hhmm(efetivoMs(c)) : null; return <span className="tnv-tempo done">{tec ? tec + " de tecimento" : "tecido"}{fim && <span className="s">aguardando {desde(c.finalizado_em).replace("há ", "")}</span>}</span>; }
+    return <span className="tnv-tempo off">—</span>;
+  }
+  function situBase(c: CardProducao) {
+    const st = estado(c);
+    if (st === "paus") return <span className="tnv-situp"><span className="st"><Icon i={I.pause} s={12} />PAUSADO</span><span className="mt" title={c.pausa_motivo || ""}>{c.pausa_motivo || "—"}</span></span>;
+    if (st === "prod") return <span className="tnv-sit prod"><Icon i={I.play} s={12} />Produzindo</span>;
+    if (st === "tec") return <span className="tnv-sit tec"><Icon i={I.check} s={13} />Tecido</span>;
+    return <span className="tnv-sit lib"><span className="tnv-dotc" />Liberado</span>;
+  }
+  function situCel(c: CardProducao) {
+    if (c.bloqueado) return <span className="tnv-situ-wrap">{situBase(c)}<span className="tnv-ret"><Icon i={I.lock} s={11} />Retido no PCP</span></span>;
+    return situBase(c);
+  }
+  function acoesCel(c: CardProducao) {
+    const st = estado(c); let left: ReactNode = null, right: ReactNode = null;
+    if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Iniciar</button>;
+    else if (st === "prod") {
+      if (podeAcao("fazer") && onPausar) left = <button className="tnv-ab sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>;
+      if (podeAcao("finalizar")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>;
+    } else if (st === "paus") { if (podeAcao("fazer") && onRetomar) right = <button className="tnv-ab pri" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>; }
+    else if (st === "tec" && podeAcao("enviar")) { left = <button className="tnv-ab sec" title="Envio parcial" onClick={() => onAcao([c], "enviar")}><Icon i={I.down} s={13} />Parcial</button>; right = <button className="tnv-ab pri" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>; }
+    return <div className="tnv-acts">{left || <span className="tnv-slot" />}{right}</div>;
+  }
+
+  function linhaCells(c: CardProducao) {
+    const dd = diasRest(prazoDe(c));
+    const st = estado(c);
+    const expl = ehConsolidada(c) || !!c.codigo_pai;
+    const k = key(c);
+    const cell: Record<ColKey, ReactNode> = {
+      _exp: <td className="tnv-ce">{st === "tec"
+        ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
+        : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
+      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
+      cliente: <td><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></td>,
+      parteLabel: <td><span className="tnv-parte">{ehRep(c) ? "Reposição · Kit" : basePart(c.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1 · Finura 3"}</span></td>,
+      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></span></td>,
+      entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
+      dias: <td><span className={"tnv-dias " + dd.cls}>{dd.txt}</span></td>,
+      prioridade: <td><div className="tnv-cpri">{st !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={16} /></button>}</div></td>,
+      tempo: <td>{tempoCel(c)}</td>,
+      situacao: <td>{situCel(c)}</td>,
+      acoes: <td onClick={(e) => e.stopPropagation()}>{acoesCel(c)}</td>,
+    };
+    return vcols.map((col) => <Fragment key={col.key}>{cell[col.key]}</Fragment>);
   }
 
   return (
-    <div className="tnv">
-      {/* cabeçalho da tela */}
-      <div className="tnv-head">
-        <div className="tnv-htitle"><span className="tnv-hic"><Icon i={I.yarn} s={22} /></span><div><h1>Tecelagem</h1><div className="tnv-bc">Produção › Tecelagem · Parte 1 / Parte 2 / Única</div></div></div>
-        <div className="tnv-hr">
-          <div className="tnv-search"><Icon i={I.search} s={17} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente ou explosão..." /></div>
-          <button className={"tnv-pcp" + (consulta ? " on" : "")} onClick={() => setConsulta((v) => !v)} title="pedidos presos no PCP (fora da fila)"><Icon i={I.lock} s={15} />Aguardando PCP<span className="b">{bloqueados.length}</span></button>
-          {onVoltar && <button className="tnv-voltar" onClick={onVoltar} title="voltar ao visual atual"><Icon i={I.back} s={15} />Voltar ao visual atual</button>}
-          {demo && <span className="tnv-demo">● modo demonstração</span>}
+    <div className={"tnv tnv-app" + (maxi ? " tnv-max" : "")}>
+      {/* faixa de seção */}
+      <div className="tnv-faixa">
+        <span className="tnv-fic"><Icon i={I.yarn} s={20} /></span>
+        <h1>Tecelagem</h1>
+        <span className="tnv-exp-badge"><span className="dot" />{demo ? "AMBIENTE EXPERIMENTAL · dados fictícios" : "VISUAL EXPERIMENTAL"}</span>
+        <span className="tnv-fsp" />
+        {onVoltar && <button className="tnv-ftbtn" onClick={onVoltar} title="voltar ao visual atual"><Icon i={I.back} s={15} />Voltar ao atual</button>}
+      </div>
+
+      {/* barra de ferramentas */}
+      <div className="tnv-tools">
+        <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente, OP ou explosão…" /></label>
+        <div className="tnv-rel">
+          <button className={"tnv-tbtn" + (consulta ? " on" : "")} onClick={() => { setConsulta((v) => !v); setMaisFiltros(false); }}><Icon i={I.lock} s={15} />Aguardando PCP<span className="b">{ocultosPcpTab.length}</span></button>
+          {consulta && (
+            <div className="tnv-pop">
+              <div className="tnv-pop-h"><Icon i={I.lock} s={14} />Aguardando PCP ({ocultosPcpTab.length})<button className="x" onClick={() => setConsulta(false)}><Icon i={I.x} s={13} /></button></div>
+              <div className="tnv-pop-b">
+                {ocultosPcpTab.length ? ocultosPcpTab.map((c) => (
+                  <div key={key(c)} className="tnv-pcprow">
+                    <span className="n tnv-num">{numCompacto(c)}</span>
+                    <span className="cl">{c.cliente_nome}</span>
+                    <span className="pz tnv-num">{pad2(c.pecas)} pç</span>
+                    {onLiberar && podeAcao("fazer") ? <button className="tnv-ab pri sm" onClick={() => { setConsulta(false); onLiberar(c); }}>Liberar</button> : <button className="tnv-ab sec sm" onClick={() => { setConsulta(false); setJanela(c); }}>Abrir</button>}
+                  </div>
+                )) : <div className="tnv-pop-vaz">Nenhum pedido retido no PCP.</div>}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="tnv-rel">
+          <button className={"tnv-tbtn" + ((extra.atrasados || extra.urgentes) ? " on" : "")} onClick={() => { setMaisFiltros((v) => !v); setConsulta(false); }}><Icon i={I.sliders} s={15} />Filtros{(extra.atrasados || extra.urgentes) ? <span className="b teal">{(extra.atrasados ? 1 : 0) + (extra.urgentes ? 1 : 0)}</span> : null}</button>
+          {maisFiltros && (
+            <div className="tnv-pop">
+              <div className="tnv-pop-h">Filtros adicionais<button className="x" onClick={() => setMaisFiltros(false)}><Icon i={I.x} s={13} /></button></div>
+              <div className="tnv-pop-b">
+                <button className="tnv-fopt" onClick={() => setExtra((e) => ({ ...e, atrasados: !e.atrasados }))}><span className={"tnv-ck" + (extra.atrasados ? " on" : "")} />Só atrasados</button>
+                <button className="tnv-fopt" onClick={() => setExtra((e) => ({ ...e, urgentes: !e.urgentes }))}><span className={"tnv-ck" + (extra.urgentes ? " on" : "")} />Só urgentes</button>
+              </div>
+              <div className="tnv-pop-f"><button className="tnv-ab sec sm" onClick={() => { setExtra({ atrasados: false, urgentes: false }); setMaisFiltros(false); }}>Limpar</button></div>
+            </div>
+          )}
+        </div>
+        <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
+        <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
+        {demo && <span className="tnv-demo">● demonstração</span>}
+      </div>
+
+      {/* divisões (botões) */}
+      <div className="tnv-dtabs-wrap">
+        <div className="tnv-dtabs">
+          {([["todas", "Todas", ""], ["p1", "Parte 1", "Finura 3"], ["p2", "Parte 2", "Finura 7"], ["rep", "Reposição de estoque", "Kits de estoque"]] as const).map(([k, nm, fin]) => (
+            <button key={k} className={"tnv-dtab" + (tab === k ? " on" : "")} onClick={() => trocarTab(k)}>
+              <span className="main"><span className="nm">{nm}</span>{fin ? <span className="fin">{fin}</span> : null}</span>
+              <span className="ct">{divCount(k)}</span>
+            </button>
+          ))}
         </div>
       </div>
 
       {/* indicadores (filtros) */}
-      <div className="tnv-kpis">
-        <button className={"tnv-kpi" + (filtro === "lib" ? " on" : "")} onClick={() => setFiltro((f) => f === "lib" ? null : "lib")}><span className="ic blue"><Icon i={I.file} s={21} /></span><span className="kv"><span className="kl">Liberados</span><span className="kn">{kpi.lib}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "prod" ? " on" : "")} onClick={() => setFiltro((f) => f === "prod" ? null : "prod")}><span className="ic green"><Icon i={I.play} s={20} /></span><span className="kv"><span className="kl">Produzindo</span><span className="kn green">{kpi.prod}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "paus" ? " on" : "")} onClick={() => setFiltro((f) => f === "paus" ? null : "paus")}><span className="ic orange"><Icon i={I.pause} s={19} /></span><span className="kv"><span className="kl">Pausados</span><span className="kn orange">{kpi.paus}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "urg" ? " on" : "")} onClick={() => setFiltro((f) => f === "urg" ? null : "urg")}><span className="ic red"><Icon i={I.flag} s={19} /></span><span className="kv"><span className="kl">Urgentes</span><span className="kn red">{kpi.urg}</span></span></button>
-        <button className={"tnv-kpi" + (filtro === "tec" ? " on" : "")} onClick={() => setFiltro((f) => f === "tec" ? null : "tec")}><span className="ic teal"><Icon i={I.layers} s={20} /></span><span className="kv"><span className="kl">Tecidos, aguardando envio</span><span className="kn teal">{kpi.tec}</span></span></button>
+      <div className="tnv-kstrip">
+        {([["todos", "Todos", kpi.todos, ""], ["prod", "Produzindo", kpi.prod, "green"], ["paus", "Pausados", kpi.paus, "orange"], ["lib", "Liberados", kpi.lib, "blue"], ["urg", "Urgentes", kpi.urg, "red"], ["tec", "Tecidos aguard. envio", kpi.tec, "teal"]] as const).map(([k, nm, val, cor]) => {
+          const on = (k === "todos" && !filtro) || filtro === k;
+          return <button key={k} className={"tnv-ki" + (on ? " on" : "")} onClick={() => setFiltro(k === "todos" ? null : (filtro === k ? null : (k as "lib" | "prod" | "paus" | "urg" | "tec")))}><span className={"kn " + cor}>{val}</span><span className="kl">{nm}</span></button>;
+        })}
       </div>
 
-      {filtro && (
-        <div className="tnv-filtro">
-          <span>Filtro ativo:</span>
-          <span className="ft">{filtro === "lib" ? "Liberados" : filtro === "prod" ? "Produzindo" : filtro === "paus" ? "Pausados" : filtro === "urg" ? "Urgentes" : "Tecidos"}<span className="x" onClick={() => setFiltro(null)}><Icon i={I.x} s={11} /></span></span>
-          <button className="clr" onClick={() => setFiltro(null)}>Limpar filtros</button>
-        </div>
-      )}
-
-      {SECOES.map((sec) => {
-        const base = operacional.filter((c) => colDe(c) === sec.key);
-        const porGrupo = {
-          prod: base.filter((c) => c.status === "fazendo" && !ehPausado(c)).sort(porDataDesc),
-          paus: base.filter((c) => c.status === "fazendo" && ehPausado(c)).sort(porDataDesc),
-          lib: base.filter((c) => c.status === "aguardando").sort(ordenarFila),
-          tec: base.filter((c) => c.status === "pronto").sort(porDataDesc),
-        };
-        const secFechada = fechados.has("sec:" + sec.key);
-        const total = porGrupo.prod.length + porGrupo.paus.length + porGrupo.lib.length + porGrupo.tec.length;
-        if (q && total === 0) return null; // na busca, some seção vazia
-        return (
-          <div key={sec.key} className={"tnv-sec" + (secFechada ? " closed" : "")}>
-            <div className="tnv-sech" onClick={() => toggleFechado("sec:" + sec.key)}>
-              <span className="sdot" style={{ background: sec.dot }} />
-              <span className="sname">{sec.nome}</span><span className="sbar" /><span className="sfin">{sec.fin}</span>
-              <span className="scount">
-                <span><b>{porGrupo.prod.length}</b> produzindo</span>
-                {porGrupo.paus.length > 0 && <span className="pa"><b>{porGrupo.paus.length}</b> pausados</span>}
-                <span><b>{porGrupo.lib.length}</b> liberados</span><span><b>{porGrupo.tec.length}</b> aguard. envio</span>
-                <span className="schev"><Icon i={I.chevD} s={18} /></span>
-              </span>
-            </div>
-            <div className="tnv-secbody">
-              <div className="tnv-colh"><span /><span>Nº / Explosão</span><span>Cliente</span><span className="r">Peças</span><span>Entrega</span><span className="r">Dias</span><span>Tempo</span><span>Situação / Motivo</span><span className="c">Prior.</span><span className="r">Ações</span></div>
-              {GRUPOS.map((g) => {
-                if (filtro && filtro !== "urg" && filtro !== g.key) return null;
-                let l = porGrupo[g.key];
-                if (filtro === "urg") { if (g.key !== "lib") return null; l = l.filter(ehUrgente); }
-                const gid = "grp:" + sec.key + ":" + g.key;
-                const gFechado = fechados.has(gid);
+      {/* tabela única */}
+      <div className="tnv-tblbox">
+        {selCards.length > 0 && (
+          <div className="tnv-selbar">
+            <span className="sn">{selCards.length} selecionado{selCards.length > 1 ? "s" : ""}</span>
+            <span className="sm">· {selCards.reduce((s, c) => s + (Number(c.pecas) || 0), 0)} peças</span>
+            <span className="sp" />
+            <button className="tnv-ab sec sm" onClick={() => setSel(new Set())}>Limpar</button>
+            <button className="tnv-ab pri sm" onClick={() => { onAcao(selCards, "enviar"); setSel(new Set()); }}><Icon i={I.arrow} s={13} />Enviar em lote à Passadoria</button>
+          </div>
+        )}
+        <div className="tnv-scroll" ref={scrollRef}>
+          <table className="tnv-grid" style={{ width: totalW + "px" }}>
+            <colgroup>{vcols.map((c) => <col key={c.key} style={{ width: w[c.key] + "px" }} />)}</colgroup>
+            <thead>
+              <tr>
+                {vcols.map((c, i) => {
+                  const al = c.align === "r" ? " r" : c.align === "c" ? " c" : "";
+                  const sorted = c.sort && sort.col === c.key;
+                  return (
+                    <th key={c.key} className={al.trim() + (sorted ? " sorted" : "")}>
+                      <div className="thin" style={{ cursor: c.sort ? "pointer" : "default" }} onClick={() => c.sort && ordenar(c.key)}>{c.label}{sorted ? <span className="so">{sort.dir > 0 ? "▲" : "▼"}</span> : null}</div>
+                      {i < vcols.length - 1 && <span className="grip" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); drag.current = { key: c.key, x: e.clientX, w: w[c.key] }; document.body.style.cursor = "col-resize"; }} />}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.length ? linhas.map((c, i) => {
+                const k = key(c); const open = abertos.has(k);
+                const side = c.bloqueado ? " s-ret" : estado(c) === "paus" ? " s-paus" : ehAtrasado(c) ? " s-late" : ehUrgente(c) ? " s-urg" : estado(c) === "prod" ? " s-run" : estado(c) === "tec" ? " s-tec" : "";
+                const expl = ehConsolidada(c) || !!c.codigo_pai;
+                const prods = (c as DemoCard)._itens || prodCache[k] || [];
+                const reunidos = (c as DemoCard)._reunidos || (c.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean).map((n) => ({ num: n, cli: "" }));
                 return (
-                  <div key={g.key} className={"tnv-grp" + (g.key === "paus" ? " gpaus" : "") + (gFechado ? " closed" : "")}>
-                    <div className="tnv-grph" onClick={() => toggleFechado(gid)}>
-                      <span className="gchev"><Icon i={I.chevD} s={14} /></span>
-                      <span className="gt">{g.nome}</span><span className="gc">{l.length}</span>
-                    </div>
-                    <div className="tnv-rows">
-                      {g.key === "tec" && selCards.length > 0 && (
-                        <div className="tnv-selbar" onClick={(e) => e.stopPropagation()}>
-                          <span className="sn">{selCards.length} pedido{selCards.length > 1 ? "s" : ""} selecionado{selCards.length > 1 ? "s" : ""}</span>
-                          <span className="sm">· {selPecas} peças</span><span className="sp" />
-                          <button className="tnv-b sec sm" onClick={() => setSel(new Set())}>Limpar</button>
-                          <button className="tnv-b pri sm" onClick={() => { onAcao(selCards, "enviar"); setSel(new Set()); }}><Icon i={I.arrow} s={13} />Enviar à Passadoria</button>
-                        </div>
-                      )}
-                      {l.length ? l.map((c, i) => linha(c, g.key, i)) : <div className="tnv-vaz">— sem pedidos</div>}
-                    </div>
-                  </div>
+                  <Fragment key={k}>
+                    <tr className={(i % 2 ? "alt" : "") + side + (open ? " open" : "")} onClick={() => setJanela(c)} title="clique p/ abrir o pedido">
+                      {linhaCells(c)}
+                    </tr>
+                    {open && (
+                      <tr className="tnv-det"><td colSpan={vcols.length}><div className="tnv-det-in">
+                        {expl ? <><h5>Pedidos reunidos</h5><div className="pds">{reunidos.map((r, j) => <span key={j} className="pd">{r.num}{r.cli ? " · " + r.cli : ""}</span>)}</div></> : null}
+                        <h5 style={{ marginTop: expl ? 10 : 0 }}>Produtos</h5>
+                        {prods === "loading" ? <div className="tnv-det-vaz">Carregando itens…</div> : (prods as ItemDemo[]).length ? (
+                          <div className="tnv-ptbl2"><div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
+                            {(prods as ItemDemo[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{it.desc}</span><span><span className="sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                          </div>
+                        ) : <div className="tnv-det-vaz">Clique na linha para abrir a janela do pedido e ver os itens.</div>}
+                      </div></td></tr>
+                    )}
+                  </Fragment>
                 );
-              })}
-            </div>
-          </div>
-        );
-      })}
-
-      {/* consulta PCP (popover discreto, não escurece a tela) */}
-      {consulta && (
-        <div className="tnv-pcpop">
-          <div className="tnv-pcpop-h"><Icon i={I.lock} s={14} /> Aguardando PCP <b>({bloqueados.length})</b><button onClick={() => setConsulta(false)}><Icon i={I.x} s={13} /></button></div>
-          <div className="tnv-pcpop-b">
-            {bloqueados.length ? bloqueados.map((c) => <div key={key(c)} className="tnv-pcpop-row" style={{ cursor: "pointer" }} title="clique p/ abrir o pedido (ver itens, imprimir, desfazer)" onClick={() => { setConsulta(false); setJanela(c); }}><span className="n tnv-num">{numCompacto(c)}</span><span className="cl">{c.cliente_nome}</span><span className="pz tnv-num">{pad2(c.pecas)} pç</span></div>) : <div className="tnv-pcpop-vaz">Nenhum pedido preso no PCP.</div>}
-          </div>
+              }) : <tr><td colSpan={vcols.length}><div className="tnv-vaz2">— nenhuma ordem para este filtro</div></td></tr>}
+            </tbody>
+          </table>
         </div>
-      )}
+      </div>
+
+      {/* rodapé */}
+      <div className="tnv-foot">
+        <span>Ordens exibidas: <b>{linhas.length}</b></span>
+        <span>Peças exibidas: <b className="tnv-num">{totalPecas}</b></span>
+        {sel.size > 0 ? <span className="selinfo">{selCards.length} selecionada(s)</span> : null}
+        <span className="sp" />
+        {demo ? <span className="env">demonstração — nada é salvo</span> : null}
+      </div>
 
       {janela && <JanelaPedido card={janela as DemoCard} demo={demo} onAcao={onAcao} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
     </div>
