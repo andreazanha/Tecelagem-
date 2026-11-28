@@ -4,6 +4,7 @@ import { verPdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
 import { JanelaPausa } from "../ds/JanelaPausa";
 import { PainelTecelagemNova } from "./TecelagemNova";
+import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -233,13 +234,15 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   // Visual NOVO da Tecelagem (experimental, só admin). Preferência por-usuário no navegador —
   // não grava nada no servidor, não mexe em dados/regras; desligar volta ao quadro atual.
   const ehAdmin = !!getUser()?.admin;
-  const podeVisualNovo = ehAdmin && cfg.setor === "tecelagem" && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = ehAdmin && (cfg.setor === "tecelagem" || cfg.setor === "passadoria") && !!cfg.painel && !cfg.pcp;
+  // Chave por setor (a Tecelagem e a Passadoria guardam a preferência separada no navegador).
+  const visualKey = cfg.setor === "passadoria" ? "pass_visual_v2" : "tec_visual_v2";
   const [visualNovo, setVisualNovo] = useState<boolean>(() => {
-    // Padrão: visual NOVO (a Tecelagem abre direto nele). Quem quiser volta ao antigo (grava "0").
-    try { return localStorage.getItem("tec_visual_v2") !== "0"; } catch { return true; }
+    // Padrão: visual NOVO (abre direto nele). Quem quiser volta ao antigo (grava "0").
+    try { return localStorage.getItem(visualKey) !== "0"; } catch { return true; }
   });
   const alternarVisual = () => setVisualNovo((v) => {
-    const nv = !v; try { localStorage.setItem("tec_visual_v2", nv ? "1" : "0"); } catch { /* ignore */ }
+    const nv = !v; try { localStorage.setItem(visualKey, nv ? "1" : "0"); } catch { /* ignore */ }
     return nv;
   });
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
@@ -445,7 +448,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     : cards;
 
   return (
-    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao") ? " tec-nova" : "")}>
+    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || (cfg.setor === "passadoria" && podeVisualNovo && visualNovo)) ? " tec-nova" : "")}>
       {!(podeVisualNovo && visualNovo) && (
       <div className="page-head">
         <div>
@@ -483,7 +486,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
             <button className="btn" title="Número que recebe o aviso de entrada no estoque" onClick={() => setWppCfg(true)}>📱 WhatsApp de estoque</button>
           )}
           {podeVisualNovo && (
-            <button className="btn" title="Visual novo da Tecelagem (experimental — só você vê; desliga a qualquer hora)" onClick={alternarVisual}>
+            <button className="btn" title="Visual novo (experimental — só você vê; desliga a qualquer hora)" onClick={alternarVisual}>
               {visualNovo ? "↩ Voltar ao visual atual" : "🧪 Visual novo (beta)"}
             </button>
           )}
@@ -529,6 +532,10 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
                 ? <PainelRevisao cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
                 : cfg.setor === "estoque"
                 ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
+                : cfg.setor === "passadoria"
+                ? (podeVisualNovo && visualNovo
+                    ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
+                    : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />)
                 : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />
       ) : (
         <>
