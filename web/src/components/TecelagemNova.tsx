@@ -493,6 +493,23 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
 function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
+  // Envio parcial por peças (docs/14): manda X peças já prontas pra frente, abatendo do pedido.
+  const [parcialOn, setParcialOn] = useState(false);
+  const [parcialQtd, setParcialQtd] = useState(1);
+  async function enviarParcial() {
+    const n = Math.floor(Number(parcialQtd) || 0);
+    const max = Number(card.pecas) || 0;
+    if (n <= 0 || n > max) { dialog.avisar("Quantidade inválida", `Escolha entre 1 e ${max} peças.`); return; }
+    if (ocupado) return;
+    if (demo) { dialog.sucesso(`(demonstração) ${n} peça(s) enviada(s) pra frente — nada é salvo.`); setParcialOn(false); return; }
+    setOcupado(true);
+    try {
+      const r = await api.enviarParcialProducao(card.pedido_id, card.parte, n);
+      if (r.ok) { dialog.sucesso(`${r.enviadas} peça(s) enviada(s)${r.restante ? ` — faltam ${r.restante} neste pedido` : " (restante do pedido)"}.`); onClose(); onDesfez?.(); }
+      else dialog.erro("Não consegui enviar parcial", r.msg);
+    } catch { dialog.erro("Não consegui enviar parcial."); }
+    finally { setOcupado(false); }
+  }
   // Concluir é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela ou o app NUNCA
   // conclui o pedido — ele só sai da Tecelagem quando a pessoa clica em "Concluir".
   async function concluir() {
@@ -617,6 +634,21 @@ function JanelaPedido({ card, demo, onAcao, onClose, onDesfez }: { card: DemoCar
           )}
         </div>
         <div className="tnv-win-f">
+          {(card.status === "fazendo" || card.status === "pronto") && !card.pausado_em && onAcao && podeAcao("enviar") && (
+            parcialOn ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, marginRight: "auto", fontSize: 13, color: "var(--ds-ink)" }}>
+                <span>Enviar</span>
+                <input type="number" min={1} max={Number(card.pecas) || 1} value={parcialQtd}
+                  onChange={(e) => setParcialQtd(Math.max(1, Math.min(Number(card.pecas) || 1, Math.floor(Number(e.target.value) || 1))))}
+                  style={{ width: 70, height: 28, border: "1px solid var(--ds-line)", borderRadius: 6, padding: "0 8px", font: "inherit", fontWeight: 700, textAlign: "center" }} />
+                <span>de {Number(card.pecas) || 0} peças prontas</span>
+                <button className="tnv-b pri" disabled={ocupado} onClick={enviarParcial}><Icon i={I.down} s={13} />Enviar parcial</button>
+                <button className="tnv-b sec" onClick={() => setParcialOn(false)}>Cancelar</button>
+              </span>
+            ) : (
+              <button className="tnv-b sec" style={{ marginRight: "auto" }} title="Enviar parte das peças já prontas pro próximo setor (o resto continua aqui)" onClick={() => { setParcialQtd(1); setParcialOn(true); }}><Icon i={I.down} s={13} />Enviar parcial</button>
+            )
+          )}
           <span className="sp" />
           {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
