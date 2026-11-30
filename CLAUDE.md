@@ -302,6 +302,13 @@ Frentes abertas / em evolução (atualizar conforme avança):
   (dividir por cor, com trava da soma — nunca repartir além do que a produção entregou); e a
   **visão consolidada + expandir** (uma linha por setor, detalhe ao expandir).
 
+- **Lote em espera no Corte (30/nov/2026)** — quando chega mais peças ao Corte e a remessa que já está lá está
+  "cortando" ou "cortada" (aguardando romaneio), a parte nova NÃO se mistura: vira linha separada "A cortar"
+  (tabela `producao_espera`, migração 0242; envio marcado `producao_envios.espera=1`; parte `<parte>@corte~e`).
+  Ao **finalizar** o corte dela, soma na remessa já cortada (`fundirEspera`). O romaneio parcial só leva as
+  cores já cortadas (`coresNoSetorDoPedido`). Só vale para o **Corte** (outros setores seguem somando). Código
+  em `src/routes/producao.ts` (`acaoNaEspera`, `anexarFatias`, `sincronizarFichaAposMover`, `enviar-parcial`).
+
 - **Tecelagem — visual NOVO reformulado (tabela única, aprovado pelo André)** —
   `web/src/components/TecelagemNova.tsx` + `web/src/tecelagem-nova.css`. **Só aparência**:
   reaproveita 100% dos dados e das AÇÕES reais (via props do `Quadro`: onAcao fazer/finalizar/enviar,
