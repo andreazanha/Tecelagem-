@@ -302,6 +302,16 @@ Frentes abertas / em evolução (atualizar conforme avança):
   (dividir por cor, com trava da soma — nunca repartir além do que a produção entregou); e a
   **visão consolidada + expandir** (uma linha por setor, detalhe ao expandir).
 
+- **Usuário Claude IA (operador, 30/nov/2026)** — conta marcada  (migração 0243), entra só por
+  TOKEN (Acessos › Usuário IA › Gerar token; guardado no PC do André em  + ,
+  nunca no repositório). A trava é NO SERVIDOR (, antes de toda rota): regra por caminho/método
+  (: livre / exige aprovação / bloqueado; sem regra = GET livre, escrita bloqueada; DELETE nunca livre),
+  aprovação de USO ÚNICO (: o André aprova na tela; a IA repete a MESMA chamada com ),
+  proteção contra duplicidade () e histórico de tudo (). Tela: ;
+  rotas admin  (só admin humano). **Como operar:** .
+  Em teste NÃO mandar nada ao Syntech nem mexer no estoque oficial; Syntech/ é sempre "exige aprovação".
+  Visual novo de Tecelagem/Passadoria/Corte é OFICIAL (sem modo experimental).
+
 - **Lote em espera no Corte (30/nov/2026)** — quando chega mais peças ao Corte e a remessa que já está lá está
   "cortando" ou "cortada" (aguardando romaneio), a parte nova NÃO se mistura: vira linha separada "A cortar"
   (tabela `producao_espera`, migração 0242; envio marcado `producao_envios.espera=1`; parte `<parte>@corte~e`).
