@@ -598,6 +598,8 @@ export interface TasselLinha {
 export interface RomaneioData extends RomaneioPedido {
   servicos: RomaneioServico[];
   totalValor: number;
+  parcial?: boolean; // romaneio parcial: so as cores ja entregues pela producao
+  coresParciais?: string[];
   tassel: { linhas: TasselLinha[]; totalTasseis: number; totalValor: number } | null;
 }
 export interface RomaneioEmitido {

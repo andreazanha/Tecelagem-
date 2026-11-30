@@ -19,7 +19,7 @@
   --ds-teal:#0f766e; --ds-teal-ink:#0b5a53; --ds-teal-soft:#e7f5f1; --ds-teal-line:#bfe6dc;
   /* situações (alerta só quando precisa) */
   --ds-green:#1a9a54; --ds-green-soft:#e6f6ec;
-  --ds-orange:#d9820f; --ds-orange-soft:#fbf0dd;
+  --ds-orange:#d9820f; --ds-orange-soft:#fbf0dd; --ds-orange-ink:#8a4f05;
   --ds-amber:#c69214; --ds-amber-soft:#fbf4df;
   --ds-red:#d23b32; --ds-red-soft:#fbeae8; --ds-red-line:#ecc6c3;
   --ds-blue:#3a6cb0; --ds-blue-soft:#e9f1fb;
@@ -331,3 +331,41 @@
 .ds-pw-erro{ font-size:12.5px; color:var(--ds-red); font-weight:600; margin-top:9px; }
 .ds-btn.ds-pausa{ background:var(--ds-orange); color:#fff; border-color:var(--ds-orange); }
 .ds-btn.ds-pausa:hover{ background:#c0730b; } .ds-btn.ds-pausa:disabled{ opacity:.55; cursor:default; }
+
+/* ==========================================================================
+   SELO DE AMBIENTE — "Ambiente de teste" (web/src/ds/SeloAmbiente.tsx)
+   Só aparece quando o sistema é aberto por endereço local (localhost/127.0.0.1).
+   Na produção não aparece. Etiqueta discreta em laranja, cantos discretos (não é cápsula).
+   ========================================================================== */
+.ds-env{ display:inline-flex; align-items:center; gap:5px; height:22px; padding:0 8px; align-self:center; flex:0 0 auto;
+  border:1px solid var(--ds-orange); border-radius:var(--ds-radius-xs); background:var(--ds-orange-soft); color:var(--ds-orange-ink);
+  font-family:var(--ds-font); font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; line-height:1; white-space:nowrap; cursor:default; user-select:none; }
+.ds-env svg{ flex:0 0 auto; }
+/* no cabeçalho azul: logo depois da marca */
+.topbar .ds-env{ margin:0 10px 0 2px; }
+/* telas sem cabeçalho (login, painéis de TV): fixo no canto superior esquerdo (área livre nos
+   painéis de TV — no centro cobria os indicadores), não bloqueia cliques */
+.ds-env-float{ position:fixed; top:4px; left:6px; z-index:9999; pointer-events:none; }
+
+/* ---- JANELA DE ROMANEIO (geração + edição dos itens) — variante larga da janela interna .ds-pw ---- */
+.ds-pw.ds-pw-lg{ width:min(1180px,96vw); max-width:96vw; height:min(880px,92vh); display:flex; flex-direction:column; }
+.ds-pw-lg .ds-pw-b{ overflow:auto; flex:1 1 auto; }
+.ds-pw-lg .ds-df{ justify-content:space-between; align-items:center; }
+.ds-pw-lg .ds-df .ds-g{ display:flex; gap:9px; }
+.ds-rcampos{ display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
+.ds-rcampos .ds-field input, .ds-rcampos .ds-field select{ height:34px; }
+.ds-rsec{ display:flex; align-items:center; justify-content:space-between; margin:0 0 8px; }
+.ds-rt{ width:100%; border-collapse:collapse; border:1px solid var(--ds-line); font-size:14px; color:var(--ds-ink-2); }
+.ds-rt th{ background:var(--ds-colh); color:var(--ds-ink); font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; text-align:left; padding:8px 10px; border-right:1px solid #c2ccd9; }
+.ds-rt td{ padding:9px 12px; border-top:1px solid var(--ds-rowline); border-right:1px solid var(--ds-colsep); }
+.ds-rt th:last-child, .ds-rt td:last-child{ border-right:0; }
+.ds-rt tbody tr:nth-child(even) td{ background:var(--ds-zebra); }
+.ds-rt .n{ text-align:right; font-variant-numeric:tabular-nums; } .ds-rt .b{ font-weight:600; color:var(--ds-ink); }
+.ds-rt tr.ds-tot td{ background:var(--ds-colh); font-weight:700; color:var(--ds-ink); }
+.ds-rt input, .ds-rt select{ width:100%; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-xs); padding:0 8px; font:inherit; font-size:13px; background:#fff; }
+.ds-rt input.n{ width:76px; text-align:right; }
+.ds-rt input:focus, .ds-rt select:focus{ outline:none; border-color:var(--ds-teal); }
+.ds-rt .ds-rx{ width:26px; height:26px; border:0; background:transparent; color:var(--ds-red); border-radius:var(--ds-radius-xs); cursor:pointer; }
+.ds-rt .ds-rx:hover{ background:var(--ds-red-soft); }
+.ds-rmsg{ font-size:12.5px; font-weight:600; margin-bottom:10px; } .ds-rmsg.er{ color:var(--ds-red); } .ds-rmsg.ok{ color:var(--ds-green); }
+@media (max-width:640px){ .ds-rcampos{ grid-template-columns:1fr; } }

@@ -208,12 +208,12 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="ds-pw ds-pw-lg" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="ds-pw-t">
-          <span className="ds-pw-tt">Romaneio Nº {pedido.numero} · {ehTassel ? "Tassel" : "Costura"}</span>
+          <span className="ds-pw-tt">Romaneio Nº {pedido.numero} · {ehTassel ? "Tassel" : "Costura"}{data?.parcial ? " · PARCIAL" : ""}</span>
           <button className="ds-pw-x" title="fechar" onClick={onFechar}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
         </div>
-        <div className="ds-pw-sub">{pedido.cliente_nome} · entrega <b>{br(pedido.data_entrega)}</b></div>
+        <div className="ds-pw-sub">{pedido.cliente_nome} · entrega <b>{br(pedido.data_entrega)}</b>{data?.parcial && !ehTassel ? <> · <b>Parcial</b>{data.coresParciais?.length ? <> — cores: {data.coresParciais.join(", ")}</> : null}</> : null}</div>
 
         <div className="ds-pw-b">
           {erro && <div className="ds-rmsg er">{erro}</div>}
