@@ -258,7 +258,8 @@ app.use("*", async (c, next) => {
 // que alimenta pedidos./vendas./sistema.). Páginas públicas (vitrine, cadastrar-loja) e
 // a API ficam de fora.
 app.use("*", async (c, next) => {
-  if (c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
+  // No STAGING (AMBIENTE=staging) NÃO redireciona: o endereço workers.dev é o próprio ambiente de teste.
+  if (c.env.AMBIENTE !== "staging" && c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
     const url = new URL(c.req.url);
     const p = url.pathname;
     if (p === "/api/integracao/loja") {
