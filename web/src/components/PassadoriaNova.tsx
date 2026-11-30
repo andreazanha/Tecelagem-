@@ -354,24 +354,6 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente, OP ou explosão…" /></label>
         <div className="tnv-rel">
-          <button className={"tnv-tbtn" + (consulta ? " on" : "")} onClick={() => { setConsulta((v) => !v); setMaisFiltros(false); }}><Icon i={I.lock} s={15} />Aguardando PCP<span className="b">{ocultosPcpTab.length}</span></button>
-          {consulta && (
-            <div className="tnv-pop">
-              <div className="tnv-pop-h"><Icon i={I.lock} s={14} />Aguardando PCP ({ocultosPcpTab.length})<button className="x" onClick={() => setConsulta(false)}><Icon i={I.x} s={13} /></button></div>
-              <div className="tnv-pop-b">
-                {ocultosPcpTab.length ? ocultosPcpTab.map((c) => (
-                  <div key={key(c)} className="tnv-pcprow">
-                    <span className="n tnv-num">{numCompacto(c)}</span>
-                    <span className="cl">{c.cliente_nome}</span>
-                    <span className="pz tnv-num">{pad2(c.pecas)} pç</span>
-                    {onLiberar && podeAcao("fazer") ? <button className="tnv-ab pri sm" onClick={() => { setConsulta(false); onLiberar(c); }}>Liberar</button> : <button className="tnv-ab sec sm" onClick={() => { setConsulta(false); setJanela(c); }}>Abrir</button>}
-                  </div>
-                )) : <div className="tnv-pop-vaz">Nenhum pedido retido no PCP.</div>}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="tnv-rel">
           <button className={"tnv-tbtn" + ((extra.atrasados || extra.urgentes) ? " on" : "")} onClick={() => { setMaisFiltros((v) => !v); setConsulta(false); }}><Icon i={I.sliders} s={15} />Filtros{(extra.atrasados || extra.urgentes) ? <span className="b teal">{(extra.atrasados ? 1 : 0) + (extra.urgentes ? 1 : 0)}</span> : null}</button>
           {maisFiltros && (
             <div className="tnv-pop">
