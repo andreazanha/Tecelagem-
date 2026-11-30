@@ -335,9 +335,8 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
       <div className="tnv-faixa">
         <span className="tnv-fic"><Icon i={I.scissors} s={20} /></span>
         <h1>Corte</h1>
-        <span className="tnv-exp-badge"><span className="dot" />{demo ? "AMBIENTE EXPERIMENTAL · dados fictícios" : "VISUAL EXPERIMENTAL"}</span>
+        {demo && <span className="tnv-exp-badge"><span className="dot" />AMBIENTE EXPERIMENTAL · dados fictícios</span>}
         <span className="tnv-fsp" />
-        {onVoltar && <button className="tnv-ftbtn" onClick={onVoltar} title="voltar ao visual atual"><Icon i={I.back} s={15} />Voltar ao atual</button>}
       </div>
 
       {/* barra de ferramentas */}
