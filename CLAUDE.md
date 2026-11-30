@@ -264,7 +264,7 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
-- **Envio parcial POR COR (branch `claude/parcial-por-cor`, ainda NÃO publicado)** — regra e detalhes
+- **Envio parcial POR COR (PUBLICADO em produção em 30/nov/2026 — v3.1700.0)** — regra e detalhes
   em `docs/14-ENVIO-PARCIAL-POR-PECAS.md` (fonte da verdade). Passos 2 e 3 **feitos em 29/nov, só no
   visual experimental**: a Tecelagem manda uma **cor pronta** pra frente e a **Passadoria recebe** a
   remessa, trabalha nela (Passar/Pausar/Enviar) sem mexer no resto do pedido, e tudo **soma numa
@@ -278,12 +278,14 @@ Frentes abertas / em evolução (atualizar conforme avança):
   também é processada no **Corte** e na **Costura** (`SETORES_FATIA_ATIVA` += corte/costura/revisao) e
   SEGUE sozinha de passadoria/corte/costura (novo `SETORES_FATIA_AVANCA`); a **Revisão** virou o
   ponto de JUNÇÃO — a fatia é revisada mas só vai à Expedição quando o restante chega e junta numa
-  linha só (o pedido nunca sai pela metade). **Falta** (passo 4b): o **romaneio de costura parcial** —
-  hoje o romaneio (`routes/romaneios.ts`) calcula sempre a quantidade CHEIA do pedido (de `pedido_itens`,
-  não olha `producao_pecas`); o André quer que ao mandar o parcial pra costureira o romaneio saia como
-  **PARCIAL** (quantidade do que foi enviado) e dê pra **dividir o pedido entre costureiras**, bem
-  identificado. ⚠️ A produção (a6a609b) tem o parcial **por quantidade** antigo, que "perdia" as peças
-  enviadas — não usar o botão de lá até esta correção ir ao ar.
+  linha só (o pedido nunca sai pela metade). **Romaneio parcial — passo 1 (backend) feito e publicado**:
+  o romaneio de costura sai **PARCIAL** quando há cor no Corte (só as cores que estão lá, com o valor
+  certo) e **recusa edição manual** da quantidade — "nada na mão" (`src/routes/romaneios.ts` +
+  `coresNoSetorDoPedido` em `src/routes/producao.ts`; migração `0241_envio_rotulo.sql` guarda a cor de
+  cada envio). **Falta** (próximos passos, ver `docs/15-movimentacao-parcial.md`): mostrar **PARCIAL na
+  tela de Romaneios** + **carimbo PARCIAL no PDF**; permitir **vários romaneios/costureiras por OP**
+  (dividir por cor, com trava da soma — nunca repartir além do que a produção entregou); e a
+  **visão consolidada + expandir** (uma linha por setor, detalhe ao expandir).
 
 - **Tecelagem — visual NOVO reformulado (tabela única, aprovado pelo André)** —
   `web/src/components/TecelagemNova.tsx` + `web/src/tecelagem-nova.css`. **Só aparência**:
