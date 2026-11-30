@@ -224,6 +224,21 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 6. **Confirme o resultado de verdade.** Depois de publicar, verifique (deploy verde, e o conteúdo
    certo no arquivo que foi pro ar). Não diga "está pronto" sem ter checado.
 
+### 4.1 Ritmo de desenvolvimento (fase de validação — o sistema ainda NÃO está em uso pela equipe)
+> Prioridade: **avançar rápido**, sem comprometer a integridade dos dados e das funcionalidades existentes.
+
+- **Seja objetivo** na análise e na implementação. **Não investigue** partes do sistema que não têm
+  relação com o pedido.
+- **Reutilize** componentes e funcionalidades existentes (não reescreva o que já existe).
+- **NÃO reconstrua o ambiente local a cada alteração.**
+- **Ajuste só visual** → verificação simples: compila (`tsc`) e funciona. **Alteração de banco,
+  estoque, movimentação de peças ou integração** → manter os testes de **segurança e integridade**.
+- **Impedimento técnico:** se não resolver em **2 tentativas**, **PARE e informe o problema** antes
+  de continuar (não insista no mesmo caminho).
+- **Não amplie o escopo** sem autorização.
+- **Autonomia** para editar, implementar e testar. **Autorização** só antes de **publicar em produção**.
+- **Relatórios curtos e objetivos:** o que foi feito e o que ficou pendente.
+
 ---
 
 ## 5. Mapa técnico rápido (onde está cada coisa)
