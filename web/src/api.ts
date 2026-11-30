@@ -909,6 +909,18 @@ export interface FichaPrograma extends FichaProgramaResumo {
 }
 
 export const api = {
+  // ── Usuário IA (só administrador) ──
+  iaPoliticas: () => fetch('/api/ia/politicas', { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; padrao: string; modo: string; nota: string | null }[]>(r)),
+  iaSalvarPolitica: (b: { metodo: string; padrao: string; modo: string; nota?: string }) => fetch('/api/ia/politicas', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(b) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  iaExcluirPolitica: (id: number) => fetch('/api/ia/politicas/' + id, { method: 'DELETE', headers: authHeaders() }).then((r) => j<{ ok?: boolean }>(r)),
+  iaAprovacoes: (status = 'pendente') => fetch('/api/ia/aprovacoes?status=' + status, { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; caminho: string; corpo: string | null; status: string; criado_em: string }[]>(r)),
+  iaDecidir: (id: number, aprovar: boolean) => jsonPost('/api/ia/aprovacoes/' + id + '/decidir', { aprovar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  iaAuditoria: () => fetch('/api/ia/auditoria?limit=100', { headers: authHeaders() }).then((r) => j<{ id: number; em: string; metodo: string; caminho: string; modo: string | null; status: number | null; aprovacao_id: number | null; idem: string | null }[]>(r)),
+  iaUsuario: () => fetch('/api/ia/usuario', { headers: authHeaders() }).then((r) => j<{ id: string; nome: string; usuario: string; bloqueado: number } | null>(r)),
+  iaCriarUsuario: () => jsonPost('/api/ia/usuario', {}).then((r) => j<{ ok?: boolean }>(r)),
+  iaToken: () => jsonPost('/api/ia/token', {}).then((r) => j<{ ok?: boolean; token?: string; error?: string; msg?: string }>(r)),
+  iaDesligar: () => jsonPost('/api/ia/desligar', {}).then((r) => j<{ ok?: boolean }>(r)),
+  iaReligar: () => jsonPost('/api/ia/religar', {}).then((r) => j<{ ok?: boolean }>(r)),
   // ── Ficha Técnica de Programa ───────────────────────────────────────────
   fichasMaquinas: () => fetch("/api/fichas/maquinas").then((r) => j<FichaItemLista[]>(r)),
   fichaMaquinaAdd: (nome: string) => jsonPost("/api/fichas/maquinas", { nome }).then((r) => j<{ ok: boolean; id: string }>(r)),
