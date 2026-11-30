@@ -20,6 +20,8 @@ import { atendimento, followupAtendimento, sincronizarPedidos, posVendaRecompra,
 import { assistente } from "./routes/assistente";
 import { relatorios } from "./routes/relatorios";
 import { placar } from "./routes/placar";
+import { ia } from "./routes/ia";
+import { guardaIA } from "./ia";
 import { tecelagem } from "./routes/tecelagem";
 import { setores } from "./routes/setores";
 import { integracao, construirLojaHtml } from "./routes/integracao";
@@ -142,6 +144,8 @@ app.use("/api/*", async (c, next) => {
   if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  // Usuário IA: política + aprovação + duplicidade + auditoria ANTES de qualquer rota (src/ia.ts).
+  if (u.ia) return guardaIA(c, u.id, next);
   await next();
   // Imagens/PDFs em <img src>/<a href> não mandam header Authorization. Então, quando a chamada
   // vem autenticada pelo header (Bearer/X-Auth-Token) e ainda NÃO tem o cookie de sessão, gravamos
@@ -189,6 +193,7 @@ app.route("/api/parceiros", parceiros);
 app.route("/api/atendimento", atendimento);
 app.route("/api/assistente", assistente);
 app.route("/api/relatorios", relatorios);
+app.route("/api/ia", ia); // administração do usuário IA (só admin)
 app.route("/api/placar", placar); // leitura externa (Ryze): só total de vendas/pedidos, com chave própria
 app.route("/api/tecelagem", tecelagem);
 app.route("/api/integracao", integracao);

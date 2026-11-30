@@ -302,6 +302,17 @@ Frentes abertas / em evolução (atualizar conforme avança):
   (dividir por cor, com trava da soma — nunca repartir além do que a produção entregou); e a
   **visão consolidada + expandir** (uma linha por setor, detalhe ao expandir).
 
+
+- **Usuário Claude IA (operador, 30/nov/2026)** — conta marcada `usuarios.ia=1` (migração 0243), entra só por
+  TOKEN (Acessos › Usuário IA › Gerar token; guardado no PC do André em `BIGTRICOT_IA_TOKEN` + `BIGTRICOT_IA_URL`,
+  nunca no repositório). A trava é NO SERVIDOR (`src/ia.ts`, antes de toda rota): regra por caminho/método
+  (`ia_politicas`: livre / exige aprovação / bloqueado; sem regra = GET livre, escrita bloqueada; DELETE nunca livre),
+  aprovação de USO ÚNICO (`ia_aprovacoes`: o André aprova na tela; a IA repete a MESMA chamada com `X-Aprovacao-Id`),
+  proteção contra duplicidade (`Idempotency-Key`) e histórico de tudo (`ia_auditoria`). Tela: `web/src/pages/IaAcessos.tsx`;
+  rotas admin `/api/ia/*` (só admin humano). **Como operar:** `node scripts/ia.mjs GET|POST|... /api/... ['{json}'] [--aprov ID]`.
+  Em teste NÃO mandar nada ao Syntech nem mexer no estoque oficial; `/api/integracao` (Syntech) é sempre "exige aprovação".
+  Visual novo de Tecelagem/Passadoria/Corte é OFICIAL (sem modo experimental).
+
 - **Lote em espera no Corte (30/nov/2026)** — quando chega mais peças ao Corte e a remessa que já está lá está
   "cortando" ou "cortada" (aguardando romaneio), a parte nova NÃO se mistura: vira linha separada "A cortar"
   (tabela `producao_espera`, migração 0242; envio marcado `producao_envios.espera=1`; parte `<parte>@corte~e`).

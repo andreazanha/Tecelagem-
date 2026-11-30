@@ -8,7 +8,7 @@
 import type { Context } from "hono";
 import type { Env } from "./index";
 
-export interface UsuarioAuth { id: string; nome: string; usuario: string; admin: boolean; paginas: string[] }
+export interface UsuarioAuth { id: string; nome: string; usuario: string; admin: boolean; paginas: string[]; ia?: boolean }
 
 // Lê um cookie pelo nome do cabeçalho Cookie (sem dependência externa).
 export function lerCookie(cookieHeader: string | null | undefined, nome: string): string {
@@ -34,11 +34,11 @@ export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth |
   // Consulta o "crachá" no banco. Se o banco der um soluço (erro transitório), tentamos de novo
   // antes de dizer "sessão inválida" — assim um piscar do D1 não desloga a pessoa no meio do uso.
   const q = () => env.DB.prepare(
-    `SELECT u.id, u.nome, u.usuario, u.admin, u.paginas
+    `SELECT u.id, u.nome, u.usuario, u.admin, u.paginas, COALESCE(u.ia,0) AS ia
        FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
       WHERE s.token = ? AND s.expira_em > datetime('now') AND COALESCE(u.bloqueado,0)=0`
-  ).bind(token).first<{ id: string; nome: string; usuario: string; admin: number; paginas: string }>();
-  let row: { id: string; nome: string; usuario: string; admin: number; paginas: string } | null = null;
+  ).bind(token).first<{ id: string; nome: string; usuario: string; admin: number; paginas: string; ia: number }>();
+  let row: { id: string; nome: string; usuario: string; admin: number; paginas: string; ia: number } | null = null;
   try {
     row = await q();
   } catch {
@@ -47,5 +47,5 @@ export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth |
   if (!row) return null;
   let paginas: string[] = [];
   try { paginas = JSON.parse(row.paginas || "[]"); } catch { paginas = []; }
-  return { id: row.id, nome: row.nome, usuario: row.usuario, admin: !!row.admin, paginas };
+  return { id: row.id, nome: row.nome, usuario: row.usuario, admin: !!row.admin, paginas, ia: !!row.ia };
 }

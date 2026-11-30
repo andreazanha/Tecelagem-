@@ -242,20 +242,9 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [pausaCard, setPausaCard] = useState<CardProducao | null>(null); // pedido a pausar (abre a janela de motivo)
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
-  // Visual NOVO da Tecelagem (experimental, só admin). Preferência por-usuário no navegador —
-  // não grava nada no servidor, não mexe em dados/regras; desligar volta ao quadro atual.
-  const ehAdmin = !!getUser()?.admin;
-  const podeVisualNovo = ehAdmin && (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte") && !!cfg.painel && !cfg.pcp;
-  // Chave por setor (a Tecelagem e a Passadoria guardam a preferência separada no navegador).
-  const visualKey = cfg.setor === "passadoria" ? "pass_visual_v2" : cfg.setor === "corte" ? "corte_visual_v2" : "tec_visual_v2";
-  const [visualNovo, setVisualNovo] = useState<boolean>(() => {
-    // Padrão: visual NOVO (abre direto nele). Quem quiser volta ao antigo (grava "0").
-    try { return localStorage.getItem(visualKey) !== "0"; } catch { return true; }
-  });
-  const alternarVisual = () => setVisualNovo((v) => {
-    const nv = !v; try { localStorage.setItem(visualKey, nv ? "1" : "0"); } catch { /* ignore */ }
-    return nv;
-  });
+  // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte") && !!cfg.painel && !cfg.pcp;
+  const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
 
@@ -496,11 +485,6 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           {cfg.setor === "estoque" && (
             <button className="btn" title="Número que recebe o aviso de entrada no estoque" onClick={() => setWppCfg(true)}>📱 WhatsApp de estoque</button>
           )}
-          {podeVisualNovo && (
-            <button className="btn" title="Visual novo (experimental — só você vê; desliga a qualquer hora)" onClick={alternarVisual}>
-              {visualNovo ? "↩ Voltar ao visual atual" : "🧪 Visual novo (beta)"}
-            </button>
-          )}
           <button className="btn" onClick={recarregar}>↻ Atualizar</button>
         </div>
       </div>
@@ -533,11 +517,11 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
-              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
+              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? (podeVisualNovo && visualNovo
-                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onRecarregar={recarregar} />
+                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onRecarregar={recarregar} />
                 : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />)
             : cfg.setor === "costura"
               ? <PainelCostura cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
@@ -547,7 +531,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
                 ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
                 : cfg.setor === "passadoria"
                 ? (podeVisualNovo && visualNovo
-                    ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
+                    ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
                     : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />)
                 : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />
       ) : (
