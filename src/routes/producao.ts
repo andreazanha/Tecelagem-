@@ -589,21 +589,31 @@ producao.get("/:pedido_id/:parte", async (c) => {
   // que estão nele (a remessa na Passadoria mostra a cor enviada; a Tecelagem, o que falta).
   const ficha = await lerFicha(c.env, pedido_id, parte);
   const extra: Record<string, unknown> = {};
+  let blocosResp: unknown[] = juntos;
   if (ficha.length) {
     const mestreSetor = String((card as { setor?: string }).setor || "tecelagem");
     const aqui = fatia || mestreSetor;
     const loc = await localDasCores(c.env, pedido_id, parte, mestreSetor);
-    if (loc.size) juntos = juntos.filter((bl) => (loc.get(String(bl.cor || "")) || mestreSetor) === aqui);
+    // VISÃO COMPLETA (docs/15): NÃO filtra mais os produtos pelo setor. Mostra o pedido INTEIRO
+    // em todos os setores e anota em qual setor cada COR está agora (localDasCores). O front usa a
+    // `localizacao` + o setor desta visão (`aqui`) pra colorir (atrás/aqui/à frente). O total não
+    // duplica: cada cor aparece uma vez, com a sua localização.
+    blocosResp = juntos.map((bl) => ({ ...bl, localizacao: loc.get(String(bl.cor || "")) || mestreSetor }));
     const linha = ficha.find((x) => x.setor === aqui);
     extra.pecas_total = ficha.reduce((s, x) => s + (Number(x.pecas) || 0), 0);
     extra.parcial = 1;
+    extra.aqui = aqui;
     extra.parcial_setores = ficha.filter((x) => x.setor !== aqui && Number(x.pecas) > 0).map((x) => ({ setor: x.setor, pecas: x.pecas }));
+    // Resumo por localização (todos os setores com peças, na ordem da linha de produção).
+    extra.localizacoes = ficha.filter((x) => Number(x.pecas) > 0)
+      .map((x) => ({ setor: x.setor, pecas: Number(x.pecas) }))
+      .sort((a, b) => CHAIN_PROD.indexOf(a.setor) - CHAIN_PROD.indexOf(b.setor));
     if (linha) {
       extra.pecas = linha.pecas;
       if (fatia) Object.assign(extra, { status: linha.status, iniciado_em: linha.iniciado_em, finalizado_em: linha.finalizado_em, operador: linha.operador, fatia, parte: parte + "@" + fatia });
     }
   }
-  return c.json({ ...card, ...extra, blocos: juntos });
+  return c.json({ ...card, ...extra, blocos: blocosResp });
 });
 
 // Peças já TECIDAS (marcadas item a item no modal "Visualizar pedido").

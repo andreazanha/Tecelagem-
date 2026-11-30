@@ -21,8 +21,9 @@ import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
-  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, ehParcial, dicaParcial,
+  basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
+import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -59,7 +60,7 @@ const I = {
 const Icon = ({ i, s = 16 }: { i: (s: number) => ReactNode; s?: number }) => <>{i(s)}</>;
 
 /* ── tipos de demonstração (só no modo demo) ─────────────────────────────── */
-type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number };
+type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string };
 type DemoCard = CardProducao & { _itens?: ItemDemo[]; _reunidos?: { num: string; cli: string }[] };
 
 /* ── simulação (modo demonstração): cobre os estados reais. NUNCA grava. ──── */
@@ -325,9 +326,9 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
         ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote ao corte" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
         : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehParcial(c) && <span className="tnv-parcial" title={dicaParcial(c)}>PARCIAL</span>}</span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parteLabel: <td><span className="tnv-parte">{parteLabel}</span></td>,
-      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span>{ehParcial(c) && <span className="tnv-pcs-de">de {c.pecas_total}</span>}</span></td>,
+      pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
       dias: <td><span className={"tnv-dias " + dd.cls}>{dd.txt}</span></td>,
       prioridade: <td><div className="tnv-cpri"><button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={16} /></button></div></td>,
@@ -519,17 +520,21 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
   // Produtos/itens REAIS: busca a composição do pedido (mesma fonte do modal antigo).
   const [itensReais, setItensReais] = useState<ItemDemo[] | null>(null);
   const [carregandoItens, setCarregandoItens] = useState(false);
+  const [locData, setLocData] = useState<{ aqui: string; localizacoes: Loc[]; total: number } | null>(null);
   useEffect(() => {
-    if (card._itens) { setItensReais(null); return; }
+    if (card._itens) { setItensReais(null); setLocData(null); return; }
     let vivo = true; setCarregandoItens(true);
     api.detalheProducao(card.pedido_id, card.parte)
       .then((d) => {
         if (!vivo) return;
         const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: b.localizacao })));
         setItensReais(flat);
+        setLocData((d.localizacoes && d.localizacoes.length)
+          ? { aqui: String(d.aqui || card.setor || "passadoria"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }
+          : null);
       })
-      .catch(() => { if (vivo) setItensReais([]); })
+      .catch(() => { if (vivo) { setItensReais([]); setLocData(null); } })
       .finally(() => { if (vivo) setCarregandoItens(false); });
     return () => { vivo = false; };
   }, [card.pedido_id, card.parte, card._itens]);
@@ -538,6 +543,14 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
   const situ = card.pausado_em ? { t: "Pausado", c: "paus" } : card.status === "fazendo" ? { t: "Passando", c: "prod" } : card.bloqueado ? { t: "Retido (PCP)", c: "lock" } : { t: "Aguardando passadoria", c: "lib" };
   const itens: ItemDemo[] = card._itens || itensReais || [];
   const parteLabel = ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
+  const aqui = locData?.aqui || String(card.setor || "passadoria");
+  const showLoc = temLocalizacoes(locData?.localizacoes);
+  const tabelaProdutos = (
+    <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
+      <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
+    </div>
+  );
 
   const style: CSSProperties = max
     ? { left: 12, top: 64, width: "calc(100vw - 24px)", height: "calc(100vh - 80px)" }
@@ -568,11 +581,9 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
             </div>
           )}
           {abas[aba] === "Dados Gerais" && itens.length > 0 && (<>
+            <ResumoLoc total={locData?.total || 0} localizacoes={locData?.localizacoes} aqui={aqui} />
             <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
-            <div className="tnv-ptbl">
-              <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-              {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
-            </div>
+            {tabelaProdutos}
           </>)}
           {abas[aba] === "Pedidos Reunidos" && (
             <div className="tnv-ptbl">
@@ -582,11 +593,9 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
           )}
           {abas[aba] === "Produtos / Itens" && (
             itens.length ? (
-              <><div className="tnv-ptbl-h"><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
-              <div className="tnv-ptbl">
-                <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
-              </div></>
+              <><ResumoLoc total={locData?.total || 0} localizacoes={locData?.localizacoes} aqui={aqui} />
+              <div className="tnv-ptbl-h"><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
+              {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
           {abas[aba] === "Movimentações" && <div className="tnv-win-vaz">O histórico de movimentações (quem, quando, de/para) aparece aqui — vem do registro real de produção do pedido.</div>}

@@ -17,8 +17,9 @@ import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
-  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde, ehParcial, dicaParcial,
+  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde,
 } from "./Quadro";
+import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -66,7 +67,7 @@ const I = {
 const Icon = ({ i, s = 16 }: { i: (s: number) => ReactNode; s?: number }) => <>{i(s)}</>;
 
 /* ── tipos de demonstração (só no modo demo) ─────────────────────────────── */
-type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number };
+type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string };
 type DemoCard = CardProducao & { _itens?: ItemDemo[]; _reunidos?: { num: string; cli: string }[] };
 
 /* ── simulação (modo demonstração): cobre todos os estados. NUNCA grava. ──── */
@@ -83,8 +84,18 @@ function demoCards(): DemoCard[] {
     { ref: "0002", desc: "Almofada Balls", cor: "Maré", hex: "#5b8fd6", tam: "50 x 50", qtd: 24 },
     { ref: "0032", desc: "Almofada Balls", cor: "Maré", hex: "#5b8fd6", tam: "55 x 35", qtd: 12 },
   ];
+  // Demonstração da VISÃO COMPLETA com parcial: a cor Golden já foi pra Passadoria; a Areia
+  // continua na Tecelagem. O pedido aparece inteiro (12 pç), com a localização de cada cor.
+  const parcialItens: ItemDemo[] = [
+    { ref: "1061", desc: "Manta Begônia", cor: "Golden", hex: "#d2a86a", tam: "1,50 x 2,00", qtd: 3, loc: "passadoria" },
+    { ref: "1061", desc: "Capa Begônia", cor: "Golden", hex: "#d2a86a", tam: "0,50 x 0,50", qtd: 3, loc: "passadoria" },
+    { ref: "1061", desc: "Manta Begônia", cor: "Areia", hex: "#d9c39a", tam: "1,50 x 2,00", qtd: 4, loc: "tecelagem" },
+    { ref: "1061", desc: "Capa Begônia", cor: "Areia", hex: "#d9c39a", tam: "0,50 x 0,50", qtd: 2, loc: "tecelagem" },
+  ];
   const c = (o: Partial<DemoCard>): DemoCard => ({ pedido_id: o.numero_erp || Math.random().toString(36).slice(2), parte: "parte-1", status: "aguardando", pecas: 0, cliente_nome: "—", ...o } as DemoCard);
   return [
+    // ENVIO PARCIAL POR COR (visão completa): 6 peças aqui de 12 — Golden já na Passadoria.
+    c({ numero_erp: "10433", cliente_nome: "Casa Bonita Decorações", parte: "parte-unica", galga: 7, status: "fazendo", pecas: 6, pecas_total: 12, parcial: 1, parcial_setores: [{ setor: "passadoria", pecas: 6 }], setor: "tecelagem", data_entrega: dISO(2), prioridade: 1, iniciado_em: minsAgo(80), _itens: parcialItens }),
     // PARTE 1
     c({ numero_erp: "10402", cliente_nome: "Lar Doce Lar Atacado", parte: "parte-1", status: "fazendo", pecas: 120, data_entrega: dISO(3), prioridade: 1, iniciado_em: minsAgo(134), _itens: alana }),
     c({ numero_erp: "10415", cliente_nome: "Atelier do Lar Enxovais", parte: "parte-1", status: "fazendo", pecas: 64, data_entrega: dISO(4), iniciado_em: minsAgo(100), pausado_em: minsAgo(10), pausa_seg: 0, pausa_motivo: "Falta de matéria-prima", _itens: alana }),
@@ -346,9 +357,9 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
         : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehParcial(c) && <span className="tnv-parcial" title={dicaParcial(c)}>PARCIAL</span>}</span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parteLabel: <td><span className="tnv-parte">{ehRep(c) ? "Reposição · Kit" : basePart(c.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1 · Finura 3"}</span></td>,
-      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span>{ehParcial(c) && <span className="tnv-pcs-de">de {c.pecas_total}</span>}</span></td>,
+      pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
       dias: <td><span className={"tnv-dias " + dd.cls}>{dd.txt}</span></td>,
       prioridade: <td><div className="tnv-cpri">{st !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={16} /></button>}</div></td>,
@@ -640,17 +651,29 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
   // Na demonstração (card com _itens) não busca nada — usa os dados fictícios locais.
   const [itensReais, setItensReais] = useState<ItemDemo[] | null>(null);
   const [carregandoItens, setCarregandoItens] = useState(false);
+  const [locData, setLocData] = useState<{ aqui: string; localizacoes: Loc[]; total: number } | null>(null);
   useEffect(() => {
-    if (card._itens) { setItensReais(null); return; }
+    if (card._itens) {
+      setItensReais(null);
+      // Demo: monta o resumo de localização a partir do próprio card parcial.
+      setLocData((card.parcial && card.pecas_total)
+        ? { aqui: String(card.setor || "tecelagem"), localizacoes: [{ setor: String(card.setor || "tecelagem"), pecas: Number(card.pecas) || 0 }, ...((card.parcial_setores as Loc[]) || [])], total: Number(card.pecas_total) }
+        : null);
+      return;
+    }
     let vivo = true; setCarregandoItens(true);
     api.detalheProducao(card.pedido_id, card.parte)
       .then((d) => {
         if (!vivo) return;
         const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: b.localizacao })));
         setItensReais(flat);
+        // VISÃO COMPLETA: guarda o resumo por localização (só quando o pedido usa parcial).
+        setLocData((d.localizacoes && d.localizacoes.length)
+          ? { aqui: String(d.aqui || card.setor || "tecelagem"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }
+          : null);
       })
-      .catch(() => { if (vivo) setItensReais([]); })
+      .catch(() => { if (vivo) { setItensReais([]); setLocData(null); } })
       .finally(() => { if (vivo) setCarregandoItens(false); });
     return () => { vivo = false; };
   }, [card.pedido_id, card.parte, card._itens]);
@@ -659,6 +682,15 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
   const situ = card.pausado_em ? { t: "Pausado", c: "paus" } : card.status === "fazendo" ? { t: "Produzindo", c: "prod" } : card.status === "pronto" ? { t: "Tecido", c: "tec" } : card.bloqueado ? { t: "Bloqueado (PCP)", c: "lock" } : { t: "Liberado para produção", c: "lib" };
   const itens: ItemDemo[] = card._itens || itensReais || [];
   const parteLabel = ehRep(card) ? "Reposição · Kit" : basePart(card.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1 · Finura 3";
+  // VISÃO COMPLETA: o pedido aparece inteiro; `aqui` é o setor desta visão (pra colorir).
+  const aqui = locData?.aqui || String(card.setor || "tecelagem");
+  const showLoc = temLocalizacoes(locData?.localizacoes);
+  const tabelaProdutos = (
+    <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
+      <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
+    </div>
+  );
 
   // No celular a janela vira uma folha em tela cheia (não arrastável).
   const style: CSSProperties = mobile
@@ -705,11 +737,9 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
             </div>
           )}
           {abas[aba] === "Dados Gerais" && itens.length > 0 && (<>
+            <ResumoLoc total={locData?.total || 0} localizacoes={locData?.localizacoes} aqui={aqui} />
             <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
-            <div className="tnv-ptbl">
-              <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-              {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
-            </div>
+            {tabelaProdutos}
           </>)}
           {abas[aba] === "Pedidos Reunidos" && (
             <div className="tnv-ptbl">
@@ -719,11 +749,9 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
           )}
           {abas[aba] === "Produtos / Itens" && (
             itens.length ? (
-              <><div className="tnv-ptbl-h"><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
-              <div className="tnv-ptbl">
-                <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
-              </div></>
+              <><ResumoLoc total={locData?.total || 0} localizacoes={locData?.localizacoes} aqui={aqui} />
+              <div className="tnv-ptbl-h"><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
+              {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
           {abas[aba] === "Movimentações" && <div className="tnv-win-vaz">O histórico de movimentações (quem, quando, de/para) aparece aqui — vem do registro real de produção do pedido.</div>}
