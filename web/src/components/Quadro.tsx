@@ -5,6 +5,7 @@ import { dialog } from "../ds/dialog";
 import { JanelaPausa } from "../ds/JanelaPausa";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { PainelPassadoriaNova } from "./PassadoriaNova";
+import { PainelCorteNova } from "./CorteNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -244,9 +245,9 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   // Visual NOVO da Tecelagem (experimental, só admin). Preferência por-usuário no navegador —
   // não grava nada no servidor, não mexe em dados/regras; desligar volta ao quadro atual.
   const ehAdmin = !!getUser()?.admin;
-  const podeVisualNovo = ehAdmin && (cfg.setor === "tecelagem" || cfg.setor === "passadoria") && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = ehAdmin && (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte") && !!cfg.painel && !cfg.pcp;
   // Chave por setor (a Tecelagem e a Passadoria guardam a preferência separada no navegador).
-  const visualKey = cfg.setor === "passadoria" ? "pass_visual_v2" : "tec_visual_v2";
+  const visualKey = cfg.setor === "passadoria" ? "pass_visual_v2" : cfg.setor === "corte" ? "corte_visual_v2" : "tec_visual_v2";
   const [visualNovo, setVisualNovo] = useState<boolean>(() => {
     // Padrão: visual NOVO (abre direto nele). Quem quiser volta ao antigo (grava "0").
     try { return localStorage.getItem(visualKey) !== "0"; } catch { return true; }
@@ -535,7 +536,9 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
               ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
-            ? <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />
+            ? (podeVisualNovo && visualNovo
+                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onRecarregar={recarregar} />
+                : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />)
             : cfg.setor === "costura"
               ? <PainelCostura cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
               : cfg.setor === "revisao"
