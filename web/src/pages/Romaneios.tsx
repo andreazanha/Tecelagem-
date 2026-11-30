@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import { api, type Tassel, type Prestador, type Costura, type RomaneioPedido, type RomaneioData, type EmitidoRomaneio } from "../api";
 import { historico } from "../historico";
 import { ScannerBaixa } from "../components/ScannerBaixa";
+import { verPdf } from "../ds/pdfView";
+import { getToken } from "../auth";
+
+// Abre o PDF DENTRO do app, com o crachá (token) — window.open não leva o login e é bloqueado no app.
+async function abrirPdf(url: string, nome: string) {
+  const t = getToken();
+  const r = await fetch(url, { headers: t ? { Authorization: `Bearer ${t}` } : {} });
+  if (!r.ok) throw new Error("Não consegui abrir o PDF (" + r.status + ").");
+  verPdf(await r.blob(), nome);
+}
 
 const brl = (v: number) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",");
 const br = (d?: string | null) => {
@@ -187,7 +197,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
           : { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) }
         : base;
       const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, opts);
-      window.open(r.url, "_blank");
+      await abrirPdf(r.url, "romaneio.pdf");
       if (registrar) {
         setOk("✓ Romaneio gerado e salvo na base (pendente até retornar).");
         onGerado?.(pessoa); // fluxo do Corte: depois de gerar, oferece enviar p/ a Costura
@@ -378,7 +388,7 @@ function RomaneioAvulso() {
     setGerando(true);
     try {
       const r = await api.gerarRomaneioAvulso({ tipo, cliente, numero, prestador: pessoa, volumes, dataRetorno, linhas: validas });
-      window.open(r.url, "_blank");
+      await abrirPdf(r.url, "romaneio.pdf");
     } catch (e) { setErro((e as Error).message); } finally { setGerando(false); }
   }
 
@@ -575,7 +585,7 @@ function RomaneiosGerados() {
                   <td className="num strong">{brl(e.total_valor)}</td>
                   <td>
                     <div className="row-gap" style={{ gap: 6, justifyContent: "flex-end" }}>
-                      <button className="icon-btn" title="Ver PDF" onClick={() => window.open(pdfUrl(e), "_blank")}>👁</button>
+                      <button className="icon-btn" title="Ver PDF" onClick={() => abrirPdf(pdfUrl(e), "romaneio-" + e.numero + ".pdf").catch((x) => alert((x as Error).message))}>👁</button>
                       {e.retornou
                         ? <button className="icon-btn" title="Desmarcar retorno" onClick={() => marcarRetorno(e, false)}>↩</button>
                         : <button className="btn btn-soft" title="Marcar como retornado" onClick={() => marcarRetorno(e, true)}>✓ Voltou</button>}
