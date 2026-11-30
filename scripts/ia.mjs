@@ -17,7 +17,7 @@ if (!url || !token) { console.error("Faltam BIGTRICOT_IA_URL / BIGTRICOT_IA_TOKE
 if (!metodo || !caminho) { console.error("Uso: node scripts/ia.mjs METODO /api/caminho ['{json}'] [--aprov ID] [--idem CHAVE]"); process.exit(2); }
 
 // Git Bash (Windows) transforma /api/x em C:/Program Files/Git/api/x: desfaz isso.
-const cam = caminho.replace(/^[A-Za-z]:.*?Git(?=/api)/, "");
+const cam = caminho.replace(/^[A-Za-z]:.*?Git(?=\/api)/, "");
 const m = metodo.toUpperCase();
 const h = { Authorization: `Bearer ${token}` };
 if (m !== "GET") {
