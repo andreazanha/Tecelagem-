@@ -2223,86 +2223,75 @@ function AcaoModal({
 
   const semOperadores = !carregando && ops.length === 0;
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">{opCodigo(card)}</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
-          <div className="modal-hd-row">
-            <span className="modal-cli">{rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
-          </div>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) onFechar(); }}>
+      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">{rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
+          <button className="ds-pw-x" title="fechar" disabled={enviando} onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
-
-        <div className="modal-bd">
+        <div className="ds-pw-sub">Pedido <b>{opCodigo(card)}</b> · {card.cliente_nome || "—"}</div>
+        <div className="ds-pw-b">
           {carregando ? (
-            <div className="muted">Carregando…</div>
+            <div className="ds-pw-load">Carregando…</div>
           ) : semOperadores ? (
-            <div className="muted" style={{ fontSize: 14 }}>
-              Nenhum operador no setor <strong>{tituloSetor(cfg.setor)}</strong>. Cadastre em <strong>Cadastros › Operadores</strong>.
+            <div className="ds-pw-load">
+              Nenhum operador no setor <b>{tituloSetor(cfg.setor)}</b>. Cadastre em <b>Cadastros › Operadores</b>.
             </div>
           ) : (
             <>
               {destino && (
-                <>
-                  <label className="campo-l" htmlFor="ac-pessoa">QUEM VAI RECEBER · {destino.label}</label>
+                <div className="ds-field" style={{ marginBottom: 14 }}>
+                  <label htmlFor="ac-pessoa">Quem vai receber · {destino.label}</label>
                   {pessoas.length === 0 ? (
-                    <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                    <div className="ds-pw-load">
                       {destino.fonte.tipo === "prestadores"
-                        ? <>Ninguém em Romaneios › Prestadores (serviço <strong>{destino.label}</strong>).</>
-                        : <>Ninguém em Cadastros › Operadores no setor <strong>{destino.label}</strong>.</>}
+                        ? <>Ninguém em Romaneios › Prestadores (serviço <b>{destino.label}</b>).</>
+                        : <>Ninguém em Cadastros › Operadores no setor <b>{destino.label}</b>.</>}
                     </div>
                   ) : (
-                    <select
-                      id="ac-pessoa"
-                      value={pessoa}
-                      onChange={(e) => setPessoa(e.target.value)}
-                      style={{ width: "100%", padding: "12px 14px", fontSize: 16, borderRadius: 10, border: "1px solid #e2e8f0", marginTop: 4, marginBottom: 14 }}
-                    >
+                    <select id="ac-pessoa" value={pessoa} onChange={(e) => setPessoa(e.target.value)}>
                       {pessoas.map((n) => (
                         <option key={n} value={n}>{n}</option>
                       ))}
                     </select>
                   )}
-                </>
+                </div>
               )}
 
-              <label className="campo-l" htmlFor="ac-op">OPERADOR (você)</label>
-              <select
-                id="ac-op"
-                value={opId}
-                onChange={(e) => setOpId(e.target.value)}
-                style={{ width: "100%", padding: "12px 14px", fontSize: 16, borderRadius: 10, border: "1px solid #e2e8f0", marginTop: 4 }}
-              >
-                {ops.map((o) => (
-                  <option key={o.id} value={o.id}>{o.nome}</option>
-                ))}
-              </select>
+              <div className="ds-field" style={{ marginBottom: 14 }}>
+                <label htmlFor="ac-op">Operador (você)</label>
+                <select id="ac-op" value={opId} onChange={(e) => setOpId(e.target.value)}>
+                  {ops.map((o) => (
+                    <option key={o.id} value={o.id}>{o.nome}</option>
+                  ))}
+                </select>
+              </div>
 
-              <label className="campo-l" htmlFor="ac-senha" style={{ marginTop: 14, display: "block" }}>SENHA</label>
-              <input
-                id="ac-senha"
-                name="ac-senha-operador"
-                type="password"
-                autoComplete="new-password"
-                data-lpignore="true"
-                data-1p-ignore="true"
-                value={senha}
-                autoFocus
-                onChange={(e) => setSenha(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && confirmar()}
-                placeholder="••••"
-                style={{ width: "100%", padding: "12px 14px", fontSize: 16, borderRadius: 10, border: "1px solid #e2e8f0", marginTop: 4 }}
-              />
-              {erro && <div style={{ color: "#b91c1c", fontWeight: 700, fontSize: 13, marginTop: 10 }}>{erro}</div>}
+              <div className="ds-field">
+                <label htmlFor="ac-senha">Senha</label>
+                <input
+                  id="ac-senha"
+                  name="ac-senha-operador"
+                  type="password"
+                  autoComplete="new-password"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  value={senha}
+                  autoFocus
+                  onChange={(e) => setSenha(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && confirmar()}
+                  placeholder="••••"
+                />
+              </div>
+              {erro && <div className="ds-pw-erro">{erro}</div>}
             </>
           )}
         </div>
-
-        <div className="modal-ft">
-          <button className="btn" onClick={onFechar}>Cancelar</button>
-          <button className="kbtn tecer" disabled={enviando || carregando || semOperadores} onClick={confirmar}>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" disabled={enviando} onClick={onFechar}>Cancelar</button>
+          <button className="ds-btn ds-pri" disabled={enviando || carregando || semOperadores} onClick={confirmar}>
             {enviando ? "Validando…" : "Confirmar"}
           </button>
         </div>

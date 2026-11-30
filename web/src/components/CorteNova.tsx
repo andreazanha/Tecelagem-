@@ -305,7 +305,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const st = estado(c); let right: ReactNode = null;
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
     else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
-    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}><Icon i={I.file} s={13} />Gerar romaneio</button>;
+    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}>Gerar romaneio</button>;
     return <div className="tnv-acts"><span className="tnv-slot" />{right}</div>;
   }
 
@@ -588,7 +588,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; o
             <button className="tnv-b pri" title="Marca esta parte como cortada." onClick={finalizar}><Icon i={I.check} s={14} />Finalizar</button>
           </>) : card.status === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-            <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}><Icon i={I.file} s={14} />Gerar romaneio</button>
+            <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}>Gerar romaneio</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
