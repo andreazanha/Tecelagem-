@@ -30,5 +30,5 @@ if (aprov) h["X-Aprovacao-Id"] = aprov;
 const r = await fetch(url.replace(/\/$/, "") + cam, { method: m, headers: h, body: m === "GET" || !corpo ? undefined : corpo });
 const txt = await r.text();
 console.log(`HTTP ${r.status}${r.headers.get("idempotent-replay") ? " (repetição: resultado guardado)" : ""}`);
-console.log(txt.length > 20000 ? txt.slice(0, 20000) + "\n…(cortado)" : txt);
+console.log(txt.length > 20000 && !resto.includes("--tudo") ?txt.slice(0, 20000) + "\n…(cortado)" : txt);
 process.exitCode = r.ok ? 0 : r.status === 202 ? 3 : 1; // (sem process.exit: evita erro de handle no Windows)
