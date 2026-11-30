@@ -305,7 +305,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const st = estado(c); let right: ReactNode = null;
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
     else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
-    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}><Icon i={I.file} s={13} />Gerar romaneio</button>;
+    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}>Gerar romaneio</button>;
     return <div className="tnv-acts"><span className="tnv-slot" />{right}</div>;
   }
 
@@ -343,24 +343,6 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
       {/* barra de ferramentas */}
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente, OP ou explosão…" /></label>
-        <div className="tnv-rel">
-          <button className={"tnv-tbtn" + (consulta ? " on" : "")} onClick={() => { setConsulta((v) => !v); setMaisFiltros(false); }}><Icon i={I.lock} s={15} />Aguardando PCP<span className="b">{ocultosPcpTab.length}</span></button>
-          {consulta && (
-            <div className="tnv-pop">
-              <div className="tnv-pop-h"><Icon i={I.lock} s={14} />Aguardando PCP ({ocultosPcpTab.length})<button className="x" onClick={() => setConsulta(false)}><Icon i={I.x} s={13} /></button></div>
-              <div className="tnv-pop-b">
-                {ocultosPcpTab.length ? ocultosPcpTab.map((c) => (
-                  <div key={key(c)} className="tnv-pcprow">
-                    <span className="n tnv-num">{numCompacto(c)}</span>
-                    <span className="cl">{c.cliente_nome}</span>
-                    <span className="pz tnv-num">{pad2(c.pecas)} pç</span>
-                    {onLiberar && podeAcao("fazer") ? <button className="tnv-ab pri sm" onClick={() => { setConsulta(false); onLiberar(c); }}>Liberar</button> : <button className="tnv-ab sec sm" onClick={() => { setConsulta(false); setJanela(c); }}>Abrir</button>}
-                  </div>
-                )) : <div className="tnv-pop-vaz">Nenhum pedido retido no PCP.</div>}
-              </div>
-            </div>
-          )}
-        </div>
         <div className="tnv-rel">
           <button className={"tnv-tbtn" + ((extra.atrasados || extra.urgentes) ? " on" : "")} onClick={() => { setMaisFiltros((v) => !v); setConsulta(false); }}><Icon i={I.sliders} s={15} />Filtros{(extra.atrasados || extra.urgentes) ? <span className="b teal">{(extra.atrasados ? 1 : 0) + (extra.urgentes ? 1 : 0)}</span> : null}</button>
           {maisFiltros && (
@@ -606,7 +588,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; o
             <button className="tnv-b pri" title="Marca esta parte como cortada." onClick={finalizar}><Icon i={I.check} s={14} />Finalizar</button>
           </>) : card.status === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-            <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}><Icon i={I.file} s={14} />Gerar romaneio</button>
+            <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}>Gerar romaneio</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
