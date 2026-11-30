@@ -205,86 +205,80 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   const tasTot = tas.reduce((s, l) => s + l.tasseis, 0);
 
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card rom-grande" onClick={(e) => e.stopPropagation()}>
-        <div className={"modal-hd " + (ehTassel ? "unica" : "kit")}>
-          <div className="modal-hd-top">
-            <span className="modal-pills">
-              <span className="modal-pill">ROMANEIO Nº {pedido.numero}</span>
-              <span className="modal-pill">{ehTassel ? "🧶 Tassel" : "🪡 Costura"}</span>
-            </span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
-          <div className="modal-hd-row">
-            <span className="modal-cli">{pedido.cliente_nome}</span>
-            <span className="kstatus fazendo">entrega {br(pedido.data_entrega)}</span>
-          </div>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="ds-pw ds-pw-lg" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">Romaneio Nº {pedido.numero} · {ehTassel ? "Tassel" : "Costura"}</span>
+          <button className="ds-pw-x" title="fechar" onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
+        <div className="ds-pw-sub">{pedido.cliente_nome} · entrega <b>{br(pedido.data_entrega)}</b></div>
 
-        <div className="modal-bd">
-          {erro && <div style={{ color: "#b91c1c", fontWeight: 700, fontSize: 13, marginBottom: 10 }}>{erro}</div>}
-          {ok && <div style={{ color: "#047857", fontWeight: 700, fontSize: 13, marginBottom: 10 }}>{ok}</div>}
-          <div className="rom-campos">
-            <label>
-              <span>{ehTassel ? "PRESTADOR DE TASSEL" : "COSTUREIRA"}</span>
+        <div className="ds-pw-b">
+          {erro && <div className="ds-rmsg er">{erro}</div>}
+          {ok && <div className="ds-rmsg ok">{ok}</div>}
+          <div className="ds-rcampos">
+            <div className="ds-field">
+              <label>{ehTassel ? "Prestador de tassel" : "Costureira"}</label>
               <select value={pessoa} onChange={(e) => setPessoa(e.target.value)}>
                 <option value="">— escolher —</option>
                 {pessoas.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
-            </label>
-            <label>
-              <span>DATA RETORNO (devolução)</span>
+            </div>
+            <div className="ds-field">
+              <label>Data retorno (devolução)</label>
               <input type="date" value={dataRetorno} onChange={(e) => setDataRetorno(e.target.value)} />
-            </label>
-            <label>
-              <span>VOLUMES</span>
+            </div>
+            <div className="ds-field">
+              <label>Volumes</label>
               <input type="number" min={0} placeholder="ex.: 2" value={volumes} onChange={(e) => setVolumes(e.target.value)} />
-            </label>
+            </div>
           </div>
 
-          <div className="rom-sec-hd" style={{ marginBottom: 4 }}>
-            <strong style={{ fontSize: 13 }}>Itens do romaneio</strong>
-            <button className={"btn" + (editando ? " btn-soft" : "")} onClick={() => setEditando((v) => !v)}>
-              {editando ? "✓ Concluir edição" : "✎ Editar itens"}
+          <div className="ds-rsec">
+            <span className="ds-pw-lbl" style={{ margin: 0 }}>Itens do romaneio</span>
+            <button className={"ds-btn ds-sm " + (editando ? "ds-out" : "ds-sec")} onClick={() => setEditando((v) => !v)}>
+              {editando ? "Concluir edição" : "Editar itens"}
             </button>
           </div>
 
           {carregando || !data ? (
-            <div className="muted">Carregando…</div>
+            <div className="ds-pw-load">Carregando…</div>
           ) : ehTassel ? (
             <>
-              <table className="table">
+              <table className="ds-rt">
                 <thead>
-                  <tr><th>Cor</th><th>Tam</th><th className="num">Tasseis</th><th className="num">Vl Unit.</th><th className="num">Vl Total</th>{editando && <th></th>}</tr>
+                  <tr><th>Cor</th><th>Tam</th><th className="n">Tasseis</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th>{editando && <th></th>}</tr>
                 </thead>
                 <tbody>
                   {tas.map((l, i) => (
                     <tr key={i}>
-                      <td>{editando ? <input value={l.cor} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, cor: e.target.value, valorUnit: valDeTas(e.target.value, x.tamanho) } : x))} placeholder="Cor" /> : <span className="strong">{l.cor || "—"}</span>}</td>
+                      <td>{editando ? <input value={l.cor} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, cor: e.target.value, valorUnit: valDeTas(e.target.value, x.tamanho) } : x))} placeholder="Cor" /> : <span className="b">{l.cor || "—"}</span>}</td>
                       <td>{editando ? <select value={l.tamanho} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, tamanho: e.target.value, valorUnit: valDeTas(x.cor, e.target.value) } : x))}><option value="G">G</option><option value="P">P</option></select> : l.tamanho}</td>
-                      <td className="num">{editando ? <input className="w-sm num" type="number" min={0} value={l.tasseis || ""} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, tasseis: Number(e.target.value) } : x))} /> : <span className="strong">{l.tasseis}</span>}</td>
-                      <td className="num">{l.valorUnit ? brl(l.valorUnit) : "—"}</td>
-                      <td className="num strong">{brl(l.tasseis * l.valorUnit)}</td>
-                      {editando && <td><button className="icon-btn" onClick={() => setTas((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
+                      <td className="n">{editando ? <input className="n" type="number" min={0} value={l.tasseis || ""} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, tasseis: Number(e.target.value) } : x))} /> : <span className="b">{l.tasseis}</span>}</td>
+                      <td className="n">{l.valorUnit ? brl(l.valorUnit) : "—"}</td>
+                      <td className="n b">{brl(l.tasseis * l.valorUnit)}</td>
+                      {editando && <td><button className="ds-rx" title="Remover" onClick={() => setTas((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
                     </tr>
                   ))}
-                  <tr className="rom-total">
-                    <td className="strong" colSpan={2}>TOTAL</td>
-                    <td className="num strong">{tasTot}</td>
+                  <tr className="ds-tot">
+                    <td colSpan={2}>TOTAL</td>
+                    <td className="n">{tasTot}</td>
                     <td></td>
-                    <td className="num strong">{brl(totTas)}</td>
+                    <td className="n">{brl(totTas)}</td>
                     {editando && <td></td>}
                   </tr>
                 </tbody>
               </table>
-              {editando && <button className="btn btn-soft" style={{ marginTop: 6 }} onClick={() => setTas((a) => [...a, { cor: "", tamanho: "G", tasseis: 0, valorUnit: 0 }])}>＋ Adicionar cor</button>}
-              {!data.tassel && !editando && <p className="muted">Este pedido não tem tassel a confeccionar.</p>}
+              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setTas((a) => [...a, { cor: "", tamanho: "G", tasseis: 0, valorUnit: 0 }])}>+ Adicionar cor</button>}
+              {!data.tassel && !editando && <p className="ds-pw-load">Este pedido não tem tassel a confeccionar.</p>}
             </>
           ) : (
             <>
-              <table className="table">
+              <table className="ds-rt">
                 <thead>
-                  <tr><th>Serviço</th><th className="num">Qtd</th><th className="num">Vl Unit.</th><th className="num">Vl Total</th>{editando && <th></th>}</tr>
+                  <tr><th>Serviço</th><th className="n">Qtd</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th>{editando && <th></th>}</tr>
                 </thead>
                 <tbody>
                   {serv.map((s, i) => (
@@ -295,47 +289,47 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
                               <option value="">— serviço —</option>
                               {servCad.map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
                             </select>
-                          : <span className="strong">{s.nome} <span className="muted" style={{ fontWeight: 400 }}>· {agrupLabel(s.agrupamento)}</span></span>}
+                          : <span className="b">{s.nome} <span style={{ fontWeight: 400, color: "var(--ds-muted)" }}>· {agrupLabel(s.agrupamento)}</span></span>}
                       </td>
-                      <td className="num">{editando ? <input className="w-sm num" type="number" min={0} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="strong">{s.qtd}</span>}</td>
-                      <td className="num">{brl(s.valorUnit)}</td>
-                      <td className="num strong">{brl(s.qtd * s.valorUnit)}</td>
-                      {editando && <td><button className="icon-btn" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
+                      <td className="n">{editando ? <input className="n" type="number" min={0} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="b">{s.qtd}</span>}</td>
+                      <td className="n">{brl(s.valorUnit)}</td>
+                      <td className="n b">{brl(s.qtd * s.valorUnit)}</td>
+                      {editando && <td><button className="ds-rx" title="Remover" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
                     </tr>
                   ))}
                   {serv.length === 0 && !editando && (
                     <>
-                      <tr><td className="strong">Peseiras / Mantas</td><td className="num strong">{data.peseirasMantas}</td><td className="num muted">—</td><td className="num muted">—</td></tr>
-                      <tr><td className="strong">Almofadas / Capas</td><td className="num strong">{data.almofadasCapas}</td><td className="num muted">—</td><td className="num muted">—</td></tr>
+                      <tr><td className="b">Peseiras / Mantas</td><td className="n b">{data.peseirasMantas}</td><td className="n">—</td><td className="n">—</td></tr>
+                      <tr><td className="b">Almofadas / Capas</td><td className="n b">{data.almofadasCapas}</td><td className="n">—</td><td className="n">—</td></tr>
                     </>
                   )}
-                  <tr className="rom-total">
-                    <td className="strong">TOTAL GERAL</td>
-                    <td className="num strong">{serv.length ? pecServ : data.totalPecas} pç</td>
+                  <tr className="ds-tot">
+                    <td>TOTAL GERAL</td>
+                    <td className="n">{serv.length ? pecServ : data.totalPecas} pç</td>
                     <td></td>
-                    <td className="num strong">{serv.length ? brl(totServ) : "—"}</td>
+                    <td className="n">{serv.length ? brl(totServ) : "—"}</td>
                     {editando && <td></td>}
                   </tr>
                 </tbody>
               </table>
-              {editando && <button className="btn btn-soft" style={{ marginTop: 6 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0 }])}>＋ Adicionar serviço</button>}
+              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0 }])}>+ Adicionar serviço</button>}
               {serv.length === 0 && !editando && (
-                <p className="muted" style={{ fontSize: 12 }}>
-                  💡 Cadastre os serviços com valor na aba <strong>Serviços Costura</strong> (com o agrupamento) para os valores saírem pré-fixados.
+                <p className="ds-pw-hint">
+                  Cadastre os serviços com valor na aba <b>&nbsp;Serviços Costura&nbsp;</b> (com o agrupamento) para os valores saírem pré-fixados.
                 </p>
               )}
             </>
           )}
         </div>
 
-        <div className="modal-ft">
-          <button className="btn" onClick={onFechar}>Fechar</button>
-          <div className="row-gap">
-            <button className="btn" disabled={!!gerando} onClick={() => gerar(false)}>
-              {gerando === "ver" ? "Abrindo…" : "👁 Visualizar PDF"}
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" onClick={onFechar}>Fechar</button>
+          <div className="ds-g">
+            <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false)}>
+              {gerando === "ver" ? "Abrindo…" : "Visualizar PDF"}
             </button>
-            <button className={"kbtn " + (ehTassel ? "tecer" : "final")} disabled={!!gerando} onClick={() => gerar(true)}>
-              {gerando === "gerar" ? "Gerando…" : "✓ Gerar romaneio"}
+            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => gerar(true)}>
+              {gerando === "gerar" ? "Gerando…" : "Gerar romaneio"}
             </button>
           </div>
         </div>
