@@ -23,6 +23,7 @@ import { Romaneios } from "./pages/Romaneios";
 import { Producao } from "./pages/Producao";
 import { Pcp } from "./pages/Pcp";
 import { Acessos } from "./pages/Acessos";
+import IaAcessos from "./pages/IaAcessos";
 import { ControleTecelagem } from "./pages/ControleTecelagem";
 import { Passadoria } from "./pages/Passadoria";
 import { Corte } from "./pages/Corte";
@@ -244,6 +245,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/imagens-loja" element={<Protegido admin><ImagensLoja /></Protegido>} />
           <Route path="/auditoria-catalogo" element={<Protegido admin><AuditoriaCatalogo /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
+          <Route path="/ia-acessos" element={<Protegido admin><IaAcessos /></Protegido>} />
           <Route path="/producao" element={<Protegido page="producao"><Producao /></Protegido>} />
           <Route path="/controle-tecelagem" element={<Protegido admin><ControleTecelagem /></Protegido>} />
           <Route path="/passadoria" element={<Protegido page="passadoria"><Passadoria /></Protegido>} />
