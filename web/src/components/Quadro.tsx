@@ -23,8 +23,18 @@ const TIPO: Record<string, { label: string; cls: string }> = {
   "parte-unica": { label: "ÚNICA", cls: "unica" },
   "pronta-entrega": { label: "KIT", cls: "kit" },
 };
-// Parte "real" ignorando o sufixo "#op" de cards desmembrados (parte-unica#3768).
-export const basePart = (p: string) => (p || "").split("#")[0];
+// Parte "real" ignorando o sufixo "#op" de cards desmembrados (parte-unica#3768) e o sufixo
+// "@setor" das remessas parciais (cor que chegou antes: parte-unica@passadoria).
+export const basePart = (p: string) => (p || "").split("@")[0].split("#")[0];
+// ENVIO PARCIAL POR COR: a linha é só uma parte do pedido (o resto está em outro setor).
+const NOME_SETOR: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão", expedicao: "Expedição" };
+export const ehParcial = (c: CardProducao) =>
+  !!c.parcial && Number(c.pecas_total) > 0 && Number(c.pecas_total) !== Number(c.pecas);
+export const dicaParcial = (c: CardProducao) => {
+  const outros = (c.parcial_setores || []).map((s) => `${NOME_SETOR[s.setor] || s.setor}: ${s.pecas}`).join(" · ");
+  const base = c.fatia ? "Esta parte do pedido chegou antes (envio parcial por cor)." : "Parte deste pedido já seguiu para o próximo setor.";
+  return `${base} Aqui: ${c.pecas} de ${c.pecas_total} peças.${outros ? " Restante — " + outros + "." : ""}${c.fatia_aguarda_restante ? " Neste setor ela espera o restante do pedido chegar." : ""}`;
+};
 
 // Card de produção → objeto que o RomaneioModal espera (ele completa o resto via api.obterRomaneio).
 function cardParaRomaneio(c: CardProducao): RomaneioPedido {

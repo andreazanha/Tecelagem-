@@ -3,6 +3,7 @@ import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, type ItemBase, type RomaneioCostura } from "../classificar";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
+import { coresNoSetorDoPedido } from "./producao";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
@@ -143,8 +144,13 @@ async function dadosPedido(env: Env, id: string) {
     .bind(id)
     .all<ItemBase>();
   const cat = await catalogoDe(env);
-  const rom = romaneioCostura(itens, !!Number(ped.reposicao), cat);
-  return { ped, rom, itens, cat };
+  // ROMANEIO PARCIAL: se o pedido mandou cores pra frente e há cor(es) no CORTE, o romaneio sai
+  // só com essas cores (o que vai pra costureira), com o valor certo. Sem cor no Corte → inteiro.
+  const coresCorte = await coresNoSetorDoPedido(env, id, "corte");
+  const parcial = coresCorte.size > 0;
+  const itensRom = parcial ? itens.filter((it) => coresCorte.has(String((it as { cor_grade?: string }).cor_grade || "").trim())) : itens;
+  const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  return { ped, rom, itens: itensRom, cat, parcial, coresParciais: [...coresCorte] };
 }
 
 // Mapeamento por tipo (costura | tassel) para reuso nos endpoints de emitidos.
@@ -529,6 +535,8 @@ romaneios.get("/:id", async (c) => {
     ...rom,
     servicos: linhas,
     totalValor,
+    parcial: d.parcial,
+    coresParciais: d.coresParciais,
     tassel: tassel.linhas.length ? tassel : null,
   });
 });
@@ -544,6 +552,8 @@ romaneios.post("/:id", async (c) => {
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] });
+  if (d.parcial && Array.isArray(body.servicos) && body.servicos.length)
+    return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que a produção entregou." }, 409);
   const prestador = (body.prestador || "").trim();
   const geradoPor = (body.usuario || "").trim() || null;
   const volumes = (body.volumes || "").trim();
@@ -598,7 +608,7 @@ romaneios.post("/:id", async (c) => {
       .run();
   }
 
-  return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor, servicos: linhas, ...romPdf });
+  return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor, servicos: linhas, parcial: d.parcial, ...romPdf });
 });
 
 // GERA o PDF do romaneio de TASSEL (3 vias) já preenchido, salva o registro

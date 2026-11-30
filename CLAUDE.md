@@ -264,6 +264,27 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Envio parcial POR COR (branch `claude/parcial-por-cor`, ainda NÃO publicado)** — regra e detalhes
+  em `docs/14-ENVIO-PARCIAL-POR-PECAS.md` (fonte da verdade). Passos 2 e 3 **feitos em 29/nov, só no
+  visual experimental**: a Tecelagem manda uma **cor pronta** pra frente e a **Passadoria recebe** a
+  remessa, trabalha nela (Passar/Pausar/Enviar) sem mexer no resto do pedido, e tudo **soma numa
+  linha só** quando o restante chega. Chave técnica: `producao` = card "mestre" (total, no setor mais
+  atrás); `producao_pecas` = peças por setor (só vale com envio registrado — senão é ignorada);
+  `producao_envios` = histórico com a **cor**. A cor que chega antes vira uma "fatia" com a parte
+  `"<parte>@<setor>"`; ações dela mexem SÓ nela (back em `src/routes/producao.ts`: `acaoNaFatia`,
+  `anexarFatias`, `sincronizarFichaAposMover`, `separarFatia`). Na tela: etiqueta azul **PARCIAL** +
+  "de N" (`ehParcial`/`dicaParcial` no `Quadro.tsx`; `.tnv-parcial`/`.tnv-pcs-de` no `tecelagem-nova.css`).
+  Pedido que não usa parcial fica **idêntico a antes**. **Passo 4a feito em 29/nov**: a fatia agora
+  também é processada no **Corte** e na **Costura** (`SETORES_FATIA_ATIVA` += corte/costura/revisao) e
+  SEGUE sozinha de passadoria/corte/costura (novo `SETORES_FATIA_AVANCA`); a **Revisão** virou o
+  ponto de JUNÇÃO — a fatia é revisada mas só vai à Expedição quando o restante chega e junta numa
+  linha só (o pedido nunca sai pela metade). **Falta** (passo 4b): o **romaneio de costura parcial** —
+  hoje o romaneio (`routes/romaneios.ts`) calcula sempre a quantidade CHEIA do pedido (de `pedido_itens`,
+  não olha `producao_pecas`); o André quer que ao mandar o parcial pra costureira o romaneio saia como
+  **PARCIAL** (quantidade do que foi enviado) e dê pra **dividir o pedido entre costureiras**, bem
+  identificado. ⚠️ A produção (a6a609b) tem o parcial **por quantidade** antigo, que "perdia" as peças
+  enviadas — não usar o botão de lá até esta correção ir ao ar.
+
 - **Tecelagem — visual NOVO reformulado (tabela única, aprovado pelo André)** —
   `web/src/components/TecelagemNova.tsx` + `web/src/tecelagem-nova.css`. **Só aparência**:
   reaproveita 100% dos dados e das AÇÕES reais (via props do `Quadro`: onAcao fazer/finalizar/enviar,

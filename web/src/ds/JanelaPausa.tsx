@@ -17,7 +17,7 @@ const numCompacto = (c: CardProducao) => {
   return n.includes(",") ? n.split(",")[0].trim() + "…" : n || "—";
 };
 const parteLabel = (p?: string) => {
-  const base = (p || "").split("#")[0];
+  const base = (p || "").split("@")[0].split("#")[0]; // "@setor" = remessa parcial; "#op" = desmembrado
   return base === "parte-2" ? "Parte 2" : base === "parte-unica" ? "Parte única" : base === "pronta-entrega" ? "Pronta entrega" : "Parte 1";
 };
 

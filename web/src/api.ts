@@ -435,6 +435,12 @@ export interface CardProducao {
   pe_tipo?: string; // "separado" = kit de pronta-entrega vindo do estoque (menu Pronta entrega)
   bloqueado?: boolean | number; // 1 = pedido preso no PCP (cadeado); a Tecelagem não pode mexer
   aviso?: string | null; // aviso do PCP p/ ESTE setor (popup ao iniciar); várias linhas separadas por \n
+  // ENVIO PARCIAL POR COR (docs/14): `pecas` = peças NESTE setor; `pecas_total` = do pedido/parte.
+  parcial?: number; // 1 = pedido usa o envio parcial
+  pecas_total?: number;
+  parcial_setores?: { setor: string; pecas: number }[]; // onde está o restante
+  fatia?: string; // remessa que chegou antes: setor dela (a parte vem como "<parte>@<setor>")
+  fatia_aguarda_restante?: number; // 1 = neste setor a remessa espera o restante do pedido
 }
 
 export interface AvisoPedido { id: string; setor: string; texto: string; criado_em?: string }

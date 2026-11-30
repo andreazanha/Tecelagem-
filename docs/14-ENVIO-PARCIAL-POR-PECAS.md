@@ -89,8 +89,43 @@ card com a sua fatia; quando a fatia de um setor zera, o card some de lá.
 - O **visual novo** (experimental) vai ler dessa ficha; o visual antigo da equipe só muda quando o
   André aprovar cada passo. Consolidação final continua na **Revisão**.
 
-Progresso: **[x] passo 1 (banco)** · [ ] passo 2 (backend enviar parcial) · [ ] passo 3 (botão na
-Tecelagem, visual experimental) · [ ] passo 4 (Passadoria/Corte/Costura + Revisão).
+Progresso: **[x] passo 1 (banco)** · **[x] passo 2 (backend: envio por cor + ficha coerente)** ·
+**[x] passo 3 (Tecelagem envia cor; Passadoria recebe e trabalha a remessa)** · [ ] passo 4
+(Corte/Costura também processarem a remessa sozinhos + consolidação na Revisão).
+
+### Fluxo de envio na Tecelagem (ajustado com o André em 29/nov)
+Decisão do André: **não existe "concluir" como passo separado** — a pessoa **envia**, e o que não
+foi enviado **continua tecendo** (só para se ela pausar). Então, no visual experimental:
+- Pedido **Produzindo** → botões **Pausar** e **Enviar**. "Enviar" manda, num passo só, tudo o que
+  está na Tecelagem pra Passadoria (o antigo passo "Concluir/Tecido" saiu do caminho normal).
+- Para mandar **só uma cor pronta** e deixar o resto tecendo: abrir o pedido → **Enviar parcial** →
+  escolher a cor. O restante segue **Produzindo**.
+- O **tempo de tecelagem** é registrado mesmo enviando direto de Produzindo (o backend grava a
+  conclusão do setor de origem com a duração — `producao.ts`, no endpoint `POST /:pedido_id/:parte`).
+- O estado "Tecido/pronto" ainda existe para pedidos concluídos **antes** desta mudança (mostram
+  Parcial + Enviar), mas o fluxo novo não passa mais por ele.
+
+### Como ficou (passos 2 e 3, feitos em 29/nov — ainda SÓ no visual experimental, não publicado)
+- **A regra do mestre + a ficha.** `producao` continua com 1 linha por pedido/parte (o "mestre"),
+  no setor mais atrás que ainda tem peças, com `pecas` = TOTAL. `producao_pecas` diz quantas peças
+  estão em CADA setor; `producao_envios` guarda cada envio (quem/quando/quantas/de→para + a **cor**).
+  A ficha só vale quando existe envio — linha sem envio é ignorada (conserta o bug de "ficha órfã"
+  que a versão por-quantidade criava só de abrir a janela do pedido).
+- **A cor que chega antes vira uma "fatia":** aparece no quadro do setor da frente como uma linha do
+  pedido, com a parte escrita `"<parte>@<setor>"` (ex.: `parte-unica@passadoria`). As ações dessa
+  linha (Passar, Pausar/Retomar, Enviar) mexem SÓ na fatia — o restante do pedido (mestre) não é
+  tocado. Quando o restante chega ao mesmo setor, **soma na mesma linha** (decisão do André: uma
+  linha por pedido em cada setor). A fatia só anda sozinha nos setores já implementados
+  (`SETORES_FATIA_ATIVA` = por enquanto **passadoria**); mais à frente ela espera o restante.
+- **Na tela:** etiqueta azul **PARCIAL** ao lado do cliente, e **"de N"** embaixo das peças (quanto
+  está aqui × total do pedido). A janela de cada setor mostra só as cores que estão nele. O botão
+  **Parcial** da Tecelagem abre a janela do pedido já na escolha de cor (cor pronta → "Enviar cor";
+  cor já enviada → "enviada"). Vale na Tecelagem e na Passadoria (mesmos componentes).
+- **Pedido que não usa parcial:** nada muda — segue inteiro, sem ficha, sem etiqueta.
+- **Testado** (banco local, 38 checagens): envio de 1 cor; Tecelagem mostra o que falta e a
+  Passadoria recebe a cor; janela de cada setor com as cores certas; pausa/retomada só da remessa
+  sem tocar na Tecelagem; soma numa linha só quando o restante chega; a fatia seguindo até o Corte e
+  esperando lá; e o pedido sem parcial intacto.
 
 ## 5. Pontos ainda a confirmar com o André (um de cada vez)
 

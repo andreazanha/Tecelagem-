@@ -17,7 +17,7 @@ import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
-  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde,
+  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde, ehParcial, dicaParcial,
 } from "./Quadro";
 import "../tecelagem-nova.css";
 
@@ -27,6 +27,9 @@ const svg = (d: string, o: { fill?: boolean; w?: number } = {}) => (s: number) =
     {d.split("|").map((p, i) => <path key={i} d={p} />)}
   </svg>
 );
+// Nome do setor em português (para a faixa "já enviado pra frente").
+const NOMES_SETOR: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão", expedicao: "Expedição" };
+const nomeSetor = (s: string) => NOMES_SETOR[s] || s;
 const I = {
   file: svg("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z|M14 2v6h6|M9 13h6|M9 17h4"),
   play: svg("M7 4.5v15l12-7.5z", { fill: true }),
@@ -174,6 +177,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [janela, setJanela] = useState<CardProducao | null>(null);
+  const [janelaParcial, setJanelaParcial] = useState(false); // abrir a janela já na escolha de cor
   const [consulta, setConsulta] = useState(false);
   const [maisFiltros, setMaisFiltros] = useState(false);
   const [extra, setExtra] = useState({ atrasados: false, urgentes: false });
@@ -322,10 +326,13 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
     const st = estado(c); let left: ReactNode = null, right: ReactNode = null;
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Iniciar</button>;
     else if (st === "prod") {
+      // Produzindo: Pausar (esq) + Enviar (dir, manda o pedido inteiro pra frente num passo).
+      // Pra mandar só uma cor pronta e deixar o resto tecendo, abra o pedido → "Enviar parcial".
       if (podeAcao("fazer") && onPausar) left = <button className="tnv-ab sec" onClick={() => onPausar(c)}><Icon i={I.pause} s={13} />Pausar</button>;
-      if (podeAcao("finalizar")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={14} />Finalizar</button>;
+      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Terminei de tecer — enviar pra Passadoria. (Pra mandar só uma cor, abra o pedido.)" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>;
     } else if (st === "paus") { if (podeAcao("fazer") && onRetomar) right = <button className="tnv-ab pri" onClick={() => onRetomar(c)}><Icon i={I.play} s={13} />Retomar</button>; }
-    else if (st === "tec" && podeAcao("enviar")) { left = <button className="tnv-ab sec" title="Envio parcial" onClick={() => onAcao([c], "enviar")}><Icon i={I.down} s={13} />Parcial</button>; right = <button className="tnv-ab pri" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>; }
+    // Estado "Tecido" (pedidos concluídos antes desta mudança): manter Parcial + Enviar.
+    else if (st === "tec" && podeAcao("enviar")) { left = <button className="tnv-ab sec" title="Enviar só uma cor pronta pro próximo setor" onClick={() => { setJanelaParcial(true); setJanela(c); }}><Icon i={I.down} s={13} />Parcial</button>; right = <button className="tnv-ab pri" onClick={() => onAcao([c], "enviar")}><Icon i={I.arrow} s={13} />Enviar</button>; }
     return <div className="tnv-acts">{left || <span className="tnv-slot" />}{right}</div>;
   }
 
@@ -339,9 +346,9 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
         : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
-      cliente: <td><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehParcial(c) && <span className="tnv-parcial" title={dicaParcial(c)}>PARCIAL</span>}</span></td>,
       parteLabel: <td><span className="tnv-parte">{ehRep(c) ? "Reposição · Kit" : basePart(c.parte) === "parte-2" ? "Parte 2 · Finura 7" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1 · Finura 3"}</span></td>,
-      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></span></td>,
+      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span>{ehParcial(c) && <span className="tnv-pcs-de">de {c.pecas_total}</span>}</span></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
       dias: <td><span className={"tnv-dias " + dd.cls}>{dd.txt}</span></td>,
       prioridade: <td><div className="tnv-cpri">{st !== "tec" && <button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={16} /></button>}</div></td>,
@@ -519,42 +526,84 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} demo={demo} mobile={mobile} onAcao={onAcao} onClose={() => setJanela(null)} onDesfez={() => onRecarregar?.()} />}
+      {janela && <JanelaPedido key={key(janela)} card={janela as DemoCard} demo={demo} mobile={mobile} abrirParcial={janelaParcial} onAcao={onAcao} onClose={() => { setJanela(null); setJanelaParcial(false); }} onDesfez={() => onRecarregar?.()} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; mobile?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
+function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDesfez }: { card: DemoCard; demo?: boolean; mobile?: boolean; abrirParcial?: boolean; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onDesfez?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const [ocupado, setOcupado] = useState(false);
   // Envio parcial POR COR (docs/14): quando uma cor termina, manda a cor INTEIRA pra frente.
-  const [parcialOn, setParcialOn] = useState(false);
-  const [enviadosCor, setEnviadosCor] = useState<Set<string>>(new Set());
-  const [corBusy, setCorBusy] = useState<string | null>(null);
+  const [parcialOn, setParcialOn] = useState(!!abrirParcial);
+  // Cores que JÁ saíram da Tecelagem (cor → peças). Elas não aparecem mais nos itens daqui
+  // (o servidor mostra só o que está no setor), então a lista as mostra como "enviada".
+  const [enviadosCor, setEnviadosCor] = useState<Map<string, number>>(new Map());
+  // Cores que já seguiram da Tecelagem pra frente (pra mostrar "já enviado" na janela).
+  const [enviosFeitos, setEnviosFeitos] = useState<{ cor: string; pecas: number; destino: string }[]>([]);
+  const [corsSel, setCorsSel] = useState<Set<string>>(new Set()); // cores marcadas p/ enviar
+  const toggleCor = (cor: string) => setCorsSel((s) => { const n = new Set(s); n.has(cor) ? n.delete(cor) : n.add(cor); return n; });
   async function carregarEnviados() {
     if (demo) return;
-    try { const f = await api.fichaPecasProducao(card.pedido_id, card.parte); setEnviadosCor(new Set((f.envios || []).map((e) => e.rotulo).filter((x): x is string => !!x))); } catch { /* ok */ }
+    try {
+      const f = await api.fichaPecasProducao(card.pedido_id, card.parte);
+      const m = new Map<string, number>();
+      const lista: { cor: string; pecas: number; destino: string }[] = [];
+      const vistas = new Set<string>();
+      for (const e of f.envios || []) {
+        if (!e.rotulo || e.de_setor !== "tecelagem") continue;
+        if (!m.has(e.rotulo)) m.set(e.rotulo, Number(e.pecas) || 0);
+        if (!vistas.has(e.rotulo)) { vistas.add(e.rotulo); lista.push({ cor: e.rotulo, pecas: Number(e.pecas) || 0, destino: e.para_setor }); }
+      }
+      setEnviadosCor(m);
+      setEnviosFeitos(lista);
+    } catch { /* ok */ }
   }
   useEffect(() => { carregarEnviados(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [card.pedido_id, card.parte]);
-  async function enviarCor(cor: string, pecas: number) {
-    if (corBusy) return;
-    if (demo) { setEnviadosCor((s) => new Set([...s, cor])); dialog.sucesso(`(demonstração) cor ${cor} enviada (${pecas} peças) — nada é salvo.`); return; }
-    setCorBusy(cor);
-    try {
-      const r = await api.enviarParcialProducao(card.pedido_id, card.parte, pecas, cor);
-      if (r.ok) { setEnviadosCor((s) => new Set([...s, cor])); dialog.sucesso(`Cor ${cor} enviada (${pecas} peças)${r.restante ? ` — faltam ${r.restante} neste pedido` : " — pedido completo seguiu"}.`); carregarEnviados(); onDesfez?.(); }
-      else dialog.erro("Não consegui enviar a cor", r.msg);
-    } catch { dialog.erro("Não consegui enviar a cor."); }
-    finally { setCorBusy(null); }
+  // Cores do pedido (soma por cor) + as que já saíram (mostradas como "enviada"). Usada na telinha
+  // de envio parcial e no "Concluir".
+  function listaDeCores(): { cor: string; hex: string; pecas: number }[] {
+    const m = new Map<string, { cor: string; hex: string; pecas: number }>();
+    for (const it of itens) { const kc = it.cor || "—"; const g = m.get(kc) || { cor: kc, hex: it.hex, pecas: 0 }; g.pecas += Number(it.qtd) || 0; if (!g.hex) g.hex = it.hex; m.set(kc, g); }
+    for (const [cor, pecas] of enviadosCor) if (!m.has(cor)) m.set(cor, { cor, hex: "", pecas });
+    return [...m.values()];
+  }
+  // CONCLUIR o envio parcial: manda pra Passadoria as cores MARCADAS, fecha a telinha, e o resto do
+  // pedido CONTINUA tecendo (regra do André: "escolhi o que enviar, clico em concluir e a telinha fecha").
+  async function concluirParcial() {
+    const escolhidas = listaDeCores().filter((g) => corsSel.has(g.cor) && !enviadosCor.has(g.cor));
+    if (ocupado) return;
+    if (!escolhidas.length) { dialog.avisar("Escolha a cor que já terminou.", "Marque uma ou mais cores prontas para enviar."); return; }
+    if (demo) {
+      setEnviadosCor((s) => { const n = new Map(s); for (const g of escolhidas) n.set(g.cor, g.pecas); return n; });
+      dialog.sucesso(`(demonstração) ${escolhidas.length} cor(es) enviada(s) pra Passadoria — nada é salvo.`);
+      setCorsSel(new Set()); setParcialOn(false); return;
+    }
+    setOcupado(true);
+    let enviou = 0; let msgErro = "";
+    for (const g of escolhidas) {
+      try { const r = await api.enviarParcialProducao(card.pedido_id, card.parte, g.pecas, g.cor); if (r.ok) enviou++; else msgErro = r.msg || ""; }
+      catch { msgErro = "falha de conexão"; }
+    }
+    setOcupado(false); setCorsSel(new Set()); setParcialOn(false);
+    if (enviou) { dialog.sucesso(`${enviou} cor(es) enviada(s) pra Passadoria — o resto do pedido continua tecendo.`); onDesfez?.(); onClose(); }
+    else dialog.erro("Não consegui enviar.", msgErro);
   }
   // Concluir é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela ou o app NUNCA
   // conclui o pedido — ele só sai da Tecelagem quando a pessoa clica em "Concluir".
-  async function concluir() {
+  const jaEnviado = enviosFeitos.reduce((s, e) => s + e.pecas, 0);
+  const temParcial = enviosFeitos.length > 0; // o pedido já mandou cor(es) pra frente
+  // ENVIAR tudo que está aqui pra Passadoria, num passo (o André: "eu envio e o que sobra continua
+  // tecendo" — pra deixar cor tecendo, usa o Enviar parcial; este manda o que está no setor).
+  async function enviarTudo() {
     if (ocupado || !onAcao) return;
-    if (card.pausado_em) { dialog.avisar("O pedido está pausado.", "Retome a produção antes de finalizar."); return; }
-    if (!(await dialog.confirmar({ titulo: "Concluir este pedido?", texto: "Ele sai da Tecelagem como TECIDO e segue pra Passadoria. Só conclua quando terminar de tecer — fechar a janela não conclui.", okLabel: "Concluir" }))) return;
-    onAcao([card], "finalizar");
+    if (card.pausado_em) { dialog.avisar("O pedido está pausado.", "Retome a produção antes de enviar."); return; }
+    const texto = temParcial
+      ? `Enviar pra Passadoria as ${card.pecas} peças que estão aqui? A(s) cor(es) que já seguiram (${jaEnviado} peças) se juntam a elas lá. Se ainda falta tecer alguma cor, feche e use "Enviar parcial".`
+      : `Enviar este pedido (${card.pecas} peças) pra Passadoria? Envie só quando terminar de tecer — pra mandar só uma cor pronta, use "Enviar parcial".`;
+    if (!(await dialog.confirmar({ titulo: "Enviar pra Passadoria?", texto, okLabel: "Enviar" }))) return;
+    onAcao([card], "enviar");
     onClose();
   }
   async function desfazer() {
@@ -642,6 +691,19 @@ function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card:
               <div className="f"><span className="k">Situação:</span><span className={"tnv-badge " + situ.c}>{situ.t}</span></div>
             </div>
           )}
+          {abas[aba] === "Dados Gerais" && enviosFeitos.length > 0 && (
+            <div className="tnv-enviados">
+              <div className="h"><Icon i={I.down} s={13} />Já enviado pra frente · {jaEnviado} de {card.pecas_total || (card.pecas + jaEnviado)} peças</div>
+              {enviosFeitos.map((e) => (
+                <div key={e.cor} className="ln">
+                  <span className="nm">{e.cor}</span>
+                  <span className="pc tnv-num">{e.pecas} pç</span>
+                  <span className="dest">→ {nomeSetor(e.destino)}</span>
+                </div>
+              ))}
+              <div className="obs">Aqui continuam {card.pecas} peças. O pedido só é dado como completo quando todas as peças chegam à Revisão.</div>
+            </div>
+          )}
           {abas[aba] === "Dados Gerais" && itens.length > 0 && (<>
             <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
             <div className="tnv-ptbl">
@@ -680,39 +742,58 @@ function JanelaPedido({ card, demo, mobile, onAcao, onClose, onDesfez }: { card:
           {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
             {card.pausado_em && <span className="tnv-win-ph"><Icon i={I.pause} s={13} />Retome antes de finalizar</span>}
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
-            {!card.pausado_em && podeAcao("enviar") && <button className="tnv-b sec" title="Enviar uma cor que já terminou pro próximo setor (o resto continua aqui)" onClick={() => setParcialOn(true)}><Icon i={I.down} s={13} />Enviar parcial</button>}
-            <button className="tnv-b pri" disabled={ocupado || !!card.pausado_em} title={card.pausado_em ? "Retome a produção antes de finalizar." : "Marca o pedido como TECIDO e envia pra Passadoria. Só conclua quando terminar de tecer."} onClick={concluir}><Icon i={I.check} s={14} />Concluir</button>
+            {!card.pausado_em && podeAcao("enviar") && <button className="tnv-b sec" title="Enviar uma cor que já terminou pro próximo setor (o resto continua tecendo)" onClick={() => setParcialOn(true)}><Icon i={I.down} s={13} />Enviar parcial</button>}
+            <button className="tnv-b pri" disabled={ocupado || !!card.pausado_em} title={card.pausado_em ? "Retome a produção antes de enviar." : "Terminei de tecer — envia as peças que estão aqui pra Passadoria."} onClick={enviarTudo}><Icon i={I.arrow} s={14} />Enviar</button>
           </>) : card.status === "pronto" && onAcao && podeAcao("enviar") && !card.pausado_em ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Enviar uma cor que já terminou pro próximo setor (o resto continua aqui)" onClick={() => setParcialOn(true)}><Icon i={I.down} s={13} />Enviar parcial</button>
+          </>) : card.status === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
+            {/* Pedido LIBERADO (ainda não começou): a janela oferece Iniciar, igual à linha da tabela.
+                Finalizar e Enviar parcial só aparecem DEPOIS de iniciar (não dá pra enviar/concluir o
+                que ainda não foi tecido). */}
+            <span className="tnv-win-ph"><Icon i={I.play} s={13} />Comece a tecer para finalizar ou enviar parcial</span>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            <button className="tnv-b pri" title="Começar a tecer este pedido." onClick={() => { onAcao([card], "fazer"); onClose(); }}><Icon i={I.play} s={13} />Iniciar</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
         </div>
         {parcialOn && (() => {
-          const m = new Map<string, { cor: string; hex: string; pecas: number }>();
-          for (const it of itens) { const kc = it.cor || "—"; const g = m.get(kc) || { cor: kc, hex: it.hex, pecas: 0 }; g.pecas += Number(it.qtd) || 0; if (!g.hex) g.hex = it.hex; m.set(kc, g); }
-          const cores = [...m.values()];
+          const cores = listaDeCores();
+          const disp = cores.filter((g) => !enviadosCor.has(g.cor)); // ainda aqui (dá pra enviar)
+          const jaForam = cores.filter((g) => enviadosCor.has(g.cor));
+          const somaSel = disp.filter((g) => corsSel.has(g.cor)).reduce((s, g) => s + g.pecas, 0);
           return (
-            <div className="tnv-parcbg" onClick={() => setParcialOn(false)}>
+            <div className="tnv-parcbg" onClick={() => { if (!ocupado) setParcialOn(false); }}>
               <div className="tnv-parc" onClick={(e) => e.stopPropagation()}>
-                <div className="tnv-parc-h"><Icon i={I.down} s={15} />Enviar cor pronta pra frente<button className="x" onClick={() => setParcialOn(false)}><Icon i={I.x} s={14} /></button></div>
+                <div className="tnv-parc-h"><Icon i={I.down} s={15} />Enviar cores prontas pra Passadoria<button className="x" onClick={() => setParcialOn(false)}><Icon i={I.x} s={14} /></button></div>
                 <div className="tnv-parc-b">
-                  <p>Envie a cor que já <b>terminou</b> — ela vai <b>inteira</b> pro próximo setor; o resto do pedido continua aqui.</p>
-                  {cores.length ? cores.map((g) => {
-                    const done = enviadosCor.has(g.cor);
+                  <p><b>Marque</b> a(s) cor(es) que já terminou. Ao <b>concluir</b>, elas vão pra Passadoria e o resto do pedido <b>continua tecendo</b>.</p>
+                  {disp.length ? disp.map((g) => {
+                    const sel = corsSel.has(g.cor);
                     return (
-                      <div key={g.cor} className={"tnv-parc-row" + (done ? " done" : "")}>
-                        <span className="tnv-sw" style={{ background: g.hex || "#cbd2dc" }} />
+                      <button key={g.cor} type="button" className={"tnv-parc-row sel" + (sel ? " on" : "")} onClick={() => toggleCor(g.cor)}>
+                        <span className={"tnv-parc-ck" + (sel ? " on" : "")}>{sel && <Icon i={I.check} s={12} />}</span>
+                        <span className="tnv-sw" style={{ background: g.hex || "var(--ds-colh)" }} />
                         <span className="nm">{g.cor}</span>
                         <span className="pc tnv-num">{g.pecas} peças</span>
-                        {done ? <span className="feito"><Icon i={I.check} s={13} />enviada</span>
-                          : <button className="tnv-ab pri sm" disabled={!!corBusy} onClick={() => enviarCor(g.cor, g.pecas)}><Icon i={I.arrow} s={13} />{corBusy === g.cor ? "Enviando…" : "Enviar cor"}</button>}
-                      </div>
+                      </button>
                     );
-                  }) : <div className="tnv-det-vaz">Sem cores cadastradas neste pedido.</div>}
+                  }) : <div className="tnv-det-vaz">Todas as cores já foram enviadas.</div>}
+                  {jaForam.map((g) => (
+                    <div key={g.cor} className="tnv-parc-row done">
+                      <span className="tnv-parc-ck done"><Icon i={I.check} s={12} /></span>
+                      <span className="tnv-sw" style={{ background: g.hex || "var(--ds-colh)" }} />
+                      <span className="nm">{g.cor}</span>
+                      <span className="pc tnv-num">{g.pecas} peças</span>
+                      <span className="feito">enviada</span>
+                    </div>
+                  ))}
                 </div>
-                <div className="tnv-parc-f"><button className="tnv-ab sec sm" onClick={() => setParcialOn(false)}>Fechar</button></div>
+                <div className="tnv-parc-f">
+                  <button className="tnv-ab sec sm" disabled={ocupado} onClick={() => setParcialOn(false)}>Cancelar</button>
+                  <button className="tnv-ab pri sm" disabled={ocupado || !corsSel.size} onClick={concluirParcial}><Icon i={I.check} s={13} />{ocupado ? "Enviando…" : corsSel.size ? `Concluir (${somaSel} pç)` : "Concluir"}</button>
+                </div>
               </div>
             </div>
           );

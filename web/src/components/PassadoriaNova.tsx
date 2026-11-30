@@ -21,7 +21,7 @@ import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
-  basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
+  basePart, galgaDe, ehRep, ehConsolidada, numCompacto, ehParcial, dicaParcial,
 } from "./Quadro";
 import "../tecelagem-nova.css";
 
@@ -325,9 +325,9 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
         ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote ao corte" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
         : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
-      cliente: <td><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span>{ehParcial(c) && <span className="tnv-parcial" title={dicaParcial(c)}>PARCIAL</span>}</span></td>,
       parteLabel: <td><span className="tnv-parte">{parteLabel}</span></td>,
-      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span></span></td>,
+      pecas: <td><span className="tnv-pcs tnv-num">{pad2(c.pecas)} <span className="u">pç</span>{ehParcial(c) && <span className="tnv-pcs-de">de {c.pecas_total}</span>}</span></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
       dias: <td><span className={"tnv-dias " + dd.cls}>{dd.txt}</span></td>,
       prioridade: <td><div className="tnv-cpri"><button className={"tnv-star" + (c.prioridade ? " on" : "")} title="prioridade" onClick={(e) => { e.stopPropagation(); onPrioridade(c); }}><Icon i={c.prioridade ? I.starF : I.starO} s={16} /></button></div></td>,
