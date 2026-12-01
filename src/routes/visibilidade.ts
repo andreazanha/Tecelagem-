@@ -61,8 +61,10 @@ visibilidade.get("/", async (c) => {
   const fichas: Record<string, { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null }> = {};
   const ficha = (m: string) => (fichas[m] ||= { foto: false, texto: false, categoria_id: null, colecao_id: null });
   try {
-    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem").all<{ modelo: string }>()).results || []) ficha(modeloDe(r.modelo)).foto = true;
-    for (const r of (await c.env.DB.prepare("SELECT ref FROM loja_produto_extra WHERE COALESCE(texto,'') <> ''").all<{ ref: string }>()).results || []) ficha(modeloDe(r.ref)).texto = true;
+    const agrMod = new Set([...(await carregarAgrupa(c.env)).values()].map((v) => v.modelo.toLowerCase()));
+    const chaveId = (id: string) => (agrMod.has(String(id).trim().toLowerCase()) ? String(id).trim().toLowerCase() : modeloDe(id));
+    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem").all<{ modelo: string }>()).results || []) ficha(chaveId(r.modelo)).foto = true;
+    for (const r of (await c.env.DB.prepare("SELECT ref FROM loja_produto_extra WHERE COALESCE(texto,'') <> ''").all<{ ref: string }>()).results || []) ficha(chaveId(r.ref)).texto = true;
     for (const r of (await c.env.DB.prepare("SELECT modelo, categoria_id, colecao_id FROM catalogo_modelo").all<{ modelo: string; categoria_id: number | null; colecao_id: number | null }>()).results || []) { const f = ficha(String(r.modelo)); f.categoria_id = r.categoria_id; f.colecao_id = r.colecao_id; }
   } catch { /* tabelas novas ainda não existem: sem ficha */ }
   const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
@@ -78,7 +80,7 @@ visibilidade.post("/agrupar", async (c) => {
   const b = await c.req.json<{ bases?: string[]; nome?: string }>().catch(() => ({} as { bases?: string[]; nome?: string }));
   const bases = [...new Set((Array.isArray(b.bases) ? b.bases : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))];
   const nome = String(b.nome || "").trim().slice(0, 80);
-  if (bases.length < 2) return c.json({ error: "poucos", msg: "Escolha pelo menos 2 produtos para agrupar." }, 400);
+  if (bases.length < 1) return c.json({ error: "poucos", msg: "Escolha pelo menos 1 produto." }, 400);
   if (!nome) return c.json({ error: "nome", msg: "Dê um nome ao modelo agrupado." }, 400);
   if (bases.some((x) => x.startsWith("fora:") || /\s/.test(x))) return c.json({ error: "fora_padrao", msg: "Código fora do padrão não pode ser agrupado." }, 400);
   const atual = await carregarAgrupa(c.env);
@@ -98,8 +100,6 @@ visibilidade.post("/desagrupar", async (c) => {
   const base = String(b.base || "").trim().toLowerCase();
   if (!base) return c.json({ error: "base_invalida" }, 400);
   await c.env.DB.prepare("DELETE FROM catalogo_agrupa WHERE base=?").bind(base).run();
-  // se sobrou só UM código no grupo, desfaz o grupo inteiro (agrupar de 1 não faz sentido)
-  await c.env.DB.prepare("DELETE FROM catalogo_agrupa WHERE modelo IN (SELECT modelo FROM catalogo_agrupa GROUP BY modelo HAVING COUNT(*) < 2)").run();
   return c.json({ ok: true });
 });
 

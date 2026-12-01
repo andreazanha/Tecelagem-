@@ -28,7 +28,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const Item = ({ id, nome, ck }: { id: Sec; nome: string; ck?: "ok" | "pe" }) => (
     <button type="button" className={sec === id ? "on" : ""} onClick={() => setSec(id)}>{nome}{ck ? <span className={"ck " + ck}>{ck === "ok" ? "✓" : "!"}</span> : null}</button>
   );
-  const prodsMod = prodsDoModelo(fotos.prods, g.modelo);
+  const prodsMod = prodsDoModelo(fotos.prods, g.modelo, v.agrupados);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="gc-win" role="dialog" aria-label={"Configurar " + g.nome}>
@@ -88,7 +88,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                     <option value="">— escolher —</option>{v.colecoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
               </div>
               <div className="ds-seclab">Descrição comercial</div>
-              <DescricaoModelo modelo={g.modelo} />
+              <DescricaoModelo modelo={g.modelo} agrupados={v.agrupados} />
             </>)}
             {sec === "vis" && (<>
               <div className="ds-seclab">Visibilidade por variação</div>

@@ -102,7 +102,7 @@ export default function GestaoCatalogos() {
           </div>
         )}
         {aba === "visibilidade" && <VisibilidadeAba itens={v.itens} erro={v.erro} busy={v.busy} carregar={v.carregar} mudar={v.mudar} mudarLote={v.mudarLote} />}
-        {aba === "fotos" && <FotosAba />}
+        {aba === "fotos" && <FotosAba agrupados={v.agrupados} />}
         {aba === "categorias" && <CategoriasAba v={v} />}
         {aba === "banners" && <BannersAba />}
         {aba === "config" && (

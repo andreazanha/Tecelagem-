@@ -19,7 +19,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
   const alterna = (m: string) => setSel((s) => { const n = new Set(s); if (n.has(m)) n.delete(m); else n.add(m); return n; });
   async function agrupar() {
     const bases = [...sel];
-    if (bases.length < 2) { dialog.avisar("Escolha mais produtos", "Marque pelo menos 2 produtos para agrupar."); return; }
+    if (bases.length < 1) { dialog.avisar("Escolha um produto", "Marque pelo menos 1 código."); return; }
     if (!(await dialog.confirmar({ titulo: `Agrupar ${sel.size} códigos em "${nome.trim()}"?`, texto: "Eles passam a aparecer como UM modelo na Gestão e num cartão só no catálogo. Não muda nada no Syntech, nas fotos nem na visibilidade. Dá para separar depois.", okLabel: "Agrupar" }))) return;
     setBusy(true);
     try {
@@ -34,7 +34,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
       <div className="gc-win" style={{ width: "min(760px,96vw)", height: "min(640px,92vh)" }} role="dialog" aria-label="Agrupar produtos">
         <div className="gc-wh"><b>Agrupar produtos</b><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div style={{ padding: "12px 16px", flex: "none" }}>
-          <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os códigos que são o mesmo modelo (por exemplo, 6644, 6645 e CL1090 da Paola) e dê um nome. Códigos que só mudam a letra do final (CL1090-C e CL1090-P) andam juntos: aparecem numa linha só e são agrupados juntos. Para juntar ao grupo da Paola, marque também o 6644 (ou o 6645) e use o mesmo nome.</div>
+          <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os códigos que são o mesmo modelo e dê um nome. Pode ser um código só (por exemplo, só o CL1090-C + CL1090-P vira o modelo "Paola", separado do 1090). Códigos que só mudam a letra do final (CL1090-C e CL1090-P) andam juntos: aparecem numa linha só e são agrupados juntos. Para juntar ao grupo da Paola, marque também o 6644 (ou o 6645) e use o mesmo nome.</div>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto por nome ou código…" style={{ height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" }} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", borderTop: "1px solid var(--ds-line)" }}>
@@ -52,7 +52,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
           <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do modelo agrupado (ex.: PAOLA)" style={{ height: 32, width: 300, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14 }} />
           <span style={{ fontSize: 13 }}>{sel.size} selecionados</span><span className="sp" />
           <button type="button" className="ds-btn ds-sec" onClick={onFechar}>Cancelar</button>
-          <button type="button" className="ds-btn ds-pri" disabled={busy || sel.size < 2 || !nome.trim()} onClick={agrupar}>Agrupar</button>
+          <button type="button" className="ds-btn ds-pri" disabled={busy || sel.size < 1 || !nome.trim()} onClick={agrupar}>Agrupar</button>
         </div>
       </div>
     </div>

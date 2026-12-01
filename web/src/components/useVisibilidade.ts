@@ -83,6 +83,7 @@ export function useVisibilidade() {
     carregar();
   }
 
-  return { itens, ponte, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
+  const agrupados = new Set((itens || []).filter((i) => i.agrupado).map((i) => i.modelo.toLowerCase()));
+  return { agrupados, itens, ponte, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
 }
 export type VisCtx = ReturnType<typeof useVisibilidade>;

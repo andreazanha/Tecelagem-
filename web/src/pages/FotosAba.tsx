@@ -2,22 +2,22 @@
 // escolhido (foto do produto + uma foto por cor). Usa o mesmo armazenamento da tela "Imagens da loja" (loja_imagem).
 import { useMemo, useState } from "react";
 import { FotosModelo, useFotosLoja } from "../components/ModeloCampos";
-import { modeloDe } from "../components/useVisibilidade";
+import { modeloDoId } from "../components/ModeloCampos";
 import "../tecelagem-nova.css";
 
-export default function FotosAba() {
+export default function FotosAba({ agrupados }: { agrupados?: Set<string> }) {
   const { prods, erro, recarregar } = useFotosLoja();
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<string | null>(null);
   const modelos = useMemo(() => {
     const m = new Map<string, NonNullable<typeof prods>>();
-    for (const p of prods || []) { const k = modeloDe(p.id); (m.get(k) || m.set(k, []).get(k)!).push(p); }
+    for (const p of prods || []) { const k = modeloDoId(p.id, agrupados); (m.get(k) || m.set(k, []).get(k)!).push(p); }
     return [...m.entries()].map(([modelo, l]) => {
       const nome = (l.find((p) => /^\d+$/.test(p.id)) || l[0]).nome.replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|KITS?)\s+/i, "");
       const cores = l.flatMap((p) => p.cores); const com = cores.filter((c) => c.foto).length;
       return { modelo, nome, l, com, total: cores.length };
     }).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
-  }, [prods]);
+  }, [prods, agrupados]);
   const q = busca.trim().toLowerCase();
   const lista = modelos.filter((m) => !q || m.nome.toLowerCase().includes(q) || m.modelo.includes(q));
   const atual = modelos.find((m) => m.modelo === sel) || null;
