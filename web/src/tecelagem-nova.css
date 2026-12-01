@@ -445,3 +445,20 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv .fx-th{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
 .tnv .fx-txt{ width:100%; box-sizing:border-box; font:inherit; font-size:13px; line-height:1.45; padding:10px 12px; border:1px solid var(--line); border-radius:7px; background:#fafbfd; color:var(--ink); resize:vertical; }
 @media (max-width:900px){ .tnv .fx-cols{ grid-template-columns:1fr; } }
+
+/* ---- Fiscal: janela interna compacta (≈85% da tela) ---- */
+.tnv .fx-b{ padding:10px 16px 12px; }
+.tnv .fx-resumo{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:8px 18px; padding:8px 12px; border:1px solid var(--line); border-radius:7px; background:#fafbfd; }
+.tnv .fx-resumo .c{ display:flex; flex-direction:column; min-width:0; gap:1px; }
+.tnv .fx-resumo .l{ font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); }
+.tnv .fx-resumo .v{ font-size:13.5px; font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-variant-numeric:tabular-nums; }
+.tnv .fx-pend{ margin-top:6px; font-size:12px; color:var(--muted); }
+.tnv .fx-h{ margin:12px 0 6px; font-size:11px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--faint); }
+.tnv .fx-tx{ margin-top:12px; }
+.tnv .fx-tx .fx-th{ display:flex; align-items:center; margin-bottom:6px; }
+.tnv .fx-txt{ resize:none !important; overflow:hidden; }
+.tnv .fx-tbl td{ height:30px; }
+.tnv .fx-menuwrap{ position:relative; }
+.tnv .fx-menu{ position:absolute; left:0; bottom:calc(100% + 6px); min-width:170px; background:#fff; border:1px solid var(--line); border-radius:7px; box-shadow:var(--ds-shadow-win); padding:4px; z-index:20; }
+.tnv .fx-mi{ display:block; width:100%; text-align:left; font:inherit; font-size:13px; font-weight:600; padding:8px 10px; border:0; border-radius:5px; background:transparent; cursor:pointer; color:var(--ink2); }
+.tnv .fx-mi:hover{ background:var(--ground); } .tnv .fx-mi.danger{ color:var(--red); } .tnv .fx-mi.danger:hover{ background:var(--red-soft); }
