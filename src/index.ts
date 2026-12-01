@@ -7,6 +7,7 @@ import { producao, avisarCorteUrgencia } from "./routes/producao";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
 import { visibilidade } from "./routes/visibilidade";
+import { central } from "./routes/central";
 import { expedicao } from "./routes/expedicao";
 import { romaneios } from "./routes/romaneios";
 import { dashboard } from "./routes/dashboard";
@@ -183,6 +184,7 @@ app.route("/api/producao", producao);
 app.route("/api/pausas", pausas);
 app.route("/api/acessos-loja", acessosLoja);
 app.route("/api/visibilidade", visibilidade);
+app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
 app.route("/api/romaneios", romaneios);
 app.route("/api/dashboard", dashboard);

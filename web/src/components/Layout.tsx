@@ -249,6 +249,12 @@ const GRUPOS: MenuGrupo[] = [
     ],
   },
   {
+    // PRODUTOS — Central de Produtos (uma linha por modelo). Etapa 1; as telas antigas continuam nos menus de origem.
+    id: "produtos", icon: "📦", label: "Produtos", itens: [
+      { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
+    ],
+  },
+  {
     id: "pcp", icon: "📋", label: "PCP", itens: [
       { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
