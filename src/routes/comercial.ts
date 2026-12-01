@@ -23,7 +23,7 @@ representantes.get("/", async (c) => {
   // Carteira: conta por CÓDIGO (clientes.rep_codigo = codigo_erp) quando o cliente já
   // veio ligado do Syntech; senão cai no casamento por nome (clientes sem código).
   const { results } = await c.env.DB.prepare(
-    `SELECT r.id, r.nome, r.whatsapp, r.email, r.ativo, r.observacao, r.ufs, r.instagram, r.cidades, r.comissao, r.codigo_erp, COALESCE(r.meta_pecas,0) AS meta_pecas, COALESCE(r.ve_todos,0) AS ve_todos, COALESCE(r.ve_exclusivos,0) AS ve_exclusivos,
+    `SELECT r.id, r.nome, r.whatsapp, r.email, r.ativo, r.observacao, r.ufs, r.instagram, r.cidades, r.comissao, r.codigo_erp, COALESCE(r.meta_pecas,0) AS meta_pecas, COALESCE(r.ve_todos,0) AS ve_todos, COALESCE(r.ve_exclusivos,0) AS ve_exclusivos, COALESCE(r.interno,0) AS interno,
             (SELECT COUNT(*) FROM clientes c
               WHERE (COALESCE(r.codigo_erp,'') <> '' AND c.rep_codigo = r.codigo_erp)
                  OR (COALESCE(c.rep_codigo,'') = '' AND TRIM(LOWER(COALESCE(c.representante,''))) = TRIM(LOWER(r.nome)))) AS carteira
