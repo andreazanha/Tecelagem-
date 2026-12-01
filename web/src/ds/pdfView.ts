@@ -2,7 +2,7 @@
 // Mostra o PDF (blob) numa janela por cima, com Imprimir / Baixar / Fechar. O PDF é o padrão
 // Big Tricot gerado no Worker (gerarPdfParte / gerarPdfCliente), com os campos de ticar.
 
-export function verPdf(blob: Blob, nome = "documento.pdf") {
+export function verPdf(blob: Blob, nome = "documento.pdf", opts?: { onImprimir?: () => void }) {
   const url = URL.createObjectURL(blob);
   const bg = document.createElement("div");
   bg.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(15,20,30,.55);display:flex;flex-direction:column;";
@@ -39,7 +39,7 @@ export function verPdf(blob: Blob, nome = "documento.pdf") {
   const baixar = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
   const fechar = () => { try { document.body.removeChild(bg); } catch { /* ok */ } setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ok */ } }, 2000); };
   bFechar.onclick = fechar;
-  bImp.onclick = () => { try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
+  bImp.onclick = () => { try { opts?.onImprimir?.(); } catch { /* ok */ } try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
   bg.addEventListener("mousedown", (e) => { if (e.target === bg) fechar(); });
   const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") { fechar(); window.removeEventListener("keydown", onEsc); } };
   window.addEventListener("keydown", onEsc);

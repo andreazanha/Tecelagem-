@@ -6,11 +6,11 @@ import { verPdf } from "../ds/pdfView";
 import { getToken } from "../auth";
 
 // Abre o PDF DENTRO do app, com o crachá (token) — window.open não leva o login e é bloqueado no app.
-async function abrirPdf(url: string, nome: string) {
+async function abrirPdf(url: string, nome: string, onImprimir?: () => void) {
   const t = getToken();
   const r = await fetch(url, { headers: t ? { Authorization: `Bearer ${t}` } : {} });
   if (!r.ok) throw new Error("Não consegui abrir o PDF (" + r.status + ").");
-  verPdf(await r.blob(), nome);
+  verPdf(await r.blob(), nome, { onImprimir });
 }
 
 const brl = (v: number) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",");
@@ -168,6 +168,9 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   const [gerando, setGerando] = useState("");
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
+  // Confirmação de geração: só gera DEPOIS de imprimir (sem imprimir, nada é registrado).
+  const [confirmar, setConfirmar] = useState(false);
+  const [impresso, setImpresso] = useState(false);
   const [editando, setEditando] = useState(false);
   // itens editáveis + cadastros (para valores ao adicionar)
   const [serv, setServ] = useState<ServEdit[]>([]);
@@ -187,7 +190,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   }, [pedido.pedido_id, ehTassel]);
 
   // registrar=false → só visualiza; registrar=true → "Gerar" (marca como pendente).
-  async function gerar(registrar: boolean) {
+  async function gerar(registrar: boolean, o?: { abrir?: boolean; onImprimir?: () => void }) {
     setErro(""); setOk(""); setGerando(registrar ? "gerar" : "ver");
     try {
       const base = { prestador: pessoa, volumes, dataRetorno, registrar };
@@ -197,7 +200,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
           : { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) }
         : base;
       const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, opts);
-      await abrirPdf(r.url, "romaneio.pdf");
+      if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
         setOk("✓ Romaneio gerado e salvo na base (pendente até retornar).");
         onGerado?.(pessoa); // fluxo do Corte: depois de gerar, oferece enviar p/ a Costura
@@ -338,12 +341,34 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
             <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false)}>
               {gerando === "ver" ? "Abrindo…" : "Visualizar PDF"}
             </button>
-            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => gerar(true)}>
+            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => { setImpresso(false); setConfirmar(true); }}>
               {gerando === "gerar" ? "Gerando…" : "Gerar romaneio"}
             </button>
           </div>
         </div>
       </div>
+      {confirmar && (
+        <div className="ds-dlg-bg" style={{ zIndex: 130 }} onMouseDown={(e) => { if (e.target === e.currentTarget && !gerando) setConfirmar(false); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true">
+            <div className="ds-pw-t"><span className="ds-pw-tt">Confirmar geração do romaneio</span></div>
+            <div className="ds-pw-sub">Romaneio Nº <b>{pedido.numero}</b> · {pedido.cliente_nome}</div>
+            <div className="ds-pw-b">
+              <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Imprima o romaneio antes de gerar. Sem imprimir, o romaneio <b>não é gerado</b>.</p>
+              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: impresso ? "var(--ds-green)" : "var(--ds-orange-ink)" }}>{impresso ? "Impressão feita — pode confirmar." : "Ainda não impresso."}</p>
+              {erro && <div className="ds-pw-erro">{erro}</div>}
+            </div>
+            <div className="ds-df">
+              <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => setConfirmar(false)}>Cancelar</button>
+              <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false, { onImprimir: () => setImpresso(true) })}>
+                {gerando === "ver" ? "Abrindo…" : "Imprimir romaneio"}
+              </button>
+              <button className="ds-btn ds-pri" disabled={!impresso || !!gerando} onClick={async () => { await gerar(true, { abrir: false }); setConfirmar(false); }}>
+                {gerando === "gerar" ? "Gerando…" : "Confirmar e gerar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
