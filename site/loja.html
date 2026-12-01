@@ -704,6 +704,55 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
 .wz-msg{width:100%; box-sizing:border-box; border:1px solid #cfd7e3; border-radius:8px; padding:10px 12px; font:inherit; font-size:14px; resize:vertical; background:#fff; line-height:1.45}
 .wz-linkbox{display:flex; align-items:center; gap:10px; margin-top:10px}
 .wz-linkbox .rp-link{flex:1; min-width:0}
+/* ===== Cadastrar novo cliente (janela centralizada, cabeçalho e rodapé fixos, uma só rolagem) ===== */
+.nc-win{max-width:1100px; margin:0 auto; background:#fff; border:1px solid #DCE3EC; border-radius:12px; overflow:hidden; display:flex; flex-direction:column; height:calc(100vh - 130px); min-height:480px}
+.nc-h{display:flex; align-items:center; gap:10px; background:#17253F; color:#fff; padding:14px 20px; flex:0 0 auto}
+.nc-h svg{width:24px; height:24px; stroke:#fff; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.nc-h b{font-size:19px}
+.nc-b{flex:1 1 auto; min-height:0; overflow:auto; padding:6px 20px 16px; background:#fff}
+.nc-msg{font-size:13.5px; line-height:1.4; min-height:1px; padding-top:10px}
+.nc-sec{display:flex; align-items:center; gap:9px; background:#E9EDF2; color:#17253F; font-size:15px; font-weight:800; padding:9px 12px; border-radius:8px; margin:16px 0 12px}
+.nc-sec svg{width:20px; height:20px; stroke:#17253F; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.nc-grid{display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:14px 16px}
+.nc-fld{min-width:0}
+.nc-fld label{display:block; font-size:12.5px; font-weight:700; color:#17253F; margin-bottom:5px}
+.nc-fld .req{color:#b91c1c; font-style:normal}
+.nc-in{width:100%; height:42px; box-sizing:border-box; border:1px solid #cfd7e3; border-radius:8px; padding:0 12px; font:inherit; font-size:14px; background:#fff; color:#17253F}
+.nc-in:focus{outline:0; border-color:#0F766E; box-shadow:0 0 0 2px #cfe9e6}
+.nc-in::placeholder{color:#9aa6b8}
+.nc-inl{display:flex; gap:8px; align-items:center}
+.nc-inl .nc-in{flex:1; min-width:0}
+.nc-bus{height:42px; flex:0 0 auto; display:inline-flex; align-items:center; gap:7px; white-space:nowrap}
+.nc-bus svg{width:16px; height:16px; stroke:#fff; fill:none; stroke-width:2.2; stroke-linecap:round}
+.nc-chk{display:inline-flex !important; align-items:center; gap:6px; margin:0 !important; font-weight:600 !important; color:#4b5563 !important; white-space:nowrap; cursor:pointer}
+.nc-chk input{width:17px; height:17px}
+.nc-f{display:flex; align-items:center; gap:10px; padding:12px 20px; background:#F5F7FA; border-top:1px solid #e5e9f0; flex:0 0 auto}
+.nc-f .rp-btn{height:44px}
+.c2{grid-column:span 2} .c3{grid-column:span 3} .c4{grid-column:span 4} .c5{grid-column:span 5} .c7{grid-column:span 7}
+@media(max-width:900px){ .nc-grid>.nc-fld{grid-column:span 6} .nc-win{height:calc(100vh - 110px)} }
+@media(max-width:560px){ .nc-grid>.nc-fld{grid-column:span 12} .nc-b{padding:4px 14px 14px} .nc-win{height:calc(100vh - 90px)} .nc-bus span{display:none} .nc-bus{padding:0 12px} }
+
+/* ===== Selecionar cliente: tabela larga, ações alinhadas, uma só rolagem ===== */
+.wz-win.wz-s2{display:flex; flex-direction:column; height:calc(100vh - 130px); min-height:480px; max-width:1180px}
+.wz-win.wz-s2 .wz-h, .wz-win.wz-s2 .wz-steps, .wz-win.wz-s2 .wz-f{flex:0 0 auto}
+.wz-win.wz-s2 .wz-b{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; padding-bottom:10px}
+.wz-win.wz-s2 .wz-q, .wz-win.wz-s2 .ec-tools, .wz-win.wz-s2 .ec-filtros, .wz-win.wz-s2 .wz-msg-r{flex:0 0 auto}
+.wz-win.wz-s2 .wz-tab{flex:1 1 auto; min-height:0; max-height:none}
+.wz-win.wz-s2 #wzMsgErr{flex:0 0 auto}
+table.ec-fix{table-layout:fixed}
+.ec-fix .ec-c-cnpj{width:170px} .ec-fix .ec-c-cid{width:190px} .ec-fix .ec-c-sit{width:160px} .ec-fix .ec-c-acao{width:190px}
+.ec-fix .ec-nm{overflow-wrap:anywhere; line-height:1.25}
+.ec-col-acao{text-align:right}
+.ec-ac{display:flex; align-items:center; justify-content:flex-end; gap:8px}
+.ec-ac .ec-eye{margin:0; width:36px; height:34px; flex:0 0 36px; border-radius:8px}
+.ec-ac .ec-sbtn{width:110px; height:34px; min-width:0; flex:0 0 110px}
+.wz-div{width:1px; height:26px; background:#d5dbe5; flex:0 0 1px}
+.wz-f .wz-selinfo{margin:0; font-size:14px; color:#4b5563; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.wz-f .wz-selinfo b{color:#17253F}
+@media(max-width:900px){ .ec-fix .ec-c-cid, .wz-tab .ec-col-cid{display:none} }
+.ec-sub-sit{display:none; font-size:12px; font-weight:700; margin-top:3px}
+@media(max-width:640px){ .ec-fix .ec-c-cnpj, .wz-tab .ec-col-cnpj, .ec-fix .ec-c-sit, .wz-tab .ec-col-sit{display:none} .ec-sub-sit{display:block} .ec-fix .ec-c-acao{width:136px} .ec-ac .ec-sbtn{width:82px; flex-basis:82px} .wz-div, .wz-f .wz-selinfo{display:none} .wz-win.wz-s2{height:calc(100vh - 100px)} }
+
 /* ficha do cliente (consulta) */
 .rp-eye{flex:0 0 auto; align-self:center; width:44px; height:44px; border:1px solid #cfd7e3; border-radius:10px; background:#fff; color:#17253F; cursor:pointer; display:inline-flex; align-items:center; justify-content:center}
 .rp-eye:hover{background:#f1f4f9}
@@ -726,7 +775,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
 .fc-f{display:flex; justify-content:flex-end; gap:8px; padding:12px 18px; background:#fff; border-top:1px solid #e5e9f0; flex:0 0 auto}
 @media(max-width:560px){ .fc-grid{grid-template-columns:1fr} .fc-bg{padding:0} .fc-win{max-height:100vh; height:100%; border-radius:0} }
 
-@media(max-width:560px){ .wz-tab .ec-col-acao{display:none} .wz-tab .ec-tb td, .wz-tab .ec-tb th{padding:9px 10px} .wz-tab .ec-sit{white-space:normal} }
+@media(max-width:560px){ .wz-tab .ec-tb td, .wz-tab .ec-tb th{padding:9px 10px} .wz-tab .ec-sit{white-space:normal} }
 @media(max-width:640px){ .wz-cards{grid-template-columns:1fr} .wz-st{min-width:64px} .wz-l{font-size:11px} .wz-rk{width:100%} .wz-f .rp-btn{flex:1 1 45%} .wz-sp{display:none} .wz-linkbox{flex-direction:column; align-items:stretch} .wz-steps{padding:12px 10px 6px} }
 
 
@@ -899,27 +948,36 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     </div>
     <!-- Sub-tela: cadastrar cliente novo (pelo rep) -->
     <div id="repNovoCli" style="display:none">
-      <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
-      <h2 class="rep-h2">Cadastrar cliente novo</h2>
-      <div class="rep-dica">Digite o CNPJ e toque em <b>Buscar</b> pra preencher pela Receita. Assim que cadastrar, já pode montar o pedido. (* obrigatório)</div>
-      <div id="rncMsg" style="font-size:13px;min-height:1px;margin:6px 0;line-height:1.35"></div>
-      <div style="display:grid;gap:10px;max-width:560px">
-        <div style="display:flex;gap:8px">
-          <input id="rnCnpj" class="cad-inp" inputmode="numeric" placeholder="CNPJ *" style="flex:1">
-          <button type="button" id="rnReceita" style="flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;padding:0 16px;border:0;border-radius:12px;background:#3b6ea5;color:#fff;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span id="rnRecLbl">Buscar</span></button>
-        </div>
-        <input id="rnNome" class="cad-inp" placeholder="Razão social *" autocomplete="organization">
-        <input id="rnFant" class="cad-inp" placeholder="Nome fantasia *">
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="rnIe" class="cad-inp" placeholder="Inscrição estadual *" style="flex:1">
-          <label style="display:flex;align-items:center;gap:6px;font-size:13.5px;color:#5f584e;white-space:nowrap;cursor:pointer"><input type="checkbox" id="rnIsento" style="width:18px;height:18px"> Isento</label>
-        </div>
-        <input id="rnEnd" class="cad-inp" placeholder="Endereço (rua) *">
-        <div style="display:flex;gap:8px"><input id="rnNum" class="cad-inp" inputmode="numeric" placeholder="Nº" style="flex:0 0 90px"><input id="rnBai" class="cad-inp" placeholder="Bairro" style="flex:1"></div>
-        <div style="display:flex;gap:8px"><input id="rnCep" class="cad-inp" inputmode="numeric" placeholder="CEP" style="flex:1"><input id="rnCid" class="cad-inp" placeholder="Cidade *" style="flex:2"><select id="rnUf" class="cad-inp" style="flex:0 0 86px"><option value="">UF *</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></div>
-        <input id="rnTel" class="cad-inp" inputmode="numeric" placeholder="WhatsApp *">
-        <input id="rnEmail" class="cad-inp" type="email" placeholder="E-mail * (confira se é atual!)">
-        <button id="rnBtn" style="padding:14px;border:0;border-radius:12px;background:#2c3e50;color:#fff;font-size:16px;font-weight:600;cursor:pointer">Enviar cadastro</button>
+      <div class="nc-win">
+        <div class="nc-h"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg><b>Cadastrar novo cliente</b></div>
+        <form class="nc-b" id="ncForm" autocomplete="off" onsubmit="return false">
+          <div id="rncMsg" class="nc-msg"></div>
+          <div class="nc-sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V7l9-4 9 4v14"/><path d="M9 21v-6h6v6"/><path d="M9 10h.01M15 10h.01"/></svg>Dados da empresa</div>
+          <div class="nc-grid">
+            <div class="nc-fld c5"><label for="rnCnpj">CNPJ <i class="req">*</i></label><div class="nc-inl"><input id="rnCnpj" name="nc_cnpj" class="nc-in" inputmode="numeric" placeholder="00.000.000/0000-00" autocomplete="off"><button type="button" class="rp-btn pri nc-bus" id="rnReceita"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span id="rnRecLbl">Buscar CNPJ</span></button></div></div>
+            <div class="nc-fld c7"><label for="rnNome">Razão social <i class="req">*</i></label><input id="rnNome" name="nc_razao" class="nc-in" placeholder="Informe a razão social" autocomplete="off"></div>
+            <div class="nc-fld c4"><label for="rnFant">Nome fantasia <i class="req">*</i></label><input id="rnFant" name="nc_fantasia" class="nc-in" placeholder="Informe o nome fantasia" autocomplete="off"></div>
+            <div class="nc-fld c4"><label for="rnIe">Inscrição estadual <i class="req">*</i></label><div class="nc-inl"><input id="rnIe" name="nc_ie" class="nc-in" placeholder="Informe a inscrição estadual" autocomplete="off"><label class="nc-chk"><input type="checkbox" id="rnIsento"> Isento</label></div></div>
+            <div class="nc-fld c4"><label for="rnResp">Nome do responsável</label><input id="rnResp" name="nc_resp" class="nc-in" placeholder="Informe o nome do responsável" autocomplete="off"></div>
+          </div>
+          <div class="nc-sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>Endereço</div>
+          <div class="nc-grid">
+            <div class="nc-fld c2"><label for="rnCep">CEP</label><input id="rnCep" name="nc_cep" class="nc-in" inputmode="numeric" placeholder="00000-000" autocomplete="off"></div>
+            <div class="nc-fld c7"><label for="rnEnd">Endereço <i class="req">*</i></label><input id="rnEnd" name="nc_end" class="nc-in" placeholder="Informe o endereço" autocomplete="off"></div>
+            <div class="nc-fld c3"><label for="rnNum">Número</label><input id="rnNum" name="nc_num" class="nc-in" inputmode="numeric" placeholder="Nº" autocomplete="off"></div>
+            <div class="nc-fld c3"><label for="rnComp">Complemento</label><input id="rnComp" name="nc_comp" class="nc-in" placeholder="Apartamento, sala, bloco…" autocomplete="off"></div>
+            <div class="nc-fld c4"><label for="rnBai">Bairro</label><input id="rnBai" name="nc_bairro" class="nc-in" placeholder="Informe o bairro" autocomplete="off"></div>
+            <div class="nc-fld c3"><label for="rnCid">Cidade <i class="req">*</i></label><input id="rnCid" name="nc_cidade" class="nc-in" placeholder="Informe a cidade" autocomplete="off"></div>
+            <div class="nc-fld c2"><label for="rnUf">UF <i class="req">*</i></label><select id="rnUf" name="nc_uf" class="nc-in"><option value="">Selecione</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></div>
+          </div>
+          <div class="nc-sec"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>Contato</div>
+          <div class="nc-grid">
+            <div class="nc-fld c4"><label for="rnFone">Telefone</label><input id="rnFone" name="nc_fone" class="nc-in" inputmode="numeric" placeholder="(00) 0000-0000" autocomplete="off"></div>
+            <div class="nc-fld c4"><label for="rnTel">WhatsApp <i class="req">*</i></label><input id="rnTel" name="nc_whats" class="nc-in" inputmode="numeric" placeholder="(00) 00000-0000" autocomplete="off"></div>
+            <div class="nc-fld c4"><label for="rnEmail">E-mail <i class="req">*</i></label><input id="rnEmail" name="nc_email" class="nc-in" type="email" placeholder="Informe o e-mail (confira se é atual)" autocomplete="off"></div>
+          </div>
+        </form>
+        <div class="nc-f"><button type="button" class="rp-btn" id="ncVoltar">← Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="rnBtn">Cadastrar cliente</button></div>
       </div>
     </div>
     <!-- Sub-tela: cadastro concluído (cliente já liberado, pode seguir com o pedido) -->
@@ -2399,7 +2457,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
   window.__repSecao=function(sec){
     if(sec==="carteira"){ document.getElementById("repCartTit").innerHTML='Minha carteira <span class="rep-count" id="repCount"></span>'; document.getElementById("repCartDica").textContent="Toque num cliente para montar o pedido dele."; var rb=document.getElementById("repBusca"); if(rb) rb.value=""; repMostrarSub("repCartView"); renderCarteira(REP_CLIENTES); return; }
     if(sec==="montar"){ repMostrarSub("repMontar"); return; }
-    if(sec==="novo"){ document.getElementById("rncMsg").textContent=""; repMostrarSub("repNovoCli"); return; }
+    if(sec==="novo"){ ncLimpar(); repMostrarSub("repNovoCli"); return; }
     if(sec==="produtos"){ iniciarRepVerProdutos(); return; }
     if(sec==="pedidos"){ repMostrarSub("repPedidos"); carregarRepPedidos(); return; }
     if(sec==="compartilhar"){ repMostrarSub("repCompart"); carregarCompartilhar(); return; }
@@ -2623,7 +2681,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
   // ===================== COMPARTILHAR CATÁLOGO — assistente de 3 etapas =====================
   // 1) tipo de catálogo (consulta × pedido) · 2) cliente · 3) conferir e compartilhar.
   // Escolher um cliente NÃO libera acesso nem mexe em senha: isso só acontece no botão da etapa 3, com confirmação.
-  var WZ=null, WZ_PRESET=null, WZ_VOLTA=null;
+  var WZ=null, WZ_PRESET=null, WZ_VOLTA=null, WZ_SALVO=null;
   function wzNovo(){ return {step:1, modo:"", sel:null, filtro:"todos", q:"", msg:"", msgEdited:false, senha:"", cnpjAcesso:"", erro:""}; }
   function wzCli(){ if(!WZ||!WZ.sel) return null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(WZ.sel)) return REP_CLIENTES[i]; } return null; }
   function docValido(c){ var d=String(c.cnpj||"").replace(/\D/g,""); return d.length===11||d.length===13||d.length===14; }
@@ -2650,7 +2708,29 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     if(WZ.filtro==="analise") return k==="analise";
     return true;
   }
+  // Limpa o formulário de novo cliente (começa SEMPRE vazio: nada de outra tela entra aqui).
+  function ncLimpar(){
+    var ids=["rnCnpj","rnNome","rnFant","rnIe","rnResp","rnCep","rnEnd","rnNum","rnComp","rnBai","rnCid","rnUf","rnFone","rnTel","rnEmail"];
+    for(var i=0;i<ids.length;i++){ var e=document.getElementById(ids[i]); if(e) e.value=""; }
+    var iso=document.getElementById("rnIsento"); if(iso) iso.checked=false;
+    var ie=document.getElementById("rnIe"); if(ie){ ie.disabled=false; ie.style.opacity=1; }
+    var m=document.getElementById("rncMsg"); if(m) m.textContent="";
+    var b=document.getElementById("rnBtn"); if(b){ b.disabled=false; b.textContent="Cadastrar cliente"; }
+    var bs=document.getElementById("rnReceita"); if(bs) bs.disabled=false;
+  }
+  // Volta ao assistente (etapa 2) com tipo de catálogo, busca, filtro e seleção preservados; marca o cliente recém-cadastrado.
+  function voltarAoWizard(cnpjNovo){
+    if(!WZ_SALVO){ __repHome(); return; }
+    WZ=WZ_SALVO; WZ_SALVO=null; WZ.step=2; WZ.erro="";
+    if(cnpjNovo){
+      var d=String(cnpjNovo).replace(/\D/g,"");
+      for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].cnpj||"").replace(/\D/g,"")===d){ WZ.sel=REP_CLIENTES[i].id; WZ.filtro="todos"; WZ.q=""; break; } }
+    }
+    repMostrarSub("repCompart"); wzRender();
+    if(!REP_LINKS) jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; } }).catch(function(){});
+  }
   function carregarCompartilhar(){
+    WZ_SALVO=null;
     if(WZ_PRESET){ WZ=wzNovo(); for(var k in WZ_PRESET){ WZ[k]=WZ_PRESET[k]; } WZ_PRESET=null; }
     else WZ=wzNovo();
     wzRender();
@@ -2688,8 +2768,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
       corpo='<div class="wz-q">'+(WZ.modo==="consulta"?'Para quem você vai enviar? <span class="wz-opc">(opcional — pode seguir sem cliente e compartilhar um link geral)</span>':'Para qual cliente você vai enviar?')+'</div>'+
         '<div class="ec-tools"><label class="ec-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="wzQ" placeholder="Buscar nome, CNPJ ou cidade" autocomplete="off" value="'+esc(WZ.q)+'"></label><button type="button" class="rp-btn pri" id="wzNovo">+ Novo cliente</button></div>'+
         '<div class="ec-filtros" id="ecFiltros"></div>'+
-        '<div class="ec-tb-w wz-tab"><table class="ec-tb"><thead><tr><th>Cliente</th><th class="ec-col-cnpj">CNPJ</th><th class="ec-col-cid">Cidade/UF</th><th>Situação do acesso</th><th class="ec-col-acao">Ação</th></tr></thead><tbody id="ecBody"></tbody></table></div>'+
-        '<div id="wzSelInfo" class="wz-selinfo"></div>';
+        '<div class="ec-tb-w wz-tab"><table class="ec-tb ec-fix"><colgroup><col><col class="ec-c-cnpj"><col class="ec-c-cid"><col class="ec-c-sit"><col class="ec-c-acao"></colgroup><thead><tr><th>Cliente</th><th class="ec-col-cnpj">CNPJ</th><th class="ec-col-cid">Cidade/UF</th><th class="ec-col-sit">Situação do acesso</th><th class="ec-col-acao">Ações</th></tr></thead><tbody id="ecBody"></tbody></table></div>';
     } else {
       var cli=wzCli(), s=cli?sitCli(cli):null, link=wzLink();
       var needLib=(WZ.modo==="pedido" && cli && !cli.tem_senha);
@@ -2709,9 +2788,9 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     }
     var rodape="";
     if(WZ.step===1) rodape='<button type="button" class="rp-btn" id="wzCancelar">Cancelar</button><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont" '+(WZ.modo?'':'disabled')+'>Continuar →</button>';
-    else if(WZ.step===2) rodape='<button type="button" class="rp-btn" id="wzVoltar">Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont">Continuar →</button>';
+    else if(WZ.step===2) rodape='<button type="button" class="rp-btn" id="wzVoltar">← Voltar</button><span class="wz-div"></span><span id="wzSelInfo" class="wz-selinfo"></span><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont">Continuar →</button>';
     else rodape='<button type="button" class="rp-btn" id="wzVoltar">Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn" id="wzCopiar">Copiar link</button><button type="button" class="rp-btn" id="wzAbrir">Abrir catálogo</button><button type="button" class="rp-btn pri" id="wzEnviar"'+((!REP_LINKS||(WZ.modo==="pedido"&&wzCli()&&!wzCli().tem_senha))?' disabled':'')+'>Enviar pelo WhatsApp</button>';
-    box.innerHTML='<div class="wz-win"><div class="wz-h">Compartilhar catálogo</div>'+wzStepper()+'<div class="wz-b">'+corpo+'<div id="wzMsgErr" class="rp-msg">'+esc(WZ.erro||"")+'</div></div><div class="wz-f">'+rodape+'</div></div>';
+    box.innerHTML='<div class="wz-win'+(WZ.step===2?' wz-s2':'')+'"><div class="wz-h">Compartilhar catálogo</div>'+wzStepper()+'<div class="wz-b">'+corpo+'<div id="wzMsgErr" class="rp-msg">'+esc(WZ.erro||"")+'</div></div><div class="wz-f">'+rodape+'</div></div>';
     wzLigar();
     if(WZ.step===2) wzTabela();
   }
@@ -2721,7 +2800,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     var cards=document.querySelectorAll("#wzRoot .wz-card"); for(var i=0;i<cards.length;i++){ cards[i].addEventListener("click",function(){ WZ.modo=this.getAttribute("data-modo"); WZ.erro=""; wzRender(); }); }
     on("wzCancelar",function(){ __repHome(); });
     on("wzVoltar",function(){ WZ.erro=""; WZ.step=Math.max(1,WZ.step-1); wzRender(); });
-    on("wzNovo",function(){ WZ_VOLTA={modo:WZ.modo}; __repSecao("novo"); });
+    on("wzNovo",function(){ WZ_SALVO=WZ; WZ_VOLTA={modo:WZ.modo}; __repSecao("novo"); });
     on("wzCont",function(){
       if(WZ.step===1){ if(!WZ.modo) return; WZ.erro=""; WZ.step=2; wzRender(); return; }
       if(WZ.step===2){
@@ -2759,15 +2838,15 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     var lista=base.filter(passaFiltroEsc).slice(0,300), tb=document.getElementById("ecBody");
     tb.innerHTML=lista.length?lista.map(function(c){
       var s=sitCli(c), doc=fmtDocCli(c), sel=String(WZ.sel)===String(c.id), cid=[c.cidade,c.uf].filter(Boolean).join("/");
-      return '<tr class="'+(sel?'sel':'')+'" data-id="'+esc(c.id)+'"><td><div class="ec-nm">'+esc(c.fantasia||c.nome||"(sem nome)")+'<button type="button" class="ec-eye" title="Ver ficha do cliente" aria-label="Ver ficha do cliente" data-eye="'+esc(c.id)+'">'+EYE_SVG+'</button></div><div class="ec-sub-cnpj">'+(doc?esc(doc):'Sem CNPJ')+(cid?' · '+esc(cid):'')+'</div></td>'+
+      return '<tr class="'+(sel?'sel':'')+'" data-id="'+esc(c.id)+'"><td><div class="ec-nm">'+esc(c.fantasia||c.nome||"(sem nome)")+'</div><div class="ec-sub-cnpj">'+(doc?esc(doc):'Sem CNPJ')+(cid?' · '+esc(cid):'')+'</div><div class="ec-sub-sit" style="color:'+s.cor+'">● '+s.txt+'</div></td>'+
         '<td class="ec-col-cnpj">'+(doc?esc(doc):'<span style="color:#b91c1c">Sem CNPJ</span>')+'</td><td class="ec-col-cid">'+esc(cid||"—")+'</td>'+
-        '<td><span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></td>'+
-        '<td class="ec-col-acao"><button type="button" class="ec-sbtn'+(sel?' on':'')+'">'+(sel?'Selecionado':'Selecionar')+'</button></td></tr>';
+        '<td class="ec-col-sit"><span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></td>'+
+        '<td class="ec-col-acao"><div class="ec-ac"><button type="button" class="ec-eye" title="Visualizar cadastro" aria-label="Visualizar cadastro" data-eye="'+esc(c.id)+'">'+EYE_SVG+'</button><button type="button" class="ec-sbtn'+(sel?' on':'')+'">'+(sel?'Selecionado':'Selecionar')+'</button></div></td></tr>';
     }).join(""):'<tr><td colspan="5"><div class="rep-vazio">Nenhum cliente neste filtro.</div></td></tr>';
     var eyes=tb.querySelectorAll("[data-eye]"); for(var ey=0;ey<eyes.length;ey++){ eyes[ey].addEventListener("click",function(e){ e.stopPropagation(); window.__repFicha(this.getAttribute("data-eye")); }); }
     var trs=tb.querySelectorAll("tr[data-id]"); for(var m=0;m<trs.length;m++){ trs[m].addEventListener("click",function(){ var id=this.getAttribute("data-id"); WZ.sel=(String(WZ.sel)===id && WZ.modo==="consulta")?null:id; WZ.erro=""; wzErro(""); wzTabela(); }); }
     var cs=wzCli();
-    document.getElementById("wzSelInfo").innerHTML=cs?('Selecionado: <b>'+esc(cs.fantasia||cs.nome||"")+'</b>'):(WZ.modo==="consulta"?'Nenhum cliente selecionado — você pode continuar e compartilhar um link geral.':'Nenhum cliente selecionado.');
+    document.getElementById("wzSelInfo").innerHTML=cs?('Cliente selecionado: <b>'+esc(cs.fantasia||cs.nome||"")+'</b>'):(WZ.modo==="consulta"?'Nenhum cliente selecionado (pode continuar com um link geral)':'Nenhum cliente selecionado');
   }
   // Libera o acesso SÓ por confirmação explícita (regras existentes: carteira própria, sem senha ainda, senha provisória).
   function wzLiberar(){
@@ -3136,15 +3215,15 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     fetch("/api/loja/consulta-cnpj?cnpj="+encodeURIComponent(cnpj))
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
-        btn.disabled=false; lbl.textContent="Buscar";
+        btn.disabled=false; lbl.textContent="Buscar CNPJ";
         if(res.ok && res.j.ok){
           var d=res.j.dados||{};
           var set=function(id,v){ var e=document.getElementById(id); if(e && v) e.value=v; };
-          set("rnNome",d.razao_social); set("rnFant",d.fantasia||d.razao_social); set("rnEnd",d.endereco); set("rnNum",d.numero); set("rnBai",d.bairro); set("rnCep",d.cep); set("rnCid",d.cidade); set("rnUf",d.uf); set("rnTel",d.telefone); set("rnEmail",d.email);
+          set("rnNome",d.razao_social); set("rnFant",d.fantasia||d.razao_social); set("rnComp",d.complemento); set("rnEnd",d.endereco); set("rnNum",d.numero); set("rnBai",d.bairro); set("rnCep",d.cep); set("rnCid",d.cidade); set("rnUf",d.uf); set("rnTel",d.telefone); set("rnEmail",d.email);
           msg.style.color="#166534"; msg.innerHTML="✓ Dados da Receita preenchidos. <b>Confira o e-mail e o WhatsApp</b> — às vezes estão desatualizados.";
         } else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui puxar da Receita. Preencha à mão."; }
       })
-      .catch(function(){ btn.disabled=false; lbl.textContent="Buscar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão com a Receita. Preencha à mão."; });
+      .catch(function(){ btn.disabled=false; lbl.textContent="Buscar CNPJ"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão com a Receita. Preencha à mão."; });
   }
   // Cadastro de cliente novo pelo REP (vai pra fila de aprovação, atrelado ao rep).
   function repEnviarNovoCli(){
@@ -3152,7 +3231,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     var msg=document.getElementById("rncMsg"), btn=document.getElementById("rnBtn");
     var isento=document.getElementById("rnIsento").checked;
     var ie = isento ? "ISENTO" : g("rnIe");
-    var body={ rep_id:(REP&&REP.id)||"", nome:g("rnNome"), fantasia:g("rnFant"), cnpj:g("rnCnpj"), inscricao:ie, endereco:g("rnEnd"), numero:g("rnNum"), bairro:g("rnBai"), cep:g("rnCep"), uf:g("rnUf"), cidade:g("rnCid"), email:g("rnEmail"), whatsapp:g("rnTel"), telefone:g("rnTel") };
+    var body={ rep_id:(REP&&REP.id)||"", nome:g("rnNome"), fantasia:g("rnFant"), cnpj:g("rnCnpj"), inscricao:ie, endereco:g("rnEnd"), numero:g("rnNum"), bairro:g("rnBai"), cep:g("rnCep"), uf:g("rnUf"), cidade:g("rnCid"), email:g("rnEmail"), whatsapp:g("rnTel"), telefone:g("rnFone")||g("rnTel"), contato:g("rnResp"), complemento:g("rnComp") };
     function falta(m){ msg.style.color="#b91c1c"; msg.textContent=m; }
     if(body.cnpj.replace(/\D/g,"").length<11) return falta("Informe o CNPJ.");
     if(!body.nome) return falta("Informe a razão social.");
@@ -3166,14 +3245,14 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     fetch("/api/loja/rep-cadastrar-cliente",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
-        btn.disabled=false; btn.textContent="Enviar cadastro";
+        btn.disabled=false; btn.textContent="Cadastrar cliente";
         if(res.ok && res.j.ok){
           if(res.j.clientes) REP_CLIENTES=res.j.clientes;
           var kc2=document.getElementById("rpKpiCli"); if(kc2) kc2.textContent=String(REP_CLIENTES.length);
           var nomeCad=g("rnFant")||g("rnNome")||"Cliente";
           var cnpjCad=(g("rnCnpj")||res.j.cnpj||"").replace(/\D/g,"");
-          ["rnNome","rnFant","rnCnpj","rnIe","rnEnd","rnNum","rnBai","rnCep","rnUf","rnCid","rnEmail","rnTel"].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=""; });
-          var iso=document.getElementById("rnIsento"); if(iso) iso.checked=false;
+          ncLimpar();
+          if(WZ_SALVO){ REP_NOVO_CNPJ=cnpjCad; voltarAoWizard(cnpjCad); return; }   // veio do Compartilhar catálogo: volta à seleção com o cliente novo marcado
           // Cliente já vem liberado (rep normalmente está na loja). Mostra tela de sucesso
           // com botão pra seguir direto pro pedido.
           document.getElementById("repOkNome").textContent=nomeCad;
@@ -3181,7 +3260,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
           REP_NOVO_CNPJ=cnpjCad;
         } else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; }
       })
-      .catch(function(){ btn.disabled=false; btn.textContent="Enviar cadastro"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+      .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
   function repSair(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; setLojaTok(""); try{ location.href=location.pathname+(window.__REP_PORTAL__===true?"":"?rep=1"); return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
   document.getElementById("repBtn").addEventListener("click",repEntrar);
@@ -3214,6 +3293,8 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
   document.getElementById("repVoltar").addEventListener("click",function(){ try{ if(ehPortalRep()){ history.replaceState(null,"",location.pathname+"?rep=1"); mostrarRepView(); return; } }catch(e){} mostrarEnt(); });
   document.getElementById("repSair").addEventListener("click",repSair);
   document.getElementById("rnBtn").addEventListener("click",repEnviarNovoCli);
+  document.getElementById("ncVoltar").addEventListener("click",function(){ if(WZ_SALVO) voltarAoWizard(null); else __repHome(); });
+  (function(){ var f=document.getElementById("ncForm"); if(f) f.addEventListener("submit",function(e){ e.preventDefault(); }); })();
   document.getElementById("rnReceita").addEventListener("click",repPuxarReceita);
   document.getElementById("repBusca").addEventListener("input",desenharCarteira);
   // Tela de sucesso do cadastro: seguir pro pedido ou voltar ao menu.
@@ -3259,7 +3340,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
     fetch("/api/loja/cadastro",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
-        btn.disabled=false; btn.textContent="Enviar cadastro";
+        btn.disabled=false; btn.textContent="Cadastrar cliente";
         if(res.j.ok){
           // Cadastro novo criado: já loga (em análise, sem preços). Senão, mostra a mensagem.
           if(res.j.aprovado){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(body.nome, res.j.regiao||"sul", true, body.cnpj); }   // cadastro pelo link do rep: já entra aprovado
@@ -3268,7 +3349,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; if(res.j.erro==="ja_cadastrado") setTimeout(mostrarEnt,2200); }
       })
-      .catch(function(){ btn.disabled=false; btn.textContent="Enviar cadastro"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+      .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
   document.getElementById("cadBtn").addEventListener("click",enviarCadastro);
 

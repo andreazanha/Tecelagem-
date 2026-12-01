@@ -638,6 +638,12 @@ loja.post("/rep-cadastrar-cliente", async (c) => {
       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'rep', 'aprovado', ?, 1, datetime('now'))"
     ).bind(uid(), nome, campos.fantasia, cnpjDig, campos.inscricao_estadual, campos.endereco, campos.numero, campos.bairro, campos.cep, cidade, uf, campos.email, campos.telefone, campos.whatsapp, rep.nome, regiaoRep).run();
   }
+  // campos novos do formulário (responsável e complemento): só guarda se vieram preenchidos; nada mais do cadastro muda
+  if (s("contato") || s("complemento")) {
+    await c.env.DB.prepare(
+      "UPDATE clientes SET contato=COALESCE(NULLIF(?,''), contato), complemento=COALESCE(NULLIF(?,''), complemento) WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ?"
+    ).bind(s("contato").slice(0, 80), s("complemento").slice(0, 60), cnpjDig).run().catch(() => {});
+  }
   return c.json({ ok: true, cnpj: cnpjDig, msg: "Cliente cadastrado! Já pode montar o pedido.", clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
