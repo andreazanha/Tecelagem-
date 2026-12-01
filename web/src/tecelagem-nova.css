@@ -432,3 +432,16 @@ tr.s-late td{ background:#fdf3f2; }
 /* Botão destrutivo do rodapé da janela (Excluir pedido — só master) */
 .tnv-b.danger{ background:#fff; color:var(--red); border:1px solid var(--ds-red-line); margin-right:auto; }
 .tnv-b.danger:hover{ background:var(--red-soft); }
+
+/* ---- Fiscal: janela do pedido ---- */
+.tnv .fx-cols{ display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+.tnv .fx-ni{ color:var(--orange); font-weight:600; } .tnv .fx-nota{ color:var(--muted); font-size:12px; }
+.tnv .fx-aviso{ margin-top:12px; padding:9px 12px; border:1px solid #f0d3a0; border-radius:7px; background:var(--orange-soft); color:var(--ds-orange-ink); font-size:13px; font-weight:600; }
+.tnv .fx-tbl{ width:100%; border-collapse:separate; border-spacing:0; border:1px solid var(--line); font-size:13.5px; background:#fff; }
+.tnv .fx-tbl th{ background:var(--colh); color:#36414f; font-size:11px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; text-align:left; padding:0 10px; height:32px; border-bottom:1px solid var(--rowline); border-right:1px solid #c2ccd9; }
+.tnv .fx-tbl td{ padding:0 10px; height:34px; border-bottom:1px solid var(--rowline); border-right:1px solid var(--colsep); }
+.tnv .fx-tbl th.r, .tnv .fx-tbl td.r{ text-align:right; font-variant-numeric:tabular-nums; }
+.tnv .fx-tbl tr.alt td{ background:var(--zebra); } .tnv .fx-tbl tr.tot td{ background:var(--colh); font-weight:700; }
+.tnv .fx-th{ display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+.tnv .fx-txt{ width:100%; box-sizing:border-box; font:inherit; font-size:13px; line-height:1.45; padding:10px 12px; border:1px solid var(--line); border-radius:7px; background:#fafbfd; color:var(--ink); resize:vertical; }
+@media (max-width:900px){ .tnv .fx-cols{ grid-template-columns:1fr; } }
