@@ -121,13 +121,16 @@ async function derrubarSessoes(env: Env, tipo: Tipo, ref: string) {
 // GERAR / REDEFINIR SENHA: cria uma senha aleatória, grava só o hash e devolve a senha UMA vez.
 acessosLoja.post("/gerar-senha", async (c) => {
   const g = await masterOuErro(c); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ tipo?: string; id?: string }>().catch(() => ({} as { tipo?: string; id?: string }));
+  const b = await c.req.json<{ tipo?: string; id?: string; senha?: string }>().catch(() => ({} as { tipo?: string; id?: string; senha?: string }));
   if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
+  // Senha ESCOLHIDA pelo Master (opcional). Sem ela, gera uma aleatória.
+  const escolhida = typeof b.senha === "string" && b.senha.length > 0 ? b.senha : "";
+  if (escolhida && (escolhida.length < 8 || escolhida.length > 100 || /[ -]/.test(escolhida))) return c.json({ error: "senha_curta", msg: "A senha precisa ter de 8 a 100 caracteres." }, 400);
   const cad = await carregar(c.env, b.tipo, b.id);
   if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
   if (cad.n.situacao !== "ok" && cad.n.situacao !== "ajustavel") return c.json({ error: "sem_documento", msg: "Esse cadastro não tem CNPJ/CPF válido. Informe o documento primeiro." }, 400);
   if (await documentoRepetido(c.env, b.tipo, cad.id, cad.n.doc)) return c.json({ error: "documento_repetido", msg: "Esse CNPJ/CPF está em mais de um cadastro. Resolva a duplicidade antes de gerar a senha." }, 400);
-  const senha = gerarSenhaTemporaria();
+  const senha = escolhida || gerarSenhaTemporaria();
   const hash = await hashSenha(senha);
   if (b.tipo === "cliente") {
     await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
