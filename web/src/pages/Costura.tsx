@@ -39,7 +39,7 @@ export function Costura() {
   useEffect(() => {
     api
       .listarPrestadores()
-      .then((l) => setCostureiras(l.filter((p) => (p.servico || "") === "costura").map((p) => p.nome)))
+      .then((l) => setCostureiras(l.filter((p) => (p.servico || "") === "costura" && Number(p.ativo ?? 1) !== 0).map((p) => p.nome)))
       .catch(() => {});
   }, []);
 

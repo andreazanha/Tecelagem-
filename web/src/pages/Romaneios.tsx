@@ -185,7 +185,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
       setServ(d.servicos.map((s) => ({ nome: s.nome, agrupamento: s.agrupamento, qtd: s.qtd, valorUnit: s.valorUnit })));
       setTas((d.tassel?.linhas || []).map((l) => ({ cor: l.cor, tamanho: l.tamanho, tasseis: l.tasseis, valorUnit: l.valorUnit })));
     }).catch((e) => setErro((e as Error).message)).finally(() => setCarregando(false));
-    api.listarPrestadores().then((l) => setPessoas(l.filter((x) => (x.servico || "") === (ehTassel ? "tassel" : "costura")).map((x) => x.nome))).catch(() => {});
+    api.listarPrestadores().then((l) => setPessoas(l.filter((x) => (x.servico || "") === (ehTassel ? "tassel" : "costura") && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))).catch(() => {});
     if (ehTassel) api.listarTasseis().then((l) => setValTassel(Object.fromEntries(l.map((t) => [`${t.cor.toUpperCase()}|${t.tamanho.toUpperCase()}`, t.valor])))).catch(() => {});
     else api.listarCostura().then(setServCad).catch(() => {});
   }, [pedido.pedido_id, ehTassel]);
@@ -398,8 +398,8 @@ function RomaneioAvulso() {
 
   useEffect(() => {
     api.listarPrestadores().then((l) => {
-      setCostureiras(l.filter((x) => (x.servico || "") === "costura").map((x) => x.nome));
-      setTasselistas(l.filter((x) => (x.servico || "") === "tassel").map((x) => x.nome));
+      setCostureiras(l.filter((x) => (x.servico || "") === "costura" && Number(x.ativo ?? 1) !== 0).map((x) => x.nome));
+      setTasselistas(l.filter((x) => (x.servico || "") === "tassel" && Number(x.ativo ?? 1) !== 0).map((x) => x.nome));
     }).catch(() => {});
     api.listarCostura().then(setServicos).catch(() => {});
   }, []);
