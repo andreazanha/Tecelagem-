@@ -69,12 +69,12 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
             {sec === "var" && (<>
               <div className="ds-seclab">Variações do modelo (códigos do Syntech, somente leitura)</div>
               <table className="gc-sub" style={{ background: "#fff" }}>
-                <colgroup><col style={{ width: "16%" }} /><col style={{ width: "20%" }} /><col style={{ width: "18%" }} /><col style={{ width: "26%" }} /><col /></colgroup>
-                <thead><tr><th>Código</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>
-                <tbody>{g.itens.map((x: VisItem) => (
-                  <tr key={x.base}><td title={x.refs.join(", ")}>{x.refs.slice(0, 3).join(", ")}{x.refs.length > 3 ? "…" : ""}</td><td>{x.grupo || "—"}</td><td>{x.classes.join(", ") || "—"}</td><td>{x.tamanhos.join(" · ") || "—"}</td>
+                <colgroup><col style={{ width: "12%" }} /><col style={{ width: "28%" }} /><col style={{ width: "14%" }} /><col style={{ width: "14%" }} /><col style={{ width: "16%" }} /><col /></colgroup>
+                <thead><tr><th>Código</th><th>Produto</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>
+                <tbody>{g.itens.flatMap((x: VisItem) => (x.detalhe && x.detalhe.length ? x.detalhe : [{ ref: x.refs[0] || x.base, nome: x.nome, classe: x.classes.join(", "), tamanhos: x.tamanhos }]).map((d) => (
+                  <tr key={x.base + "|" + d.ref}><td><b>{d.ref}</b></td><td title={d.nome}>{d.nome || "—"}</td><td>{x.grupo || "—"}</td><td>{d.classe || "—"}</td><td>{d.tamanhos.join(" · ") || "—"}</td>
                     <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.visibilidade === "publico" ? (x.aguardando ? "Aguardando" : "Publicado") : ROTULO_VIS[x.visibilidade]}</td></tr>
-                ))}</tbody>
+                )))}</tbody>
               </table>
             </>)}
             {sec === "desc" && (<>
