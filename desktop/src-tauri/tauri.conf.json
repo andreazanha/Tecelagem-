@@ -1,6 +1,6 @@
 {
   "productName": "Big Tricot",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "identifier": "br.com.bigtricot.desktop",
   "build": {
     "frontendDist": "../dist"
