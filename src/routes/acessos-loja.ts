@@ -31,9 +31,9 @@ acessosLoja.get("/diagnostico", async (c) => {
   ).all<{ id: string; nome: string | null; cnpj: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
 
   const reps = (await c.env.DB.prepare(
-    "SELECT id, nome, email, documento, codigo_erp, COALESCE(ativo,1) AS ativo, " +
+    "SELECT id, nome, email, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha FROM representantes ORDER BY nome"
-  ).all<{ id: string; nome: string; email: string | null; documento: string | null; codigo_erp: string | null; ativo: number; tem_senha: number }>()).results;
+  ).all<{ id: string; nome: string; email: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; tem_senha: number }>()).results;
 
   // Último acesso = sessão mais recente (as sessões duram 30 dias → só enxerga o último mês).
   const sess = (await c.env.DB.prepare("SELECT tipo, ref, MAX(criado_em) AS ultimo FROM loja_sessoes GROUP BY tipo, ref").all<{ tipo: string; ref: string; ultimo: string | null }>().catch(() => ({ results: [] as { tipo: string; ref: string; ultimo: string | null }[] }))).results;
@@ -57,7 +57,7 @@ acessosLoja.get("/diagnostico", async (c) => {
   const representantes = nRep.map(({ x, n }) => ({
     id: x.id, codigo_erp: x.codigo_erp || "", nome: x.nome, email: x.email || "", cnpj_original: x.documento || "", cnpj: n.doc, tipo_doc: n.tipo,
     doc_situacao: n.situacao, repetido: !!n.doc && (contRep.get(n.doc) || 0) > 1, tambem_cliente: !!n.doc && docsCli.has(n.doc),
-    tem_senha: !!x.tem_senha, ativo: !!x.ativo, ultimo_acesso: ultRep.get(x.id) || null,
+    tem_senha: !!x.tem_senha, ativo: !!x.ativo, bloqueado: !!x.acesso_bloqueado, ultimo_acesso: ultRep.get(x.id) || null,
   }));
 
   const conta = <T,>(l: T[], f: (t: T) => boolean) => l.filter(f).length;
@@ -71,4 +71,105 @@ acessosLoja.get("/diagnostico", async (c) => {
     },
     clientes, representantes,
   });
+});
+
+// ───────────────────────── AÇÕES (só Master) ─────────────────────────
+import { hashSenha } from "../senha-hash";
+
+async function masterOuErro(c: import("hono").Context<{ Bindings: Env }>) {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return { erro: c.json({ error: "sessao_invalida", relogar: true }, 401) };
+  if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos acessos das lojas." }, 403) };
+  return { u };
+}
+type Tipo = "cliente" | "rep";
+const tipoOk = (t: unknown): t is Tipo => t === "cliente" || t === "rep";
+
+// Senha temporária: 14 caracteres aleatórios (sem 0/O, 1/l/I), com letras e números garantidos.
+function gerarSenhaTemporaria(n = 14): string {
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz", nums = "23456789", todos = letras + nums;
+  const sorteia = (max: number) => { const a = new Uint32Array(1); const lim = Math.floor(0x100000000 / max) * max; let x: number; do { crypto.getRandomValues(a); x = a[0]; } while (x >= lim); return x % max; };
+  const s: string[] = [letras[sorteia(letras.length)], nums[sorteia(nums.length)]];
+  while (s.length < n) s.push(todos[sorteia(todos.length)]);
+  for (let i = s.length - 1; i > 0; i--) { const j = sorteia(i + 1); [s[i], s[j]] = [s[j], s[i]]; }
+  return s.join("");
+}
+
+// Carrega o cadastro (cliente ou rep) com o documento normalizado.
+async function carregar(env: Env, tipo: Tipo, id: string) {
+  if (tipo === "cliente") {
+    const r = await env.DB.prepare("SELECT id, nome, cnpj AS doc FROM clientes WHERE id=?").bind(id).first<{ id: string; nome: string | null; doc: string | null }>();
+    return r ? { id: r.id, nome: r.nome || "", n: normalizarDoc(r.doc) } : null;
+  }
+  const r = await env.DB.prepare("SELECT id, nome, documento AS doc FROM representantes WHERE id=?").bind(id).first<{ id: string; nome: string; doc: string | null }>();
+  return r ? { id: r.id, nome: r.nome, n: normalizarDoc(r.doc) } : null;
+}
+// O documento aparece em mais de um cadastro do mesmo tipo? (login ficaria ambíguo)
+async function documentoRepetido(env: Env, tipo: Tipo, id: string, doc: string): Promise<boolean> {
+  const sem = doc.replace(/^0+/, "");
+  const tab = tipo === "cliente" ? "clientes" : "representantes", col = tipo === "cliente" ? "cnpj" : "documento";
+  const r = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM ${tab} WHERE id <> ? AND LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${col},''),'.',''),'/',''),'-',''),' ',''),'0') = ?`
+  ).bind(id, sem).first<{ n: number }>();
+  return Number(r?.n || 0) > 0;
+}
+// Derruba as sessões abertas (a pessoa precisa entrar de novo com a senha nova / fica fora se bloqueada).
+async function derrubarSessoes(env: Env, tipo: Tipo, ref: string) {
+  await env.DB.prepare("DELETE FROM loja_sessoes WHERE tipo=? AND ref=?").bind(tipo, ref).run().catch(() => {});
+}
+
+// GERAR / REDEFINIR SENHA: cria uma senha aleatória, grava só o hash e devolve a senha UMA vez.
+acessosLoja.post("/gerar-senha", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: string }>().catch(() => ({} as { tipo?: string; id?: string }));
+  if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
+  const cad = await carregar(c.env, b.tipo, b.id);
+  if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
+  if (cad.n.situacao !== "ok" && cad.n.situacao !== "ajustavel") return c.json({ error: "sem_documento", msg: "Esse cadastro não tem CNPJ/CPF válido. Informe o documento primeiro." }, 400);
+  if (await documentoRepetido(c.env, b.tipo, cad.id, cad.n.doc)) return c.json({ error: "documento_repetido", msg: "Esse CNPJ/CPF está em mais de um cadastro. Resolva a duplicidade antes de gerar a senha." }, 400);
+  const senha = gerarSenhaTemporaria();
+  const hash = await hashSenha(senha);
+  if (b.tipo === "cliente") {
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await derrubarSessoes(c.env, "cliente", cad.n.doc);
+    await derrubarSessoes(c.env, "cliente", cad.n.doc.replace(/^0+/, ""));
+  } else {
+    await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await derrubarSessoes(c.env, "rep", cad.id);
+  }
+  // a senha NÃO é registrada em lugar nenhum; só volta nesta resposta
+  return c.json({ ok: true, nome: cad.nome, cnpj: cad.n.doc, tipo_doc: cad.n.tipo, senha });
+});
+
+// BLOQUEAR / LIBERAR o acesso à loja (não mexe em ativo/inativo nem em nenhum outro dado).
+acessosLoja.post("/bloquear", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: string; bloquear?: boolean }>().catch(() => ({} as { tipo?: string; id?: string; bloquear?: boolean }));
+  if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
+  const v = b.bloquear ? 1 : 0;
+  const cad = await carregar(c.env, b.tipo, b.id);
+  if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
+  if (b.tipo === "cliente") {
+    await c.env.DB.prepare("UPDATE clientes SET bloqueado=? WHERE id=?").bind(v, cad.id).run();
+    if (v) { await derrubarSessoes(c.env, "cliente", cad.n.doc); await derrubarSessoes(c.env, "cliente", cad.n.doc.replace(/^0+/, "")); }
+  } else {
+    await c.env.DB.prepare("UPDATE representantes SET acesso_bloqueado=? WHERE id=?").bind(v, cad.id).run();
+    if (v) await derrubarSessoes(c.env, "rep", cad.id);
+  }
+  return c.json({ ok: true, bloqueado: !!v });
+});
+
+// CORRIGIR O CNPJ/CPF de um cadastro sem documento (ou com documento errado).
+acessosLoja.post("/corrigir-documento", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: string; documento?: string }>().catch(() => ({} as { tipo?: string; id?: string; documento?: string }));
+  if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
+  const d = dig(b.documento);
+  if (d.length !== 11 && d.length !== 14) return c.json({ error: "documento_invalido", msg: "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos)." }, 400);
+  const cad = await carregar(c.env, b.tipo, b.id);
+  if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
+  if (await documentoRepetido(c.env, b.tipo, cad.id, d)) return c.json({ error: "documento_repetido", msg: "Esse documento já está em outro cadastro." }, 400);
+  if (b.tipo === "cliente") await c.env.DB.prepare("UPDATE clientes SET cnpj=? WHERE id=?").bind(d, cad.id).run();
+  else await c.env.DB.prepare("UPDATE representantes SET documento=? WHERE id=?").bind(d, cad.id).run();
+  return c.json({ ok: true, documento: d });
 });
