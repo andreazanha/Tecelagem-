@@ -68,7 +68,6 @@ import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
 import MotivosPausa from "./pages/MotivosPausa";
 import AcessosLoja from "./pages/AcessosLoja";
-import ProdutosExclusivos from "./pages/ProdutosExclusivos";
 import GestaoCatalogos from "./pages/GestaoCatalogos";
 import ImagensLoja from "./pages/ImagensLoja";
 import AuditoriaCatalogo from "./pages/AuditoriaCatalogo";
