@@ -110,33 +110,117 @@ const NAV_SCRIPT: &str = r#"
 })();
 "#;
 
-// Checa se tem versão nova do APP (o "casco" nativo) e atualiza sozinho — sem reinstalar à mão.
-// (As mudanças do SISTEMA já chegam sozinhas, pois o app carrega a versão viva do servidor.)
-async fn checar_atualizacao(handle: tauri::AppHandle) {
+// ATUALIZAÇÃO AUTOMÁTICA DO APP (o "casco" nativo). As mudanças do SISTEMA já chegam sozinhas (o app carrega a
+// versão viva do servidor); aqui é só o programa em si:
+//   • App ABERTO: confere ao abrir e depois a cada 15 minutos; achou versão nova → instala e reinicia (com aviso na tela).
+//   • App FECHADO: uma tarefa agendada do Windows (a cada 2 horas, só do usuário atual, sem administrador) roda
+//     "big-tricot-desktop.exe --atualizar" em silêncio: baixa e instala a versão nova e sai, sem abrir janela.
+const INTERVALO_ATUALIZACAO_SEG: u64 = 15 * 60;
+const NOME_TAREFA: &str = "BigTricotAtualizar";
+
+// true = havia versão nova e ela foi baixada/instalada.
+async fn instalar_se_houver(handle: &tauri::AppHandle) -> bool {
     let updater = match handle.updater() {
         Ok(u) => u,
-        Err(_) => return,
+        Err(_) => return false,
     };
-    if let Ok(Some(update)) = updater.check().await {
-        // Baixa e instala a versão nova em silêncio; depois reinicia o app pra aplicar.
-        if update
-            .download_and_install(|_baixado, _total| {}, || {})
-            .await
-            .is_ok()
-        {
-            handle.restart();
-        }
+    match updater.check().await {
+        Ok(Some(update)) => update.download_and_install(|_baixado, _total| {}, || {}).await.is_ok(),
+        _ => false,
     }
 }
 
+fn avisar_reinicio(handle: &tauri::AppHandle) {
+    if let Some(w) = handle.get_webview_window("main") {
+        let _ = w.eval("try{var d=document.createElement('div');d.textContent='Atualizando o Big Tricot… reiniciando em alguns segundos.';d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;background:#17253F;color:#fff;padding:12px 18px;border-radius:10px;font:600 14px system-ui,Segoe UI,Arial';document.body.appendChild(d);}catch(e){}");
+    }
+}
+
+// App aberto: ao abrir e a cada 15 minutos.
+fn ciclo_atualizacao(handle: tauri::AppHandle) {
+    std::thread::spawn(move || loop {
+        let instalou = tauri::async_runtime::block_on(instalar_se_houver(&handle));
+        if instalou {
+            avisar_reinicio(&handle);
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            handle.restart();
+        }
+        std::thread::sleep(std::time::Duration::from_secs(INTERVALO_ATUALIZACAO_SEG));
+    });
+}
+
+// Existe OUTRO Big Tricot aberto além deste processo? (então ele mesmo cuida da atualização)
+fn ja_tem_outra_instancia() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if let Ok(o) = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq big-tricot-desktop.exe", "/NH"])
+            .creation_flags(0x0800_0000)
+            .output()
+        {
+            let t = String::from_utf8_lossy(&o.stdout).to_lowercase();
+            return t.matches("big-tricot-desktop.exe").count() >= 2;
+        }
+    }
+    false
+}
+
+// Cria/atualiza a tarefa agendada do Windows (do usuário atual) que atualiza o app com ele FECHADO.
+fn garantir_tarefa_agendada() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let tr = format!("\"{}\" --atualizar", exe.display());
+        let _ = std::process::Command::new("schtasks")
+            .args(["/Create", "/TN", NOME_TAREFA, "/TR", &tr, "/SC", "HOURLY", "/MO", "2", "/F"])
+            .creation_flags(0x0800_0000)
+            .output();
+    }
+}
+
+// Modo silencioso (tarefa agendada): confere, instala se houver e SAI. Não abre janela.
+fn modo_atualizar() {
+    if ja_tem_outra_instancia() {
+        return;
+    }
+    let app = match tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .build(tauri::generate_context!())
+    {
+        Ok(a) => a,
+        Err(_) => return,
+    };
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        let _ = tauri::async_runtime::block_on(instalar_se_houver(&handle));
+        handle.exit(0);
+    });
+    app.run(|_app, evento| {
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = evento {
+            if code.is_none() {
+                api.prevent_exit(); // sem janela: só sai quando a atualização terminar
+            }
+        }
+    });
+}
+
 pub fn run() {
+    if std::env::args().any(|a| a == "--atualizar") {
+        modo_atualizar();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // Atualização automática do app (em segundo plano, logo ao abrir).
-            let up_handle = app.handle().clone();
-            tauri::async_runtime::spawn(checar_atualizacao(up_handle));
+            // Atualização automática do app: ao abrir e a cada 15 min; e tarefa agendada p/ atualizar com o app fechado.
+            ciclo_atualizacao(app.handle().clone());
+            garantir_tarefa_agendada();
 
             let handle = app.handle().clone();
             let inicial = Url::parse(URL_INICIAL).expect("URL inicial inválida");
