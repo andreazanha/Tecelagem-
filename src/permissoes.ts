@@ -92,6 +92,8 @@ export async function exigirFuncao(c: Context, chave: string): Promise<{ u: Usua
   const p = await permissoesDoUsuario(env, u.id);
   if (!p.configurado) return { u };                 // legado: mantém tudo até o gestor configurar
   if (p.funcoes.has(chave)) return { u };
+  // Chave que NÃO é função (ex.: "pedidos") é a TELA liberada no acesso (usuarios.paginas) — antes só passava admin/legado.
+  if (!CHAVES_FUNCAO.has(chave) && u.paginas.includes(chave)) return { u };
   return { erro: c.json({ error: "sem_permissao", chave }, 403) };
 }
 
@@ -104,7 +106,7 @@ export async function exigirAlgumaFuncao(c: Context, chaves: string[]): Promise<
   if (u.admin) return { u };
   const p = await permissoesDoUsuario(env, u.id);
   if (!p.configurado) return { u };
-  if (chaves.some((k) => p.funcoes.has(k))) return { u };
+  if (chaves.some((k) => p.funcoes.has(k) || (!CHAVES_FUNCAO.has(k) && u.paginas.includes(k)))) return { u };
   return { erro: c.json({ error: "sem_permissao", chaves }, 403) };
 }
 
