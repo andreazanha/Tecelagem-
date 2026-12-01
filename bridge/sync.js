@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.8";
+const PONTE_VERSAO = "2026-12-01.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -462,8 +462,10 @@ async function rodadaProdutos(db, estado) {
   // regravar com os acentos certos. Depois o incremental normal volta sozinho —
   // o usuário não precisa apagar o state.json.
   const inicio = (CONFIG.produtos && CONFIG.produtos.desde ? `${CONFIG.produtos.desde} 00:00:00` : "1900-01-01 00:00:00");
-  const repuxarTudo = !estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3;
-  const desde = (!repuxarTudo && estado.ultimaAltProd) ? estado.ultimaAltProd : inicio;
+  // repuxaV4 (dez/2026): releitura COMPLETA, inclusive produtos sem data de alteração e ignorando CONFIG.produtos.desde
+  // (produtos novos de um grupo/cliente exclusivo, ex.: Artelasse, não estavam chegando). Só LÊ do Syntech.
+  const repuxarTudo = !estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4;
+  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd || inicio);
   if (repuxarTudo) log("produtos: re-puxando TUDO uma vez (acentos + preços por tamanho)…");
   const SQL_PROD =
     (CONFIG.produtos && CONFIG.produtos.sql) ||
@@ -473,7 +475,7 @@ async function rodadaProdutos(db, estado) {
        FROM PRODUTOS A
        LEFT JOIN CLASS_PROD B ON B.CODIGO = A.CLASSIFICACAO
        LEFT JOIN GRUPO_PROD C ON C.CODIGO = A.GRUPO
-      WHERE A.DATA_ALT_REG > ?
+      WHERE (A.DATA_ALT_REG > ?${repuxarTudo ? " OR A.DATA_ALT_REG IS NULL" : ""})
       ORDER BY A.DATA_ALT_REG`;
   let prods = [];
   try { prods = await query(db, SQL_PROD, [desde]); }
@@ -532,8 +534,10 @@ async function rodadaProdutos(db, estado) {
       cores, tamanhos,
       data_alt_reg: p.DATA_ALT_REG instanceof Date ? p.DATA_ALT_REG.toISOString() : String(p.DATA_ALT_REG || ""),
     });
-    const alt = formatarParaFirebird(p.DATA_ALT_REG);
-    if (!maiorAlt || alt > maiorAlt) maiorAlt = alt;
+    if (p.DATA_ALT_REG) {
+      const alt = formatarParaFirebird(p.DATA_ALT_REG);
+      if (!maiorAlt || alt > maiorAlt) maiorAlt = alt;
+    }
   }
   // envia em lotes de 200. Só avança a "marca d'água" se TUDO foi enviado —
   // assim, se um envio falhar, ele tenta de novo na próxima rodada (não pula).
@@ -542,7 +546,7 @@ async function rodadaProdutos(db, estado) {
     const ok = await enviarProdutos(lote.slice(i, i + 200));
     if (ok) enviados += Math.min(200, lote.length - i); else todasOk = false;
   }
-  if (todasOk && maiorAlt) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt, acentosV2: true, precosV1: true, repuxaV3: true });
+  if (todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true });
   log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? ` última alteração: ${maiorAlt}` : " (envio incompleto — tentarei de novo na próxima rodada)"));
 }
 
