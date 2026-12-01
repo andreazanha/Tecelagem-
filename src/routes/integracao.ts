@@ -4324,6 +4324,26 @@ integracao.get("/catalogo-preview", async (c) => {
 // A ponte manda os produtos (nome, preços, grupo, classe, cores, tamanhos). Read-only.
 // body: { itens: [{ ref, nome, unidade, classe, grupo, preco_atacado, preco_varejo,
 //   preco_atacado_promo, preco_varejo_promo, estoque_geral, inativo, cores:[...], tamanhos:[...] }] }
+// CONFERÊNCIA DE PRODUTOS (independe de data): a ponte manda TODOS os códigos que existem no Syntech; aqui comparamos
+// com o espelho (erp_produtos) e devolvemos os que FALTAM — a ponte então lê só esses e envia. Assim produto novo
+// chega mesmo se a data de alteração dele for vazia/antiga. Só LÊ e responde: não apaga nem altera nada
+// (códigos "fantasmas" — que estão aqui e já não existem no Syntech — só são contados e mostrados).
+integracao.post("/produtos-conferir", async (c) => {
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ codigos?: unknown[]; erro?: string; versao?: string }>().catch(() => ({} as { codigos?: unknown[]; erro?: string; versao?: string }));
+  const codigos = (Array.isArray(b.codigos) ? b.codigos : []).map((x) => String(x ?? "").trim()).filter(Boolean);
+  if (!codigos.length) return c.json({ error: "sem_codigos" }, 400);
+  const nossos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos").all<{ ref: string }>()).results || [];
+  const nossosSet = new Set(nossos.map((r) => String(r.ref || "").trim().toLowerCase()));
+  const deles = new Set(codigos.map((x) => x.toLowerCase()));
+  const faltando = codigos.filter((x) => !nossosSet.has(x.toLowerCase())).slice(0, 400);
+  const fantasmas = nossos.map((r) => String(r.ref || "").trim()).filter((r) => r && !deles.has(r.toLowerCase()));
+  const status = { quando: new Date().toISOString(), versao: String(b.versao || ""), total_syntech: codigos.length, total_nosso: nossos.length, faltando: faltando.slice(0, 50), n_faltando: faltando.length, fantasmas: fantasmas.slice(0, 20), n_fantasmas: fantasmas.length, erro: String(b.erro || "").slice(0, 200) };
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('ponte_produtos_conferencia', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(status)).run();
+  return c.json({ ok: true, faltando });
+});
+
 integracao.post("/produtos", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);

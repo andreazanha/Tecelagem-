@@ -95,7 +95,7 @@ export default function GestaoCatalogos() {
                   : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" />}
               </div>
             </div>
-            <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações</span><span className="sp" /><span className="env">Restrito = só no catálogo Interno. Aguardando = produto novo ainda não liberado. Clique no lápis para configurar o modelo.</span></div>
+            <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações</span><span className="sp" /><span className="env" title="A ponte compara todos os códigos do Syntech com os nossos a cada rodada (2 min).">{!v.ponte ? "Ponte de produtos: sem conferência ainda" : (() => { const min = Math.max(0, Math.round((Date.now() - new Date(v.ponte.quando).getTime()) / 60000)); return `Ponte de produtos: conferido há ${min} min · Syntech ${v.ponte.total_syntech} · aqui ${v.ponte.total_nosso}` + (v.ponte.n_faltando ? ` · faltando ${v.ponte.n_faltando}` : " · nada faltando") + (v.ponte.n_fantasmas ? ` · ${v.ponte.n_fantasmas} só aqui` : ""); })()}</span></div>
           </div>
         )}
         {aba === "visibilidade" && <VisibilidadeAba itens={v.itens} erro={v.erro} busy={v.busy} carregar={v.carregar} mudar={v.mudar} mudarLote={v.mudarLote} />}
