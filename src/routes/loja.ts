@@ -396,6 +396,9 @@ loja.post("/rep-entrar", async (c) => {
   const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "CNPJ (ou e-mail) ou senha incorretos." }, 401);
   if (!rep) { await loginRegistrarFalha(c.env, chaveLogin); return credRep(); }
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
+  // Acesso bloqueado pela Big na tela "Acessos das lojas" (não mexe no cadastro ativo/inativo).
+  const bloqRep = await c.env.DB.prepare("SELECT COALESCE(acesso_bloqueado,0) AS b FROM representantes WHERE id=?").bind(rep.id).first<{ b: number }>().catch(() => null);
+  if (bloqRep && Number(bloqRep.b) === 1) return c.json({ erro: "rep_inativo", msg: "Seu acesso está bloqueado no momento. Fale com a Big Tricot." }, 403);
   // Igual ao cliente: aceita a SENHA PADRÃO do representante (config 'rep_senha_padrao'; se não
   // existir, cai na mesma 'loja_senha_padrao' do cliente) OU a senha individual (quem já criou a
   // sua continua funcionando). Com a padrão, o rep entra só com e-mail + senha padrão, sem link
