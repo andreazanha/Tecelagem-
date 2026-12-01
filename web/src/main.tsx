@@ -68,6 +68,7 @@ import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
 import MotivosPausa from "./pages/MotivosPausa";
 import AcessosLoja from "./pages/AcessosLoja";
+import ProdutosExclusivos from "./pages/ProdutosExclusivos";
 import ImagensLoja from "./pages/ImagensLoja";
 import AuditoriaCatalogo from "./pages/AuditoriaCatalogo";
 import "./ds/ds.css"; // Design System (folha central) — base do visual; ver DESIGN_SYSTEM.md
@@ -244,6 +245,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/config-pausas" element={<Protegido admin><MotivosPausa /></Protegido>} />
           <Route path="/imagens-loja" element={<Protegido admin><ImagensLoja /></Protegido>} />
           <Route path="/auditoria-catalogo" element={<Protegido admin><AuditoriaCatalogo /></Protegido>} />
+          <Route path="/produtos-exclusivos" element={<Protegido admin><ProdutosExclusivos /></Protegido>} />
           <Route path="/acessos-loja" element={<Protegido admin><AcessosLoja /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
           <Route path="/ia-acessos" element={<Protegido admin><IaAcessos /></Protegido>} />
