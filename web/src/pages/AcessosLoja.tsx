@@ -47,7 +47,10 @@ export default function AcessosLoja() {
   const [busca, setBusca] = useState("");
   const [busy, setBusy] = useState("");
   // janela com a senha gerada (mostrada uma única vez)
-  const [senhaGer, setSenhaGer] = useState<{ nome: string; cnpj: string; tipoDoc: string; senha: string; aba: Aba } | null>(null);
+  const [senhaGer, setSenhaGer] = useState<{ id: string; nome: string; cnpj: string; tipoDoc: string; senha: string; aba: Aba; whats: string } | null>(null);
+  const [whatsTel, setWhatsTel] = useState("");
+  const [whatsEnv, setWhatsEnv] = useState<"" | "enviando" | "ok">("");
+  const [whatsErro, setWhatsErro] = useState("");
   const [copiado, setCopiado] = useState(false);
   // janela de ESCOLHER a senha (digitada pelo Master)
   const [passJan, setPassJan] = useState<Linha | null>(null);
@@ -106,7 +109,7 @@ export default function AcessosLoja() {
     setBusy(l.id);
     try {
       const res = await api.acessosLojaGerarSenha(tipoApi, l.id, escolhida);
-      if (res.ok && res.senha) { setPassJan(null); setCopiado(false); setSenhaGer({ nome: res.nome || l.nome, cnpj: res.cnpj || l.cnpj, tipoDoc: res.tipo_doc || l.tipo_doc, senha: res.senha, aba }); carregar(); }
+      if (res.ok && res.senha) { setPassJan(null); setCopiado(false); setWhatsTel(l.whatsapp || ""); setWhatsEnv(""); setWhatsErro(""); setSenhaGer({ id: l.id, whats: l.whatsapp || "", nome: res.nome || l.nome, cnpj: res.cnpj || l.cnpj, tipoDoc: res.tipo_doc || l.tipo_doc, senha: res.senha, aba }); carregar(); }
       else if (escolhida) setPassErro(res.msg || res.error || "Não consegui salvar a senha.");
       else dialog.erro("Não consegui gerar a senha.", res.msg || res.error || "");
     } catch (e) { if (escolhida) setPassErro((e as Error).message); else dialog.erro("Não consegui gerar a senha.", (e as Error).message); }
@@ -226,12 +229,22 @@ export default function AcessosLoja() {
             <div className="ds-pw-b">
               <div className="ds-field"><label>{senhaGer.tipoDoc === "CPF" ? "CPF" : "CNPJ"} (login)</label><input readOnly value={fmtDoc(senhaGer.cnpj, senhaGer.tipoDoc)} /></div>
               <div className="ds-field" style={{ marginTop: 10 }}><label>Senha</label><input readOnly value={senhaGer.senha} style={{ fontFamily: "ui-monospace, Consolas, monospace", fontSize: 16, letterSpacing: ".04em" }} onFocus={(e) => e.currentTarget.select()} /></div>
+              <div className="ds-field" style={{ marginTop: 10 }}><label>WhatsApp para enviar (DDD + número)</label><input inputMode="tel" value={whatsTel} onChange={(e) => { setWhatsTel(e.target.value); setWhatsErro(""); setWhatsEnv(""); }} placeholder="35 99999-9999" /></div>
+              {whatsErro && <div className="ds-pw-erro">{whatsErro}</div>}
+              {whatsEnv === "ok" && <div className="ds-pw-hint" style={{ color: "var(--ds-green)", fontWeight: 700 }}>Enviado no WhatsApp.</div>}
               <div className="ds-pw-hint" style={{ marginTop: 10 }}>Essa senha aparece <b>só agora</b>. Depois de fechar esta janela ela não pode ser vista de novo — se perder, é só redefinir. Copie e envie pelo WhatsApp.</div>
             </div>
             <div className="ds-df">
               <button className="ds-btn ds-sec" onClick={() => setSenhaGer(null)}>Fechar</button>
               <button className="ds-btn ds-sec" onClick={async () => { setCopiado(await copiar(senhaGer.senha)); }}>Copiar só a senha</button>
-              <button className="ds-btn ds-pri" onClick={async () => { setCopiado(await copiar(textoWhats(senhaGer))); }}>{copiado ? "Copiado ✓" : "Copiar dados de acesso"}</button>
+              <button className="ds-btn ds-pri" disabled={whatsEnv === "enviando" || whatsEnv === "ok"} onClick={async () => {
+                setWhatsErro(""); setWhatsEnv("enviando");
+                try {
+                  const res = await api.acessosLojaEnviarWhats(senhaGer.aba === "clientes" ? "cliente" : "rep", senhaGer.id, whatsTel, senhaGer.senha);
+                  if (res.ok) setWhatsEnv("ok"); else { setWhatsEnv(""); setWhatsErro(res.msg || (res.error ? "Não enviou: " + res.error : "Não consegui enviar (" + (res.motivo || "falha") + "). Confira o número e a conexão do WhatsApp.")); }
+                } catch (e) { setWhatsEnv(""); setWhatsErro((e as Error).message); }
+              }}>{whatsEnv === "enviando" ? "Enviando…" : whatsEnv === "ok" ? "Enviado ✓" : "Enviar no WhatsApp"}</button>
+              <button className="ds-btn ds-sec" onClick={async () => { setCopiado(await copiar(textoWhats(senhaGer))); }}>{copiado ? "Copiado ✓" : "Copiar dados de acesso"}</button>
             </div>
           </div>
         </div>

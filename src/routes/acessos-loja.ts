@@ -26,14 +26,14 @@ acessosLoja.get("/diagnostico", async (c) => {
   if (!u.admin) return c.json({ error: "so_master", msg: "Só o Master vê o diagnóstico de acessos." }, 403);
 
   const cli = (await c.env.DB.prepare(
-    "SELECT id, nome, cnpj, codigo_erp, COALESCE(bloqueado,0) AS bloqueado, COALESCE(loja_status,'') AS loja_status, " +
+    "SELECT id, nome, cnpj, whatsapp, codigo_erp, COALESCE(bloqueado,0) AS bloqueado, COALESCE(loja_status,'') AS loja_status, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha, representante, uf FROM clientes ORDER BY nome"
-  ).all<{ id: string; nome: string | null; cnpj: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
+  ).all<{ id: string; nome: string | null; cnpj: string | null; whatsapp: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
 
   const reps = (await c.env.DB.prepare(
-    "SELECT id, nome, email, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, " +
+    "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha FROM representantes ORDER BY nome"
-  ).all<{ id: string; nome: string; email: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; tem_senha: number }>()).results;
+  ).all<{ id: string; nome: string; email: string | null; whatsapp: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; tem_senha: number }>()).results;
 
   // Último acesso = sessão mais recente (as sessões duram 30 dias → só enxerga o último mês).
   const sess = (await c.env.DB.prepare("SELECT tipo, ref, MAX(criado_em) AS ultimo FROM loja_sessoes GROUP BY tipo, ref").all<{ tipo: string; ref: string; ultimo: string | null }>().catch(() => ({ results: [] as { tipo: string; ref: string; ultimo: string | null }[] }))).results;
@@ -49,13 +49,13 @@ acessosLoja.get("/diagnostico", async (c) => {
   const docsCli = new Set(contCli.keys());
 
   const clientes = nCli.map(({ x, n }) => ({
-    id: x.id, codigo_erp: x.codigo_erp || "", nome: x.nome || "", cnpj_original: x.cnpj || "", cnpj: n.doc, tipo_doc: n.tipo,
+    id: x.id, whatsapp: x.whatsapp || "", codigo_erp: x.codigo_erp || "", nome: x.nome || "", cnpj_original: x.cnpj || "", cnpj: n.doc, tipo_doc: n.tipo,
     doc_situacao: n.situacao, repetido: !!n.doc && (contCli.get(n.doc) || 0) > 1,
     tem_senha: !!x.tem_senha, bloqueado: !!x.bloqueado, loja_status: x.loja_status, representante: x.representante || "", uf: x.uf || "",
     ultimo_acesso: ultCli.get(n.doc) || null,
   }));
   const representantes = nRep.map(({ x, n }) => ({
-    id: x.id, codigo_erp: x.codigo_erp || "", nome: x.nome, email: x.email || "", cnpj_original: x.documento || "", cnpj: n.doc, tipo_doc: n.tipo,
+    id: x.id, whatsapp: x.whatsapp || "", codigo_erp: x.codigo_erp || "", nome: x.nome, email: x.email || "", cnpj_original: x.documento || "", cnpj: n.doc, tipo_doc: n.tipo,
     doc_situacao: n.situacao, repetido: !!n.doc && (contRep.get(n.doc) || 0) > 1, tambem_cliente: !!n.doc && docsCli.has(n.doc),
     tem_senha: !!x.tem_senha, ativo: !!x.ativo, bloqueado: !!x.acesso_bloqueado, ultimo_acesso: ultRep.get(x.id) || null,
   }));
@@ -74,7 +74,8 @@ acessosLoja.get("/diagnostico", async (c) => {
 });
 
 // ───────────────────────── AÇÕES (só Master) ─────────────────────────
-import { hashSenha } from "../senha-hash";
+import { hashSenha, conferirSenha } from "../senha-hash";
+import { enviarWhatsapp } from "./atendimento";
 
 async function masterOuErro(c: import("hono").Context<{ Bindings: Env }>) {
   const u = await usuarioLogado(c.env, c);
@@ -175,4 +176,27 @@ acessosLoja.post("/corrigir-documento", async (c) => {
   if (b.tipo === "cliente") await c.env.DB.prepare("UPDATE clientes SET cnpj=? WHERE id=?").bind(d, cad.id).run();
   else await c.env.DB.prepare("UPDATE representantes SET documento=? WHERE id=?").bind(d, cad.id).run();
   return c.json({ ok: true, documento: d });
+});
+
+// ENVIAR LOGIN + SENHA pelo WhatsApp da loja (Z-API). Só o Master, a cada clique. A senha vem do front (acabou de ser
+// gerada/escolhida) e é CONFERIDA contra o hash gravado — assim só sai a senha que de fato vale. Nada é guardado.
+acessosLoja.post("/enviar-whatsapp", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: string; telefone?: string; senha?: string }>().catch(() => ({} as { tipo?: string; id?: string; telefone?: string; senha?: string }));
+  if (!tipoOk(b.tipo) || !b.id || !b.senha) return c.json({ error: "dados_invalidos" }, 400);
+  let num = dig(b.telefone);
+  if (num.length === 10 || num.length === 11) num = "55" + num;
+  if (num.length < 12 || num.length > 13) return c.json({ error: "numero_invalido", msg: "Número de WhatsApp inválido. Use DDD + número." }, 400);
+  const cad = await carregar(c.env, b.tipo, b.id);
+  if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
+  const hash = b.tipo === "cliente"
+    ? (await c.env.DB.prepare("SELECT senha_hash FROM clientes WHERE id=?").bind(cad.id).first<{ senha_hash: string | null }>())?.senha_hash
+    : (await c.env.DB.prepare("SELECT senha_hash FROM representantes WHERE id=?").bind(cad.id).first<{ senha_hash: string | null }>())?.senha_hash;
+  if (!(await conferirSenha(b.senha, hash || null))) return c.json({ error: "senha_nao_confere", msg: "Essa senha não é mais a atual. Gere ou escolha a senha de novo." }, 409);
+  const loja = b.tipo === "cliente" ? "https://pedidos.bigtricot.com.br" : "https://vendas.bigtricot.com.br";
+  const rotulo = cad.n.tipo === "CPF" ? "CPF" : "CNPJ";
+  const texto = ["*Big Tricot — acesso à loja*", "Loja: " + loja, rotulo + " (login): " + cad.n.doc, "Senha: " + b.senha].join(String.fromCharCode(10));
+  const r = await enviarWhatsapp(c.env, num, { tipo: "texto", texto }).catch(() => ({ enviado: false, motivo: "erro" }));
+  if (r.enviado) return c.json({ ok: true });
+  return c.json({ ok: false, motivo: (r as { motivo?: string }).motivo || "falha" });
 });
