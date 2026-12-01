@@ -64,7 +64,9 @@ visibilidade.get("/", async (c) => {
     for (const r of (await c.env.DB.prepare("SELECT modelo, categoria_id, colecao_id FROM catalogo_modelo").all<{ modelo: string; categoria_id: number | null; colecao_id: number | null }>()).results || []) { const f = ficha(String(r.modelo)); f.categoria_id = r.categoria_id; f.colecao_id = r.colecao_id; }
   } catch { /* tabelas novas ainda não existem: sem ficha */ }
   const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
-  return c.json({ itens, fotos_base: fotosBase, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+  let ponte: unknown = null;
+  try { const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='ponte_produtos_conferencia'").first<{ valor: string | null }>(); ponte = r?.valor ? JSON.parse(r.valor) : null; } catch { ponte = null; }
+  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
 });
 
 // AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código

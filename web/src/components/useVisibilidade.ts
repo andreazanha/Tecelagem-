@@ -1,7 +1,7 @@
 // Dados e ações da GESTÃO DE CATÁLOGOS (compartilhados pelas abas): visibilidade dos produtos, produtos novos
 // aguardando liberação, ficha comercial por modelo e categorias/coleções. Mesmas rotas /api/visibilidade.
 import { useCallback, useEffect, useState } from "react";
-import { api, type VisItem, type VisFicha, type VisOpcao } from "../api";
+import { api, type VisItem, type VisFicha, type VisOpcao, type PonteProdutos } from "../api";
 import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 
@@ -14,13 +14,14 @@ export function useVisibilidade() {
   const [fichas, setFichas] = useState<Record<string, VisFicha>>({});
   const [categorias, setCategorias] = useState<VisOpcao[]>([]);
   const [colecoes, setColecoes] = useState<VisOpcao[]>([]);
+  const [ponte, setPonte] = useState<PonteProdutos | null>(null);
   const [erro, setErro] = useState("");
   const [busy, setBusy] = useState("");
 
   const carregar = useCallback(() => {
     setErro("");
     api.visibilidadeListar().then((r) => {
-      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setCategorias(r.categorias || []); setColecoes(r.colecoes || []);
+      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setCategorias(r.categorias || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
     }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
   }, []);
   useEffect(carregar, [carregar]);
@@ -82,6 +83,6 @@ export function useVisibilidade() {
     carregar();
   }
 
-  return { itens, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
+  return { itens, ponte, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
 }
 export type VisCtx = ReturnType<typeof useVisibilidade>;

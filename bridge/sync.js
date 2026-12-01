@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-01.1";
+const PONTE_VERSAO = "2026-12-01.2";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -456,17 +456,24 @@ function hexCor(v) {
   if (!s) return "";
   return /^#/.test(s) ? s : (/^[0-9a-fA-F]{6}$/.test(s) ? "#" + s : s);
 }
-async function rodadaProdutos(db, estado) {
+// opts.codigos = lê SÓ esses produtos (conferência por código, não mexe na marca d'água) · senão: incremental por data,
+// com releitura COMPLETA uma vez por dia (pega produto cuja data de alteração não é confiável).
+async function rodadaProdutos(db, estado, opts = {}) {
   if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  const soCodigos = Array.isArray(opts.codigos) && opts.codigos.length ? opts.codigos : null;
+  const hojeUTC = new Date().toISOString().slice(0, 10);
+  if (soCodigos && CONFIG.produtos && CONFIG.produtos.sql) { log("produtos: conferência por código ignorada (há uma consulta personalizada em config.produtos.sql)"); return; }
   // Correção de acentos (v2): força UMA re-leitura completa dos produtos pra
   // regravar com os acentos certos. Depois o incremental normal volta sozinho —
   // o usuário não precisa apagar o state.json.
   const inicio = (CONFIG.produtos && CONFIG.produtos.desde ? `${CONFIG.produtos.desde} 00:00:00` : "1900-01-01 00:00:00");
   // repuxaV4 (dez/2026): releitura COMPLETA, inclusive produtos sem data de alteração e ignorando CONFIG.produtos.desde
   // (produtos novos de um grupo/cliente exclusivo, ex.: Artelasse, não estavam chegando). Só LÊ do Syntech.
-  const repuxarTudo = !estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4;
-  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd || inicio);
-  if (repuxarTudo) log("produtos: re-puxando TUDO uma vez (acentos + preços por tamanho)…");
+  const repuxarTudo = !soCodigos && (!estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4 || estado.relDia !== hojeUTC);
+  // Releitura de folga de 24 h: a marca d'água pode ficar ADIANTADA (fuso/data não confiável — foi o que escondeu produtos novos);
+  // reler o último dia é barato (reenvio por código é idempotente) e a conferência por código cobre o resto.
+  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd ? recuarMin(estado.ultimaAltProd, 24 * 60) : inicio);
+  if (repuxarTudo) log("produtos: releitura COMPLETA (uma vez por dia / após atualização da ponte)…");
   const SQL_PROD =
     (CONFIG.produtos && CONFIG.produtos.sql) ||
     `SELECT A.CODIGO, A.NOME, A.UNIDADE, A.PRECO_VENDA, A.PRECO_VENDA_LJ, A.INATIVO,
@@ -475,16 +482,18 @@ async function rodadaProdutos(db, estado) {
        FROM PRODUTOS A
        LEFT JOIN CLASS_PROD B ON B.CODIGO = A.CLASSIFICACAO
        LEFT JOIN GRUPO_PROD C ON C.CODIGO = A.GRUPO
-      WHERE (A.DATA_ALT_REG > ?${repuxarTudo ? " OR A.DATA_ALT_REG IS NULL" : ""})
+      WHERE ${soCodigos ? "TRIM(A.CODIGO) IN (" + soCodigos.map(() => "?").join(",") + ")" : "(A.DATA_ALT_REG > ?" + (repuxarTudo ? " OR A.DATA_ALT_REG IS NULL" : "") + ")"}
       ORDER BY A.DATA_ALT_REG`;
   let prods = [];
-  try { prods = await query(db, SQL_PROD, [desde]); }
+  try { prods = await query(db, SQL_PROD, soCodigos ? soCodigos : [desde]); }
   catch (e) { log("! produtos: consulta falhou —", e.message); return; }
-  if (!prods.length) { log(`produtos: sem novidades (desde ${desde})`); return; }
+  if (!prods.length) { if (!soCodigos) log(`produtos: sem novidades (desde ${desde})`); return; }
 
   log(`produtos: ${prods.length} novo(s)/alterado(s)`);
   const lote = [];
   let maiorAlt = estado.ultimaAltProd || null;
+  // marca d'água nunca anda para o FUTURO (data absurda num produto travaria o incremental para sempre)
+  const limiteAlt = formatarParaFirebird(new Date(Date.now() + 2 * 86400000));
   for (const p of prods) {
     const ref = String(p.CODIGO || "").trim();
     if (!ref) continue;
@@ -534,9 +543,9 @@ async function rodadaProdutos(db, estado) {
       cores, tamanhos,
       data_alt_reg: p.DATA_ALT_REG instanceof Date ? p.DATA_ALT_REG.toISOString() : String(p.DATA_ALT_REG || ""),
     });
-    if (p.DATA_ALT_REG) {
+    if (p.DATA_ALT_REG && !soCodigos) {
       const alt = formatarParaFirebird(p.DATA_ALT_REG);
-      if (!maiorAlt || alt > maiorAlt) maiorAlt = alt;
+      if (alt <= limiteAlt && (!maiorAlt || alt > maiorAlt)) maiorAlt = alt;
     }
   }
   // envia em lotes de 200. Só avança a "marca d'água" se TUDO foi enviado —
@@ -546,8 +555,38 @@ async function rodadaProdutos(db, estado) {
     const ok = await enviarProdutos(lote.slice(i, i + 200));
     if (ok) enviados += Math.min(200, lote.length - i); else todasOk = false;
   }
-  if (todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true });
-  log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? ` última alteração: ${maiorAlt}` : " (envio incompleto — tentarei de novo na próxima rodada)"));
+  if (!soCodigos && todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true, ...(repuxarTudo ? { relDia: hojeUTC } : {}) });
+  log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? (soCodigos ? " (conferência por código)" : ` última alteração: ${maiorAlt}`) : " (envio incompleto — tentarei de novo na próxima rodada)"));
+}
+
+// CONFERÊNCIA POR CÓDIGO (não depende de data): manda ao servidor TODOS os códigos do Syntech; o servidor responde
+// quais ainda não existem aqui e a ponte lê só esses. Garante que produto NOVO chegue sempre, qualquer que seja a
+// data de alteração dele. Só LÊ do Syntech.
+async function conferirProdutos(db, estado) {
+  if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  let rows;
+  try { rows = await query(db, "SELECT CODIGO FROM PRODUTOS"); }
+  catch (e) { log("! conferência de produtos: consulta falhou —", e.message); return; }
+  const codigos = [...new Set(rows.map((r) => String(r.CODIGO || "").trim()).filter(Boolean))];
+  if (!codigos.length) return;
+  let resp = null;
+  try {
+    const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/produtos-conferir", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: JSON.stringify({ codigos, versao: PONTE_VERSAO }),
+    });
+    resp = r.ok ? await r.json() : null;
+  } catch (e) { log("! conferência de produtos: falhou ao falar com o servidor —", e.message); return; }
+  const faltando = resp && Array.isArray(resp.faltando) ? resp.faltando : [];
+  if (!faltando.length) { log(`produtos: conferência ok (${codigos.length} no Syntech, nada faltando)`); return; }
+  log(`produtos: ${faltando.length} faltando aqui → importando (${faltando.slice(0, 5).join(", ")}${faltando.length > 5 ? "…" : ""})`);
+  for (let i = 0; i < faltando.length; i += 40) await rodadaProdutos(db, estado, { codigos: faltando.slice(i, i + 40) });
+}
+
+// Produtos NUNCA podem ser bloqueados por outra etapa da rodada: cada passo tem a sua proteção.
+async function produtosSeguro(db, estado) {
+  try { await rodadaProdutos(db, estado); } catch (e) { log("! produtos:", e.message); }
+  try { await conferirProdutos(db, estado); } catch (e) { log("! conferência de produtos:", e.message); }
 }
 
 // ── DIAGNÓSTICO (uma vez): descobre a estrutura do banco do Syntech ───────────
@@ -1538,7 +1577,7 @@ async function rodada() {
     let pedidos;
     try { pedidos = await query(db, SQL_PEDIDOS(true), [desdeReler]); }
     catch (e) { log(`  (DATA_ENTR indisponível — ${e.message}; importando sem data de entrega)`); pedidos = await query(db, SQL_PEDIDOS(false), [desdeReler]); }
-    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaProdutos(db, estado); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } return; }
+    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } return; }
 
     log(`${pedidos.length} pedido(s) aprovado(s) novo(s)/alterado(s)`);
     let maiorAlt = estado.ultimaAlt || null;
@@ -1555,10 +1594,10 @@ async function rodada() {
       salvarEstado({ ...estado, ultimaAlt: formatarParaFirebird(ped.DATA_ALT_REG) });
     }
     log("rodada ok. última data:", formatarParaFirebird(maiorAlt));
+    await produtosSeguro(db, estado);
     await rodadaRepresentantes(db);
     await rodadaCarteira(db);
     await rodadaClientesSync(db);
-    await rodadaProdutos(db, estado);
     await rodadaEstoque(db);
     await rodadaKits(db);
     try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); }
