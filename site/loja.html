@@ -857,6 +857,7 @@ table.ec-fix{table-layout:fixed}
       <span class="rep-logo-box"><img src="/logo-bigtricot.png" alt="Big Tricot Home Decor"></span>
       <div class="rep-tt"><div class="rep-hello">Área do Representante</div><div class="rep-name" id="repNome"></div></div>
     </div>
+    <button id="repFechar" class="rep-sair" type="button" style="display:none;margin-left:auto;margin-right:10px">Fechar</button>
     <button id="repSair" class="rep-sair">Sair</button>
   </div>
   <div class="rep-wrap">
@@ -3404,6 +3405,21 @@ table.ec-fix{table-layout:fixed}
   // "Voltar" na tela de login do rep volta pro catálogo do cliente (tira o ?rep=1).
   document.getElementById("repVoltar").addEventListener("click",function(){ try{ if(ehPortalRep()){ history.replaceState(null,"",location.pathname+"?rep=1"); mostrarRepView(); return; } }catch(e){} mostrarEnt(); });
   document.getElementById("repSair").addEventListener("click",repSair);
+  // APLICATIVO DESKTOP (Tauri): a visualização do catálogo interno / área do representante abre numa camada SEM a barra
+  // "Visualização". O Fechar daqui avisa a camada (postMessage seguro: a camada só obedece a quem está dentro do próprio
+  // iframe dela) e ela se fecha, voltando ao sistema SEM encerrar a sessão. No navegador comum (sem a camada) o botão não aparece.
+  (function(){
+    var EM_APP=false; try{ EM_APP=(window.name==="bigtricot-visualizacao-sembarra" && window.parent!==window); }catch(e){}
+    if(!EM_APP) return;
+    function fecharVis(){ try{ window.parent.postMessage({bigtricot:"fechar-visualizacao"},"*"); }catch(e){} }
+    var bh=document.getElementById("repFechar"); if(bh) bh.addEventListener("click",fecharVis);
+    // telas sem o cabeçalho do portal (entrada/login): botão fixo no canto, só enquanto o cabeçalho não está visível
+    var fl=document.createElement("button"); fl.type="button"; fl.id="btFecharFlut"; fl.textContent="Fechar";
+    fl.style.cssText="position:fixed;top:8px;right:12px;z-index:2147483000;height:34px;padding:0 16px;border:1px solid #c4ccd8;background:#fff;color:#17253F;border-radius:6px;font:600 13px inherit;cursor:pointer;display:none";
+    fl.addEventListener("click",fecharVis); document.body.appendChild(fl);
+    function ajusta(){ var ra=document.getElementById("repArea"); var vis=ra && ra.style.display!=="none" && ra.offsetParent!==null; if(bh) bh.style.display=vis?"":"none"; fl.style.display=vis?"none":"block"; }
+    ajusta(); setInterval(ajusta,400);
+  })();
   document.getElementById("rnBtn").addEventListener("click",repEnviarNovoCli);
   document.getElementById("ncVoltar").addEventListener("click",function(){ if(WZ_SALVO) voltarAoWizard(null); else __repHome(); });
   (function(){ var f=document.getElementById("ncForm"); if(f) f.addEventListener("submit",function(e){ e.preventDefault(); }); })();
