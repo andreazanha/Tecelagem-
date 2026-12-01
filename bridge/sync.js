@@ -470,7 +470,9 @@ async function rodadaProdutos(db, estado, opts = {}) {
   // repuxaV4 (dez/2026): releitura COMPLETA, inclusive produtos sem data de alteração e ignorando CONFIG.produtos.desde
   // (produtos novos de um grupo/cliente exclusivo, ex.: Artelasse, não estavam chegando). Só LÊ do Syntech.
   const repuxarTudo = !soCodigos && (!estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4 || estado.relDia !== hojeUTC);
-  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd || inicio);
+  // Releitura de folga de 24 h: a marca d'água pode ficar ADIANTADA (fuso/data não confiável — foi o que escondeu produtos novos);
+  // reler o último dia é barato (reenvio por código é idempotente) e a conferência por código cobre o resto.
+  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd ? recuarMin(estado.ultimaAltProd, 24 * 60) : inicio);
   if (repuxarTudo) log("produtos: releitura COMPLETA (uma vez por dia / após atualização da ponte)…");
   const SQL_PROD =
     (CONFIG.produtos && CONFIG.produtos.sql) ||
