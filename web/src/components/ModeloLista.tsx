@@ -57,17 +57,18 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, onEd
             aberta && (
               <tr key={"s" + g.modelo} className="gs"><td colSpan={9}>
                 <table className="gc-sub">
-                  <colgroup><col style={{ width: "16%" }} /><col style={{ width: "22%" }} /><col style={{ width: "20%" }} /><col style={{ width: "22%" }} /><col /></colgroup>
-                  <thead><tr><th>Código</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>
-                  <tbody>{g.itens.map((x: VisItem) => (
-                    <tr key={x.base}>
-                      <td title={x.refs.join(", ")}>{x.refs.slice(0, 2).join(", ")}{x.refs.length > 2 ? "…" : ""}</td>
+                  <colgroup><col style={{ width: "13%" }} /><col style={{ width: "30%" }} /><col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "16%" }} /><col /></colgroup>
+                  <thead><tr><th>Código</th><th>Produto</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>
+                  <tbody>{g.itens.flatMap((x: VisItem) => (x.detalhe && x.detalhe.length ? x.detalhe : [{ ref: x.refs[0] || x.base, nome: x.nome, classe: x.classes.join(", "), tamanhos: x.tamanhos }]).map((d) => (
+                    <tr key={x.base + "|" + d.ref}>
+                      <td><b>{d.ref}</b></td>
+                      <td title={d.nome}>{d.nome || "—"}</td>
                       <td>{x.grupo || "—"}</td>
-                      <td>{x.classes.join(", ") || "—"}</td>
-                      <td title={x.tamanhos.join(", ")}>{x.tamanhos.slice(0, 3).join(" · ") || "—"}{x.tamanhos.length > 3 ? "…" : ""}</td>
+                      <td>{d.classe || "—"}</td>
+                      <td title={d.tamanhos.join(", ")}>{d.tamanhos.slice(0, 3).join(" · ") || "—"}{d.tamanhos.length > 3 ? "…" : ""}</td>
                       <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.fora_padrao ? "Fora do padrão" : x.aguardando ? "Aguardando" : x.visibilidade === "publico" ? "Publicado" : "Só Interno"}</td>
                     </tr>
-                  ))}</tbody>
+                  )))}</tbody>
                 </table>
                 {pend && <div className="gc-aviso">⚠ Código fora do padrão (tem espaço/TAB no começo). Não foi ligado a nenhum modelo e o catálogo da loja já o ignora. Corrigir ou desativar no Syntech.</div>}
               </td></tr>
