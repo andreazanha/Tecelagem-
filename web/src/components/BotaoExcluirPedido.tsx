@@ -6,9 +6,11 @@ import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import { ehConsolidada } from "./Quadro";
 
-export function BotaoExcluirPedido({ card, onFeito }: { card: CardProducao; onFeito: () => void }) {
-  if (!getUser()?.admin) return null;
-  async function excluir() {
+export const souMaster = () => !!getUser()?.admin;
+
+// Pede a confirmação (em vermelho) e exclui. A trava de master também é conferida no servidor.
+export async function excluirPedidoConfirmando(card: CardProducao, onFeito: () => void) {
+  {
     const cod = card.codigo_pai ? `Explosão ${card.codigo_pai}` : card.numero_erp || card.pedido_id.slice(0, 6);
     const expl = ehConsolidada(card) || !!card.op;
     const ok = await dialog.confirmar({
@@ -25,5 +27,9 @@ export function BotaoExcluirPedido({ card, onFeito }: { card: CardProducao; onFe
       dialog.erro("Não foi possível excluir.", (e as Error).message);
     }
   }
-  return <button className="tnv-b danger" title="Excluir o pedido inteiro (só o master)" onClick={excluir}>Excluir pedido</button>;
+}
+
+export function BotaoExcluirPedido({ card, onFeito }: { card: CardProducao; onFeito: () => void }) {
+  if (!souMaster()) return null;
+  return <button className="tnv-b danger" title="Excluir o pedido inteiro (só o master)" onClick={() => excluirPedidoConfirmando(card, onFeito)}>Excluir pedido</button>;
 }

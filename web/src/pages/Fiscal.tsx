@@ -4,7 +4,7 @@ import { brLong, opCodigo, parseVolumes, totalPeso } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
-import { BotaoExcluirPedido } from "../components/BotaoExcluirPedido";
+import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 // Fiscal: pedidos com Expedição finalizada chegam aqui. O Fiscal vê as medidas/volumes, cota o frete
@@ -32,6 +32,9 @@ const D = {
 const kg = (n: number) => (n ? String(Math.round(n * 1000) / 1000).replace(".", ",") + " kg" : "—");
 const cubagem = (vols: Volume[]) => vols.reduce((s, v) => s + ((Number(v.altura) * Number(v.largura) * Number(v.comprimento)) || 0), 0) / 1_000_000;
 const NI = "não informado";
+const soDig = (t: string) => String(t || "").replace(/\D/g, "");
+const fmtCnpj = (t: string) => { const x = soDig(t); return x.length === 14 ? x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : x.length === 11 ? x.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : t; };
+const fmtCep = (t: string) => { const x = soDig(t); return x.length === 8 ? x.replace(/^(\d{5})(\d{3})$/, "$1-$2") : t; };
 
 // Formata o VALOR NF (vem como número ou texto) em "R$ 1.234,56".
 function valorNF(v: number | string | null | undefined): string {
@@ -58,10 +61,11 @@ function montarTextoTransp(c: CardExpedicao, vols: Volume[], peso: number, cub: 
   const L: string[] = [];
   L.push(`Cliente: ${d.razao || "—"}`);
   L.push(`Pedido: ${c.numero_erp || c.codigo_pai || "—"}`);
-  L.push(`CNPJ DEST: ${d.cnpj || NI}`);
-  L.push(`CEP DEST: ${d.cep || NI}`);
+  L.push(`CNPJ DEST: ${d.cnpj ? fmtCnpj(d.cnpj) : NI}`);
+  L.push(`CEP DEST: ${d.cep ? fmtCep(d.cep) : NI}`);
   L.push(`ESTADO DEST: ${d.uf || NI}`);
-  L.push(`VALOR NF: ${d.valor || d.valorItens || NI}`);
+  // O sistema NÃO guarda o valor da NF (ela é emitida no ERP; aqui só o nº). Antes da NF a cotação usa o valor COMERCIAL do pedido.
+  L.push(d.valor ? `VALOR DO PEDIDO (comercial${c.nf_numero ? `, NF ${c.nf_numero}` : ", NF ainda não emitida"}): ${d.valor}` : d.valorItens ? `VALOR DO PEDIDO (soma dos itens${c.nf_numero ? `, NF ${c.nf_numero}` : ", NF ainda não emitida"}): ${d.valorItens}` : `VALOR DO PEDIDO: ${NI}`);
   L.push(`QTDE DE VOLUME: ${vols.length}`);
   L.push("");
   L.push("Medidas (altura × largura × comprimento):");
@@ -239,15 +243,19 @@ export function Fiscal() {
   );
 }
 
-/* ── JANELA INTERNA do pedido: arrastável, redimensionável, rodapé fixo ───── */
+/* ── JANELA INTERNA do pedido: ~85% da tela, arrastável, redimensionável, rodapé fixo ───── */
 function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, onClose, onExcluido }: {
   card: CardExpedicao; textoPadrao: string; podeFrete: boolean; podeNF: boolean;
   onMedidas: () => void; onNF: () => void; onClose: () => void; onExcluido: () => void;
 }) {
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
-  const [pos, setPos] = useState({ x: Math.max(40, (typeof window !== "undefined" ? window.innerWidth : 1280) / 2 - 450), y: 110 });
-  const [size, setSize] = useState({ w: 900, h: 640 });
+  const [menu, setMenu] = useState(false); // menu de ações restritas (Excluir pedido — só master)
+  const W = typeof window !== "undefined" ? window.innerWidth : 1440;
+  const H = typeof window !== "undefined" ? window.innerHeight : 900;
+  const w0 = Math.round(W * 0.85);
+  const [pos, setPos] = useState({ x: Math.max(8, Math.round((W - w0) / 2)), y: 72 });
+  const [size, setSize] = useState({ w: w0, h: Math.max(420, H - 100) });
   const drag = useRef<{ dx: number; dy: number } | null>(null);
   const rez = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   useEffect(() => {
@@ -264,16 +272,20 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
   const peso = totalPeso(vols);
   const cub = cubagem(vols);
   const d = dadosCliente(card);
-  const faltam = [!d.cnpj && "CNPJ", !d.cep && "CEP", !d.uf && "estado", !d.valor && !d.valorItens && "valor da NF"].filter(Boolean) as string[];
+  const valorTxt = d.valor ? `${d.valor} (valor comercial do pedido)` : d.valorItens ? `${d.valorItens} (soma dos itens do pedido)` : "";
+  const pendentes = [!d.cnpj && "CNPJ", !d.cep && "CEP", !d.uf && "estado", !valorTxt && "valor do pedido"].filter(Boolean) as string[];
   const texto = vols.length ? montarTextoTransp(card, vols, peso, cub, textoPadrao) : "";
   const style: CSSProperties = max
     ? { left: 12, top: 64, width: "calc(100vw - 24px)", height: "calc(100vh - 80px)" }
     : { left: pos.x, top: pos.y, width: size.w, height: min ? undefined : size.h };
-  const F = ({ k, children }: { k: string; children: ReactNode }) => <div className="f"><span className="k">{k}</span><span className="v">{children}</span></div>;
+  const C = ({ l, children, span }: { l: string; children: ReactNode; span?: number }) => (
+    <div className="c" style={span ? { gridColumn: `span ${span}` } : undefined}><span className="l">{l}</span><span className="v">{children}</span></div>
+  );
+  const ni = <span className="fx-ni">—</span>;
 
   return (
     <div className="tnv" style={{ display: "contents" }}>
-      <div className="tnv-win" style={style} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="tnv-win" style={style} onMouseDown={(e) => { e.stopPropagation(); if (menu) setMenu(false); }}>
         <div className="tnv-win-t" onMouseDown={(e) => { if (!max) drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}>
           <span className="ic"><Ic d={D.file} s={16} /></span>
           <span className="tt">Pedido {opCodigo(card)} — {card.cliente_nome}</span>
@@ -284,36 +296,25 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
           </span>
         </div>
         {!min && (<>
-          <div className="tnv-win-b">
-            <div className="fx-cols">
-              <div>
-                <div className="tnv-ptbl-h">Dados do pedido</div>
-                <div className="tnv-gf">
-                  <F k="Pedido:">{opCodigo(card)}</F>
-                  <F k="Peças:">{card.pecas || 0}</F>
-                  <F k="Entrega:">{brLong(card.data_entrega)}</F>
-                  {card.vendedor ? <F k="Representante:">{card.vendedor}</F> : null}
-                  {card.nf_numero ? <F k="NF:">{card.nf_numero}</F> : null}
-                  {card.frete ? <F k="Frete:">{card.frete}</F> : null}
-                  {card.observacao ? <F k="Observação:">{card.observacao}</F> : null}
-                </div>
-              </div>
-              <div>
-                <div className="tnv-ptbl-h">Dados do cliente</div>
-                <div className="tnv-gf">
-                  <F k="Cliente:">{d.razao || "—"}</F>
-                  <F k="CNPJ:">{d.cnpj || <span className="fx-ni">{NI}</span>}</F>
-                  <F k="CEP:">{d.cep || <span className="fx-ni">{NI}</span>}</F>
-                  <F k="Cidade / UF:">{[d.cidade, d.uf].filter(Boolean).join(" - ") || <span className="fx-ni">{NI}</span>}</F>
-                  <F k="Valor da NF:">{d.valor || (d.valorItens ? <>{d.valorItens} <span className="fx-nota">(soma dos itens do pedido)</span></> : <span className="fx-ni">{NI}</span>)}</F>
-                </div>
-              </div>
+          <div className="tnv-win-b fx-b">
+            {/* dados do pedido e do cliente: uma seção compacta, na horizontal */}
+            <div className="fx-resumo">
+              <C l="Cliente" span={2}><span title={d.razao}>{d.razao || ni}</span></C>
+              <C l="CNPJ">{d.cnpj ? fmtCnpj(d.cnpj) : ni}</C>
+              <C l="CEP">{d.cep ? fmtCep(d.cep) : ni}</C>
+              <C l="Cidade / UF">{[d.cidade, d.uf].filter(Boolean).join(" - ") || ni}</C>
+              <C l="Pedido">{opCodigo(card)}</C>
+              <C l="Peças">{card.pecas || 0}</C>
+              <C l="Entrega">{brLong(card.data_entrega)}</C>
+              {card.vendedor ? <C l="Representante">{card.vendedor}</C> : null}
+              <C l="Valor do pedido" span={2}>{valorTxt || ni}</C>
+              {card.nf_numero ? <C l="NF">{card.nf_numero}</C> : null}
+              {card.frete ? <C l="Frete">{card.frete}</C> : null}
+              {card.observacao ? <C l="Observação" span={2}><span title={card.observacao}>{card.observacao}</span></C> : null}
             </div>
-            {faltam.length > 0 && (
-              <div className="fx-aviso">Faltam no cadastro: {faltam.join(", ")}. Complete o cadastro do cliente / do pedido — o texto da transportadora mostra "{NI}" nesses campos (nada é inventado).</div>
-            )}
+            {pendentes.length > 0 && <div className="fx-pend">Dados pendentes: {pendentes.join(", ").replace(/, ([^,]*)$/, " e $1")}.</div>}
 
-            <div className="tnv-ptbl-h" style={{ marginTop: 14 }}>Medidas e pesos dos volumes</div>
+            <div className="fx-h">Medidas e pesos dos volumes</div>
             {vols.length ? (
               <table className="fx-tbl">
                 <thead><tr><th>Volume</th><th className="r">Altura (cm)</th><th className="r">Largura (cm)</th><th className="r">Comprimento (cm)</th><th className="r">Peso</th><th className="r">Cubagem</th></tr></thead>
@@ -335,7 +336,16 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
             {texto && <BlocoTransportadora texto={texto} />}
           </div>
           <div className="tnv-win-f">
-            <BotaoExcluirPedido card={{ pedido_id: card.pedido_id, parte: "", cliente_nome: card.cliente_nome, numero_erp: card.numero_erp, codigo_pai: card.codigo_pai, status: "aguardando", pecas: card.pecas || 0 } as never} onFeito={onExcluido} />
+            {souMaster() && (
+              <div className="fx-menuwrap" onMouseDown={(e) => e.stopPropagation()}>
+                <button className="tnv-b sec" onClick={() => setMenu((v) => !v)} title="Ações restritas (só master)">Mais ações</button>
+                {menu && (
+                  <div className="fx-menu">
+                    <button className="fx-mi danger" onClick={() => { setMenu(false); excluirPedidoConfirmando({ pedido_id: card.pedido_id, parte: "", cliente_nome: card.cliente_nome, numero_erp: card.numero_erp, codigo_pai: card.codigo_pai, status: "aguardando", pecas: card.pecas || 0 } as never, onExcluido); }}>Excluir pedido</button>
+                  </div>
+                )}
+              </div>
+            )}
             <span className="sp" />
             <button className="tnv-b sec" onClick={onClose}><Ic d={D.x} s={13} />Fechar</button>
             {podeFrete && <button className="tnv-b sec" onClick={onMedidas}>Ajustar medidas</button>}
@@ -363,12 +373,12 @@ function BlocoTransportadora({ texto }: { texto: string }) {
       setCopiado(true); setTimeout(() => setCopiado(false), 1800);
     } catch { /* ok */ }
   }
-  const linhas = Math.min(14, texto.split("\n").length + 1);
+  const linhas = texto.split("\n").length;
   return (
-    <div style={{ marginTop: 14 }}>
+    <div className="fx-tx">
       <div className="fx-th">
-        <span className="tnv-ptbl-h" style={{ margin: 0 }}>Texto para a transportadora (cotação de frete)</span>
-        <button className={"tnv-ab sec" + (copiado ? " ok" : "")} style={{ width: "auto", padding: "0 12px" }} onClick={copiar}><Ic d={D.copy} s={13} />{copiado ? "Copiado" : "Copiar texto"}</button>
+        <span className="fx-h" style={{ margin: 0 }}>Texto para a transportadora (cotação de frete)</span>
+        <button className={"tnv-ab sec" + (copiado ? " ok" : "")} style={{ width: "auto", padding: "0 12px", marginLeft: "auto" }} onClick={copiar}><Ic d={D.copy} s={13} />{copiado ? "Copiado" : "Copiar texto"}</button>
       </div>
       <textarea className="fx-txt" readOnly value={texto} rows={linhas} onFocus={(e) => e.currentTarget.select()} />
     </div>
