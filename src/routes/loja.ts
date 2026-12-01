@@ -831,8 +831,8 @@ loja.get("/rep-pedido-itens", async (c) => {
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const ped = await c.env.DB.prepare(
-    "SELECT id, cliente_id, COALESCE(erp_sync_status,'') AS sync, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs FROM pedidos WHERE id=? AND canal='loja_b2b' AND TRIM(LOWER(COALESCE(vendedor,'')))=TRIM(LOWER(?)) LIMIT 1"
-  ).bind(id, rep.nome).first<{ id: string; cliente_id: string | null; sync: string; prazo: string; forma: string; obs: string }>();
+    "SELECT id, cliente_id, COALESCE(erp_sync_status,'') AS sync, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs, COALESCE(data_entrega,'') AS entrega FROM pedidos WHERE id=? AND canal='loja_b2b' AND TRIM(LOWER(COALESCE(vendedor,'')))=TRIM(LOWER(?)) LIMIT 1"
+  ).bind(id, rep.nome).first<{ id: string; cliente_id: string | null; sync: string; prazo: string; forma: string; obs: string; entrega: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
   if (ped.sync !== "rascunho") return c.json({ erro: "nao_rascunho", msg: "Esse pedido já foi enviado — não dá mais pra editar. Peça liberação à Big Tricot." }, 409);
   const cli = await c.env.DB.prepare(
@@ -850,7 +850,7 @@ loja.get("/rep-pedido-itens", async (c) => {
   return c.json({
     ok: true,
     cliente: { id: cli.id, nome: cli.nome, fantasia: cli.fantasia, cnpj: cli.cnpj, regiao, liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo) },
-    cod_prazo: ped.prazo, forma_desc: ped.forma, observacao: ped.obs, itens,
+    cod_prazo: ped.prazo, forma_desc: ped.forma, observacao: ped.obs, data_entrega: ped.entrega, itens,
   });
 });
 
@@ -931,7 +931,7 @@ loja.get("/consulta-cnpj", async (c) => {
 });
 
 loja.post("/pedido", async (c) => {
-  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string; rep_link?: string } = {};
+  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string; data_entrega?: string; rep_link?: string } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido", msg: "Não consegui ler o pedido." }, 400); }
 
   // Identidade pela SESSÃO (cookie), não pela URL/corpo: cliente monta pro PRÓPRIO CNPJ;
@@ -946,6 +946,9 @@ loja.post("/pedido", async (c) => {
   const codPrazo = String(body.cod_prazo || "").trim().slice(0, 20) || null;
   const formaDesc = String(body.forma_desc || "").trim().slice(0, 120) || null;
   const observacao = String(body.observacao || "").trim().slice(0, 400) || null;
+  // Data de entrega desejada (opcional, AAAA-MM-DD, não pode ser no passado). Fica no pedido; a Big confirma no Syntech.
+  const entregaIn = String(body.data_entrega || "").trim();
+  const dataEntrega = /^\d{4}-\d{2}-\d{2}$/.test(entregaIn) && entregaIn >= new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) ? entregaIn : null;
   const pedidoEditar = String(body.pedido_id || "").trim().slice(0, 40) || null; // atualizar um rascunho existente
   const itensIn = Array.isArray(body.itens) ? body.itens : [];
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido para enviar o pedido." }, 400);
@@ -1166,6 +1169,7 @@ loja.post("/pedido", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unico')`
     ).bind(uid(), pedidoId, r.nome, r.ref, r.corNome, r.cod_cor, r.medida, r.erp_tamanho, r.qtd, r.preco));
   }
+  stmts.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(dataEntrega, pedidoEditar || pedidoId));
   if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
   await c.env.DB.batch(stmts);
