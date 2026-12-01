@@ -85,6 +85,35 @@ visibilidade.post("/liberar", async (c) => {
   return c.json({ ok: true, n: refs.length });
 });
 
+// CLIENTES AUTORIZADOS a comprar um modelo exclusivo / private label (catálogo interno). Só Master.
+visibilidade.get("/restricao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const modelo = String(c.req.query("modelo") || "").trim().toLowerCase();
+  if (!modelo) return c.json({ error: "modelo_obrigatorio" }, 400);
+  const { results } = await c.env.DB.prepare("SELECT r.cliente_id AS id, COALESCE(cl.nome, '(cliente removido)') AS nome, COALESCE(cl.cnpj,'') AS cnpj FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id = r.cliente_id WHERE r.modelo = ? ORDER BY nome")
+    .bind(modelo).all<{ id: string; nome: string; cnpj: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string }[] }));
+  return c.json({ clientes: results });
+});
+visibilidade.post("/restricao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; cliente_id?: string; remover?: boolean }>().catch(() => ({} as { modelo?: string; cliente_id?: string; remover?: boolean }));
+  const modelo = String(b.modelo || "").trim().toLowerCase(), cid = String(b.cliente_id || "").trim();
+  if (!modelo || !cid) return c.json({ error: "dados_invalidos" }, 400);
+  if (b.remover) await c.env.DB.prepare("DELETE FROM catalogo_restricao_cliente WHERE modelo=? AND cliente_id=?").bind(modelo, cid).run();
+  else await c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_restricao_cliente (modelo, cliente_id, criado_em) VALUES (?,?,datetime('now'))").bind(modelo, cid).run();
+  return c.json({ ok: true });
+});
+// Busca de clientes (nome/CNPJ) para autorizar.
+visibilidade.get("/clientes", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const q = String(c.req.query("q") || "").trim().toLowerCase();
+  if (q.length < 2) return c.json({ clientes: [] });
+  const dig = q.replace(/\D+/g, "");
+  const { results } = await c.env.DB.prepare("SELECT id, nome, COALESCE(cnpj,'') AS cnpj, COALESCE(cidade,'') AS cidade, COALESCE(uf,'') AS uf FROM clientes WHERE LOWER(nome) LIKE ? OR LOWER(COALESCE(fantasia,'')) LIKE ? OR (? <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?) ORDER BY nome LIMIT 15")
+    .bind("%" + q + "%", "%" + q + "%", dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string; cidade: string; uf: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }));
+  return c.json({ clientes: results });
+});
+
 // CATEGORIAS e COLEÇÕES (organização comercial). tipo = 'categoria' | 'colecao'. Só Master.
 visibilidade.post("/lista", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;

@@ -290,6 +290,13 @@ Frentes abertas / em evolução (atualizar conforme avança):
   telas antigas); categorias/coleções (`catalogo_categoria/colecao/modelo`) são só organização (ainda não mudam as seções da loja).
   Planejamento: `docs/16-GESTAO-DE-CATALOGOS.md`; mockups: `prototipo/gestao-catalogos-v5.html`. Código: `web/src/pages/GestaoCatalogos.tsx`,
   `components/ModeloLista|FichaModelo|ModeloCampos|CatalogoConfig`, `src/routes/visibilidade.ts`.
+  **Catálogo Interno (equipe monta pedido):** Comercial › Catálogo Interno (ou "Abrir" no cartão Interno). `POST /api/loja/interno-lancar`
+  (exige `pedido.criar`) gera link de uso único (3 min) → `GET /catalogo-interno?t=` abre o portal do rep logado como o vendedor
+  interno fixo "Equipe Big Tricot" (`representantes.interno=1`, `ve_todos=1`; sessão de 12 h) com o catálogo COMPLETO
+  (`gerarCatalogoSite(env, interno=true)` não filtra exclusivos/aguardando). Pedido segue o fluxo da loja (vai à Big, aprovação, ponte
+  envia ao Syntech). **Comissão:** em `pedidos-para-erp`, se o vendedor é o interno, o GUIA é o `rep_codigo` do CLIENTE. **Exclusivo/
+  private label só para cliente autorizado** (`catalogo_restricao_cliente`, tela: ficha do modelo › Visibilidade;
+  `bloqueioExclusivoCliente` no `/pedido`, 403). Migração 0250.
 
 - **Portal do representante novo + Compartilhar catálogo + Pedidos recebidos (dez/2026, ainda NÃO publicado)** —
   visual definitivo do portal (`site/loja.html`, azul-marinho/cinza/verde-petróleo, logo Big Tricot) com 8 atalhos e

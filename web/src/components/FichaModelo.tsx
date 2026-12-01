@@ -7,6 +7,7 @@ import { ROTULO_VIS, situacaoGrupo, rotuloGrupo, type GrupoModelo, type Vis } fr
 import { ehAguardando, ehPendente } from "./ModeloLista";
 import { FotosModelo, DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
 import type { VisCtx } from "./useVisibilidade";
+import ClientesAutorizados from "./ClientesAutorizados";
 
 type Sec = "pub" | "fotos" | "var" | "desc" | "vis" | "dados" | "tec";
 const sel = { height: 30, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 8px", font: "inherit", fontSize: 13.5, background: "#fff" } as const;
@@ -113,6 +114,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                   );
                 })}</tbody>
               </table>
+              {g.itens.some((x) => x.visibilidade === "exclusivo" || x.visibilidade === "private_label") && !pend && <div style={{ marginTop: 14 }}><ClientesAutorizados modelo={g.modelo} /></div>}
               <div className="gc-rule" style={{ marginTop: 12 }}>Exclusivo, private label e uso interno ficam só no Interno. A regra automática do Syntech (Classificação EXCLUSIVO ou grupo ARTELASSE) continua valendo por cima.</div>
             </>)}
             {sec === "dados" && (<>

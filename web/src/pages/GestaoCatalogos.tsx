@@ -8,6 +8,7 @@ import FotosAba from "./FotosAba";
 import CategoriasAba from "./CategoriasAba";
 import BannersAba from "./BannersAba";
 import CatalogoConfig from "../components/CatalogoConfig";
+import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import FichaModelo from "../components/FichaModelo";
 import VisibilidadeAba from "./VisibilidadeAba";
 import { useVisibilidade } from "../components/useVisibilidade";
@@ -68,7 +69,7 @@ export default function GestaoCatalogos() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{c.ico}</svg>
               <b>{c.nome}</b>
               <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setCfgCat(((["Interno", "Representante", "Cliente"] as const)[ci]))}>Configurar</button>
-              <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => c.url ? window.open(c.url, "_blank") : dialog.avisar("Catálogo Interno", "O catálogo interno (montar pedido pela equipe) entra numa próxima etapa.")}>Visualizar</button>
+              <button type="button" className="ds-btn ds-sm ds-sec" onClick={async () => { if (c.url) { window.open(c.url, "_blank"); return; } const e = await abrirCatalogoInterno(); if (e) dialog.erro("Catálogo Interno", e); }}>{c.url ? "Visualizar" : "Abrir"}</button>
             </div>
           ))}
         </div>
