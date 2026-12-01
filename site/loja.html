@@ -550,6 +550,10 @@ html.portal-rep .rep-boot{background:#EEF1F5}
 .rep-tt{min-width:0}
 .rep-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .rep-sair{height:40px}
+.rep-acoes{display:flex; align-items:center; gap:12px; margin-left:auto}
+.rep-btn{box-sizing:border-box; height:40px; padding:0 18px; border:1px solid rgba(255,255,255,.35); background:rgba(255,255,255,.04); color:#fff; border-radius:8px; font:500 14px/1 inherit; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px}
+.rep-btn[hidden]{display:none}
+.rep-btn:hover{background:rgba(255,255,255,.14)}
 .rep-h2{font-family:inherit; font-size:22px; font-weight:700; color:#17253F}
 .rep-voltar{border-radius:8px; border-color:#cfd7e3; color:#17253F}
 
@@ -857,8 +861,10 @@ table.ec-fix{table-layout:fixed}
       <span class="rep-logo-box"><img src="/logo-bigtricot.png" alt="Big Tricot Home Decor"></span>
       <div class="rep-tt"><div class="rep-hello">Área do Representante</div><div class="rep-name" id="repNome"></div></div>
     </div>
-    <button id="repFechar" class="rep-sair" type="button" style="display:none;margin-left:auto;margin-right:10px">Fechar</button>
-    <button id="repSair" class="rep-sair">Sair</button>
+    <div class="rep-acoes">
+      <button id="repFechar" class="rep-btn" type="button" hidden><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>Fechar</button>
+      <button id="repSair" class="rep-btn" type="button">Sair</button>
+    </div>
   </div>
   <div class="rep-wrap">
     <!-- Tela inicial: indicadores + menu -->
@@ -3413,12 +3419,7 @@ table.ec-fix{table-layout:fixed}
     if(!EM_APP) return;
     function fecharVis(){ try{ window.parent.postMessage({bigtricot:"fechar-visualizacao"},"*"); }catch(e){} }
     var bh=document.getElementById("repFechar"); if(bh) bh.addEventListener("click",fecharVis);
-    // telas sem o cabeçalho do portal (entrada/login): botão fixo no canto, só enquanto o cabeçalho não está visível
-    var fl=document.createElement("button"); fl.type="button"; fl.id="btFecharFlut"; fl.textContent="Fechar";
-    fl.style.cssText="position:fixed;top:8px;right:12px;z-index:2147483000;height:34px;padding:0 16px;border:1px solid #c4ccd8;background:#fff;color:#17253F;border-radius:6px;font:600 13px inherit;cursor:pointer;display:none";
-    fl.addEventListener("click",fecharVis); document.body.appendChild(fl);
-    function ajusta(){ var ra=document.getElementById("repArea"); var vis=ra && ra.style.display!=="none" && ra.offsetParent!==null; if(bh) bh.style.display=vis?"":"none"; fl.style.display=vis?"none":"block"; }
-    ajusta(); setInterval(ajusta,400);
+    if(bh) bh.hidden=false;
   })();
   document.getElementById("rnBtn").addEventListener("click",repEnviarNovoCli);
   document.getElementById("ncVoltar").addEventListener("click",function(){ if(WZ_SALVO) voltarAoWizard(null); else __repHome(); });
