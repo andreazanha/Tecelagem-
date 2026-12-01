@@ -4442,6 +4442,28 @@ integracao.post("/produtos", async (c) => {
   return c.json({ ok: true, n: stmts.length });
 });
 
+// RESUMO da composição/fio que a ponte trouxe do Syntech (SÓ LEITURA): quantos produtos têm, quais composições existem,
+// quais fios (código/nome) e a lista dos que ainda estão sem composição. Base do filtro "sem composição".
+integracao.get("/composicao-resumo", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["catalogo", "produtos", "comercial", "pedidos", "atendimento"]); if ("erro" in g) return g.erro;
+  const db = c.env.DB;
+  const um = async (sql: string) => (await db.prepare(sql).first<Record<string, number | string | null>>().catch(() => null)) || {};
+  const tot = await um("SELECT COUNT(*) AS n, SUM(CASE WHEN COALESCE(composicao,'')<>'' THEN 1 ELSE 0 END) AS com, SUM(CASE WHEN compos_em IS NOT NULL THEN 1 ELSE 0 END) AS lidos, MAX(compos_em) AS ultima FROM erp_produtos WHERE COALESCE(inativo,0)=0");
+  const { results: dist } = await db.prepare("SELECT composicao, COUNT(*) AS n FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')<>'' GROUP BY composicao ORDER BY n DESC LIMIT 40").all().catch(() => ({ results: [] }));
+  const { results: fioRows } = await db.prepare("SELECT fios FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(fios,'') NOT IN ('','[]')").all<{ fios: string }>().catch(() => ({ results: [] as { fios: string }[] }));
+  const fiosMap = new Map<string, { cod: string; nome: string; n: number; percs: Set<number> }>();
+  for (const r of fioRows || []) {
+    let arr: { cod?: string; nome?: string; perc?: number }[] = [];
+    try { arr = JSON.parse(r.fios); } catch { /* ignora */ }
+    for (const f of arr) { const k = String(f.cod || "") + "|" + String(f.nome || ""); const e = fiosMap.get(k) || { cod: String(f.cod || ""), nome: String(f.nome || ""), n: 0, percs: new Set<number>() }; e.n++; e.percs.add(Number(f.perc) || 0); fiosMap.set(k, e); }
+  }
+  const { results: sem } = await db.prepare("SELECT ref, nome, grupo, CASE WHEN compos_em IS NULL THEN 0 ELSE 1 END AS lido FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')='' ORDER BY grupo, ref LIMIT 60").all().catch(() => ({ results: [] }));
+  const { results: semPorGrupo } = await db.prepare("SELECT COALESCE(grupo,'') AS grupo, COUNT(*) AS n FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')='' GROUP BY grupo ORDER BY n DESC").all().catch(() => ({ results: [] }));
+  return c.json({ ativos: tot.n || 0, com_composicao: tot.com || 0, ja_lidos_da_ponte: tot.lidos || 0, ultima_leitura: tot.ultima || null,
+    composicoes: dist, fios: [...fiosMap.values()].map((e) => ({ cod: e.cod, nome: e.nome, produtos: e.n, percentuais: [...e.percs] })),
+    sem_composicao_por_grupo: semPorGrupo, sem_composicao_amostra: sem });
+});
+
 // LÊ o catálogo (pra exibir). Junta o saldo total (erp_estoque) e a base das fotos.
 integracao.get("/produtos", async (c) => {
   // Catálogo de produtos: liberado pra quem tem o acesso ao catálogo (ou telas que já abriam).
