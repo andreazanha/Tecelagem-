@@ -64,8 +64,7 @@ import { NovoPedidoTV } from "./pages/NovoPedidoTV";
 import { Login } from "./pages/Login";
 import { TVFrame } from "./components/TVFrame";
 import { getUser, pode, podeAlgum, podeFuncao, primeiraPagina } from "./auth";
-import { ComprasMateriais } from "./pages/Cadastros";
-import { OrdensCompra } from "./pages/OrdensCompra";
+import { GestaoCompras } from "./pages/GestaoCompras";
 import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
 import MotivosPausa from "./pages/MotivosPausa";
@@ -211,8 +210,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/pedidos/:id/editar" element={<Protegido page="pedidos"><NovoPedido /></Protegido>} />
           <Route path="/pedidos/:id" element={<Protegido page="pedidos"><PedidoDetalhe /></Protegido>} />
           <Route path="/cadastros" element={<Protegido page="cadastros"><Cadastros /></Protegido>} />
-          <Route path="/compras" element={<Protegido func="compras.ordem"><ComprasMateriais /></Protegido>} />
-          <Route path="/ordens-compra" element={<Protegido func="compras.ordem"><OrdensCompra /></Protegido>} />
+          <Route path="/compras" element={<Protegido func="compras.ordem"><GestaoCompras aba="sugeridas" /></Protegido>} />
+          <Route path="/ordens-compra" element={<Protegido func="compras.ordem"><GestaoCompras aba="ordens" /></Protegido>} />
           <Route path="/produtos" element={<Protegido page="produtos"><Produtos /></Protegido>} />
           <Route path="/comercial" element={<Protegido page={["representantes", "vendas-dashboard", "comercial"]}><Comercial /></Protegido>} />
           <Route path="/clientes" element={<Protegido page="comercial"><Clientes /></Protegido>} />
