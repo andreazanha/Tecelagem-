@@ -2508,4 +2508,4 @@ export type DiagAcessos = {
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
 };
 
-export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
