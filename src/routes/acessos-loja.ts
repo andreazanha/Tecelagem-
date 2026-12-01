@@ -195,7 +195,7 @@ acessosLoja.post("/enviar-whatsapp", async (c) => {
   if (!(await conferirSenha(b.senha, hash || null))) return c.json({ error: "senha_nao_confere", msg: "Essa senha não é mais a atual. Gere ou escolha a senha de novo." }, 409);
   const loja = b.tipo === "cliente" ? "https://pedidos.bigtricot.com.br" : "https://vendas.bigtricot.com.br";
   const rotulo = cad.n.tipo === "CPF" ? "CPF" : "CNPJ";
-  const texto = ["*Big Tricot — acesso à loja*", "Loja: " + loja, rotulo + " (login): " + cad.n.doc, "Senha: " + b.senha].join(String.fromCharCode(10));
+  const texto = ["*Big Tricot — acesso à loja*", (b.tipo === "rep" ? "Portal do representante: " : "Loja: ") + loja, rotulo + " (login): " + cad.n.doc, "Senha provisória: " + b.senha, "No primeiro acesso você cria a sua própria senha."].join(String.fromCharCode(10));
   const r = await enviarWhatsapp(c.env, num, { tipo: "texto", texto }).catch(() => ({ enviado: false, motivo: "erro" }));
   if (r.enviado) return c.json({ ok: true });
   return c.json({ ok: false, motivo: (r as { motivo?: string }).motivo || "falha" });

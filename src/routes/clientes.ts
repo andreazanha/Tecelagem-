@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { repResponsavel, linkCodigoDoRep } from "../loja-rep-conferencia";
 import type { Env } from "../index";
 import { limparVendedor } from "./comercial";
 import { ehClienteInterno } from "./funil";
@@ -301,6 +302,19 @@ clientes.post("/vendedor-lote", async (c) => {
     if (stmts.length) await c.env.DB.batch(stmts);
   }
   return c.json({ ok: true, mudados });
+});
+
+// LINK do catálogo do cliente (modo pedido), já com o código do REPRESENTANTE responsável (o cliente fica vinculado a ele).
+// Sem representante responsável (vendedor interno/inativo) → link simples da loja. Só leitura; não revela CNPJ nem senha.
+clientes.get("/:id/link-catalogo", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_logado" }, 401);
+  const cli = await c.env.DB.prepare("SELECT id, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante FROM clientes WHERE id=? LIMIT 1")
+    .bind(c.req.param("id")).first<{ id: string; rep_codigo: string; representante: string }>();
+  if (!cli) return c.json({ error: "cliente_nao_encontrado" }, 404);
+  const rep = await repResponsavel(c.env, cli.rep_codigo, cli.representante);
+  const cod = rep ? await linkCodigoDoRep(c.env, rep.id).catch(() => "") : "";
+  return c.json({ ok: true, link: "https://pedidos.bigtricot.com.br/" + (cod ? "?r=" + encodeURIComponent(cod) + "&m=pedido" : ""), rep_nome: rep?.nome || "" });
 });
 
 clientes.get("/:id", async (c) => {

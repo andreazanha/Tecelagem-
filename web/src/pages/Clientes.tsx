@@ -452,6 +452,8 @@ export function ClienteFicha() {
   const [editVend, setEditVend] = useState(false);
   const [salvandoVend, setSalvandoVend] = useState(false);
   const [hist, setHist] = useState<{ de_nome: string; para_nome: string; por_nome: string | null; quando: string }[] | null>(null);
+  const [linkCat, setLinkCat] = useState<{ link: string; rep_nome: string } | null>(null);
+  const [linkCopiado, setLinkCopiado] = useState(false);
 
   function recarregar() {
     if (!id) return;
@@ -460,6 +462,7 @@ export function ClienteFicha() {
   useEffect(() => { setF(null); setErro(""); setHist(null); setEditVend(false); recarregar(); /* eslint-disable-next-line */ }, [id]);
   // carrega os vendedores elegíveis (se o usuário tiver permissão pra editar carteira; senão fica null)
   useEffect(() => { api.vendedoresInternos().then(setVends).catch(() => setVends(null)); }, []);
+  useEffect(() => { if (!id) return; setLinkCat(null); setLinkCopiado(false); api.clienteLinkCatalogo(id).then((r) => setLinkCat(r.ok ? r : null)).catch(() => setLinkCat(null)); }, [id]);
   async function salvarVendedor(usuario_id: string | null) {
     if (!id) return;
     setSalvandoVend(true);
@@ -527,6 +530,14 @@ export function ClienteFicha() {
             ? <span style={{ fontWeight: 700, color: f.cnpj_situacao.toUpperCase().includes("ATIVA") ? "#059669" : "#dc2626" }}>{f.cnpj_situacao.toUpperCase().includes("ATIVA") ? "✅ " : "⚠️ "}{f.cnpj_situacao}</span>
             : <span className="muted2">— (na fila pra checar)</span>}</div>}
           <div className="frow"><span className="k">Representante</span> {f.representante ? <span className="rep-cli">🧑‍💼 {f.representante}</span> : "—"}</div>
+          <div className="frow"><span className="k">Catálogo</span> {linkCat ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <input readOnly value={linkCat.link} onFocus={(e) => e.currentTarget.select()} style={{ width: 300, maxWidth: "100%", padding: "4px 8px", border: "1px solid #d6d0c4", borderRadius: 6, fontSize: 12.5 }} />
+              <button className="btn btn-soft" style={{ padding: "2px 10px", fontSize: 12 }} onClick={() => { try { navigator.clipboard.writeText(linkCat.link).then(() => setLinkCopiado(true)); } catch { /* sem permissão: o link está no campo, é só copiar */ } }}>{linkCopiado ? "Copiado" : "Copiar"}</button>
+              {wa && <a className="btn btn-soft" style={{ padding: "2px 10px", fontSize: 12 }} href={wa + "?text=" + encodeURIComponent("Olá! Segue o catálogo da Big Tricot para você consultar e fazer seus pedidos: " + linkCat.link)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>}
+              {linkCat.rep_nome && <span className="muted2">vinculado a {linkCat.rep_nome}</span>}
+            </span>
+          ) : "—"}</div>
           <div className="frow"><span className="k">Vendedor interno</span>
             {!editVend ? (
               <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
