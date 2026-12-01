@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
 import { verPdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
@@ -1746,10 +1746,15 @@ function AcaoModal({
   const [opId, setOpId] = useState("");
   const [senha, setSenha] = useState("");
   const [pessoas, setPessoas] = useState<string[]>([]);
+  const [pessoasInfo, setPessoasInfo] = useState<{ id: string; nome: string }[]>([]);
   const [pessoa, setPessoa] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const senhaRef = useRef<HTMLInputElement>(null);
+  // INICIAR REVISÃO (só na Revisão): a própria revisadora escolhe seu nome e digita a SUA senha. Ela vira a
+  // responsável pela revisão e pela operação (agente). Não vale para os demais setores.
+  const modoRevisao = cfg.setor === "revisao" && acao === "fazer" && !!destino && destino.setor === "revisao";
 
   useEffect(() => {
     const tarefas: Promise<unknown>[] = [
@@ -1764,11 +1769,15 @@ function AcaoModal({
         f.tipo === "prestadores"
           ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))
           // operadores do setor EXATO (exclui "Todos os setores")
-          : api.listarOperadores(f.setor, f.setor === "revisao").then((l) => l.filter((x) => (x.setor || "") === f.setor).map((x) => x.nome));
+          : api.listarOperadores(f.setor, f.setor === "revisao").then((l) => {
+              const so = l.filter((x) => (x.setor || "") === f.setor);
+              setPessoasInfo(so.map((x) => ({ id: x.id, nome: x.nome })));
+              return so.map((x) => x.nome);
+            });
       tarefas.push(
         p.then((list) => {
           setPessoas(list);
-          if (list[0]) setPessoa(list[0]);
+          if (list[0] && !(cfg.setor === "revisao" && acao === "fazer")) setPessoa(list[0]); // na Revisão a revisadora escolhe o próprio nome
         })
       );
     }
@@ -1777,6 +1786,19 @@ function AcaoModal({
 
   async function confirmar() {
     setErro("");
+    if (modoRevisao) {
+      if (!pessoa) return setErro("Selecione a revisadora.");
+      if (!senha) return setErro("Digite a senha.");
+      const id = pessoasInfo.find((x) => x.nome === pessoa)?.id;
+      if (!id) return setErro("Revisadora não encontrada no cadastro.");
+      setEnviando(true);
+      try {
+        const r = await api.validarOperador(id, senha); // valida a senha da PRÓPRIA revisadora escolhida
+        if (!r.ok || !r.nome) { setErro("Senha incorreta."); setEnviando(false); return; }
+        onConfirmar(r.nome, r.nome); // mesma pessoa: responsável pela revisão e pela operação
+      } catch { setErro("Erro ao validar. Tente de novo."); setEnviando(false); }
+      return;
+    }
     if (destino && !pessoa) return setErro(`Escolha quem recebe em ${destino.label}.`);
     if (!opId) return setErro("Selecione o operador.");
     if (!senha) return setErro("Digite a senha.");
@@ -1795,12 +1817,12 @@ function AcaoModal({
     }
   }
 
-  const semOperadores = !carregando && ops.length === 0;
+  const semOperadores = !carregando && (modoRevisao ? pessoas.length === 0 : ops.length === 0);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) onFechar(); }}>
       <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="ds-pw-t">
-          <span className="ds-pw-tt">{rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
+          <span className="ds-pw-tt">{modoRevisao ? "Iniciar revisão" : rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
           <button className="ds-pw-x" title="fechar" disabled={enviando} onClick={onFechar}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
@@ -1811,13 +1833,15 @@ function AcaoModal({
             <div className="ds-pw-load">Carregando…</div>
           ) : semOperadores ? (
             <div className="ds-pw-load">
-              Nenhum operador no setor <b>{tituloSetor(cfg.setor)}</b>. Cadastre em <b>Cadastros › Operadores</b>.
+              {modoRevisao
+                ? <>Nenhuma revisadora ativa no cadastro. Cadastre o usuário em <b>Gestão › Acessos</b> e o operador em <b>Cadastros › Operadores</b>.</>
+                : <>Nenhum operador no setor <b>{tituloSetor(cfg.setor)}</b>. Cadastre em <b>Cadastros › Operadores</b>.</>}
             </div>
           ) : (
             <>
               {destino && (
                 <div className="ds-field" style={{ marginBottom: 14 }}>
-                  <label htmlFor="ac-pessoa">Quem vai receber · {destino.label}</label>
+                  <label htmlFor="ac-pessoa">{modoRevisao ? "Revisadora" : `Quem vai receber · ${destino.label}`}</label>
                   {pessoas.length === 0 ? (
                     <div className="ds-pw-load">
                       {destino.fonte.tipo === "prestadores"
@@ -1825,7 +1849,8 @@ function AcaoModal({
                         : <>Ninguém em Cadastros › Operadores no setor <b>{destino.label}</b>.</>}
                     </div>
                   ) : (
-                    <select id="ac-pessoa" value={pessoa} onChange={(e) => setPessoa(e.target.value)}>
+                    <select id="ac-pessoa" value={pessoa} autoFocus={modoRevisao} onChange={(e) => { setPessoa(e.target.value); setErro(""); if (modoRevisao && e.target.value) setTimeout(() => senhaRef.current?.focus(), 0); }}>
+                      {modoRevisao && <option value="">— selecione a revisadora —</option>}
                       {pessoas.map((n) => (
                         <option key={n} value={n}>{n}</option>
                       ))}
@@ -1834,6 +1859,7 @@ function AcaoModal({
                 </div>
               )}
 
+              {!modoRevisao && (
               <div className="ds-field" style={{ marginBottom: 14 }}>
                 <label htmlFor="ac-op">Operador (você)</label>
                 <select id="ac-op" value={opId} onChange={(e) => setOpId(e.target.value)}>
@@ -1842,6 +1868,7 @@ function AcaoModal({
                   ))}
                 </select>
               </div>
+              )}
 
               <div className="ds-field">
                 <label htmlFor="ac-senha">Senha</label>
@@ -1853,7 +1880,8 @@ function AcaoModal({
                   data-lpignore="true"
                   data-1p-ignore="true"
                   value={senha}
-                  autoFocus
+                  ref={senhaRef}
+                  autoFocus={!modoRevisao}
                   onChange={(e) => setSenha(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && confirmar()}
                   placeholder="••••"
@@ -1866,7 +1894,7 @@ function AcaoModal({
         <div className="ds-df">
           <button className="ds-btn ds-sec" disabled={enviando} onClick={onFechar}>Cancelar</button>
           <button className="ds-btn ds-pri" disabled={enviando || carregando || semOperadores} onClick={confirmar}>
-            {enviando ? "Validando…" : "Confirmar"}
+            {enviando ? "Validando…" : modoRevisao ? "Iniciar revisão" : "Confirmar"}
           </button>
         </div>
       </div>
