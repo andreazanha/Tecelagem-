@@ -420,7 +420,8 @@ loja.post("/rep-entrar", async (c) => {
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
   c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
-  return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  const tmpRep = okIndividual && !okPadrao ? await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null) : null;
+  return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpRep?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Recarregar a sessão do rep (sem senha): devolve a carteira atualizada.
@@ -433,7 +434,8 @@ loja.get("/rep-carteira", async (c) => {
   ).bind(id).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
   // Não exige mais senha_hash: com a senha padrão, o rep pode nem ter senha individual.
   if (!rep || Number(rep.ativo) === 0) return c.json({ ok: false });
-  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  const tmpR2 = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null);
+  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpR2?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Vendas do representante (mini painel): soma por mês dos últimos 6 meses + KPIs do mês
@@ -508,8 +510,11 @@ loja.post("/rep-definir-senha", async (c) => {
     rep = { id: r.id, nome: r.nome, email: r.email, senha_hash: r.senha_hash };
   } else {
     const email = String(b.email || "").trim().toLowerCase();
-    if (!email) return c.json({ erro: "email_invalido", msg: "Informe o e-mail." }, 400);
-    rep = await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1").bind(email).first();
+    const sessR = !email ? await sessaoLoja(c) : null;
+    if (!email && !(sessR && sessR.tipo === "rep")) return c.json({ erro: "email_invalido", msg: "Informe o e-mail." }, 400);
+    rep = email
+      ? await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1").bind(email).first()
+      : await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE id=? LIMIT 1").bind(sessR!.ref).first();
     if (!rep) return c.json({ erro: "rep_nao_encontrado", msg: "E-mail não encontrado." }, 404);
     // SEM self-service pelo e-mail: quem já tem senha só troca sabendo a senha atual. Quem esqueceu
     // redefine SEMPRE pelo LINK (token) enviado por e-mail via /rep-esqueci — nunca só com o e-mail
@@ -522,8 +527,9 @@ loja.post("/rep-definir-senha", async (c) => {
       if (!(await conferirSenha(String(b.senha_atual || ""), rep.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, use o link enviado no seu e-mail." }, 401);
     }
   }
+  if (rep.senha_hash && (await conferirSenha(nova, rep.senha_hash))) return c.json({ erro: "senha_igual", msg: "Escolha uma senha diferente da provisória." }, 400);
   const hash = await hashSenha(nova);
-  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, rep.id).run();
+  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), senha_temporaria=0 WHERE id=?").bind(hash, rep.id).run();
   // Token de link é de USO ÚNICO: some depois de criar a senha.
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   // Cria a SESSÃO e devolve o token (igual ao login) — p/ funcionar no iframe do iPhone (sem cookie).
@@ -897,6 +903,10 @@ loja.post("/pedido", async (c) => {
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
   if (!ehRep && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
+  if (ehRep) {
+    const tmp = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(sess.ref).first<{ t: number }>().catch(() => null);
+    if (Number(tmp?.t) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de montar pedidos." }, 403);
+  }
   // Representante só monta pedido pra cliente da CARTEIRA dele (defesa no servidor, não só na tela).
   if (ehRep && !(await repVeCliente(c.env, sess.ref, cli.rep_codigo, cli.representante))) {
     return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);

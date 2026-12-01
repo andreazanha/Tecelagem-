@@ -2175,7 +2175,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   document.getElementById("entSenha").addEventListener("keydown",function(e){ if(e.key==="Enter") entrarLoja(); });
 
   // Criar/definir senha (via link de acesso com token, ou trocar depois de logado)
-  var TOKEN_ACESSO="", TOKEN_REP="";
+  var TOKEN_ACESSO="", TOKEN_REP="", TROCA_REP=false;
   function mostrarCriarSenha(nome, cnpjMascara){
     MODO_ESQUECI=false;   // fluxo por token/criação: não é redefinição self-service
     document.getElementById("entView").style.display="none";
@@ -2195,9 +2195,9 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     msg.textContent=""; btn.disabled=true; btn.textContent="Salvando…";
     // Definir senha só pelo LINK (token) do 1º acesso, ou logado (sessão) trocando a própria senha.
     // Não existe mais o modo "redefinir só pelo CNPJ/e-mail sem token" (removido por segurança).
-    var ehRep = !!TOKEN_REP;
+    var ehRep = !!TOKEN_REP || TROCA_REP;
     var url = ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
-    var body = ehRep ? {token:TOKEN_REP, nova:nova} : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
+    var body = ehRep ? (TOKEN_REP ? {token:TOKEN_REP, nova:nova} : {nova:nova}) : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
     fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
@@ -2206,7 +2206,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
           MODO_ESQUECI=false;
           try{ history.replaceState(null,"",location.pathname); }catch(e){}
           if(res.j.sessao) setLojaTok(res.j.sessao);
-          if(ehRep){ TOKEN_REP=""; aplicarRep(res.j.rep, res.j.clientes); }
+          if(ehRep){ TOKEN_REP=""; TROCA_REP=false; aplicarRep(res.j.rep, res.j.clientes); }
           else { aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj); }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui salvar a senha."; }
@@ -2221,6 +2221,14 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     var v=document.getElementById("snVoltar"); if(v) v.style.display="none";
     var x=document.getElementById("entFechar"); if(x) x.style.display="none";
     var ti=document.querySelector("#senhaView > div"); if(ti) ti.textContent="Crie a sua senha";
+  }
+  // Mesma regra para o REPRESENTANTE: senha provisória → troca obrigatória no 1º acesso.
+  function mostrarTrocaRepObrigatoria(nome){
+    TOKEN_REP=""; TOKEN_ACESSO=""; TROCA_REP=true;
+    mostrarCriarSenha(nome, "");
+    document.getElementById("senhaQuem").innerHTML='Olá'+(nome?', <b>'+esc(nome)+'</b>':'')+'! Você entrou com uma <b>senha provisória</b>. Crie agora a sua senha definitiva para continuar.';
+    var v=document.getElementById("snVoltar"); if(v) v.style.display="none";
+    var x=document.getElementById("entFechar"); if(x) x.style.display="none";
   }
   // REMOVIDO por segurança: a função abrirResetSenha e o modo "redefinir sem token" (esqueci:true).
   // Criar/trocar senha agora é SÓ pelo LINK (token) ou logado (sessão). MODO_ESQUECI fica sempre false
@@ -2269,6 +2277,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     __repHome();
     try{ var qsR=new URLSearchParams(location.search); var idR=qsR.get("recebido"); if(idR){ history.replaceState(null,"",location.pathname+"?rep=1"); window.__repAbrirRecebido(idR); } }catch(e){}
     try{ if(!window.__recTimer) window.__recTimer=setInterval(function(){ if(REP && !document.hidden) contarRecebidos(); }, 60000); }catch(e){}
+    if(rep.trocar_senha) mostrarTrocaRepObrigatoria(rep.nome);
   }
   // Mini painel de vendas: busca os números reais do rep e desenha o gráfico de barras.
   function carregarRepVendas(){

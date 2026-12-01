@@ -138,7 +138,7 @@ acessosLoja.post("/gerar-senha", async (c) => {
     await derrubarSessoes(c.env, "cliente", cad.n.doc);
     await derrubarSessoes(c.env, "cliente", cad.n.doc.replace(/^0+/, ""));
   } else {
-    await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=1 WHERE id=?").bind(hash, cad.id).run();
     await derrubarSessoes(c.env, "rep", cad.id);
   }
   // a senha NÃO é registrada em lugar nenhum; só volta nesta resposta
