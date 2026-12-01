@@ -51,7 +51,6 @@ import { AvisosCorte } from "./pages/AvisosCorte";
 import { Inventario } from "./pages/Inventario";
 import { PreparaEntrada } from "./pages/PreparaEntrada";
 import { EstoqueBaixa } from "./pages/EstoqueBaixa";
-import { Catalogo } from "./pages/Catalogo";
 import { Expedicao } from "./pages/Expedicao";
 import { Fiscal } from "./pages/Fiscal";
 import { Transporte } from "./pages/Transporte";
@@ -240,7 +239,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/reposicao" element={<Protegido func="estoque.criar_reposicao"><Reposicao /></Protegido>} />
           <Route path="/precisa-produzir" element={<Protegido page="pedidos"><ProducaoNecessidade /></Protegido>} />
           <Route path="/diag-syntech" element={<Protegido admin><DiagSyntech /></Protegido>} />
-          <Route path="/catalogo" element={<Protegido page={["catalogo", "produtos", "comercial", "pedidos", "atendimento"]}><Catalogo /></Protegido>} />
+          <Route path="/catalogo" element={<Navigate to="/" replace />} />
           <Route path="/config-loja" element={<Protegido admin><ConfigLoja /></Protegido>} />
           <Route path="/config-pausas" element={<Protegido admin><MotivosPausa /></Protegido>} />
           <Route path="/imagens-loja" element={<Protegido admin><ImagensLoja /></Protegido>} />
