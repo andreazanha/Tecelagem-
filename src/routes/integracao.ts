@@ -1657,7 +1657,15 @@ integracao.get("/preparar-entrada", async (c) => {
       itens,
     };
   });
-  return c.json({ ops: out });
+  // Reposições JÁ LANÇADAS em lote (Pedido de Compra no Syntech) cujo card ainda está na esteira: o card mostra
+  // o nº do PC e o andamento em vez de ficar "esperando o que digitar". Só leitura.
+  const lancados = ((await c.env.DB.prepare(
+    `SELECT o.pedido_id, o.lancamento_id, COALESCE(l.syntech_pc_numero,'') AS pc, COALESCE(l.status,'') AS status
+       FROM producao_op_estoque o JOIN reposicao_lancamentos l ON l.id=o.lancamento_id
+      WHERE o.lancamento_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor='estoque')`
+  ).all<{ pedido_id: string; lancamento_id: string; pc: string; status: string }>().catch(() => ({ results: [] as { pedido_id: string; lancamento_id: string; pc: string; status: string }[] }))).results) || [];
+  return c.json({ ops: out, lancados });
 });
 // Marca a entrada da OP como FEITA (você já digitou no Syntech): fecha a OP e tira o card da esteira.
 integracao.post("/preparar-entrada/:id/feita", async (c) => {

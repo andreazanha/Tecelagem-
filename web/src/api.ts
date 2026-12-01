@@ -1630,7 +1630,7 @@ export const api = {
     jsonPost(`/api/integracao/inventario/${id}/fechar`, {}).then((r) => j<{ ok: boolean }>(r)),
   // Preparar entrada: a lista pronta pra digitar no Syntech (kit explodido em peças × qtd).
   prepararEntrada: () =>
-    fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[] }>(r)),
+    fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[]; lancados?: { pedido_id: string; lancamento_id: string; pc: string; status: string }[] }>(r)),
   prepararEntradaFeita: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/feita`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   // R2 — lança um LOTE de reposição (OPs prontas). Marca como lançadas e registra o lote (sem Syntech).

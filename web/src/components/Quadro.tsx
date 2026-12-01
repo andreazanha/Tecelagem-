@@ -8,6 +8,7 @@ import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { PainelCorteNova } from "./CorteNova";
 import { PainelCosturaNova } from "./CosturaNova";
 import { PainelRevisaoNova } from "./RevisaoNova";
+import { PainelSeparacaoNova } from "./SeparacaoNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -245,7 +246,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
-  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao") && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque") && !!cfg.painel && !cfg.pcp;
   const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
@@ -450,7 +451,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     : cards;
 
   return (
-    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || (cfg.setor === "passadoria" && podeVisualNovo && visualNovo)) ? " tec-nova" : "")}>
+    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque" || (cfg.setor === "passadoria" && podeVisualNovo && visualNovo)) ? " tec-nova" : "")}>
       {!(podeVisualNovo && visualNovo) && (
       <div className="page-head">
         <div>
@@ -530,7 +531,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
               : cfg.setor === "revisao"
                 ? <PainelRevisaoNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
                 : cfg.setor === "estoque"
-                ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
+                ? <PainelSeparacaoNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} onWhatsApp={() => setWppCfg(true)} />
                 : cfg.setor === "passadoria"
                 ? (podeVisualNovo && visualNovo
                     ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
@@ -941,152 +942,6 @@ function PainelPCP({ cfg, cards, onAbrir, onLiberar }: {
           );
         })}
       </div>
-    </div>
-  );
-}
-
-// ── Painel da SEPARAÇÃO PRONTA ENTREGA (setor "estoque") — 3 colunas:
-//    1) Dar entrada no estoque (reposição que voltou da Revisão)
-//    2) Pedidos pronta entrega (separado) → "Separado ▶ Revisão"
-//    3) Pronta entrega + produção (misto/junto) → "Separado ▶ Revisão"
-function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onRecarregar: () => void;
-}) {
-  // Separação por bipagem (celular): abre a conferência; só manda p/ Revisão no fim.
-  const [sep, setSep] = useState<CardProducao | null>(null);
-  // ENTRADA NO SYNTECH (coluna "Dar entrada no estoque"): a cola do que digitar (produto + cor +
-  // código do tamanho + qtd, kit já aberto) vem da mesma lista da "Preparar Entrada", ligada ao
-  // card pelo pedido. Ao marcar "entrada feita", dá baixa pela ordem e some do quadro.
-  const [entradas, setEntradas] = useState<Map<string, PreparaEntradaOp>>(new Map());
-  const [ocupEnt, setOcupEnt] = useState("");
-  const [ocupWpp, setOcupWpp] = useState("");
-  const carregarEntradas = () => api.prepararEntrada().then((r) => {
-    const m = new Map<string, PreparaEntradaOp>();
-    for (const o of r.ops || []) if (o.pedido_id) m.set(o.pedido_id, o);
-    setEntradas(m);
-  }).catch(() => {});
-  useEffect(() => { carregarEntradas(); }, [cards.length]);
-  async function entradaFeita(op: PreparaEntradaOp) {
-    if (!window.confirm(`Confirmar que você JÁ DEU ENTRADA desta ordem no Syntech?\n\n${op.modelo} — ${op.qtd} un.\n\nIsso tira o card da lista. O saldo volta do Syntech automaticamente.`)) return;
-    setOcupEnt(op.id);
-    try { const r = await api.prepararEntradaFeita(op.id); if (r.error) throw new Error(r.error); carregarEntradas(); onRecarregar(); }
-    catch (e) { alert((e as Error).message); }
-    finally { setOcupEnt(""); }
-  }
-  // Manda no WhatsApp (números de estoque) o aviso pra concluir a entrada no Syntech dessa ordem.
-  async function avisarWpp(op: PreparaEntradaOp) {
-    setOcupWpp(op.id);
-    try {
-      const r = await api.avisarEntradaWpp(op.id);
-      if (r.error) { alert(r.msg || r.error); return; }
-      alert(r.enviados ? `✅ Aviso enviado no WhatsApp (${r.enviados} número).` : "Não consegui enviar. Confira o número em “📱 WhatsApp de estoque” e se o WhatsApp (Z-API) está ligado.");
-    } catch (e) { alert((e as Error).message); }
-    finally { setOcupWpp(""); }
-  }
-  // Número do card:
-  //  • desmembrado (tem op) → mostra o NÚMERO ORIGINAL do pedido (op), não o código pai.
-  //  • explosão ainda inteira (vários números) → código pai ou "1º +N" (não a lista toda).
-  const numDe = (c: CardProducao) => {
-    if (c.op && String(c.op).trim()) return String(c.op).trim();
-    const ne = (c.numero_erp || "").trim();
-    if (ne.includes(",")) {
-      const parts = ne.split(",").map((x) => x.trim()).filter(Boolean);
-      return c.codigo_pai || `${parts[0]} +${parts.length - 1}`;
-    }
-    return ne || c.codigo_pai || c.pedido_id.slice(0, 6);
-  };
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const naTela = cards.filter((c) => c.status !== "enviado");
-  const grupos = {
-    ent: naTela.filter((c) => ehRep(c)),                                 // reposição → dar entrada
-    pe: naTela.filter((c) => !ehRep(c) && c.status !== "pronto"),        // pronta entrega separado
-    mix: naTela.filter((c) => !ehRep(c) && c.status === "pronto"),       // pronta entrega + produção
-  };
-  const COLS: { key: "ent" | "pe" | "mix"; nome: string; sub: string; ic: string; cls: string }[] = [
-    { key: "ent", nome: "DAR ENTRADA NO ESTOQUE", sub: "reposição que voltou da Revisão", ic: "📥", cls: "sp-ent" },
-    { key: "pe", nome: "PEDIDOS PRONTA ENTREGA", sub: "pronta entrega / produção que vai na frente", ic: "📦", cls: "sp-pe" },
-    { key: "mix", nome: "PRONTA ENTREGA + PRODUÇÃO", sub: "vão se juntar à produção na Revisão", ic: "🔗", cls: "sp-mix" },
-  ];
-  const linha = (c: CardProducao, col: "pe" | "mix") => (
-    <div key={c.pedido_id + c.parte} className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-      <span className={"tecn-ptag " + (col === "mix" ? "p2" : "kit")}>{col === "mix" ? "MISTO" : "PE"}</span>
-      <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
-      <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-      <span className="tecn-act">
-        <button className="tecn-btn" style={{ color: "#c0392b", marginRight: 6 }} title="Desfazer — o pedido volta pra A conferir (só antes de começar a separar/tecer)" onClick={async (e) => { e.stopPropagation(); if (!(await dialog.confirmar({ titulo: "Desfazer este pedido?", texto: "Ele volta pra “A conferir” em Pedidos Syntech. Só dá antes de alguém começar a separar/tecer de verdade.", okLabel: "Desfazer", perigo: true }))) return; try { const r = await api.erpDesfazerExplosao(c.pedido_id); if (r.ok) onRecarregar(); else dialog.erro("Não consegui desfazer."); } catch { dialog.erro("Não consegui desfazer.", "Talvez já tenham começado — aí não dá pra desfazer."); } }}>↩ Desfazer</button>
-        {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); setSep(c); }} title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão">📷 Separado ▶ Revisão</button>}
-      </span>
-    </div>
-  );
-  // Card da coluna "DAR ENTRADA NO ESTOQUE": mostra a COLA do Syntech (o que digitar) direto no
-  // card + o botão "Marcar entrada feita". A entrada em si é no Syntech; aqui só confirma e dá baixa.
-  const entCard = (c: CardProducao) => {
-    const op = entradas.get(c.pedido_id);
-    return (
-      <div key={c.pedido_id + c.parte} style={{ background: "#fff", border: "1px solid var(--line,#e5e7eb)", borderRadius: 10, padding: 8, marginBottom: 8 }}>
-        <div className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido" style={{ cursor: "pointer" }}>
-          <span className="tecn-ptag rep">REP</span>
-          <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
-          <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        </div>
-        {op ? (
-          <div style={{ marginTop: 6 }}>
-            <div style={{ fontSize: 11, color: "#1e3a8a", fontWeight: 600, marginBottom: 4 }}>📥 Digite no Syntech:</div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-              <tbody>
-                {op.itens.map((it, i) => (
-                  <tr key={i} style={{ borderTop: "1px solid #f1f1f1" }}>
-                    <td style={{ padding: "2px 4px" }}>{it.produto}</td>
-                    <td style={{ padding: "2px 4px" }}>{it.cor || "—"}</td>
-                    <td style={{ padding: "2px 4px", fontFamily: "monospace", fontWeight: 700 }}>{it.tamanho || "—"}</td>
-                    <td style={{ padding: "2px 4px", textAlign: "right", fontWeight: 700 }}>{it.qtd}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button className="tecn-btn" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupWpp === op.id} title="Avisar no WhatsApp pra dar entrada no Syntech" onClick={(e) => { e.stopPropagation(); avisarWpp(op); }}>
-                {ocupWpp === op.id ? "…" : "📱 Avisar WhatsApp"}
-              </button>
-              <button className="tecn-btn ent" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupEnt === op.id} onClick={(e) => { e.stopPropagation(); entradaFeita(op); }}>
-                {ocupEnt === op.id ? "…" : "✓ Entrada feita"}
-              </button>
-            </div>
-          </div>
-        ) : <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>carregando o que digitar…</div>}
-      </div>
-    );
-  };
-  return (
-    <div className="tecn">
-      <div className="tecn-cols sp-cols">
-        {COLS.map((col) => {
-          const l = grupos[col.key];
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}<span className="tecn-maq">{col.sub}</span></span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => col.key === "ent" ? entCard(c) : linha(c, col.key as "pe" | "mix")) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {sep && (
-        <ConferenciaBipagemModal
-          pedidoId={sep.pedido_id}
-          cliente={sep.cliente_nome}
-          codigoPedido={numDe(sep)}
-          fase="separacao"
-          onFechar={() => setSep(null)}
-          onConcluir={() => { const c = sep; setSep(null); onAcao([c], "enviar"); }}
-        />
-      )}
     </div>
   );
 }
@@ -2835,37 +2690,37 @@ function WppEstoqueModal({ onFechar }: { onFechar: () => void }) {
     catch (e) { alert((e as Error).message); setSalvando(false); }
   }
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd kit">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">📱 WhatsApp de estoque</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
+      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">WhatsApp de estoque</span>
+          <button className="ds-pw-x" title="fechar" disabled={salvando} onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
-        <div className="pad">
-          <p className="muted" style={{ marginTop: 0 }}>
-            Toda vez que alguém <strong>dar entrada no estoque</strong> aqui, o sistema manda uma mensagem
-            automática no WhatsApp de <strong>cada número</strong> abaixo com <strong>modelo · cor · tamanho · quantidade</strong>.
+        <div className="ds-pw-sub">Aviso automático quando alguém dá entrada no estoque.</div>
+        <div className="ds-pw-b">
+          <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "var(--ds-ink-2)" }}>
+            Toda vez que alguém <b>dá entrada no estoque</b> aqui, o sistema manda uma mensagem no WhatsApp de <b>cada número</b> abaixo, com modelo, cor, tamanho e quantidade.
           </p>
           {carregando ? (
-            <p className="muted">Carregando…</p>
+            <div className="ds-pw-load">Carregando…</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+            <div className="ds-field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {numeros.map((n, i) => (
                 <div key={i} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <input className="input" placeholder="Ex.: 41999998888 (com DDD)" value={n} onChange={(e) => alterar(i, e.target.value)} style={{ flex: 1 }} />
-                  <button className="btn" title="Remover" onClick={() => remover(i)} style={{ padding: "6px 10px" }}>✕</button>
+                  <input placeholder="Ex.: 41999998888 (com DDD)" value={n} onChange={(e) => alterar(i, e.target.value)} style={{ flex: 1 }} />
+                  <button className="ds-btn ds-sec ds-sm" title="Remover" onClick={() => remover(i)}>Remover</button>
                 </div>
               ))}
-              <button className="btn" onClick={adicionar} style={{ alignSelf: "flex-start" }}>+ Adicionar número</button>
+              <button className="ds-btn ds-out ds-sm" onClick={adicionar} style={{ alignSelf: "flex-start" }}>+ Adicionar número</button>
             </div>
           )}
-          <p className="muted" style={{ fontSize: 12 }}>Deixe tudo em branco pra desativar o aviso. Usa o WhatsApp já conectado (Z-API) do sistema.</p>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-            <button className="btn btn-primary" onClick={salvar} disabled={salvando || carregando}>{salvando ? "Salvando…" : "Salvar"}</button>
-          </div>
+          <p className="ds-pw-hint">Deixe tudo em branco para desativar o aviso. Usa o WhatsApp já conectado (Z-API) do sistema.</p>
+        </div>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="ds-btn ds-pri" onClick={salvar} disabled={salvando || carregando}>{salvando ? "Salvando…" : "Salvar"}</button>
         </div>
       </div>
     </div>
