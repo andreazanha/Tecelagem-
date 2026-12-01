@@ -220,6 +220,16 @@ export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<
   return { token, rep, quem: String(r.nome || "") };
 }
 
+// Catálogo Interno: se a página for RECARREGADA (F5, o app reabre, o portal se recarrega) o link de uso único já foi gasto;
+// nesse caso vale a sessão do vendedor interno que ainda está ativa (cookie, 12 h) — sem pedir link novo.
+export async function sessaoInternaAtual(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return null;
+  const rep = await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(interno,0)=1 AND COALESCE(ativo,1)=1").bind(sess.ref).first<{ id: string; nome: string }>().catch(() => null);
+  const token = tokenSessao(c);
+  return rep && token ? { token, rep, quem: "" } : null;
+}
+
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
   const tok = tokenSessao(c);
   if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
