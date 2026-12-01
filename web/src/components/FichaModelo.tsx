@@ -2,7 +2,8 @@
 // Tamanhos e variações, Descrição + categoria/coleção, Visibilidade, Dados gerais e acesso à Ficha Técnica existente.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { VisItem } from "../api";
+import { api, type VisItem } from "../api";
+import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, situacaoGrupo, rotuloGrupo, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 import { ehAguardando, ehPendente } from "./ModeloLista";
 import { FotosModelo, DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
@@ -125,6 +126,17 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                 <tr><td style={{ fontWeight: 700 }}>Variações</td><td>{g.itens.length}</td></tr>
                 <tr><td style={{ fontWeight: 700 }}>Situação</td><td>{status}</td></tr>
               </tbody></table>
+              {g.itens.some((x) => x.agrupado) && (
+                <div style={{ marginTop: 14, maxWidth: 640 }}>
+                  <div className="ds-seclab">Produtos agrupados neste modelo</div>
+                  {g.itens.map((x) => (
+                    <div key={x.base} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: "1px solid #eef1f5", fontSize: 14 }}>
+                      <b style={{ width: 90 }}>{x.refs[0]}</b><span style={{ flex: 1 }}>{x.nome}</span>
+                      <button type="button" className="ds-btn ds-sm ds-sec" onClick={async () => { if (await dialog.confirmar({ titulo: "Separar este código do modelo?", texto: "Ele volta a aparecer sozinho (se sobrar só um código, o agrupamento se desfaz).", okLabel: "Separar" })) { await api.visDesagrupar(x.base); v.carregar(); onFechar(); } }}>Separar</button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>)}
             {sec === "tec" && (<>
               <div className="ds-seclab">Ficha técnica</div>
