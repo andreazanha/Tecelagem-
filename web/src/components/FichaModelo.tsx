@@ -56,7 +56,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                   <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {aguarda
                       ? <button type="button" className="ds-btn ds-pri" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g)}>Liberar para Representante e Cliente</button>
-                      : <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Voltar a aguardando</button>}
+                      : sit === "publico" ? <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Voltar a aguardando</button> : null}
                   </div>
                   <div style={{ marginTop: 8, color: "var(--ds-muted)", fontSize: 13 }}>{aguarda ? (completa ? "Ficha completa." : "A ficha está incompleta; ao liberar, você será avisado do que falta.") : "Exclusivos e private label continuam bloqueados pela aba Visibilidade."}</div>
                 </div>
