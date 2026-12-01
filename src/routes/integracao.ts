@@ -2817,7 +2817,7 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
       _desc_pct: descPct,
       _kit: false,
       _kitTitulo: "",
-      composicao: "100% Poliéster",
+      composicao: "", // o catálogo não mostra composição (só o PDF da Tecelagem); antes mostrava "100% Poliéster" fixo para todos
       tipo: "avulso",
       lancamento: false,
       foto: g.foto,
