@@ -610,6 +610,18 @@ table.rr-tb{width:100%; border-collapse:collapse; font-size:13.5px}
 .cb-btn{display:inline-flex; align-items:center; height:40px; padding:0 18px; border-radius:8px; background:#0F766E; color:#fff; font-weight:700; font-size:14px; text-decoration:none; white-space:nowrap}
 .cb-btn:hover{background:#0c645d}
 body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{display:none !important}
+/* adicionar produto ao pedido recebido */
+.rr-pick-bg{position:fixed; inset:0; z-index:1100; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:16px}
+.rr-pick{background:#fff; border-radius:12px; width:min(640px,100%); max-height:88vh; display:flex; flex-direction:column; overflow:hidden}
+.rr-pick-h{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; background:#17253F; color:#fff; font-size:16px}
+.rr-pick-h .rp-btn{height:34px; background:transparent; color:#fff; border-color:rgba(255,255,255,.4)}
+.rr-pick-b{padding:14px 16px; overflow:auto}
+.rr-pick-q{width:100%; box-sizing:border-box; height:42px; border:1px solid #cfd7e3; border-radius:8px; padding:0 12px; font:inherit; font-size:14px; margin-bottom:10px}
+.rr-pick-l{display:flex; flex-direction:column; gap:6px}
+.rr-pick-i{text-align:left; background:#fff; border:1px solid #DCE3EC; border-radius:8px; padding:11px 12px; font:inherit; font-size:14px; font-weight:600; color:#17253F; cursor:pointer}
+.rr-pick-i:hover{border-color:#9fb0c6; background:#f7f9fc}
+.rr-pick-t{font-size:17px; font-weight:800; color:#17253F; margin:12px 0 8px}
+
 
 </style>
 </head>
@@ -2391,7 +2403,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     if(pend && p.reserva && p.reserva.perdida) rsv='<div class="rr-aviso"><b>A reserva das peças venceu.</b> Ao confirmar, a disponibilidade é conferida de novo; se algum item faltar, o sistema avisa para você ajustar.</div>';
     else if(pend && p.reserva && p.reserva.ativa) rsv='<div class="rr-info">Peças reservadas — '+esc(__expiraTxt(p.reserva.expira_em)||"reserva ativa")+'.</div>';
     var btns=pend
-      ? '<button class="rp-btn perigo" id="rrCancelar">Cancelar pedido</button><button class="rp-btn" id="rrSalvar">Salvar alterações</button><button class="rp-btn pri" id="rrConfirmar">Confirmar e enviar à Big Tricot</button>'
+      ? '<button class="rp-btn perigo" id="rrCancelar">Cancelar pedido</button><button class="rp-btn" id="rrAdd">Adicionar produto</button><button class="rp-btn" id="rrSalvar">Salvar alterações</button><button class="rp-btn pri" id="rrConfirmar">Confirmar e enviar à Big Tricot</button>'
       : '';
     box.innerHTML='<div class="rr-box">'+
       '<div class="rr-h"><span class="nm">'+esc(p.cliente||"Cliente")+'</span>'+chipRec(p.status,p.label)+'</div>'+
@@ -2405,6 +2417,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     var ins=box.querySelectorAll(".rr-q");
     for(var k=0;k<ins.length;k++){ ins[k].addEventListener("input",recalcRecebido); }
     document.getElementById("rrSalvar").addEventListener("click",function(){ salvarRecebido(false); });
+    document.getElementById("rrAdd").addEventListener("click",abrirPickerRec);
     document.getElementById("rrConfirmar").addEventListener("click",confirmarRecebido);
     document.getElementById("rrCancelar").addEventListener("click",cancelarRecebido);
   }
@@ -2421,16 +2434,19 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   function setOcupado(sim){ ["rrCancelar","rrSalvar","rrConfirmar"].forEach(function(id){ var b=document.getElementById(id); if(b) b.disabled=sim; }); }
   function textoFaltas(f){ return (f||[]).map(function(x){ return (x.ref||"")+(x.cor?" "+x.cor:"")+(x.tam?" "+x.tam:"")+": pede "+x.pede+", tem "+x.tem; }).join("; "); }
   // Salva quantidades + condições. Devolve Promise<boolean>.
-  function salvarRecebido(silencioso){
+  function salvarRecebido(silencioso,novos){
     var p=REP_REC_ATUAL, sel=document.getElementById("rrForma");
     var itens=qtdsRecebido().map(function(o){ return {id:p.itens[o.ix].id, qtd:o.qtd}; });
     var forma=sel.value, desc=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].text:"";
     setOcupado(true); if(!silencioso) msgEm("rrMsg","#6b7686","Salvando…");
-    return jpost("/api/loja/rep-recebido-salvar",{id:p.id,itens:itens,cod_prazo:forma,forma_desc:forma?desc:"",observacao:document.getElementById("rrObs").value}).then(function(res){
+    return jpost("/api/loja/rep-recebido-salvar",{id:p.id,itens:itens,novos:novos||[],cod_prazo:forma,forma_desc:forma?desc:"",observacao:document.getElementById("rrObs").value}).then(function(res){
       setOcupado(false);
-      if(res.ok&&res.j.ok){ if(!silencioso) msgEm("rrMsg","#065f46",res.j.msg||"Alterações salvas."); p.cod_prazo=forma; return true; }
+      if(res.ok&&res.j.ok){
+        if(novos&&novos.length){ fecharPickerRec(); window.__repAbrirRecebido(p.id); return true; }   // recarrega com os produtos novos
+        if(!silencioso) msgEm("rrMsg","#065f46",res.j.msg||"Alterações salvas."); p.cod_prazo=forma; return true;
+      }
       var m=res.j.msg||"Não consegui salvar."; if(res.j.faltas&&res.j.faltas.length) m+=" ("+textoFaltas(res.j.faltas)+")";
-      msgEm("rrMsg","#b91c1c",m); return false;
+      msgEm("rrMsg","#b91c1c",m); msgEm("rrPickMsg","#b91c1c",m); return false;
     }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); return false; });
   }
   function confirmarRecebido(){
@@ -2457,6 +2473,59 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
       setOcupado(false); msgEm("rrMsg","#b91c1c",res.j.msg||"Não consegui cancelar.");
     }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
   }
+
+  // ---------- Adicionar produto a um pedido recebido ----------
+  function fecharPickerRec(){ var o=document.getElementById("rrPickBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+  function abrirPickerRec(){
+    fecharPickerRec();
+    var o=document.createElement("div"); o.id="rrPickBg"; o.className="rr-pick-bg";
+    o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Adicionar produto</b><button type="button" class="rp-btn" id="rrPickX">Fechar</button></div><div class="rr-pick-b" id="rrPickB"></div></div>';
+    document.body.appendChild(o);
+    o.addEventListener("click",function(e){ if(e.target===o) fecharPickerRec(); });
+    document.getElementById("rrPickX").addEventListener("click",fecharPickerRec);
+    listaPickerRec("");
+  }
+  function listaPickerRec(q){
+    var b=document.getElementById("rrPickB"); if(!b) return;
+    b.innerHTML='<input class="rr-pick-q" id="rrPickQ" placeholder="Buscar por nome ou referência…" autocomplete="off" value="'+esc(q)+'"><div class="rr-pick-l" id="rrPickL"></div>';
+    var termo=String(q||"").trim().toLowerCase();
+    var lista=PRODUTOS.filter(function(p){
+      if(!termo) return true;
+      if(String(p.nome||"").toLowerCase().indexOf(termo)>=0) return true;
+      var ok=false; (p.grupos||[]).forEach(function(g){ (g.linhas||[]).forEach(function(l){ if(String(l.cod||"").toLowerCase().indexOf(termo)>=0) ok=true; }); });
+      return ok;
+    }).slice(0,40);
+    var box=document.getElementById("rrPickL");
+    box.innerHTML=lista.length?lista.map(function(p){ return '<button type="button" class="rr-pick-i" onclick="__rrPickProd(\''+esc(p.id)+'\')">'+esc(p.nome||"Produto")+'</button>'; }).join(""):'<div class="rep-vazio">Nenhum produto encontrado.</div>';
+    var inp=document.getElementById("rrPickQ"); inp.addEventListener("input",function(){ var v=inp.value; clearTimeout(window.__rrPickT); window.__rrPickT=setTimeout(function(){ listaPickerRec(v); var n=document.getElementById("rrPickQ"); if(n){ n.focus(); try{ n.setSelectionRange(v.length,v.length); }catch(e){} } },250); });
+  }
+  window.__rrPickProd=function(id){
+    var p=findProd(id), b=document.getElementById("rrPickB"); if(!p||!b) return;
+    var cores=(p.cores||[]).filter(function(c){ return !c.oculta; });
+    if(!cores.length){ b.innerHTML='<div class="rep-vazio">Este produto não tem cores disponíveis.</div><button type="button" class="rp-btn" onclick="__rrPickVoltar()">← Voltar</button>'; return; }
+    var reg=(REP_REC_ATUAL&&REP_REC_ATUAL.regiao)||"sul";
+    var opts=cores.map(function(c){ var cc=CORES[c.id_cor]||{}; return '<option value="'+esc(c.id_cor)+'">'+esc(cc.nome||c.id_cor)+'</option>'; }).join("");
+    var linhas="";
+    (p.grupos||[]).forEach(function(g,gi){ (g.linhas||[]).forEach(function(l,li){
+      var e=PRECOS[String(l.cod)+"|"+String(l.id_tamanho||"")]; var pr=e?(reg==="norte"&&e.pn!=null?Number(e.pn):Number(e.p)):0;
+      linhas+='<tr><td>'+esc(medidaDe(l.id_tamanho))+(g.titulo?' <span class="rr-sub">'+esc(g.titulo)+'</span>':'')+' <span class="rr-sub">('+esc(l.cod)+')</span></td><td class="r">'+(pr>0?brl(pr):'—')+'</td><td class="r"><input class="rr-q rr-pq" type="number" min="0" step="1" inputmode="numeric" value="0" data-g="'+gi+'" data-l="'+li+'"></td></tr>';
+    }); });
+    b.innerHTML='<button type="button" class="rp-btn" onclick="__rrPickVoltar()">← Outros produtos</button>'+
+      '<div class="rr-pick-t">'+esc(p.nome||"")+'</div>'+
+      '<div class="rr-cond" style="grid-template-columns:1fr"><select id="rrPickCor">'+opts+'</select></div>'+
+      '<div class="rr-tb-w"><table class="rr-tb"><thead><tr><th>Tamanho</th><th class="r">Preço</th><th class="r">Qtd</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'+
+      '<div id="rrPickMsg" class="rp-msg"></div>'+
+      '<div class="rr-acts"><button type="button" class="rp-btn pri" id="rrPickOk">Adicionar ao pedido</button></div>';
+    document.getElementById("rrPickOk").addEventListener("click",function(){
+      var sel=document.getElementById("rrPickCor"), corNome=(CORES[sel.value]||{}).nome||"";
+      var novos=[]; var ins=document.querySelectorAll("#rrPickB .rr-pq");
+      for(var k=0;k<ins.length;k++){ var q=Math.max(0,Math.trunc(Number(ins[k].value)||0)); if(q<=0) continue; var l=p.grupos[Number(ins[k].getAttribute("data-g"))].linhas[Number(ins[k].getAttribute("data-l"))]; novos.push({cod:l.cod,medida:medidaDe(l.id_tamanho),corNome:corNome,qtd:q,nome:p.nome||""}); }
+      if(!novos.length){ msgEm("rrPickMsg","#b91c1c","Informe a quantidade de pelo menos um tamanho."); return; }
+      document.getElementById("rrPickOk").disabled=true; msgEm("rrPickMsg","#6b7686","Adicionando…");
+      salvarRecebido(true,novos).then(function(ok){ var bt=document.getElementById("rrPickOk"); if(bt) bt.disabled=false; });
+    });
+  };
+  window.__rrPickVoltar=function(){ listaPickerRec(""); };
 
   // ---------- Avisos ----------
   function carregarAvisos(){

@@ -1502,6 +1502,8 @@ export const api = {
   acessosLojaEnviarWhats: (tipo: "cliente" | "rep", id: string, telefone: string, senha: string) => jsonPost("/api/acessos-loja/enviar-whatsapp", { tipo, id, telefone, senha }).then((r) => j<{ ok?: boolean; motivo?: string; error?: string; msg?: string }>(r)),
   acessosLojaBloquear: (tipo: "cliente" | "rep", id: string, bloquear: boolean) => jsonPost("/api/acessos-loja/bloquear", { tipo, id, bloquear }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<{ itens: VisItem[] }>(r)),
+  visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
   pausaMotivosTodos: () =>
     fetch(`/api/pausas/motivos/todos`).then((r) => j<{ id: string; nome: string; ativo: boolean; setores: string[] }[]>(r)),
@@ -2504,3 +2506,5 @@ export type DiagAcessos = {
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
 };
+
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };

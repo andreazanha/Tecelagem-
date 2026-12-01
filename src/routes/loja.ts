@@ -1603,11 +1603,11 @@ loja.get("/rep-recebidos", async (c) => {
 type ItemConf = { id: string; produto: string | null; ref: string | null; cor: string | null; cod_cor: number | null; tamanho: string | null; erp_tam: string | null; qtd: number; valor_unit: number | null };
 async function carregarConf(env: Env, id: string, repId: string) {
   return await env.DB.prepare(
-    `SELECT id, COALESCE(cliente_nome,'') AS cliente, COALESCE(cliente_cnpj,'') AS cnpj, COALESCE(valor_total,0) AS total, created_at, COALESCE(erp_sync_status,'') AS sync,
+    `SELECT id, cliente_id, COALESCE(cliente_nome,'') AS cliente, COALESCE(cliente_cnpj,'') AS cnpj, COALESCE(valor_total,0) AS total, created_at, COALESCE(erp_sync_status,'') AS sync,
             COALESCE(rep_conf_fase,'') AS fase, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs,
             reserva_expira_em AS expira, reserva_perdida_em AS perdida
        FROM pedidos WHERE id=? AND canal='loja_b2b' AND rep_resp_id=? LIMIT 1`
-  ).bind(id, repId).first<{ id: string; cliente: string; cnpj: string; total: number; created_at: string | null; sync: string; fase: string; prazo: string; forma: string; obs: string; expira: string | null; perdida: string | null }>();
+  ).bind(id, repId).first<{ id: string; cliente_id: string | null; cliente: string; cnpj: string; total: number; created_at: string | null; sync: string; fase: string; prazo: string; forma: string; obs: string; expira: string | null; perdida: string | null }>();
 }
 async function itensConf(env: Env, id: string): Promise<ItemConf[]> {
   return ((await env.DB.prepare("SELECT id, produto, ref, cor_grade AS cor, cod_cor, tamanho, erp_tamanho AS erp_tam, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid").bind(id).all<ItemConf>()).results) || [];
@@ -1626,13 +1626,15 @@ loja.get("/rep-recebido", async (c) => {
     await c.env.DB.prepare("UPDATE pedidos SET rep_conf_fase='conferindo' WHERE id=? AND erp_sync_status='conferencia' AND COALESCE(rep_conf_fase,'')<>'conferindo'").bind(id).run().catch(() => {});
     p = { ...p, fase: "conferindo" };
   }
+  const cliReg = p.cliente_id ? await c.env.DB.prepare("SELECT loja_regiao, uf FROM clientes WHERE id=?").bind(p.cliente_id).first<{ loja_regiao: string | null; uf: string | null }>().catch(() => null) : null;
+  const regiao = regiaoDoCliente(cliReg?.loja_regiao, cliReg?.uf);
   const itens = (await itensConf(c.env, id)).map((i) => {
     const q = Number(i.qtd) || 0, vu = Number(i.valor_unit) || 0;
     return { id: i.id, produto: String(i.produto || ""), ref: String(i.ref || ""), cor: String(i.cor || ""), tamanho: String(i.tamanho || ""), qtd: q, valor_unit: vu, valor_total: Math.round(q * vu * 100) / 100 };
   });
   const pendente = p.sync === "conferencia";
   return c.json({
-    ok: true, id: p.id, numero: numeroCurto(p.id), cliente: p.cliente, cnpj: p.cnpj, data: p.created_at, pendente,
+    ok: true, id: p.id, numero: numeroCurto(p.id), cliente: p.cliente, cnpj: p.cnpj, data: p.created_at, pendente, regiao,
     status: pendente ? (p.fase === "conferindo" ? "conferindo" : "aguardando") : p.sync === "cancelado" ? "cancelado" : "enviado",
     label: pendente ? LABEL_CONF(p.fase) : p.sync === "cancelado" ? "Cancelado" : "Enviado à Big Tricot",
     cod_prazo: p.prazo, forma_desc: p.forma, observacao: p.obs,
@@ -1641,13 +1643,34 @@ loja.get("/rep-recebido", async (c) => {
   });
 });
 
-// SALVAR a conferência: quantidades (0 = remove o item) e condições comerciais (forma de pagamento / observação).
-// O preço unitário NÃO muda aqui (continua o da região do cliente, já gravado). Se aumentar quantidade e a reserva
-// estiver ativa, a trava atômica de estoque é refeita; sem saldo → desfaz e avisa. Pedido não é enviado à Big.
+// Preço autoritativo do catálogo por (código | medida) e região — mesma fonte do /pedido (gerarCatalogoSite). Só leitura.
+async function precosPorMedida(env: Env): Promise<Map<string, { sul: number; norte: number }>> {
+  const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
+  const m = new Map<string, { sul: number; norte: number }>();
+  try {
+    const catal = await gerarCatalogoSite(env);
+    const medDoTam = new Map<string, string>();
+    for (const t of (catal.banco_tamanhos || [])) medDoTam.set(String((t as { id?: unknown }).id), String((t as { medida?: unknown; nome?: unknown }).medida || (t as { nome?: unknown }).nome || ""));
+    type LinhaCat = { cod?: string; id_tamanho?: string; sul?: number; norte?: number };
+    type ProdCat = { grupos?: { linhas?: LinhaCat[] }[] };
+    for (const p of (catal.produtos as ProdCat[]) || []) for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
+      const med = medDoTam.get(String(l.id_tamanho || "")) || "";
+      m.set(norm(l.cod) + "|" + normMed(med), { sul: Number(l.sul) || 0, norte: Number(l.norte) || 0 });
+    }
+  } catch { /* sem preço → o produto novo é recusado abaixo */ }
+  return m;
+}
+
+// SALVAR a conferência: quantidades (0 = remove), PRODUTOS NOVOS e condições comerciais (forma de pagamento / observação).
+// Produto novo: o servidor resolve cor/tamanho do Syntech e o PREÇO pela região do cliente (nunca confia no navegador),
+// recusa produto de visibilidade restrita e soma na linha existente quando é o mesmo produto/cor/tamanho. Se a reserva
+// estiver ativa, a trava atômica de estoque é refeita; sem saldo → desfaz tudo e avisa. Pedido não é enviado à Big.
 loja.post("/rep-recebido-salvar", async (c) => {
   const rep = await repLogado(c);
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
-  const b = await c.req.json<{ id?: string; itens?: { id?: string; qtd?: number | string }[]; cod_prazo?: string; forma_desc?: string; observacao?: string }>().catch(() => ({} as { id?: string; itens?: { id?: string; qtd?: number | string }[]; cod_prazo?: string; forma_desc?: string; observacao?: string }));
+  type NovoIn = { cod?: string; medida?: string; corNome?: string; qtd?: number | string; nome?: string };
+  type Corpo = { id?: string; itens?: { id?: string; qtd?: number | string }[]; novos?: NovoIn[]; cod_prazo?: string; forma_desc?: string; observacao?: string };
+  const b = await c.req.json<Corpo>().catch(() => ({} as Corpo));
   const id = String(b.id || "").trim();
   const p = id ? await carregarConf(c.env, id, rep.id) : null;
   if (!p) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
@@ -1655,9 +1678,51 @@ loja.post("/rep-recebido-salvar", async (c) => {
   const atuais = await itensConf(c.env, id);
   const novaQtd = new Map<string, number>();
   for (const it of Array.isArray(b.itens) ? b.itens : []) { const k = String(it.id || ""); const q = Math.max(0, Math.trunc(Number(it.qtd) || 0)); if (k) novaQtd.set(k, q); }
-  const finais = atuais.map((i) => ({ ...i, qtd: novaQtd.has(i.id) ? (novaQtd.get(i.id) as number) : Number(i.qtd) || 0 })).filter((i) => i.qtd > 0);
-  if (!finais.length) return c.json({ erro: "sem_itens", msg: "O pedido ficaria sem itens. Use \"Cancelar pedido\" se não for seguir." }, 400);
-  const total = Math.round(finais.reduce((s, i) => s + i.qtd * (Number(i.valor_unit) || 0), 0) * 100) / 100;
+  const finais: ItemConf[] = atuais.map((i) => ({ ...i, qtd: novaQtd.has(i.id) ? (novaQtd.get(i.id) as number) : Number(i.qtd) || 0 }));
+
+  // ── produtos NOVOS ──
+  const inseridos: ItemConf[] = [];
+  const novosIn = (Array.isArray(b.novos) ? b.novos : []).filter((n) => Math.trunc(Number(n.qtd) || 0) > 0).slice(0, 60);
+  if (novosIn.length) {
+    const cli = p.cliente_id ? await c.env.DB.prepare("SELECT loja_regiao, uf FROM clientes WHERE id=?").bind(p.cliente_id).first<{ loja_regiao: string | null; uf: string | null }>().catch(() => null) : null;
+    const regiao = regiaoDoCliente(cli?.loja_regiao, cli?.uf);
+    const ocultos = await refsOcultos(c.env);
+    const precos = await precosPorMedida(c.env);
+    const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
+    const erros: string[] = [];
+    for (const n of novosIn) {
+      const ref = String(n.cod || "").trim(), medida = String(n.medida || "").trim(), corNome = String(n.corNome || "").trim();
+      const qtd = Math.max(0, Math.trunc(Number(n.qtd) || 0));
+      if (!ref || !qtd) continue;
+      if (refOculta(ocultos, ref)) { erros.push(`Produto ${ref} não está disponível no catálogo.`); continue; }
+      const row = await c.env.DB.prepare("SELECT cores, tamanhos FROM erp_produtos WHERE ref = ?").bind(ref).first<{ cores: string | null; tamanhos: string | null }>().catch(() => null);
+      if (!row) { erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`); continue; }
+      let cores: CorErp[] = [], tamanhos: TamErp[] = [];
+      try { const a = JSON.parse(row.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* ignora */ }
+      try { const a = JSON.parse(row.tamanhos || "[]"); if (Array.isArray(a)) tamanhos = a; } catch { /* ignora */ }
+      const tam = tamanhos.find((t) => norm(t.medida) === norm(medida) || norm(t.tamanho) === norm(medida));
+      let erpTam = medida;
+      if (tam && (tam.tamanho || tam.medida)) erpTam = String(tam.tamanho || tam.medida).trim();
+      else if (tamanhos[0] && (tamanhos[0].tamanho || tamanhos[0].medida)) erpTam = String(tamanhos[0].tamanho || tamanhos[0].medida).trim();
+      if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
+      const cor = cores.find((cc) => norm(cc.nome) === norm(corNome));
+      if (!cor || cor.numero == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
+      const pr = precos.get(norm(ref) + "|" + normMed(medida));
+      const preco = pr ? (regiao === "norte" ? pr.norte : pr.sul) : 0;
+      if (!(preco > 0)) { erros.push(`Produto ${ref} (${medida}) está sem preço no catálogo.`); continue; }
+      const preco2 = Math.round(preco * 100) / 100;
+      // mesmo produto/cor/tamanho já no pedido → soma na linha
+      const ja = finais.find((f) => norm(f.ref) === norm(ref) && norm(f.cor) === norm(corNome) && normMed(f.tamanho) === normMed(medida));
+      if (ja) { ja.qtd = (Number(ja.qtd) || 0) + qtd; continue; }
+      const novo: ItemConf = { id: uid(), produto: String(n.nome || ref).slice(0, 120), ref, cor: corNome, cod_cor: Number(cor.numero), tamanho: medida, erp_tam: erpTam, qtd, valor_unit: preco2 };
+      inseridos.push(novo); finais.push(novo);
+    }
+    if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Não consegui adicionar: " + [...new Set(erros)].join(" "), detalhe: [...new Set(erros)] }, 422);
+  }
+
+  const finaisOk = finais.filter((i) => (Number(i.qtd) || 0) > 0);
+  if (!finaisOk.length) return c.json({ erro: "sem_itens", msg: "O pedido ficaria sem itens. Use \"Cancelar pedido\" se não for seguir." }, 400);
+  const total = Math.round(finaisOk.reduce((s, i) => s + (Number(i.qtd) || 0) * (Number(i.valor_unit) || 0), 0) * 100) / 100;
   const prazo = String(b.cod_prazo ?? p.prazo).trim().slice(0, 20), forma = String(b.forma_desc ?? p.forma).trim().slice(0, 120), obs = String(b.observacao ?? p.obs).trim().slice(0, 400);
 
   const reservar = (await flagLigado(c.env, FLAG_RESERVAS)) && !p.perdida && !!p.expira; // só refaz a reserva se ela ainda está ativa
@@ -1665,26 +1730,31 @@ loja.post("/rep-recebido-salvar", async (c) => {
   const stmts: D1PreparedStatement[] = [];
   for (const i of atuais) {
     const f = finais.find((x) => x.id === i.id);
-    if (!f) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=?").bind(i.id, id));
-    else if (f.qtd !== (Number(i.qtd) || 0)) stmts.push(c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=?").bind(f.qtd, i.id, id));
+    if (!f || (Number(f.qtd) || 0) <= 0) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=?").bind(i.id, id));
+    else if ((Number(f.qtd) || 0) !== (Number(i.qtd) || 0)) stmts.push(c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=?").bind(Number(f.qtd) || 0, i.id, id));
+  }
+  for (const n of inseridos) {
+    stmts.push(c.env.DB.prepare("INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, cod_cor, tamanho, erp_tamanho, qtd, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?, 'unico')")
+      .bind(n.id, id, n.produto, n.ref, n.cor, n.cod_cor, n.tamanho, n.erp_tam, Number(n.qtd) || 0, Number(n.valor_unit) || 0));
   }
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=?, loja_cod_prazo=?, loja_forma_desc=?, observacao=? WHERE id=? AND erp_sync_status='conferencia'").bind(total, prazo || null, forma || null, obs || null, id));
   let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
-  if (reservar) { const rr = await montar(finais); alvo = rr.alvo; stmts.push(...rr.stmts); }
+  if (reservar) { const rr = await montar(finaisOk); alvo = rr.alvo; stmts.push(...rr.stmts); }
   await c.env.DB.batch(stmts);
   const faltas = alvo.length ? await faltasDaReserva(c.env, id, alvo) : [];
   if (faltas.length) {
-    // desfaz: volta as quantidades antigas e refaz a reserva antiga (a do próprio pedido sempre cabe)
+    // desfaz: remove os produtos novos, volta as quantidades antigas e refaz a reserva antiga (a do próprio pedido sempre cabe)
     const volta: D1PreparedStatement[] = [];
+    for (const n of inseridos) volta.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=?").bind(n.id, id));
     for (const i of atuais) {
       volta.push(c.env.DB.prepare("INSERT OR REPLACE INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, cod_cor, tamanho, erp_tamanho, qtd, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?, 'unico')").bind(i.id, id, i.produto, i.ref, i.cor, i.cod_cor, i.tamanho, i.erp_tam, Number(i.qtd) || 0, Number(i.valor_unit) || 0));
     }
     volta.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=? WHERE id=?").bind(Number(p.total) || 0, id));
     const rr = await montar(atuais); volta.push(...rr.stmts);
     await c.env.DB.batch(volta).catch(() => {});
-    return c.json({ erro: "sem_estoque", msg: "Não há estoque suficiente para aumentar essas quantidades agora. Nada foi alterado.", faltas }, 409);
+    return c.json({ erro: "sem_estoque", msg: "Não há estoque suficiente para essas quantidades agora. Nada foi alterado.", faltas }, 409);
   }
-  return c.json({ ok: true, total, pecas: finais.reduce((s, i) => s + i.qtd, 0), msg: "Alterações salvas." });
+  return c.json({ ok: true, total, pecas: finaisOk.reduce((s, i) => s + (Number(i.qtd) || 0), 0), msg: "Alterações salvas." });
 });
 
 // CONFIRMAR (envia oficialmente à Big) ou CANCELAR o pedido recebido. Confirmar revalida a disponibilidade (mesma trava
