@@ -1865,6 +1865,32 @@ loja.post("/rep-liberar-acesso", async (c) => {
   return c.json({ ok: true, nome: cli.fantasia || cli.nome || "", cnpj: doc, senha, whatsapp: soDigitos(cli.whatsapp) || soDigitos(cli.telefone), loja: "https://pedidos.bigtricot.com.br/" + (codLink ? "?r=" + encodeURIComponent(codLink) + "&m=pedido" : "") });
 });
 
+// FICHA CADASTRAL do cliente da carteira do rep — SÓ LEITURA (não altera nada, não toca no Syntech). Cada rep vê só a própria carteira.
+loja.get("/rep-cliente-ficha", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const id = String(c.req.query("id") || "").trim();
+  const cli = id ? await c.env.DB.prepare(
+    "SELECT id, nome, razao_social, fantasia, cnpj, inscricao_estadual, contato, telefone, whatsapp, email, endereco, numero, complemento, bairro, cep, cidade, uf, representante, " +
+    "COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, loja_regiao, COALESCE(loja_cod_prazo,'') AS loja_cod_prazo, COALESCE(loja_status,'') AS loja_status, " +
+    "COALESCE(bloqueado,0) AS bloqueado, CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha, created_at FROM clientes WHERE id=? LIMIT 1"
+  ).bind(id).first<Record<string, string | number | null>>() : null;
+  if (!cli) return c.json({ erro: "nao_encontrado", msg: "Cliente não encontrado." }, 404);
+  if (!(await repVeCliente(c.env, rep.id, String(cli.rep_codigo || ""), String(cli.representante || "")))) return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  const prazo = cli.loja_cod_prazo ? await c.env.DB.prepare("SELECT descricao FROM erp_prazos WHERE codigo=? LIMIT 1").bind(String(cli.loja_cod_prazo)).first<{ descricao: string }>().catch(() => null) : null;
+  const t = (v: unknown) => String(v ?? "").trim();
+  return c.json({
+    ok: true,
+    id: cli.id, codigo_erp: t(cli.codigo_erp), razao_social: t(cli.razao_social) || t(cli.nome), fantasia: t(cli.fantasia), cnpj: t(cli.cnpj), inscricao_estadual: t(cli.inscricao_estadual),
+    responsavel: t(cli.contato), telefone: t(cli.telefone), whatsapp: t(cli.whatsapp), email: t(cli.email),
+    endereco: t(cli.endereco), numero: t(cli.numero), complemento: t(cli.complemento), bairro: t(cli.bairro), cep: t(cli.cep), cidade: t(cli.cidade), uf: t(cli.uf),
+    representante: t(cli.representante), tabela_precos: regiaoDoCliente(String(cli.loja_regiao || ""), String(cli.uf || "")) === "norte" ? "Norte / Nordeste" : "Sul / Sudeste / Centro-Oeste",
+    condicoes_pagamento: prazo?.descricao || (cli.loja_cod_prazo ? "Código " + t(cli.loja_cod_prazo) : ""),
+    bloqueado: Number(cli.bloqueado) === 1, liberado: clienteLiberado(String(cli.codigo_erp || ""), String(cli.loja_status || ""), String(cli.rep_codigo || ""), String(cli.representante || "")), tem_senha: Number(cli.tem_senha) === 1,
+    cadastrado_em: t(cli.created_at),
+  });
+});
+
 // DIAGNÓSTICO do RISCADO da Edição Limitada (HTML, público gated por ?k=). Fica aqui (em
 // /api/loja/) porque no domínio do catálogo só esses caminhos chegam no worker — e aqui não
 // há sessão do sistema. Mostra, por peça EL: preço CHEIO (sul0), COM desconto (sul), % e se
