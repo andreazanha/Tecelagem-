@@ -19,6 +19,7 @@ import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
+import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
 import { refsOcultos, refOculta } from "../produto-visibilidade";
 
@@ -92,6 +93,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
     `SELECT c.id, c.nome, c.fantasia, c.cnpj, c.cidade, c.uf, c.loja_regiao, COALESCE(c.codigo_erp,'') AS codigo_erp,
             COALESCE(c.rep_codigo,'') AS rep_codigo, COALESCE(c.representante,'') AS representante,
             COALESCE(c.loja_status,'') AS loja_status, COALESCE(c.bloqueado,0) AS bloqueado,
+            CASE WHEN COALESCE(c.senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha,
             (SELECT MAX(COALESCE(p.created_at, p.data_pedido)) FROM pedidos p
                WHERE p.canal='loja_b2b'
                  AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(p.cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')
@@ -101,13 +103,14 @@ async function carteiraDoRep(env: Env, repNome: string) {
       WHERE ${filtro}
       ORDER BY c.nome`
   );
-  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
+  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
   return results.map((r) => ({
     id: r.id, nome: r.nome, fantasia: r.fantasia, cnpj: r.cnpj, cidade: r.cidade, uf: r.uf,
     regiao: regiaoDoCliente(r.loja_regiao, r.uf),
     liberado: clienteLiberado(r.codigo_erp, r.loja_status, r.rep_codigo, r.representante),
     status: (r.codigo_erp || r.rep_codigo || r.representante) ? "aprovado" : (r.loja_status || ""),
     bloqueado: Number(r.bloqueado) === 1,
+    tem_senha: Number(r.tem_senha) === 1,
     ultimo_pedido: r.ultimo_pedido || null,
   }));
 }
@@ -225,10 +228,10 @@ loja.post("/entrar", async (c) => {
   if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
 
   const cli = await c.env.DB.prepare(
-    "SELECT nome, cnpj, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
+    "SELECT nome, cnpj, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, COALESCE(senha_temporaria,0) AS senha_temporaria, " +
     "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes " +
     "WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ? AND COALESCE(cnpj,'') <> '' LIMIT 1"
-  ).bind(semZeros(cnpjDig)).first<{ nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
+  ).bind(semZeros(cnpjDig)).first<{ senha_temporaria: number; nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
 
   // SEGURANÇA (item 8): mesma resposta genérica para "CNPJ não existe" e "senha errada" — não
   // revela se o CNPJ está cadastrado (evita descobrir clientes por tentativa). Mantém o convite a
@@ -251,7 +254,7 @@ loja.post("/entrar", async (c) => {
   const tokenSess = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj) || cnpjDig, cli.nome || null);
   c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
   return c.json({
-    ok: true, sessao: tokenSess, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, sessao: tokenSess, nome: cli.nome || "", trocar_senha: okIndividual && !okPadrao && Number(cli.senha_temporaria) === 1, cnpj: soDigitos(cli.cnpj) || cnpjDig, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });
@@ -266,14 +269,14 @@ loja.get("/sessao", async (c) => {
   const cnpjDig = s.ref;
   if (cnpjDig.length < 11) return c.json({ ok: false });
   const cli = await c.env.DB.prepare(
-    "SELECT nome, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
+    "SELECT nome, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, COALESCE(senha_temporaria,0) AS senha_temporaria, " +
     "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ nome: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
+  ).bind(cnpjDig).first<{ senha_temporaria: number; nome: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
   // Não exige mais senha_hash: com a senha padrão, o cliente pode nem ter senha individual.
   if (!cli || Number(cli.bloqueado) === 1) return c.json({ ok: false });
   return c.json({
-    ok: true, nome: cli.nome || "", cnpj: cnpjDig, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, nome: cli.nome || "", cnpj: cnpjDig, trocar_senha: Number(cli.senha_temporaria) === 1, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });
@@ -340,14 +343,15 @@ loja.post("/definir-senha", async (c) => {
     }
   }
 
+  if (cli.senha_hash && (await conferirSenha(nova, cli.senha_hash))) return c.json({ erro: "senha_igual", msg: "Escolha uma senha diferente da provisória." }, 400);
   const hash = await hashSenha(nova);
   // Se veio pelo LINK (token = o gestor confirmou que é cliente nosso), já LIBERA junto.
   const viaToken = token.length >= 10;
   const statusFinal = viaToken && String(cli.loja_status) !== "recusado" ? "aprovado" : ((cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""));
   if (viaToken && String(cli.loja_status) !== "recusado") {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, loja_status='aprovado', senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, cli.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, loja_status='aprovado', senha_atualizada_em=datetime('now'), senha_temporaria=0 WHERE id=?").bind(hash, cli.id).run();
   } else {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, cli.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), senha_temporaria=0 WHERE id=?").bind(hash, cli.id).run();
   }
   // Token de link é de USO ÚNICO: some depois de criar a senha (não reaproveita o mesmo link).
   if (viaToken) await c.env.DB.prepare("UPDATE clientes SET acesso_token=NULL WHERE id=?").bind(cli.id).run().catch(() => {});
@@ -416,7 +420,8 @@ loja.post("/rep-entrar", async (c) => {
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
   c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
-  return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  const tmpRep = okIndividual && !okPadrao ? await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null) : null;
+  return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpRep?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Recarregar a sessão do rep (sem senha): devolve a carteira atualizada.
@@ -429,7 +434,8 @@ loja.get("/rep-carteira", async (c) => {
   ).bind(id).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
   // Não exige mais senha_hash: com a senha padrão, o rep pode nem ter senha individual.
   if (!rep || Number(rep.ativo) === 0) return c.json({ ok: false });
-  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
+  const tmpR2 = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null);
+  return c.json({ ok: true, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpR2?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
 // Vendas do representante (mini painel): soma por mês dos últimos 6 meses + KPIs do mês
@@ -504,8 +510,11 @@ loja.post("/rep-definir-senha", async (c) => {
     rep = { id: r.id, nome: r.nome, email: r.email, senha_hash: r.senha_hash };
   } else {
     const email = String(b.email || "").trim().toLowerCase();
-    if (!email) return c.json({ erro: "email_invalido", msg: "Informe o e-mail." }, 400);
-    rep = await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1").bind(email).first();
+    const sessR = !email ? await sessaoLoja(c) : null;
+    if (!email && !(sessR && sessR.tipo === "rep")) return c.json({ erro: "email_invalido", msg: "Informe o e-mail." }, 400);
+    rep = email
+      ? await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1").bind(email).first()
+      : await c.env.DB.prepare("SELECT id, nome, email, senha_hash FROM representantes WHERE id=? LIMIT 1").bind(sessR!.ref).first();
     if (!rep) return c.json({ erro: "rep_nao_encontrado", msg: "E-mail não encontrado." }, 404);
     // SEM self-service pelo e-mail: quem já tem senha só troca sabendo a senha atual. Quem esqueceu
     // redefine SEMPRE pelo LINK (token) enviado por e-mail via /rep-esqueci — nunca só com o e-mail
@@ -518,8 +527,9 @@ loja.post("/rep-definir-senha", async (c) => {
       if (!(await conferirSenha(String(b.senha_atual || ""), rep.senha_hash))) return c.json({ erro: "senha_invalida", msg: "Senha atual incorreta. Para redefinir, use o link enviado no seu e-mail." }, 401);
     }
   }
+  if (rep.senha_hash && (await conferirSenha(nova, rep.senha_hash))) return c.json({ erro: "senha_igual", msg: "Escolha uma senha diferente da provisória." }, 400);
   const hash = await hashSenha(nova);
-  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now') WHERE id=?").bind(hash, rep.id).run();
+  await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), senha_temporaria=0 WHERE id=?").bind(hash, rep.id).run();
   // Token de link é de USO ÚNICO: some depois de criar a senha.
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   // Cria a SESSÃO e devolve o token (igual ao login) — p/ funcionar no iframe do iPhone (sem cookie).
@@ -886,12 +896,17 @@ loja.post("/pedido", async (c) => {
 
   // 1) cliente pelo CNPJ (comparando só os dígitos), não bloqueado E liberado (aprovado)
   const cli = await c.env.DB.prepare(
-    "SELECT id, nome, cnpj, loja_regiao, uf, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status FROM clientes " +
+    "SELECT id, nome, cnpj, loja_regiao, uf, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_temporaria,0) AS senha_temporaria, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ id: string; nome: string | null; cnpj: string | null; loja_regiao: string | null; uf: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
+  ).bind(cnpjDig).first<{ senha_temporaria: number; id: string; nome: string | null; cnpj: string | null; loja_regiao: string | null; uf: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
+  if (!ehRep && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
+  if (ehRep) {
+    const tmp = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(sess.ref).first<{ t: number }>().catch(() => null);
+    if (Number(tmp?.t) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de montar pedidos." }, 403);
+  }
   // Representante só monta pedido pra cliente da CARTEIRA dele (defesa no servidor, não só na tela).
   if (ehRep && !(await repVeCliente(c.env, sess.ref, cli.rep_codigo, cli.representante))) {
     return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
@@ -1406,11 +1421,20 @@ loja.post("/cadastro", async (c) => {
     ).bind(uid(), campos.nome, campos.fantasia, campos.cnpj, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash).run();
   }
   {
+    // Cadastro feito pelo LINK de um representante: o cliente já entra APROVADO e na carteira dele (igual ao cliente que o
+    // próprio rep cadastra). Não pega cliente que já é do Syntech nem que seja de OUTRO representante, nem recusado.
     const viaLink = await repPorLink(c.env, s("rep_link"));
     if (viaLink) {
-      await c.env.DB.prepare(
-        "UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo) WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? AND COALESCE(codigo_erp,'')='' AND COALESCE(representante,'')=''"
-      ).bind(viaLink.nome, viaLink.codigo_erp, cnpjDig).run().catch(() => {});
+      const r = await c.env.DB.prepare(
+        "UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo), loja_status='aprovado', loja_regiao=COALESCE(NULLIF(loja_regiao,''), ?), loja_criar_erp=1, origem='rep' " +
+        "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? AND COALESCE(codigo_erp,'')='' " +
+        "AND (COALESCE(TRIM(representante),'')='' OR lower(TRIM(representante))=lower(?)) AND COALESCE(loja_status,'')<>'recusado'"
+      ).bind(viaLink.nome, viaLink.codigo_erp, regiaoDeUF(uf), cnpjDig, viaLink.nome).run().catch(() => null);
+      if (Number((r as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0) > 0) {
+        const tok = await criarSessaoLoja(c.env, "cliente", cnpjDig, nome);
+        c.header("Set-Cookie", setCookieLoja(tok), { append: true });
+        return c.json({ ok: true, aprovado: true, criado: true, sessao: tok, nome, regiao: regiaoDeUF(uf), msg: "Cadastro aprovado! Você já pode montar o seu pedido. O pedido vai primeiro para o seu representante, " + viaLink.nome + "." }, 201);
+      }
     }
   }
   return c.json({ ok: true, pendente: true, criado: true, msg: "Recebemos seu cadastro! 🎉 Você já pode ver o catálogo; os preços e pedidos liberam assim que a Big Tricot aprovar seu acesso." }, 201);
@@ -1805,6 +1829,38 @@ loja.post("/rep-recebido-acao", async (c) => {
     return c.json({ erro: "sem_estoque", msg: "Algumas peças não estão mais disponíveis. Ajuste as quantidades (ou remova o item) e confirme de novo.", faltas }, 409);
   }
   return c.json({ ok: true, msg: "Pedido confirmado e enviado à Big Tricot." });
+});
+
+// O REP libera o acesso de um cliente da CARTEIRA DELE: gera uma senha aleatória (só o hash fica guardado), mostrada UMA vez
+// pra ele repassar pelo WhatsApp DELE (a loja não envia nada). Só cliente liberado, sem senha ainda e com CNPJ único;
+// redefinir senha existente é só da Big. Troca atômica (só grava se ainda não tinha senha) + limite diário + registro.
+loja.post("/rep-liberar-acesso", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const b = await c.req.json<{ cliente_id?: string }>().catch(() => ({} as { cliente_id?: string }));
+  const cli = b.cliente_id ? await c.env.DB.prepare(
+    "SELECT id, nome, fantasia, cnpj, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, " +
+    "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status, COALESCE(senha_hash,'') AS senha_hash FROM clientes WHERE id=? LIMIT 1"
+  ).bind(String(b.cliente_id)).first<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; whatsapp: string; telefone: string; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; senha_hash: string }>() : null;
+  if (!cli) return c.json({ erro: "nao_encontrado", msg: "Cliente não encontrado." }, 404);
+  if (!(await repVeCliente(c.env, rep.id, cli.rep_codigo, cli.representante))) return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Esse cliente está bloqueado. Fale com a Big Tricot." }, 403);
+  if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "O cadastro desse cliente ainda está em análise." }, 403);
+  if (cli.senha_hash) return c.json({ erro: "ja_tem_acesso", msg: "Esse cliente já tem acesso. Para redefinir a senha, fale com a Big Tricot." }, 409);
+  const d = soDigitos(cli.cnpj);
+  if (d.length !== 11 && d.length !== 13 && d.length !== 14) return c.json({ erro: "sem_documento", msg: "Esse cliente está sem CNPJ válido no cadastro. Fale com a Big Tricot." }, 400);
+  const doc = d.length === 13 ? d.padStart(14, "0") : d;
+  const rep2 = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE id<>? AND LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ?").bind(cli.id, semZeros(d)).first<{ n: number }>();
+  if (Number(rep2?.n || 0) > 0) return c.json({ erro: "documento_repetido", msg: "Esse CNPJ está em mais de um cadastro. Fale com a Big Tricot para resolver." }, 409);
+  const lim = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM loja_acesso_log WHERE rep_id=? AND quando >= datetime('now','-1 day')").bind(rep.id).first<{ n: number }>().catch(() => null);
+  if (Number(lim?.n || 0) >= 40) return c.json({ erro: "limite_diario", msg: "Limite diário de liberações atingido. Tente amanhã ou fale com a Big Tricot." }, 429);
+  const senha = gerarSenhaTemporaria();
+  const hash = await hashSenha(senha);
+  const r = await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=1 WHERE id=? AND COALESCE(senha_hash,'')=''").bind(hash, cli.id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ erro: "ja_tem_acesso", msg: "Esse cliente já tem acesso." }, 409);
+  await c.env.DB.prepare("INSERT INTO loja_acesso_log (id, cliente_id, rep_id) VALUES (?,?,?)").bind(uid(), cli.id, rep.id).run().catch(() => {});
+  const codLink = await linkCodigoDoRep(c.env, rep.id).catch(() => "");
+  return c.json({ ok: true, nome: cli.fantasia || cli.nome || "", cnpj: doc, senha, whatsapp: soDigitos(cli.whatsapp) || soDigitos(cli.telefone), loja: "https://pedidos.bigtricot.com.br/" + (codLink ? "?r=" + encodeURIComponent(codLink) + "&m=pedido" : "") });
 });
 
 // DIAGNÓSTICO do RISCADO da Edição Limitada (HTML, público gated por ?k=). Fica aqui (em

@@ -621,6 +621,10 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
 .rr-pick-i{text-align:left; background:#fff; border:1px solid #DCE3EC; border-radius:8px; padding:11px 12px; font:inherit; font-size:14px; font-weight:600; color:#17253F; cursor:pointer}
 .rr-pick-i:hover{border-color:#9fb0c6; background:#f7f9fc}
 .rr-pick-t{font-size:17px; font-weight:800; color:#17253F; margin:12px 0 8px}
+.rp-rowwrap{display:flex; gap:8px; align-items:stretch}
+.rp-rowwrap .rep-row{flex:1 1 auto; min-width:0}
+.rp-acc{align-self:center; flex:0 0 auto; height:44px; color:#0F766E; border-color:#0F766E}
+@media(max-width:560px){ .rp-rowwrap{flex-direction:column} .rp-acc{align-self:stretch} }
 
 
 </style>
@@ -753,7 +757,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         </div>
         <div class="rp-card">
           <div class="rp-ch">Catálogo com opção de pedido</div>
-          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar (a Big aprova). O pedido chega primeiro para você conferir.</div>
+          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar por este link e <b>já entra aprovado</b>, na sua carteira. O pedido chega primeiro para você conferir.</div>
           <input class="rp-link" id="repLinkPedido" readonly value="Carregando…">
           <div class="rp-acts">
             <button class="rp-btn" onclick="__repCopiar('repLinkPedido')">Copiar link</button>
@@ -849,6 +853,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         <div class="rep-dica" style="text-align:center"><b id="repOkNome"></b> já está liberado.<br>Pode montar o pedido agora.</div>
         <div style="display:grid;gap:10px;margin-top:18px">
           <button id="repOkPedido" style="padding:15px;border:0;border-radius:12px;background:#2c3e50;color:#fff;font-size:16px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.5 2.5h2l2.6 12.4a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 2-1.6L23 6H6"/></svg>Novo pedido</button>
+          <button id="repOkAcesso" style="padding:13px;border:1.5px solid #0F766E;border-radius:12px;background:#fff;color:#0F766E;font-size:15px;font-weight:600;cursor:pointer">Liberar acesso ao cliente (senha)</button>
           <button id="repOkFechar" style="padding:13px;border:1.5px solid #d6cfc2;border-radius:12px;background:#fff;color:#5f584e;font-size:15px;font-weight:600;cursor:pointer">Fechar</button>
         </div>
       </div>
@@ -2159,7 +2164,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); }
+        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); }
         else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
@@ -2170,7 +2175,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   document.getElementById("entSenha").addEventListener("keydown",function(e){ if(e.key==="Enter") entrarLoja(); });
 
   // Criar/definir senha (via link de acesso com token, ou trocar depois de logado)
-  var TOKEN_ACESSO="", TOKEN_REP="";
+  var TOKEN_ACESSO="", TOKEN_REP="", TROCA_REP=false;
   function mostrarCriarSenha(nome, cnpjMascara){
     MODO_ESQUECI=false;   // fluxo por token/criação: não é redefinição self-service
     document.getElementById("entView").style.display="none";
@@ -2190,9 +2195,9 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     msg.textContent=""; btn.disabled=true; btn.textContent="Salvando…";
     // Definir senha só pelo LINK (token) do 1º acesso, ou logado (sessão) trocando a própria senha.
     // Não existe mais o modo "redefinir só pelo CNPJ/e-mail sem token" (removido por segurança).
-    var ehRep = !!TOKEN_REP;
+    var ehRep = !!TOKEN_REP || TROCA_REP;
     var url = ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
-    var body = ehRep ? {token:TOKEN_REP, nova:nova} : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
+    var body = ehRep ? (TOKEN_REP ? {token:TOKEN_REP, nova:nova} : {nova:nova}) : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
     fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
@@ -2201,12 +2206,29 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
           MODO_ESQUECI=false;
           try{ history.replaceState(null,"",location.pathname); }catch(e){}
           if(res.j.sessao) setLojaTok(res.j.sessao);
-          if(ehRep){ TOKEN_REP=""; aplicarRep(res.j.rep, res.j.clientes); }
+          if(ehRep){ TOKEN_REP=""; TROCA_REP=false; aplicarRep(res.j.rep, res.j.clientes); }
           else { aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj); }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui salvar a senha."; }
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Salvar e entrar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+  }
+  // SENHA PROVISÓRIA: no 1º acesso a troca é obrigatória (a tela não fecha até criar a senha definitiva).
+  function mostrarTrocaObrigatoria(nome){
+    TOKEN_ACESSO=""; TOKEN_REP="";
+    mostrarCriarSenha(nome, "");
+    document.getElementById("senhaQuem").innerHTML='Olá'+(nome?', <b>'+esc(nome)+'</b>':'')+'! Você entrou com uma <b>senha provisória</b>. Crie agora a sua senha definitiva para continuar.';
+    var v=document.getElementById("snVoltar"); if(v) v.style.display="none";
+    var x=document.getElementById("entFechar"); if(x) x.style.display="none";
+    var ti=document.querySelector("#senhaView > div"); if(ti) ti.textContent="Crie a sua senha";
+  }
+  // Mesma regra para o REPRESENTANTE: senha provisória → troca obrigatória no 1º acesso.
+  function mostrarTrocaRepObrigatoria(nome){
+    TOKEN_REP=""; TOKEN_ACESSO=""; TROCA_REP=true;
+    mostrarCriarSenha(nome, "");
+    document.getElementById("senhaQuem").innerHTML='Olá'+(nome?', <b>'+esc(nome)+'</b>':'')+'! Você entrou com uma <b>senha provisória</b>. Crie agora a sua senha definitiva para continuar.';
+    var v=document.getElementById("snVoltar"); if(v) v.style.display="none";
+    var x=document.getElementById("entFechar"); if(x) x.style.display="none";
   }
   // REMOVIDO por segurança: a função abrirResetSenha e o modo "redefinir sem token" (esqueci:true).
   // Criar/trocar senha agora é SÓ pelo LINK (token) ou logado (sessão). MODO_ESQUECI fica sempre false
@@ -2255,6 +2277,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     __repHome();
     try{ var qsR=new URLSearchParams(location.search); var idR=qsR.get("recebido"); if(idR){ history.replaceState(null,"",location.pathname+"?rep=1"); window.__repAbrirRecebido(idR); } }catch(e){}
     try{ if(!window.__recTimer) window.__recTimer=setInterval(function(){ if(REP && !document.hidden) contarRecebidos(); }, 60000); }catch(e){}
+    if(rep.trocar_senha) mostrarTrocaRepObrigatoria(rep.nome);
   }
   // Mini painel de vendas: busca os números reais do rep e desenha o gráfico de barras.
   function carregarRepVendas(){
@@ -2527,6 +2550,36 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   };
   window.__rrPickVoltar=function(){ listaPickerRec(""); };
 
+  // ---------- Liberar acesso de um cliente da carteira (senha gerada; o rep repassa pelo WhatsApp DELE) ----------
+  function fecharLiberar(){ var o=document.getElementById("rrLibBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+  window.__repLiberar=function(id){
+    var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
+    if(!cli) return;
+    if(!confirm("Liberar o acesso de "+(cli.fantasia||cli.nome||"este cliente")+"?\n\nO sistema gera uma senha que aparece só agora. Você envia ao cliente pelo seu WhatsApp.")) return;
+    jpost("/api/loja/rep-liberar-acesso",{cliente_id:id}).then(function(res){
+      if(!res.ok||!res.j.ok){ alert(res.j.msg||"Não consegui liberar o acesso agora. Tente de novo."); return; }
+      cli.tem_senha=true; try{ desenharCarteira(); }catch(e){}
+      mostrarSenhaLiberada(res.j);
+    }).catch(function(){ alert("Sem conexão. Tente de novo."); });
+  };
+  function mostrarSenhaLiberada(d){
+    fecharLiberar();
+    var NL=String.fromCharCode(10); var txt="Olá! Seu acesso ao catálogo de pedidos da Big Tricot está liberado."+NL+"Acesse: "+d.loja+NL+"CNPJ: "+d.cnpj+NL+"Senha provisória: "+d.senha+NL+"No primeiro acesso você vai criar a sua própria senha.";
+    var tel=String(d.whatsapp||"").replace(/\D/g,""); if(tel && tel.length<=11) tel="55"+tel;
+    var wa="https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(txt);
+    var o=document.createElement("div"); o.id="rrLibBg"; o.className="rr-pick-bg";
+    o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Acesso liberado</b><button type="button" class="rp-btn" id="rrLibX">Fechar</button></div><div class="rr-pick-b">'+
+      '<div class="rr-pick-t">'+esc(d.nome||"Cliente")+'</div>'+
+      '<div class="rr-cond" style="grid-template-columns:1fr"><input readonly value="CNPJ (login): '+esc(d.cnpj)+'"><input readonly id="rrLibSenha" value="Senha provisória: '+esc(d.senha)+'" style="font-family:ui-monospace,Consolas,monospace;font-weight:700"></div>'+
+      '<div class="rr-aviso">Esta senha é <b>provisória</b> e aparece <b>só agora</b>. Envie ao cliente pelo seu WhatsApp: no primeiro acesso ele cria a senha dele. Se perder, peça à Big Tricot para redefinir.</div>'+
+      '<div id="rrLibMsg" class="rp-msg"></div>'+
+      '<div class="rr-acts"><button type="button" class="rp-btn" id="rrLibCopia">Copiar mensagem</button><a class="rp-btn pri" id="rrLibWa" href="'+esc(wa)+'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Abrir meu WhatsApp</a></div>'+
+      '</div></div>';
+    document.body.appendChild(o);
+    document.getElementById("rrLibX").addEventListener("click",fecharLiberar);
+    document.getElementById("rrLibCopia").addEventListener("click",function(){ copiarTexto(txt).then(function(){ msgEm("rrLibMsg","#065f46","Mensagem copiada."); }).catch(function(){ msgEm("rrLibMsg","#b91c1c","Não consegui copiar. Selecione e copie manualmente."); }); });
+  }
+
   // ---------- Avisos ----------
   function carregarAvisos(){
     var box=document.getElementById("repAvisosLista");
@@ -2596,10 +2649,10 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
       var dt=fmtDataCurta(c.ultimo_pedido);
       var ped=dt ? ('<div class="ped">'+calSvg+'Último pedido: <b>'+dt+'</b></div>')
                  : '<div class="ped">'+calSvg+'Sem pedidos ainda</div>';
-      return '<button class="rep-row" onclick="__repCliente(\''+esc(c.id)+'\')">'+
+      return '<div class="rp-rowwrap"><button class="rep-row" onclick="__repCliente(\''+esc(c.id)+'\')">'+
         '<div class="ri"><div class="nm">'+esc(c.nome||c.fantasia||"(sem nome)")+'</div>'+
         '<div class="sub">'+(c.cnpj?esc(c.cnpj):'sem CNPJ')+(cidade?' · '+esc(cidade):'')+'</div>'+ped+'</div>'+
-        '<div class="rr">'+chip+'<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></button>';
+        '<div class="rr">'+chip+'<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></button>'+(c.liberado&&!c.bloqueado&&!c.tem_senha?'<button type="button" class="rp-btn rp-acc" onclick="__repLiberar(\''+esc(c.id)+'\')">Liberar acesso</button>':'')+'</div>';
     }).join("");
   }
   // ---- Meus pedidos do representante (em espera + enviados) ----
@@ -2881,7 +2934,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         btn.disabled=false; btn.textContent="Enviar cadastro";
         if(res.ok && res.j.ok){
           if(res.j.clientes) REP_CLIENTES=res.j.clientes;
-          document.getElementById("repTileCount").textContent=REP_CLIENTES.length+" cliente"+(REP_CLIENTES.length===1?"":"s");
+          var kc2=document.getElementById("rpKpiCli"); if(kc2) kc2.textContent=String(REP_CLIENTES.length);
           var nomeCad=g("rnFant")||g("rnNome")||"Cliente";
           var cnpjCad=(g("rnCnpj")||res.j.cnpj||"").replace(/\D/g,"");
           ["rnNome","rnFant","rnCnpj","rnIe","rnEnd","rnNum","rnBai","rnCep","rnUf","rnCid","rnEmail","rnTel"].forEach(function(id){ var e=document.getElementById(id); if(e) e.value=""; });
@@ -2935,6 +2988,11 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     if(cli){ iniciarPedidoRep(cli); } else { __repSecao("carteira"); }
   });
   document.getElementById("repOkFechar").addEventListener("click",function(){ __repHome(); });
+  document.getElementById("repOkAcesso").addEventListener("click",function(){
+    var dig=String(REP_NOVO_CNPJ||"").replace(/\D/g,""), cli=null;
+    for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].cnpj||"").replace(/\D/g,"")===dig){ cli=REP_CLIENTES[i]; break; } }
+    if(cli){ window.__repLiberar(cli.id); } else { __repSecao("carteira"); }
+  });
   (function(){ var iso=document.getElementById("rnIsento"); if(iso) iso.addEventListener("change",function(){ var ie=document.getElementById("rnIe"); if(ie){ ie.disabled=iso.checked; ie.value=iso.checked?"":ie.value; ie.style.opacity=iso.checked?.5:1; } }); })();
 
   // Cadastro de loja nova (abre dentro do mesmo modal de entrada)
@@ -2969,7 +3027,8 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         btn.disabled=false; btn.textContent="Enviar cadastro";
         if(res.j.ok){
           // Cadastro novo criado: já loga (em análise, sem preços). Senão, mostra a mensagem.
-          if(res.j.criado){ aplicarSessao(body.nome, "sul", false, body.cnpj); }
+          if(res.j.aprovado){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(body.nome, res.j.regiao||"sul", true, body.cnpj); }   // cadastro pelo link do rep: já entra aprovado
+          else if(res.j.criado){ aplicarSessao(body.nome, "sul", false, body.cnpj); }
           else { msg.style.color="#166534"; msg.textContent=res.j.msg||"Cadastro recebido!"; btn.style.display="none"; var grid=document.querySelector("#cadView [style*='grid']"); if(grid) grid.style.display="none"; }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; if(res.j.erro==="ja_cadastrado") setTimeout(mostrarEnt,2200); }
@@ -3070,7 +3129,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     //    Logado → aplica (CNPJ vem do servidor); senão → login (limpa um cache velho, se houver).
     fetch("/api/loja/sessao")
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
+      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
       .catch(function(){ if(!cnpjSalvo()) abrirEntrada(); });
   })();
 })();

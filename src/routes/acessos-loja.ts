@@ -87,7 +87,7 @@ type Tipo = "cliente" | "rep";
 const tipoOk = (t: unknown): t is Tipo => t === "cliente" || t === "rep";
 
 // Senha temporária: 14 caracteres aleatórios (sem 0/O, 1/l/I), com letras e números garantidos.
-function gerarSenhaTemporaria(n = 14): string {
+export function gerarSenhaTemporaria(n = 14): string {
   const letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz", nums = "23456789", todos = letras + nums;
   const sorteia = (max: number) => { const a = new Uint32Array(1); const lim = Math.floor(0x100000000 / max) * max; let x: number; do { crypto.getRandomValues(a); x = a[0]; } while (x >= lim); return x % max; };
   const s: string[] = [letras[sorteia(letras.length)], nums[sorteia(nums.length)]];
@@ -126,7 +126,7 @@ acessosLoja.post("/gerar-senha", async (c) => {
   if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
   // Senha ESCOLHIDA pelo Master (opcional). Sem ela, gera uma aleatória.
   const escolhida = typeof b.senha === "string" && b.senha.length > 0 ? b.senha : "";
-  if (escolhida && (escolhida.length < 8 || escolhida.length > 100 || /[ -]/.test(escolhida))) return c.json({ error: "senha_curta", msg: "A senha precisa ter de 8 a 100 caracteres." }, 400);
+  if (escolhida && (escolhida.length < 8 || escolhida.length > 100 || /[\u0000-\u001f]/.test(escolhida))) return c.json({ error: "senha_curta", msg: "A senha precisa ter de 8 a 100 caracteres." }, 400);
   const cad = await carregar(c.env, b.tipo, b.id);
   if (!cad) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
   if (cad.n.situacao !== "ok" && cad.n.situacao !== "ajustavel") return c.json({ error: "sem_documento", msg: "Esse cadastro não tem CNPJ/CPF válido. Informe o documento primeiro." }, 400);
@@ -134,11 +134,11 @@ acessosLoja.post("/gerar-senha", async (c) => {
   const senha = escolhida || gerarSenhaTemporaria();
   const hash = await hashSenha(senha);
   if (b.tipo === "cliente") {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=1 WHERE id=?").bind(hash, cad.id).run();
     await derrubarSessoes(c.env, "cliente", cad.n.doc);
     await derrubarSessoes(c.env, "cliente", cad.n.doc.replace(/^0+/, ""));
   } else {
-    await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await c.env.DB.prepare("UPDATE representantes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=1 WHERE id=?").bind(hash, cad.id).run();
     await derrubarSessoes(c.env, "rep", cad.id);
   }
   // a senha NÃO é registrada em lugar nenhum; só volta nesta resposta
