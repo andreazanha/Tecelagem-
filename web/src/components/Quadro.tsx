@@ -12,6 +12,7 @@ import { PainelSeparacaoNova } from "./SeparacaoNova";
 import { PainelAprovacaoTecelagem } from "./AprovacaoTecelagem";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
+import { lerCache, gravarCache } from "../cacheTela";
 import { RomaneioModal } from "../pages/Romaneios";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
 
@@ -233,8 +234,9 @@ function tituloSetor(s: string) {
 }
 
 export function Quadro({ cfg }: { cfg: QuadroCfg }) {
-  const [cards, setCards] = useState<CardProducao[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  // Abre já com a última lista deste setor (se houver) e atualiza em seguida — sem piscar.
+  const [cards, setCards] = useState<CardProducao[]>(() => lerCache<CardProducao[]>("producao:" + cfg.setor) ?? []);
+  const [carregando, setCarregando] = useState(() => !lerCache<CardProducao[]>("producao:" + cfg.setor));
   const [aberto, setAberto] = useState<CardProducao | null>(null);
   const [acaoModal, setAcaoModal] = useState<{ cards: CardProducao[]; acao: Acao } | null>(null);
   // Popup de AVISO do PCP (aparece no meio da tela ao INICIAR um card com aviso neste setor).
@@ -256,12 +258,13 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     api
       .listarProducao(cfg.setor)
       // Só atualiza com uma lista válida — nunca esvazia a tela por erro/resposta ruim.
-      .then((d) => { if (Array.isArray(d)) setCards(d); })
+      .then((d) => { if (Array.isArray(d)) { setCards(d); gravarCache("producao:" + cfg.setor, d); } })
       .catch(() => {})
       .finally(() => setCarregando(false));
   }
   useEffect(() => {
-    setCarregando(true);
+    const guardado = lerCache<CardProducao[]>("producao:" + cfg.setor);
+    if (guardado) { setCards(guardado); setCarregando(false); } else { setCards([]); setCarregando(true); }
     recarregar();
   }, [cfg.setor]);
 
