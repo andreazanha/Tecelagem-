@@ -68,8 +68,16 @@ const NAV_SCRIPT: &str = r#"
     function sair(){ try{ ov.remove(); }catch(e){} document.removeEventListener('keydown', onKey, true); }
     function onKey(e){ if(e.key === 'Escape') sair(); }
     fechar.addEventListener('click', sair);
-    bar.appendChild(titulo); bar.appendChild(fechar);
-    ov.appendChild(bar); ov.appendChild(ifr);
+    // Portal (vendas./pedidos.): sem barra separada; o Fechar fica na linha do "Sair", ao lado dele.
+    var portal = false;
+    try { portal = /^(vendas|pedidos)\./.test(new URL(url, location.href).host); } catch(e){}
+    if (portal) {
+      fechar.style.cssText += ';position:fixed;top:13px;right:108px;z-index:2147483647;background:rgba(23,37,63,.01)';
+      ov.appendChild(ifr); ov.appendChild(fechar);
+    } else {
+      bar.appendChild(titulo); bar.appendChild(fechar);
+      ov.appendChild(bar); ov.appendChild(ifr);
+    }
     (document.body || document.documentElement).appendChild(ov);
     document.addEventListener('keydown', onKey, true);
   }
