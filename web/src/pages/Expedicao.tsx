@@ -4,6 +4,7 @@ import { MedidasModal } from "../components/MedidasModal";
 import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal";
 import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
+import { lerCache, gravarCache } from "../cacheTela";
 import "../tecelagem-nova.css";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
@@ -22,8 +23,8 @@ const D = {
 };
 
 export function Expedicao() {
-  const [cards, setCards] = useState<CardExpedicao[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  const [cards, setCards] = useState<CardExpedicao[]>(() => lerCache<CardExpedicao[]>("exp:expedicao") ?? []);
+  const [carregando, setCarregando] = useState(() => !lerCache<CardExpedicao[]>("exp:expedicao"));
   const [busca, setBusca] = useState("");
   const [maxi, setMaxi] = useState(false);
   const [medidas, setMedidas] = useState<CardExpedicao | null>(null);
@@ -32,12 +33,11 @@ export function Expedicao() {
   function recarregar() {
     api
       .listarExpedicao("expedicao")
-      .then((d) => Array.isArray(d) && setCards(d))
+      .then((d) => { if (Array.isArray(d)) { setCards(d); gravarCache("exp:expedicao", d); } })
       .catch(() => {})
       .finally(() => setCarregando(false));
   }
   useEffect(() => {
-    setCarregando(true);
     recarregar();
   }, []);
 

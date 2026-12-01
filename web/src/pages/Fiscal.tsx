@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { api, type CardExpedicao, type Volume } from "../api";
 import { brLong, opCodigo, parseVolumes, totalPeso } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
+import { lerCache, gravarCache } from "../cacheTela";
 import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
 import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
@@ -82,8 +83,8 @@ function montarTextoTransp(c: CardExpedicao, vols: Volume[], peso: number, cub: 
 }
 
 export function Fiscal() {
-  const [cards, setCards] = useState<CardExpedicao[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  const [cards, setCards] = useState<CardExpedicao[]>(() => lerCache<CardExpedicao[]>("exp:fiscal") ?? []);
+  const [carregando, setCarregando] = useState(() => !lerCache<CardExpedicao[]>("exp:fiscal"));
   const [busca, setBusca] = useState("");
   const [maxi, setMaxi] = useState(false);
   const [janela, setJanela] = useState<CardExpedicao | null>(null);
@@ -100,13 +101,13 @@ export function Fiscal() {
       .then((d) => {
         if (!Array.isArray(d)) return;
         setCards(d);
+        gravarCache("exp:fiscal", d);
         setJanela((j) => (j ? d.find((x) => x.pedido_id === j.pedido_id) || null : j)); // janela aberta acompanha os dados novos
       })
       .catch(() => {})
       .finally(() => setCarregando(false));
   }
   useEffect(() => {
-    setCarregando(true);
     recarregar();
   }, []);
 
