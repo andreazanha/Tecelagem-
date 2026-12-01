@@ -6,6 +6,7 @@ import { JanelaPausa } from "../ds/JanelaPausa";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { PainelCorteNova } from "./CorteNova";
+import { PainelCosturaNova } from "./CosturaNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -243,7 +244,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
-  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte") && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura") && !!cfg.painel && !cfg.pcp;
   const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
@@ -524,7 +525,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
                 ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onRecarregar={recarregar} />
                 : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />)
             : cfg.setor === "costura"
-              ? <PainelCostura cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
+              ? <PainelCosturaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
               : cfg.setor === "revisao"
                 ? <PainelRevisao cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
                 : cfg.setor === "estoque"
@@ -1206,119 +1207,6 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
                 {prod.length ? prod.map((c) => linha(c)) : <div className="tecn-vaz">nenhum cortando</div>}
                 <div className="tecn-grh"><span className="tecn-gd" />A cortar <b>({aprod.length})</b></div>
                 {aprod.length ? aprod.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Painel NOVO da Costura (aprovado): 2 colunas — PEDIDOS e REPOSIÇÃO DE ESTOQUE — com a lista
-//    e o botão ✓ Finalizar. Cada card mostra a COSTUREIRA (operador) que está costurando. Finalizar
-//    envia adiante (normal → Revisão; kit → Estoque, comportamento atual). Defeito devolvido pela
-//    Revisão aparece com ↩ Refazer.
-function PainelCostura({ cfg, cards, onAbrir, onAcao }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-}) {
-  const [sel, setSel] = useState<string | null>(null); // costureira filtrada (quadradinho clicado)
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const ehRepOuKit = (c: CardProducao) => ehRep(c) || c.parte === "pronta-entrega";
-  const tagDe = (c: CardProducao): { txt: string; cls: string } => {
-    if (ehRep(c)) return { txt: "REP", cls: "rep" };
-    if (c.parte === "pronta-entrega") return { txt: "KIT", cls: "kit" };
-    const bp = basePart(c.parte);
-    if (bp === "parte-1") return { txt: "P1", cls: "p1" };
-    if (bp === "parte-2") return { txt: "P2", cls: "p2" };
-    return { txt: "UN", cls: "un" };
-  };
-  function dias(d: string | null): { txt: string; cls: string } {
-    if (!d) return { txt: "—", cls: "ok" };
-    const h = new Date(); h.setHours(0, 0, 0, 0);
-    const e = new Date(d.slice(0, 10) + "T00:00:00");
-    const n = Math.round((e.getTime() - h.getTime()) / 86400000);
-    if (isNaN(n)) return { txt: "—", cls: "ok" };
-    if (n < 0) return { txt: `Atr. ${-n}d`, cls: "atr" };
-    if (n === 0) return { txt: "Hoje", cls: "urg" };
-    if (n <= 2) return { txt: `${n}d`, cls: "urg" };
-    if (n <= 5) return { txt: `${n}d`, cls: "prox" };
-    return { txt: `${n}d`, cls: "ok" };
-  }
-
-  // Só o que está EM COSTURA (aguardando/fazendo). Defeito NÃO aparece aqui — fica na Revisão.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo");
-  // Contagem de pedidos por costureira.
-  const contagem = new Map<string, number>();
-  for (const c of naTela) { const k = (c.operador || "").trim() || "—"; contagem.set(k, (contagem.get(k) || 0) + 1); }
-  // Quadradinhos: SEMPRE todas as costureiras cadastradas (cfg.pessoas), mesmo com 0 pedidos, +
-  // qualquer nome que apareça nos cards, + "Sem costureira" se houver card sem dono.
-  const nomesSet = new Set<string>((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean));
-  for (const k of contagem.keys()) if (k !== "—") nomesSet.add(k);
-  const costureiras: [string, number][] = [...nomesSet].sort((a, b) => a.localeCompare(b)).map((n) => [n, contagem.get(n) || 0]);
-  if (contagem.has("—")) costureiras.push(["—", contagem.get("—") || 0]);
-
-  const filtrados = sel ? naTela.filter((c) => ((c.operador || "").trim() || "—") === sel) : naTela;
-  // Ordena por COSTUREIRA (alfabética) para os pedidos de cada uma ficarem juntos, um abaixo do
-  // outro; dentro da mesma costureira, mantém a ordem da fila (prioridade/prazo).
-  const porCostureira = (a: CardProducao, b: CardProducao) => {
-    const na = (a.operador || "").trim().toLowerCase(), nb = (b.operador || "").trim().toLowerCase();
-    if (na !== nb) return na < nb ? -1 : 1;
-    return ordenarFila(a, b);
-  };
-  const grupos = {
-    ped: filtrados.filter((c) => !ehRepOuKit(c)).sort(porCostureira),
-    rep: filtrados.filter(ehRepOuKit).sort(porCostureira),
-  };
-  const COLS: { key: "ped" | "rep"; nome: string; ic: string; cls: string }[] = [
-    { key: "ped", nome: "PEDIDOS", ic: "🪡", cls: "k-ped" },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦", cls: "k-rep" },
-  ];
-
-  const linha = (c: CardProducao) => {
-    const dd = dias(prazoDe(c));
-    const tg = tagDe(c);
-    const kit = c.parte === "pronta-entrega";
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-crow" + (c.status === "fazendo" ? " prod" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-ptag " + tg.cls}>{tg.txt}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{c.status === "fazendo" && <span className="tecn-badge" style={{ marginLeft: 8 }}>🪡 {cfg.fazendoLabel}</span>}</div>
-        <span className="tecn-costchip">👩 {c.operador || "sem costureira"}{kit ? " · estoque" : ""}</span>
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
-        <span className="tecn-act">
-          {podeAcao("enviar") && <button className="tecn-btn fim" onClick={(e) => { e.stopPropagation(); onAcao([c], "enviar"); }}>✓ Finalizar</button>}
-        </span>
-      </div>
-    );
-  };
-
-  return (
-    <div className="tecn">
-      {/* Quadradinhos das costureiras: mostram quantos pedidos cada uma tem; clicar filtra a lista. */}
-      <div className="tecn-costtiles">
-        <button className={"tecn-ctile todas" + (sel === null ? " on" : "")} onClick={() => setSel(null)}>
-          <span className="nm">Todas</span><span className="qt">{naTela.length}</span>
-        </button>
-        {costureiras.map(([nome, qt]) => (
-          <button key={nome} className={"tecn-ctile" + (sel === nome ? " on" : "")} onClick={() => setSel((s) => s === nome ? null : nome)}>
-            <span className="nm">👩 {nome === "—" ? "Sem costureira" : nome}</span><span className="qt">{qt}</span>
-          </button>
-        ))}
-      </div>
-      <div className="tecn-cols tecn-cols-2">
-        {COLS.map((col) => {
-          const l = grupos[col.key];
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
               </div>
             </section>
           );
@@ -3053,27 +2941,27 @@ function EnviarCosturaModal({ card, costureira, onFechar, onEnviar }: {
   // Garante que a costureira do romaneio apareça na lista mesmo se o cadastro não retornar.
   const lista = sel && !pessoas.includes(sel) ? [sel, ...pessoas] : pessoas;
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd kit">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">🪡 Enviar p/ Costura — {num}</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">Enviar para a Costura — {num}</span>
+          <button className="ds-pw-x" title="fechar" onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div className="ds-pw-sub">Romaneio gerado · <b>{num}</b> · {card.cliente_nome || "—"}</div>
+        <div className="ds-pw-b">
+          <div className="ds-field">
+            <label>Costureira que recebe</label>
+            <select value={sel} onChange={(e) => setSel(e.target.value)}>
+              <option value="">— escolher costureira —</option>
+              {lista.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
           </div>
         </div>
-        <div className="pad">
-          <p className="muted" style={{ marginTop: 0 }}>
-            ✓ Romaneio gerado. Enviar <strong>{num} · {card.cliente_nome || "—"}</strong> para a Costura?
-            Escolha a costureira:
-          </p>
-          <select className="input" value={sel} onChange={(e) => setSel(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
-            <option value="">— escolher costureira —</option>
-            {lista.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar}>Agora não</button>
-            <button className="btn btn-primary" disabled={!sel} onClick={() => onEnviar(sel)}>🪡 Enviar p/ Costura</button>
-          </div>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" onClick={onFechar}>Agora não</button>
+          <button className="ds-btn ds-pri" disabled={!sel} onClick={() => onEnviar(sel)}>Enviar para a Costura</button>
         </div>
       </div>
     </div>
