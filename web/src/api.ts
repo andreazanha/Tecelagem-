@@ -474,6 +474,7 @@ export interface CardExpedicao {
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
   cliente_cnpj?: string | null;
   valor_total?: number | string | null;
+  valor_itens?: number | null; // soma (valor unitário × qtd) dos itens do pedido — usado quando o pedido não tem valor_total
   vendedor?: string | null;
   cliente_razao?: string | null;
   cliente_cnpj_cad?: string | null;
