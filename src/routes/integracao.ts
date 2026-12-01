@@ -23,6 +23,7 @@ import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avis
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
+import { refsOcultos, refOculta } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -3273,6 +3274,23 @@ export async function gerarCatalogoSite(env: Env): Promise<{
       for (const u of unificados) produtos.push(u);
     }
   } catch { /* kits: silencioso — nunca derruba o catálogo */ }
+
+  // VISIBILIDADE COMERCIAL (tabela local): modelos exclusivos / private label / uso interno NÃO saem nos catálogos
+  // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale
+  // também para chamadas diretas à API. Tabela vazia = nenhum efeito.
+  try {
+    const ocultos = await refsOcultos(env);
+    if (ocultos.size) {
+      type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
+      for (let i = produtos.length - 1; i >= 0; i--) {
+        const pv = produtos[i] as unknown as { grupos?: GrupoV[] };
+        const gs = (pv.grupos || []).map((g) => ({ ...g, linhas: (g.linhas || []).filter((l) => !refOculta(ocultos, String(l.cod || ""))) })).filter((g) => g.linhas.length > 0);
+        if (!gs.length) { produtos.splice(i, 1); continue; }
+        pv.grupos = gs as unknown as GrupoV[];
+      }
+      for (const k of Object.keys(itens)) if (refOculta(ocultos, k)) delete itens[k];
+    }
+  } catch { /* visibilidade: nunca derruba o catálogo */ }
 
   return {
     banco_cores: [...corPorChave.values()],

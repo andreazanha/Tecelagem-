@@ -279,6 +279,23 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Portal do representante novo + Compartilhar catálogo + Pedidos recebidos (dez/2026, ainda NÃO publicado)** —
+  visual definitivo do portal (`site/loja.html`, azul-marinho/cinza/verde-petróleo, logo Big Tricot) com 8 atalhos e
+  indicadores. **Compartilhar catálogo:** o MESMO catálogo em 2 modos por link do rep (`/?r=CODIGO&m=consulta|pedido`;
+  código em `representantes.link_codigo`): **consulta** = sem login/sem carrinho, preços da região do rep
+  (`/api/loja/consulta-info`, região pelo `ufs` do rep) + botão "Falar com meu representante"; **pedido** = CNPJ+senha,
+  cliente novo/sem rep fica vinculado ao rep do link. **Pedido do CLIENTE agora vai ANTES ao rep responsável**
+  (`erp_sync_status='conferencia'`, a ponte NUNCA puxa; fase aguardando/conferindo; só quando o cliente tem rep
+  responsável ativo e não é vendedor interno — senão fluxo antigo, direto à Big). O rep confere/edita quantidades e
+  condições, cancela ou **confirma** → vira pedido DO REP (`vendedor`=rep, 'pendente', erp_liberado=0, segue a aprovação
+  da Big). Código: `src/loja-rep-conferencia.ts` + endpoints `rep-recebidos/rep-recebido/rep-recebido-salvar/rep-recebido-acao`
+  em `src/routes/loja.ts`; migração 0245. **Reserva:** mesma estrutura (erp_reserva + janela configurada); se vencer
+  durante a conferência, `expirarConferenciasVencidas` (cron 5 min) libera, marca `reserva_perdida_em`, avisa o rep, e ao
+  confirmar a disponibilidade é revalidada pela trava atômica existente (nunca prolonga o prazo). Aviso ao rep:
+  WhatsApp (Z-API) + portal, sem duplicar (`rep_aviso_em`). **Visibilidade comercial:** tabela local
+  `produto_visibilidade` (exclusivo/private_label/interno somem do catálogo, preços, estoque e do pedido — filtro em
+  `gerarCatalogoSite`); tabela vazia = sem efeito; AINDA não há tela para cadastrar (só o servidor).
+
 - **Envio parcial POR COR (PUBLICADO em produção em 30/nov/2026 — v3.1700.0)** — regra e detalhes
   em `docs/14-ENVIO-PARCIAL-POR-PECAS.md` (fonte da verdade). Passos 2 e 3 **feitos em 29/nov, só no
   visual experimental**: a Tecelagem manda uma **cor pronta** pra frente e a **Passadoria recebe** a
