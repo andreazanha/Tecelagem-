@@ -733,7 +733,8 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
 @media(max-width:560px){ .nc-grid>.nc-fld{grid-column:span 12} .nc-b{padding:4px 14px 14px} .nc-win{height:calc(100vh - 90px)} .nc-bus span{display:none} .nc-bus{padding:0 12px} }
 
 /* ===== Selecionar cliente: tabela larga, ações alinhadas, uma só rolagem ===== */
-.wz-win.wz-s2{display:flex; flex-direction:column; height:calc(100vh - 130px); min-height:480px; max-width:1180px}
+.wz-win.wz-s2{display:flex; flex-direction:column; height:calc(100vh - 130px); min-height:480px; width:95vw; max-width:none; position:relative; left:50%; transform:translateX(-50%)}
+@media(max-width:640px){ .wz-win.wz-s2{width:100%; left:0; transform:none} }
 .wz-win.wz-s2 .wz-h, .wz-win.wz-s2 .wz-steps, .wz-win.wz-s2 .wz-f{flex:0 0 auto}
 .wz-win.wz-s2 .wz-b{flex:1 1 auto; min-height:0; display:flex; flex-direction:column; padding-bottom:10px}
 .wz-win.wz-s2 .wz-q, .wz-win.wz-s2 .ec-tools, .wz-win.wz-s2 .ec-filtros, .wz-win.wz-s2 .wz-msg-r{flex:0 0 auto}
