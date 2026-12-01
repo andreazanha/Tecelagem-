@@ -415,3 +415,47 @@
 
 /* Janela de confirmação/aviso SEMPRE acima de qualquer janela interna (ficha, agrupar…) */
 .ds-dlg-bg.ds-dlg-top{ z-index:300; }
+
+/* ===== GESTÃO DE CATÁLOGOS — padrão ERP da Tecelagem (v6 aprovado): compacto, cantos retos, ícones discretos ===== */
+.gcm .tnv-faixa .gc-cat{ display:inline-flex; align-items:center; gap:0; margin-left:6px; padding:0; background:#ffffff0d; border:1px solid #ffffff33; border-radius:4px; overflow:hidden; }
+.gcm .tnv-faixa .gc-cat>span{ font-size:12px; font-weight:700; color:#dbe4f2; padding:0 9px; height:26px; display:inline-flex; align-items:center; }
+.gcm .tnv-faixa .gc-cat button{ height:26px; padding:0 9px; border:0; border-left:1px solid #ffffff33; background:transparent; color:#fff; font:600 12px inherit; cursor:pointer; }
+.gcm .tnv-faixa .gc-cat button:hover{ background:#ffffff1f; }
+.gcm .gc-tabs{ padding:0 8px; border-bottom:1px solid var(--ds-line); background:#fff; }
+.gcm .gc-tabs button{ height:32px; padding:0 14px; font-size:13px; }
+.gcm .tnv-tools{ padding:6px 10px; gap:8px; flex-wrap:wrap; }
+.gcm .tnv-tools .tnv-search input, .gcm .tnv-tools .tnv-tbtn{ height:28px; border-radius:4px; }
+.gcm .tnv-tbtn{ font-size:12.5px; padding:0 10px; }
+.gc-seg{ display:inline-flex; border:1px solid var(--ds-line); border-radius:4px; overflow:hidden; }
+.gc-seg button{ height:28px; padding:0 12px; border:0; border-right:1px solid var(--ds-line); background:#fff; font:600 12.5px inherit; color:var(--ds-ink); cursor:pointer; }
+.gc-seg button:last-child{ border-right:0; } .gc-seg button.on{ background:var(--ds-teal-soft); color:var(--ds-teal-ink); box-shadow:inset 0 -2px 0 var(--ds-teal); }
+.gc-seg b{ margin-left:5px; font-weight:800; } .gc-seg .r b{ color:var(--ds-red); }
+.gcm .gc-leg{ margin-left:auto; display:flex; gap:12px; font-size:12px; color:var(--ds-muted); align-items:center; }
+.gcm .gc-leg span{ display:inline-flex; gap:4px; align-items:center; }
+/* tabela de modelos */
+.gcm .gc-grid td{ height:30px; padding:0 8px; border-right:1px solid var(--ds-colsep); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gcm .gc-grid td:last-child{ border-right:0; }
+.gcm .gc-grid th{ height:28px; }
+.gcm .gc-grid .c{ text-align:center; }
+.gcm .gc-grid td.gc-t{ padding:1px 2px 1px 6px; }
+.gc-ph{ display:block; width:28px; height:28px; background:#d9d4c8; border-radius:2px; object-fit:cover; }
+.gc-seta{ display:inline-flex; color:var(--ds-muted); margin-right:5px; transition:transform .12s; vertical-align:middle; } .gc-seta.o{ transform:rotate(90deg); }
+.gc-nm{ font-size:13px; }
+.gcm .gc-sit{ font-weight:700; font-size:12.5px; }
+.gc-vi{ display:inline-flex; align-items:center; justify-content:center; width:auto; height:auto; background:none !important; border-radius:0; }
+.gc-ic{ border:0; background:none; color:var(--ds-navy); cursor:pointer; height:24px; width:28px; border-radius:3px; display:inline-flex; align-items:center; justify-content:center; } .gc-ic:hover{ background:var(--ds-hover); }
+.gcm .gc-grid tr.gs>td{ padding:4px 10px 6px 60px; background:#fff !important; height:auto; }
+.gcm .gc-sub{ font-size:12.5px; }
+.gcm .gc-sub th{ height:24px; font-size:11.5px; padding:0 8px; }
+.gcm .gc-sub td{ height:26px; padding:0 8px; }
+/* outras abas e janelas no mesmo padrão: cantos retos, botões 28 px */
+.gcm .gc-bar{ padding:6px 10px; gap:8px; }
+.gcm .gc-bar input{ height:28px; border-radius:4px; }
+.gcm .gc-chip{ height:28px; border-radius:4px; font-size:12.5px; }
+.gc-win{ border-radius:4px; }
+.gc-wh{ height:40px; }
+.gc-win .ds-btn{ border-radius:4px; }
+.gc-win .ds-btn:not(.ds-sm){ height:30px; }
+.gc-nav button{ height:32px; border-radius:3px; }
+.gc-rule, .gc-aviso{ border-radius:4px; }
+.gc-win select, .gc-win input[type=text], .gc-win textarea{ border-radius:4px; }

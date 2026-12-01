@@ -27,7 +27,7 @@ export default function CatalogoConfig({ inicial, onFechar, irAba }: { inicial: 
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="gc-win" role="dialog" aria-label="Configurar catálogo">
         <div className="gc-wh"><b>Configurar catálogo</b>
-          <span style={{ display: "inline-flex", border: "1px solid #ffffff59", borderRadius: 5, overflow: "hidden", marginLeft: 10 }}>
+          <span style={{ display: "inline-flex", border: "1px solid #ffffff59", borderRadius: 4, overflow: "hidden", marginLeft: 10 }}>
             {(["Interno", "Representante", "Cliente"] as Cat[]).map((c) => <button key={c} type="button" onClick={() => setCat(c)} style={{ border: 0, height: 28, padding: "0 14px", font: "600 13px inherit", cursor: "pointer", background: cat === c ? "#fff" : "transparent", color: cat === c ? "var(--ds-navy)" : "#fff" }}>{c}</button>)}
           </span>
           <span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>

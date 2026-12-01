@@ -29,13 +29,15 @@ export default function VisibilidadeAba({ itens, erro, busy, carregar, mudar, mu
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <div className="gc-bar">
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, nome ou código (inclui as variações)" />
-        {([["restritos", "Restritos", nR, "r"], ["publicos", "Públicos", grupos.length - nR, ""], ["todos", "Todos", grupos.length, ""]] as const).map(([k, nm, n, c]) => (
-          <button key={k} type="button" className={"gc-chip " + c + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>{nm} <b>{itens ? n : "…"}</b></button>
-        ))}
-        <button type="button" className="gc-chip" style={{ minWidth: 132, justifyContent: "center" }} onClick={() => setAbertos(tudo ? new Set() : new Set(linhas.map((g) => g.modelo)))}>{tudo ? "Recolher todos" : "Expandir todos"}</button>
-        <button type="button" className="gc-chip" onClick={carregar}>Atualizar</button>
+      <div className="tnv-tools">
+        <label className="tnv-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, nome ou código (inclui as variações)" /></label>
+        <span className="gc-seg">
+          {([["restritos", "Restritos", nR, "r"], ["publicos", "Públicos", grupos.length - nR, ""], ["todos", "Todos", grupos.length, ""]] as const).map(([k, nm, n, c]) => (
+            <button key={k} type="button" className={c + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>{nm}<b>{itens ? n : "…"}</b></button>
+          ))}
+        </span>
+        <button type="button" className="tnv-tbtn" onClick={() => setAbertos(tudo ? new Set() : new Set(linhas.map((g) => g.modelo)))}>{tudo ? "Recolher todos" : "Expandir todos"}</button>
+        <button type="button" className="tnv-tbtn" onClick={carregar}>Atualizar</button>
       </div>
       <div className="tnv-tblbox" style={{ flex: 1, minHeight: 0 }}>
         <div className="tnv-scroll">

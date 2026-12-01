@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type LojaBanner } from "../api";
 import { dialog } from "../ds/dialog";
 
-const inp = { height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" } as const;
+const inp = { height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" } as const;
 const lbl = { display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", margin: "10px 0 4px" } as const;
 
 function situacao(b: LojaBanner): { txt: string; cor: string } {
@@ -68,7 +68,7 @@ export default function BannersAba() {
         <div style={{ overflow: "auto", padding: "12px 18px" }}>
           {!b ? <div className="gc-vazio">Escolha ou crie um banner.</div> : (<>
             <div className="ds-seclab">Editar banner</div>
-            <div onClick={() => fileRef.current?.click()} style={{ border: "2px dashed #b9c3d1", borderRadius: 6, padding: b.img ? 0 : 18, textAlign: "center", color: "var(--ds-muted)", fontWeight: 600, cursor: "pointer", overflow: "hidden", background: "#fff" }}>
+            <div onClick={() => fileRef.current?.click()} style={{ border: "2px dashed #b9c3d1", borderRadius: 4, padding: b.img ? 0 : 18, textAlign: "center", color: "var(--ds-muted)", fontWeight: 600, cursor: "pointer", overflow: "hidden", background: "#fff" }}>
               {b.img ? <img src={b.img} alt="" style={{ width: "100%", display: "block" }} /> : "Clique para enviar a imagem (recomendado 1600×400)"}
             </div>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) enviar(f); e.target.value = ""; }} />

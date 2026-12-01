@@ -8,6 +8,7 @@ import FotosAba from "./FotosAba";
 import CategoriasAba from "./CategoriasAba";
 import BannersAba from "./BannersAba";
 import CatalogoConfig from "../components/CatalogoConfig";
+import { useFotosLoja, prodsDoModelo } from "../components/ModeloCampos";
 import AgruparJanela from "../components/AgruparJanela";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import FichaModelo from "../components/FichaModelo";
@@ -24,13 +25,14 @@ const ICO = {
   cli: <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />,
 };
 const CATALOGOS = [
-  { nome: "Catálogo Interno", ico: ICO.interno, url: "" },
-  { nome: "Catálogo do Representante", ico: ICO.rep, url: "https://vendas.bigtricot.com.br" },
-  { nome: "Catálogo do Cliente", ico: ICO.cli, url: "https://pedidos.bigtricot.com.br" },
+  { nome: "Catálogo Interno", curto: "Interno", ico: ICO.interno, url: "" },
+  { nome: "Catálogo do Representante", curto: "Representante", ico: ICO.rep, url: "https://vendas.bigtricot.com.br" },
+  { nome: "Catálogo do Cliente", curto: "Cliente", ico: ICO.cli, url: "https://pedidos.bigtricot.com.br" },
 ];
 
 export default function GestaoCatalogos() {
   const v = useVisibilidade();
+  const fotos = useFotosLoja();
   const [aba, setAba] = useState<Aba>("produtos");
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
@@ -59,43 +61,48 @@ export default function GestaoCatalogos() {
   const nPen = grupos.filter((g) => ehPendente(g) || ehAguardando(g)).length;
   const nVar = linhas.reduce((a, g) => a + g.itens.length, 0);
   const tudo = linhas.length > 0 && linhas.every((g) => abertos.has(g.modelo));
+  // foto REAL do modelo (a do catálogo: nossa foto se houver, senão a do Syntech)
+  const fotoDe = (g: GrupoModelo): string => { const ps = prodsDoModelo(fotos.prods, g.modelo, v.agrupados); return ps.find((p) => p.foto)?.foto || ps.flatMap((p) => p.cores).find((c) => c.foto)?.foto || ""; };
   const alternar = (m: string) => setAbertos((s) => { const n = new Set(s); if (n.has(m)) n.delete(m); else n.add(m); return n; });
 
   return (
-    <div className="quadro-page tec-nova">
+    <div className="quadro-page tec-nova gcm">
       <div className="tnv tnv-app" style={{ height: "calc(100vh - 150px)", display: "flex", flexDirection: "column" }}>
-        <div className="tnv-faixa"><h1>Gestão de Catálogos</h1><span className="tnv-fsp" /><span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span></div>
-        <div className="gc-cats">
+        <div className="tnv-faixa">
+          <span className="tnv-fic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{ICO.cli}</svg></span>
+          <h1>Gestão de Catálogos</h1>
           {CATALOGOS.map((c, ci) => (
-            <div key={c.nome} className="gc-cat">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{c.ico}</svg>
-              <b>{c.nome}</b>
-              <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setCfgCat(((["Interno", "Representante", "Cliente"] as const)[ci]))}>Configurar</button>
-              <button type="button" className="ds-btn ds-sm ds-sec" onClick={async () => { if (c.url) { window.open(c.url, "_blank"); return; } const e = await abrirCatalogoInterno(); if (e) dialog.erro("Catálogo Interno", e); }}>{c.url ? "Visualizar" : "Abrir"}</button>
-            </div>
+            <span key={c.nome} className="gc-cat" title={c.nome}>
+              <span>{c.curto}</span>
+              <button type="button" onClick={async () => { if (c.url) { window.open(c.url, "_blank"); return; } const e = await abrirCatalogoInterno(); if (e) dialog.erro("Catálogo Interno", e); }}>{c.url ? "Visualizar" : "Abrir"}</button>
+              <button type="button" onClick={() => setCfgCat(((["Interno", "Representante", "Cliente"] as const)[ci]))}>Configurar</button>
+            </span>
           ))}
+          <span className="tnv-fsp" /><span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span>
         </div>
         <div className="gc-tabs">{ABAS.map(([k, nm]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{nm}</button>)}</div>
 
         {aba === "produtos" && (
           <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-            <div className="gc-bar">
-              <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo, referência ou código (inclui variações)" />
-              {([["todos", "Todos", grupos.length, ""], ["publicos", "Públicos", nPub, ""], ["restritos", "Restritos", nRes, "r"], ["pendentes", "Pendentes", nPen, ""]] as const).map(([k, nm, n, c]) => (
-                <button key={k} type="button" className={"gc-chip " + c + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>{nm} <b>{v.itens ? n : "…"}</b></button>
-              ))}
-              <button type="button" className="gc-chip" style={{ minWidth: 132, justifyContent: "center" }} onClick={() => setAbertos(tudo ? new Set() : new Set(linhas.map((g) => g.modelo)))}>{tudo ? "Recolher todos" : "Expandir todos"}</button>
-              <button type="button" className="gc-chip" title="Juntar produtos que são o mesmo modelo" onClick={() => setAgrupando(true)}>Agrupar produtos</button>
+            <div className="tnv-tools">
+              <label className="tnv-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo, referência ou código (inclui variações)" /></label>
+              <span className="gc-seg">
+                {([["todos", "Todos", grupos.length, ""], ["publicos", "Públicos", nPub, ""], ["restritos", "Restritos", nRes, "r"], ["pendentes", "Pendentes", nPen, ""]] as const).map(([k, nm, n, c]) => (
+                  <button key={k} type="button" className={c + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>{nm}<b>{v.itens ? n : "…"}</b></button>
+                ))}
+              </span>
+              <button type="button" className="tnv-tbtn" onClick={() => setAbertos(tudo ? new Set() : new Set(linhas.map((g) => g.modelo)))}>{tudo ? "Recolher todos" : "Expandir todos"}</button>
+              <button type="button" className="tnv-tbtn" title="Juntar produtos que são o mesmo modelo" onClick={() => setAgrupando(true)}>Agrupar produtos</button>
               <span className="gc-leg">
-                <span><i className="gc-vi ok" style={{ width: 20, height: 20, fontStyle: "normal" }}>✓</i> Publicado</span>
-                <span><i className="gc-vi no" style={{ width: 20, height: 20, fontStyle: "normal" }}>—</i> Oculto</span>
-                <span><i className="gc-vi par" style={{ width: 20, height: 20, fontStyle: "normal" }}>◐</i> Parcial</span>
+                <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0f766e" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg> Publicado</span>
+                <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" strokeWidth="2.2" strokeLinecap="round"><path d="M5 12h14" /></svg> Oculto</span>
+                <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c2410c" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="8" /><path d="M12 4v16" /></svg> Parcial</span>
               </span>
             </div>
             <div className="tnv-tblbox" style={{ flex: 1, minHeight: 0 }}>
               <div className="tnv-scroll">
                 {v.erro ? <div className="tnv-vaz2">{v.erro}</div> : !v.itens ? <div className="tnv-vaz2">Carregando…</div>
-                  : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" />}
+                  : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} fotoDe={fotoDe} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" />}
               </div>
             </div>
             <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações</span><span className="sp" /><span className="env" title="A ponte compara todos os códigos do Syntech com os nossos a cada rodada (2 min).">{!v.ponte ? "Ponte de produtos: sem conferência ainda" : (() => { const min = Math.max(0, Math.round((Date.now() - new Date(v.ponte.quando).getTime()) / 60000)); return `Ponte de produtos: conferido há ${min} min · Syntech ${v.ponte.total_syntech} · aqui ${v.ponte.total_nosso}` + (v.ponte.n_faltando ? ` · faltando ${v.ponte.n_faltando}` : " · nada faltando") + (v.ponte.n_fantasmas ? ` · ${v.ponte.n_fantasmas} só aqui` : ""); })()}</span></div>
@@ -106,7 +113,7 @@ export default function GestaoCatalogos() {
         {aba === "categorias" && <CategoriasAba v={v} />}
         {aba === "banners" && <BannersAba />}
         {aba === "config" && (
-          <div className="gc-vazio" style={{ flex: 1 }}>As configurações de cada catálogo ficam no botão <b>Configurar</b> do cartão do catálogo (Interno, Representante ou Cliente).</div>
+          <div className="gc-vazio" style={{ flex: 1 }}>As configurações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente).</div>
         )}
       </div>
       {fichaG && <FichaModelo g={fichaG} v={v} onFechar={() => setFicha(null)} />}

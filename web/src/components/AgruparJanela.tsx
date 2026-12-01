@@ -35,7 +35,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
         <div className="gc-wh"><b>Agrupar produtos</b><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div style={{ padding: "12px 16px", flex: "none" }}>
           <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os códigos que são o mesmo modelo e dê um nome. Pode ser um código só (por exemplo, só o CL1090-C + CL1090-P vira o modelo "Paola", separado do 1090). Códigos que só mudam a letra do final (CL1090-C e CL1090-P) andam juntos: aparecem numa linha só e são agrupados juntos. Para juntar ao grupo da Paola, marque também o 6644 (ou o 6645) e use o mesmo nome.</div>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto por nome ou código…" style={{ height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" }} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto por nome ou código…" style={{ height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" }} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", borderTop: "1px solid var(--ds-line)" }}>
           {lista.map((i) => (
@@ -49,7 +49,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
           {lista.length === 0 && <div className="gc-vazio">Nada encontrado.</div>}
         </div>
         <div className="gc-wf">
-          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do modelo agrupado (ex.: PAOLA)" style={{ height: 32, width: 300, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14 }} />
+          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do modelo agrupado (ex.: PAOLA)" style={{ height: 32, width: 300, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14 }} />
           <span style={{ fontSize: 13 }}>{sel.size} selecionados</span><span className="sp" />
           <button type="button" className="ds-btn ds-sec" onClick={onFechar}>Cancelar</button>
           <button type="button" className="ds-btn ds-pri" disabled={busy || sel.size < 1 || !nome.trim()} onClick={agrupar}>Agrupar</button>
