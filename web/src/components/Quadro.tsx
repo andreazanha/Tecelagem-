@@ -1755,6 +1755,10 @@ function AcaoModal({
   // INICIAR REVISÃO (só na Revisão): a própria revisadora escolhe seu nome e digita a SUA senha. Ela vira a
   // responsável pela revisão e pela operação (agente). Não vale para os demais setores.
   const modoRevisao = cfg.setor === "revisao" && acao === "fazer" && !!destino && destino.setor === "revisao";
+  // MASTER (admin) acessa tudo: aparece na lista (para poder testar/assumir) e a senha é dispensada.
+  const master = !!getUser()?.admin;
+  const meuNome = getUser()?.nome || "Master";
+  const listaPessoas = modoRevisao && master ? [meuNome, ...pessoas.filter((n) => n !== meuNome)] : pessoas;
 
   useEffect(() => {
     const tarefas: Promise<unknown>[] = [
@@ -1788,9 +1792,11 @@ function AcaoModal({
     setErro("");
     if (modoRevisao) {
       if (!pessoa) return setErro("Selecione a revisadora.");
+      // Master sem senha: segue em nome da pessoa escolhida; quem agiu (rastreio) é o próprio master.
+      if (master && !senha) { onConfirmar(meuNome, pessoa); return; }
       if (!senha) return setErro("Digite a senha.");
       const id = pessoasInfo.find((x) => x.nome === pessoa)?.id;
-      if (!id) return setErro("Revisadora não encontrada no cadastro.");
+      if (!id) return setErro(master ? "Para validar uma senha, escolha uma revisadora do cadastro (ou deixe a senha em branco)." : "Revisadora não encontrada no cadastro.");
       setEnviando(true);
       try {
         const r = await api.validarOperador(id, senha); // valida a senha da PRÓPRIA revisadora escolhida
@@ -1817,7 +1823,7 @@ function AcaoModal({
     }
   }
 
-  const semOperadores = !carregando && (modoRevisao ? pessoas.length === 0 : ops.length === 0);
+  const semOperadores = !carregando && (modoRevisao ? listaPessoas.length === 0 : ops.length === 0);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) onFechar(); }}>
       <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
@@ -1842,7 +1848,7 @@ function AcaoModal({
               {destino && (
                 <div className="ds-field" style={{ marginBottom: 14 }}>
                   <label htmlFor="ac-pessoa">{modoRevisao ? "Revisadora" : `Quem vai receber · ${destino.label}`}</label>
-                  {pessoas.length === 0 ? (
+                  {listaPessoas.length === 0 ? (
                     <div className="ds-pw-load">
                       {destino.fonte.tipo === "prestadores"
                         ? <>Ninguém em Romaneios › Prestadores (serviço <b>{destino.label}</b>).</>
@@ -1851,8 +1857,8 @@ function AcaoModal({
                   ) : (
                     <select id="ac-pessoa" value={pessoa} autoFocus={modoRevisao} onChange={(e) => { setPessoa(e.target.value); setErro(""); if (modoRevisao && e.target.value) setTimeout(() => senhaRef.current?.focus(), 0); }}>
                       {modoRevisao && <option value="">— selecione a revisadora —</option>}
-                      {pessoas.map((n) => (
-                        <option key={n} value={n}>{n}</option>
+                      {listaPessoas.map((n) => (
+                        <option key={n} value={n}>{modoRevisao && master && n === meuNome ? `${n} (master)` : n}</option>
                       ))}
                     </select>
                   )}
@@ -1871,7 +1877,7 @@ function AcaoModal({
               )}
 
               <div className="ds-field">
-                <label htmlFor="ac-senha">Senha</label>
+                <label htmlFor="ac-senha">{modoRevisao && master ? "Senha (opcional para o master)" : "Senha"}</label>
                 <input
                   id="ac-senha"
                   name="ac-senha-operador"
