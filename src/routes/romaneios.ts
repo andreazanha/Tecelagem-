@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, type ItemBase, type RomaneioCostura } from "../classificar";
+import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
 import { coresNoSetorDoPedido } from "./producao";
@@ -11,7 +12,7 @@ async function catalogoDe(env: Env) {
   const m = await env.DB.prepare(
     "SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos"
   ).all();
-  return criarCatalogo(m.results as never[]);
+  return criarCatalogo(m.results as never[], await carregarComposicoes(env));
 }
 function br(iso?: string | null): string {
   if (!iso) return "—";
