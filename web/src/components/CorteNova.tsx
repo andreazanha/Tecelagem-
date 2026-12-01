@@ -24,6 +24,7 @@ import {
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -438,13 +439,13 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao) => void; onClose: () => void }) {
+function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   function cortar() {
     if (!onAcao) return;
@@ -578,6 +579,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; o
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           {card.status === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
