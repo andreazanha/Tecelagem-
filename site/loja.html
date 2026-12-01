@@ -625,6 +625,46 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
 .rp-rowwrap .rep-row{flex:1 1 auto; min-width:0}
 .rp-acc{align-self:center; flex:0 0 auto; height:44px; color:#0F766E; border-color:#0F766E}
 @media(max-width:560px){ .rp-rowwrap{flex-direction:column} .rp-acc{align-self:stretch} }
+/* janela "Enviar catálogo ao cliente" (tabela) */
+.ec-win{background:#fff; border-radius:12px; width:min(1000px,96vw); height:min(86vh,720px); display:flex; flex-direction:column; overflow:hidden; box-shadow:0 18px 50px rgba(15,23,42,.35)}
+.ec-h{display:flex; align-items:center; gap:12px; padding:13px 18px; background:#17253F; color:#fff; flex:0 0 auto}
+.ec-h b{font-size:17px}
+.ec-modo{font-size:12px; color:#aebccb; border:1px solid rgba(255,255,255,.25); border-radius:999px; padding:2px 10px}
+.ec-x{margin-left:auto; background:transparent; border:0; color:#fff; font-size:18px; cursor:pointer; padding:4px 8px}
+.ec-tools{display:flex; gap:10px; padding:12px 18px 6px; flex:0 0 auto}
+.ec-busca{flex:1; min-width:0; display:flex; align-items:center; gap:8px; height:42px; box-sizing:border-box; border:1px solid #cfd7e3; border-radius:8px; padding:0 12px; background:#fff}
+.ec-busca svg{width:17px; height:17px; stroke:#6b7686; fill:none; stroke-width:2; flex:0 0 auto}
+.ec-busca input{flex:1; min-width:0; border:0; outline:0; font:inherit; font-size:14px; background:transparent}
+.ec-tools .rp-btn{height:42px; white-space:nowrap}
+.ec-filtros{display:flex; gap:8px; padding:6px 18px 10px; flex-wrap:wrap; flex:0 0 auto}
+.ec-fil{height:34px; padding:0 14px; border:1px solid #cfd7e3; border-radius:8px; background:#fff; color:#17253F; font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+.ec-fil span{opacity:.65; margin-left:4px}
+.ec-fil.on{background:#17253F; border-color:#17253F; color:#fff}
+.ec-tb-w{flex:1 1 auto; min-height:0; overflow:auto; border-top:1px solid #e5e9f0; border-bottom:1px solid #e5e9f0}
+table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13.5px}
+.ec-tb thead th{position:sticky; top:0; z-index:1; background:#E9EDF2; color:#17253F; text-align:left; font-size:12px; padding:9px 14px; white-space:nowrap; border-bottom:1px solid #d5dbe5}
+.ec-tb td{padding:9px 14px; border-bottom:1px solid #eef1f5; vertical-align:middle; background:#fff}
+.ec-tb tbody tr:nth-child(even) td{background:#F5F7FA}
+.ec-tb tbody tr{cursor:pointer}
+.ec-tb tbody tr:hover td{background:#eef4f8}
+.ec-tb tbody tr.sel td{background:#e3f1ef}
+.ec-tb tbody tr.sel td:first-child{box-shadow:inset 4px 0 0 #0F766E}
+.ec-nm{font-weight:700; color:#17253F}
+.ec-col-cnpj{white-space:nowrap}
+.ec-sub-cnpj{display:none; font-size:12px; color:#6b7686; margin-top:2px}
+.ec-sit{display:inline-flex; align-items:center; gap:7px; font-weight:600; white-space:nowrap}
+.ec-sit i{width:8px; height:8px; border-radius:50%; display:inline-block}
+.ec-col-acao{text-align:right; width:120px}
+.ec-sbtn{height:30px; min-width:96px; border:1px solid #cfd7e3; border-radius:6px; background:#fff; color:#17253F; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer}
+.ec-sbtn.on{background:#0F766E; border-color:#0F766E; color:#fff}
+.ec-f{display:flex; align-items:center; gap:10px; padding:12px 18px; background:#F5F7FA; flex:0 0 auto}
+.ec-sp{flex:1}
+.ec-sel{font-size:13.5px; color:#4b5563; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.ec-f .rp-btn{height:40px}
+.ec-f .rp-btn:disabled{opacity:.5}
+@media(max-width:760px){ .ec-col-cid{display:none} .ec-win{width:100%; height:100%; border-radius:0} .ec-bg{padding:0} }
+@media(max-width:560px){ .ec-col-cnpj{display:none} .ec-sub-cnpj{display:block} .ec-tools{flex-wrap:wrap} .ec-tools .rp-btn{flex:1 1 100%} .ec-col-acao{width:auto} .ec-sbtn{min-width:78px} .ec-f{flex-wrap:wrap} .ec-sel{flex:1 1 100%} }
+
 
 
 </style>
@@ -751,7 +791,8 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
           <input class="rp-link" id="repLinkConsulta" readonly value="Carregando…">
           <div class="rp-acts">
             <button class="rp-btn" onclick="__repCopiar('repLinkConsulta')">Copiar link</button>
-            <button class="rp-btn pri" onclick="__repWhats('consulta')">Enviar pelo WhatsApp</button>
+            <button class="rp-btn" onclick="__repWhats('consulta')">Enviar pelo WhatsApp</button>
+            <button class="rp-btn pri" onclick="__repEscolherCli('consulta')">Enviar a um cliente</button>
             <button class="rp-btn" onclick="__repAbrirLink('repLinkConsulta')">Abrir</button>
           </div>
         </div>
@@ -761,7 +802,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
           <input class="rp-link" id="repLinkPedido" readonly value="Carregando…">
           <div class="rp-acts">
             <button class="rp-btn" onclick="__repCopiar('repLinkPedido')">Copiar link</button>
-            <button class="rp-btn pri" onclick="__repEscolherCli()">Enviar a um cliente</button>
+            <button class="rp-btn pri" onclick="__repEscolherCli('pedido')">Enviar a um cliente</button>
             <button class="rp-btn" onclick="__repAbrirLink('repLinkPedido')">Abrir</button>
           </div>
         </div>
@@ -2582,58 +2623,108 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
 
   // ---------- Enviar o catálogo a UM cliente (escolhe o cliente; libera o acesso se ainda não tiver) ----------
   function fecharEscolher(){ var o=document.getElementById("rrEscBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
-  function statusCli(c){ return c.bloqueado?"Bloqueado":(!c.liberado?"Em análise":(c.tem_senha?"Já tem acesso":"Sem senha ainda")); }
-  window.__repEscolherCli=function(){
+  var ESC={modo:"pedido",filtro:"todos",q:"",sel:null};
+  function docValido(c){ var d=String(c.cnpj||"").replace(/\D/g,""); return d.length===11||d.length===13||d.length===14; }
+  function fmtDocCli(c){
+    var d=String(c.cnpj||"").replace(/\D/g,""); if(d.length===13) d="0"+d;
+    if(d.length===14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5");
+    if(d.length===11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,"$1.$2.$3-$4");
+    return "";
+  }
+  // Situação do acesso do cliente (cor: verde = acesso ativo · laranja = sem senha · vermelho = incompleto/bloqueado)
+  function sitCli(c){
+    if(c.bloqueado) return {k:"bloq",txt:"Bloqueado",cor:"#b91c1c"};
+    if(!docValido(c)) return {k:"incompleto",txt:"Cadastro incompleto",cor:"#b91c1c"};
+    if(!c.liberado) return {k:"analise",txt:"Em análise",cor:"#1d4ed8"};
+    if(c.tem_senha) return {k:"ativo",txt:"Acesso ativo",cor:"#15803d"};
+    return {k:"sem",txt:"Sem senha",cor:"#c2410c"};
+  }
+  var FILTROS_ESC=[["todos","Todos"],["ativo","Com acesso"],["sem","Sem acesso"],["analise","Em análise"]];
+  function passaFiltroEsc(c){
+    var k=sitCli(c).k;
+    if(ESC.filtro==="todos") return true;
+    if(ESC.filtro==="ativo") return k==="ativo";
+    if(ESC.filtro==="sem") return k==="sem"||k==="incompleto";
+    if(ESC.filtro==="analise") return k==="analise";
+    return true;
+  }
+  window.__repEscolherCli=function(modo){
+    ESC={modo:modo==="consulta"?"consulta":"pedido",filtro:"todos",q:"",sel:null};
     function abrir(){
       fecharEscolher();
-      var o=document.createElement("div"); o.id="rrEscBg"; o.className="rr-pick-bg";
-      o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Enviar a um cliente</b><button type="button" class="rp-btn" id="rrEscX">Fechar</button></div><div class="rr-pick-b" id="rrEscB"></div></div>';
+      var o=document.createElement("div"); o.id="rrEscBg"; o.className="rr-pick-bg ec-bg";
+      o.innerHTML='<div class="ec-win" role="dialog" aria-modal="true">'+
+        '<div class="ec-h"><b>Enviar catálogo ao cliente</b><span class="ec-modo">'+(ESC.modo==="consulta"?"Somente para consulta":"Com opção de pedido")+'</span><button type="button" class="ec-x" id="rrEscX" aria-label="Fechar">✕</button></div>'+
+        '<div class="ec-tools"><label class="ec-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="rrEscQ" placeholder="Buscar nome, CNPJ ou cidade" autocomplete="off"></label><button type="button" class="rp-btn pri" id="rrEscNovo">+ Novo cliente</button></div>'+
+        '<div class="ec-filtros" id="ecFiltros"></div>'+
+        '<div class="ec-tb-w"><table class="ec-tb"><thead><tr><th>Cliente</th><th class="ec-col-cnpj">CNPJ</th><th class="ec-col-cid">Cidade/UF</th><th>Situação do acesso</th><th class="ec-col-acao">Ação</th></tr></thead><tbody id="ecBody"></tbody></table></div>'+
+        '<div class="ec-f"><span id="ecSel" class="ec-sel">Nenhum cliente selecionado</span><span class="ec-sp"></span><button type="button" class="rp-btn" id="ecCancelar">Cancelar</button><button type="button" class="rp-btn pri" id="ecContinuar" disabled>Continuar</button></div>'+
+        '</div>';
       document.body.appendChild(o);
       o.addEventListener("click",function(e){ if(e.target===o) fecharEscolher(); });
       document.getElementById("rrEscX").addEventListener("click",fecharEscolher);
-      listaEscolher("");
+      document.getElementById("ecCancelar").addEventListener("click",fecharEscolher);
+      document.getElementById("rrEscNovo").addEventListener("click",function(){ fecharEscolher(); __repSecao("novo"); });
+      var inp=document.getElementById("rrEscQ"); inp.addEventListener("input",function(){ ESC.q=inp.value; desenharEscolher(); });
+      document.getElementById("ecContinuar").addEventListener("click",function(){ if(!ESC.sel) return; var id=ESC.sel, modo2=ESC.modo; fecharEscolher(); window.__repEnviarCat(id,modo2); });
+      desenharEscolher();
     }
     if(REP_LINKS){ abrir(); return; }
     jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; abrir(); } else msgEm("repCompMsg","#b91c1c",res.j.msg||"Não consegui gerar seu link agora."); }).catch(function(){ msgEm("repCompMsg","#b91c1c","Sem conexão. Tente de novo."); });
   };
-  function listaEscolher(q){
-    var b=document.getElementById("rrEscB"); if(!b) return;
-    b.innerHTML='<button type="button" class="rp-btn" id="rrEscNovo" style="margin-bottom:10px">+ Cliente novo</button><input class="rr-pick-q" id="rrEscQ" placeholder="Buscar cliente por nome, CNPJ ou cidade…" autocomplete="off" value="'+esc(q)+'"><div class="rr-pick-l" id="rrEscL"></div>';
-    var termo=String(q||"").trim().toLowerCase(), dig=termo.replace(/\D/g,"");
-    var lista=REP_CLIENTES.filter(function(c){
+  function desenharEscolher(){
+    var termo=String(ESC.q||"").trim().toLowerCase(), dig=termo.replace(/\D/g,"");
+    var base=REP_CLIENTES.filter(function(c){
       if(!termo) return true;
       var nome=((c.nome||"")+" "+(c.fantasia||"")).toLowerCase(), cid=((c.cidade||"")+" "+(c.uf||"")).toLowerCase(), cn=String(c.cnpj||"").replace(/\D/g,"");
       return nome.indexOf(termo)>=0 || cid.indexOf(termo)>=0 || (dig.length>=3 && cn.indexOf(dig)>=0);
-    }).slice(0,40);
-    document.getElementById("rrEscL").innerHTML=lista.length?lista.map(function(c){
-      return '<button type="button" class="rr-pick-i" onclick="__repEscolheu(\''+esc(c.id)+'\')">'+esc(c.fantasia||c.nome||"(sem nome)")+' <span class="rr-sub">'+esc(c.cnpj||"sem CNPJ")+' · '+esc(statusCli(c))+'</span></button>';
-    }).join(""):'<div class="rep-vazio">Nenhum cliente encontrado.</div>';
-    document.getElementById("rrEscNovo").addEventListener("click",function(){ fecharEscolher(); __repSecao("novo"); });
-    var inp=document.getElementById("rrEscQ"); inp.addEventListener("input",function(){ var v=inp.value; clearTimeout(window.__rrEscT); window.__rrEscT=setTimeout(function(){ listaEscolher(v); var n=document.getElementById("rrEscQ"); if(n){ n.focus(); try{ n.setSelectionRange(v.length,v.length); }catch(e){} } },250); });
+    });
+    var cont={todos:base.length,ativo:0,sem:0,analise:0};
+    base.forEach(function(c){ var k=sitCli(c).k; if(k==="ativo") cont.ativo++; else if(k==="sem"||k==="incompleto") cont.sem++; else if(k==="analise") cont.analise++; });
+    document.getElementById("ecFiltros").innerHTML=FILTROS_ESC.map(function(f){ return '<button type="button" class="ec-fil'+(ESC.filtro===f[0]?' on':'')+'" data-f="'+f[0]+'">'+f[1]+' <span>'+cont[f[0]]+'</span></button>'; }).join("");
+    var bs=document.querySelectorAll("#ecFiltros .ec-fil"); for(var k=0;k<bs.length;k++){ bs[k].addEventListener("click",function(){ ESC.filtro=this.getAttribute("data-f"); desenharEscolher(); }); }
+    var lista=base.filter(passaFiltroEsc).slice(0,300);
+    var tb=document.getElementById("ecBody");
+    tb.innerHTML=lista.length?lista.map(function(c){
+      var s=sitCli(c), doc=fmtDocCli(c), sel=String(ESC.sel)===String(c.id);
+      var cid=[c.cidade,c.uf].filter(Boolean).join("/");
+      return '<tr class="'+(sel?'sel':'')+'" data-id="'+esc(c.id)+'"><td><div class="ec-nm">'+esc(c.fantasia||c.nome||"(sem nome)")+'</div><div class="ec-sub-cnpj">'+(doc?esc(doc):'Sem CNPJ')+(cid?' · '+esc(cid):'')+'</div></td>'+
+        '<td class="ec-col-cnpj">'+(doc?esc(doc):'<span style="color:#b91c1c">Sem CNPJ</span>')+'</td><td class="ec-col-cid">'+esc(cid||"—")+'</td>'+
+        '<td><span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></td>'+
+        '<td class="ec-col-acao"><button type="button" class="ec-sbtn'+(sel?' on':'')+'">'+(sel?'Selecionado':'Selecionar')+'</button></td></tr>';
+    }).join(""):'<tr><td colspan="5"><div class="rep-vazio">Nenhum cliente neste filtro.</div></td></tr>';
+    var trs=tb.querySelectorAll("tr[data-id]"); for(var m=0;m<trs.length;m++){ trs[m].addEventListener("click",function(){ ESC.sel=this.getAttribute("data-id"); desenharEscolher(); }); }
+    var cs=null; for(var z=0;z<REP_CLIENTES.length;z++){ if(String(REP_CLIENTES[z].id)===String(ESC.sel)){ cs=REP_CLIENTES[z]; break; } }
+    document.getElementById("ecSel").innerHTML=cs?('Selecionado: <b>'+esc(cs.fantasia||cs.nome||"")+'</b>'):'Nenhum cliente selecionado';
+    document.getElementById("ecContinuar").disabled=!cs;
   }
-  window.__repEscolheu=function(id){ fecharEscolher(); window.__repEnviarCat(id); };
   // Decide o que enviar: cliente SEM senha → libera o acesso (senha provisória) e envia link + CNPJ + senha;
   // cliente COM senha → envia só o link (ele entra com o CNPJ e a senha dele). Em análise/bloqueado → avisa.
-  window.__repEnviarCat=function(id){
+  window.__repEnviarCat=function(id,modo){
     var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
     if(!cli) return;
+    modo = modo==="consulta" ? "consulta" : "pedido";
+    function mostrar(){ mostrarLinkCliente(cli,modo); }
+    function comLinks(fn){ if(REP_LINKS){ fn(); return; } jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; fn(); } else alert(res.j.msg||"Não consegui gerar seu link agora."); }).catch(function(){ alert("Sem conexão. Tente de novo."); }); }
+    // CONSULTA: não exige cadastro aprovado nem senha — é só o link.
+    if(modo==="consulta"){ comLinks(mostrar); return; }
+    // COM PEDIDO: respeita as regras existentes (cadastro completo/aprovado; senha provisória se ainda não tem acesso).
     if(cli.bloqueado){ alert("Esse cliente está bloqueado. Fale com a Big Tricot."); return; }
+    if(!docValido(cli)){ alert("Cadastro incompleto: esse cliente está sem CNPJ válido. Fale com a Big Tricot para regularizar."); return; }
     if(!cli.liberado){ alert("O cadastro desse cliente ainda está em análise."); return; }
     if(!cli.tem_senha){ window.__repLiberar(id); return; }
-    function mostrar(){ mostrarLinkCliente(cli); }
-    if(REP_LINKS){ mostrar(); return; }
-    jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; mostrar(); } else alert(res.j.msg||"Não consegui gerar seu link agora."); }).catch(function(){ alert("Sem conexão. Tente de novo."); });
+    comLinks(mostrar);
   };
-  function mostrarLinkCliente(cli){
+  function mostrarLinkCliente(cli,modo){
     fecharLiberar();
     var NL=String.fromCharCode(10);
-    var txt="Olá! Segue o catálogo da Big Tricot para você fazer os seus pedidos: "+REP_LINKS.link_pedido+NL+"Entre com o seu CNPJ e a sua senha.";
+    var txt = modo==="consulta" ? ("Olá! Segue o catálogo da Big Tricot para você consultar produtos, cores e preços: "+REP_LINKS.link_consulta) : ("Olá! Segue o catálogo da Big Tricot para você fazer os seus pedidos: "+REP_LINKS.link_pedido+NL+"Entre com o seu CNPJ e a sua senha.");
     var tel=String(cli.whatsapp||"").replace(/\D/g,""); if(tel && tel.length<=11) tel="55"+tel;
     var wa="https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(txt);
     var o=document.createElement("div"); o.id="rrLibBg"; o.className="rr-pick-bg";
     o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Enviar catálogo</b><button type="button" class="rp-btn" id="rrLibX">Fechar</button></div><div class="rr-pick-b">'+
       '<div class="rr-pick-t">'+esc(cli.fantasia||cli.nome||"Cliente")+'</div>'+
-      '<div class="rr-info">Esse cliente <b>já tem acesso</b>. Vai o link do catálogo e ele entra com o CNPJ e a senha dele.</div>'+
+      '<div class="rr-info">'+(modo==='consulta'?'Catálogo <b>somente para consulta</b>: o cliente não precisa de cadastro nem de senha.':'Esse cliente <b>já tem acesso</b>. Vai o link do catálogo e ele entra com o CNPJ e a senha dele.')+'</div>'+
       '<div id="rrLibMsg" class="rp-msg"></div>'+
       '<div class="rr-acts"><button type="button" class="rp-btn" id="rrLibCopia">Copiar mensagem</button><a class="rp-btn pri" href="'+esc(wa)+'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Abrir meu WhatsApp</a></div>'+
       '</div></div>';
