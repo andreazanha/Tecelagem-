@@ -1504,6 +1504,7 @@ export const api = {
   acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<{ itens: VisItem[] }>(r)),
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
   acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
   pausaMotivosTodos: () =>
     fetch(`/api/pausas/motivos/todos`).then((r) => j<{ id: string; nome: string; ativo: boolean; setores: string[] }[]>(r)),

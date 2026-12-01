@@ -116,6 +116,35 @@ export default function AcessosLoja() {
     finally { setBusy(""); }
   }
 
+  // "Enviar acesso": gera uma NOVA senha provisória e já envia login + senha por WhatsApp (número do cadastro).
+  async function enviarAcesso(l: Linha) {
+    const tel = String(l.whatsapp || "");
+    const temTel = tel.replace(/\D/g, "").length >= 10;
+    if (!(await dialog.confirmar({
+      titulo: `Enviar acesso a ${l.nome}?`,
+      texto: temTel
+        ? `Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço, o login e a senha por WhatsApp para ${tel}. No primeiro acesso a pessoa cria a própria senha.`
+        : "Gera uma NOVA senha provisória. Este cadastro não tem WhatsApp: na próxima janela você digita o número para enviar.",
+      okLabel: temTel ? "Gerar e enviar" : "Gerar senha",
+    }))) return;
+    setBusy(l.id);
+    try {
+      const res = await api.acessosLojaGerarSenha(tipoApi, l.id);
+      if (!(res.ok && res.senha)) { dialog.erro("Não consegui gerar a senha.", res.msg || res.error || ""); return; }
+      const senha = res.senha;
+      setCopiado(false); setWhatsTel(tel); setWhatsErro(""); setWhatsEnv(temTel ? "enviando" : "");
+      setSenhaGer({ id: l.id, whats: tel, nome: res.nome || l.nome, cnpj: res.cnpj || l.cnpj, tipoDoc: res.tipo_doc || l.tipo_doc, senha, aba });
+      carregar();
+      if (temTel) {
+        try {
+          const w = await api.acessosLojaEnviarWhats(tipoApi, l.id, tel, senha);
+          if (w.ok) setWhatsEnv("ok"); else { setWhatsEnv(""); setWhatsErro(w.msg || (w.error ? "Não enviou: " + w.error : "Não consegui enviar (" + (w.motivo || "falha") + "). Confira o número e a conexão do WhatsApp.")); }
+        } catch (e) { setWhatsEnv(""); setWhatsErro((e as Error).message); }
+      }
+    } catch (e) { dialog.erro("Não consegui gerar a senha.", (e as Error).message); }
+    finally { setBusy(""); }
+  }
+
   async function bloquear(l: Linha) {
     const bloq = !l.bloqueado;
     if (bloq && !(await dialog.confirmar({ titulo: `Bloquear o acesso de ${l.nome}?`, texto: "Quem estiver logado sai da loja e não consegue entrar até você liberar.", okLabel: "Bloquear", perigo: true }))) return;
@@ -139,7 +168,7 @@ export default function AcessosLoja() {
 
   function textoWhats(s: NonNullable<typeof senhaGer>) {
     const loja = s.aba === "clientes" ? "https://pedidos.bigtricot.com.br" : "https://vendas.bigtricot.com.br";
-    return `Big Tricot — acesso à loja\nLoja: ${loja}\n${s.tipoDoc === "CPF" ? "CPF" : "CNPJ"}: ${fmtDoc(s.cnpj, s.tipoDoc)}\nSenha: ${s.senha}`;
+    return `Big Tricot — acesso à loja\n${s.aba === "clientes" ? "Loja" : "Portal do representante"}: ${loja}\n${s.tipoDoc === "CPF" ? "CPF" : "CNPJ"}: ${fmtDoc(s.cnpj, s.tipoDoc)}\nSenha provisória: ${s.senha}\nNo primeiro acesso você cria a sua própria senha.`;
   }
 
   return (
@@ -173,8 +202,8 @@ export default function AcessosLoja() {
         </div>
         <div className="tnv-tblbox">
           <div className="tnv-scroll">
-            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1430, cursor: "default" }}>
-              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "440px" }} /></colgroup>
+            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1550, cursor: "default" }}>
+              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "560px" }} /></colgroup>
               <thead><tr>
                 <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th><th><div className="thin">CNPJ / CPF</div></th>
                 <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th><th className="r"><div className="thin">Ações</div></th>
@@ -199,7 +228,8 @@ export default function AcessosLoja() {
                         <td>
                           <div className="rm-acts">
                             {semDoc && <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => { setDocJan({ l: x }); setDocVal(x.cnpj_original || ""); setDocErro(""); }}>Informar CNPJ</button>}
-                            <button className="tnv-ab" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || ""} onClick={() => gerarSenha(x)}>{x.tem_senha ? "Redefinir senha" : "Gerar senha"}</button>
+                            <button className="tnv-ab" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || "Gera uma senha provisória nova e envia login + senha por WhatsApp"} onClick={() => enviarAcesso(x)}>Enviar acesso</button>
+                            <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || ""} onClick={() => gerarSenha(x)}>{x.tem_senha ? "Redefinir senha" : "Gerar senha"}</button>
                             <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || "Digite a senha que você quer dar"} onClick={() => { setPassJan(x); setPassVal(""); setPassErro(""); }}>Escolher senha</button>
                             <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => bloquear(x)}>{x.bloqueado ? "Liberar" : "Bloquear"}</button>
                           </div>
