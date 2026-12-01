@@ -462,3 +462,38 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv .fx-menu{ position:absolute; left:0; bottom:calc(100% + 6px); min-width:170px; background:#fff; border:1px solid var(--line); border-radius:7px; box-shadow:var(--ds-shadow-win); padding:4px; z-index:20; }
 .tnv .fx-mi{ display:block; width:100%; text-align:left; font:inherit; font-size:13px; font-weight:600; padding:8px 10px; border:0; border-radius:5px; background:transparent; cursor:pointer; color:var(--ink2); }
 .tnv .fx-mi:hover{ background:var(--ground); } .tnv .fx-mi.danger{ color:var(--red); } .tnv .fx-mi.danger:hover{ background:var(--red-soft); }
+
+/* ======================= ROMANEIOS (módulo no padrão dos setores) ======================= */
+.tnv .rm-body{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+.tnv .rm-tabs{ overflow-x:auto; }
+.tnv .rm-tabs .tnv-dtab{ flex:1 0 auto; height:38px; justify-content:center; padding:0 16px; }
+.tnv .tnv-tbtn.pri{ background:var(--teal); border-color:var(--teal); color:#fff; } .tnv .tnv-tbtn.pri:hover{ background:var(--teal-ink); }
+.tnv .rm-hint{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; color:var(--muted); font-size:12.5px; }
+.tnv .rm-chips{ display:flex; gap:6px; flex:0 0 auto; }
+.tnv .rm-chip{ height:36px; padding:0 14px; border:1px solid var(--line); border-radius:7px; background:#fff; font:inherit; font-size:13px; font-weight:600; color:var(--ink2); cursor:pointer; white-space:nowrap; }
+.tnv .rm-chip:hover{ background:var(--ground); } .tnv .rm-chip.on{ background:var(--navy); border-color:var(--navy); color:#fff; }
+.tnv .rm-inl{ display:flex; flex-direction:column; gap:2px; flex:0 0 auto; }
+.tnv .rm-inl span{ font-size:10.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--faint); }
+.tnv .rm-inl input, .tnv .rm-inl select{ height:30px; box-sizing:border-box; border:1px solid var(--line); border-radius:6px; padding:0 8px; font:inherit; font-size:13px; background:#fff; }
+.tnv .rm-sit{ font-size:13px; font-weight:700; white-space:nowrap; }
+.tnv .rm-sit.ok{ color:var(--green); } .tnv .rm-sit.pend{ color:var(--orange); } .tnv .rm-sit.late{ color:var(--red); }
+.tnv .rm-acts{ display:flex; justify-content:flex-end; align-items:center; gap:6px; }
+.tnv .tnv-ibtn{ width:30px; height:28px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--navy); cursor:pointer; }
+.tnv .tnv-ibtn:hover{ background:var(--ground); } .tnv .tnv-ibtn.danger{ color:var(--red); } .tnv .tnv-ibtn.danger:hover{ background:var(--red-soft); }
+.tnv .rmt tbody td{ height:38px; }
+.tnv .rm-campos{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px 14px; margin-bottom:14px; }
+.tnv .rm-campos.rm-c1, .ds-pw .rm-c1{ grid-template-columns:1fr; } .ds-pw .rm-campos.rm-c2{ grid-template-columns:1fr 1fr; } .ds-pw .rm-campos.rm-c3{ grid-template-columns:1.4fr 1fr .8fr; }
+.ds-pw .rm-campos{ display:grid; gap:12px 14px; margin-bottom:4px; }
+.tnv .rm-form .ds-rt{ max-width:1000px; }
+.tnv .rm-linhas input, .tnv .rm-linhas select{ width:100%; }
+.tnv .rm-avfoot{ gap:14px; } .tnv .rm-avfoot .ds-btn{ height:34px; }
+.tnv .rm-total{ font-size:14px; } .tnv .rm-total b{ font-size:17px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; }
+.tnv .rm-grupos{ padding:12px 14px; }
+.tnv .rm-grp{ border:1px solid var(--line); border-radius:7px; margin-bottom:14px; background:#fff; overflow:hidden; }
+.tnv .rm-grp-h{ display:flex; align-items:center; gap:14px; padding:8px 12px; background:var(--raised); border-bottom:1px solid var(--line); }
+.tnv .rm-grp-h .nm{ font-size:14px; font-weight:700; color:var(--navy); } .tnv .rm-grp-h .rs{ flex:1; font-size:13px; color:var(--ink2); } .tnv .rm-grp-h .pn{ color:var(--orange); }
+.tnv .rmt2{ border:0; border-radius:0; } .tnv .rmt2 td{ height:36px; } .tnv .rmt2 tr.pn td{ color:var(--muted); background:#fafafa; }
+.tnv .rm-desc{ padding:8px 12px 10px; border-top:1px solid var(--line); }
+.tnv .rm-desc-f{ display:flex; align-items:center; gap:10px; } .tnv .rm-desc-f .sp{ flex:1; }
+.tnv .rm-desc-f .liq{ font-size:13.5px; } .tnv .rm-desc-f .liq b{ font-size:15px; font-weight:800; color:var(--navy); } .tnv .rm-desc-f .mut{ color:var(--muted); font-size:12px; }
+@media (max-width:1100px){ .tnv .rm-campos{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
