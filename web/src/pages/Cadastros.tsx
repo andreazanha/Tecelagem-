@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { api, type Modelo, type Cor, type TipoFio, type Tamanho, type Fornecedor, type FormaPagamento, type Material, type MaterialCategoriaDef, type CompraSugestao, type Colecao, type ColecaoProduto, type BulkResult } from "../api";
 import { getUser, PAGINAS, type Usuario } from "../auth";
+import { dialog } from "../ds/dialog";
 import { CATEGORIAS_FUNCAO, TODAS_FUNCOES, TELAS_GERAIS, SETOR_PAGINAS } from "../permissoes";
 
 type AbaCad = "produtos" | "tipos-fio" | "tamanhos" | "materiais" | "fornecedores" | "operadores" | "setores" | "usuarios";
@@ -1813,7 +1814,7 @@ function AbaMateriais() {
       </div>
 
       {cat === "__compras" ? (
-        <ComprasMateriais />
+        <ComprasMateriais embutido />
       ) : cat === "__etiquetas" ? (
         <EtiquetasColar />
       ) : meta ? (
@@ -2628,19 +2629,26 @@ function medidaMaterial(m: CompraSugestao): string | null {
   } catch { return null; }
 }
 
-export function ComprasMateriais() {
+export function ComprasMateriais({ embutido = false }: { embutido?: boolean } = {}) {
   const [itens, setItens] = useState<CompraSugestao[]>([]);
   const [carregou, setCarregou] = useState(false);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [busca, setBusca] = useState("");
+  const [maxi, setMaxi] = useState(false);
+  const [cfgAberta, setCfgAberta] = useState(false);          // janela de configurações (Testar WhatsApp · Nossos dados)
   const [empresaModal, setEmpresaModal] = useState(false);
   const [qtd, setQtd] = useState<Record<string, string>>({}); // "comprar" editável por item
   const [fora, setFora] = useState<Set<string>>(new Set());   // itens desmarcados (não comprar)
-  const [enviar, setEnviar] = useState<{ forn: string; itens: CompraSugestao[] } | null>(null); // popup "enviar p/ gestor?"
+  const [fechados, setFechados] = useState<Set<string>>(new Set()); // fornecedores recolhidos
+  const [enviar, setEnviar] = useState<{ forn: string; itens: CompraSugestao[] } | null>(null); // janela "criar ordem p/ aprovação"
   const [enviando, setEnviando] = useState(false);
-  const [testarPop, setTestarPop] = useState(false); // popup "testar WhatsApp" (escolher o que enviar)
+  const [testarPop, setTestarPop] = useState(false); // janela "testar WhatsApp" (escolher o que enviar)
   const [testando, setTestando] = useState(false);
-  useEffect(() => {
+  function carregar() {
     api.comprasMateriais().then((r) => { setItens(r); setCarregou(true); }).catch(() => setCarregou(true));
+  }
+  useEffect(() => {
+    carregar();
     api.listarFornecedores().then(setFornecedores).catch(() => {});
   }, []);
 
@@ -2652,21 +2660,27 @@ export function ComprasMateriais() {
     return isNaN(n) ? 0 : n;
   };
   const custoItem = (m: CompraSugestao) => incluido(m) ? (m.preco || 0) * qtdDe(m) : 0;
+  const nomeMat = (m: CompraSugestao) => `${m.nome}${m.tamanho ? ` · ${m.tamanho}` : ""}${m.cor ? ` · ${m.cor}` : ""}`;
 
-  // agrupa por fornecedor (mantém ordem de chegada, que já vem ordenada)
+  // agrupa por fornecedor (mantém ordem de chegada, que já vem ordenada); a busca filtra material OU fornecedor
+  const q = busca.trim().toLowerCase();
+  const visiveis = q ? itens.filter((m) => nomeMat(m).toLowerCase().includes(q) || (m.fornecedor_nome || "Sem fornecedor").toLowerCase().includes(q)) : itens;
   const grupos: { forn: string; itens: CompraSugestao[] }[] = [];
-  for (const m of itens) {
+  for (const m of visiveis) {
     const forn = m.fornecedor_nome || "Sem fornecedor";
     let g = grupos.find((x) => x.forn === forn);
     if (!g) { g = { forn, itens: [] }; grupos.push(g); }
     g.itens.push(m);
   }
-  const totalGeral = itens.reduce((s, m) => s + custoItem(m), 0);
+  // Rodapé: o que está marcado (com quantidade > 0) em TODA a lista
+  const marcados = itens.filter((m) => incluido(m) && qtdDe(m) > 0);
+  const totalGeral = marcados.reduce((s, m) => s + custoItem(m), 0);
+  const fornSel = new Set(marcados.map((m) => m.fornecedor_nome || "Sem fornecedor")).size;
 
   // Monta a ordem do grupo com o que está marcado e a quantidade editada.
   function gerar(g: { forn: string; itens: CompraSugestao[] }, autoPrint: boolean) {
     const escolhidos = g.itens.filter(incluido).map((m) => ({ ...m, faltam: qtdDe(m) })).filter((m) => m.faltam > 0);
-    if (!escolhidos.length) { alert("Marque ao menos um item (com quantidade maior que zero)."); return; }
+    if (!escolhidos.length) { dialog.avisar("Marque ao menos um item (com quantidade maior que zero)."); return; }
     const fid = g.itens[0]?.fornecedor_id;
     const f = fid ? fornecedores.find((x) => x.id === fid) || null : null;
     imprimirOrdemCompra(getEmpresa(), f, g.forn, escolhidos, autoPrint);
@@ -2676,7 +2690,7 @@ export function ComprasMateriais() {
   // WhatsApp agora: quem envia é o gestor, na tela "Ordens de compra", depois de aprovar.
   async function criarOrdem(g: { forn: string; itens: CompraSugestao[] }) {
     const escolhidos = g.itens.filter(incluido).map((m) => ({ ...m, faltam: qtdDe(m) })).filter((m) => m.faltam > 0);
-    if (!escolhidos.length) { alert("Marque ao menos um item (com quantidade maior que zero)."); return; }
+    if (!escolhidos.length) { dialog.avisar("Marque ao menos um item (com quantidade maior que zero)."); return; }
     setEnviando(true);
     try {
       const emp = getEmpresa();
@@ -2690,137 +2704,182 @@ export function ComprasMateriais() {
         itens: escolhidos.map((m) => ({ nome: m.nome, tamanho: medidaMaterial(m), cor: m.cor, codigo: m.codigo || m.codigo_interno, unidade: m.unidade, saldo: m.saldo, minimo: m.minimo, material_id: m.id, qtd: m.faltam, preco: m.preco })),
       });
       setEnviar(null);
-      alert(r.ok
-        ? `✅ Ordem ${r.numero} criada e enviada para APROVAÇÃO do gestor.\n${r.aviso ? "📲 O gestor foi avisado no WhatsApp." : "⚠️ (Não consegui avisar no WhatsApp — confira o número do gestor e a conexão.)"}\nEla aparece em "Ordens de compra". Ao aprovar, o PDF vai pro WhatsApp.`
-        : `⚠️ Não consegui criar a ordem.`);
+      if (r.ok) dialog.sucesso(`Ordem ${r.numero} criada para aprovação do gestor.`, `${r.aviso ? "O gestor foi avisado no WhatsApp." : "Não consegui avisar no WhatsApp — confira o número do gestor e a conexão."} Ela aparece em Ordens de Compra; ao aprovar, o PDF vai para o WhatsApp.`);
+      else dialog.erro("Não consegui criar a ordem.");
     } catch (e) {
-      alert((e as Error).message);
+      dialog.erro("Não consegui criar a ordem.", (e as Error).message);
     } finally {
       setEnviando(false);
     }
   }
 
-  if (carregou && itens.length === 0)
-    return (
-      <>
-        <div className="row-gap" style={{ alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>Compras sugeridas</h2>
-          <Link to="/ordens-compra" className="btn btn-soft" style={{ marginLeft: "auto" }}>📝 Ver ordens de compra</Link>
-        </div>
-        <div className="card pad empty">Nenhum material abaixo do estoque mínimo. Tudo em dia. ✅</div>
-      </>
-    );
+  const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">{d.split("|").map((p, i) => <path key={i} d={p} />)}</svg>
+  );
+  const DI = {
+    search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z|M20 20l-3.2-3.2", refresh: "M21 12a9 9 0 1 1-2.6-6.4|M21 3v6h-6",
+    max: "M8 3H5a2 2 0 0 0-2 2v3|M16 3h3a2 2 0 0 1 2 2v3|M8 21H5a2 2 0 0 1-2-2v-3|M16 21h3a2 2 0 0 0 2-2v-3",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M12 3v3|M12 18v3|M3 12h3|M18 12h3|M5.6 5.6l2.1 2.1|M16.3 16.3l2.1 2.1|M5.6 18.4l2.1-2.1|M16.3 7.7l2.1-2.1",
+    x: "M18 6 6 18|M6 6l12 12", chev: "M9 6l6 6-6 6", eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    cart: "M6 6h15l-1.5 9h-12z|M6 6 5 3H2|M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z|M18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  };
 
   return (
-    <>
-      <div className="row-gap" style={{ alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0 }}>Compras sugeridas</h2>
-        <span className="muted" style={{ fontSize: 12 }}>Edite as quantidades e marque o que comprar.</span>
-        <Link to="/ordens-compra" className="btn btn-soft" style={{ marginLeft: "auto" }} title="Abrir a lista de ordens de compra">📝 Ver ordens de compra</Link>
-        <button className="btn btn-soft" title="Enviar teste no WhatsApp só com os itens marcados" onClick={() => setTestarPop(true)}>📲 Testar WhatsApp</button>
-        <button className="btn btn-soft" title="Editar os dados que aparecem no cabeçalho da ordem" onClick={() => setEmpresaModal(true)}>✎ Nossos dados</button>
-        <span className="muted">Estimativa total: <strong>{rBR(totalGeral)}</strong></span>
-      </div>
-      {grupos.map((g) => {
-        const total = g.itens.reduce((s, m) => s + custoItem(m), 0);
-        const nSel = g.itens.filter(incluido).length;
-        return (
-          <div className="card" key={g.forn} style={{ marginBottom: 14 }}>
-            <div className="row-gap" style={{ alignItems: "center", gap: 10, padding: "10px 12px", flexWrap: "wrap" }}>
-              <span className="chip chip-kit">🚛 {g.forn}</span>
-              <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>{nSel}/{g.itens.length} item(ns) · {rBR(total)}</span>
-              <button className="btn btn-soft" title="Abrir sem imprimir (pré-visualizar)" onClick={() => gerar(g, false)}>👁 Visualizar</button>
-              <button className="btn btn-primary" title="Criar a ordem e enviar para o gestor aprovar" onClick={() => setEnviar(g)}>🧾 Criar ordem (p/ aprovação)</button>
-            </div>
-            <table className="table">
-              <thead><tr>
-                <th style={{ width: 30 }}>
-                  <input type="checkbox" title="Marcar / desmarcar todos" checked={g.itens.every(incluido)}
-                    onChange={(e) => setFora((s) => { const n = new Set(s); g.itens.forEach((m) => e.target.checked ? n.delete(m.id) : n.add(m.id)); return n; })} />
-                </th>
-                <th>Material</th><th className="num">Saldo</th><th className="num">Mínimo</th><th className="num">Comprar</th><th className="num">Custo est.</th>
-              </tr></thead>
-              <tbody>
-                {g.itens.map((m) => {
-                  const on = incluido(m);
-                  return (
-                    <tr key={m.id} style={on ? undefined : { opacity: 0.5 }}>
-                      <td><input type="checkbox" checked={on} onChange={() => toggle(m.id)} /></td>
-                      <td className="strong">{m.nome}{m.tamanho ? ` · ${m.tamanho}` : ""}{m.cor ? ` · ${m.cor}` : ""}</td>
-                      <td className="num"><span className="mat-saldo-baixo">{nBR(m.saldo || 0)} {m.unidade || ""}</span></td>
-                      <td className="num">{nBR(m.minimo || 0)}</td>
-                      <td className="num">
-                        <input value={qtd[m.id] ?? String(m.faltam ?? 0)} onChange={(e) => setQtd((q) => ({ ...q, [m.id]: e.target.value }))}
-                          inputMode="decimal" disabled={!on} style={{ width: 64, textAlign: "right" }} /> <span className="muted" style={{ fontSize: 11 }}>{m.unidade || ""}</span>
-                      </td>
-                      <td className="num">{m.preco != null ? rBR(custoItem(m)) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+    <div className={embutido ? "cmp-embed" : "cmp-pg"} style={embutido ? { height: "calc(100vh - 230px)", minHeight: 420, display: "flex", flexDirection: "column" } : { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <div className={"tnv" + (embutido ? " tnv-app" : "")} style={embutido ? undefined : { display: "contents" }}>
+        <div className={"cmp-root" + (maxi ? " cmp-max" : "")} style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}>
+          <div className="tnv-tools">
+            <label className="tnv-search"><Ic d={DI.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por material ou fornecedor…" /></label>
+            <button className="tnv-tbtn ic" onClick={carregar} title="Atualizar"><Ic d={DI.refresh} />Atualizar</button>
+            <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Ic d={DI.max} />Maximizar</button>
+            <button className="tnv-tbtn ic" onClick={() => setCfgAberta(true)} title="Testar WhatsApp e dados da empresa"><Ic d={DI.gear} />Configurações</button>
+            <span className="rm-hint">Edite as quantidades e marque o que comprar. Cada fornecedor recebe uma ordem individual.</span>
           </div>
-        );
-      })}
+
+          <div className="tnv-tblbox" style={{ borderTop: "1px solid var(--line)" }}>
+            <div className="tnv-scroll">
+              <table className="tnv-grid cmp-tbl" style={{ width: "100%" }}>
+                <colgroup><col style={{ width: "44px" }} /><col /><col style={{ width: "130px" }} /><col style={{ width: "130px" }} /><col style={{ width: "140px" }} /><col style={{ width: "70px" }} /><col style={{ width: "140px" }} /><col style={{ width: "150px" }} /></colgroup>
+                <thead>
+                  <tr>
+                    <th /><th><div className="thin">Material</div></th><th className="r"><div className="thin">Saldo atual</div></th><th className="r"><div className="thin">Estoque mínimo</div></th>
+                    <th className="r"><div className="thin">Quantidade a comprar</div></th><th><div className="thin">Unid.</div></th><th className="r"><div className="thin">Custo unit. est.</div></th><th className="r"><div className="thin">Custo total est.</div></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!carregou ? (
+                    <tr><td colSpan={8}><div className="tnv-vaz2">Carregando…</div></td></tr>
+                  ) : grupos.length === 0 ? (
+                    <tr><td colSpan={8}><div className="tnv-vaz2">{itens.length === 0 ? "— nenhum material abaixo do estoque mínimo: tudo em dia" : "— nenhum resultado para a busca"}</div></td></tr>
+                  ) : grupos.map((g) => {
+                    const total = g.itens.reduce((s, m) => s + custoItem(m), 0);
+                    const sel = g.itens.filter((m) => incluido(m) && qtdDe(m) > 0).length;
+                    const todos = g.itens.every(incluido);
+                    const aberto = !fechados.has(g.forn);
+                    return (
+                      <Fragment key={g.forn}>
+                        <tr className="cmp-grp">
+                          <td colSpan={8}>
+                            <div className="cmp-grp-in">
+                              <button className={"cmp-chev" + (aberto ? " open" : "")} title={aberto ? "Recolher" : "Expandir"} onClick={() => setFechados((s) => { const n = new Set(s); n.has(g.forn) ? n.delete(g.forn) : n.add(g.forn); return n; })}><Ic d={DI.chev} s={15} /></button>
+                              <input type="checkbox" title="Marcar / desmarcar todos os materiais deste fornecedor" checked={todos}
+                                onChange={(e) => setFora((s) => { const n = new Set(s); g.itens.forEach((m) => e.target.checked ? n.delete(m.id) : n.add(m.id)); return n; })} />
+                              <span className="nm">{g.forn}</span>
+                              <span className="rs">{sel} de {g.itens.length} item(ns) selecionado(s) · <b>{rBR(total)}</b></span>
+                              <span className="sp" />
+                              <button className="ds-btn ds-sm ds-sec" title="Abrir sem imprimir (pré-visualizar)" onClick={() => gerar(g, false)}><Ic d={DI.eye} s={14} />Visualizar</button>
+                              <button className="ds-btn ds-sm ds-pri" title="Criar a ordem e enviar para o gestor aprovar" onClick={() => setEnviar(g)}>Criar ordem para aprovação</button>
+                            </div>
+                          </td>
+                        </tr>
+                        {aberto && g.itens.map((m, i) => {
+                          const on = incluido(m);
+                          const baixo = m.minimo != null && (m.saldo || 0) < (m.minimo || 0);
+                          return (
+                            <tr key={m.id} className={(i % 2 ? "alt" : "") + (on ? "" : " cmp-off")}>
+                              <td className="ck"><input type="checkbox" checked={on} onChange={() => toggle(m.id)} /></td>
+                              <td><span className="tnv-cli" title={nomeMat(m)}>{nomeMat(m)}</span></td>
+                              <td className="r"><span className={"tnv-num" + (baixo ? " cmp-baixo" : "")}>{nBR(m.saldo || 0)}</span></td>
+                              <td className="r"><span className="tnv-num">{nBR(m.minimo || 0)}</span></td>
+                              <td className="r"><input className="cmp-in" value={qtd[m.id] ?? String(m.faltam ?? 0)} onChange={(e) => setQtd((qq) => ({ ...qq, [m.id]: e.target.value }))} inputMode="decimal" disabled={!on} /></td>
+                              <td><span className="tnv-parte">{m.unidade || "—"}</span></td>
+                              <td className="r"><span className="tnv-num">{m.preco != null ? rBR(m.preco) : "—"}</span></td>
+                              <td className="r"><span className="tnv-num cmp-tot">{m.preco != null ? rBR(custoItem(m)) : "—"}</span></td>
+                            </tr>
+                          );
+                        })}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="tnv-foot cmp-foot">
+            <span>Fornecedores selecionados: <b>{fornSel}</b></span>
+            <span>Materiais selecionados: <b>{marcados.length}</b></span>
+            <span className="sp" />
+            <span className="cmp-total">Valor total estimado: <b>{rBR(totalGeral)}</b></span>
+          </div>
+        </div>
+      </div>
+
+      {/* Janela: Configurações (Testar WhatsApp · Nossos dados) */}
+      {cfgAberta && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setCfgAberta(false); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Configurações de compras</span><button className="ds-pw-x" title="fechar" onClick={() => setCfgAberta(false)}><Ic d={DI.x} s={14} /></button></div>
+            <div className="ds-pw-sub">Opções auxiliares das compras sugeridas.</div>
+            <div className="ds-pw-b cmp-cfg">
+              <div className="cmp-cfg-i">
+                <div><b>Testar WhatsApp</b><span>Envia um teste no WhatsApp só com os itens marcados na lista.</span></div>
+                <button className="ds-btn ds-sm ds-out" onClick={() => { setCfgAberta(false); setTestarPop(true); }}>Testar WhatsApp</button>
+              </div>
+              <div className="cmp-cfg-i">
+                <div><b>Nossos dados</b><span>Dados da empresa que aparecem no cabeçalho da ordem de compra.</span></div>
+                <button className="ds-btn ds-sm ds-out" onClick={() => { setCfgAberta(false); setEmpresaModal(true); }}>Nossos dados</button>
+              </div>
+            </div>
+            <div className="ds-df"><button className="ds-btn ds-sec" onClick={() => setCfgAberta(false)}>Fechar</button></div>
+          </div>
+        </div>
+      )}
       {empresaModal && <EmpresaModal onFechar={() => setEmpresaModal(false)} />}
       {enviar && (
-        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) setEnviar(null); }}>
-          <div className="aviso-pop" style={{ borderTopColor: "#4338ca", maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="aviso-pop-ic">🧾</div>
-            <h2 className="aviso-pop-tit" style={{ color: "#3730a3" }}>Criar ordem de compra</h2>
-            <div className="aviso-pop-sub">
-              A ordem entra como <strong>“aguardando aprovação”</strong> na tela <strong>Ordens de compra</strong>.
-              O gestor revisa, pode ajustar e, ao <strong>aprovar</strong>, o sistema envia o PDF no WhatsApp.<br />
-              🚛 {enviar.forn} · {enviar.itens.filter(incluido).filter((m) => qtdDe(m) > 0).length} item(ns)
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) setEnviar(null); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Criar ordem de compra</span><button className="ds-pw-x" title="fechar" disabled={enviando} onClick={() => setEnviar(null)}><Ic d={DI.x} s={14} /></button></div>
+            <div className="ds-pw-sub">{enviar.forn} · {enviar.itens.filter(incluido).filter((m) => qtdDe(m) > 0).length} item(ns)</div>
+            <div className="ds-pw-b">
+              <p style={{ margin: 0, fontSize: 13.5, color: "var(--ds-ink-2)", lineHeight: 1.5 }}>
+                A ordem entra como <b>“aguardando aprovação”</b> em <b>Ordens de Compra</b>. O gestor revisa, pode ajustar e, ao <b>aprovar</b>, o sistema envia o PDF no WhatsApp. Nada é enviado ao fornecedor agora.
+              </p>
             </div>
-            <div className="aviso-pop-acts">
-              <button className="btn btn-soft" disabled={enviando} onClick={() => { const g = enviar; setEnviar(null); gerar(g, false); }}>Só visualizar</button>
-              <button className="btn btn-primary" disabled={enviando} onClick={() => criarOrdem(enviar)}>{enviando ? "Criando…" : "✅ Criar p/ aprovação"}</button>
+            <div className="ds-df">
+              <button className="ds-btn ds-sec" disabled={enviando} onClick={() => { const g = enviar; setEnviar(null); gerar(g, false); }}>Só visualizar</button>
+              <button className="ds-btn ds-pri" disabled={enviando} onClick={() => criarOrdem(enviar)}>{enviando ? "Criando…" : "Criar para aprovação"}</button>
             </div>
           </div>
         </div>
       )}
       {testarPop && (() => {
-        const marcados = itens.filter(incluido);
-        const ids = marcados.map((m) => m.id);
+        const idsT = itens.filter(incluido).map((m) => m.id);
         const porForn = grupos.map((g) => ({ forn: g.forn, n: g.itens.filter(incluido).length })).filter((x) => x.n > 0);
         async function enviarTeste() {
           setTestando(true);
           try {
-            const r = await api.testarAvisoEstoque(ids);
+            const r = await api.testarAvisoEstoque(idsT);
             setTestarPop(false);
-            alert(r.ok ? `✅ Enviado pro WhatsApp ${r.numero} (${r.materiais} item(ns)).` : `⚠️ Não enviou (${r.motivo || "falha"}). Confira o número e a conexão do WhatsApp.`);
-          } catch (e) { alert((e as Error).message); }
+            if (r.ok) dialog.sucesso(`Enviado para o WhatsApp ${r.numero}.`, `${r.materiais} item(ns).`);
+            else dialog.avisar("Não enviou.", `${r.motivo || "falha"}. Confira o número e a conexão do WhatsApp.`);
+          } catch (e) { dialog.erro("Não consegui enviar o teste.", (e as Error).message); }
           finally { setTestando(false); }
         }
         return (
-          <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !testando) setTestarPop(false); }}>
-            <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-              <h2 style={{ marginTop: 0 }}>📲 Testar WhatsApp</h2>
-              <p className="muted" style={{ marginTop: -4 }}>Vai enviar só os itens <strong>marcados</strong> (as caixinhas ✓). Desmarque na lista o que não quer no teste.</p>
-              {ids.length === 0 ? (
-                <div className="card pad" style={{ background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c", fontSize: 13 }}>
-                  Nenhum item marcado. Marque ao menos um na lista para testar.
-                </div>
-              ) : (
-                <div className="card" style={{ padding: "10px 12px", background: "#f8fafc" }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{ids.length} item(ns) marcado(s):</div>
-                  {porForn.map((x) => (
-                    <div key={x.forn} style={{ fontSize: 13, display: "flex", justifyContent: "space-between", padding: "2px 0" }}>
-                      <span>🚛 {x.forn}</span><span className="muted">{x.n} item(ns)</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 16, gap: 10 }}>
-                <button className="btn btn-soft" disabled={testando} onClick={() => setTestarPop(false)}>Cancelar</button>
-                <button className="btn btn-primary" disabled={testando || ids.length === 0} onClick={enviarTeste}>{testando ? "Enviando…" : "📲 Enviar teste"}</button>
+          <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !testando) setTestarPop(false); }}>
+            <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <div className="ds-pw-t"><span className="ds-pw-tt">Testar WhatsApp</span><button className="ds-pw-x" title="fechar" disabled={testando} onClick={() => setTestarPop(false)}><Ic d={DI.x} s={14} /></button></div>
+              <div className="ds-pw-sub">Envia só os itens <b>marcados</b> na lista. Desmarque o que não quer no teste.</div>
+              <div className="ds-pw-b">
+                {idsT.length === 0 ? (
+                  <div className="ds-pw-erro" style={{ marginTop: 0 }}>Nenhum item marcado. Marque ao menos um na lista para testar.</div>
+                ) : (
+                  <table className="ds-rt"><thead><tr><th>Fornecedor</th><th className="n">Itens marcados</th></tr></thead><tbody>
+                    {porForn.map((x) => <tr key={x.forn}><td className="b">{x.forn}</td><td className="n">{x.n}</td></tr>)}
+                    <tr className="ds-tot"><td>Total</td><td className="n">{idsT.length}</td></tr>
+                  </tbody></table>
+                )}
+              </div>
+              <div className="ds-df">
+                <button className="ds-btn ds-sec" disabled={testando} onClick={() => setTestarPop(false)}>Cancelar</button>
+                <button className="ds-btn ds-pri" disabled={testando || idsT.length === 0} onClick={enviarTeste}>{testando ? "Enviando…" : "Enviar teste"}</button>
               </div>
             </div>
           </div>
         );
       })()}
-    </>
+    </div>
   );
 }
 
