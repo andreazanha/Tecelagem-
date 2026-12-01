@@ -49,6 +49,10 @@ export default function AcessosLoja() {
   // janela com a senha gerada (mostrada uma única vez)
   const [senhaGer, setSenhaGer] = useState<{ nome: string; cnpj: string; tipoDoc: string; senha: string; aba: Aba } | null>(null);
   const [copiado, setCopiado] = useState(false);
+  // janela de ESCOLHER a senha (digitada pelo Master)
+  const [passJan, setPassJan] = useState<Linha | null>(null);
+  const [passVal, setPassVal] = useState("");
+  const [passErro, setPassErro] = useState("");
   // janela de informar CNPJ
   const [docJan, setDocJan] = useState<{ l: Linha } | null>(null);
   const [docVal, setDocVal] = useState("");
@@ -92,19 +96,20 @@ export default function AcessosLoja() {
     return null;
   }
 
-  async function gerarSenha(l: Linha) {
+  async function gerarSenha(l: Linha, escolhida?: string) {
     const novo = !l.tem_senha;
-    if (!novo && !(await dialog.confirmar({
+    if (!escolhida && !novo && !(await dialog.confirmar({
       titulo: `Redefinir a senha de ${l.nome}?`,
       texto: "A senha atual deixa de funcionar e quem estiver logado sai da loja. Uma nova senha será mostrada UMA única vez.",
       okLabel: "Redefinir senha", perigo: true,
     }))) return;
     setBusy(l.id);
     try {
-      const res = await api.acessosLojaGerarSenha(tipoApi, l.id);
-      if (res.ok && res.senha) { setCopiado(false); setSenhaGer({ nome: res.nome || l.nome, cnpj: res.cnpj || l.cnpj, tipoDoc: res.tipo_doc || l.tipo_doc, senha: res.senha, aba }); carregar(); }
+      const res = await api.acessosLojaGerarSenha(tipoApi, l.id, escolhida);
+      if (res.ok && res.senha) { setPassJan(null); setCopiado(false); setSenhaGer({ nome: res.nome || l.nome, cnpj: res.cnpj || l.cnpj, tipoDoc: res.tipo_doc || l.tipo_doc, senha: res.senha, aba }); carregar(); }
+      else if (escolhida) setPassErro(res.msg || res.error || "Não consegui salvar a senha.");
       else dialog.erro("Não consegui gerar a senha.", res.msg || res.error || "");
-    } catch (e) { dialog.erro("Não consegui gerar a senha.", (e as Error).message); }
+    } catch (e) { if (escolhida) setPassErro((e as Error).message); else dialog.erro("Não consegui gerar a senha.", (e as Error).message); }
     finally { setBusy(""); }
   }
 
@@ -165,8 +170,8 @@ export default function AcessosLoja() {
         </div>
         <div className="tnv-tblbox">
           <div className="tnv-scroll">
-            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1320, cursor: "default" }}>
-              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "330px" }} /></colgroup>
+            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1430, cursor: "default" }}>
+              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "440px" }} /></colgroup>
               <thead><tr>
                 <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th><th><div className="thin">CNPJ / CPF</div></th>
                 <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th><th className="r"><div className="thin">Ações</div></th>
@@ -192,6 +197,7 @@ export default function AcessosLoja() {
                           <div className="rm-acts">
                             {semDoc && <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => { setDocJan({ l: x }); setDocVal(x.cnpj_original || ""); setDocErro(""); }}>Informar CNPJ</button>}
                             <button className="tnv-ab" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || ""} onClick={() => gerarSenha(x)}>{x.tem_senha ? "Redefinir senha" : "Gerar senha"}</button>
+                            <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || "Digite a senha que você quer dar"} onClick={() => { setPassJan(x); setPassVal(""); setPassErro(""); }}>Escolher senha</button>
                             <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => bloquear(x)}>{x.bloqueado ? "Liberar" : "Bloquear"}</button>
                           </div>
                         </td>
@@ -224,7 +230,27 @@ export default function AcessosLoja() {
             </div>
             <div className="ds-df">
               <button className="ds-btn ds-sec" onClick={() => setSenhaGer(null)}>Fechar</button>
+              <button className="ds-btn ds-sec" onClick={async () => { setCopiado(await copiar(senhaGer.senha)); }}>Copiar só a senha</button>
               <button className="ds-btn ds-pri" onClick={async () => { setCopiado(await copiar(textoWhats(senhaGer))); }}>{copiado ? "Copiado ✓" : "Copiar dados de acesso"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Janela de ESCOLHER a senha */}
+      {passJan && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setPassJan(null); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true">
+            <div className="ds-pw-t"><span className="ds-pw-tt">Escolher a senha</span><button className="ds-pw-x" title="fechar" onClick={() => setPassJan(null)}><Ic d={X} /></button></div>
+            <div className="ds-pw-sub"><b>{passJan.nome}</b> · {fmtDoc(passJan.cnpj, passJan.tipo_doc)}</div>
+            <div className="ds-pw-b">
+              <div className="ds-field"><label>Senha (mínimo 8 caracteres)</label><input autoFocus value={passVal} onChange={(e) => { setPassVal(e.target.value); setPassErro(""); }} placeholder="Digite a senha que você quer" style={{ fontFamily: "ui-monospace, Consolas, monospace" }} /></div>
+              <div className="ds-pw-hint" style={{ marginTop: 8 }}>{passJan.tem_senha ? "Isso substitui a senha atual e derruba quem estiver logado. " : ""}Depois de salvar, uma janela mostra os dados para copiar e enviar. Evite senhas fáceis de adivinhar.</div>
+              {passErro && <div className="ds-pw-erro">{passErro}</div>}
+            </div>
+            <div className="ds-df">
+              <button className="ds-btn ds-sec" disabled={!!busy} onClick={() => setPassJan(null)}>Cancelar</button>
+              <button className="ds-btn ds-pri" disabled={!!busy || passVal.length < 8} onClick={() => gerarSenha(passJan, passVal)}>{busy ? "Salvando…" : "Salvar senha"}</button>
             </div>
           </div>
         </div>

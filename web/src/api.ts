@@ -1498,7 +1498,7 @@ export const api = {
   pausaMotivos: (setor: string) =>
     fetch(`/api/pausas/motivos?setor=${encodeURIComponent(setor)}`).then((r) => j<{ id: string; nome: string }[]>(r)),
   // Cadastro de motivos (Master): listar todos, criar e editar (ativar/desativar, setores, nome).
-  acessosLojaGerarSenha: (tipo: "cliente" | "rep", id: string) => jsonPost("/api/acessos-loja/gerar-senha", { tipo, id }).then((r) => j<{ ok?: boolean; nome?: string; cnpj?: string; tipo_doc?: string; senha?: string; error?: string; msg?: string }>(r)),
+  acessosLojaGerarSenha: (tipo: "cliente" | "rep", id: string, senha?: string) => jsonPost("/api/acessos-loja/gerar-senha", { tipo, id, senha }).then((r) => j<{ ok?: boolean; nome?: string; cnpj?: string; tipo_doc?: string; senha?: string; error?: string; msg?: string }>(r)),
   acessosLojaBloquear: (tipo: "cliente" | "rep", id: string, bloquear: boolean) => jsonPost("/api/acessos-loja/bloquear", { tipo, id, bloquear }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
