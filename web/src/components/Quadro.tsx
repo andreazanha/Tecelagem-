@@ -7,6 +7,7 @@ import { PainelTecelagemNova } from "./TecelagemNova";
 import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { PainelCorteNova } from "./CorteNova";
 import { PainelCosturaNova } from "./CosturaNova";
+import { PainelRevisaoNova } from "./RevisaoNova";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -244,7 +245,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
-  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura") && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao") && !!cfg.painel && !cfg.pcp;
   const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
@@ -527,7 +528,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
             : cfg.setor === "costura"
               ? <PainelCosturaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
               : cfg.setor === "revisao"
-                ? <PainelRevisao cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
+                ? <PainelRevisaoNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
                 : cfg.setor === "estoque"
                 ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
                 : cfg.setor === "passadoria"
@@ -1207,160 +1208,6 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
                 {prod.length ? prod.map((c) => linha(c)) : <div className="tecn-vaz">nenhum cortando</div>}
                 <div className="tecn-grh"><span className="tecn-gd" />A cortar <b>({aprod.length})</b></div>
                 {aprod.length ? aprod.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Painel NOVO da Revisão (aprovado): faixa Urgentes + faixa "Voltou com defeito" + quadradinhos
-//    das revisadoras. 2 colunas: PEDIDOS A REVISAR e REPOSIÇÃO DE ESTOQUE (pronta entrega). Faixa
-//    embaixo: ESTOQUE AGUARDANDO PEDIDOS DE PRODUÇÃO (une_pe) — quando as partes chegam, unem.
-//    Nome da revisadora à direita, ao lado das peças. Ações: fazer (Revisar, escolhe revisadeira),
-//    enviar (Expedição), defeito (fica em "Voltou com defeito").
-function PainelRevisao({ cfg, cards, onAbrir, onAcao }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-}) {
-  const [sel, setSel] = useState<string | null>(null);
-  const hoje = new Date().toISOString().slice(0, 10);
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const ehPE = (c: CardProducao) => ehRep(c) || c.pe_tipo === "separado" || c.parte === "pronta-entrega";
-  const ehUniao = (c: CardProducao) => !!c.une_pe;
-  const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || (!!prazoDe(c) && (prazoDe(c) as string) < hoje));
-  const tagDe = (c: CardProducao): { txt: string; cls: string } => {
-    if (ehRep(c) || c.pe_tipo === "separado" || c.parte === "pronta-entrega") return { txt: "KIT", cls: "kit" };
-    const bp = basePart(c.parte);
-    if (bp === "parte-1") return { txt: "P1", cls: "p1" };
-    if (bp === "parte-2") return { txt: "P2", cls: "p2" };
-    return { txt: "UN", cls: "un" };
-  };
-  function dias(d: string | null): { txt: string; cls: string } {
-    if (!d) return { txt: "—", cls: "ok" };
-    const h = new Date(); h.setHours(0, 0, 0, 0);
-    const e = new Date(d.slice(0, 10) + "T00:00:00");
-    const n = Math.round((e.getTime() - h.getTime()) / 86400000);
-    if (isNaN(n)) return { txt: "—", cls: "ok" };
-    if (n < 0) return { txt: `Atr. ${-n}d`, cls: "atr" };
-    if (n === 0) return { txt: "Hoje", cls: "urg" };
-    if (n <= 2) return { txt: `${n}d`, cls: "urg" };
-    if (n <= 5) return { txt: `${n}d`, cls: "prox" };
-    return { txt: `${n}d`, cls: "ok" };
-  }
-
-  const urgentes = cards.filter((c) => ehUrgente(c) && !ehUniao(c)).sort(ordenarFila);
-  const defeitos = cards.filter((c) => c.status === "defeito");
-  const aguardandoUniao = cards.filter((c) => ehUniao(c) && c.status !== "defeito");
-  const naTela = cards.filter((c) => (c.status === "aguardando" || c.status === "fazendo") && !ehUrgente(c) && !ehUniao(c));
-
-  // Quadradinhos das revisadoras: sempre todas as cadastradas (cfg.pessoas) + contagem (fazendo).
-  const contagem = new Map<string, number>();
-  for (const c of naTela) if (c.status === "fazendo") { const k = (c.operador || "").trim(); if (k) contagem.set(k, (contagem.get(k) || 0) + 1); }
-  const nomesSet = new Set<string>((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean));
-  for (const k of contagem.keys()) nomesSet.add(k);
-  const revisadoras: [string, number][] = [...nomesSet].sort((a, b) => a.localeCompare(b)).map((n) => [n, contagem.get(n) || 0]);
-
-  const filtro = (arr: CardProducao[]) => sel ? arr.filter((c) => (c.operador || "").trim() === sel) : arr;
-  const colDe = (c: CardProducao): "ped" | "pe" | "rep" =>
-    (c.pe_tipo === "separado" || c.parte === "pronta-entrega") ? "pe" : ehRep(c) ? "rep" : "ped";
-  const grupos = {
-    ped: filtro(naTela.filter((c) => colDe(c) === "ped")).sort(ordenarFila),
-    pe: filtro(naTela.filter((c) => colDe(c) === "pe")).sort(ordenarFila),
-    rep: filtro(naTela.filter((c) => colDe(c) === "rep")).sort(ordenarFila),
-  };
-  // Grade 2×2: cima Pedidos a revisar | Pronta entrega ; baixo Aguardando produção | Reposição.
-  const COLS: { key: "ped" | "pe" | "agu" | "rep"; nome: string; ic: string; cls: string; uniao?: boolean }[] = [
-    { key: "ped", nome: "PEDIDOS A REVISAR", ic: "🔍", cls: "r-ped" },
-    { key: "pe", nome: "PEDIDOS DE PRONTA ENTREGA", ic: "⚡", cls: "r-pe" },
-    { key: "agu", nome: "PEDIDOS PRONTA ENTREGA AGUARDANDO PEDIDO DE PRODUÇÃO", ic: "⏳", cls: "r-agu", uniao: true },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦", cls: "r-rep" },
-  ];
-
-  const linha = (c: CardProducao, modo?: "urg" | "def" | "uniao") => {
-    const dd = dias(prazoDe(c));
-    const tg = tagDe(c);
-    const rev = (c.operador || "").trim();
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-crow" + (c.status === "fazendo" ? " prod" : modo === "def" ? " def" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-ptag " + tg.cls}>{tg.txt}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{c.status === "fazendo" && <span className="tecn-badge" style={{ marginLeft: 8 }}>🔍 {cfg.fazendoLabel}</span>}</div>
-        {modo === "uniao"
-          ? <span className="tecn-revwait">aguardando P1+P2</span>
-          : rev
-            ? <span className="tecn-revchip">🔍 {rev}</span>
-            : <span className="tecn-revwait">a distribuir</span>}
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
-        <span className="tecn-act">
-          {modo === "uniao"
-            ? (podeAcao("fazer") && <button className="tecn-btn rev" title="Revisar mesmo sem as partes da produção" onClick={(e) => { e.stopPropagation(); onAcao([c], "fazer"); }}>👁 Revisar ▶</button>)
-            : c.status === "fazendo"
-              ? (<>
-                  {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); onAcao([c], "enviar"); }}>Enviar ▶</button>}
-                  {podeAcao("defeito") && <button className="tecn-btn def" title="Marcar defeito (fica em Voltou com defeito)" onClick={(e) => { e.stopPropagation(); onAcao([c], "defeito"); }}>⚠</button>}
-                </>)
-              : (podeAcao("fazer") && <button className="tecn-btn rev" onClick={(e) => { e.stopPropagation(); onAcao([c], "fazer"); }}>👁 Revisar ▶</button>)}
-        </span>
-      </div>
-    );
-  };
-
-  return (
-    <div className="tecn">
-      <div className={"tecn-urgfaixa" + (urgentes.length ? " pulsa" : "")}>
-        <span style={{ fontSize: 18 }}>★</span><span className="t">URGENTES — prioridade / atrasados</span><span className="n">{urgentes.length}</span>
-      </div>
-      {urgentes.length > 0 && <div className="tecn-urglista">{urgentes.map((c) => linha(c, "urg"))}</div>}
-
-      {defeitos.length > 0 && (
-        <>
-          <div className="tecn-deffaixa"><span style={{ fontSize: 16 }}>⚠</span><span className="t">VOLTOU COM DEFEITO</span><span className="n">{defeitos.length}</span></div>
-          <div className="tecn-deflista">{defeitos.map((c) => linha(c, "def"))}</div>
-        </>
-      )}
-
-      {/* Quadradinhos das revisadoras */}
-      <div className="tecn-costtiles">
-        <button className={"tecn-ctile todas" + (sel === null ? " on" : "")} onClick={() => setSel(null)}><span className="nm">Todas</span><span className="qt">{naTela.length}</span></button>
-        {revisadoras.map(([nome, qt]) => (
-          <button key={nome} className={"tecn-ctile rev" + (sel === nome ? " on" : "")} onClick={() => setSel((s) => s === nome ? null : nome)}>
-            <span className="nm">🔍 {nome}</span><span className="qt">{qt}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="tecn-cols tecn-cols-2">
-        {COLS.map((col) => {
-          if (col.uniao) {
-            const l = [...aguardandoUniao].sort(ordenarFila);
-            return (
-              <section key={col.key} className={"tecn-col " + col.cls}>
-                <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-                <div className="tecn-colbody">
-                  {l.length ? l.map((c) => linha(c, "uniao")) : <div className="tecn-vaz">nada aguardando</div>}
-                  {l.length > 0 && <div className="tecn-agunota">⏳ Quando a Parte 1 e a Parte 2 chegarem da produção, elas se unem e o pedido sobe para “Pedidos a revisar”.</div>}
-                </div>
-              </section>
-            );
-          }
-          const l = grupos[col.key as "ped" | "pe" | "rep"];
-          const rev = l.filter((c) => c.status === "fazendo");
-          const aguard = l.filter((c) => c.status === "aguardando");
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                <div className="tecn-grh"><span className="tecn-gd vd" />Revisando <b>({rev.length})</b></div>
-                {rev.length ? rev.map((c) => linha(c)) : <div className="tecn-vaz">nenhum revisando</div>}
-                <div className="tecn-grh"><span className="tecn-gd" />A revisar <b>({aguard.length})</b></div>
-                {aguard.length ? aguard.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
               </div>
             </section>
           );
