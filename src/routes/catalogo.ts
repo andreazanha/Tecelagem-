@@ -647,7 +647,16 @@ operadores.get("/", async (c) => {
     binds.push(setor);
   }
   sql += " ORDER BY nome";
-  const { results } = await c.env.DB.prepare(sql).bind(...binds).all();
+  const { results } = await c.env.DB.prepare(sql).bind(...binds).all<{ id: string; nome: string; setor: string | null }>();
+  // equipe=1: quem é DO setor só aparece se estiver cadastrado e ativo em Usuários (Acessos). Sobra de cadastro
+  // antigo (sem usuário, ou usuário bloqueado) não aparece em lugar nenhum. Operador de "todos os setores" passa.
+  if (setor && c.req.query("equipe") === "1") {
+    const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const us = await c.env.DB.prepare("SELECT nome, usuario FROM usuarios WHERE COALESCE(bloqueado,0)=0").all<{ nome: string; usuario: string }>();
+    const ok = new Set<string>();
+    for (const u of us.results || []) { ok.add(norm(u.nome || "")); ok.add(norm(u.usuario || "")); }
+    return c.json((results || []).filter((o) => !o.setor || ok.has(norm(o.nome))));
+  }
   return c.json(results);
 });
 

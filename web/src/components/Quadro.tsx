@@ -1898,7 +1898,7 @@ function AcaoModal({
 
   useEffect(() => {
     const tarefas: Promise<unknown>[] = [
-      api.listarOperadores(cfg.setor).then((o) => {
+      api.listarOperadores(cfg.setor, cfg.setor === "revisao").then((o) => {
         setOps(o);
         if (o[0]) setOpId(o[0].id);
       }),
@@ -1909,7 +1909,7 @@ function AcaoModal({
         f.tipo === "prestadores"
           ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))
           // operadores do setor EXATO (exclui "Todos os setores")
-          : api.listarOperadores(f.setor).then((l) => l.filter((x) => (x.setor || "") === f.setor).map((x) => x.nome));
+          : api.listarOperadores(f.setor, f.setor === "revisao").then((l) => l.filter((x) => (x.setor || "") === f.setor).map((x) => x.nome));
       tarefas.push(
         p.then((list) => {
           setPessoas(list);

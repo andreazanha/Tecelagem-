@@ -36,7 +36,7 @@ export function Revisao() {
   useEffect(() => {
     // Só operadores do setor EXATO "revisao" (exclui os de "Todos os setores").
     api
-      .listarOperadores("revisao")
+      .listarOperadores("revisao", true)
       .then((l) => setRevisadoras(l.filter((o) => (o.setor || "") === "revisao").map((o) => o.nome)))
       .catch(() => {});
   }, []);
