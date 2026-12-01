@@ -1502,7 +1502,10 @@ export const api = {
   acessosLojaEnviarWhats: (tipo: "cliente" | "rep", id: string, telefone: string, senha: string) => jsonPost("/api/acessos-loja/enviar-whatsapp", { tipo, id, telefone, senha }).then((r) => j<{ ok?: boolean; motivo?: string; error?: string; msg?: string }>(r)),
   acessosLojaBloquear: (tipo: "cliente" | "rep", id: string, bloquear: boolean) => jsonPost("/api/acessos-loja/bloquear", { tipo, id, bloquear }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
-  visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<{ itens: VisItem[]; fotos_base?: string }>(r)),
+  visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<VisResposta>(r)),
+  visibilidadeLiberar: (modelo: string, aguardar = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
   acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
@@ -2508,4 +2511,7 @@ export type DiagAcessos = {
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
 };
 
-export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number };
+export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };
+export type VisResposta = { itens: VisItem[]; fotos_base?: string; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };

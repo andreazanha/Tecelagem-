@@ -1,19 +1,27 @@
-// Dados e ações de VISIBILIDADE dos produtos (compartilhados pelas abas da Gestão de Catálogos).
-// Mesma regra e mesmas rotas de sempre (/api/visibilidade); alterar o modelo inteiro exige confirmação.
+// Dados e ações da GESTÃO DE CATÁLOGOS (compartilhados pelas abas): visibilidade dos produtos, produtos novos
+// aguardando liberação, ficha comercial por modelo e categorias/coleções. Mesmas rotas /api/visibilidade.
 import { useCallback, useEffect, useState } from "react";
-import { api, type VisItem } from "../api";
+import { api, type VisItem, type VisFicha, type VisOpcao } from "../api";
 import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, type GrupoModelo, type Vis } from "./ModelosAgrupados";
+
+// MODELO = número do modelo no código do Syntech (igual ao servidor): 1092A / ED1092-A / KC1092-1 → "1092".
+export const modeloDe = (ref: string) => { const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
 
 export function useVisibilidade() {
   const [itens, setItens] = useState<VisItem[] | null>(null);
   const [fotosBase, setFotosBase] = useState("");
+  const [fichas, setFichas] = useState<Record<string, VisFicha>>({});
+  const [categorias, setCategorias] = useState<VisOpcao[]>([]);
+  const [colecoes, setColecoes] = useState<VisOpcao[]>([]);
   const [erro, setErro] = useState("");
   const [busy, setBusy] = useState("");
 
   const carregar = useCallback(() => {
     setErro("");
-    api.visibilidadeListar().then((r) => { setItens(r.itens || []); setFotosBase(r.fotos_base || ""); }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
+    api.visibilidadeListar().then((r) => {
+      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setCategorias(r.categorias || []); setColecoes(r.colecoes || []);
+    }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
   }, []);
   useEffect(carregar, [carregar]);
 
@@ -52,5 +60,28 @@ export function useVisibilidade() {
     finally { setBusy(""); carregar(); }
   }
 
-  return { itens, fotosBase, erro, busy, carregar, mudar, mudarLote };
+  // LIBERAR um produto novo (aguardando configuração) para os catálogos de Representante e Cliente.
+  async function liberar(g: GrupoModelo, aguardar = false) {
+    const f = fichas[g.modelo];
+    const falta = [!f?.foto && "foto", !f?.texto && "descrição", !f?.categoria_id && "categoria", !f?.colecao_id && "coleção"].filter(Boolean) as string[];
+    const ok = await dialog.confirmar(aguardar
+      ? { titulo: `Voltar "${g.nome}" para aguardando?`, texto: "O modelo some dos catálogos de Representante e Cliente até ser liberado de novo.", okLabel: "Voltar a aguardar" }
+      : { titulo: `Liberar "${g.nome}" nos catálogos?`, texto: (falta.length ? `A ficha ainda está incompleta (falta: ${falta.join(", ")}). ` : "") + "O modelo passa a aparecer nos catálogos de Representante e Cliente, conforme a visibilidade de cada variação.", okLabel: falta.length ? "Liberar mesmo assim" : "Liberar", perigo: falta.length > 0 });
+    if (!ok) return;
+    setBusy("lote:" + g.modelo);
+    try {
+      const r = await api.visibilidadeLiberar(g.modelo, aguardar);
+      if (!r.ok) dialog.erro("Não consegui salvar.", r.msg || r.error || "");
+    } catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); }
+    finally { setBusy(""); carregar(); }
+  }
+
+  async function salvarCfg(modelo: string, categoria_id: number | null, colecao_id: number | null) {
+    try { const r = await api.visibilidadeModeloCfg(modelo, categoria_id, colecao_id); if (!r.ok) dialog.erro("Não consegui salvar.", r.error || ""); }
+    catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); }
+    carregar();
+  }
+
+  return { itens, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
 }
+export type VisCtx = ReturnType<typeof useVisibilidade>;

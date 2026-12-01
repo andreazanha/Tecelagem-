@@ -1,0 +1,93 @@
+// Campos da ficha comercial do modelo que usam o que JÁ existe no sistema: fotos (loja_imagem: foto do produto e foto
+// de cada cor, no nosso R2) e descrição (loja_produto_extra.texto). Reutilizados na ficha do modelo e na aba Fotos.
+import { useEffect, useRef, useState } from "react";
+import { api, type LojaImagemProduto, type CatalogoProdutoExtra } from "../api";
+import { dialog } from "../ds/dialog";
+import { modeloDe } from "./useVisibilidade";
+
+// Lê a lista de produtos do catálogo com fotos/cores (uma vez) e entrega os de um modelo.
+export function useFotosLoja() {
+  const [prods, setProds] = useState<LojaImagemProduto[] | null>(null);
+  const [erro, setErro] = useState("");
+  const carregar = () => { api.lojaImagens().then((r) => setProds(r.produtos || [])).catch((e) => setErro((e as Error).message || "Não consegui carregar as fotos.")); };
+  useEffect(carregar, []);
+  return { prods, erro, recarregar: carregar };
+}
+export const prodsDoModelo = (prods: LojaImagemProduto[] | null, modelo: string) => (prods || []).filter((p) => modeloDe(p.id) === modelo);
+
+function Foto({ url, onTrocar, onRemover, rotulo, hex }: { url: string; onTrocar: (f: File) => void; onRemover?: () => void; rotulo: string; hex?: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div style={{ width: 150 }}>
+      <div style={{ position: "relative", width: 150, height: 150, background: "#d9d4c8", border: "1px solid var(--ds-line)", borderRadius: 5, overflow: "hidden" }}>
+        {url ? <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", color: "var(--ds-muted)", fontSize: 13 }}>sem foto</div>}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, fontSize: 13, fontWeight: 600 }}>
+        {hex && <i style={{ width: 14, height: 14, borderRadius: "50%", background: hex, border: "1px solid #0003", flex: "none" }} />}<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rotulo}</span>
+      </div>
+      <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+        <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => ref.current?.click()}>{url ? "Trocar" : "Enviar"}</button>
+        {url && onRemover && <button type="button" className="ds-btn ds-sm ds-danger" onClick={onRemover}>Tirar</button>}
+        <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onTrocar(f); e.target.value = ""; }} />
+      </div>
+    </div>
+  );
+}
+
+export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[]; recarregar: () => void }) {
+  const [busy, setBusy] = useState(false);
+  async function subir(file: File, tipo: "produto" | "cor", id: string, cor: string) {
+    setBusy(true);
+    try {
+      const up = await api.lojaImagemUpload(file);
+      if (!up.ok || !up.url) { dialog.erro("Não consegui enviar a foto.", up.error || ""); return; }
+      await api.lojaImagemSalvar(tipo, id, cor, up.url);
+      recarregar();
+    } catch (e) { dialog.erro("Não consegui enviar a foto.", (e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function tirar(tipo: "produto" | "cor", id: string, cor: string) {
+    if (!(await dialog.confirmar({ titulo: "Tirar a foto?", texto: "Volta a valer a foto padrão do Syntech, se houver.", okLabel: "Tirar", perigo: true }))) return;
+    setBusy(true);
+    try { await api.lojaImagemSalvar(tipo, id, cor, ""); recarregar(); } catch (e) { dialog.erro("Não consegui tirar a foto.", (e as Error).message); } finally { setBusy(false); }
+  }
+  if (!prods.length) return <div className="gc-vazio">Este modelo ainda não está no catálogo (produto novo aguardando). As fotos ficam disponíveis depois que ele aparece na lista de imagens.</div>;
+  return (
+    <div style={{ opacity: busy ? 0.6 : 1 }}>
+      {prods.map((p) => (
+        <div key={p.id} style={{ marginBottom: 18 }}>
+          <div className="ds-seclab">{p.nome} · {p.id}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
+            <Foto url={p.foto} rotulo="Foto do produto" onTrocar={(f) => subir(f, "produto", p.id, "")} onRemover={() => tirar("produto", p.id, "")} />
+            {p.cores.map((c) => <Foto key={c.id_cor} url={c.foto} rotulo={c.nome || c.id_cor} hex={c.hex} onTrocar={(f) => subir(f, "cor", p.id, c.id_cor)} onRemover={() => tirar("cor", p.id, c.id_cor)} />)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DescricaoModelo({ modelo }: { modelo: string }) {
+  const [lista, setLista] = useState<CatalogoProdutoExtra[] | null>(null);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { api.catalogoProdutosExtra().then((r) => setLista(r.filter((p) => modeloDe(p.id) === modelo))).catch(() => setLista([])); }, [modelo]);
+  async function salvar(p: CatalogoProdutoExtra, texto: string) {
+    if (texto.trim() === (p.extra_texto || "").trim()) return;
+    try { await api.produtoExtraSalvar(p.id, p.extra_video || "", texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
+    catch (e) { dialog.erro("Não consegui salvar a descrição.", (e as Error).message); }
+  }
+  if (!lista) return <div className="gc-vazio">Carregando…</div>;
+  if (!lista.length) return <div className="gc-vazio">Este modelo ainda não está no catálogo; a descrição fica disponível depois que ele aparece.</div>;
+  return (
+    <div style={{ maxWidth: 760 }}>
+      {lista.map((p) => (
+        <div key={p.id} style={{ marginBottom: 14 }}>
+          <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", marginBottom: 4 }}>{p.nome} · {p.id}</label>
+          <textarea defaultValue={p.extra_texto} onBlur={(e) => salvar(p, e.target.value)} placeholder="Texto do catálogo para este produto (composição, cuidados, observações)…"
+            style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 5, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical" }} />
+        </div>
+      ))}
+      <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "Salva ao sair do campo. O texto aparece no anúncio do produto no catálogo."}</div>
+    </div>
+  );
+}
