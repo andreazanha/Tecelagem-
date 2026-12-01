@@ -10,7 +10,7 @@ const PCP: QuadroCfg = {
   setor: "tecelagem",
   pcp: true,
   painel: true,
-  titulo: "PCP · Pedidos",
+  titulo: "Aprovação Tecelagem",
   fazerLabel: "Tecer",
   fazendoLabel: "Tecendo",
   proxSetor: "passadoria",
