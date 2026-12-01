@@ -2466,7 +2466,7 @@
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Enviar cadastro"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
-  function repSair(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; try{ location.href=location.pathname; return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
+  function repSair(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; setLojaTok(""); try{ location.href=location.pathname+(window.__REP_PORTAL__===true?"":"?rep=1"); return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
   document.getElementById("repBtn").addEventListener("click",repEntrar);
   document.getElementById("repSenha").addEventListener("keydown",function(e){ if(e.key==="Enter") repEntrar(); });
   // "Esqueci minha senha" do rep: NÃO troca a senha na hora (seria perigoso). Pede ao servidor
