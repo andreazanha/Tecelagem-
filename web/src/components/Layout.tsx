@@ -311,6 +311,7 @@ const GRUPOS: MenuGrupo[] = [
       { icon: "🔐", label: "Acessos", acc: true, children: [
         { to: "/acessos", icon: "🔐", label: "Usuários e acessos", admin: true },
         { to: "/ia-acessos", icon: "🤖", label: "Usuário IA", admin: true },
+        { to: "/acessos-loja", icon: "🔑", label: "Acessos das lojas", admin: true },
       ] },
     ],
   },

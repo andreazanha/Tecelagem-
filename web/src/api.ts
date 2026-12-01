@@ -1498,6 +1498,7 @@ export const api = {
   pausaMotivos: (setor: string) =>
     fetch(`/api/pausas/motivos?setor=${encodeURIComponent(setor)}`).then((r) => j<{ id: string; nome: string }[]>(r)),
   // Cadastro de motivos (Master): listar todos, criar e editar (ativar/desativar, setores, nome).
+  acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
   pausaMotivosTodos: () =>
     fetch(`/api/pausas/motivos/todos`).then((r) => j<{ id: string; nome: string; ativo: boolean; setores: string[] }[]>(r)),
   criarPausaMotivo: (body: { nome: string; setores?: string[]; ativo?: boolean }) =>
@@ -2492,3 +2493,10 @@ export interface BaixaPreview {
     vinculado: boolean;
   }[];
 }
+
+export type DiagDoc = { cnpj: string; cnpj_original: string; tipo_doc: string; doc_situacao: "ok" | "ajustavel" | "invalido" | "sem"; repetido: boolean; tem_senha: boolean; codigo_erp: string; ultimo_acesso: string | null };
+export type DiagAcessos = {
+  resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
+  clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
+  representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; tambem_cliente: boolean })[];
+};

@@ -1,0 +1,130 @@
+// DIAGNÓSTICO DE ACESSOS DAS LOJAS (cliente e representante) — só leitura, só Master.
+// Passo 1 da padronização "CNPJ + senha": mostra quem está pronto, quem falta CNPJ, quem está repetido
+// ou com tamanho estranho e quem já tem senha. Não altera nenhum dado nem nenhum login.
+import { useEffect, useMemo, useState } from "react";
+import { api, type DiagAcessos, type DiagDoc } from "../api";
+import "../tecelagem-nova.css";
+
+type Aba = "clientes" | "representantes";
+const MAX_LINHAS = 600;
+
+function fmtDoc(d: string, tipo: string) {
+  if (!d) return "—";
+  if (tipo === "CPF" && d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4");
+  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+  return d;
+}
+function dataHora(iso: string | null) {
+  if (!iso) return "—";
+  const d = new Date(iso.replace(" ", "T") + "Z");
+  return isNaN(+d) ? iso : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+function SitDoc({ r }: { r: DiagDoc }) {
+  const t = r.doc_situacao === "ok" ? ["ok", r.tipo_doc || "OK"] : r.doc_situacao === "ajustavel" ? ["aj", "Falta zero (ajustável)"] : r.doc_situacao === "invalido" ? ["fal", "Tamanho inválido"] : ["rus", "Sem documento"];
+  return <span className={"cp-sit " + t[0]}><i />{t[1]}{r.repetido ? " · repetido" : ""}</span>;
+}
+
+export default function AcessosLoja() {
+  const [d, setD] = useState<DiagAcessos | null>(null);
+  const [erro, setErro] = useState("");
+  const [aba, setAba] = useState<Aba>("representantes");
+  const [filtro, setFiltro] = useState("todos");
+  const [busca, setBusca] = useState("");
+
+  const carregar = () => { setErro(""); api.acessosLojaDiagnostico().then(setD).catch((e) => setErro((e as Error).message || "Não consegui carregar.")); };
+  useEffect(carregar, []);
+
+  const q = busca.trim().toLowerCase();
+  const qd = q.replace(/\D/g, "");
+  const filtrosCli: [string, string, (x: DiagAcessos["clientes"][number]) => boolean][] = [
+    ["todos", "Todos", () => true], ["erp", "Com código Syntech", (x) => !!x.codigo_erp], ["sem", "Sem CNPJ", (x) => x.doc_situacao === "sem"],
+    ["aj", "Falta zero", (x) => x.doc_situacao === "ajustavel"], ["inv", "Tamanho inválido", (x) => x.doc_situacao === "invalido"],
+    ["rep", "Repetidos", (x) => x.repetido], ["senha", "Já têm senha", (x) => x.tem_senha],
+  ];
+  const filtrosRep: [string, string, (x: DiagAcessos["representantes"][number]) => boolean][] = [
+    ["todos", "Todos", () => true], ["ativos", "Ativos", (x) => x.ativo], ["sem", "Ativos sem CNPJ", (x) => x.ativo && x.doc_situacao === "sem"],
+    ["aj", "Falta zero", (x) => x.doc_situacao === "ajustavel"], ["inv", "Tamanho inválido", (x) => x.doc_situacao === "invalido"],
+    ["rep", "Repetidos", (x) => x.repetido], ["senha", "Já têm senha", (x) => x.tem_senha],
+  ];
+
+  const linhas = useMemo(() => {
+    if (!d) return [];
+    const busc = (nome: string, doc: string, cod: string) => !q || nome.toLowerCase().includes(q) || cod.toLowerCase().includes(q) || (!!qd && doc.includes(qd));
+    if (aba === "clientes") { const f = filtrosCli.find((x) => x[0] === filtro) || filtrosCli[0]; return d.clientes.filter((x) => f[2](x) && busc(x.nome, x.cnpj, x.codigo_erp)); }
+    const f = filtrosRep.find((x) => x[0] === filtro) || filtrosRep[0]; return d.representantes.filter((x) => f[2](x) && busc(x.nome, x.cnpj, x.codigo_erp));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, aba, filtro, q, qd]);
+
+  const lista = aba === "clientes" ? filtrosCli : filtrosRep;
+  const contar = (f: (x: never) => boolean) => (d ? ((aba === "clientes" ? d.clientes : d.representantes) as never[]).filter(f).length : 0);
+  const r = d?.resumo[aba];
+
+  return (
+    <div className="quadro-page tec-nova">
+      <div className="tnv tnv-app" style={{ height: "calc(100vh - 150px)" }}>
+        <div className="tnv-faixa">
+          <h1>Diagnóstico de acessos das lojas</h1>
+          <span className="tnv-fsp" />
+          <span style={{ fontSize: 12, color: "#9fb0cc" }}>Só leitura — nenhum login é alterado</span>
+        </div>
+        <div className="tnv-dtabs-wrap">
+          <div className="tnv-dtabs">
+            {(["representantes", "clientes"] as Aba[]).map((k) => (
+              <button key={k} className={"tnv-dtab cp-tab" + (aba === k ? " on" : "")} onClick={() => { setAba(k); setFiltro("todos"); }}>
+                <span className="main"><span className="nm">{k === "clientes" ? "Clientes (loja pedidos.)" : "Representantes (loja vendas.)"}</span></span>
+                <span className="ct">{d ? d.resumo[k].total : "…"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="tnv-tools">
+          <label className="tnv-search"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, CNPJ ou código Syntech…" /></label>
+          <button className="tnv-tbtn" onClick={carregar}>Atualizar</button>
+        </div>
+        <div className="tnv-kstrip">
+          {lista.map(([k, nm, f]) => (
+            <button key={k} className={"tnv-ki" + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>
+              <span className={"kn " + (k === "sem" || k === "inv" ? "red" : k === "aj" || k === "rep" ? "orange" : k === "senha" ? "teal" : "")}>{d ? contar(f as (x: never) => boolean) : "…"}</span><span className="kl">{nm}</span>
+            </button>
+          ))}
+        </div>
+        <div className="tnv-tblbox">
+          <div className="tnv-scroll">
+            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1000, cursor: "default" }}>
+              <colgroup><col style={{ width: "110px" }} /><col /><col style={{ width: "170px" }} /><col style={{ width: "200px" }} /><col style={{ width: "110px" }} /><col style={{ width: "120px" }} /><col style={{ width: "140px" }} /></colgroup>
+              <thead><tr>
+                <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th><th><div className="thin">CNPJ / CPF</div></th>
+                <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">{aba === "clientes" ? "Situação" : "Ativo"}</div></th><th><div className="thin">Último acesso (30 dias)</div></th>
+              </tr></thead>
+              <tbody>
+                {erro ? <tr><td colSpan={7}><div className="tnv-vaz2">{erro}</div></td></tr>
+                  : !d ? <tr><td colSpan={7}><div className="tnv-vaz2">Carregando…</div></td></tr>
+                  : linhas.length === 0 ? <tr><td colSpan={7}><div className="tnv-vaz2">— nada neste filtro</div></td></tr>
+                  : linhas.slice(0, MAX_LINHAS).map((x, i) => (
+                    <tr key={x.id} className={i % 2 ? "alt" : ""} style={{ cursor: "default" }}>
+                      <td><span className="tnv-num">{x.codigo_erp || "—"}</span></td>
+                      <td><span className="tnv-cli" title={x.nome}>{x.nome}{aba === "representantes" && (x as DiagAcessos["representantes"][number]).tambem_cliente ? " · também é cliente" : ""}</span></td>
+                      <td><span className="tnv-num" title={x.cnpj_original ? "Cadastro: " + x.cnpj_original : ""}>{fmtDoc(x.cnpj, x.tipo_doc)}</span></td>
+                      <td><SitDoc r={x} /></td>
+                      <td><span className={"cp-sit " + (x.tem_senha ? "rec" : "rus")}><i />{x.tem_senha ? "Tem senha" : "Sem senha"}</span></td>
+                      <td>{aba === "clientes"
+                        ? <span className={"cp-sit " + ((x as DiagAcessos["clientes"][number]).bloqueado ? "fal" : "ef")}><i />{(x as DiagAcessos["clientes"][number]).bloqueado ? "Bloqueado" : "Normal"}</span>
+                        : <span className={"cp-sit " + ((x as DiagAcessos["representantes"][number]).ativo ? "ef" : "rus")}><i />{(x as DiagAcessos["representantes"][number]).ativo ? "Ativo" : "Inativo"}</span>}</td>
+                      <td><span className="tnv-dt tnv-num">{dataHora(x.ultimo_acesso)}</span></td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="tnv-foot">
+          <span>Exibindo: <b>{Math.min(linhas.length, MAX_LINHAS)}</b> de <b>{linhas.length}</b>{linhas.length > MAX_LINHAS ? " (refine a busca para ver o resto)" : ""}</span>
+          {r && aba === "representantes" && <span>Ativos sem CNPJ: <b>{r.ativos_sem_documento}</b></span>}
+          {r && aba === "clientes" && <span>Com código Syntech e sem CNPJ: <b>{r.sem_documento_com_syntech}</b></span>}
+          <span className="sp" />
+          <span className="env">CNPJ comparado sem pontuação; 13 dígitos = perdeu o zero à esquerda.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
