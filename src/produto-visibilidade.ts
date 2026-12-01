@@ -16,6 +16,20 @@ export const MOTIVO_EXCLUSIVO_AUTO = "Automático (Syntech): Classificação EXC
 // PRODUTO NOVO AGUARDANDO CONFIGURAÇÃO: código do Syntech que ainda não foi liberado pelo Master (tabela
 // catalogo_liberado_ref; a migração 0249 liberou tudo o que já existia). Só vale com a chave
 // catalogo_aguardando_ativo=1 e se a lista de liberados NÃO está vazia (trava: lista vazia nunca esconde tudo).
+// MEDIDA DA DESCRIÇÃO: produtos exclusivos / private label (ex.: CL1090-C) não têm tamanho no cadastro do Syntech; a medida está na
+// DESCRIÇÃO de cada código ("TRICOT ALM 30X50 CM …", "… 30 CM X 50 CM", "70X2,60 CM", "1,20X1,80"). Devolve "30X50" / "70X2,60" /
+// "1,20X1,80", ou "" se não achar com segurança (aí quem chama usa a própria descrição). Só LÊ texto; nada é gravado.
+export function medidaDaDescricao(desc: string): string {
+  const num = "(\\d{1,3}(?:[.,]\\d{1,2})?)";
+  const re = new RegExp(num + "\\s*(?:CM|M)?\\s*[X×]\\s*" + num + "\\s*(?:CM|M)?(?![0-9])");
+  const m = String(desc || "").toUpperCase().match(re);
+  return m ? m[1] + "X" + m[2] : "";
+}
+// Tamanho vazio ou genérico ("tam", "tamanho", "-") não identifica o produto. "UNICO"/"UN" são tamanhos válidos (kits).
+export const medidaGenerica = (m: unknown): boolean => /^(|tam|tamanho|t|-|n\/?a|\.+)$/i.test(String(m ?? "").trim());
+// O que mostrar como tamanho quando o cadastro não tem um válido: a medida da descrição; senão a própria descrição original.
+export const rotuloSemTamanho = (desc: string): string => medidaDaDescricao(desc) || String(desc || "").trim();
+
 // MODELO = número do modelo no código do Syntech (1092A / ED1092-A / KC1092-1 → "1092"). Mesmo vínculo da Gestão.
 export const modeloDe = (ref: string): string => {
   const r = String(ref || "").trim();
