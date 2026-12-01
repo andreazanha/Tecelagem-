@@ -23,7 +23,7 @@ import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avis
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
-import { refsOcultos, refOculta } from "../produto-visibilidade";
+import { refsOcultos, refOculta, medidaGenerica, rotuloSemTamanho } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -2717,7 +2717,10 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
     // preço de fallback (nível do produto) — usado só se o tamanho não trouxer preço.
     const fb = Number(campoPreco === "varejo" ? p.preco_varejo : p.preco_atacado) || 0;
     const prodCores = cores.map((co) => ({ id_cor: idCor(co.nome || "", co.hex || "", p.grupo || ""), oculta: false }));
-    const linhas = (tamanhos.length ? tamanhos : [{ medida: "" } as TamIn]).map((t) => {
+    // Sem tamanho (ou genérico, ex.: "tam"): usa a medida da DESCRIÇÃO deste código (ou a própria descrição) — nunca "tam".
+    const rotSem = rotuloSemTamanho(p.nome || "");
+    const tamanhosOk = tamanhos.map((t) => (medidaGenerica(t.medida) ? { ...t, medida: rotSem } : t));
+    const linhas = (tamanhosOk.length ? tamanhosOk : [{ medida: rotSem } as TamIn]).map((t) => {
       const porTam = Number(campoPreco === "varejo" ? t.varejo : t.atacado) || 0;
       const base = porTam || fb; // preço por tamanho; cai no do produto se faltar
       const sul = Math.round(base * 100) / 100;

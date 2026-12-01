@@ -1034,6 +1034,9 @@ loja.post("/pedido", async (c) => {
     } else {
       erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`);
     }
+    // Produto SEM tamanho no Syntech (ex.: exclusivo CL1090-C): a medida mostrada vem da descrição, mas o código de tamanho enviado
+    // ao Syntech continua vazio, como sempre foi (a medida da descrição NUNCA vai para a coluna TAMANHO).
+    if (p && !p.tamanhos.length) erp_tamanho = "";
     // Segurança final: a coluna TAMANHO do Syntech é curta — nunca envia algo longo.
     if (erp_tamanho.length > 10) erp_tamanho = erp_tamanho.slice(0, 10);
     if (cod_cor == null && p) erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`);

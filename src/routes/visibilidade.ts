@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -40,6 +40,7 @@ visibilidade.get("/", async (c) => {
     if (p.classe) x.classes.add(String(p.classe));
     const tamRef: string[] = [];
     try { for (const t of JSON.parse(p.tamanhos || "[]")) { const md = typeof t === "string" ? t : String(t?.medida || t?.tamanho || ""); if (md) { x.tamanhos.add(md); tamRef.push(md); } } } catch { /* sem tamanhos */ }
+    if (!tamRef.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) { tamRef.push(md); x.tamanhos.add(md); } } // sem tamanho no Syntech: medida da descrição
     x.det.push({ ref: String(p.ref).trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || ""), tamanhos: tamRef });
     if (/^\d+[A-Za-z]$/.test(String(p.ref))) x.plain = limpaNome(String(p.nome || ""));
     x.refs.push(String(p.ref));
