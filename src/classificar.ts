@@ -244,7 +244,10 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     // assim os produtos do mesmo modelo/cor ficam num bloco só (ex.: Aspen Almofada + Manta).
     // KIT (pronta entrega): mantém o prefixo KT/ED no código (o código do modelo é só "1082";
     // o pessoal da produção distingue pronta entrega × produção pelo KT/ED).
-    const refBase = info?.codigo || (it.ref || "").trim();
+    // Modelo NÃO cadastrado: o Syntech manda o código com a letra do tipo (1106P manta/peseira, 1106A almofada).
+    // Mostra só o número do modelo (1106), igual aos modelos cadastrados e ao PDF (codigoBase).
+    const refBruto = (it.ref || "").trim();
+    const refBase = info?.codigo || refBruto.replace(/^(\d+)[A-Za-z]$/, "$1");
     const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
     const ref = kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase;
     const cor = (it.cor_grade || "").trim();
