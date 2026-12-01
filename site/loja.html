@@ -2164,7 +2164,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); }
+        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); }
         else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
@@ -2212,6 +2212,15 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui salvar a senha."; }
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Salvar e entrar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+  }
+  // SENHA PROVISÓRIA: no 1º acesso a troca é obrigatória (a tela não fecha até criar a senha definitiva).
+  function mostrarTrocaObrigatoria(nome){
+    TOKEN_ACESSO=""; TOKEN_REP="";
+    mostrarCriarSenha(nome, "");
+    document.getElementById("senhaQuem").innerHTML='Olá'+(nome?', <b>'+esc(nome)+'</b>':'')+'! Você entrou com uma <b>senha provisória</b>. Crie agora a sua senha definitiva para continuar.';
+    var v=document.getElementById("snVoltar"); if(v) v.style.display="none";
+    var x=document.getElementById("entFechar"); if(x) x.style.display="none";
+    var ti=document.querySelector("#senhaView > div"); if(ti) ti.textContent="Crie a sua senha";
   }
   // REMOVIDO por segurança: a função abrirResetSenha e o modo "redefinir sem token" (esqueci:true).
   // Criar/trocar senha agora é SÓ pelo LINK (token) ou logado (sessão). MODO_ESQUECI fica sempre false
@@ -2546,14 +2555,14 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   };
   function mostrarSenhaLiberada(d){
     fecharLiberar();
-    var txt="Olá! Seu acesso ao catálogo de pedidos da Big Tricot está liberado."+String.fromCharCode(10)+"Endereço: "+d.loja+String.fromCharCode(10)+"CNPJ: "+d.cnpj+String.fromCharCode(10)+"Senha: "+d.senha;
+    var NL=String.fromCharCode(10); var txt="Olá! Seu acesso ao catálogo de pedidos da Big Tricot está liberado."+NL+"Acesse: "+d.loja+NL+"CNPJ: "+d.cnpj+NL+"Senha provisória: "+d.senha+NL+"No primeiro acesso você vai criar a sua própria senha.";
     var tel=String(d.whatsapp||"").replace(/\D/g,""); if(tel && tel.length<=11) tel="55"+tel;
     var wa="https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(txt);
     var o=document.createElement("div"); o.id="rrLibBg"; o.className="rr-pick-bg";
     o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Acesso liberado</b><button type="button" class="rp-btn" id="rrLibX">Fechar</button></div><div class="rr-pick-b">'+
       '<div class="rr-pick-t">'+esc(d.nome||"Cliente")+'</div>'+
-      '<div class="rr-cond" style="grid-template-columns:1fr"><input readonly value="CNPJ (login): '+esc(d.cnpj)+'"><input readonly id="rrLibSenha" value="Senha: '+esc(d.senha)+'" style="font-family:ui-monospace,Consolas,monospace;font-weight:700"></div>'+
-      '<div class="rr-aviso">Esta senha aparece <b>só agora</b>. Envie ao cliente pelo seu WhatsApp. Se ele perder, peça à Big Tricot para redefinir.</div>'+
+      '<div class="rr-cond" style="grid-template-columns:1fr"><input readonly value="CNPJ (login): '+esc(d.cnpj)+'"><input readonly id="rrLibSenha" value="Senha provisória: '+esc(d.senha)+'" style="font-family:ui-monospace,Consolas,monospace;font-weight:700"></div>'+
+      '<div class="rr-aviso">Esta senha é <b>provisória</b> e aparece <b>só agora</b>. Envie ao cliente pelo seu WhatsApp: no primeiro acesso ele cria a senha dele. Se perder, peça à Big Tricot para redefinir.</div>'+
       '<div id="rrLibMsg" class="rp-msg"></div>'+
       '<div class="rr-acts"><button type="button" class="rp-btn" id="rrLibCopia">Copiar mensagem</button><a class="rp-btn pri" id="rrLibWa" href="'+esc(wa)+'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Abrir meu WhatsApp</a></div>'+
       '</div></div>';
@@ -3111,7 +3120,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     //    Logado → aplica (CNPJ vem do servidor); senão → login (limpa um cache velho, se houver).
     fetch("/api/loja/sessao")
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
+      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
       .catch(function(){ if(!cnpjSalvo()) abrirEntrada(); });
   })();
 })();

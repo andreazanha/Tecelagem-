@@ -134,7 +134,7 @@ acessosLoja.post("/gerar-senha", async (c) => {
   const senha = escolhida || gerarSenhaTemporaria();
   const hash = await hashSenha(senha);
   if (b.tipo === "cliente") {
-    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=?").bind(hash, cad.id).run();
+    await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=1 WHERE id=?").bind(hash, cad.id).run();
     await derrubarSessoes(c.env, "cliente", cad.n.doc);
     await derrubarSessoes(c.env, "cliente", cad.n.doc.replace(/^0+/, ""));
   } else {
