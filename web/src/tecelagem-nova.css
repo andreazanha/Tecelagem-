@@ -423,3 +423,9 @@ tr.s-late td{ background:#fdf3f2; }
 /* Expedição: o botão "Conferir e expedir" é maior que os 100px padrão das ações */
 .tnv-simple .tnv-acts .tnv-ab{ width:auto; min-width:100px; padding:0 14px; }
 .tnv-simple .tnv-acts .tnv-slot{ display:none; }
+/* Separação: nº do Pedido de Compra do Syntech em destaque (reposições) */
+.tnv-pc{ display:inline-flex; align-items:center; margin-left:8px; height:20px; padding:0 7px; border:1px solid var(--navy); border-radius:5px; background:var(--navy); color:#fff; font-size:11.5px; font-weight:700; letter-spacing:.02em; white-space:nowrap; }
+/* Ações com botões de texto mais longo (Expedição, Separação): a linha de ações vira flex e o botão usa a largura do texto */
+.tnv-simple .tnv-acts, .tnv-wide .tnv-acts{ display:flex; justify-content:flex-end; gap:6px; }
+.tnv-wide .tnv-acts .tnv-ab{ width:auto; min-width:100px; padding:0 12px; }
+.tnv-wide .tnv-acts .tnv-slot{ display:none; }
