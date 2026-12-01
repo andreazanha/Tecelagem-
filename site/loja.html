@@ -717,8 +717,8 @@
       </div>
       <div id="repView" style="display:none">
         <div style="font-weight:700;font-size:17px;color:#2c2721;margin-bottom:2px">Área do Representante</div>
-        <div style="font-size:12.5px;color:#8a8073;margin-bottom:12px">Entre com o seu e-mail e senha.</div>
-        <input id="repEmail" type="email" autocomplete="username" placeholder="E-mail" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px">
+        <div style="font-size:12.5px;color:#8a8073;margin-bottom:12px">Entre com o seu CNPJ e senha.</div>
+        <input id="repEmail" type="text" autocomplete="username" placeholder="CNPJ (ou e-mail)" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px">
         <input id="repSenha" type="password" autocomplete="current-password" placeholder="Senha" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px;margin-top:8px">
         <div id="repMsg" style="font-size:13px;min-height:1px;margin:8px 0;line-height:1.35"></div>
         <button id="repBtn" style="width:100%;padding:14px;border:0;border-radius:12px;background:#2c3e50;color:#fff;font-size:16px;font-weight:600;cursor:pointer">Entrar</button>
@@ -2056,7 +2056,7 @@
   function repEntrar(){
     var email=(document.getElementById("repEmail").value||"").trim(); var senha=(document.getElementById("repSenha").value||"");
     var msg=document.getElementById("repMsg"), btn=document.getElementById("repBtn");
-    if(!email){ msg.style.color="#b91c1c"; msg.textContent="Digite seu e-mail."; return; }
+    if(!email){ msg.style.color="#b91c1c"; msg.textContent="Digite seu CNPJ."; return; }
     if(!senha){ msg.style.color="#b91c1c"; msg.textContent="Digite sua senha."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Entrando…";
     fetch("/api/loja/rep-entrar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email,senha:senha})})
@@ -2065,7 +2065,7 @@
         btn.disabled=false; btn.textContent="Entrar";
         if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarRep(res.j.rep, res.j.clientes); }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b>."; }
-        else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira e-mail e senha."; }
+        else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira CNPJ e senha."; }
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Entrar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }

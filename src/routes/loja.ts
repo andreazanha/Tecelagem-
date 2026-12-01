@@ -24,6 +24,8 @@ export const loja = new Hono<{ Bindings: Env }>();
 
 const uid = () => crypto.randomUUID();
 const soDigitos = (s: unknown) => String(s ?? "").replace(/\D+/g, "");
+// Documento sem zeros à esquerda: o Syntech às vezes guarda o CNPJ com 13 dígitos (perdeu o 0). Comparar assim aceita as duas formas.
+const semZeros = (s: unknown) => soDigitos(s).replace(/^0+/, "");
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
 // VALIDADE DO LINK MÁGICO (acesso/redefinir senha): padrão 30 min, ajustável sem deploy pela
@@ -216,15 +218,15 @@ loja.post("/entrar", async (c) => {
   const cnpjDig = soDigitos(body.cnpj);
   const senha = String(body.senha || "");
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido." }, 400);
-  const chaveLogin = "cli:" + cnpjDig;
+  const chaveLogin = "cli:" + semZeros(cnpjDig);
   const faltamBloq = await loginBloqueado(c.env, chaveLogin);
   if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
 
   const cli = await c.env.DB.prepare(
-    "SELECT nome, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
+    "SELECT nome, cnpj, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, " +
     "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes " +
-    "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ nome: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
+    "WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ? AND COALESCE(cnpj,'') <> '' LIMIT 1"
+  ).bind(semZeros(cnpjDig)).first<{ nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
 
   // SEGURANÇA (item 8): mesma resposta genérica para "CNPJ não existe" e "senha errada" — não
   // revela se o CNPJ está cadastrado (evita descobrir clientes por tentativa). Mantém o convite a
@@ -244,7 +246,7 @@ loja.post("/entrar", async (c) => {
   await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
 
   // Cria a SESSÃO do cliente (crachá no servidor) e manda num cookie HttpOnly.
-  const tokenSess = await criarSessaoLoja(c.env, "cliente", cnpjDig, cli.nome || null);
+  const tokenSess = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj) || cnpjDig, cli.nome || null);
   c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
   return c.json({
     ok: true, sessao: tokenSess, nome: cli.nome || "", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
@@ -361,20 +363,37 @@ loja.post("/definir-senha", async (c) => {
 
 // ── REPRESENTANTE (R1) — login próprio (e-mail + senha) e carteira (só os clientes dele) ──
 loja.post("/rep-entrar", async (c) => {
-  let b: { email?: string; senha?: string } = {};
+  let b: { email?: string; cnpj?: string; senha?: string } = {};
   try { b = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
-  const email = String(b.email || "").trim().toLowerCase();
+  // Identificação do representante: CNPJ/CPF (novo, com ou sem pontuação) OU e-mail (jeito antigo, continua valendo).
+  const ident = String(b.cnpj || b.email || "").trim().toLowerCase();
+  const porEmail = ident.includes("@");
+  const email = porEmail ? ident : "";
+  const docRep = porEmail ? "" : semZeros(ident);
   const senha = String(b.senha || "");
-  if (!email) return c.json({ erro: "email_invalido", msg: "Informe o seu e-mail." }, 400);
-  const chaveLogin = "rep:" + email;
+  if (!porEmail && docRep.length < 10) return c.json({ erro: "identificacao_invalida", msg: "Informe o seu CNPJ (ou e-mail)." }, 400);
+  const chaveLogin = "rep:" + (porEmail ? email : docRep);
   const faltamBloq = await loginBloqueado(c.env, chaveLogin);
   if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
-  const rep = await c.env.DB.prepare(
-    "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1"
-  ).bind(email).first<{ id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number }>();
+  type RepLogin = { id: string; nome: string; email: string | null; senha_hash: string | null; ativo: number };
+  let rep: RepLogin | null = null;
+  if (porEmail) {
+    rep = await c.env.DB.prepare(
+      "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes WHERE LOWER(TRIM(COALESCE(email,'')))=? LIMIT 1"
+    ).bind(email).first<RepLogin>();
+  } else {
+    // Por documento: se o mesmo CNPJ/CPF estiver em mais de um representante, só entra se UM deles estiver ativo;
+    // senão é ambíguo e não entra (a Big resolve pelo Diagnóstico de acessos).
+    const achados = (await c.env.DB.prepare(
+      "SELECT id, nome, email, senha_hash, COALESCE(ativo,1) AS ativo FROM representantes " +
+      "WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(documento,''),'.',''),'/',''),'-',''),' ',''),'0') = ? AND COALESCE(documento,'') <> '' LIMIT 5"
+    ).bind(docRep).all<RepLogin>()).results;
+    const ativos = achados.filter((x) => Number(x.ativo) !== 0);
+    rep = achados.length === 1 ? achados[0] : ativos.length === 1 ? ativos[0] : null;
+  }
   // SEGURANÇA (item 8): "e-mail não existe" e "senha errada" devolvem a MESMA resposta genérica
   // (não revela se o e-mail é de um representante). "inativo"/"sem senha" seguem com aviso próprio.
-  const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "E-mail ou senha incorretos." }, 401);
+  const credRep = () => c.json({ erro: "credenciais_invalidas", msg: "CNPJ (ou e-mail) ou senha incorretos." }, 401);
   if (!rep) { await loginRegistrarFalha(c.env, chaveLogin); return credRep(); }
   if (Number(rep.ativo) === 0) return c.json({ erro: "rep_inativo", msg: "Seu acesso está inativo. Fale com a Big Tricot." }, 403);
   // Igual ao cliente: aceita a SENHA PADRÃO do representante (config 'rep_senha_padrao'; se não
