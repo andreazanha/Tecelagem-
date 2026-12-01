@@ -94,6 +94,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
             COALESCE(c.rep_codigo,'') AS rep_codigo, COALESCE(c.representante,'') AS representante,
             COALESCE(c.loja_status,'') AS loja_status, COALESCE(c.bloqueado,0) AS bloqueado,
             CASE WHEN COALESCE(c.senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha,
+            COALESCE(NULLIF(TRIM(c.whatsapp),''), NULLIF(TRIM(c.telefone),''), '') AS whatsapp,
             (SELECT MAX(COALESCE(p.created_at, p.data_pedido)) FROM pedidos p
                WHERE p.canal='loja_b2b'
                  AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(p.cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')
@@ -103,7 +104,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
       WHERE ${filtro}
       ORDER BY c.nome`
   );
-  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
+  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ whatsapp: string; tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
   return results.map((r) => ({
     id: r.id, nome: r.nome, fantasia: r.fantasia, cnpj: r.cnpj, cidade: r.cidade, uf: r.uf,
     regiao: regiaoDoCliente(r.loja_regiao, r.uf),
@@ -111,6 +112,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
     status: (r.codigo_erp || r.rep_codigo || r.representante) ? "aprovado" : (r.loja_status || ""),
     bloqueado: Number(r.bloqueado) === 1,
     tem_senha: Number(r.tem_senha) === 1,
+    whatsapp: String(r.whatsapp || "").replace(/\D+/g, ""),
     ultimo_pedido: r.ultimo_pedido || null,
   }));
 }

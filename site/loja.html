@@ -757,11 +757,11 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         </div>
         <div class="rp-card">
           <div class="rp-ch">Catálogo com opção de pedido</div>
-          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar por este link e <b>já entra aprovado</b>, na sua carteira. O pedido chega primeiro para você conferir.</div>
+          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar por este link e <b>já entra aprovado</b>, na sua carteira. O pedido chega primeiro para você conferir. Toque em <b>Enviar a um cliente</b>: você escolhe o cliente e o sistema libera o acesso dele (senha provisória) se ainda não tiver.</div>
           <input class="rp-link" id="repLinkPedido" readonly value="Carregando…">
           <div class="rp-acts">
             <button class="rp-btn" onclick="__repCopiar('repLinkPedido')">Copiar link</button>
-            <button class="rp-btn pri" onclick="__repWhats('pedido')">Enviar pelo WhatsApp</button>
+            <button class="rp-btn pri" onclick="__repEscolherCli()">Enviar a um cliente</button>
             <button class="rp-btn" onclick="__repAbrirLink('repLinkPedido')">Abrir</button>
           </div>
         </div>
@@ -853,7 +853,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         <div class="rep-dica" style="text-align:center"><b id="repOkNome"></b> já está liberado.<br>Pode montar o pedido agora.</div>
         <div style="display:grid;gap:10px;margin-top:18px">
           <button id="repOkPedido" style="padding:15px;border:0;border-radius:12px;background:#2c3e50;color:#fff;font-size:16px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.5 2.5h2l2.6 12.4a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 2-1.6L23 6H6"/></svg>Novo pedido</button>
-          <button id="repOkAcesso" style="padding:13px;border:1.5px solid #0F766E;border-radius:12px;background:#fff;color:#0F766E;font-size:15px;font-weight:600;cursor:pointer">Liberar acesso ao cliente (senha)</button>
+          <button id="repOkAcesso" style="padding:13px;border:1.5px solid #0F766E;border-radius:12px;background:#fff;color:#0F766E;font-size:15px;font-weight:600;cursor:pointer">Enviar catálogo ao cliente</button>
           <button id="repOkFechar" style="padding:13px;border:1.5px solid #d6cfc2;border-radius:12px;background:#fff;color:#5f584e;font-size:15px;font-weight:600;cursor:pointer">Fechar</button>
         </div>
       </div>
@@ -2580,6 +2580,68 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
     document.getElementById("rrLibCopia").addEventListener("click",function(){ copiarTexto(txt).then(function(){ msgEm("rrLibMsg","#065f46","Mensagem copiada."); }).catch(function(){ msgEm("rrLibMsg","#b91c1c","Não consegui copiar. Selecione e copie manualmente."); }); });
   }
 
+  // ---------- Enviar o catálogo a UM cliente (escolhe o cliente; libera o acesso se ainda não tiver) ----------
+  function fecharEscolher(){ var o=document.getElementById("rrEscBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+  function statusCli(c){ return c.bloqueado?"Bloqueado":(!c.liberado?"Em análise":(c.tem_senha?"Já tem acesso":"Sem senha ainda")); }
+  window.__repEscolherCli=function(){
+    function abrir(){
+      fecharEscolher();
+      var o=document.createElement("div"); o.id="rrEscBg"; o.className="rr-pick-bg";
+      o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Enviar a um cliente</b><button type="button" class="rp-btn" id="rrEscX">Fechar</button></div><div class="rr-pick-b" id="rrEscB"></div></div>';
+      document.body.appendChild(o);
+      o.addEventListener("click",function(e){ if(e.target===o) fecharEscolher(); });
+      document.getElementById("rrEscX").addEventListener("click",fecharEscolher);
+      listaEscolher("");
+    }
+    if(REP_LINKS){ abrir(); return; }
+    jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; abrir(); } else msgEm("repCompMsg","#b91c1c",res.j.msg||"Não consegui gerar seu link agora."); }).catch(function(){ msgEm("repCompMsg","#b91c1c","Sem conexão. Tente de novo."); });
+  };
+  function listaEscolher(q){
+    var b=document.getElementById("rrEscB"); if(!b) return;
+    b.innerHTML='<button type="button" class="rp-btn" id="rrEscNovo" style="margin-bottom:10px">+ Cliente novo</button><input class="rr-pick-q" id="rrEscQ" placeholder="Buscar cliente por nome, CNPJ ou cidade…" autocomplete="off" value="'+esc(q)+'"><div class="rr-pick-l" id="rrEscL"></div>';
+    var termo=String(q||"").trim().toLowerCase(), dig=termo.replace(/\D/g,"");
+    var lista=REP_CLIENTES.filter(function(c){
+      if(!termo) return true;
+      var nome=((c.nome||"")+" "+(c.fantasia||"")).toLowerCase(), cid=((c.cidade||"")+" "+(c.uf||"")).toLowerCase(), cn=String(c.cnpj||"").replace(/\D/g,"");
+      return nome.indexOf(termo)>=0 || cid.indexOf(termo)>=0 || (dig.length>=3 && cn.indexOf(dig)>=0);
+    }).slice(0,40);
+    document.getElementById("rrEscL").innerHTML=lista.length?lista.map(function(c){
+      return '<button type="button" class="rr-pick-i" onclick="__repEscolheu(\''+esc(c.id)+'\')">'+esc(c.fantasia||c.nome||"(sem nome)")+' <span class="rr-sub">'+esc(c.cnpj||"sem CNPJ")+' · '+esc(statusCli(c))+'</span></button>';
+    }).join(""):'<div class="rep-vazio">Nenhum cliente encontrado.</div>';
+    document.getElementById("rrEscNovo").addEventListener("click",function(){ fecharEscolher(); __repSecao("novo"); });
+    var inp=document.getElementById("rrEscQ"); inp.addEventListener("input",function(){ var v=inp.value; clearTimeout(window.__rrEscT); window.__rrEscT=setTimeout(function(){ listaEscolher(v); var n=document.getElementById("rrEscQ"); if(n){ n.focus(); try{ n.setSelectionRange(v.length,v.length); }catch(e){} } },250); });
+  }
+  window.__repEscolheu=function(id){ fecharEscolher(); window.__repEnviarCat(id); };
+  // Decide o que enviar: cliente SEM senha → libera o acesso (senha provisória) e envia link + CNPJ + senha;
+  // cliente COM senha → envia só o link (ele entra com o CNPJ e a senha dele). Em análise/bloqueado → avisa.
+  window.__repEnviarCat=function(id){
+    var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
+    if(!cli) return;
+    if(cli.bloqueado){ alert("Esse cliente está bloqueado. Fale com a Big Tricot."); return; }
+    if(!cli.liberado){ alert("O cadastro desse cliente ainda está em análise."); return; }
+    if(!cli.tem_senha){ window.__repLiberar(id); return; }
+    function mostrar(){ mostrarLinkCliente(cli); }
+    if(REP_LINKS){ mostrar(); return; }
+    jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; mostrar(); } else alert(res.j.msg||"Não consegui gerar seu link agora."); }).catch(function(){ alert("Sem conexão. Tente de novo."); });
+  };
+  function mostrarLinkCliente(cli){
+    fecharLiberar();
+    var NL=String.fromCharCode(10);
+    var txt="Olá! Segue o catálogo da Big Tricot para você fazer os seus pedidos: "+REP_LINKS.link_pedido+NL+"Entre com o seu CNPJ e a sua senha.";
+    var tel=String(cli.whatsapp||"").replace(/\D/g,""); if(tel && tel.length<=11) tel="55"+tel;
+    var wa="https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(txt);
+    var o=document.createElement("div"); o.id="rrLibBg"; o.className="rr-pick-bg";
+    o.innerHTML='<div class="rr-pick" role="dialog" aria-modal="true"><div class="rr-pick-h"><b>Enviar catálogo</b><button type="button" class="rp-btn" id="rrLibX">Fechar</button></div><div class="rr-pick-b">'+
+      '<div class="rr-pick-t">'+esc(cli.fantasia||cli.nome||"Cliente")+'</div>'+
+      '<div class="rr-info">Esse cliente <b>já tem acesso</b>. Vai o link do catálogo e ele entra com o CNPJ e a senha dele.</div>'+
+      '<div id="rrLibMsg" class="rp-msg"></div>'+
+      '<div class="rr-acts"><button type="button" class="rp-btn" id="rrLibCopia">Copiar mensagem</button><a class="rp-btn pri" href="'+esc(wa)+'" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Abrir meu WhatsApp</a></div>'+
+      '</div></div>';
+    document.body.appendChild(o);
+    document.getElementById("rrLibX").addEventListener("click",fecharLiberar);
+    document.getElementById("rrLibCopia").addEventListener("click",function(){ copiarTexto(txt).then(function(){ msgEm("rrLibMsg","#065f46","Mensagem copiada."); }).catch(function(){ msgEm("rrLibMsg","#b91c1c","Não consegui copiar. Selecione e copie manualmente."); }); });
+  }
+
   // ---------- Avisos ----------
   function carregarAvisos(){
     var box=document.getElementById("repAvisosLista");
@@ -2652,7 +2714,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
       return '<div class="rp-rowwrap"><button class="rep-row" onclick="__repCliente(\''+esc(c.id)+'\')">'+
         '<div class="ri"><div class="nm">'+esc(c.nome||c.fantasia||"(sem nome)")+'</div>'+
         '<div class="sub">'+(c.cnpj?esc(c.cnpj):'sem CNPJ')+(cidade?' · '+esc(cidade):'')+'</div>'+ped+'</div>'+
-        '<div class="rr">'+chip+'<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></button>'+(c.liberado&&!c.bloqueado&&!c.tem_senha?'<button type="button" class="rp-btn rp-acc" onclick="__repLiberar(\''+esc(c.id)+'\')">Liberar acesso</button>':'')+'</div>';
+        '<div class="rr">'+chip+'<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></button>'+'</div>';
     }).join("");
   }
   // ---- Meus pedidos do representante (em espera + enviados) ----
@@ -2991,7 +3053,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
   document.getElementById("repOkAcesso").addEventListener("click",function(){
     var dig=String(REP_NOVO_CNPJ||"").replace(/\D/g,""), cli=null;
     for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].cnpj||"").replace(/\D/g,"")===dig){ cli=REP_CLIENTES[i]; break; } }
-    if(cli){ window.__repLiberar(cli.id); } else { __repSecao("carteira"); }
+    if(cli){ window.__repEnviarCat(cli.id); } else { __repSecao("carteira"); }
   });
   (function(){ var iso=document.getElementById("rnIsento"); if(iso) iso.addEventListener("change",function(){ var ie=document.getElementById("rnIe"); if(ie){ ie.disabled=iso.checked; ie.value=iso.checked?"":ie.value; ie.style.opacity=iso.checked?.5:1; } }); })();
 
