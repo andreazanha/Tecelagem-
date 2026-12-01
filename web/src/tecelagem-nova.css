@@ -598,3 +598,5 @@ tr.s-late td{ background:#fdf3f2; }
 .cmp-total{ margin-left:auto; font-size:15px; }
 .cmp-cfg{ display:flex; flex-direction:column; gap:8px; }
 .cmp-cfg-i{ display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--ds-line,#d5dae3); border-radius:7px; padding:10px 12px; }
+
+.cp-sit.aj{ color:var(--orange); } .cp-sit.ok{ color:var(--teal); }
