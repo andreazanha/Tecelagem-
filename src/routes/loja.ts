@@ -19,6 +19,8 @@ import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
+import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
+import { refsOcultos, refOculta } from "../produto-visibilidade";
 
 export const loja = new Hono<{ Bindings: Env }>();
 
@@ -860,7 +862,7 @@ loja.get("/consulta-cnpj", async (c) => {
 });
 
 loja.post("/pedido", async (c) => {
-  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string } = {};
+  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string; rep_link?: string } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido", msg: "Não consegui ler o pedido." }, 400); }
 
   // Identidade pela SESSÃO (cookie), não pela URL/corpo: cliente monta pro PRÓPRIO CNPJ;
@@ -893,6 +895,21 @@ loja.post("/pedido", async (c) => {
   // Representante só monta pedido pra cliente da CARTEIRA dele (defesa no servidor, não só na tela).
   if (ehRep && !(await repVeCliente(c.env, sess.ref, cli.rep_codigo, cli.representante))) {
     return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  }
+
+  // PEDIDO DO CLIENTE → vai ANTES ao representante responsável (conferência); só depois segue o fluxo oficial.
+  // Sem representante responsável (ou vendedor interno/inativo) → mantém o fluxo antigo, direto à Big.
+  // Cliente SEM representante que chegou por um link de catálogo de um rep → fica vinculado a esse rep.
+  let repConf: Awaited<ReturnType<typeof repResponsavel>> = null;
+  if (!ehRep && acao === "enviar") {
+    repConf = await repResponsavel(c.env, cli.rep_codigo, cli.representante);
+    if (!repConf && !String(cli.rep_codigo).trim() && !String(cli.representante).trim()) {
+      const viaLink = await repPorLink(c.env, String(body.rep_link || ""));
+      if (viaLink) {
+        await c.env.DB.prepare("UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo) WHERE id=?").bind(viaLink.nome, viaLink.codigo_erp, cli.id).run();
+        repConf = viaLink;
+      }
+    }
   }
 
   // Rep editando um rascunho existente ("em espera"): confere que o pedido é dele e ainda é rascunho.
@@ -958,6 +975,10 @@ loja.post("/pedido", async (c) => {
     resolvidos.push({ ref, nome: String(it.nome || ref), grupo: String(it.grupo || ""), medida, erp_tamanho, corNome, cod_cor, qtd, preco });
   }
   if (!resolvidos.length) return c.json({ erro: "sem_itens_validos", msg: "Não há itens válidos no pedido." }, 400);
+  { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
+    const ocultos = await refsOcultos(c.env);
+    if (resolvidos.some((r) => refOculta(ocultos, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido não está disponível no catálogo. Remova-o e tente de novo." }, 422);
+  }
   // Se faltou identificar a cor/produto de algum item, NÃO grava (evita pedido errado no Syntech).
   if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Alguns itens não puderam ser identificados automaticamente. Fale com a Big Tricot.", detalhe: [...new Set(erros)] }, 422);
 
@@ -998,8 +1019,8 @@ loja.post("/pedido", async (c) => {
   //   - enviado   (acao='enviar'): erp_sync_status='pendente'. loja_fase='enviado' quando é rep.
   //     Pedido de rep sempre fica erp_liberado=0 → espera a Big aprovar (a query da ponte respeita isso).
   const ehEspera = acao === "espera";
-  const syncStatus = ehEspera ? "rascunho" : "pendente";
-  const lojaFase = ehRep ? (ehEspera ? "em_espera" : "enviado") : null;
+  const syncStatus = ehEspera ? "rascunho" : (repConf ? "conferencia" : "pendente");
+  const lojaFase = ehRep ? (ehEspera ? "em_espera" : "enviado") : (repConf ? "conferencia" : null);
   const pedidoId = pedidoEditar || uid();
 
   // RESERVA DE ESTOQUE (Etapa 1 + trava atômica da Etapa 7) — o carrinho é o próprio pedido.
@@ -1064,6 +1085,7 @@ loja.post("/pedido", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unico')`
     ).bind(uid(), pedidoId, r.nome, r.ref, r.corNome, r.cod_cor, r.medida, r.erp_tamanho, r.qtd, r.preco));
   }
+  if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
   await c.env.DB.batch(stmts);
 
@@ -1091,7 +1113,14 @@ loja.post("/pedido", async (c) => {
     }, 409);
   }
 
-  const msg = ehEspera
+  // Aviso ao representante (portal + WhatsApp). Carimbo atômico evita aviso duplicado em reenvio.
+  if (repConf) {
+    const aviso = avisarRepPedidoRecebido(c.env, pedidoId).catch(() => {});
+    try { c.executionCtx.waitUntil(aviso); } catch { await aviso; }
+  }
+  const msg = repConf
+    ? "Pedido enviado ao seu representante, " + repConf.nome + ", para conferência. Depois que ele confirmar, o pedido segue para a Big Tricot."
+    : ehEspera
     ? "Pedido salvo em espera. Você pode gerar o PDF e enviar ao cliente quando quiser."
     : ehRep
       ? "Pedido enviado! Aguardando a Big Tricot aprovar para entrar no Syntech."
@@ -1376,6 +1405,14 @@ loja.post("/cadastro", async (c) => {
       "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'loja', 'pendente', datetime('now'), datetime('now'))"
     ).bind(uid(), campos.nome, campos.fantasia, campos.cnpj, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash).run();
   }
+  {
+    const viaLink = await repPorLink(c.env, s("rep_link"));
+    if (viaLink) {
+      await c.env.DB.prepare(
+        "UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo) WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? AND COALESCE(codigo_erp,'')='' AND COALESCE(representante,'')=''"
+      ).bind(viaLink.nome, viaLink.codigo_erp, cnpjDig).run().catch(() => {});
+    }
+  }
   return c.json({ ok: true, pendente: true, criado: true, msg: "Recebemos seu cadastro! 🎉 Você já pode ver o catálogo; os preços e pedidos liberam assim que a Big Tricot aprovar seu acesso." }, 201);
 });
 
@@ -1392,10 +1429,10 @@ loja.get("/meus-pedidos", async (c) => {
   const binds: unknown[] = [cnpj];
   if (s.tipo === "rep") binds.push(String(s.nome || ""));
   const { results: peds } = await c.env.DB.prepare(
-    "SELECT id, erp_numero, valor_total, data_pedido, created_at, reserva_expira_em, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado " +
+    "SELECT id, erp_numero, valor_total, data_pedido, created_at, reserva_expira_em, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(rep_conf_fase,'') AS conf " +
     "FROM pedidos WHERE canal='loja_b2b' AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
     "ORDER BY created_at DESC LIMIT 60"
-  ).bind(...binds).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string }>();
+  ).bind(...binds).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string; conf: string }>();
   if (!peds.length) return c.json({ pedidos: [] });
   // Nome do cliente dono do CNPJ (fantasia > razão social do cadastro) — pro rep identificar.
   const cliCad = await c.env.DB.prepare(
@@ -1418,12 +1455,12 @@ loja.get("/meus-pedidos", async (c) => {
   // enviado→confirmado, erro→em processamento, resto→recebido. 'status' é a chave pra cor.
   // "enviado" = está no Syntech AGUARDANDO a Big aprovar — NÃO é "Aprovado" ainda. Só vira
   // "Aprovado" quando o pedido aprovado RETORNA da integração (aprovado_erp_em preenchido).
-  const statusKey = (sync: string, aprovado: string) => sync === "cancelado" ? "cancelado" : sync === "rascunho" ? "aberto" : (String(aprovado || "").trim() || sync === "faturado") ? "producao" : (sync === "enviado" || sync === "pendente") ? "analise" : sync === "erro" ? "processando" : "recebido";
+  const statusKey = (sync: string, aprovado: string, conf = "") => sync === "conferencia" ? (conf === "conferindo" ? "conf_em" : "conf_aguardando") : sync === "cancelado" ? "cancelado" : sync === "rascunho" ? "aberto" : (String(aprovado || "").trim() || sync === "faturado") ? "producao" : (sync === "enviado" || sync === "pendente") ? "analise" : sync === "erro" ? "processando" : "recebido";
   // "aberto" = carrinho que o cliente montou e NÃO finalizou (expira sozinho; não é pedido feito).
-  const statusLabel = (st: string) => st === "aberto" ? "Carrinho não finalizado" : st === "producao" ? "Aprovado" : st === "analise" ? "Enviado para a Big Tricot" : st === "cancelado" ? "Cancelado" : st === "processando" ? "Em processamento" : "Pedido recebido";
+  const statusLabel = (st: string) => st === "conf_aguardando" ? "Aguardando conferência do representante" : st === "conf_em" ? "Em conferência" : st === "aberto" ? "Carrinho não finalizado" : st === "producao" ? "Aprovado" : st === "analise" ? "Enviado para a Big Tricot" : st === "cancelado" ? "Cancelado" : st === "processando" ? "Em processamento" : "Pedido recebido";
   const pedidos = peds.map((p) => {
     const its = porPed.get(p.id) || [];
-    const st = statusKey(p.sync, p.aprovado);
+    const st = statusKey(p.sync, p.aprovado, p.conf);
     return {
       id: p.id, numero: p.erp_numero, data: p.created_at || p.data_pedido, total: p.valor_total,
       cliente: clienteCad || String(p.cliente_nome || "").trim(),
@@ -1453,7 +1490,7 @@ loja.post("/meus-pedidos/:id/cancelar", async (c) => {
   const donoOk = s.tipo === "cliente" ? (ped.cnpjped === s.ref) : (ped.vendedor.trim().toLowerCase() === String(s.nome || "").trim().toLowerCase());
   if (!donoOk) return c.json({ erro: "nao_autorizado" }, 403);
   if (String(ped.aprovado || "").trim()) return c.json({ erro: "ja_aprovado", msg: "Esse pedido já foi aprovado pela Big Tricot e está em produção. Fale com a gente para cancelar." }, 409);
-  if (!["enviado", "pendente", "erro", "rascunho"].includes(String(ped.sync))) return c.json({ erro: "nao_cancelavel", msg: "Esse pedido não pode mais ser cancelado por aqui." }, 409);
+  if (!["enviado", "pendente", "erro", "rascunho", "conferencia"].includes(String(ped.sync))) return c.json({ erro: "nao_cancelavel", msg: "Esse pedido não pode mais ser cancelado por aqui." }, 409);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id), // devolve o estoque reservado
     c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado' WHERE id=? AND canal='loja_b2b'").bind(id),
@@ -1480,6 +1517,224 @@ loja.post("/meus-pedidos/:id/aprovar", async (c) => {
   // aprovado_erp_em → "Aprovado"; erp_liberado=1 → libera o envio pro Syntech (sem esperar o gestor).
   await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=datetime('now'), erp_liberado=1 WHERE id=? AND canal='loja_b2b'").bind(id).run();
   return c.json({ ok: true });
+});
+
+// ══════════════ PORTAL DO REP: COMPARTILHAR CATÁLOGO + PEDIDOS RECEBIDOS DOS CLIENTES ══════════════
+// Mesmo catálogo, dois modos de acesso (consulta sem login / pedido com CNPJ+senha). Pedido do cliente passa
+// pela conferência do representante antes de seguir o fluxo oficial. Reserva e avisos: estrutura existente.
+
+// Tabela de preços de UMA região (mesma conta do /precos), sem sessão. Só leitura do catálogo (já sem produtos ocultos).
+async function precosDaRegiao(env: Env, regiao: "sul" | "norte"): Promise<Record<string, { p: number; p0: number }>> {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const precos: Record<string, { p: number; p0: number }> = {};
+  try {
+    const doc = await gerarDocSite(env);
+    const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
+    const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
+    const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
+    type L = { cod?: string; id_tamanho?: string; sul?: number; norte?: number; sul0?: number; norte0?: number };
+    for (const p of [...normais, ...limitada] as { grupos?: { linhas?: L[] }[] }[]) {
+      for (const g of (p.grupos || [])) for (const l of (g.linhas || [])) {
+        const sul = Number(l.sul) || 0, sul0 = Number(l.sul0 ?? l.sul) || 0;
+        const norte = Number(l.norte) || 0, norte0 = Number(l.norte0 ?? l.norte) || 0;
+        const key = String(l.cod) + "|" + String(l.id_tamanho || "");
+        precos[key] = regiao === "norte" ? { p: r2(norte), p0: r2(norte0) } : { p: r2(sul), p0: r2(sul0) };
+      }
+    }
+  } catch { /* vazio em erro — não derruba a loja */ }
+  return precos;
+}
+
+// CATÁLOGO SÓ PARA CONSULTA (link do rep, SEM login): devolve preços da região do representante + contato dele.
+// Não cria sessão, carrinho nem pedido. Link desativado/inexistente → 404.
+loja.get("/consulta-info", async (c) => {
+  const rep = await repPorLink(c.env, String(c.req.query("r") || ""));
+  if (!rep) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
+  const row = await c.env.DB.prepare("SELECT ufs FROM representantes WHERE id=?").bind(rep.id).first<{ ufs: string | null }>().catch(() => null);
+  const ufs = String(row?.ufs || "").split(/[,;\s]+/).map((u) => u.trim().toUpperCase()).filter((u) => /^[A-Z]{2}$/.test(u));
+  const regiao: "sul" | "norte" = ufs.length > 0 && ufs.every((u) => UF_NORTE.has(u)) ? "norte" : "sul";
+  return c.json({ ok: true, rep: { nome: rep.nome, whatsapp: rep.whatsapp }, regiao, precos: await precosDaRegiao(c.env, regiao) });
+});
+
+// Rep logado e ATIVO (sessão). null = sem permissão.
+async function repLogado(c: Parameters<typeof sessaoLoja>[0]): Promise<{ id: string; nome: string } | null> {
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return null;
+  return await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(ativo,1)=1 AND COALESCE(acesso_bloqueado,0)=0 LIMIT 1").bind(sess.ref).first<{ id: string; nome: string }>().catch(() => null);
+}
+
+// Links de compartilhamento do rep (consulta / pedido). O código é próprio do rep e não revela dados pessoais.
+loja.get("/rep-compartilhar", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const cod = await linkCodigoDoRep(c.env, rep.id);
+  if (!cod) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar seu link agora. Tente de novo." }, 500);
+  const base = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(cod);
+  return c.json({ ok: true, rep: rep.nome, link_consulta: base + "&m=consulta", link_pedido: base + "&m=pedido" });
+});
+
+const LABEL_CONF = (fase: string) => (fase === "conferindo" ? "Em conferência" : "Aguardando conferência do representante");
+
+// PEDIDOS RECEBIDOS dos clientes (aguardando conferência) + histórico recente. Contador = aguardando + em conferência.
+loja.get("/rep-recebidos", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido", pedidos: [], contagem: 0 }, 403);
+  await expirarConferenciasVencidas(c.env).catch(() => 0); // reserva vencida: libera, marca e avisa (idempotente)
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.id, COALESCE(p.cliente_nome,'') AS cliente, COALESCE(p.cliente_cnpj,'') AS cnpj, COALESCE(p.valor_total,0) AS total, p.created_at,
+            COALESCE(p.erp_sync_status,'') AS sync, COALESCE(p.rep_conf_fase,'') AS fase, p.reserva_perdida_em AS perdida, p.erp_numero,
+            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas
+       FROM pedidos p
+      WHERE p.canal='loja_b2b' AND p.rep_resp_id=? AND (p.erp_sync_status='conferencia' OR p.created_at >= datetime('now','-45 days'))
+      ORDER BY p.created_at DESC LIMIT 120`
+  ).bind(rep.id).all<{ id: string; cliente: string; cnpj: string; total: number; created_at: string | null; sync: string; fase: string; perdida: string | null; erp_numero: number | null; pecas: number }>();
+  const lista = (results || []).map((p) => {
+    const pendente = p.sync === "conferencia";
+    return {
+      id: p.id, numero: numeroCurto(p.id), cliente: p.cliente, cnpj: p.cnpj, data: p.created_at, total: Number(p.total) || 0, pecas: Number(p.pecas) || 0,
+      pendente, reserva_perdida: pendente && !!p.perdida,
+      status: pendente ? (p.fase === "conferindo" ? "conferindo" : "aguardando") : p.sync === "cancelado" ? "cancelado" : "enviado",
+      label: pendente ? LABEL_CONF(p.fase) : p.sync === "cancelado" ? "Cancelado" : "Enviado à Big Tricot" + (p.erp_numero ? " · nº " + p.erp_numero : ""),
+    };
+  });
+  return c.json({ ok: true, contagem: lista.filter((p) => p.pendente).length, pedidos: lista });
+});
+
+type ItemConf = { id: string; produto: string | null; ref: string | null; cor: string | null; cod_cor: number | null; tamanho: string | null; erp_tam: string | null; qtd: number; valor_unit: number | null };
+async function carregarConf(env: Env, id: string, repId: string) {
+  return await env.DB.prepare(
+    `SELECT id, COALESCE(cliente_nome,'') AS cliente, COALESCE(cliente_cnpj,'') AS cnpj, COALESCE(valor_total,0) AS total, created_at, COALESCE(erp_sync_status,'') AS sync,
+            COALESCE(rep_conf_fase,'') AS fase, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs,
+            reserva_expira_em AS expira, reserva_perdida_em AS perdida
+       FROM pedidos WHERE id=? AND canal='loja_b2b' AND rep_resp_id=? LIMIT 1`
+  ).bind(id, repId).first<{ id: string; cliente: string; cnpj: string; total: number; created_at: string | null; sync: string; fase: string; prazo: string; forma: string; obs: string; expira: string | null; perdida: string | null }>();
+}
+async function itensConf(env: Env, id: string): Promise<ItemConf[]> {
+  return ((await env.DB.prepare("SELECT id, produto, ref, cor_grade AS cor, cod_cor, tamanho, erp_tamanho AS erp_tam, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid").bind(id).all<ItemConf>()).results) || [];
+}
+
+// Detalhe completo do pedido recebido. Abrir marca "Em conferência" (só enquanto aguarda).
+loja.get("/rep-recebido", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const id = String(c.req.query("id") || "").trim();
+  if (!id) return c.json({ erro: "faltam_dados" }, 400);
+  await expirarConferenciasVencidas(c.env).catch(() => 0);
+  let p = await carregarConf(c.env, id, rep.id);
+  if (!p) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (p.sync === "conferencia" && p.fase !== "conferindo") {
+    await c.env.DB.prepare("UPDATE pedidos SET rep_conf_fase='conferindo' WHERE id=? AND erp_sync_status='conferencia' AND COALESCE(rep_conf_fase,'')<>'conferindo'").bind(id).run().catch(() => {});
+    p = { ...p, fase: "conferindo" };
+  }
+  const itens = (await itensConf(c.env, id)).map((i) => {
+    const q = Number(i.qtd) || 0, vu = Number(i.valor_unit) || 0;
+    return { id: i.id, produto: String(i.produto || ""), ref: String(i.ref || ""), cor: String(i.cor || ""), tamanho: String(i.tamanho || ""), qtd: q, valor_unit: vu, valor_total: Math.round(q * vu * 100) / 100 };
+  });
+  const pendente = p.sync === "conferencia";
+  return c.json({
+    ok: true, id: p.id, numero: numeroCurto(p.id), cliente: p.cliente, cnpj: p.cnpj, data: p.created_at, pendente,
+    status: pendente ? (p.fase === "conferindo" ? "conferindo" : "aguardando") : p.sync === "cancelado" ? "cancelado" : "enviado",
+    label: pendente ? LABEL_CONF(p.fase) : p.sync === "cancelado" ? "Cancelado" : "Enviado à Big Tricot",
+    cod_prazo: p.prazo, forma_desc: p.forma, observacao: p.obs,
+    reserva: { ativa: pendente && !p.perdida && !!p.expira, perdida: pendente && !!p.perdida, expira_em: pendente && !p.perdida ? (p.expira || "") : "" },
+    pecas: itens.reduce((s, i) => s + i.qtd, 0), total: itens.reduce((s, i) => s + i.valor_total, 0) || Number(p.total) || 0, itens,
+  });
+});
+
+// SALVAR a conferência: quantidades (0 = remove o item) e condições comerciais (forma de pagamento / observação).
+// O preço unitário NÃO muda aqui (continua o da região do cliente, já gravado). Se aumentar quantidade e a reserva
+// estiver ativa, a trava atômica de estoque é refeita; sem saldo → desfaz e avisa. Pedido não é enviado à Big.
+loja.post("/rep-recebido-salvar", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const b = await c.req.json<{ id?: string; itens?: { id?: string; qtd?: number | string }[]; cod_prazo?: string; forma_desc?: string; observacao?: string }>().catch(() => ({} as { id?: string; itens?: { id?: string; qtd?: number | string }[]; cod_prazo?: string; forma_desc?: string; observacao?: string }));
+  const id = String(b.id || "").trim();
+  const p = id ? await carregarConf(c.env, id, rep.id) : null;
+  if (!p) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (p.sync !== "conferencia") return c.json({ erro: "ja_tratado", msg: "Esse pedido já foi tratado e não pode mais ser alterado." }, 409);
+  const atuais = await itensConf(c.env, id);
+  const novaQtd = new Map<string, number>();
+  for (const it of Array.isArray(b.itens) ? b.itens : []) { const k = String(it.id || ""); const q = Math.max(0, Math.trunc(Number(it.qtd) || 0)); if (k) novaQtd.set(k, q); }
+  const finais = atuais.map((i) => ({ ...i, qtd: novaQtd.has(i.id) ? (novaQtd.get(i.id) as number) : Number(i.qtd) || 0 })).filter((i) => i.qtd > 0);
+  if (!finais.length) return c.json({ erro: "sem_itens", msg: "O pedido ficaria sem itens. Use \"Cancelar pedido\" se não for seguir." }, 400);
+  const total = Math.round(finais.reduce((s, i) => s + i.qtd * (Number(i.valor_unit) || 0), 0) * 100) / 100;
+  const prazo = String(b.cod_prazo ?? p.prazo).trim().slice(0, 20), forma = String(b.forma_desc ?? p.forma).trim().slice(0, 120), obs = String(b.observacao ?? p.obs).trim().slice(0, 400);
+
+  const reservar = (await flagLigado(c.env, FLAG_RESERVAS)) && !p.perdida && !!p.expira; // só refaz a reserva se ela ainda está ativa
+  const montar = (lista: { ref: string | null; cor: string | null; erp_tam: string | null; qtd: number }[]) => montarReservaAtomica(c.env, id, lista.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0 })));
+  const stmts: D1PreparedStatement[] = [];
+  for (const i of atuais) {
+    const f = finais.find((x) => x.id === i.id);
+    if (!f) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=?").bind(i.id, id));
+    else if (f.qtd !== (Number(i.qtd) || 0)) stmts.push(c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=?").bind(f.qtd, i.id, id));
+  }
+  stmts.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=?, loja_cod_prazo=?, loja_forma_desc=?, observacao=? WHERE id=? AND erp_sync_status='conferencia'").bind(total, prazo || null, forma || null, obs || null, id));
+  let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
+  if (reservar) { const rr = await montar(finais); alvo = rr.alvo; stmts.push(...rr.stmts); }
+  await c.env.DB.batch(stmts);
+  const faltas = alvo.length ? await faltasDaReserva(c.env, id, alvo) : [];
+  if (faltas.length) {
+    // desfaz: volta as quantidades antigas e refaz a reserva antiga (a do próprio pedido sempre cabe)
+    const volta: D1PreparedStatement[] = [];
+    for (const i of atuais) {
+      volta.push(c.env.DB.prepare("INSERT OR REPLACE INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, cod_cor, tamanho, erp_tamanho, qtd, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?, 'unico')").bind(i.id, id, i.produto, i.ref, i.cor, i.cod_cor, i.tamanho, i.erp_tam, Number(i.qtd) || 0, Number(i.valor_unit) || 0));
+    }
+    volta.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=? WHERE id=?").bind(Number(p.total) || 0, id));
+    const rr = await montar(atuais); volta.push(...rr.stmts);
+    await c.env.DB.batch(volta).catch(() => {});
+    return c.json({ erro: "sem_estoque", msg: "Não há estoque suficiente para aumentar essas quantidades agora. Nada foi alterado.", faltas }, 409);
+  }
+  return c.json({ ok: true, total, pecas: finais.reduce((s, i) => s + i.qtd, 0), msg: "Alterações salvas." });
+});
+
+// CONFIRMAR (envia oficialmente à Big) ou CANCELAR o pedido recebido. Confirmar revalida a disponibilidade (mesma trava
+// atômica da loja), vira pedido DO REPRESENTANTE (vendedor = rep → comissão/GUIA) e segue o fluxo oficial (aprovação da Big).
+// A troca de status é condicional (só se ainda está em conferência) → duplo clique/reenvio não duplica nada.
+loja.post("/rep-recebido-acao", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const b = await c.req.json<{ id?: string; acao?: string }>().catch(() => ({} as { id?: string; acao?: string }));
+  const id = String(b.id || "").trim(), acao = String(b.acao || "").trim();
+  const p = id ? await carregarConf(c.env, id, rep.id) : null;
+  if (!p) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (p.sync !== "conferencia") return c.json({ erro: "ja_tratado", msg: p.sync === "cancelado" ? "Esse pedido já foi cancelado." : "Esse pedido já foi enviado à Big Tricot." }, 409);
+  const mudou = (r: unknown) => Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) > 0;
+
+  if (acao === "cancelar") {
+    const r = await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado', rep_conf_fase=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status='conferencia' AND rep_resp_id=?").bind(id, rep.id).run();
+    if (!mudou(r)) return c.json({ erro: "ja_tratado", msg: "Esse pedido já foi tratado." }, 409);
+    await c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id).run().catch(() => {}); // devolve o estoque
+    return c.json({ ok: true, msg: "Pedido cancelado. As peças voltaram para o estoque." });
+  }
+  if (acao !== "confirmar") return c.json({ erro: "acao_invalida" }, 400);
+  if (!String(p.prazo || "").trim()) return c.json({ erro: "sem_forma_pagamento", msg: "Escolha a forma de pagamento antes de confirmar." }, 400);
+
+  // Revalida a disponibilidade AGORA (reserva pode ter vencido). Refaz a reserva do próprio pedido de forma atômica,
+  // sem mexer na janela configurada. Interruptor de reservas desligado → não há reserva a validar.
+  const reservar = await flagLigado(c.env, FLAG_RESERVAS);
+  const itens = await itensConf(c.env, id);
+  let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', vendedor=?, loja_fase='enviado', erp_liberado=0, rep_conf_fase=NULL, rep_conf_em=datetime('now'), reserva_perdida_em=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status='conferencia' AND rep_resp_id=?").bind(rep.nome, id, rep.id),
+  ];
+  if (reservar) {
+    const rr = await montarReservaAtomica(c.env, id, itens.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0 })));
+    alvo = rr.alvo; stmts.push(...rr.stmts);
+  }
+  const res = await c.env.DB.batch(stmts);
+  if (!mudou(res[0])) {
+    // alguém já tratou entre a leitura e a escrita: a reserva refeita acima pertence a um pedido que não é mais nosso → só limpa se cancelado
+    return c.json({ erro: "ja_tratado", msg: "Esse pedido já foi tratado." }, 409);
+  }
+  const faltas = alvo.length ? await faltasDaReserva(c.env, id, alvo) : [];
+  if (faltas.length) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id),
+      c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='conferencia', vendedor='', loja_fase='conferencia', rep_conf_fase='conferindo', rep_conf_em=NULL, reserva_perdida_em=datetime('now') WHERE id=? AND erp_sync_status='pendente' AND rep_resp_id=?").bind(id, rep.id),
+    ]);
+    return c.json({ erro: "sem_estoque", msg: "Algumas peças não estão mais disponíveis. Ajuste as quantidades (ou remova o item) e confirme de novo.", faltas }, 409);
+  }
+  return c.json({ ok: true, msg: "Pedido confirmado e enviado à Big Tricot." });
 });
 
 // DIAGNÓSTICO do RISCADO da Edição Limitada (HTML, público gated por ?k=). Fica aqui (em

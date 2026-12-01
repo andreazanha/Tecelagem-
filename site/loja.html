@@ -171,6 +171,8 @@
   .mp-badge.cancelado{background:#fee2e2; color:#991b1b} .mp-badge.cancelado .dot{background:#dc2626}
   .mp-badge.processando,.mp-badge.recebido{background:#eef2f7; color:#475569} .mp-badge.processando .dot,.mp-badge.recebido .dot{background:#94a3b8}
   .mp-badge.aberto{background:#fef3c7; color:#92610a} .mp-badge.aberto .dot{background:#f59e0b}
+  .mp-badge.conf_aguardando{background:#fef3c7; color:#92610a} .mp-badge.conf_aguardando .dot{background:#f59e0b}
+  .mp-badge.conf_em{background:#dbeafe; color:#1e40af} .mp-badge.conf_em .dot{background:#2563eb}
   .mp-badge.analise{background:#fef3c7; color:#92610a} .mp-badge.analise .dot{background:#f59e0b}
   .mp-l2 .mp-exp{color:#b45309; font-weight:600}
   /* ---- Detalhe do pedido (popup grande do "Meus pedidos") ---- */
@@ -518,11 +520,104 @@
   footer .nm{font-family:"Cormorant Garamond",serif; font-size:16px; color:var(--ink)}
   footer .obs{font-size:11px; margin-top:8px; opacity:.85}
 </style>
+<style>
+/* ===== PORTAL DO REPRESENTANTE — visual definitivo (azul-marinho #17253F · cinza #EEF1F5 · verde-petróleo #0F766E) ===== */
+#repArea{background:#EEF1F5}
+html.portal-rep .rep-boot{background:#EEF1F5}
+.rep-top{background:#17253F; padding:8px 20px; min-height:60px; box-sizing:border-box}
+.rep-brand{display:flex; align-items:center; gap:14px; min-width:0}
+.rep-logo-box{display:block; position:relative; width:64px; height:44px; overflow:hidden; flex:0 0 auto}
+.rep-logo-box img{position:absolute; width:80px; height:auto; left:-8px; top:-18px; max-width:none}
+.rep-tt{min-width:0}
+.rep-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rep-sair{height:40px}
+.rep-h2{font-family:inherit; font-size:22px; font-weight:700; color:#17253F}
+.rep-voltar{border-radius:8px; border-color:#cfd7e3; color:#17253F}
+
+/* indicadores no topo */
+.rp-kpis{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:8px 0 16px}
+.rp-kpi{display:flex; flex-direction:column; gap:4px; background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:12px 14px; text-align:left; font:inherit; min-width:0}
+.rp-kpi-btn{cursor:pointer}
+.rp-kpi-btn:hover{border-color:#b8c4d6}
+.rp-kl{font-size:11.5px; font-weight:600; color:#6b7686; letter-spacing:.02em}
+.rp-kv{font-size:22px; font-weight:800; color:#17253F; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+/* menu: todos os botões do MESMO tamanho; os dois principais em verde-petróleo */
+.rp-menu{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:16px}
+.rp-tile{position:relative; display:flex; align-items:center; gap:12px; height:84px; box-sizing:border-box; padding:0 16px; background:#fff; color:#17253F; border:1px solid #DCE3EC; border-radius:10px; font:inherit; text-align:left; cursor:pointer}
+.rp-tile svg{width:28px; height:28px; flex:0 0 auto; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.rp-tile .rp-tl{font-size:15px; font-weight:700; line-height:1.2}
+.rp-tile:hover{border-color:#9fb0c6}
+.rp-tile.pri{background:#0F766E; border-color:#0F766E; color:#fff}
+.rp-tile.pri:hover{background:#0c645d}
+.rp-tile:active{transform:scale(.99)}
+.rp-badge{position:absolute; top:8px; right:10px; min-width:22px; height:22px; padding:0 6px; box-sizing:border-box; border-radius:11px; background:#c2410c; color:#fff; font-size:12px; font-weight:800; display:inline-flex; align-items:center; justify-content:center}
+.rp-badge[hidden]{display:none}
+#repDash .rep-dash-card{min-height:200px; border-radius:10px; box-shadow:none}
+@media(max-width:900px){ .rp-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .rp-menu{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@media(max-width:480px){ .rep-wrap{padding:14px} .rp-tile{height:76px; padding:0 12px} .rp-tile .rp-tl{font-size:14px} .rp-kv{font-size:19px} .rep-top{padding:8px 12px} }
+
+/* compartilhar catálogo */
+.rp-cards{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; max-width:980px}
+.rp-card{background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:18px; display:flex; flex-direction:column; gap:10px; min-width:0}
+.rp-ch{font-size:17px; font-weight:800; color:#17253F}
+.rp-cd{font-size:13.5px; line-height:1.45; color:#4b5563}
+.rp-link{width:100%; box-sizing:border-box; height:42px; border:1px solid #cfd7e3; border-radius:8px; padding:0 12px; font:inherit; font-size:13px; background:#f7f9fc; color:#17253F}
+.rp-acts{display:flex; gap:8px; flex-wrap:wrap}
+.rp-btn{height:40px; padding:0 16px; border:1px solid #cfd7e3; border-radius:8px; background:#fff; color:#17253F; font:inherit; font-size:14px; font-weight:600; cursor:pointer}
+.rp-btn:hover{background:#f1f4f9}
+.rp-btn.pri{background:#0F766E; border-color:#0F766E; color:#fff}
+.rp-btn.pri:hover{background:#0c645d}
+.rp-btn.perigo{border-color:#dc2626; color:#b91c1c}
+.rp-btn:disabled{opacity:.55; cursor:default}
+.rp-msg{font-size:13.5px; min-height:1px; margin:0 0 10px; line-height:1.4}
+@media(max-width:760px){ .rp-cards{grid-template-columns:1fr} }
+
+/* pedidos recebidos / conferência */
+.rr-box{background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:16px; max-width:980px}
+.rr-h{display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-bottom:10px}
+.rr-h .nm{font-size:18px; font-weight:800; color:#17253F}
+.rr-sub{font-size:13px; color:#6b7686}
+.rr-aviso{background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; border-radius:8px; padding:10px 12px; font-size:13.5px; line-height:1.4; margin:8px 0}
+.rr-info{background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46; border-radius:8px; padding:9px 12px; font-size:13px; margin:8px 0}
+.rr-tb-w{overflow-x:auto; margin:10px 0}
+table.rr-tb{width:100%; border-collapse:collapse; font-size:13.5px}
+.rr-tb th{background:#E9EDF2; color:#17253F; text-align:left; font-size:12px; padding:8px 10px; white-space:nowrap}
+.rr-tb td{padding:8px 10px; border-bottom:1px solid #e5e9f0; vertical-align:middle}
+.rr-tb tr:nth-child(even) td{background:#F5F7FA}
+.rr-tb .r{text-align:right; white-space:nowrap}
+.rr-q{width:76px; height:34px; box-sizing:border-box; text-align:right; border:1px solid #cfd7e3; border-radius:6px; padding:0 8px; font:inherit}
+.rr-tot{display:flex; justify-content:flex-end; gap:22px; font-size:14px; color:#17253F; margin:4px 2px 12px}
+.rr-tot b{font-size:16px}
+.rr-cond{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px}
+.rr-cond select,.rr-cond input{height:42px; box-sizing:border-box; width:100%; border:1px solid #cfd7e3; border-radius:8px; padding:0 12px; font:inherit; font-size:14px; background:#fff}
+.rr-acts{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
+@media(max-width:640px){ .rr-cond{grid-template-columns:1fr} .rr-acts .rp-btn{flex:1 1 100%} }
+.rp-row{display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; box-sizing:border-box; background:#fff; border:1px solid #DCE3EC; border-radius:10px; padding:12px 14px; font:inherit; text-align:left; cursor:pointer}
+.rp-row:hover{border-color:#9fb0c6}
+.rp-row .a{min-width:0}
+.rp-row .nm{font-weight:800; color:#17253F; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rp-row .sb{font-size:12.5px; color:#6b7686; margin-top:3px}
+.rp-row .warn{font-size:12.5px; color:#9a3412; margin-top:3px}
+.rp-sec{font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#6b7686; margin:14px 0 6px}
+
+/* catálogo SOMENTE PARA CONSULTA (link do representante) */
+.consulta-bar{position:sticky; top:0; z-index:60; background:#17253F; color:#fff}
+.cb-in{max-width:1200px; margin:0 auto; padding:10px 16px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap}
+.cb-tx{display:flex; flex-direction:column; font-size:13px; line-height:1.3; min-width:0}
+.cb-tx b{font-size:14px}
+.cb-tx span{color:#aebccb}
+.cb-btn{display:inline-flex; align-items:center; height:40px; padding:0 18px; border-radius:8px; background:#0F766E; color:#fff; font-weight:700; font-size:14px; text-decoration:none; white-space:nowrap}
+.cb-btn:hover{background:#0c645d}
+body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{display:none !important}
+
+</style>
 </head>
 <body>
 <script>try{if(window.__REP_PORTAL__===true||new URLSearchParams(location.search).get("rep")==="1")document.documentElement.classList.add("portal-rep");}catch(e){}</script>
 <script>/* App-like no mobile: trava o zoom por pinça (iOS ignora o viewport). Não mexe em rolagem nem toques. */
 (function(){try{var stop=function(e){e.preventDefault();};document.addEventListener("gesturestart",stop,{passive:false});document.addEventListener("gesturechange",stop,{passive:false});document.addEventListener("gestureend",stop,{passive:false});}catch(e){}})();</script>
+<div id="consultaBar" class="consulta-bar" style="display:none"><div class="cb-in"><div class="cb-tx"><b>Catálogo para consulta</b><span id="cbRep"></span></div><a id="cbFalar" class="cb-btn" href="#" target="_blank" rel="noopener">Falar com meu representante</a></div></div>
 <div id="repBoot" class="rep-boot"><div class="rep-boot-in"><div class="rep-boot-sp"></div>Abrindo área do representante…</div></div>
 <section class="banner" id="banner"></section>
 
@@ -569,57 +664,113 @@
 <!-- ÁREA DO REPRESENTANTE (R1): carteira dele -->
 <div id="repArea" style="display:none">
   <div class="rep-top">
-    <div><div class="rep-hello">Área do Representante</div><div class="rep-name" id="repNome"></div></div>
-    <div style="display:flex; align-items:center; gap:12px">
-      <span style="background:#fff; border-radius:10px; padding:6px 12px; display:inline-flex; align-items:center; box-shadow:0 2px 8px rgba(0,0,0,.25)"><img src="/logo-bigtech.png" alt="BigTech — Sistemas & Inteligência Artificial" title="Desenvolvido por BigTech" style="height:34px; width:auto; display:block"></span>
-      <button id="repSair" class="rep-sair">Sair</button>
+    <div class="rep-brand">
+      <span class="rep-logo-box"><img src="/logo-bigtricot.png" alt="Big Tricot Home Decor"></span>
+      <div class="rep-tt"><div class="rep-hello">Área do Representante</div><div class="rep-name" id="repNome"></div></div>
     </div>
+    <button id="repSair" class="rep-sair">Sair</button>
   </div>
   <div class="rep-wrap">
-    <!-- Tela inicial: menu de opções -->
+    <!-- Tela inicial: indicadores + menu -->
     <div id="repHome">
-      <h2 class="rep-h2">Olá, <span id="repOla"></span> 👋</h2>
-      <div class="rep-dica">O que você quer fazer hoje?</div>
-      <div class="rep-home-layout">
-        <div class="rep-menu">
-          <button class="rep-tile" onclick="__repSecao('carteira')">
-            <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-            <span class="tl">Minha carteira</span><span class="tt" id="repTileCount">clientes</span>
-          </button>
-          <button class="rep-tile" onclick="__repSecao('montar')">
-            <svg viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.5 2.5h2l2.6 12.4a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 2-1.6L23 6H6"/></svg>
-            <span class="tl">Novo pedido</span><span class="tt">começar agora</span>
-          </button>
-          <button class="rep-tile" onclick="__repSecao('produtos')">
-            <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
-            <span class="tl">Produtos</span><span class="tt">ver catálogo</span>
-          </button>
-          <button class="rep-tile" onclick="__repSecao('avisos')">
-            <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-            <span class="tl">Avisos</span><span class="tt">recados</span>
-          </button>
-          <button class="rep-tile" onclick="__repSecao('pedidos')">
-            <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg>
-            <span class="tl">Meus pedidos</span><span class="tt">acompanhar</span>
-          </button>
-          <button class="rep-tile" onclick="__repSecao('novo')">
-            <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
-            <span class="tl">Novo cliente</span><span class="tt">cadastrar</span>
-          </button>
+      <h2 class="rep-h2">Olá, <span id="repOla"></span></h2>
+      <div class="rep-dica">Seus números e atalhos.</div>
+      <div class="rp-kpis">
+        <div class="rp-kpi"><span class="rp-kl">Vendas do mês</span><span class="rp-kv" id="rdVendaMes">R$ 0,00</span></div>
+        <div class="rp-kpi"><span class="rp-kl">Pedidos no mês</span><span class="rp-kv" id="rdPedMes">0</span></div>
+        <button type="button" class="rp-kpi rp-kpi-btn" onclick="__repSecao('recebidos')"><span class="rp-kl">Aguardando conferência</span><span class="rp-kv" id="rpKpiRec">0</span></button>
+        <button type="button" class="rp-kpi rp-kpi-btn" onclick="__repSecao('carteira')"><span class="rp-kl">Clientes na carteira</span><span class="rp-kv" id="rpKpiCli">0</span></button>
+      </div>
+      <div class="rp-menu">
+        <button class="rp-tile pri" onclick="__repSecao('montar')">
+          <svg viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.5 2.5h2l2.6 12.4a2 2 0 0 0 2 1.6h9.3a2 2 0 0 0 2-1.6L23 6H6"/></svg>
+          <span class="rp-tl">Novo pedido</span>
+        </button>
+        <button class="rp-tile pri" onclick="__repSecao('compartilhar')">
+          <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>
+          <span class="rp-tl">Compartilhar catálogo</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('recebidos')">
+          <svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+          <span class="rp-tl">Pedidos recebidos</span><span class="rp-badge" id="rpBadgeRec" hidden>0</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('pedidos')">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg>
+          <span class="rp-tl">Meus pedidos</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('carteira')">
+          <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="rp-tl">Minha carteira</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('produtos')">
+          <svg viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span class="rp-tl">Produtos</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('novo')">
+          <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
+          <span class="rp-tl">Novo cliente</span>
+        </button>
+        <button class="rp-tile" onclick="__repSecao('avisos')">
+          <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="rp-tl">Avisos</span><span class="rp-badge" id="rpBadgeAvi" hidden>0</span>
+        </button>
+      </div>
+      <div class="rep-dash" id="repDash">
+        <div class="rep-dash-card">
+          <div class="rdh"><div class="rdh-tit">Minhas vendas</div><div class="rdh-sub">últimos 6 meses</div></div>
+          <div class="rdc" id="rdChart"><div class="rd-empty">Carregando…</div></div>
         </div>
-        <!-- Mini painel de vendas do representante (últimos 6 meses) -->
-        <div class="rep-dash" id="repDash">
-          <div class="rep-dash-card">
-            <div class="rdh"><div class="rdh-tit">Minhas vendas</div><div class="rdh-sub">últimos 6 meses</div></div>
-            <div class="rdk">
-              <div class="rdk-it"><span class="rdk-lb">Vendas do mês</span><span class="rdk-vl" id="rdVendaMes">R$ 0,00</span></div>
-              <div class="rdk-it"><span class="rdk-lb">Pedidos no mês</span><span class="rdk-vl" id="rdPedMes">0</span></div>
-            </div>
-            <div class="rdc" id="rdChart"><div class="rd-empty">Carregando…</div></div>
+      </div>
+    </div>
+    <!-- Sub-tela: compartilhar catálogo -->
+    <div id="repCompart" style="display:none">
+      <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
+      <h2 class="rep-h2">Compartilhar catálogo</h2>
+      <div class="rep-dica">Escolha como o seu cliente vai ver o catálogo e envie o link.</div>
+      <div id="repCompMsg" class="rp-msg"></div>
+      <div class="rp-cards">
+        <div class="rp-card">
+          <div class="rp-ch">Catálogo somente para consulta</div>
+          <div class="rp-cd">O cliente vê produtos, fotos, cores, tamanhos e preços <b>sem cadastro e sem login</b>. Não tem carrinho nem pedido: ele fala com você para comprar.</div>
+          <input class="rp-link" id="repLinkConsulta" readonly value="Carregando…">
+          <div class="rp-acts">
+            <button class="rp-btn" onclick="__repCopiar('repLinkConsulta')">Copiar link</button>
+            <button class="rp-btn pri" onclick="__repWhats('consulta')">Enviar pelo WhatsApp</button>
+            <button class="rp-btn" onclick="__repAbrirLink('repLinkConsulta')">Abrir</button>
+          </div>
+        </div>
+        <div class="rp-card">
+          <div class="rp-ch">Catálogo com opção de pedido</div>
+          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar (a Big aprova). O pedido chega primeiro para você conferir.</div>
+          <input class="rp-link" id="repLinkPedido" readonly value="Carregando…">
+          <div class="rp-acts">
+            <button class="rp-btn" onclick="__repCopiar('repLinkPedido')">Copiar link</button>
+            <button class="rp-btn pri" onclick="__repWhats('pedido')">Enviar pelo WhatsApp</button>
+            <button class="rp-btn" onclick="__repAbrirLink('repLinkPedido')">Abrir</button>
           </div>
         </div>
       </div>
     </div>
+    <!-- Sub-tela: pedidos recebidos dos clientes -->
+    <div id="repRecebidos" style="display:none">
+      <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
+      <h2 class="rep-h2">Pedidos recebidos <span class="rep-count" id="repRecCount"></span></h2>
+      <div class="rep-dica">Pedidos que seus clientes finalizaram. Confira e confirme para enviar à Big Tricot.</div>
+      <div id="repRecLista" class="rep-list"></div>
+    </div>
+    <!-- Sub-tela: conferir um pedido recebido -->
+    <div id="repRecebidoDet" style="display:none">
+      <button class="rep-voltar" onclick="__repSecao('recebidos')">← Pedidos recebidos</button>
+      <div id="repRecDet"></div>
+    </div>
+    <!-- Sub-tela: avisos -->
+    <div id="repAvisos" style="display:none">
+      <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
+      <h2 class="rep-h2">Avisos</h2>
+      <div class="rep-dica">O que precisa da sua atenção.</div>
+      <div id="repAvisosLista" class="rep-list"></div>
+    </div>
+
     <!-- Sub-tela: carteira -->
     <div id="repCartView" style="display:none">
       <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
@@ -1208,7 +1359,7 @@
               '<div id="corfoto">'+corFotoHTML(p)+'</div>'+
             '</div>'+
             '<div id="tamanhos">'+tamanhosHTML(p)+'</div>'+
-            (REP_SOVER ? '<div style="text-align:center;padding:11px;border:1px dashed #cdd6e2;border-radius:12px;color:#8a8073;font-size:13px;background:#f7f5f0;margin-top:4px">👁️ Só visualização. Para montar o pedido, volte e escolha um cliente.</div>' :
+            (REP_SOVER ? '<div style="text-align:center;padding:11px;border:1px dashed #cdd6e2;border-radius:12px;color:#8a8073;font-size:13px;background:#f7f5f0;margin-top:4px">'+(CONSULTA_COD?'Catálogo para consulta. Para comprar, fale com o seu representante.':'👁️ Só visualização. Para montar o pedido, volte e escolha um cliente.')+'</div>' :
               ('<div class="resumo" id="resumo">'+resumoHTML(p)+'</div>'+
                (LIBERADO ? '<button class="addcart" id="addcart">Adicionar ao carrinho</button>' : '<div style="text-align:center;padding:12px;border:1px dashed #d6c6b0;border-radius:12px;color:#8a6d4f;font-size:13.5px;background:#fbf6ef">🔒 Seu cadastro está em análise. Assim que a Big Tricot aprovar, os preços e o pedido liberam aqui.</div>')))+
           '</div>'+
@@ -1252,7 +1403,7 @@
     });
   }
   function adicionarAoCarrinho(){
-    if(REP_SOVER){ alert("Você está só vendo o catálogo. Para montar um pedido, toque em ← Voltar e escolha um cliente. 👈"); return; }
+    if(REP_SOVER){ alert(CONSULTA_COD ? "Este é um catálogo para consulta. Para comprar, fale com o seu representante." : "Você está só vendo o catálogo. Para montar um pedido, toque em ← Voltar e escolha um cliente. 👈"); return; }
     if(!LIBERADO){ alert("Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá montar o pedido. 💛"); return; }
     var prevCart=clonarCart();              // pra desfazer se o servidor recusar a reserva
     var p=sel.prod, add=0, LIN=linhasDoProd(p);
@@ -1342,6 +1493,7 @@
   // o servidor devolve {precos:{}} e tudo segue com 🔒. Nunca derruba a loja em erro.
   var _precosBusy=false;
   function carregarPrecos(){
+    if(CONSULTA_COD) return Promise.resolve();   // consulta: preços vêm do link do rep
     if(_precosBusy) return Promise.resolve();
     _precosBusy=true;
     return fetch("/api/loja/precos").then(function(r){return r.json();}).then(function(d){
@@ -1627,7 +1779,8 @@
     // o cliente cancelasse aqui, o Syntech não cancelaria do outro lado.
     var podeDecidir = (p.status==='analise' && !p.numero);
     var btnAprovar  = podeDecidir ? '<button class="pd2-aprovar" onclick="__aprovarPedido(\''+esc(p.id)+'\')">📤 Enviar para a Big</button>' : '';
-    var btnCancelar = podeDecidir ? '<button class="pd2-cancel" onclick="__cancelarPedido(\''+esc(p.id)+'\')">✗ Cancelar pedido</button>' : '';
+    var emConf = (p.status==='conf_aguardando'||p.status==='conf_em');
+    var btnCancelar = (podeDecidir||emConf) ? '<button class="pd2-cancel" onclick="__cancelarPedido(\''+esc(p.id)+'\')">✗ Cancelar pedido</button>' : '';
     document.getElementById("pedSheet").innerHTML=__pedSheetHTML({
       numeroTxt: aberto ? 'Carrinho' : ('Pedido nº '+(p.numero||'—')),
       statusLabel:p.status_label||'', badgeCls:badge,
@@ -1753,7 +1906,7 @@
     // Converte o MESMO rascunho (carrinho) do cliente em pedido enviado — não cria duplicado
     // nem reserva em dobro. Se o rascunho sumiu (expirou/limpeza), reenvia sem pedido_id.
     function enviar(usarPid){
-      var payload=Object.assign({cnpj:cnpj, itens:itens, idem:idem}, extra);
+      var payload=Object.assign({cnpj:cnpj, itens:itens, idem:idem}, extra); try{ var rl=localStorage.getItem("bt_rep_link"); if(rl) payload.rep_link=rl; }catch(e){}
       if(usarPid){ var pid=getCartPid(); if(pid) payload.pedido_id=pid; }
       return fetch("/api/loja/pedido",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})
         .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j||{}}; }); })
@@ -1770,7 +1923,7 @@
           document.getElementById("cartPane").innerHTML=
             '<div class="ctopo"><h3 class="serif">🛒 Meu carrinho</h3><button class="fechar" onclick="__fecharCart()">✕</button></div>'+
             '<div class="itens"><div class="cvazio" style="color:#166534;font-weight:600">✓ '+esc(res.j.msg||"Pedido enviado!")+'</div>'+
-            '<div class="cvazio" style="font-weight:400">Obrigado'+nome+'! Qualquer dúvida, fale com a Big Tricot.</div></div>';
+            '<div class="cvazio" style="font-weight:400">Obrigado'+nome+'! '+(res.j.fase==='conferencia'?'Qualquer dúvida, fale com o seu representante.':'Qualquer dúvida, fale com a Big Tricot.')+'</div></div>';
           atualizarDisponibilidade();
         } else if(res.j.relogar || res.j.erro==="nao_autorizado"){
           // Sessão caiu/expirou: o carrinho fica salvo. Reabre o login pra entrar de novo
@@ -2085,9 +2238,11 @@
     document.body.style.overflow="";
     document.getElementById("repNome").textContent=rep.nome||"";
     document.getElementById("repOla").textContent=(String(rep.nome||"").split(" ")[0]||"");
-    document.getElementById("repTileCount").textContent=REP_CLIENTES.length+" cliente"+(REP_CLIENTES.length===1?"":"s");
+    var kc=document.getElementById("rpKpiCli"); if(kc) kc.textContent=String(REP_CLIENTES.length);
     try{ carregarPrecos(); }catch(e){}   // preço vem do servidor; p/ o rep traz as duas regiões
     __repHome();
+    try{ var qsR=new URLSearchParams(location.search); var idR=qsR.get("recebido"); if(idR){ history.replaceState(null,"",location.pathname+"?rep=1"); window.__repAbrirRecebido(idR); } }catch(e){}
+    try{ if(!window.__recTimer) window.__recTimer=setInterval(function(){ if(REP && !document.hidden) contarRecebidos(); }, 60000); }catch(e){}
   }
   // Mini painel de vendas: busca os números reais do rep e desenha o gráfico de barras.
   function carregarRepVendas(){
@@ -2123,9 +2278,9 @@
     }
     host.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Vendas dos últimos 6 meses">'+parts+'</svg>';
   }
-  var REP_SUBS=["repHome","repCartView","repMontar","repNovoCli","repNovoOk","repPedidos"];
+  var REP_SUBS=["repHome","repCartView","repMontar","repNovoCli","repNovoOk","repPedidos","repCompart","repRecebidos","repRecebidoDet","repAvisos"];
   function repMostrarSub(id){ REP_SUBS.forEach(function(s){ var e=document.getElementById(s); if(e) e.style.display=(s===id)?"block":"none"; }); try{ document.getElementById("repArea").scrollTop=0; }catch(e){} }
-  window.__repHome=function(){ repMostrarSub("repHome"); carregarRepVendas(); };
+  window.__repHome=function(){ repMostrarSub("repHome"); carregarRepVendas(); try{ contarRecebidos(); }catch(e){} };
   window.__repEscolher=function(){ __repSecao("carteira"); };
   window.__repSecao=function(sec){
     if(sec==="carteira"){ document.getElementById("repCartTit").innerHTML='Minha carteira <span class="rep-count" id="repCount"></span>'; document.getElementById("repCartDica").textContent="Toque num cliente para montar o pedido dele."; var rb=document.getElementById("repBusca"); if(rb) rb.value=""; repMostrarSub("repCartView"); renderCarteira(REP_CLIENTES); return; }
@@ -2133,9 +2288,214 @@
     if(sec==="novo"){ document.getElementById("rncMsg").textContent=""; repMostrarSub("repNovoCli"); return; }
     if(sec==="produtos"){ iniciarRepVerProdutos(); return; }
     if(sec==="pedidos"){ repMostrarSub("repPedidos"); carregarRepPedidos(); return; }
+    if(sec==="compartilhar"){ repMostrarSub("repCompart"); carregarCompartilhar(); return; }
+    if(sec==="recebidos"){ repMostrarSub("repRecebidos"); carregarRecebidos(); return; }
+    if(sec==="avisos"){ repMostrarSub("repAvisos"); carregarAvisos(); return; }
     var nomes={avisos:"Avisos"};
     alert("“"+(nomes[sec]||sec)+"” está chegando! 🧶\nEstamos liberando a área do representante por etapas.");
   };
+  // ===================== PORTAL DO REP: contadores, compartilhar catálogo, pedidos recebidos =====================
+  var CONSULTA_COD="", CONSULTA_REP=null;   // catálogo somente para consulta (link do rep)
+  var REP_LINKS=null, REP_REC_ATUAL=null;
+  function jget(url){ return fetch(url).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); }); }
+  function jpost(url,body){ return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); }); }
+  function setBadge(id,n,mostrarZero){ var e=document.getElementById(id); if(!e) return; e.textContent=String(n); if(e.tagName==="SPAN" && e.classList.contains("rp-badge")) e.hidden=!(n>0); }
+  // Conta o que espera o rep: pedidos recebidos (aguardando/em conferência) e avisos (recebidos + reservas vencidas).
+  function contarRecebidos(){
+    return jget("/api/loja/rep-recebidos").then(function(res){
+      if(!res.ok) return;
+      var n=Number(res.j.contagem)||0, perd=0;
+      (res.j.pedidos||[]).forEach(function(p){ if(p.pendente && p.reserva_perdida) perd++; });
+      setBadge("rpBadgeRec",n); var k=document.getElementById("rpKpiRec"); if(k) k.textContent=String(n);
+      setBadge("rpBadgeAvi",n+perd);
+    }).catch(function(){});
+  }
+  function msgEm(id,cor,txt){ var m=document.getElementById(id); if(m){ m.style.color=cor; m.textContent=txt; } }
+
+  // ---------- Compartilhar catálogo ----------
+  function carregarCompartilhar(){
+    msgEm("repCompMsg","#6b7686","");
+    jget("/api/loja/rep-compartilhar").then(function(res){
+      if(!res.ok||!res.j.ok){ msgEm("repCompMsg","#b91c1c",res.j.msg||"Não consegui gerar seus links agora. Tente de novo."); return; }
+      REP_LINKS=res.j;
+      document.getElementById("repLinkConsulta").value=res.j.link_consulta;
+      document.getElementById("repLinkPedido").value=res.j.link_pedido;
+    }).catch(function(){ msgEm("repCompMsg","#b91c1c","Sem conexão. Tente de novo."); });
+  }
+  function copiarTexto(txt){
+    try{ if(navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(txt); }catch(e){}
+    return new Promise(function(ok,no){ try{ var t=document.createElement("textarea"); t.value=txt; t.style.cssText="position:fixed;opacity:0"; document.body.appendChild(t); t.select(); var r=document.execCommand("copy"); document.body.removeChild(t); r?ok():no(); }catch(e){ no(e); } });
+  }
+  window.__repCopiar=function(id){
+    var v=document.getElementById(id).value; if(!REP_LINKS) return;
+    copiarTexto(v).then(function(){ msgEm("repCompMsg","#065f46","Link copiado."); }).catch(function(){ msgEm("repCompMsg","#b91c1c","Não consegui copiar. Selecione o link e copie manualmente."); });
+  };
+  window.__repAbrirLink=function(id){ var v=document.getElementById(id).value; if(REP_LINKS && v) window.open(v,"_blank","noopener"); };
+  window.__repWhats=function(modo){
+    if(!REP_LINKS) return;
+    var link=modo==="consulta"?REP_LINKS.link_consulta:REP_LINKS.link_pedido;
+    var txt=modo==="consulta"
+      ? "Olá! Segue o catálogo da Big Tricot para você consultar produtos, cores e preços: "+link
+      : "Olá! Segue o catálogo da Big Tricot. Você pode montar o seu pedido por aqui (entre com o seu CNPJ e senha; se ainda não for cliente, faça o cadastro): "+link;
+    window.open("https://wa.me/?text="+encodeURIComponent(txt),"_blank","noopener");
+  };
+
+  // ---------- Pedidos recebidos ----------
+  function chipRec(st,label){
+    var cls = st==="aguardando"?"wait" : st==="conferindo"?"info" : st==="cancelado"?"block" : "ok";
+    return '<span class="rep-chip '+cls+'">● '+esc(label)+'</span>';
+  }
+  function linhaRec(p){
+    var dt=fmtDataCurta(p.data);
+    var res=(p.pecas||0)+" peça"+((p.pecas===1)?"":"s")+" · "+brl(p.total||0)+(dt?(" · "+dt):"");
+    return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')">'+
+      '<div class="a"><div class="nm">'+esc(p.cliente||"Cliente")+'</div><div class="sb">Pedido nº '+esc(p.numero)+' · '+esc(res)+'</div>'+
+      (p.reserva_perdida?'<div class="warn">A reserva das peças venceu — a disponibilidade será conferida de novo ao confirmar.</div>':'')+'</div>'+
+      '<div>'+chipRec(p.status,p.label)+'</div></button>';
+  }
+  function carregarRecebidos(){
+    var box=document.getElementById("repRecLista");
+    box.innerHTML='<div class="rep-vazio">Carregando…</div>';
+    jget("/api/loja/rep-recebidos").then(function(res){
+      if(!res.ok){ box.innerHTML='<div class="rep-vazio">Não consegui carregar os pedidos. Tente de novo.</div>'; return; }
+      var pend=(res.j.pedidos||[]).filter(function(p){ return p.pendente; }), hist=(res.j.pedidos||[]).filter(function(p){ return !p.pendente; });
+      document.getElementById("repRecCount").textContent=pend.length?("· "+pend.length+" para conferir"):"";
+      setBadge("rpBadgeRec",pend.length); var k=document.getElementById("rpKpiRec"); if(k) k.textContent=String(pend.length);
+      var h='';
+      h+='<div class="rp-sec">Para conferir</div>';
+      h+=pend.length?pend.map(linhaRec).join(""):'<div class="rep-vazio">Nenhum pedido aguardando conferência.</div>';
+      if(hist.length){ h+='<div class="rp-sec">Últimos 45 dias</div>'+hist.map(linhaRec).join(""); }
+      box.innerHTML=h;
+    }).catch(function(){ box.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
+  }
+  window.__repAbrirRecebido=function(id){
+    repMostrarSub("repRecebidoDet");
+    var box=document.getElementById("repRecDet"); box.innerHTML='<div class="rep-vazio">Carregando…</div>';
+    if(!REP_PRAZOS.length){ fetch("/api/loja/prazos").then(function(r){return r.json();}).then(function(j){ if(Array.isArray(j)){ REP_PRAZOS=j; if(REP_REC_ATUAL) desenharRecebido(); } }).catch(function(){}); }
+    jget("/api/loja/rep-recebido?id="+encodeURIComponent(id)).then(function(res){
+      if(!res.ok||!res.j.ok){ box.innerHTML='<div class="rep-vazio">'+esc(res.j.msg||"Não consegui abrir o pedido.")+'</div>'; return; }
+      REP_REC_ATUAL=res.j; desenharRecebido(); contarRecebidos();
+    }).catch(function(){ box.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
+  };
+  function desenharRecebido(){
+    var p=REP_REC_ATUAL; if(!p) return;
+    var box=document.getElementById("repRecDet"), pend=!!p.pendente;
+    var linhas=(p.itens||[]).map(function(i,ix){
+      var nm=esc(i.produto||i.ref)+(i.ref?' <span class="rr-sub">('+esc(i.ref)+')</span>':'');
+      return '<tr><td>'+nm+'</td><td>'+esc(i.cor||"—")+'</td><td>'+esc(i.tamanho||"—")+'</td>'+
+        '<td class="r"><input class="rr-q" type="number" min="0" step="1" inputmode="numeric" data-ix="'+ix+'" value="'+(Number(i.qtd)||0)+'"'+(pend?'':' disabled')+'></td>'+
+        '<td class="r">'+brl(i.valor_unit)+'</td><td class="r" id="rrSub'+ix+'">'+brl((Number(i.qtd)||0)*(Number(i.valor_unit)||0))+'</td></tr>';
+    }).join("");
+    var opts='<option value="">Selecione…</option>'+REP_PRAZOS.map(function(z){ return '<option value="'+esc(z.codigo)+'"'+(String(z.codigo)===String(p.cod_prazo||"")?" selected":"")+'>'+esc(z.descricao||z.codigo)+'</option>'; }).join("");
+    var rsv="";
+    if(pend && p.reserva && p.reserva.perdida) rsv='<div class="rr-aviso"><b>A reserva das peças venceu.</b> Ao confirmar, a disponibilidade é conferida de novo; se algum item faltar, o sistema avisa para você ajustar.</div>';
+    else if(pend && p.reserva && p.reserva.ativa) rsv='<div class="rr-info">Peças reservadas — '+esc(__expiraTxt(p.reserva.expira_em)||"reserva ativa")+'.</div>';
+    var btns=pend
+      ? '<button class="rp-btn perigo" id="rrCancelar">Cancelar pedido</button><button class="rp-btn" id="rrSalvar">Salvar alterações</button><button class="rp-btn pri" id="rrConfirmar">Confirmar e enviar à Big Tricot</button>'
+      : '';
+    box.innerHTML='<div class="rr-box">'+
+      '<div class="rr-h"><span class="nm">'+esc(p.cliente||"Cliente")+'</span>'+chipRec(p.status,p.label)+'</div>'+
+      '<div class="rr-sub">'+esc(fmtCnpjBr(p.cnpj))+' · Pedido nº '+esc(p.numero)+' · '+esc(fmtDataHora(p.data))+'</div>'+rsv+
+      '<div class="rr-tb-w"><table class="rr-tb"><thead><tr><th>Produto</th><th>Cor</th><th>Tamanho</th><th class="r">Qtd</th><th class="r">Valor unit.</th><th class="r">Total</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'+
+      '<div class="rr-tot"><span><span id="rrPecas">'+(p.pecas||0)+'</span> peça(s)</span><span>Total <b id="rrTotal">'+brl(p.total||0)+'</b></span></div>'+
+      '<div class="rr-cond"><select id="rrForma"'+(pend?'':' disabled')+'>'+opts+'</select><input id="rrObs" placeholder="Observação (opcional)" value="'+esc(p.observacao||"")+'"'+(pend?'':' disabled')+'></div>'+
+      '<div id="rrMsg" class="rp-msg"></div>'+
+      '<div class="rr-acts">'+btns+'</div></div>';
+    if(!pend) return;
+    var ins=box.querySelectorAll(".rr-q");
+    for(var k=0;k<ins.length;k++){ ins[k].addEventListener("input",recalcRecebido); }
+    document.getElementById("rrSalvar").addEventListener("click",function(){ salvarRecebido(false); });
+    document.getElementById("rrConfirmar").addEventListener("click",confirmarRecebido);
+    document.getElementById("rrCancelar").addEventListener("click",cancelarRecebido);
+  }
+  function qtdsRecebido(){
+    var ins=document.querySelectorAll("#repRecDet .rr-q"), out=[];
+    for(var k=0;k<ins.length;k++){ var ix=Number(ins[k].getAttribute("data-ix")); var q=Math.max(0,Math.trunc(Number(ins[k].value)||0)); out.push({ix:ix,qtd:q}); }
+    return out;
+  }
+  function recalcRecebido(){
+    var p=REP_REC_ATUAL, pecas=0, tot=0;
+    qtdsRecebido().forEach(function(o){ var i=p.itens[o.ix]; var s=o.qtd*(Number(i.valor_unit)||0); pecas+=o.qtd; tot+=s; var e=document.getElementById("rrSub"+o.ix); if(e) e.textContent=brl(s); });
+    document.getElementById("rrPecas").textContent=String(pecas); document.getElementById("rrTotal").textContent=brl(tot);
+  }
+  function setOcupado(sim){ ["rrCancelar","rrSalvar","rrConfirmar"].forEach(function(id){ var b=document.getElementById(id); if(b) b.disabled=sim; }); }
+  function textoFaltas(f){ return (f||[]).map(function(x){ return (x.ref||"")+(x.cor?" "+x.cor:"")+(x.tam?" "+x.tam:"")+": pede "+x.pede+", tem "+x.tem; }).join("; "); }
+  // Salva quantidades + condições. Devolve Promise<boolean>.
+  function salvarRecebido(silencioso){
+    var p=REP_REC_ATUAL, sel=document.getElementById("rrForma");
+    var itens=qtdsRecebido().map(function(o){ return {id:p.itens[o.ix].id, qtd:o.qtd}; });
+    var forma=sel.value, desc=sel.options[sel.selectedIndex]?sel.options[sel.selectedIndex].text:"";
+    setOcupado(true); if(!silencioso) msgEm("rrMsg","#6b7686","Salvando…");
+    return jpost("/api/loja/rep-recebido-salvar",{id:p.id,itens:itens,cod_prazo:forma,forma_desc:forma?desc:"",observacao:document.getElementById("rrObs").value}).then(function(res){
+      setOcupado(false);
+      if(res.ok&&res.j.ok){ if(!silencioso) msgEm("rrMsg","#065f46",res.j.msg||"Alterações salvas."); p.cod_prazo=forma; return true; }
+      var m=res.j.msg||"Não consegui salvar."; if(res.j.faltas&&res.j.faltas.length) m+=" ("+textoFaltas(res.j.faltas)+")";
+      msgEm("rrMsg","#b91c1c",m); return false;
+    }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); return false; });
+  }
+  function confirmarRecebido(){
+    var sel=document.getElementById("rrForma");
+    if(!sel.value){ msgEm("rrMsg","#b91c1c","Escolha a forma de pagamento antes de confirmar."); return; }
+    if(!confirm("Confirmar e enviar este pedido à Big Tricot?\n\nDepois de enviado, ele segue o fluxo normal de pedidos de representante.")) return;
+    salvarRecebido(true).then(function(ok){
+      if(!ok) return;
+      setOcupado(true); msgEm("rrMsg","#6b7686","Enviando à Big Tricot…");
+      jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"confirmar"}).then(function(res){
+        if(res.ok&&res.j.ok){ msgEm("rrMsg","#065f46",res.j.msg||"Pedido enviado à Big Tricot."); contarRecebidos(); setTimeout(function(){ __repSecao("recebidos"); },1100); return; }
+        setOcupado(false);
+        var m=res.j.msg||"Não consegui enviar o pedido."; if(res.j.faltas&&res.j.faltas.length) m+=" ("+textoFaltas(res.j.faltas)+")";
+        msgEm("rrMsg","#b91c1c",m);
+        if(res.j.erro==="sem_estoque") window.__repAbrirRecebido(REP_REC_ATUAL.id);
+      }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
+    });
+  }
+  function cancelarRecebido(){
+    if(!confirm("Cancelar este pedido recebido?\n\nAs peças reservadas voltam para o estoque. Essa ação não pode ser desfeita.")) return;
+    setOcupado(true);
+    jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"cancelar"}).then(function(res){
+      if(res.ok&&res.j.ok){ contarRecebidos(); __repSecao("recebidos"); return; }
+      setOcupado(false); msgEm("rrMsg","#b91c1c",res.j.msg||"Não consegui cancelar.");
+    }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
+  }
+
+  // ---------- Avisos ----------
+  function carregarAvisos(){
+    var box=document.getElementById("repAvisosLista");
+    box.innerHTML='<div class="rep-vazio">Carregando…</div>';
+    jget("/api/loja/rep-recebidos").then(function(res){
+      if(!res.ok){ box.innerHTML='<div class="rep-vazio">Não consegui carregar os avisos. Tente de novo.</div>'; return; }
+      var pend=(res.j.pedidos||[]).filter(function(p){ return p.pendente; });
+      if(!pend.length){ box.innerHTML='<div class="rep-vazio">Nenhum aviso no momento. 🧶</div>'; return; }
+      box.innerHTML=pend.map(function(p){
+        var dt=fmtDataCurta(p.data);
+        var t=p.reserva_perdida?"Reserva vencida — pedido aguardando sua conferência":"Novo pedido aguardando sua conferência";
+        return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')"><div class="a"><div class="nm">'+esc(t)+'</div><div class="sb">'+esc(p.cliente||"Cliente")+' · Pedido nº '+esc(p.numero)+' · '+(p.pecas||0)+' peça(s) · '+brl(p.total||0)+(dt?(" · "+dt):"")+'</div></div></button>';
+      }).join("");
+    }).catch(function(){ box.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
+  }
+
+  // ---------- Catálogo SOMENTE PARA CONSULTA (link do rep, sem login) ----------
+  function iniciarConsulta(code){
+    CONSULTA_COD=code; REP_SOVER=true; LIBERADO=true;
+    try{ document.body.classList.add("rep-sover","consulta"); }catch(e){}
+    jget("/api/loja/consulta-info?r="+encodeURIComponent(code)).then(function(res){
+      if(!res.ok||!res.j.ok){
+        var app=document.getElementById("app"); if(app) app.innerHTML='<div class="vazio">'+esc(res.j.msg||"Esse link não está mais ativo. Peça um novo ao seu representante.")+'</div>';
+        return;
+      }
+      CONSULTA_REP=res.j.rep||{}; regiao=(res.j.regiao==="norte")?"norte":"sul"; PRECOS=res.j.precos||{};
+      var bar=document.getElementById("consultaBar"), btn=document.getElementById("cbFalar");
+      var wa=String(CONSULTA_REP.whatsapp||"").replace(/\D/g,""); if(wa && wa.length<=11) wa="55"+wa;
+      if(bar){
+        document.getElementById("cbRep").textContent=CONSULTA_REP.nome?("Representante: "+CONSULTA_REP.nome):"";
+        if(wa){ btn.href="https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! Vi o catálogo da Big Tricot e gostaria de fazer um pedido."); } else { btn.style.display="none"; }
+        bar.style.display="block";
+      }
+      var fl=document.getElementById("waFloat"); if(fl){ if(wa){ fl.href="https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! Vi o catálogo da Big Tricot e gostaria de fazer um pedido."); fl.style.display="flex"; } else fl.style.display="none"; }
+      try{ render(); }catch(e){}
+    }).catch(function(){ var app=document.getElementById("app"); if(app) app.innerHTML='<div class="vazio">Sem conexão. Tente de novo.</div>'; });
+  }
+
   function fmtDataCurta(s){
     var m=String(s||"").match(/(\d{4})-(\d{2})-(\d{2})/);
     return m ? (m[3]+"/"+m[2]+"/"+m[1]) : "";
@@ -2533,6 +2893,7 @@
     if(senha.length<8){ msg.style.color="#b91c1c"; msg.textContent="Crie uma senha com pelo menos 8 caracteres."; return; }
     if(senha!==senha2){ msg.style.color="#b91c1c"; msg.textContent="As senhas não são iguais."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Enviando…";
+    try{ var rl2=localStorage.getItem("bt_rep_link"); if(rl2) body.rep_link=rl2; }catch(e){}
     fetch("/api/loja/cadastro",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
@@ -2611,6 +2972,12 @@
         .then(function(res){ if(res.ok && res.j.ok){ aplicarRep(res.j.rep, res.j.clientes); } else { try{ localStorage.removeItem("bt_rep"); }catch(e){} mostrarRepView(); } })
         .catch(function(){ var rep=repSalvo(); if(rep && rep.id) aplicarRep(rep, []); else mostrarRepView(); });
       return;
+    }
+    // ---- LINK DE CATÁLOGO DO REPRESENTANTE (?r=CODIGO&m=consulta|pedido): mesmo catálogo, dois modos ----
+    var rLink=qs?(qs.get("r")||""):"", rModo=qs?(qs.get("m")||""):"";
+    if(rLink){
+      try{ localStorage.setItem("bt_rep_link", rLink); }catch(e){}          // modo pedido: o cliente fica vinculado ao rep ao comprar/cadastrar
+      if(rModo==="consulta"){ iniciarConsulta(rLink); return; }              // consulta: sem login, sem carrinho
     }
     // ---- daqui pra baixo é o CATÁLOGO DO CLIENTE (nunca abre a área do representante) ----
     var c=cliSalvo(); if(c && c.regiao){ regiao=(c.regiao==="norte")?"norte":"sul"; LIBERADO=!!c.liberado; mostrarSaudacao(c.nome); atualizarAvisoLib(); }
