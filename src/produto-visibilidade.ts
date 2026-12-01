@@ -4,7 +4,9 @@
 // e NÃO podem ser pedidos nem por chamada direta à API (o filtro mora na geração do catálogo, que alimenta tudo).
 import type { Env } from "./index";
 
-const baseDe = (ref: string) => String(ref || "").toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").toLowerCase();
+// Código AVULSO (prefixo fora do padrão, ex.: CL1090-C): cada código é um produto; a letra final NÃO junta com outro.
+export const codigoAvulso = (ref: string): boolean => !/^(ED|KT|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim());
+const baseDe = (ref: string) => codigoAvulso(ref) ? String(ref || "").trim().toLowerCase() : (String(ref || "").toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").toLowerCase());
 
 // REGRA AUTOMÁTICA (vem do Syntech, sem ninguém marcar): produto com Classificação EXCLUSIVO, ou do grupo de cliente
 // exclusivo (ARTELASSE), é exclusivo — some dos catálogos externos. Só LÊ erp_produtos (espelho do Syntech).
@@ -18,13 +20,14 @@ export const MOTIVO_EXCLUSIVO_AUTO = "Automático (Syntech): Classificação EXC
 export const modeloDe = (ref: string): string => {
   const r = String(ref || "").trim();
   if (/\s/.test(String(ref || ""))) return "fora:" + r.toLowerCase();
+  if (codigoAvulso(r)) return r.toLowerCase();
   const m = r.match(/^[A-Za-z]{0,2}(\d{3,6})/);
   return m ? m[1] : r.toLowerCase();
 };
 
 // AGRUPAMENTO MANUAL (tabela catalogo_agrupa): código-pai → modelo escolhido pela Master.
 export type Agrupa = Map<string, { modelo: string; nome: string }>;
-export const baseDoRef = (ref: string): string => String(ref || "").trim().toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").trim().toLowerCase();
+export const baseDoRef = (ref: string): string => codigoAvulso(ref) ? String(ref || "").trim().toLowerCase() : (String(ref || "").trim().toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").trim().toLowerCase());
 export async function carregarAgrupa(env: Env): Promise<Agrupa> {
   const rows = (await env.DB.prepare("SELECT base, modelo, nome FROM catalogo_agrupa").all<{ base: string; modelo: string; nome: string | null }>().catch(() => ({ results: [] as { base: string; modelo: string; nome: string | null }[] }))).results || [];
   return new Map(rows.map((r) => [String(r.base).toLowerCase(), { modelo: String(r.modelo), nome: String(r.nome || "") }]));

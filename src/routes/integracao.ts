@@ -2673,7 +2673,8 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   // Títulos e ordem das seções iguais ao site: Mantas e Peseiras, Capas, Almofadas.
   const TIPO_NOME: Record<string, string> = { P: "Mantas e Peseiras", C: "Capas", A: "Almofadas", M: "Mantas", K: "Kits" };
   const TIPO_ORDEM: Record<string, number> = { P: 0, C: 1, A: 2, M: 3, K: 4 };
-  const baseCod = (ref: string) => (ref || "").replace(/[A-Za-z]+$/, "") || ref || "";
+  // Código AVULSO (ex.: CL1090-C / CL1090-P, exclusivos de cliente): cada código é um produto próprio (cartão próprio).
+  const baseCod = (ref: string) => (/^(ED|KT|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim()) ? ((ref || "").replace(/[A-Za-z]+$/, "") || ref || "") : (ref || ""));
   const tipoLetra = (ref: string) => { const m = (ref || "").match(/([A-Za-z])$/); return m ? m[1].toUpperCase() : ""; };
   // Tira só a palavra do TIPO no começo (ALMOFADA/CAPA/…) pra exibir o modelo limpo.
   // "KIT" é mantido de propósito: o nome do kit carrega a composição (ex.: "KIT ASPEN
@@ -4350,7 +4351,16 @@ integracao.post("/produtos-conferir", async (c) => {
   const deles = new Set(codigos.map((x) => x.toLowerCase()));
   const faltando = codigos.filter((x) => !nossosSet.has(x.toLowerCase())).slice(0, 400);
   const fantasmas = nossos.map((r) => String(r.ref || "").trim()).filter((r) => r && !deles.has(r.toLowerCase()));
-  const status = { quando: new Date().toISOString(), versao: String(b.versao || ""), total_syntech: codigos.length, total_nosso: nossos.length, faltando: faltando.slice(0, 50), n_faltando: faltando.length, fantasmas: fantasmas.slice(0, 20), n_fantasmas: fantasmas.length, erro: String(b.erro || "").slice(0, 200) };
+  // Produto APAGADO no Syntech: não some do banco (nada é excluído), mas é marcado INATIVO no espelho para sair do catálogo e da Gestão.
+  // Trava: só com poucos casos e com a lista do Syntech parecida com a nossa (uma leitura ruim nunca esconde tudo). Reversível: se
+  // o código voltar ao Syntech, a ponte o regrava com o estado de lá.
+  let inativados = 0;
+  if (fantasmas.length && fantasmas.length <= 20 && codigos.length >= nossos.length * 0.5) {
+    const brutos = nossos.map((r) => String(r.ref || "")).filter((r) => r.trim() && !deles.has(r.trim().toLowerCase()));
+    const res = await c.env.DB.batch(brutos.map((r) => c.env.DB.prepare("UPDATE erp_produtos SET inativo=1 WHERE ref=? AND COALESCE(inativo,0)=0").bind(r)));
+    inativados = res.reduce((a, x) => a + (x.meta?.changes ?? 0), 0);
+  }
+  const status = { quando: new Date().toISOString(), versao: String(b.versao || ""), total_syntech: codigos.length, total_nosso: nossos.length, faltando: faltando.slice(0, 50), n_faltando: faltando.length, fantasmas: fantasmas.slice(0, 20), n_fantasmas: fantasmas.length, inativados, erro: String(b.erro || "").slice(0, 200) };
   await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('ponte_produtos_conferencia', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(status)).run();
   return c.json({ ok: true, faltando });
 });
