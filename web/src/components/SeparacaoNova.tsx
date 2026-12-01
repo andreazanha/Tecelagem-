@@ -16,6 +16,7 @@ import {
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -174,24 +175,29 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
 
   const hoje = new Date().toISOString().slice(0, 10);
   const key = (c: CardProducao) => c.pedido_id + c.parte;
-  const naTela = cards.filter((c) => c.status !== "enviado");
+  // Fila OPERACIONAL: tira reposição com ENTRADA CONFIRMADA (fica no histórico do lote, não some do banco).
+  const confirmada = (c: CardProducao) => lancados.get(c.pedido_id)?.status === "entrada_confirmada";
+  const naTela = cards.filter((c) => c.status !== "enviado" && !confirmada(c));
   const daTab = naTela.filter((c) => tab === "todas" || catDe(c) === tab);
   const ehAtrasado = (c: CardProducao) => !!prazoDe(c) && (prazoDe(c) as string) < hoje;
 
   // Os 5 indicadores de sempre (mesmas contas do cabeçalho anterior).
-  const noPrazo = cards.filter((c) => !c.data_entrega || c.data_entrega >= hoje).length;
-  const pct = cards.length ? Math.round((noPrazo / cards.length) * 100) : 100;
+  // Contam a MESMA lista das abas (fila operacional da aba atual). Reposição não entra nos 3 de situação — ela é
+  // contada na aba "Entrada no Estoque" (antes ela inflava "Pronta entrega", pois toda reposição pronta tem status pronto).
+  const pedidosTab = daTab.filter((c) => !ehRep(c));
+  const noPrazo = daTab.filter((c) => !c.data_entrega || c.data_entrega >= hoje).length;
+  const pct = daTab.length ? Math.round((noPrazo / daTab.length) * 100) : 100;
   const kpi = {
-    aguardando: cards.filter((c) => c.status === "aguardando").length,
-    fazendo: cards.filter((c) => c.status === "fazendo").length,
-    pronto: cards.filter((c) => c.status === "pronto").length,
-    estoquistas: new Set(cards.filter((c) => c.status === "fazendo").map((c) => c.operador).filter(Boolean)).size,
+    aguardando: pedidosTab.filter((c) => c.status === "aguardando").length,
+    fazendo: pedidosTab.filter((c) => c.status === "fazendo").length,
+    pronto: pedidosTab.filter((c) => c.status === "pronto").length,
+    estoquistas: new Set(daTab.filter((c) => c.status === "fazendo").map((c) => c.operador).filter(Boolean)).size,
   };
 
   const q = busca.trim().toLowerCase();
   const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q) || (c.codigo_terceiro || "").toLowerCase().includes(q) || (lancados.get(c.pedido_id)?.pc || "") === q;
   let linhas = daTab.filter(matchBusca);
-  if (filtro) linhas = linhas.filter((c) => c.status === filtro);
+  if (filtro) linhas = linhas.filter((c) => !ehRep(c) && c.status === filtro);
   linhas = linhas.slice().sort((a, b) => (prazoDe(a) || "9999-99-99").localeCompare(prazoDe(b) || "9999-99-99") || numDe(a).localeCompare(numDe(b)));
   const totalPecas = linhas.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
 
@@ -235,7 +241,12 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
       const op = entradas.get(c.pedido_id);
       const l = lancados.get(c.pedido_id);
       if (op) return op.pronta ? <span className="tnv-sit prod"><Icon i={I.check} s={12} />Pronta para dar entrada</span> : op.em_producao ? <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Em produção</span> : <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando entrada</span>;
-      if (l) return <span className="tnv-sit tec"><Icon i={I.check} s={12} />{l.pc ? `PC ${l.pc} · ` : ""}{STATUS_LOTE[l.status] || "lançada em lote"}</span>;
+      if (l) {
+        const nome = STATUS_LOTE[l.status] || "lançada em lote";
+        // Verde + check SÓ para entrada confirmada; "aguardando recebimento" é laranja, sem símbolo de confirmação.
+        if (l.status === "entrada_confirmada") return <span className="tnv-sit prod"><Icon i={I.check} s={12} />Entrada confirmada{l.pc ? ` · PC ${l.pc}` : ""}</span>;
+        return <span className="tnv-sit wait">{l.pc ? `PC ${l.pc} · ` : ""}{nome.charAt(0).toUpperCase() + nome.slice(1)}</span>;
+      }
       if (!entCarregada) return <span className="tnv-sit wait">Consultando a ordem…</span>;
       return <span className="tnv-sit wait">Sem ordem de entrada pendente</span>;
     }
@@ -376,7 +387,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
         <span className="sp" />
       </div>
 
-      {janela && <JanelaPedido card={janela} lanc={lancados.get(janela.pedido_id) || null} onSeparar={(c) => { setJanela(null); setSep(c); }} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela} lanc={lancados.get(janela.pedido_id) || null} onSeparar={(c) => { setJanela(null); setSep(c); }} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
       {sep && (
         <ConferenciaBipagemModal
           pedidoId={sep.pedido_id}
@@ -392,7 +403,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
 }
 
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
-function JanelaPedido({ card, lanc, onSeparar, onClose }: { card: CardProducao; lanc: Lanc | null; onSeparar: (c: CardProducao) => void; onClose: () => void }) {
+function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: CardProducao; lanc: Lanc | null; onSeparar: (c: CardProducao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const abas = ["Dados Gerais", "Produtos / Itens"];
   const [aba, setAba] = useState(0);
@@ -485,6 +496,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose }: { card: CardProducao; 
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           {cat !== "ent" && podeAcao("enviar") && <button className="tnv-b pri" title="Bipar os itens de estoque antes de mandar p/ Revisão" onClick={() => onSeparar(card)}>Separado → Revisão</button>}

@@ -24,6 +24,7 @@ import {
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -458,13 +459,13 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void }) {
+function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   // Enviar ao corte é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela NUNCA envia.
   async function enviar() {
@@ -590,6 +591,7 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           {card.status === "fazendo" && onAcao && podeAcao("enviar") ? (<>
             {card.pausado_em && <span className="tnv-win-ph"><Icon i={I.pause} s={13} />Retome antes de enviar</span>}

@@ -17,6 +17,7 @@ import {
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -362,13 +363,13 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         {kpi.agu > 0 && tab !== "agu" ? <span className="env">Aguardando produção: quando a Parte 1 e a Parte 2 chegam, elas se unem ao pedido.</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela} onAcao={onAcao} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
-function JanelaPedido({ card, onAcao, onClose }: { card: CardProducao; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void }) {
+function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProducao; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Cronograma"];
   const [aba, setAba] = useState(0);
@@ -477,6 +478,7 @@ function JanelaPedido({ card, onAcao, onClose }: { card: CardProducao; onAcao?: 
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}

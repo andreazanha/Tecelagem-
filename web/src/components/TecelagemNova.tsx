@@ -20,6 +20,7 @@ import {
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto, desde,
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -764,6 +765,7 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onDesfez?.(); }} />
           {expl && card.status !== "fazendo" && card.status !== "pronto" && <button className="tnv-b sec" disabled={ocupado} title="Desfazer a explosão — os pedidos voltam pra A conferir (só antes de começar a tecer)" onClick={desfazer} style={{ color: "var(--ds-red)" }}><Icon i={I.back} s={14} />Desfazer</button>}
           <span className="sp" />
           {card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>

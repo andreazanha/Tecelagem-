@@ -877,6 +877,8 @@ pedidos.put("/:id", async (c) => {
 // EXCLUI um pedido lançado errado (e tudo que depende dele).
 pedidos.delete("/:id", async (c) => {
   const g = await exigirFuncao(c, "pedido.excluir"); if ("erro" in g) return g.erro;
+  // Excluir pedido é só do MASTER (admin) — mesmo que alguém tenha a função liberada em Acessos.
+  if (!g.u.admin) return c.json({ error: "so_master", msg: "Só o master pode excluir pedidos." }, 403);
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);

@@ -15,6 +15,7 @@ import {
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -331,13 +332,13 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         <span className="sp" />
       </div>
 
-      {janela && <JanelaPedido card={janela} rom={romDe(janela)} onAcao={onAcao} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela} rom={romDe(janela)} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
-function JanelaPedido({ card, rom, onAcao, onClose }: { card: CardProducao; rom: EmitidoRomaneio | null; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void }) {
+function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: CardProducao; rom: EmitidoRomaneio | null; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   const abas = ["Dados Gerais", "Produtos / Itens", "Cronograma"];
   const [aba, setAba] = useState(0);
@@ -441,6 +442,7 @@ function JanelaPedido({ card, rom, onAcao, onClose }: { card: CardProducao; rom:
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           {onAcao && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>

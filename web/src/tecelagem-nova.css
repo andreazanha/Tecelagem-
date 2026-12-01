@@ -429,3 +429,6 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv-simple .tnv-acts, .tnv-wide .tnv-acts{ display:flex; justify-content:flex-end; gap:6px; }
 .tnv-wide .tnv-acts .tnv-ab{ width:auto; min-width:100px; padding:0 12px; }
 .tnv-wide .tnv-acts .tnv-slot{ display:none; }
+/* Botão destrutivo do rodapé da janela (Excluir pedido — só master) */
+.tnv-b.danger{ background:#fff; color:var(--red); border:1px solid var(--ds-red-line); margin-right:auto; }
+.tnv-b.danger:hover{ background:var(--red-soft); }
