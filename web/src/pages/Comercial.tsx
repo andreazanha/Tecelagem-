@@ -75,9 +75,8 @@ export function Comercial() {
         <div className="gc-tabs">
           {disp.map((a) => <button key={a.id} type="button" className={aba === a.id ? "on" : ""} onClick={() => mudar(a.id)}>{a.label}</button>)}
         </div>
-        {aba === "representantes" ? <AbaRepresentantes /> : (
+        {aba === "representantes" ? <AbaRepresentantes /> : aba === "visao" ? <AbaDashboard /> : (
           <div className="rp-corpo">
-            {aba === "visao" && <AbaDashboard />}
             {aba === "vendas" && <AbaVendas />}
             {aba === "relatorios" && <AbaRelatorios />}
             {aba === "automacoes" && <AbaAutomacoes />}
@@ -88,7 +87,7 @@ export function Comercial() {
   );
 }
 
-// ── VISÃO GERAL — dashboard de vendas por representante (ranking + drill-down) ────
+// ── VISÃO GERAL — dashboard de vendas por representante (ranking + drill-down) · padrão ERP ────
 function AbaDashboard() {
   const inicial = useMemo(mesCorrente, []);
   const [de, setDe] = useState(inicial.de);
@@ -118,91 +117,78 @@ function AbaDashboard() {
   }
 
   return (
-    <div className="com-card">
-      <div className="com-filtros">
-        <label className="campo"><span>De</span><input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
-        <label className="campo"><span>Até</span><input type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
-        <button className="btn btn-primary" onClick={carregar} disabled={carregando}>{carregando ? "Carregando…" : "Aplicar"}</button>
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+      <div className="tnv-tools" style={{ flexWrap: "nowrap" }}>
+        <label className="rj-fl">De<input type="date" value={de} onChange={(e) => setDe(e.target.value)} /></label>
+        <label className="rj-fl">Até<input type="date" value={ate} onChange={(e) => setAte(e.target.value)} /></label>
+        <button type="button" className="tnv-tbtn pri" onClick={carregar} disabled={carregando}>{carregando ? "Carregando…" : "Aplicar"}</button>
+        <span style={{ flex: 1 }} />
       </div>
-
-      {erro && <div className="aviso-erro">{erro}</div>}
-
-      <div className="com-kpis">
-        <div className="com-kpi"><div className="k-lbl">Faturamento no mês</div><div className="k-val">{brl(totais.valor)}</div></div>
-        <div className="com-kpi"><div className="k-lbl">Pedidos</div><div className="k-val">{nInt(totais.pedidos)}</div></div>
-        <div className="com-kpi"><div className="k-lbl">Representantes com venda</div><div className="k-val">{nInt(lista.length)}</div></div>
-        <div className="com-kpi"><div className="k-lbl">Vendas sem representante</div><div className="k-val" style={{ color: semRep > 0 ? "#b45309" : undefined }}>{brl(semRep)}</div></div>
+      <div className="rp-corpo">
+        {erro && <div className="rj-msg er">{erro}</div>}
+        <div className="rj-kp">
+          <div className="rj-ki"><span className="rj-kv">{brl(totais.valor)}</span><span className="rj-kl">Faturamento no período</span></div>
+          <div className="rj-ki"><span className="rj-kv">{nInt(totais.pedidos)}</span><span className="rj-kl">Pedidos</span></div>
+          <div className="rj-ki"><span className="rj-kv">{nInt(lista.length)}</span><span className="rj-kl">Representantes com venda</span></div>
+          <div className="rj-ki"><span className={"rj-kv" + (semRep > 0 ? " amb" : "")}>{brl(semRep)}</span><span className="rj-kl">Vendas sem representante</span></div>
+        </div>
+        {lista.length === 0 ? <div className="tnv-vaz2">{carregando ? "Carregando…" : "Nenhuma venda no período."}</div> : (
+          <table className="rj-tb">
+            <colgroup><col style={{ width: 50 }} /><col /><col style={{ width: 90 }} /><col style={{ width: 90 }} /><col style={{ width: 150 }} /><col style={{ width: "24%" }} /></colgroup>
+            <thead><tr>
+              <th className="c">#</th><th>Representante</th><th className="r">Pedidos</th><th className="r">Peças</th><th className="r">Faturamento</th><th>Participação</th>
+            </tr></thead>
+            <tbody>
+              {lista.map((g, i) => (
+                <Fragment key={g.vendedor}>
+                  <tr className="rj-lk" onClick={() => abrirDetalhe(g.vendedor)} title="Ver os pedidos deste representante">
+                    <td className="c">{i + 1}º</td>
+                    <td><span style={{ display: "inline-flex", verticalAlign: "middle", marginRight: 6, transform: aberto === g.vendedor ? "rotate(90deg)" : "none", transition: "transform .12s" }}><Ic d={IC_CHEV} size={13} /></span><b>{g.vendedor || "Sem representante"}</b></td>
+                    <td className="r">{nInt(g.pedidos)}</td><td className="r">{nInt(g.pecas)}</td><td className="r">{brl(g.valor)}</td>
+                    <td><div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="rj-bar"><i style={{ width: `${Math.round((g.valor / maxValor) * 100)}%` }} /></div>
+                      <span style={{ fontSize: 11.5, minWidth: 34, textAlign: "right", color: "var(--ds-muted)" }}>{Math.round((g.valor / (totais.valor || 1)) * 100)}%</span>
+                    </div></td>
+                  </tr>
+                  {aberto === g.vendedor && <tr className="rj-sub"><td colSpan={6}><DetalheRep detalhe={detalhe} carregando={carrDet} /></td></tr>}
+                </Fragment>
+              ))}
+            </tbody>
+            <tfoot><tr>
+              <td colSpan={2}>Total</td><td className="r">{nInt(totais.pedidos)}</td><td className="r">{nInt(totais.pecas)}</td><td className="r">{brl(totais.valor)}</td><td></td>
+            </tr></tfoot>
+          </table>
+        )}
       </div>
-
-      {lista.length === 0 ? <p className="muted" style={{ padding: "8px 2px" }}>Nenhuma venda no período.</p> : (
-        <table className="table">
-          <thead><tr>
-            <th>#</th><th>Representante</th>
-            <th style={{ textAlign: "right" }}>Pedidos</th><th style={{ textAlign: "right" }}>Peças</th>
-            <th style={{ textAlign: "right" }}>Faturamento</th><th style={{ width: "24%" }}>Participação</th>
-          </tr></thead>
-          <tbody>
-            {lista.map((g, i) => (
-              <Fragment key={g.vendedor}>
-                <tr style={{ cursor: "pointer" }} onClick={() => abrirDetalhe(g.vendedor)} title="Ver os pedidos deste representante">
-                  <td>{i + 1}º</td>
-                  <td><span style={{ display: "inline-block", width: 14 }}>{aberto === g.vendedor ? "▾" : "▸"}</span> <strong>{g.vendedor || "— sem representante —"}</strong></td>
-                  <td style={{ textAlign: "right" }}>{nInt(g.pedidos)}</td>
-                  <td style={{ textAlign: "right" }}>{nInt(g.pecas)}</td>
-                  <td style={{ textAlign: "right" }}>{brl(g.valor)}</td>
-                  <td>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ flex: 1, background: "var(--bg-soft,#eef0f3)", borderRadius: 6, overflow: "hidden", height: 12 }}>
-                        <div style={{ width: `${Math.round((g.valor / maxValor) * 100)}%`, height: "100%", background: "#2563eb" }} />
-                      </div>
-                      <span className="muted" style={{ fontSize: 11.5, minWidth: 34, textAlign: "right" }}>{Math.round((g.valor / (totais.valor || 1)) * 100)}%</span>
-                    </div>
-                  </td>
-                </tr>
-                {aberto === g.vendedor && <tr><td colSpan={6} style={{ background: "var(--bg-soft,#fafafa)", padding: 0 }}><DetalheRep detalhe={detalhe} carregando={carrDet} /></td></tr>}
-              </Fragment>
-            ))}
-          </tbody>
-          <tfoot><tr>
-            <td colSpan={2}><strong>Total</strong></td>
-            <td style={{ textAlign: "right" }}><strong>{nInt(totais.pedidos)}</strong></td>
-            <td style={{ textAlign: "right" }}><strong>{nInt(totais.pecas)}</strong></td>
-            <td style={{ textAlign: "right" }}><strong>{brl(totais.valor)}</strong></td><td></td>
-          </tr></tfoot>
-        </table>
-      )}
+      <div className="tnv-foot">
+        <span>Período: <b>{dataBr(de)} a {dataBr(ate)}</b></span><span>Representantes: <b>{nInt(lista.length)}</b></span>
+        <span className="sp" />
+        <span>Faturamento: <b className="tnv-num">{brl(totais.valor)}</b></span>
+      </div>
     </div>
   );
 }
 
 function DetalheRep({ detalhe, carregando }: { detalhe: ComercialDetalhe | null; carregando: boolean }) {
-  if (carregando) return <div style={{ padding: 16 }} className="muted">Carregando pedidos…</div>;
-  if (!detalhe || detalhe.pedidos.length === 0) return <div style={{ padding: 16 }} className="muted">Sem pedidos no período.</div>;
+  if (carregando) return <div className="rj-nota">Carregando pedidos…</div>;
+  if (!detalhe || detalhe.pedidos.length === 0) return <div className="rj-nota">Sem pedidos no período.</div>;
   return (
-    <div style={{ padding: 12 }}>
-      <table className="table" style={{ margin: 0 }}>
-        <thead><tr>
-          <th>Pedido</th><th>Cliente</th><th>Data</th>
-          <th style={{ textAlign: "right" }}>Qtd</th><th style={{ textAlign: "right" }}>Valor</th><th style={{ textAlign: "center" }}>Cliente</th>
-        </tr></thead>
-        <tbody>
-          {detalhe.pedidos.map((p) => (
-            <tr key={p.id}>
-              <td>{p.numero || "—"}</td><td>{p.cliente}</td><td>{dataBr(p.data)}</td>
-              <td style={{ textAlign: "right" }}>{nInt(p.pecas)}</td><td style={{ textAlign: "right" }}>{brl(p.valor)}</td>
-              <td style={{ textAlign: "center" }}>{p.clienteNovo
-                ? <span style={{ background: "#1f9d55", color: "#fff", padding: "2px 8px", borderRadius: 10, fontSize: 12 }}>NOVO</span>
-                : <span className="muted" style={{ fontSize: 12 }}>recorrente</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot><tr>
-          <td colSpan={3}><strong>{detalhe.totais.novos} cliente(s) novo(s)</strong></td>
-          <td style={{ textAlign: "right" }}><strong>{nInt(detalhe.totais.pecas)}</strong></td>
-          <td style={{ textAlign: "right" }}><strong>{brl(detalhe.totais.valor)}</strong></td><td></td>
-        </tr></tfoot>
-      </table>
-    </div>
+    <table className="rp-st">
+      <thead><tr><th>Pedido</th><th>Cliente</th><th>Data</th><th style={{ textAlign: "right" }}>Qtd</th><th style={{ textAlign: "right" }}>Valor</th><th style={{ textAlign: "center" }}>Cliente</th></tr></thead>
+      <tbody>
+        {detalhe.pedidos.map((p) => (
+          <tr key={p.id}>
+            <td>{p.numero || "—"}</td><td>{p.cliente}</td><td>{dataBr(p.data)}</td>
+            <td style={{ textAlign: "right" }}>{nInt(p.pecas)}</td><td style={{ textAlign: "right" }}>{brl(p.valor)}</td>
+            <td style={{ textAlign: "center" }}>{p.clienteNovo ? <span className="rj-tag ok">Novo</span> : <span className="rj-tag">Recorrente</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot><tr>
+        <td colSpan={3}><b>{detalhe.totais.novos} cliente(s) novo(s)</b></td>
+        <td style={{ textAlign: "right" }}><b>{nInt(detalhe.totais.pecas)}</b></td><td style={{ textAlign: "right" }}><b>{brl(detalhe.totais.valor)}</b></td><td></td>
+      </tr></tfoot>
+    </table>
   );
 }
 
@@ -427,30 +413,30 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
   // Junta o nome antigo "de" na carteira do representante cadastrado "para".
   async function juntar(de: string, para: string, clientes: number) {
     if (!para) return;
-    if (!confirm(`Juntar os ${clientes} cliente(s) de "${de}" na carteira de "${para}"?\n\nOs clientes continuam os mesmos — só o representante passa a ser "${para}".`)) return;
+    if (!(await dialog.confirmar({ titulo: "Juntar carteiras", texto: `Juntar os ${clientes} cliente(s) de "${de}" na carteira de "${para}"?\n\nOs clientes continuam os mesmos — só o representante passa a ser "${para}".`, okLabel: "Juntar" }))) return;
     setJuntando(de); setErro(""); setMsg("");
     try {
       const r = await api.juntarCarteira(de, para);
       if (r.error) { setErro(r.error); return; }
-      setMsg(`✅ ${r.movidos} cliente(s) movidos de "${r.de}" para "${r.para}".`);
+      setMsg(`${r.movidos} cliente(s) movidos de "${r.de}" para "${r.para}".`);
       recarregar();
     } catch (e) { setErro((e as Error).message); }
     finally { setJuntando(""); }
   }
 
   const sim = (v: boolean) => v
-    ? <span className="com-badge ok">sim</span>
-    : <span className="com-badge off">não</span>;
+    ? <span className="rj-tag ok">sim</span>
+    : <span className="rj-tag">não</span>;
 
   // Junta um representante DUPLICADO "de" em outro cadastrado "para" (move carteira + apaga o repetido).
   async function juntarRepetido(de: string, para: string, clientes: number) {
     if (!para) return;
-    if (!confirm(`Juntar a carteira de "${de}" (${clientes} cliente(s)) em "${para}" e EXCLUIR o cadastro duplicado "${de}"?\n\nOs clientes continuam os mesmos — só passam pro "${para}". As vendas no histórico não se perdem.`)) return;
+    if (!(await dialog.confirmar({ titulo: "Juntar e excluir o cadastro duplicado", texto: `Juntar a carteira de "${de}" (${clientes} cliente(s)) em "${para}" e EXCLUIR o cadastro duplicado "${de}"?\n\nOs clientes continuam os mesmos — só passam pro "${para}". As vendas no histórico não se perdem.`, okLabel: "Juntar e apagar", perigo: true }))) return;
     setJuntando(de); setErro(""); setMsg("");
     try {
       const r = await api.juntarRep(de, para);
       if (r.error) { setErro(r.error); return; }
-      setMsg(`✅ ${r.movidos} cliente(s) movidos para "${r.para}" e o cadastro duplicado "${r.de}" foi removido.`);
+      setMsg(`${r.movidos} cliente(s) movidos para "${r.para}" e o cadastro duplicado "${r.de}" foi removido.`);
       recarregar();
     } catch (e) { setErro((e as Error).message); }
     finally { setJuntando(""); }
@@ -463,11 +449,11 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
     const ocupado = juntando === de;
     return (
       <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap" }}>
-        <select className="com-sel" value={para} onChange={(e) => setPara(e.target.value)} disabled={ocupado} style={{ maxWidth: 180 }}>
+        <select className="rj-sel" value={para} onChange={(e) => setPara(e.target.value)} disabled={ocupado} style={{ maxWidth: 180 }}>
           <option value="">Juntar com…</option>
           {nomesReps.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-        <button className="btn btn-soft" disabled={!para || ocupado} onClick={() => juntar(de, para, clientes)}>{ocupado ? "…" : "Juntar"}</button>
+        <button className="rj-btn sm" disabled={!para || ocupado} onClick={() => juntar(de, para, clientes)}>{ocupado ? "…" : "Juntar"}</button>
       </div>
     );
   }
@@ -478,75 +464,75 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
     const ocupado = juntando === de;
     return (
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-        <select className="com-sel" value={para} onChange={(e) => setPara(e.target.value)} disabled={ocupado} style={{ maxWidth: 220 }}>
+        <select className="rj-sel" value={para} onChange={(e) => setPara(e.target.value)} disabled={ocupado} style={{ maxWidth: 220 }}>
           <option value="">Juntar neste…</option>
           {opcoes.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-        <button className="btn btn-soft" disabled={!para || ocupado} onClick={() => juntarRepetido(de, para, clientes)}>{ocupado ? "…" : "Juntar e apagar"}</button>
+        <button className="rj-btn sm" disabled={!para || ocupado} onClick={() => juntarRepetido(de, para, clientes)}>{ocupado ? "…" : "Juntar e apagar"}</button>
       </div>
     );
   }
 
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 820, width: "min(96vw, 820px)" }}>
-        <div className="modal-hd"><h3>🔍 Diagnóstico da carteira</h3><button className="modal-x" onClick={onFechar}>×</button></div>
-        <div className="modal-bd">
-          {carregando ? <p className="muted">Carregando…</p> : erro ? <div className="aviso-erro">{erro}</div> : d && (
+    <div className="rj-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="rj dg" role="dialog" aria-label="Diagnóstico da carteira">
+        <div className="rj-h"><b>Diagnóstico da carteira</b><button type="button" onClick={onFechar}><Ic d="M18 6 6 18M6 6l12 12" size={15} />Fechar</button></div>
+        <div className="rj-b">
+          {carregando ? <p className="rj-nota">Carregando…</p> : erro ? <div className="rj-msg er">{erro}</div> : d && (
             <>
-              <p className="muted" style={{ marginTop: 0 }}>
+              <p className="rj-nota">
                 A carteira de cada representante é a lista de clientes cujo campo <b>“representante”</b> bate com o nome
                 dele. O <b>Syntech</b> manda o <b>vendedor</b> em cada pedido — por isso cruzamos os três lados pra achar
                 nomes duplicados ou que não ligam.
               </p>
 
-              {msg && <div className="aviso-ok" style={{ marginBottom: 10 }}>{msg}</div>}
+              {msg && <div className="rj-msg ok" style={{ marginBottom: 10 }}>{msg}</div>}
 
-              <div className="com-filtros" style={{ margin: "0 0 12px" }}>
-                <button className={"btn " + (aba === "resumo" ? "btn-primary" : "btn-soft")} onClick={() => setAba("resumo")}>Resumo</button>
-                <button className={"btn " + (aba === "duplicados" ? "btn-primary" : "btn-soft")} onClick={() => setAba("duplicados")}>Duplicados{d.repsDuplicados.length ? ` (${d.repsDuplicados.length})` : ""}</button>
-                <button className={"btn " + (aba === "reps" ? "btn-primary" : "btn-soft")} onClick={() => setAba("reps")}>Representantes ({d.representantes.length})</button>
-                <button className={"btn " + (aba === "carteira" ? "btn-primary" : "btn-soft")} onClick={() => setAba("carteira")}>Carteira ({d.carteira.length})</button>
-                <button className={"btn " + (aba === "syntech" ? "btn-primary" : "btn-soft")} onClick={() => setAba("syntech")}>Vendedores Syntech ({d.vendedores.length})</button>
+              <div className="gc-tabs" style={{ margin: "-10px -14px 10px" }}>
+                <button type="button" className={aba === "resumo" ? "on" : ""} onClick={() => setAba("resumo")}>Resumo</button>
+                <button type="button" className={aba === "duplicados" ? "on" : ""} onClick={() => setAba("duplicados")}>Duplicados{d.repsDuplicados.length ? ` (${d.repsDuplicados.length})` : ""}</button>
+                <button type="button" className={aba === "reps" ? "on" : ""} onClick={() => setAba("reps")}>Representantes ({d.representantes.length})</button>
+                <button type="button" className={aba === "carteira" ? "on" : ""} onClick={() => setAba("carteira")}>Carteira ({d.carteira.length})</button>
+                <button type="button" className={aba === "syntech" ? "on" : ""} onClick={() => setAba("syntech")}>Vendedores Syntech ({d.vendedores.length})</button>
               </div>
 
               {aba === "resumo" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                  <div className="com-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                    <div className="com-kpi"><div className="k-lbl">Clientes no total</div><div className="k-val">{nInt(d.resumo.totalClientes)}</div></div>
-                    <div className="com-kpi"><div className="k-lbl">Com representante</div><div className="k-val">{nInt(d.resumo.comRep)}</div></div>
-                    <div className="com-kpi"><div className="k-lbl">Sem representante</div><div className="k-val">{nInt(d.resumo.semRep)}</div></div>
-                    <div className="com-kpi"><div className="k-lbl">Reps cadastrados</div><div className="k-val">{nInt(d.resumo.representantes)} <small className="muted">({nInt(d.resumo.repsAtivos)} ativos)</small></div></div>
-                    <div className="com-kpi"><div className="k-lbl">Nomes na carteira</div><div className="k-val">{nInt(d.resumo.nomesNaCarteira)}</div></div>
-                    <div className="com-kpi"><div className="k-lbl">Vendedores do Syntech</div><div className="k-val">{nInt(d.resumo.vendedoresSyntech)}</div></div>
-                    <div className="com-kpi"><div className="k-lbl">Reps com código do Syntech 🟢</div><div className="k-val">{nInt(d.resumo.comCodigoSyntech || 0)}</div></div>
+                  <div className="rj-kp">
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.totalClientes)}</span><span className="rj-kl">Clientes no total</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.comRep)}</span><span className="rj-kl">Com representante</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.semRep)}</span><span className="rj-kl">Sem representante</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.representantes)} <small className="muted">({nInt(d.resumo.repsAtivos)} ativos)</small></span><span className="rj-kl">Reps cadastrados</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.nomesNaCarteira)}</span><span className="rj-kl">Nomes na carteira</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.vendedoresSyntech)}</span><span className="rj-kl">Vendedores do Syntech</span></div>
+                    <div className="rj-ki"><span className="rj-kv">{nInt(d.resumo.comCodigoSyntech || 0)}</span><span className="rj-kl">Reps com código do Syntech</span></div>
                   </div>
 
                   <div>
-                    <h4 style={{ margin: "4px 0 6px" }}>⚠️ Carteira sem representante cadastrado ({d.orfaos.carteiraSemRep.length})</h4>
-                    <p className="muted" style={{ margin: "0 0 6px" }}>Estes clientes têm um nome de representante que <b>não existe</b> no cadastro. Normalmente é um nome antigo/variação — dá pra juntar com o rep certo.</p>
-                    {d.orfaos.carteiraSemRep.length === 0 ? <p className="muted">Nenhum — tudo ligado. 🎉</p> : (
-                      <table className="table com-tbl"><thead><tr><th>Nome na carteira</th><th style={{ textAlign: "right" }}>Clientes</th><th style={{ textAlign: "right" }}>Do Syntech</th><th style={{ textAlign: "right" }}>Juntar com o rep certo</th></tr></thead>
+                    <div className="rj-h2">Carteira sem representante cadastrado ({d.orfaos.carteiraSemRep.length})</div>
+                    <p className="rj-nota">Estes clientes têm um nome de representante que <b>não existe</b> no cadastro. Normalmente é um nome antigo/variação — dá pra juntar com o rep certo.</p>
+                    {d.orfaos.carteiraSemRep.length === 0 ? <p className="rj-nota">Nenhum — tudo ligado.</p> : (
+                      <table className="rj-tb"><thead><tr><th>Nome na carteira</th><th style={{ textAlign: "right" }}>Clientes</th><th style={{ textAlign: "right" }}>Do Syntech</th><th style={{ textAlign: "right" }}>Juntar com o rep certo</th></tr></thead>
                         <tbody>{d.orfaos.carteiraSemRep.map((x) => <tr key={x.nome}><td><strong>{x.nome}</strong></td><td style={{ textAlign: "right" }}>{nInt(x.clientes)}</td><td style={{ textAlign: "right" }}>{nInt(x.doSyntech)}</td><td style={{ textAlign: "right" }}><Juntar de={x.nome} clientes={x.clientes} /></td></tr>)}</tbody>
                       </table>
                     )}
                   </div>
 
                   <div>
-                    <h4 style={{ margin: "4px 0 6px" }}>📭 Representantes sem carteira ({d.orfaos.repsSemCarteira.length})</h4>
-                    <p className="muted" style={{ margin: "0 0 6px" }}>Cadastrados, mas sem nenhum cliente ligado. Pode ser duplicata (o nome certo está na lista acima) ou rep novo.</p>
-                    {d.orfaos.repsSemCarteira.length === 0 ? <p className="muted">Nenhum.</p> : (
+                    <div className="rj-h2">Representantes sem carteira ({d.orfaos.repsSemCarteira.length})</div>
+                    <p className="rj-nota">Cadastrados, mas sem nenhum cliente ligado. Pode ser duplicata (o nome certo está na lista acima) ou rep novo.</p>
+                    {d.orfaos.repsSemCarteira.length === 0 ? <p className="rj-nota">Nenhum.</p> : (
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {d.orfaos.repsSemCarteira.map((r) => <span key={r.nome} className="com-chip">{r.nome}{!r.ativo && " (inativo)"}</span>)}
+                        {d.orfaos.repsSemCarteira.map((r) => <span key={r.nome} className="rj-tag">{r.nome}{!r.ativo && " (inativo)"}</span>)}
                       </div>
                     )}
                   </div>
 
                   <div>
-                    <h4 style={{ margin: "4px 0 6px" }}>🏭 Vendedores do Syntech sem cadastro ({d.orfaos.vendedoresSemRep.length})</h4>
-                    <p className="muted" style={{ margin: "0 0 6px" }}>Nomes que aparecem nos pedidos do Syntech mas que <b>não</b> têm representante cadastrado com esse nome.</p>
-                    {d.orfaos.vendedoresSemRep.length === 0 ? <p className="muted">Nenhum.</p> : (
-                      <table className="table com-tbl"><thead><tr><th>Vendedor (Syntech)</th><th style={{ textAlign: "right" }}>Pedidos</th><th style={{ textAlign: "center" }}>Vira carteira?</th></tr></thead>
+                    <div className="rj-h2">Vendedores do Syntech sem cadastro ({d.orfaos.vendedoresSemRep.length})</div>
+                    <p className="rj-nota">Nomes que aparecem nos pedidos do Syntech mas que <b>não</b> têm representante cadastrado com esse nome.</p>
+                    {d.orfaos.vendedoresSemRep.length === 0 ? <p className="rj-nota">Nenhum.</p> : (
+                      <table className="rj-tb"><thead><tr><th>Vendedor (Syntech)</th><th style={{ textAlign: "right" }}>Pedidos</th><th style={{ textAlign: "center" }}>Vira carteira?</th></tr></thead>
                         <tbody>{d.orfaos.vendedoresSemRep.map((v) => <tr key={v.nome}><td><strong>{v.nome}</strong></td><td style={{ textAlign: "right" }}>{nInt(v.pedidos)}</td><td style={{ textAlign: "center" }}>{sim(v.temCarteira)}</td></tr>)}</tbody>
                       </table>
                     )}
@@ -556,22 +542,22 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
 
               {aba === "duplicados" && (
                 <>
-                  <p className="muted" style={{ marginTop: 0 }}>
+                  <p className="rj-nota">
                     Cadastros que têm o <b>mesmo primeiro nome</b> — provável a <b>mesma pessoa cadastrada 2×</b>. A etiqueta
-                    {" "}<span className="com-badge ok">Syntech</span> marca o nome que vem do ERP. Para deixar <b>só o do Syntech</b>:
+                    {" "}<span className="rj-tag ok">Syntech</span> marca o nome que vem do ERP. Para deixar <b>só o do Syntech</b>:
                     na linha do <b>outro</b> cadastro, escolha o nome com Syntech e clique <b>Juntar e apagar</b> — a carteira vai
                     pra ele e o WhatsApp/senha do que some é copiado junto (nada se perde). O seletor agora mostra <b>todos</b> os
                     representantes, não só os deste grupo. <b>Confira antes</b> — se forem pessoas diferentes, é só deixar quieto.
                   </p>
-                  {d.repsDuplicados.length === 0 ? <p className="muted">Nenhum grupo de nome repetido. 🎉</p> : (
+                  {d.repsDuplicados.length === 0 ? <p className="rj-nota">Nenhum grupo de nome repetido.</p> : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                       {d.repsDuplicados.map((grupo) => (
-                        <div key={grupo.chave} className="com-card" style={{ margin: 0, padding: 12 }}>
+                        <div key={grupo.chave} className="rj-pn" style={{ padding: 8 }}>
                           <div style={{ fontWeight: 700, textTransform: "capitalize", marginBottom: 8 }}>{grupo.chave} <small className="muted" style={{ fontWeight: 400 }}>({grupo.reps.length} cadastros)</small></div>
-                          <table className="table com-tbl"><thead><tr><th>Cadastro</th><th style={{ textAlign: "right" }}>Carteira</th><th style={{ textAlign: "center" }}>WhatsApp</th><th style={{ textAlign: "center" }}>No Syntech</th><th>Juntar neste outro e apagar este</th></tr></thead>
+                          <table className="rj-tb"><thead><tr><th>Cadastro</th><th style={{ textAlign: "right" }}>Carteira</th><th style={{ textAlign: "center" }}>WhatsApp</th><th style={{ textAlign: "center" }}>No Syntech</th><th>Juntar neste outro e apagar este</th></tr></thead>
                             <tbody>{grupo.reps.map((r) => (
                               <tr key={r.nome} style={{ opacity: r.ativo ? 1 : 0.55 }}>
-                                <td><strong>{r.nome}</strong> {r.noSyntech && <span className="com-badge ok">Syntech</span>}</td>
+                                <td><strong>{r.nome}</strong> {r.noSyntech && <span className="rj-tag ok">Syntech</span>}</td>
                                 <td style={{ textAlign: "right" }}>{nInt(r.carteira)}</td>
                                 <td style={{ textAlign: "center" }}>{sim(r.temWhatsapp)}</td>
                                 <td style={{ textAlign: "center" }}>{sim(r.noSyntech)}</td>
@@ -588,18 +574,18 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
 
               {aba === "reps" && (
                 <>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    Todos os representantes. A etiqueta <span className="com-badge ok">Syntech</span> marca quem vem do ERP.
+                  <p className="rj-nota">
+                    Todos os representantes. A etiqueta <span className="rj-tag ok">Syntech</span> marca quem vem do ERP.
                     Use <b>Juntar neste…</b> pra unir qualquer cadastro duplicado em outro (move a carteira, copia o WhatsApp/senha e apaga o repetido).
                   </p>
-                  <table className="table com-tbl"><thead><tr><th>Representante</th><th style={{ textAlign: "right" }}>Carteira</th><th style={{ textAlign: "center" }}>WhatsApp</th><th style={{ textAlign: "center" }}>No Syntech</th><th style={{ textAlign: "center" }}>Situação</th><th>Juntar neste outro e apagar este</th></tr></thead>
+                  <table className="rj-tb"><thead><tr><th>Representante</th><th style={{ textAlign: "right" }}>Carteira</th><th style={{ textAlign: "center" }}>WhatsApp</th><th style={{ textAlign: "center" }}>No Syntech</th><th style={{ textAlign: "center" }}>Situação</th><th>Juntar neste outro e apagar este</th></tr></thead>
                   <tbody>{d.representantes.map((r) => (
                     <tr key={r.nome} style={{ opacity: r.ativo ? 1 : 0.55 }}>
-                      <td><strong>{r.nome}</strong> {r.noSyntech && <span className="com-badge ok">Syntech</span>}</td>
+                      <td><strong>{r.nome}</strong> {r.noSyntech && <span className="rj-tag ok">Syntech</span>}</td>
                       <td style={{ textAlign: "right" }}>{nInt(r.carteira)}</td>
                       <td style={{ textAlign: "center" }}>{sim(r.temWhatsapp)}</td>
                       <td style={{ textAlign: "center" }}>{sim(r.noSyntech)}</td>
-                      <td style={{ textAlign: "center" }}><span className={"com-badge " + (r.ativo ? "ok" : "off")}>{r.ativo ? "Ativo" : "Inativo"}</span></td>
+                      <td style={{ textAlign: "center" }}><span className={"rj-tag " + (r.ativo ? "ok" : "")}>{r.ativo ? "Ativo" : "Inativo"}</span></td>
                       <td><JuntarNoGrupo de={r.nome} clientes={r.carteira} opcoes={nomesReps.filter((n) => n !== r.nome)} /></td>
                     </tr>
                   ))}</tbody>
@@ -609,8 +595,8 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
 
               {aba === "carteira" && (
                 <>
-                  <p className="muted" style={{ marginTop: 0 }}>Cada nome distinto que aparece em <b>clientes.representante</b>, com quantos clientes carrega e quantos desses vieram do Syntech (têm código do ERP).</p>
-                  <table className="table com-tbl"><thead><tr><th>Nome na carteira</th><th style={{ textAlign: "right" }}>Clientes</th><th style={{ textAlign: "right" }}>Do Syntech</th><th style={{ textAlign: "center" }}>Rep cadastrado?</th></tr></thead>
+                  <p className="rj-nota">Cada nome distinto que aparece em <b>clientes.representante</b>, com quantos clientes carrega e quantos desses vieram do Syntech (têm código do ERP).</p>
+                  <table className="rj-tb"><thead><tr><th>Nome na carteira</th><th style={{ textAlign: "right" }}>Clientes</th><th style={{ textAlign: "right" }}>Do Syntech</th><th style={{ textAlign: "center" }}>Rep cadastrado?</th></tr></thead>
                     <tbody>{d.carteira.map((x) => (
                       <tr key={x.nome}><td><strong>{x.nome}</strong></td><td style={{ textAlign: "right" }}>{nInt(x.clientes)}</td><td style={{ textAlign: "right" }}>{nInt(x.doSyntech)}</td><td style={{ textAlign: "center" }}>{sim(x.temRep)}</td></tr>
                     ))}</tbody>
@@ -620,8 +606,8 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
 
               {aba === "syntech" && (
                 <>
-                  <p className="muted" style={{ marginTop: 0 }}>Nomes de vendedor que o Syntech manda nos pedidos (já limpos). “Vira carteira?” indica se esse nome é usado em <b>clientes.representante</b>.</p>
-                  <table className="table com-tbl"><thead><tr><th>Vendedor (Syntech)</th><th style={{ textAlign: "right" }}>Pedidos</th><th style={{ textAlign: "center" }}>Rep cadastrado?</th><th style={{ textAlign: "center" }}>Vira carteira?</th></tr></thead>
+                  <p className="rj-nota">Nomes de vendedor que o Syntech manda nos pedidos (já limpos). “Vira carteira?” indica se esse nome é usado em <b>clientes.representante</b>.</p>
+                  <table className="rj-tb"><thead><tr><th>Vendedor (Syntech)</th><th style={{ textAlign: "right" }}>Pedidos</th><th style={{ textAlign: "center" }}>Rep cadastrado?</th><th style={{ textAlign: "center" }}>Vira carteira?</th></tr></thead>
                     <tbody>{d.vendedores.map((v) => (
                       <tr key={v.nome}><td><strong>{v.nome}</strong></td><td style={{ textAlign: "right" }}>{nInt(v.pedidos)}</td><td style={{ textAlign: "center" }}>{sim(v.temRep)}</td><td style={{ textAlign: "center" }}>{sim(v.temCarteira)}</td></tr>
                     ))}</tbody>
@@ -631,6 +617,7 @@ function ModalDiagnostico({ onFechar }: { onFechar: () => void }) {
             </>
           )}
         </div>
+        <div className="rj-f"><span className="sp" /><button type="button" className="rj-btn" onClick={onFechar}>Fechar</button></div>
       </div>
     </div>
   );
@@ -689,14 +676,16 @@ function ModalRep({ edit, setEdit, salvar, salvando, erro }: { edit: Partial<Rep
   );
 }
 
-// ── VENDAS / RELATÓRIOS — em construção (próximas etapas) ─────────────────────────
+// ── VENDAS / RELATÓRIOS / AUTOMAÇÕES — painéis no padrão ERP (em construção: próximas etapas) ──
+function Painel({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+  return (<div className="rj-pn"><div className="rj-pn-h">{titulo}</div><div className="rj-pn-b">{children}</div></div>);
+}
 function EmBreve({ titulo, itens }: { titulo: string; itens: string[] }) {
   return (
-    <div className="com-card">
-      <h3 style={{ margin: "0 0 6px" }}>{titulo}</h3>
-      <p className="muted" style={{ marginTop: 0 }}>Em desenvolvimento — próxima etapa da central de representantes.</p>
-      <ul className="com-lista">{itens.map((i, k) => <li key={k}>{i}</li>)}</ul>
-    </div>
+    <Painel titulo={titulo}>
+      <p>Em desenvolvimento — próxima etapa da Central de Representantes.</p>
+      <ul className="rj-li">{itens.map((i, k) => <li key={k}>{i}</li>)}</ul>
+    </Painel>
   );
 }
 function AbaVendas() {
@@ -714,12 +703,11 @@ function AbaRelatorios() {
   ]} />;
 }
 
-// ── AUTOMAÇÕES — envio do relatório no WhatsApp ──────────────────────────────────
 function AbaAutomacoes() {
   return (
     <>
       <RelatorioSemanalCard />
-      <EmBreve titulo="Mais automações (em breve)" itens={[
+      <EmBreve titulo="Mais automações" itens={[
         "Agendamento do relatório mensal, enviado após o fechamento do mês.",
         "Ativar/desativar o envio por representante.",
         "Histórico dos envios (data, tipo, destinatário, situação) com reenvio.",
@@ -738,24 +726,24 @@ function RelatorioSemanalCard() {
     setSalvando(true);
     const atual = cfg as { ativo: boolean; numero: string };
     setCfg({ ...atual, ...p });
-    try { await api.salvarRelatorioVendasConfig(p); } catch (e) { alert((e as Error).message); } finally { setSalvando(false); }
+    try { await api.salvarRelatorioVendasConfig(p); } catch (e) { dialog.erro("Não foi possível salvar", (e as Error).message); } finally { setSalvando(false); }
   }
   async function testar() {
     setTestando(true);
-    try { const r = await api.testarRelatorioVendas(); alert(r.ok ? `✅ Resumo da semana (${r.de} a ${r.ate}) enviado pro WhatsApp ${r.numero}.` : `⚠️ Não enviou. Confira o número do gestor e a conexão do WhatsApp.`); }
-    catch (e) { alert((e as Error).message); } finally { setTestando(false); }
+    try {
+      const r = await api.testarRelatorioVendas();
+      if (r.ok) dialog.sucesso("Resumo enviado", `Resumo da semana (${r.de} a ${r.ate}) enviado para o WhatsApp ${r.numero}.`);
+      else dialog.avisar("Não enviou", "Confira o número do gestor e a conexão do WhatsApp.");
+    } catch (e) { dialog.erro("Não foi possível enviar", (e as Error).message); } finally { setTestando(false); }
   }
   return (
-    <div className="com-card">
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <strong>📊 Relatório de vendas no WhatsApp</strong>
-        <span className="muted" style={{ fontSize: 12.5 }}>Toda segunda de manhã: cada representante recebe o dele e você recebe o resumo geral.</span>
+    <Painel titulo="Relatório de vendas no WhatsApp">
+      <p>Toda segunda de manhã: cada representante recebe o dele e você recebe o resumo geral.</p>
+      <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}><input type="checkbox" checked={cfg.ativo} disabled={salvando} onChange={(e) => salvar({ ativo: e.target.checked })} /> Enviar automático toda segunda</label>
+        <label className="rj-fl">WhatsApp do gestor<input value={cfg.numero} onChange={(e) => setCfg({ ...cfg, numero: e.target.value })} onBlur={(e) => salvar({ numero: e.target.value })} placeholder="só números com DDD" style={{ width: 170 }} /></label>
+        <button type="button" className="tnv-tbtn" disabled={testando} onClick={testar}>{testando ? "Enviando…" : "Testar (envia o resumo para você)"}</button>
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 12, flexWrap: "wrap" }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={cfg.ativo} disabled={salvando} onChange={(e) => salvar({ ativo: e.target.checked })} /> Enviar automático toda segunda</label>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}>WhatsApp do gestor:<input value={cfg.numero} onChange={(e) => setCfg({ ...cfg, numero: e.target.value })} onBlur={(e) => salvar({ numero: e.target.value })} placeholder="só números com DDD" style={{ width: 170 }} /></label>
-        <button className="btn btn-soft" disabled={testando} onClick={testar}>{testando ? "Enviando…" : "📲 Testar (manda o resumo pra você)"}</button>
-      </div>
-    </div>
+    </Painel>
   );
 }
