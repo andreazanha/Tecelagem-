@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
+import { dialog } from "../ds/dialog";
+import "../tecelagem-nova.css";
 
 // Tamanhos de etiqueta TÉRMICA (rolo) prontos, em mm. O operador escolhe na hora.
 const TERMICA_TAMANHOS: { w: number; h: number }[] = [
@@ -201,6 +203,22 @@ export function ImpressaoEtiquetas() {
   const [termica, setTermica] = useState<{ w: number; h: number; cols: number }>(() => { try { const s = localStorage.getItem("etq-termica"); if (s) return { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; } catch { /* ignore */ } return { w: 60, h: 40, cols: 1 }; });
   const [kitInteiro, setKitInteiro] = useState(false); // etiqueta do KIT inteiro (1 por kit) em vez das peças
   const admin = !!getUser()?.admin;                    // só admin mexe na configuração
+  // Prévia: página atual, zoom (1 = ajustado à área), maximizar e janela de configuração.
+  const [pgPrev, setPgPrev] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [prevMax, setPrevMax] = useState(false);
+  const [cfgAberta, setCfgAberta] = useState(false);
+  const prevRef = useRef<HTMLDivElement | null>(null);
+  const [prevBox, setPrevBox] = useState({ w: 640, h: 520 });
+  useEffect(() => {
+    const el = prevRef.current; if (!el) return;
+    const med = () => setPrevBox({ w: el.clientWidth, h: el.clientHeight });
+    med();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(med) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", med);
+    return () => { ro?.disconnect(); window.removeEventListener("resize", med); };
+  }, [prevMax]);
 
   const todosPresets = [...PRESETS_FIXOS, ...presets];
   function aplicarPreset(nome: string) { const p = todosPresets.find((x) => x.nome === nome); if (p) setCfg({ ...p.cfg }); }
@@ -209,16 +227,16 @@ export function ImpressaoEtiquetas() {
   }
   async function gravarPreset(n: string) {
     const nome = n.trim(); if (!nome) return;
-    try { await api.salvarPresetEtiqueta(nome, cfg); await recarregarPresets(); setModalSalvar(false); setNovoNome(""); alert(`Modelo "${nome}" salvo.`); }
-    catch { alert("Não consegui salvar o modelo no servidor."); }
+    try { await api.salvarPresetEtiqueta(nome, cfg); await recarregarPresets(); setModalSalvar(false); setNovoNome(""); dialog.sucesso(`Modelo "${nome}" salvo.`); }
+    catch { dialog.erro("Não consegui salvar o modelo no servidor."); }
   }
-  function salvarPorCima(nome: string) {
-    if (!confirm(`Salvar a configuração atual por cima de "${nome}"?`)) return;
+  async function salvarPorCima(nome: string) {
+    if (!(await dialog.confirmar({ titulo: `Salvar por cima de "${nome}"?`, texto: "A configuração atual substitui a do modelo.", okLabel: "Salvar por cima" }))) return;
     gravarPreset(nome);
   }
   async function excluirPreset(nome: string) {
-    if (!confirm(`Excluir o modelo "${nome}"?`)) return;
-    try { await api.excluirPresetEtiqueta(nome); await recarregarPresets(); } catch { alert("Não consegui excluir."); }
+    if (!(await dialog.confirmar({ titulo: `Excluir o modelo "${nome}"?`, okLabel: "Excluir", perigo: true }))) return;
+    try { await api.excluirPresetEtiqueta(nome); await recarregarPresets(); } catch { dialog.erro("Não consegui excluir."); }
   }
 
   useEffect(() => { api.listarPedidos().then(setPedidos).catch(() => {}); }, []);
@@ -261,11 +279,11 @@ export function ImpressaoEtiquetas() {
       const novas: Row[] = (sug.itens || [])
         .filter((it) => Math.trunc(it.qtd) > 0)
         .map((it) => ({ pedido: sug.numero_erp || file.name, pedido_id: pid, cliente, modelo: it.produto, tamanho: it.tamanho || null, cor: it.cor_grade || null, qtd: Math.trunc(it.qtd), composicao: null, ref: it.ref || null, kit: it.parte === "kit" }));
-      if (!novas.length) { alert("Não achei itens de produção nesse PDF (ou só tem pronta entrega)."); return; }
+      if (!novas.length) { dialog.avisar("Não achei itens de produção nesse PDF.", "Ou o pedido só tem pronta entrega."); return; }
       setRowsPdf((r) => [...r, ...novas]);
       setPdfsAbertos((p) => [...p, { id: pid, nome: sug.numero_erp ? `${sug.numero_erp} · ${cliente}` : file.name }]);
     } catch {
-      alert("Não consegui ler esse PDF. Confira se é um PDF de pedido do sistema.");
+      dialog.erro("Não consegui ler esse PDF.", "Confira se é um PDF de pedido do sistema.");
     } finally {
       setImportando(false);
     }
@@ -285,6 +303,8 @@ export function ImpressaoEtiquetas() {
   const porPagina = Math.max(1, cfg.colunas * cfg.linhas);
   // Pula espaços já usados na 1ª folha (reaproveitar folha meio usada).
   const offset = Math.min(porPagina - 1, Math.max(0, Math.trunc(inicio) - 1));
+
+  useEffect(() => { setPgPrev(1); }, [modoImp, sel, pdfsAbertos.length, cfg.colunas, cfg.linhas, termica.cols]);
 
   // Ordem dos pedidos = ordem em que foram adicionados.
   const ordemPedidos = useMemo(() => {
@@ -441,7 +461,7 @@ export function ImpressaoEtiquetas() {
   // Imprime só as etiquetas de UM pedido (nem a mais, nem a menos).
   function imprimirPedido(pid: string) {
     const lista = etqs.filter((e) => e.pid === pid);
-    if (!lista.length) { alert("Esse pedido não tem etiquetas para imprimir (confira os kits/quantidades)."); return; }
+    if (!lista.length) { dialog.avisar("Esse pedido não tem etiquetas para imprimir.", "Confira os kits e as quantidades."); return; }
     if (modoImp === "termica") imprimirTermica(lista);
     else imprimirFolha(lista);
   }
@@ -452,322 +472,411 @@ export function ImpressaoEtiquetas() {
   // largura da folha (cqw), então a prévia mostra exatamente o que cabe.
   const fpt = (mult: number) => `${(cfg.fonte * mult * 0.3528 / pag.w * 100).toFixed(3)}cqw`;
 
-  return (
-    <>
-      <div className="page-head"><div><h1>Impressão de etiquetas</h1><div className="breadcrumb">Expedição › Etiquetas dos pedidos</div></div></div>
+  // ── Prévia (sempre visível): página atual, zoom, ajustar, maximizar ─────────────────────────────
+  const cols = Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
+  const termPageW = cols * termica.w + (cols - 1) * 2; // papel (casa com a impressora, não muda)
+  const termGap = 6;                                    // vão visual (igual ao imprimirTermica)
+  const termW2 = cols > 1 ? (termPageW - (cols - 1) * termGap) / cols : termica.w;
+  const LINHAS_ROLO = 5;                                // fileiras do rolo mostradas por "página" da prévia
+  const termFileiras = Math.max(1, Math.ceil(etqs.length / cols));
+  const totalPgPrev = modoImp === "termica" ? Math.max(1, Math.ceil(termFileiras / LINHAS_ROLO)) : paginas;
+  const pgAtual = Math.min(Math.max(1, pgPrev), totalPgPrev);
+  const aspecto = modoImp === "termica" ? termPageW / ((termica.h * Math.min(LINHAS_ROLO, termFileiras)) + 0) : pag.w / pag.h;
+  // Largura base (= "ajustar"): cabe na área visível, pela largura e pela altura.
+  const baseW = Math.max(120, Math.min(prevBox.w - 28, (prevBox.h - 28) * aspecto, modoImp === "termica" ? 240 + cols * 150 : 900));
+  const larg = Math.round(baseW * zoom);
+  const ajustar = () => setZoom(1);
+  const mudaZoom = (d: number) => setZoom((z) => Math.min(3, Math.max(0.3, Math.round((z + d) * 100) / 100)));
 
-      <div className="card pad">
-        <div className="row-gap" style={{ alignItems: "flex-end", gap: 10, flexWrap: "wrap", marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid var(--line)" }}>
-          <div>
-            <div className="campo-label" style={{ marginBottom: 4 }}>Imprimir em</div>
-            <div style={{ display: "inline-flex", gap: 6 }}>
-              <button className={"btn " + (modoImp === "folha" ? "btn-primary" : "btn-soft")} style={{ padding: "8px 14px" }} onClick={() => setModoImp("folha")}>📄 Folha</button>
-              <button className={"btn " + (modoImp === "termica" ? "btn-primary" : "btn-soft")} style={{ padding: "8px 14px" }} onClick={() => setModoImp("termica")}>🧻 Térmica (rolo)</button>
+  const folhaPrev = (
+    <div className="a4-folha et-folha" style={{ width: larg, padding: 0, position: "relative", aspectRatio: `${pag.w} / ${pag.h}` }}>
+      {Array.from({ length: porPagina }, (_, k) => {
+        const col = k % cfg.colunas, row = Math.floor(k / cfg.colunas);
+        const x = cfg.margemEsq + col * (cfg.larguraEt + cfg.gapH);
+        const y = cfg.margemTopo + row * (cfg.alturaEt + cfg.gapV);
+        const style = { position: "absolute" as const, left: pct(x, pag.w) + "%", top: pct(y, pag.h) + "%", width: pct(cfg.larguraEt, pag.w) + "%", height: pct(cfg.alturaEt, pag.h) + "%", overflow: "hidden" };
+        const idx = (pgAtual - 1) * porPagina + k;
+        if (etqs.length && pgAtual === 1 && k < offset) return <div key={k} className="a4-et a4-et-skip" style={style}>usada</div>;
+        const e = etqs.length ? finalCells[idx] : ({ cliente: "Cliente Exemplo Ltda", modelo: "(etiqueta)", tamanho: "55×35", cor: "AREIA", composicao: "100% Poliéster", ref: "KT0000" } as Etq);
+        if (!e) return <div key={k} className="a4-et a4-et-empty" style={style}></div>;
+        if (e.kit) {
+          return (
+            <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
+              <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{e.modelo}</div>
+              <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b></div>
+              <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
+              <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
             </div>
-          </div>
-          {modoImp === "termica" && (
-            <>
-              <div>
-                <div className="campo-label" style={{ marginBottom: 4 }}>Tipo de etiqueta</div>
-                <div style={{ display: "inline-flex", gap: 6 }}>
-                  <button className={"btn " + (tipoEtq === "expedicao" ? "btn-primary" : "btn-soft")} style={{ padding: "8px 14px" }} onClick={() => setTipoEtq("expedicao")} title="Com código de barras (só pedido do Syntech)">📦 Expedição</button>
-                  <button className={"btn " + (tipoEtq === "costura" ? "btn-primary" : "btn-soft")} style={{ padding: "8px 14px" }} onClick={() => setTipoEtq("costura")} title="Com composição, sem código de barras">🧵 Costura</button>
-                </div>
-              </div>
-              <label className="campo" style={{ margin: 0, minWidth: 160 }}>
-                <span className="campo-label">Tamanho da etiqueta</span>
-                <select value={`${termica.w}x${termica.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); setTermica((t) => ({ ...t, w, h })); }}>
-                  {TERMICA_TAMANHOS.map((t) => <option key={`${t.w}x${t.h}`} value={`${t.w}x${t.h}`}>{t.w} × {t.h} mm</option>)}
-                </select>
-              </label>
-              <label className="campo" style={{ margin: 0, minWidth: 130 }}>
-                <span className="campo-label">Colunas no rolo</span>
-                <select value={String(termica.cols)} onChange={(e) => setTermica((t) => ({ ...t, cols: Math.max(1, Math.min(3, Number(e.target.value) || 1)) }))}>
-                  <option value="1">1 coluna</option>
-                  <option value="2">2 colunas</option>
-                  <option value="3">3 colunas</option>
-                </select>
-              </label>
-            </>
-          )}
-        </div>
-        <div className="row-gap" style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <label className="campo" style={{ minWidth: 280 }}>
-            <span className="campo-label">Adicionar pedido</span>
-            <select value="" onChange={(e) => { const id = e.target.value; if (id && !sel.includes(id)) setSel((s) => [...s, id]); e.currentTarget.value = ""; }}>
-              <option value="">— escolha um pedido —</option>
-              {pedidos.filter((p) => !sel.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-            </select>
-          </label>
-          <label className="campo" style={{ minWidth: 170 }} title="Para testar sem pedido salvo: abra um PDF de pedido do sistema.">
-            <span className="campo-label">Ou abrir PDF (testar)</span>
-            <label className="btn btn-soft" style={{ margin: 0, cursor: "pointer", textAlign: "center" }}>
-              {importando ? "Lendo…" : "📂 Abrir PDF de pedido"}
-              <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }} disabled={importando}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) abrirPdf(f); e.currentTarget.value = ""; }} />
-            </label>
-          </label>
-          {modoImp === "folha" && (
-          <label className="campo" style={{ minWidth: 150 }} title="Para reaproveitar uma folha que já tem etiquetas coladas: conte os espaços já usados (esquerda→direita, cima→baixo) e comece na próxima.">
-            <span className="campo-label">Começar na etiqueta nº</span>
-            <input type="number" min={1} max={porPagina} step={1} value={String(inicio)} onChange={(e) => setInicio(Math.max(1, Math.min(porPagina, Math.trunc(Number(e.target.value) || 1))))} />
-          </label>
-          )}
-          {temKits && (
-            <label className="campo" style={{ minWidth: 150, cursor: "pointer" }} title="Por padrão os kits ficam de fora. Marque para gerar as etiquetas do kit: 1 da peseira/manta + 2 das almofadas.">
-              <span className="campo-label">Kits</span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 0" }}>
-                <input type="checkbox" checked={incluirKits} onChange={(e) => setIncluirKits(e.target.checked)} /> Incluir kits ({qtdKits} → {qtdKits * 3} etq.)
-              </span>
-            </label>
-          )}
-          {(temKits || qtdKitsOT > 0) && (
-            <label className="campo" style={{ minWidth: 150, cursor: "pointer" }} title="Liga para gerar 1 etiqueta do KIT inteiro (com o código de barras do kit, pra guardar/achar no estoque), em vez das etiquetas das peças.">
-              <span className="campo-label">Kit inteiro</span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 0" }}>
-                <input type="checkbox" checked={kitInteiro} onChange={(e) => setKitInteiro(e.target.checked)} /> 1 etiqueta por kit
-              </span>
-            </label>
-          )}
-          {qtdKitsOT > 0 && (
-            <span className="chip" style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "var(--accent-soft, #eef)" }}
-              title="Kits com código OT são desmembrados automaticamente (peseira/manta + almofadas), sem precisar marcar 'Incluir kits'.">
-              🧩 OT: {qtdKitsOT} kit(s) → {qtdKitsOT * 3} etq. (automático)
-            </span>
-          )}
-          <button className="btn btn-primary" style={{ marginLeft: "auto" }} disabled={etqs.length === 0} onClick={imprimir}>🖨️ Imprimir</button>
-        </div>
-        {(sel.length > 0 || pdfsAbertos.length > 0) && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>
-            {sel.map((id) => { const p = pedidos.find((x) => x.id === id); return (
-              <span key={id} className="chip" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>{p ? label(p) : id}
-                <button className="icon-btn" title="Tirar" style={{ padding: 0, lineHeight: 1 }} onClick={() => setSel((s) => s.filter((x) => x !== id))}>✕</button></span>
-            ); })}
-            {pdfsAbertos.map((pf) => (
-              <span key={pf.id} className="chip" style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "var(--accent-soft, #eef)" }}>📄 {pf.nome}
-                <button className="icon-btn" title="Tirar" style={{ padding: 0, lineHeight: 1 }} onClick={() => tirarPdf(pf.id)}>✕</button></span>
-            ))}
-          </div>
-        )}
-        <p className="muted" style={{ fontSize: 13, marginTop: 10 }}>
-          {carregando || importando ? "Carregando…" : (sel.length === 0 && pdfsAbertos.length === 0) ? "Escolha um pedido salvo, ou abra um PDF de pedido para testar. Pronta entrega fica de fora." : <>Peças de produção: <strong>{etqs.length}</strong> etiqueta(s) · <strong>{paginas}</strong> folha(s) {cfg.pagina === "carta" ? "Carta" : "A4"} ({porPagina} por folha){offset > 0 && <> · pulando {offset} espaço(s) na 1ª folha</>}. {sobra > 0 ? <>Sobram <strong>{sobra}</strong> espaço(s) na última folha — adicione outro pedido pra completar e não desperdiçar.</> : <>Folha(s) cheia(s), sem sobra. 👍</>}</>}
-        </p>
-      </div>
-
-      {/* Conferir / editar: mesmo modelo junto; marcar o que imprimir (reimpressão) */}
-      {rows.length > 0 && (
-        <div className="card pad" style={{ marginTop: 14 }}>
-          <div className="row-gap" style={{ alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
-            <strong>📋 Conferir / editar etiquetas</strong>
-            <span className="muted" style={{ fontSize: 12.5 }}>Mesmo modelo junto. Desmarque o que não quer e ajuste a quantidade — útil pra reimprimir só algumas.</span>
-            <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-              <button className="btn btn-soft" style={{ padding: "6px 10px" }} onClick={() => marcarTodas(true)}>Marcar todas</button>
-              <button className="btn btn-soft" style={{ padding: "6px 10px" }} onClick={() => marcarTodas(false)}>Desmarcar</button>
-            </div>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table className="table" style={{ minWidth: 520 }}>
-              <thead><tr><th style={{ width: 34 }}></th><th>Modelo</th><th>Tamanho</th><th>Cor</th><th className="num" style={{ width: 90 }}>Qtd</th></tr></thead>
-              <tbody>
-                {ordemPedidos.map((pid) => {
-                  const idxs = rows.map((r, i) => ({ r, i })).filter((x) => x.r.pedido_id === pid);
-                  if (!idxs.length) return null;
-                  const ped = pedidos.find((p) => p.id === pid);
-                  return (
-                    <Fragment key={pid}>
-                      <tr><td colSpan={5} style={{ background: "var(--accent-soft, #eef)", fontWeight: 700, fontSize: 12.5 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                          <span>Pedido {ped ? label(ped) : idxs[0].r.pedido || pid.slice(0, 6)}</span>
-                          <button className="btn btn-soft" style={{ marginLeft: "auto", padding: "4px 10px", fontSize: 12 }} onClick={() => imprimirPedido(pid)}>🖨️ Imprimir etiquetas deste pedido</button>
-                        </div>
-                      </td></tr>
-                      {idxs.map(({ r, i }) => {
-                        const ln = linhas[i] ?? { qtd: Math.trunc(r.qtd), incluir: true };
-                        const foraKit = r.kit && !incluirKits && !ehOT(r.ref); // kit que não vai imprimir (OT sempre entra)
-                        return (
-                          <tr key={i} style={{ opacity: (ln.incluir && !foraKit) ? 1 : 0.4 }} title={foraKit ? "Kit não incluído — marque 'Incluir kits' acima" : undefined}>
-                            <td><input type="checkbox" checked={ln.incluir} onChange={(e) => setLinha(i, { incluir: e.target.checked })} /></td>
-                            <td>{r.kit ? <>{kitInfo(r.modelo, r.tamanho).nome} <span className="chip" style={{ fontSize: 10, padding: "1px 6px", background: "var(--accent-soft, #eef)" }}>KIT</span></> : r.modelo}</td>
-                            <td>{r.kit ? kitInfo(r.modelo, r.tamanho).comp : (r.tamanho || "—")}</td>
-                            <td>{r.cor || "—"}</td>
-                            <td className="num"><input type="number" min={0} className="w-sm" style={{ width: 66, textAlign: "right" }} value={String(ln.qtd)} onChange={(e) => setLinha(i, { qtd: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} /></td>
-                          </tr>
-                        );
-                      })}
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* EQUIPE (não-admin): só a LISTA de folhas, pra escolher o modelo certo (ex.: Pimaco A4251 = 5 colunas).
-          Os ajustes finos (colunas, larguras, margens) continuam travados só pro admin. Só aparece na FOLHA. */}
-      {!admin && modoImp !== "termica" && (
-        <div className="card pad" style={{ marginTop: 14 }}>
-          <div className="row-gap" style={{ alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
-            <label className="campo" style={{ margin: 0, minWidth: 280 }}>
-              <span className="campo-label">Modelo de folha</span>
-              <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
-                <option value="">— escolher a folha —</option>
-                {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
-              </select>
-            </label>
-            <span className="muted" style={{ fontSize: 12.5 }}>Folha agora: <strong>{cfg.colunas} × {cfg.linhas}</strong> ({cfg.colunas * cfg.linhas} etiquetas por folha · {cfg.pagina === "carta" ? "Carta" : "A4"})</span>
-          </div>
-        </div>
-      )}
-
-      {/* Configuração da etiqueta — só ADMINISTRADOR mexe (trancada p/ o usuário comum não bagunçar). */}
-      {admin && (
-      <div className="card pad" style={{ marginTop: 14 }}>
-        <div className="row-gap" style={{ alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
-          <strong>⚙️ Configuração da etiqueta</strong>
-          <span className="chip" style={{ fontSize: 11, padding: "1px 8px", background: "#fde68a", color: "#78350f" }}>🔒 só administrador</span>
-          <span className="muted" style={{ fontSize: 12.5 }}>Medidas em mm. Salva automático.</span>
-        </div>
-        <div className="row-gap" style={{ alignItems: "flex-end", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-          <label className="campo" style={{ margin: 0, minWidth: 200 }} title="Usada quando o modelo não tem composição cadastrada.">
-            <span className="campo-label">Composição padrão</span>
-            <input type="text" value={composicaoPadrao} placeholder="ex.: 100% Poliéster" onChange={(e) => setComposicaoPadrao(e.target.value)} />
-          </label>
-          <label className="campo" style={{ margin: 0, minWidth: 220 }}>
-            <span className="campo-label">Tamanho da folha</span>
-            <select value={cfg.pagina} onChange={(e) => setCfg((c) => ({ ...c, pagina: e.target.value as Pagina }))}>
-              {(Object.keys(PAG) as Pagina[]).map((k) => <option key={k} value={k}>{PAG[k].nome}</option>)}
-            </select>
-          </label>
-          <label className="campo" style={{ margin: 0, minWidth: 260 }}>
-            <span className="campo-label">Modelo de etiqueta</span>
-            <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
-              <option value="">— escolher um modelo salvo —</option>
-              {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
-            </select>
-          </label>
-          <button className="btn btn-soft" onClick={() => { setNovoNome(""); setModalSalvar(true); }}>💾 Salvar modelo</button>
-          {presets.length > 0 && (
-            <select className="campo" style={{ padding: "8px 10px" }} value="" onChange={(e) => { if (e.target.value) excluirPreset(e.target.value); e.currentTarget.value = ""; }}>
-              <option value="">🗑 Excluir meu modelo…</option>
-              {presets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
-            </select>
-          )}
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
-          {CAMPOS.map((c) => (
-            <label key={c.k} className="campo" style={{ margin: 0 }}>
-              <span className="campo-label" style={{ fontSize: 11.5 }}>{c.label}</span>
-              <input type="number" min={0} step={c.step ?? "any"} value={String(cfg[c.k])} onChange={(e) => setC(c.k, e.target.value)} />
-            </label>
-          ))}
-        </div>
-      </div>
-      )}
-
-      {/* Prévia: na TÉRMICA mostra uma fileira de `cols` etiquetas no tamanho do rolo
-          (igual à impressão térmica); na FOLHA mostra a 1ª página A4/Carta. */}
-      {modoImp === "termica" ? (() => {
-        const cols = Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
-        const pageW = cols * termica.w + (cols - 1) * 2; // papel (casa com a impressora, não muda)
-        const gap = 6; // vão visual (igual ao imprimirTermica) — empurra a 2ª coluna p/ a direita
-        const w2 = cols > 1 ? (pageW - (cols - 1) * gap) / cols : termica.w;
-        // Fonte proporcional à LARGURA do rolo (não da folha), senão fica minúscula.
-        const tfpt = (mult: number) => `${(cfg.fonte * mult * 0.3528 / pageW * 100).toFixed(3)}cqw`;
-        const ph = { cliente: "Cliente", modelo: "(etiqueta)", tamanho: "55×35", cor: "AREIA", composicao: "", ref: "KT0000" } as Etq;
+          );
+        }
         return (
-          <div style={{ marginTop: 16 }}>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Prévia da térmica {termica.w} × {termica.h} mm · {cols} coluna{cols > 1 ? "s" : ""} no rolo:</div>
-            <div className="a4-folha" style={{ padding: 0, position: "relative", aspectRatio: `${pageW} / ${termica.h}`, width: "100%", maxWidth: cols === 1 ? 190 : cols === 2 ? 360 : 500 }}>
-              {Array.from({ length: cols }, (_, c) => {
-                const x = c * (w2 + gap);
-                const style = { position: "absolute" as const, left: pct(x, pageW) + "%", top: 0, width: pct(w2, pageW) + "%", height: "100%", overflow: "hidden" };
-                const e = etqs.length ? etqs[c] : ph;
-                if (!e) return <div key={c} className="a4-et a4-et-empty" style={style}></div>;
-                return (
-                  <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-                    {(() => { const comC = tipoEtq === "costura"; const compTxt = comC && e.composicao ? <span style={{ fontWeight: 400 }}> · {e.composicao}</span> : null; const verBarra = tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:"); return <>
-                    <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
-                    {e.kit
-                      ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
-                      : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
-                    <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
-                    {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
-                    {verBarra && e.ref ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.ref, { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
-                    </>; })()}
-                  </div>
-                );
-              })}
-            </div>
+          <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
+            <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{modeloLinha(e.modelo)}</div>
+            <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Tam: <b>{e.tamanho || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
+            <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
+            <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
           </div>
         );
-      })() : (
-      <div style={{ marginTop: 16 }}>
-        <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Prévia da folha {cfg.pagina === "carta" ? "Carta" : "A4"} (1ª de {paginas}):</div>
-        <div className="a4-folha" style={{ padding: 0, position: "relative", aspectRatio: `${pag.w} / ${pag.h}` }}>
-          {Array.from({ length: porPagina }, (_, k) => {
-            const col = k % cfg.colunas, row = Math.floor(k / cfg.colunas);
-            const x = cfg.margemEsq + col * (cfg.larguraEt + cfg.gapH);
-            const y = cfg.margemTopo + row * (cfg.alturaEt + cfg.gapV);
-            const style = { position: "absolute" as const, left: pct(x, pag.w) + "%", top: pct(y, pag.h) + "%", width: pct(cfg.larguraEt, pag.w) + "%", height: pct(cfg.alturaEt, pag.h) + "%", overflow: "hidden" };
-            if (etqs.length && k < offset) return <div key={k} className="a4-et a4-et-skip" style={style}>usada</div>;
-            const e = etqs.length ? finalCells[k] : ({ cliente: "Cliente Exemplo Ltda", modelo: "(etiqueta)", tamanho: "55×35", cor: "AREIA", composicao: "100% Poliéster", ref: "KT0000" } as Etq);
-            if (!e) return <div key={k} className="a4-et a4-et-empty" style={style}></div>;
-            if (e.kit) {
-              return (
-                <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-                  <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{e.modelo}</div>
-                  <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b></div>
-                  <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
-                  <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
-                </div>
-              );
-            }
+      })}
+    </div>
+  );
+
+  // Térmica: fileiras do rolo (cada fileira = `cols` etiquetas no tamanho escolhido), como sai na impressora.
+  const ph = { cliente: "Cliente", modelo: "(etiqueta)", tamanho: "55×35", cor: "AREIA", composicao: "", ref: "KT0000" } as Etq;
+  const tfpt = (mult: number) => `${(cfg.fonte * mult * 0.3528 / termPageW * 100).toFixed(3)}cqw`;
+  const fileirasVisiveis = Math.min(LINHAS_ROLO, termFileiras - (pgAtual - 1) * LINHAS_ROLO);
+  const termicaPrev = (
+    <div className="et-rolo" style={{ width: larg }}>
+      {Array.from({ length: Math.max(1, fileirasVisiveis) }, (_, f) => (
+        <div key={f} className="a4-folha et-fileira" style={{ width: "100%", padding: 0, position: "relative", aspectRatio: `${termPageW} / ${termica.h}` }}>
+          {Array.from({ length: cols }, (_, c) => {
+            const x = c * (termW2 + termGap);
+            const style = { position: "absolute" as const, left: pct(x, termPageW) + "%", top: 0, width: pct(termW2, termPageW) + "%", height: "100%", overflow: "hidden" };
+            const e = etqs.length ? etqs[((pgAtual - 1) * LINHAS_ROLO + f) * cols + c] : (f === 0 ? ph : undefined);
+            if (!e) return <div key={c} className="a4-et a4-et-empty" style={style}></div>;
+            const comC = tipoEtq === "costura"; const compTxt = comC && e.composicao ? <span style={{ fontWeight: 400 }}> · {e.composicao}</span> : null; const verBarra = tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:");
             return (
-              <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-                <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{modeloLinha(e.modelo)}</div>
-                <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Tam: <b>{e.tamanho || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
-                <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
-                <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
+              <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
+                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
+                {e.kit
+                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
+                  : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
+                <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
+                {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
+                {verBarra && e.ref ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.ref, { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
               </div>
             );
           })}
         </div>
-      </div>
-      )}
+      ))}
+    </div>
+  );
 
-      {/* Diálogo: salvar modelo (novo ou por cima de um existente) */}
-      {modalSalvar && (
-        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setModalSalvar(false); }}>
-          <div className="modal-card" style={{ maxWidth: 460, width: "min(460px, 96vw)" }} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ marginTop: 0 }}>Salvar modelo de etiqueta</h2>
-            <label className="campo" style={{ margin: 0 }}>
-              <span className="campo-label">Novo modelo (dê um nome)</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="ex.: minha etiqueta A4251" style={{ flex: 1 }}
-                  onKeyDown={(e) => { if (e.key === "Enter") gravarPreset(novoNome); }} />
-                <button className="btn btn-primary" disabled={!novoNome.trim()} onClick={() => gravarPreset(novoNome)}>Salvar novo</button>
+  const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">{d.split("|").map((p, i) => <path key={i} d={p} />)}</svg>
+  );
+  const ICON = {
+    printer: "M6 9V3h12v6|M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2|M6 14h12v7H6z",
+    x: "M18 6 6 18|M6 6l12 12", plus: "M12 5v14|M5 12h14", minus: "M5 12h14",
+    left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6",
+    fit: "M4 9V4h5|M20 9V4h-5|M4 15v5h5|M20 15v5h-5",
+    max: "M8 3H5a2 2 0 0 0-2 2v3|M16 3h3a2 2 0 0 1 2 2v3|M8 21H5a2 2 0 0 1-2-2v-3|M16 21h3a2 2 0 0 0 2-2v-3",
+    file: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z|M14 2v6h6",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+  };
+  const nPedidos = ordemPedidos.length;
+
+  return (
+    <div className="quadro-page tec-nova">
+      <div className="tnv tnv-app et-app">
+        <div className="tnv-faixa">
+          <span className="tnv-fic"><Ic d={ICON.printer} s={20} /></span>
+          <h1>Impressão de etiquetas</h1>
+          <span className="tnv-fsp" />
+        </div>
+
+        <div className="et-main">
+          {/* ───────── painel esquerdo: controles (~35%) ───────── */}
+          <aside className="et-left">
+            <div className="et-sec">
+              <div className="et-lbl">Tipo de impressão</div>
+              <div className="rm-chips">
+                <button className={"rm-chip" + (modoImp === "folha" ? " on" : "")} onClick={() => setModoImp("folha")}>Folha</button>
+                <button className={"rm-chip" + (modoImp === "termica" ? " on" : "")} onClick={() => setModoImp("termica")}>Térmica (rolo)</button>
               </div>
-            </label>
-            {presets.length > 0 && (
-              <>
-                <p className="muted" style={{ fontSize: 13, margin: "14px 0 6px" }}>Ou clique em um modelo salvo para <strong>salvar por cima</strong>:</p>
-                <div style={{ maxHeight: "42vh", overflowY: "auto", border: "1px solid var(--line)", borderRadius: 12 }}>
-                  {presets.map((p) => (
-                    <div key={p.nome} className="row-gap" style={{ alignItems: "center", gap: 10, padding: "10px 12px", borderBottom: "1px solid #f3f4f8", cursor: "pointer" }} onClick={() => salvarPorCima(p.nome)}>
-                      <span className="strong">{p.nome}</span>
-                      <button className="btn btn-soft" style={{ marginLeft: "auto", padding: "5px 12px" }} onClick={(e) => { e.stopPropagation(); salvarPorCima(p.nome); }}>Salvar aqui</button>
+              {modoImp === "termica" && (
+                <div className="et-grid2" style={{ marginTop: 10 }}>
+                  <div className="ds-field" style={{ gridColumn: "span 2" }}>
+                    <label>Tipo de etiqueta</label>
+                    <div className="rm-chips">
+                      <button className={"rm-chip" + (tipoEtq === "expedicao" ? " on" : "")} onClick={() => setTipoEtq("expedicao")} title="Com código de barras (só pedido do Syntech)">Expedição</button>
+                      <button className={"rm-chip" + (tipoEtq === "costura" ? " on" : "")} onClick={() => setTipoEtq("costura")} title="Com composição, sem código de barras">Costura</button>
                     </div>
+                  </div>
+                  <div className="ds-field"><label>Tamanho da etiqueta</label>
+                    <select value={`${termica.w}x${termica.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); setTermica((t) => ({ ...t, w, h })); }}>
+                      {TERMICA_TAMANHOS.map((t) => <option key={`${t.w}x${t.h}`} value={`${t.w}x${t.h}`}>{t.w} × {t.h} mm</option>)}
+                    </select>
+                  </div>
+                  <div className="ds-field"><label>Colunas no rolo</label>
+                    <select value={String(termica.cols)} onChange={(e) => setTermica((t) => ({ ...t, cols: Math.max(1, Math.min(3, Number(e.target.value) || 1)) }))}>
+                      <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="et-sec">
+              <div className="et-lbl">Pedidos</div>
+              <div className="ds-field">
+                <select value="" onChange={(e) => { const id = e.target.value; if (id && !sel.includes(id)) setSel((s) => [...s, id]); e.currentTarget.value = ""; }}>
+                  <option value="">— adicionar pedido —</option>
+                  {pedidos.filter((p) => !sel.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
+                </select>
+              </div>
+              <label className="ds-btn ds-sm ds-out et-pdfbtn" title="Para testar sem pedido salvo: abra um PDF de pedido do sistema.">
+                <Ic d={ICON.file} s={14} />{importando ? "Lendo…" : "Abrir PDF de pedido"}
+                <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }} disabled={importando}
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) abrirPdf(f); e.currentTarget.value = ""; }} />
+              </label>
+              {(sel.length > 0 || pdfsAbertos.length > 0) && (
+                <div className="et-chips">
+                  {sel.map((id) => { const p = pedidos.find((x) => x.id === id); return (
+                    <span key={id} className="et-chip">{p ? label(p) : id}<button title="Tirar" onClick={() => setSel((s) => s.filter((x) => x !== id))}><Ic d={ICON.x} s={12} /></button></span>
+                  ); })}
+                  {pdfsAbertos.map((pf) => (
+                    <span key={pf.id} className="et-chip pdf">PDF · {pf.nome}<button title="Tirar" onClick={() => tirarPdf(pf.id)}><Ic d={ICON.x} s={12} /></button></span>
                   ))}
                 </div>
-              </>
-            )}
-            <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 14 }}>
-              <button className="btn btn-soft" onClick={() => setModalSalvar(false)}>Cancelar</button>
+              )}
             </div>
+
+            {modoImp === "folha" && (
+              <div className="et-sec">
+                <div className="et-grid2">
+                  <div className="ds-field" style={{ gridColumn: "span 2" }}><label>Modelo de etiqueta salvo</label>
+                    <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
+                      <option value="">— escolher o modelo —</option>
+                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                    </select>
+                  </div>
+                  <div className="ds-field" title="Para reaproveitar uma folha que já tem etiquetas coladas: conte os espaços já usados (esquerda→direita, cima→baixo) e comece na próxima.">
+                    <label>Começar na etiqueta nº</label>
+                    <input type="number" min={1} max={porPagina} step={1} value={String(inicio)} onChange={(e) => setInicio(Math.max(1, Math.min(porPagina, Math.trunc(Number(e.target.value) || 1))))} />
+                  </div>
+                  <div className="et-info">Folha atual: <b>{cfg.colunas} × {cfg.linhas}</b> · {porPagina} por folha · {cfg.pagina === "carta" ? "Carta" : "A4"}</div>
+                </div>
+              </div>
+            )}
+
+            {(temKits || qtdKitsOT > 0) && (
+              <div className="et-sec">
+                <div className="et-lbl">Kits</div>
+                {temKits && (
+                  <label className="et-ck" title="Por padrão os kits ficam de fora. Marque para gerar as etiquetas do kit: 1 da peseira/manta + 2 das almofadas.">
+                    <input type="checkbox" checked={incluirKits} onChange={(e) => setIncluirKits(e.target.checked)} /> Incluir kits ({qtdKits} → {qtdKits * 3} etiquetas)
+                  </label>
+                )}
+                <label className="et-ck" title="Gera 1 etiqueta do KIT inteiro (com o código de barras do kit, pra guardar/achar no estoque), em vez das etiquetas das peças.">
+                  <input type="checkbox" checked={kitInteiro} onChange={(e) => setKitInteiro(e.target.checked)} /> 1 etiqueta por kit (kit inteiro)
+                </label>
+                {qtdKitsOT > 0 && <div className="et-info" title="Kits com código OT são desmembrados automaticamente (peseira/manta + almofadas).">OT: {qtdKitsOT} kit(s) → {qtdKitsOT * 3} etiquetas (automático)</div>}
+              </div>
+            )}
+
+            <div className="et-sec">
+              <div className="et-lbl">Resumo</div>
+              <div className="et-resumo">
+                <div><span>Pedidos selecionados</span><b>{nPedidos}</b></div>
+                <div><span>Etiquetas</span><b>{etqs.length}</b></div>
+                {modoImp === "folha" && <div><span>Páginas ({cfg.pagina === "carta" ? "Carta" : "A4"})</span><b>{etqs.length ? paginas : 0}</b></div>}
+              </div>
+              <div className="et-info">
+                {carregando || importando ? "Carregando…" : nPedidos === 0 ? "Escolha um pedido salvo, ou abra um PDF de pedido para testar. Pronta entrega fica de fora."
+                  : modoImp === "folha" ? (<>{offset > 0 && <>Pulando {offset} espaço(s) na 1ª folha. </>}{sobra > 0 ? <>Sobram <b>{sobra}</b> espaço(s) na última folha — adicione outro pedido para completar.</> : <>Folha(s) cheia(s), sem sobra.</>}</>)
+                  : <>Rolo: {termFileiras} fileira(s) de {cols} etiqueta(s).</>}
+              </div>
+            </div>
+
+            {rows.length > 0 && (
+              <div className="et-sec">
+                <div className="et-lbl-row"><span className="et-lbl" style={{ margin: 0 }}>Itens — conferir / editar</span>
+                  <span className="sp" />
+                  <button className="ds-btn ds-sm ds-sec" onClick={() => marcarTodas(true)}>Marcar todas</button>
+                  <button className="ds-btn ds-sm ds-sec" onClick={() => marcarTodas(false)}>Desmarcar</button>
+                </div>
+                <div className="et-hint">Mesmo modelo junto. Desmarque o que não quer e ajuste a quantidade — útil para reimprimir só algumas.</div>
+                <table className="ds-rt et-itens">
+                  <thead><tr><th style={{ width: 28 }} /><th>Modelo</th><th>Tamanho</th><th>Cor</th><th className="n" style={{ width: 66 }}>Qtd</th></tr></thead>
+                  <tbody>
+                    {ordemPedidos.map((pid) => {
+                      const idxs = rows.map((r, i) => ({ r, i })).filter((x) => x.r.pedido_id === pid);
+                      if (!idxs.length) return null;
+                      const ped = pedidos.find((p) => p.id === pid);
+                      return (
+                        <Fragment key={pid}>
+                          <tr className="et-ped"><td colSpan={5}>
+                            <div className="et-ped-h">
+                              <span>Pedido {ped ? label(ped) : idxs[0].r.pedido || pid.slice(0, 6)}</span>
+                              <button className="ds-btn ds-sm ds-sec" onClick={() => imprimirPedido(pid)}>Imprimir deste pedido</button>
+                            </div>
+                          </td></tr>
+                          {idxs.map(({ r, i }) => {
+                            const ln = linhas[i] ?? { qtd: Math.trunc(r.qtd), incluir: true };
+                            const foraKit = r.kit && !incluirKits && !ehOT(r.ref); // kit que não vai imprimir (OT sempre entra)
+                            return (
+                              <tr key={i} style={{ opacity: (ln.incluir && !foraKit) ? 1 : 0.45 }} title={foraKit ? "Kit não incluído — marque “Incluir kits”" : undefined}>
+                                <td><input type="checkbox" checked={ln.incluir} onChange={(e) => setLinha(i, { incluir: e.target.checked })} /></td>
+                                <td>{r.kit ? <>{kitInfo(r.modelo, r.tamanho).nome} <span className="et-kit">KIT</span></> : r.modelo}</td>
+                                <td>{r.kit ? kitInfo(r.modelo, r.tamanho).comp : (r.tamanho || "—")}</td>
+                                <td>{r.cor || "—"}</td>
+                                <td className="n"><input type="number" min={0} className="n" value={String(ln.qtd)} onChange={(e) => setLinha(i, { qtd: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} /></td>
+                              </tr>
+                            );
+                          })}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {admin && (
+              <div className="et-sec et-cfgsec">
+                <button className="ds-btn ds-out et-cfgbtn" onClick={() => setCfgAberta(true)} title="Só administrador"><Ic d={ICON.gear} s={15} />Configurar etiquetas</button>
+              </div>
+            )}
+          </aside>
+
+          {/* ───────── painel direito: prévia (~65%) ───────── */}
+          <section className={"et-prev" + (prevMax ? " max" : "")}>
+            <div className="et-prev-bar">
+              <span className="et-prev-t">{modoImp === "termica" ? `Prévia da térmica ${termica.w} × ${termica.h} mm · ${cols} coluna${cols > 1 ? "s" : ""}` : `Prévia da folha ${cfg.pagina === "carta" ? "Carta" : "A4"}`}</span>
+              <span className="sp" />
+              <div className="et-ctl">
+                <button className="tnv-ibtn" title="Página anterior" disabled={pgAtual <= 1} onClick={() => setPgPrev(pgAtual - 1)}><Ic d={ICON.left} /></button>
+                <span className="et-pg">Página <input type="number" min={1} max={totalPgPrev} value={pgAtual} onChange={(e) => setPgPrev(Math.max(1, Math.min(totalPgPrev, Math.trunc(Number(e.target.value) || 1))))} /> de <b>{totalPgPrev}</b></span>
+                <button className="tnv-ibtn" title="Próxima página" disabled={pgAtual >= totalPgPrev} onClick={() => setPgPrev(pgAtual + 1)}><Ic d={ICON.right} /></button>
+              </div>
+              <div className="et-ctl">
+                <button className="tnv-ibtn" title="Diminuir zoom" onClick={() => mudaZoom(-0.1)}><Ic d={ICON.minus} /></button>
+                <span className="et-zoom">{Math.round(zoom * 100)}%</span>
+                <button className="tnv-ibtn" title="Aumentar zoom" onClick={() => mudaZoom(0.1)}><Ic d={ICON.plus} /></button>
+                <button className="tnv-ibtn" title="Ajustar à página" onClick={ajustar}><Ic d={ICON.fit} /></button>
+                <button className={"tnv-ibtn" + (prevMax ? " on" : "")} title={prevMax ? "Restaurar" : "Maximizar prévia"} onClick={() => setPrevMax((v) => !v)}><Ic d={ICON.max} /></button>
+              </div>
+            </div>
+            <div className="et-prev-area" ref={prevRef}>
+              {modoImp === "termica" ? termicaPrev : folhaPrev}
+            </div>
+            <div className="et-prev-note">A prévia mostra as proporções reais da impressão (medidas em mm); o zoom muda só a escala na tela.</div>
+          </section>
+        </div>
+
+        {/* ───────── rodapé fixo ───────── */}
+        <div className="tnv-foot et-foot">
+          <span><b>{nPedidos}</b> pedido(s) selecionado(s)</span>
+          <span>Total de etiquetas: <b className="tnv-num">{etqs.length}</b></span>
+          {modoImp === "folha" && <span>Total de páginas: <b className="tnv-num">{etqs.length ? paginas : 0}</b></span>}
+          <span className="sp" />
+          <button className="ds-btn ds-pri" disabled={etqs.length === 0} onClick={imprimir}><Ic d={ICON.printer} s={15} />Imprimir etiquetas</button>
+        </div>
+      </div>
+
+      {/* Janela: Configurar etiquetas (só administrador). Salva automático; medidas em mm. */}
+      {admin && cfgAberta && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setCfgAberta(false); }}>
+          <div className="ds-pw et-cfgwin" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Configurar etiquetas</span><button className="ds-pw-x" title="fechar" onClick={() => setCfgAberta(false)}><Ic d={ICON.x} s={14} /></button></div>
+            <div className="ds-pw-sub">Só administrador · medidas em milímetros · as alterações são salvas automaticamente.</div>
+            <div className="ds-pw-b et-cfgb">
+              <div className="et-grp"><div className="et-grp-t">Modelo e folha</div>
+                <div className="et-grid3">
+                  <div className="ds-field" style={{ gridColumn: "span 3" }}><label>Modelo de etiqueta</label>
+                    <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
+                      <option value="">— escolher um modelo salvo —</option>
+                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                    </select>
+                  </div>
+                  <div className="ds-field" style={{ gridColumn: "span 2" }}><label>Tamanho da folha</label>
+                    <select value={cfg.pagina} onChange={(e) => setCfg((c) => ({ ...c, pagina: e.target.value as Pagina }))}>
+                      {(Object.keys(PAG) as Pagina[]).map((k) => <option key={k} value={k}>{PAG[k].nome}</option>)}
+                    </select>
+                  </div>
+                  <div className="ds-field"><label>Composição padrão</label>
+                    <input type="text" value={composicaoPadrao} placeholder="ex.: 100% Poliéster" title="Usada quando o modelo não tem composição cadastrada." onChange={(e) => setComposicaoPadrao(e.target.value)} />
+                  </div>
+                </div>
+                <div className="et-btns">
+                  <button className="ds-btn ds-sm ds-out" onClick={() => { setNovoNome(""); setModalSalvar(true); }}>Salvar modelo</button>
+                  {presets.length > 0 && (
+                    <select className="et-delsel" value="" onChange={(e) => { if (e.target.value) excluirPreset(e.target.value); e.currentTarget.value = ""; }}>
+                      <option value="">Excluir modelo…</option>
+                      {presets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                    </select>
+                  )}
+                </div>
+              </div>
+              <div className="et-grp"><div className="et-grp-t">Grade e etiqueta</div>
+                <div className="et-grid3">
+                  {CAMPOS.filter((c) => ["colunas", "linhas", "larguraEt", "alturaEt"].includes(c.k as string)).map((c) => (
+                    <div key={c.k} className="ds-field"><label>{c.label}</label><input type="number" min={0} step={c.step ?? "any"} value={String(cfg[c.k])} onChange={(e) => setC(c.k, e.target.value)} /></div>
+                  ))}
+                </div>
+              </div>
+              <div className="et-grp"><div className="et-grp-t">Margens e espaçamento</div>
+                <div className="et-grid3">
+                  {CAMPOS.filter((c) => ["margemEsq", "margemTopo", "gapH", "gapV"].includes(c.k as string)).map((c) => (
+                    <div key={c.k} className="ds-field"><label>{c.label}</label><input type="number" min={0} step={c.step ?? "any"} value={String(cfg[c.k])} onChange={(e) => setC(c.k, e.target.value)} /></div>
+                  ))}
+                </div>
+              </div>
+              <div className="et-grp"><div className="et-grp-t">Texto</div>
+                <div className="et-grid3">
+                  {CAMPOS.filter((c) => c.k === "fonte").map((c) => (
+                    <div key={c.k} className="ds-field"><label>{c.label}</label><input type="number" min={0} step={c.step ?? "any"} value={String(cfg[c.k])} onChange={(e) => setC(c.k, e.target.value)} /></div>
+                  ))}
+                </div>
+              </div>
+              <div className="et-grp"><div className="et-grp-t">Impressora térmica (rolo)</div>
+                <div className="et-grid3">
+                  <div className="ds-field"><label>Tamanho da etiqueta</label>
+                    <select value={`${termica.w}x${termica.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); setTermica((t) => ({ ...t, w, h })); }}>
+                      {TERMICA_TAMANHOS.map((t) => <option key={`${t.w}x${t.h}`} value={`${t.w}x${t.h}`}>{t.w} × {t.h} mm</option>)}
+                    </select>
+                  </div>
+                  <div className="ds-field"><label>Colunas no rolo</label>
+                    <select value={String(termica.cols)} onChange={(e) => setTermica((t) => ({ ...t, cols: Math.max(1, Math.min(3, Number(e.target.value) || 1)) }))}>
+                      <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
+                    </select>
+                  </div>
+                  <div className="ds-field"><label>Tipo de etiqueta</label>
+                    <select value={tipoEtq} onChange={(e) => setTipoEtq(e.target.value as "expedicao" | "costura")}>
+                      <option value="expedicao">Expedição (com código de barras)</option>
+                      <option value="costura">Costura (com composição)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="ds-df"><button className="ds-btn ds-pri" onClick={() => setCfgAberta(false)}>Concluir</button></div>
           </div>
         </div>
       )}
-    </>
+
+      {/* Janela: salvar modelo (novo ou por cima de um existente) */}
+      {modalSalvar && (
+        <div className="ds-dlg-bg" style={{ zIndex: 140 }} onMouseDown={(e) => { if (e.target === e.currentTarget) setModalSalvar(false); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Salvar modelo de etiqueta</span><button className="ds-pw-x" title="fechar" onClick={() => setModalSalvar(false)}><Ic d={ICON.x} s={14} /></button></div>
+            <div className="ds-pw-b">
+              <div className="ds-field">
+                <label>Novo modelo (dê um nome)</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input value={novoNome} onChange={(e) => setNovoNome(e.target.value)} placeholder="ex.: minha etiqueta A4251" style={{ flex: 1 }} autoFocus onKeyDown={(e) => { if (e.key === "Enter") gravarPreset(novoNome); }} />
+                  <button className="ds-btn ds-pri" disabled={!novoNome.trim()} onClick={() => gravarPreset(novoNome)}>Salvar novo</button>
+                </div>
+              </div>
+              {presets.length > 0 && (
+                <>
+                  <p style={{ fontSize: 13, color: "var(--ds-muted)", margin: "14px 0 6px" }}>Ou clique em um modelo salvo para <b>salvar por cima</b>:</p>
+                  <div className="et-presets">
+                    {presets.map((p) => (
+                      <div key={p.nome} className="et-preset" onClick={() => salvarPorCima(p.nome)}>
+                        <span>{p.nome}</span>
+                        <button className="ds-btn ds-sm ds-sec" onClick={(e) => { e.stopPropagation(); salvarPorCima(p.nome); }}>Salvar aqui</button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="ds-df"><button className="ds-btn ds-sec" onClick={() => setModalSalvar(false)}>Cancelar</button></div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
