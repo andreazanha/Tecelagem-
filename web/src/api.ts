@@ -1855,8 +1855,9 @@ export const api = {
     fetch(`/api/costura/${encodeURIComponent(nome)}`, { method: "DELETE" }).then((r) =>
       j<{ ok: boolean }>(r)
     ),
-  listarOperadores: (setor?: string) =>
-    fetch(`/api/operadores${setor ? `?setor=${encodeURIComponent(setor)}` : ""}`).then((r) =>
+  // equipe=true: só quem do setor está cadastrado e ativo em Usuários (some sobra de cadastro antigo).
+  listarOperadores: (setor?: string, equipe = false) =>
+    fetch(`/api/operadores${setor ? `?setor=${encodeURIComponent(setor)}${equipe ? "&equipe=1" : ""}` : ""}`).then((r) =>
       j<{ id: string; nome: string; setor: string | null }[]>(r)
     ),
   salvarOperador: (b: { nome: string; senha: string; setor?: string }) =>
