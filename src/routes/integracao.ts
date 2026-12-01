@@ -2600,7 +2600,7 @@ function slugId(s: string, usados: Set<string>): string {
   usados.add(id);
   return id;
 }
-export async function gerarCatalogoSite(env: Env): Promise<{
+export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   banco_cores: { id: string; nome: string; hex: string; categoria: string; foto: string }[];
   banco_tamanhos: { id: string; nome: string; medida: string }[];
   produtos: unknown[];
@@ -3279,7 +3279,8 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale
   // também para chamadas diretas à API. Tabela vazia = nenhum efeito.
   try {
-    const ocultos = await refsOcultos(env);
+    // CATÁLOGO INTERNO (equipe): enxerga tudo, inclusive exclusivos, private label e produtos novos aguardando.
+    const ocultos = interno ? new Set<string>() : await refsOcultos(env);
     if (ocultos.size) {
       type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
       for (let i = produtos.length - 1; i >= 0; i--) {
@@ -3309,8 +3310,8 @@ export async function gerarCatalogoSite(env: Env): Promise<{
 // casamos cada produto do ERP com a FOTO do catálogo atual pelo NOME do modelo
 // (as fotos continuam no Cloudinary; só o preço/estrutura vem do Syntech).
 const normNome = (s: string) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
-export async function gerarDocSite(env: Env): Promise<Record<string, unknown>> {
-  const cat = await gerarCatalogoSite(env);
+export async function gerarDocSite(env: Env, interno = false): Promise<Record<string, unknown>> {
+  const cat = await gerarCatalogoSite(env, interno);
   type Prod = { nome?: string; foto?: string; fotoDescricao?: string; blocos?: Record<string, unknown>; _edicao_limitada?: boolean;[k: string]: unknown };
   const prods = (cat.produtos as Prod[]) || [];
   let base: Record<string, unknown> = {};
@@ -3655,10 +3656,10 @@ integracao.get("/diag-el", async (c) => {
 // Monta o HTML da loja com os dados injetados. repPortal=true marca a página como
 // "portal do representante" (usado no subdomínio vendas.* pra abrir o login do rep
 // direto na raiz, sem ?rep=1 na URL). Lança erro se não conseguir montar os dados.
-export async function construirLojaHtml(env: Env, repPortal = false): Promise<string> {
+export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
   let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string };
   {
-    const doc = await gerarDocSite(env);
+    const doc = await gerarDocSite(env, interno);
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
@@ -3709,7 +3710,7 @@ export async function construirLojaHtml(env: Env, repPortal = false): Promise<st
   }
   const json = JSON.stringify(dados).split("<").join("\\u003c").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029");
   let inject = `<script>window.__DADOS__=${json};</script>`;
-  if (repPortal) inject = `<script>window.__REP_PORTAL__=true;</script>` + inject;
+  if (repPortal) inject = `<script>window.__REP_PORTAL__=true;${interno ? "window.__INTERNO__=true;" : ""}</script>` + inject;
   return SITE_LOJA_HTML.includes("</head>") ? SITE_LOJA_HTML.replace("</head>", inject + "</head>") : inject + SITE_LOJA_HTML;
 }
 
@@ -3848,9 +3849,11 @@ integracao.get("/pedidos-para-erp", async (c) => {
   const { results: peds } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, cl.codigo_erp AS cod_cli,
             COALESCE(p.reposicao,0) AS reposicao,
-            (SELECT r.codigo_erp FROM representantes r
+            CASE WHEN EXISTS (SELECT 1 FROM representantes ri WHERE COALESCE(ri.interno,0)=1 AND LOWER(TRIM(ri.nome)) = LOWER(TRIM(COALESCE(p.vendedor,''))))
+                 THEN NULLIF(TRIM(COALESCE(cl.rep_codigo,'')),'')
+                 ELSE (SELECT r.codigo_erp FROM representantes r
               WHERE COALESCE(p.vendedor,'') <> '' AND COALESCE(r.codigo_erp,'') <> ''
-                AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) AS cod_guia
+                AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) END AS cod_guia
        FROM pedidos p LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_sync_status,'pendente')='pendente'
         AND ( ((p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))${filtroLiberado})${canalRepo} )

@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom";
 type Cat = "Interno" | "Representante" | "Cliente";
 type Sec = "geral" | "exib" | "acesso" | "aparencia";
 const INFO: Record<Cat, { end: string; acesso: string; pedido: string }> = {
-  Interno: { end: "Dentro do sistema (login interno)", acesso: "Usuário do sistema com permissão. Ainda não há catálogo interno para montar pedido: entra numa próxima etapa.", pedido: "A equipe monta pedidos pelo fluxo atual (Criar pedido)." },
+  Interno: { end: "Dentro do sistema (login interno)", acesso: "Usuário do sistema com permissão de criar pedido. Abre pelo link de uso único (Comercial › Catálogo Interno).", pedido: "A equipe monta o pedido pelo portal (Comercial › Catálogo Interno). Segue o fluxo da loja: a Big aprova, a ponte envia ao Syntech e a comissão vai para o representante do cliente. Exclusivos só para cliente autorizado." },
   Representante: { end: "vendas.bigtricot.com.br", acesso: "Login do representante.", pedido: "O representante monta e envia o pedido à Big." },
   Cliente: { end: "pedidos.bigtricot.com.br (ou link do representante)", acesso: "Somente consulta (sem login) ou com montagem de pedido (CNPJ + senha). O representante escolhe o modo ao compartilhar.", pedido: "O pedido do cliente vai ao representante para conferência e aprovação." },
 };

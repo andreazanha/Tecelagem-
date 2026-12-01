@@ -14,6 +14,36 @@ export const MOTIVO_EXCLUSIVO_AUTO = "Automático (Syntech): Classificação EXC
 // PRODUTO NOVO AGUARDANDO CONFIGURAÇÃO: código do Syntech que ainda não foi liberado pelo Master (tabela
 // catalogo_liberado_ref; a migração 0249 liberou tudo o que já existia). Só vale com a chave
 // catalogo_aguardando_ativo=1 e se a lista de liberados NÃO está vazia (trava: lista vazia nunca esconde tudo).
+// MODELO = número do modelo no código do Syntech (1092A / ED1092-A / KC1092-1 → "1092"). Mesmo vínculo da Gestão.
+export const modeloDe = (ref: string): string => {
+  const r = String(ref || "").trim();
+  if (/\s/.test(String(ref || ""))) return "fora:" + r.toLowerCase();
+  const m = r.match(/^[A-Za-z]{0,2}(\d{3,6})/);
+  return m ? m[1] : r.toLowerCase();
+};
+
+// CATÁLOGO INTERNO: exclusivo / private label só podem ser vendidos para cliente AUTORIZADO (catalogo_restricao_cliente).
+// Uso interno NÃO restringe cliente. Devolve a mensagem de bloqueio (ou "" se tudo certo).
+export async function bloqueioExclusivoCliente(env: Env, clienteId: string, refs: string[]): Promise<string> {
+  const marcas = (await env.DB.prepare("SELECT ref FROM produto_visibilidade WHERE visibilidade IN ('exclusivo','private_label')").all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
+  const auto = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE " + SQL_EXCLUSIVO_AUTO).all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
+  const restritos = new Set([...marcas, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean));
+  if (!restritos.size) return "";
+  const nomes = new Map<string, string>();
+  const modelos = new Set<string>();
+  for (const ref of refs) {
+    if (!refOculta(restritos, ref)) continue;
+    const m = modeloDe(ref);
+    modelos.add(m);
+    if (!nomes.has(m)) nomes.set(m, String(ref));
+  }
+  if (!modelos.size) return "";
+  const ok = (await env.DB.prepare("SELECT modelo FROM catalogo_restricao_cliente WHERE cliente_id = ?").bind(clienteId).all<{ modelo: string }>().catch(() => ({ results: [] as { modelo: string }[] }))).results || [];
+  const autorizados = new Set(ok.map((r) => String(r.modelo)));
+  const faltam = [...modelos].filter((m) => !autorizados.has(m));
+  return faltam.length ? "Produto exclusivo: este cliente não está autorizado a comprar " + faltam.map((m) => nomes.get(m) || m).join(", ") + ". Cadastre o cliente autorizado na Gestão de Catálogos." : "";
+}
+
 export async function refsAguardando(env: Env): Promise<string[]> {
   try {
     const ativo = await env.DB.prepare("SELECT valor FROM config WHERE chave='catalogo_aguardando_ativo'").first<{ valor: string | null }>();

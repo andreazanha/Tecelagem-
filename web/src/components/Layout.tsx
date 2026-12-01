@@ -212,6 +212,7 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/cadastros-loja", icon: "🆕", label: "Cadastros da Loja", pages: ["comercial", "representantes"] },
       { to: "https://pedidos.bigtricot.com.br", icon: "🏪", label: "Abrir a loja (catálogo)", ext: true, pages: ["comercial", "representantes"] },
       { to: "/comercial", icon: "👤", label: "Representantes", pages: ["representantes", "comercial"] },
+      { to: "/catalogo-interno", icon: "🛍", label: "Catálogo Interno (montar pedido)", page: "pedidos" },
       { to: "/gestao-catalogos", icon: "📚", label: "Gestão de Catálogos", admin: true },
       { to: "https://vendas.bigtricot.com.br", icon: "🪪", label: "Abrir área do representante", ext: true, pages: ["representantes", "comercial"] },
     ],

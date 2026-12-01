@@ -21,7 +21,8 @@ import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
-import { refsOcultos, refOculta } from "../produto-visibilidade";
+import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
+import { exigirFuncao } from "../permissoes";
 
 export const loja = new Hono<{ Bindings: Env }>();
 
@@ -145,10 +146,10 @@ export { hashSenha };
 // dados leem a identidade DESTA sessão (quem é o cliente/representante), ignorando qualquer CNPJ/rep
 // que venha na URL. Assim ninguém vê pedido de outro CNPJ só trocando o parâmetro.
 const COOKIE_LOJA = "bt_loja";
-const setCookieLoja = (t: string) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+export const setCookieLoja = (t: string) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
-async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null): Promise<string> {
+export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null): Promise<string> {
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
   await env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, ?, ?, ?, datetime('now','+30 days'))").bind(token, tipo, ref, nome || null).run();
   env.DB.prepare("DELETE FROM loja_sessoes WHERE expira_em < datetime('now')").run().catch(() => {}); // faxina das expiradas
@@ -169,6 +170,47 @@ async function sessaoLoja(c: { req: { header: (n: string) => string | undefined 
   if (!r || (r.tipo !== "cliente" && r.tipo !== "rep")) return null;
   return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome };
 }
+// CATÁLOGO INTERNO: a sessão é do vendedor interno fixo (Equipe Big Tricot, representantes.interno=1)?
+async function sessaoEhInterna(env: Env, sess: SessaoLoja | null): Promise<boolean> {
+  if (!sess || sess.tipo !== "rep") return false;
+  const r = await env.DB.prepare("SELECT COALESCE(interno,0) AS i FROM representantes WHERE id=?").bind(sess.ref).first<{ i: number }>().catch(() => null);
+  return Number(r?.i) === 1;
+}
+// Garante o vendedor interno (ve_todos=1, interno=1) e devolve o id.
+async function garantirRepInterno(env: Env): Promise<{ id: string; nome: string }> {
+  const ex = await env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(interno,0)=1 LIMIT 1").first<{ id: string; nome: string }>().catch(() => null);
+  if (ex) return ex;
+  const id = crypto.randomUUID(), nome = "Equipe Big Tricot";
+  await env.DB.prepare("INSERT INTO representantes (id, nome, ativo, ve_todos, interno, observacao) VALUES (?, ?, 1, 1, 1, 'Vendedor interno do Catálogo Interno (equipe). A comissão vai para o representante de cada cliente.') ON CONFLICT(nome) DO UPDATE SET ve_todos=1, interno=1, ativo=1")
+    .bind(id, nome).run();
+  const r = await env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(interno,0)=1 LIMIT 1").first<{ id: string; nome: string }>();
+  return r || { id, nome };
+}
+// A equipe (usuário do sistema com permissão de criar pedido) pede para abrir o CATÁLOGO INTERNO: devolve um link de
+// uso único (vale 3 min) que abre o portal já logado como vendedor interno. Nenhum segredo longo na URL.
+loja.post("/interno-lancar", async (c) => {
+  const g = await exigirFuncao(c, "pedido.criar"); if ("erro" in g) return g.erro;
+  const rep = await garantirRepInterno(c.env);
+  const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+  await c.env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, 'lancamento', ?, ?, datetime('now','+3 minutes'))")
+    .bind(token, rep.id, String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "")).run();
+  return c.json({ ok: true, url: new URL(c.req.url).origin + "/catalogo-interno?t=" + token });
+});
+// Troca o link de uso único pela sessão do vendedor interno (usado por GET /catalogo-interno em index.ts).
+export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
+  const t = String(lancamento || "").trim();
+  if (!/^[a-f0-9]{40,80}$/.test(t)) return null;
+  const r = await env.DB.prepare("SELECT ref, nome FROM loja_sessoes WHERE token=? AND tipo='lancamento' AND expira_em > datetime('now')").bind(t).first<{ ref: string; nome: string | null }>().catch(() => null);
+  await env.DB.prepare("DELETE FROM loja_sessoes WHERE token=?").bind(t).run().catch(() => {}); // uso único
+  if (!r) return null;
+  const rep = await env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(interno,0)=1 AND COALESCE(ativo,1)=1").bind(r.ref).first<{ id: string; nome: string }>().catch(() => null);
+  if (!rep) return null;
+  const token = await criarSessaoLoja(env, "rep", rep.id, rep.nome);
+  // sessão da equipe vale só 12 horas (a do representante normal vale 30 dias)
+  await env.DB.prepare("UPDATE loja_sessoes SET expira_em = datetime('now','+12 hours') WHERE token=?").bind(token).run().catch(() => {});
+  return { token, rep, quem: String(r.nome || "") };
+}
+
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
   const tok = tokenSessao(c);
   if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
@@ -998,7 +1040,11 @@ loja.post("/pedido", async (c) => {
     resolvidos.push({ ref, nome: String(it.nome || ref), grupo: String(it.grupo || ""), medida, erp_tamanho, corNome, cod_cor, qtd, preco });
   }
   if (!resolvidos.length) return c.json({ erro: "sem_itens_validos", msg: "Não há itens válidos no pedido." }, 400);
-  { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
+  const internoSess = await sessaoEhInterna(c.env, sess);
+  if (internoSess) { // CATÁLOGO INTERNO: exclusivo / private label só para cliente AUTORIZADO
+    const bloq = await bloqueioExclusivoCliente(c.env, cli.id, resolvidos.map((r) => r.ref));
+    if (bloq) return c.json({ erro: "produto_exclusivo_nao_autorizado", msg: bloq }, 403);
+  } else { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
     const ocultos = await refsOcultos(c.env);
     if (resolvidos.some((r) => refOculta(ocultos, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido não está disponível no catálogo. Remova-o e tente de novo." }, 422);
   }
@@ -1015,7 +1061,7 @@ loja.post("/pedido", async (c) => {
   const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
   let precoReprecificados = 0, precoNaoAchados = 0;
   try {
-    const catal = await gerarCatalogoSite(c.env);
+    const catal = await gerarCatalogoSite(c.env, internoSess);
     const medDoTam = new Map<string, string>();
     for (const t of (catal.banco_tamanhos || [])) medDoTam.set(String(t.id), String(t.medida || t.nome || ""));
     type LinhaCat = { cod?: string; id_tamanho?: string; sul?: number; norte?: number };
@@ -1171,7 +1217,7 @@ loja.get("/disponibilidade", async (c) => {
   if (!sess) return c.json({ ok: false, itens: {} }, 401);
   try {
     await expirarCarrinhosVencidos(c.env).catch(() => 0); // solta carrinhos vencidos antes de medir
-    const cat = await gerarCatalogoSite(c.env);
+    const cat = await gerarCatalogoSite(c.env, await sessaoEhInterna(c.env, sess));
     return c.json({ ok: true, atualizadoMs: cat.estoque.atualizadoMs, itens: cat.estoque.itens });
   } catch {
     return c.json({ ok: false, itens: {} });
@@ -1203,7 +1249,7 @@ loja.get("/precos", async (c) => {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const precos: Record<string, { p: number; p0: number; pn?: number; pn0?: number }> = {};
   try {
-    const doc = await gerarDocSite(c.env);
+    const doc = await gerarDocSite(c.env, await sessaoEhInterna(c.env, sess));
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
