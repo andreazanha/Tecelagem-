@@ -2340,6 +2340,7 @@ export interface Representante {
   comissao?: number | null;
   meta_pecas?: number | null; // meta mensal em PEÇAS (0 = sem meta)
   ve_todos?: number | boolean | null; // vendedor interno: enxerga TODOS os clientes no portal
+  ve_exclusivos?: number | boolean | null; // vê produtos exclusivos / private label no portal (ex.: o dono)
   carteira?: number; // nº de clientes na carteira (clientes.representante = nome)
   codigo_erp?: string | null; // GUIAS.CODIGO — preenchido = ligado ao Syntech
 }

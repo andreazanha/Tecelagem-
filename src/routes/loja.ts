@@ -16,7 +16,7 @@ import { fotosProdutoDoPedido } from "../catalogo-fotos";
 import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
-import { gerarCatalogoSite, gerarDocSite } from "./integracao";
+import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
@@ -173,7 +173,8 @@ async function sessaoLoja(c: { req: { header: (n: string) => string | undefined 
 // CATÁLOGO INTERNO: a sessão é do vendedor interno fixo (Equipe Big Tricot, representantes.interno=1)?
 async function sessaoEhInterna(env: Env, sess: SessaoLoja | null): Promise<boolean> {
   if (!sess || sess.tipo !== "rep") return false;
-  const r = await env.DB.prepare("SELECT COALESCE(interno,0) AS i FROM representantes WHERE id=?").bind(sess.ref).first<{ i: number }>().catch(() => null);
+  // vendedor interno fixo OU representante autorizado a ver exclusivos (ve_exclusivos) enxergam o catálogo completo
+  const r = await env.DB.prepare("SELECT (COALESCE(interno,0)=1 OR COALESCE(ve_exclusivos,0)=1) AS i FROM representantes WHERE id=?").bind(sess.ref).first<{ i: number }>().catch(() => null);
   return Number(r?.i) === 1;
 }
 // Garante o vendedor interno (ve_todos=1, interno=1) e devolve o id.
@@ -186,6 +187,14 @@ async function garantirRepInterno(env: Env): Promise<{ id: string; nome: string 
   const r = await env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(interno,0)=1 LIMIT 1").first<{ id: string; nome: string }>();
   return r || { id, nome };
 }
+// Portal do representante: os produtos que o catálogo externo esconde (exclusivos etc.), SÓ para o representante com ve_exclusivos=1.
+// O portal junta isso à lista na hora (sem preço/estoque; preço vem de /precos, que também respeita a permissão).
+loja.get("/catalogo-exclusivos", async (c) => {
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep" || !(await sessaoEhInterna(c.env, sess))) return c.json({ ok: false });
+  try { return c.json({ ok: true, ...(await dadosExclusivosLoja(c.env)) }); } catch { return c.json({ ok: false }); }
+});
+
 // A equipe (usuário do sistema com permissão de criar pedido) pede para abrir o CATÁLOGO INTERNO: devolve um link de
 // uso único (vale 3 min) que abre o portal já logado como vendedor interno. Nenhum segredo longo na URL.
 loja.post("/interno-lancar", async (c) => {

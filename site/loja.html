@@ -2397,9 +2397,22 @@ table.ec-fix{table-layout:fixed}
   var REP=null, REP_CLIENTES=[], REP_CLIENTE=null, REP_NOVO_CNPJ="";
   var REP_PRAZOS=[], REP_PEDIDO_ID="", REP_PEDIDO_FORMA="", REP_PEDIDO_OBS="";  // formas de pagamento (prazos) + rascunho atual do rep
   var REP_SOVER=false;  // catálogo em modo "só visualização" (rep vê produtos/preços, sem montar pedido)
+  // Representante com permissão (ve_exclusivos): junta ao catálogo os produtos exclusivos/private label (sem preço; o preço vem de /precos).
+  var EXCL_OK=false;
+  function carregarExclusivos(){
+    if(EXCL_OK) return; EXCL_OK=true;
+    fetch("/api/loja/catalogo-exclusivos").then(function(r){return r.json();}).then(function(d){
+      if(!d||!d.ok||!Array.isArray(d.produtos)||!d.produtos.length) return;
+      d.produtos.forEach(function(p){ if(!findProd(p.id)) PRODUTOS.push(p); });
+      (d.banco_cores||[]).forEach(function(c){ if(!CORES[c.id]) CORES[c.id]=c; });
+      (d.banco_tamanhos||[]).forEach(function(t){ if(!TAM[t.id]) TAM[t.id]=t; });
+      try{ render(); }catch(e){}
+    }).catch(function(){ EXCL_OK=false; });
+  }
   function aplicarRep(rep, clientes){
     if(!rep) return;
     REP=rep; REP_CLIENTES=clientes||[];
+    try{ carregarExclusivos(); }catch(e){}
     try{ localStorage.setItem("bt_rep", JSON.stringify(rep)); }catch(e){}
     // Portal do representante é separado do catálogo do cliente: fixa ?rep=1 na URL
     // pra que recarregar continue na área do rep (e o /loja puro fique sendo do cliente).
