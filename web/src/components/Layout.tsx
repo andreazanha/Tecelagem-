@@ -250,7 +250,7 @@ const GRUPOS: MenuGrupo[] = [
   {
     id: "pcp", icon: "📋", label: "PCP", itens: [
       { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
-      { to: "/pcp", icon: "📦", label: "Pedidos", page: "pedidos" },
+      { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/pedidos-erp", icon: "🔗", label: "Pedidos Syntech", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
       { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },

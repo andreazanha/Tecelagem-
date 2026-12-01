@@ -9,6 +9,7 @@ import { PainelCorteNova } from "./CorteNova";
 import { PainelCosturaNova } from "./CosturaNova";
 import { PainelRevisaoNova } from "./RevisaoNova";
 import { PainelSeparacaoNova } from "./SeparacaoNova";
+import { PainelAprovacaoTecelagem } from "./AprovacaoTecelagem";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
 import { RomaneioModal } from "../pages/Romaneios";
@@ -246,7 +247,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
-  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque") && !!cfg.painel && !cfg.pcp;
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque") && !!cfg.painel;
   const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
@@ -517,7 +518,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
         <div className="card pad">Carregando…</div>
       ) : cfg.painel ? (
         cfg.pcp
-          ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
+          ? <PainelAprovacaoTecelagem cards={filtrados} onLiberar={setLiberarCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
               ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
@@ -866,82 +867,6 @@ function PainelTecelagem({ cfg, cards, onAbrir, onAcao, onLiberar }: {
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-// ── Painel do PCP (aprovado): mesma cara da Tecelagem (4 colunas). Cada pedido nasce BLOQUEADO 🔒;
-//    o PCP clica em "🔓 Liberar" (pede senha + função pcp.liberar) e o pedido some do cadeado e
-//    libera a Tecelagem. Pedidos já liberados aparecem com o selo "liberado ✓".
-function PainelPCP({ cfg, cards, onAbrir, onLiberar }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onLiberar: (c: CardProducao) => void;
-}) {
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  // PARTE ÚNICA vai pra coluna da máquina pela galga (3 → Parte 1 / Máq 3; 7 → Parte 2 / Máq 7).
-  const colDe = (c: CardProducao): "p1" | "p2" | "rep" =>
-    ehRep(c) ? "rep"
-      : basePart(c.parte) === "parte-2" ? "p2"
-      : basePart(c.parte) === "parte-1" ? "p1"
-      : galgaDe(c) === 7 ? "p2" : "p1";
-  const ehUnica = (c: CardProducao) => basePart(c.parte) === "parte-unica";
-  const prazoDe = (c: CardProducao) => c.data_tecelagem || c.data_entrega || null;
-  // No PCP interessa o que ainda está na tecelagem (fila/produzindo); os já finalizados saem da lista.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo");
-  const bloqN = naTela.filter((c) => c.bloqueado).length;
-  const grupos = {
-    p1: naTela.filter((c) => colDe(c) === "p1"),
-    p2: naTela.filter((c) => colDe(c) === "p2"),
-    rep: naTela.filter((c) => colDe(c) === "rep"),
-  };
-  const COLS: { key: "p1" | "p2" | "rep"; nome: string; ic: string; maq?: string }[] = [
-    { key: "p1", nome: "PEDIDOS PARTE 1", ic: "🧶", maq: "Máquina 3" },
-    { key: "p2", nome: "PEDIDOS PARTE 2", ic: "🧶", maq: "Máquina 7" },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦" },
-  ];
-  // Bloqueados primeiro (é o que o PCP precisa liberar).
-  const ordena = (a: CardProducao, b: CardProducao) => (b.bloqueado ? 1 : 0) - (a.bloqueado ? 1 : 0);
-  const linha = (c: CardProducao) => {
-    const bloq = !!c.bloqueado;
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-row tecn-prow" + (bloq ? " lock" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-lk" + (bloq ? "" : " ok")}>{bloq ? "🔒" : "✓"}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{ehUnica(c) && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, letterSpacing: 0.3, color: "#6d28d9", background: "#ede9fe", borderRadius: 4, padding: "1px 5px" }}>ÚNICA</span>}</div>
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className="tecn-dt">{br(prazoDe(c))}</span>
-        <span className="tecn-act">
-          {bloq
-            ? (podeLiberar() && <button className="tecn-btn lib" onClick={(e) => { e.stopPropagation(); onLiberar(c); }}>🔓 Liberar</button>)
-            : <span className="tecn-libok">liberado ✓</span>}
-        </span>
-      </div>
-    );
-  };
-  return (
-    <div className="tecn">
-      <div className="tecn-atalhos">
-        <div className={"tecn-tile urg" + (bloqN ? " pulsa" : "")}><span className="tecn-tt">🔒 Bloqueados</span><span className="tecn-tn">{bloqN}</span></div>
-        <div className="tecn-tile p1"><span className="tecn-tt">Pedidos Parte 1 <span className="tecn-tmaq">· Máq. 3</span></span><span className="tecn-tn">{grupos.p1.length}</span></div>
-        <div className="tecn-tile p2"><span className="tecn-tt">Pedidos Parte 2 <span className="tecn-tmaq">· Máq. 7</span></span><span className="tecn-tn">{grupos.p2.length}</span></div>
-        <div className="tecn-tile rep"><span className="tecn-tt">Reposição de estoque</span><span className="tecn-tn">{grupos.rep.length}</span></div>
-      </div>
-      <div className="tecn-cols">
-        {COLS.map((col) => {
-          const l = [...grupos[col.key]].sort(ordena);
-          const nb = l.filter((c) => c.bloqueado).length;
-          return (
-            <section key={col.key} className={"tecn-col " + col.key}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}{col.maq && <span className="tecn-maq">{col.maq}</span>}</span><span className="tecn-colc">{nb ? nb + " 🔒" : l.length + " pedidos"}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
     </div>
   );
 }
