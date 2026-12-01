@@ -11,7 +11,7 @@ import type { VisCtx } from "./useVisibilidade";
 import ClientesAutorizados from "./ClientesAutorizados";
 
 type Sec = "pub" | "fotos" | "var" | "desc" | "vis" | "dados" | "tec";
-const sel = { height: 30, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 8px", font: "inherit", fontSize: 13.5, background: "#fff" } as const;
+const sel = { height: 30, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 8px", font: "inherit", fontSize: 13.5, background: "#fff" } as const;
 
 export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: VisCtx; onFechar: () => void }) {
   const [sec, setSec] = useState<Sec>("pub");
@@ -51,7 +51,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                 <div className="gc-rule" style={aguarda ? undefined : { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>
                   {aguarda ? <>Este modelo está <b>aguardando configuração</b>: <b>não aparece</b> nos catálogos de Representante e Cliente (só no Interno).</> : <>Situação atual: <b>{rotuloGrupo(g)}</b>. {sit === "publico" ? "O modelo aparece nos catálogos de Representante e Cliente." : "Há variações que aparecem só no catálogo Interno."}</>}
                 </div>
-                <div style={{ border: "1px solid var(--ds-line)", borderRadius: 6, padding: "10px 16px", maxWidth: 640 }}>
+                <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, padding: "10px 16px", maxWidth: 640 }}>
                   {checks.map(([nm, ok]) => <div key={nm} style={{ padding: "4px 0", fontSize: 14 }}><b style={{ color: ok ? "#15803d" : "#c2410c" }}>{ok ? "☑" : "☐"}</b> {nm}</div>)}
                   <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {aguarda

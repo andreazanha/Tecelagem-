@@ -22,7 +22,7 @@ function Foto({ url, onTrocar, onRemover, rotulo, hex }: { url: string; onTrocar
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div style={{ width: 150 }}>
-      <div style={{ position: "relative", width: 150, height: 150, background: "#d9d4c8", border: "1px solid var(--ds-line)", borderRadius: 5, overflow: "hidden" }}>
+      <div style={{ position: "relative", width: 150, height: 150, background: "#d9d4c8", border: "1px solid var(--ds-line)", borderRadius: 4, overflow: "hidden" }}>
         {url ? <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center", color: "var(--ds-muted)", fontSize: 13 }}>sem foto</div>}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 5, fontSize: 13, fontWeight: 600 }}>
@@ -87,7 +87,7 @@ export function DescricaoModelo({ modelo, agrupados }: { modelo: string; agrupad
         <div key={p.id} style={{ marginBottom: 14 }}>
           <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", marginBottom: 4 }}>{p.nome} · {p.id}</label>
           <textarea defaultValue={p.extra_texto} onBlur={(e) => salvar(p, e.target.value)} placeholder="Texto do catálogo para este produto (composição, cuidados, observações)…"
-            style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 5, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical" }} />
+            style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 4, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical" }} />
         </div>
       ))}
       <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "Salva ao sair do campo. O texto aparece no anúncio do produto no catálogo."}</div>

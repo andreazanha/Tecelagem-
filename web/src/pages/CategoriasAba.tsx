@@ -6,7 +6,7 @@ import { dialog } from "../ds/dialog";
 import { agruparModelos } from "../components/ModelosAgrupados";
 import type { VisCtx } from "../components/useVisibilidade";
 
-const inp = { height: 30, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 8px", font: "inherit", fontSize: 14 } as const;
+const inp = { height: 30, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 8px", font: "inherit", fontSize: 14 } as const;
 
 function Lista({ tipo, titulo, itens, contagem, v }: { tipo: "categoria" | "colecao"; titulo: string; itens: VisOpcao[]; contagem: Record<number, number>; v: VisCtx }) {
   const [novo, setNovo] = useState("");
@@ -20,7 +20,7 @@ function Lista({ tipo, titulo, itens, contagem, v }: { tipo: "categoria" | "cole
     await acao({ tipo, id: outro.id, nome: outro.nome, ordem: o.ordem });
   }
   return (
-    <div style={{ border: "1px solid var(--ds-line)", borderRadius: 6, overflow: "hidden", background: "#fff" }}>
+    <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, overflow: "hidden", background: "#fff" }}>
       <div style={{ background: "var(--ds-th,#E9EDF2)", height: 36, display: "flex", alignItems: "center", padding: "0 12px", fontSize: 12.5, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".03em" }}>{titulo}</div>
       <table className="gc-sub" style={{ border: 0 }}>
         <colgroup><col /><col style={{ width: 80 }} /><col style={{ width: 70 }} /><col style={{ width: 120 }} /></colgroup>
@@ -56,7 +56,7 @@ export default function CategoriasAba({ v }: { v: VisCtx }) {
         <Lista tipo="categoria" titulo="Categorias" itens={v.categorias} contagem={cCat} v={v} />
         <Lista tipo="colecao" titulo="Coleções" itens={v.colecoes} contagem={cCol} v={v} />
       </div>
-      <div style={{ border: "1px solid var(--ds-line)", borderRadius: 6, overflow: "hidden", background: "#fff" }}>
+      <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, overflow: "hidden", background: "#fff" }}>
         <div style={{ background: "var(--ds-th,#E9EDF2)", height: 36, display: "flex", alignItems: "center", padding: "0 12px", fontSize: 12.5, fontWeight: 800, textTransform: "uppercase", letterSpacing: ".03em" }}>Categoria e coleção de cada modelo</div>
         <table className="gc-sub" style={{ border: 0 }}>
           <colgroup><col style={{ width: 100 }} /><col /><col style={{ width: 260 }} /><col style={{ width: 260 }} /></colgroup>
