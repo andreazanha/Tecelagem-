@@ -19,6 +19,7 @@ import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
+import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
 import { refsOcultos, refOculta } from "../produto-visibilidade";
 
@@ -92,6 +93,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
     `SELECT c.id, c.nome, c.fantasia, c.cnpj, c.cidade, c.uf, c.loja_regiao, COALESCE(c.codigo_erp,'') AS codigo_erp,
             COALESCE(c.rep_codigo,'') AS rep_codigo, COALESCE(c.representante,'') AS representante,
             COALESCE(c.loja_status,'') AS loja_status, COALESCE(c.bloqueado,0) AS bloqueado,
+            CASE WHEN COALESCE(c.senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha,
             (SELECT MAX(COALESCE(p.created_at, p.data_pedido)) FROM pedidos p
                WHERE p.canal='loja_b2b'
                  AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(p.cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')
@@ -101,13 +103,14 @@ async function carteiraDoRep(env: Env, repNome: string) {
       WHERE ${filtro}
       ORDER BY c.nome`
   );
-  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
+  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
   return results.map((r) => ({
     id: r.id, nome: r.nome, fantasia: r.fantasia, cnpj: r.cnpj, cidade: r.cidade, uf: r.uf,
     regiao: regiaoDoCliente(r.loja_regiao, r.uf),
     liberado: clienteLiberado(r.codigo_erp, r.loja_status, r.rep_codigo, r.representante),
     status: (r.codigo_erp || r.rep_codigo || r.representante) ? "aprovado" : (r.loja_status || ""),
     bloqueado: Number(r.bloqueado) === 1,
+    tem_senha: Number(r.tem_senha) === 1,
     ultimo_pedido: r.ultimo_pedido || null,
   }));
 }
@@ -1805,6 +1808,37 @@ loja.post("/rep-recebido-acao", async (c) => {
     return c.json({ erro: "sem_estoque", msg: "Algumas peças não estão mais disponíveis. Ajuste as quantidades (ou remova o item) e confirme de novo.", faltas }, 409);
   }
   return c.json({ ok: true, msg: "Pedido confirmado e enviado à Big Tricot." });
+});
+
+// O REP libera o acesso de um cliente da CARTEIRA DELE: gera uma senha aleatória (só o hash fica guardado), mostrada UMA vez
+// pra ele repassar pelo WhatsApp DELE (a loja não envia nada). Só cliente liberado, sem senha ainda e com CNPJ único;
+// redefinir senha existente é só da Big. Troca atômica (só grava se ainda não tinha senha) + limite diário + registro.
+loja.post("/rep-liberar-acesso", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const b = await c.req.json<{ cliente_id?: string }>().catch(() => ({} as { cliente_id?: string }));
+  const cli = b.cliente_id ? await c.env.DB.prepare(
+    "SELECT id, nome, fantasia, cnpj, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(bloqueado,0) AS bloqueado, COALESCE(codigo_erp,'') AS codigo_erp, " +
+    "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(loja_status,'') AS loja_status, COALESCE(senha_hash,'') AS senha_hash FROM clientes WHERE id=? LIMIT 1"
+  ).bind(String(b.cliente_id)).first<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; whatsapp: string; telefone: string; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; senha_hash: string }>() : null;
+  if (!cli) return c.json({ erro: "nao_encontrado", msg: "Cliente não encontrado." }, 404);
+  if (!(await repVeCliente(c.env, rep.id, cli.rep_codigo, cli.representante))) return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Esse cliente está bloqueado. Fale com a Big Tricot." }, 403);
+  if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "O cadastro desse cliente ainda está em análise." }, 403);
+  if (cli.senha_hash) return c.json({ erro: "ja_tem_acesso", msg: "Esse cliente já tem acesso. Para redefinir a senha, fale com a Big Tricot." }, 409);
+  const d = soDigitos(cli.cnpj);
+  if (d.length !== 11 && d.length !== 13 && d.length !== 14) return c.json({ erro: "sem_documento", msg: "Esse cliente está sem CNPJ válido no cadastro. Fale com a Big Tricot." }, 400);
+  const doc = d.length === 13 ? d.padStart(14, "0") : d;
+  const rep2 = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE id<>? AND LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ?").bind(cli.id, semZeros(d)).first<{ n: number }>();
+  if (Number(rep2?.n || 0) > 0) return c.json({ erro: "documento_repetido", msg: "Esse CNPJ está em mais de um cadastro. Fale com a Big Tricot para resolver." }, 409);
+  const lim = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM loja_acesso_log WHERE rep_id=? AND quando >= datetime('now','-1 day')").bind(rep.id).first<{ n: number }>().catch(() => null);
+  if (Number(lim?.n || 0) >= 40) return c.json({ erro: "limite_diario", msg: "Limite diário de liberações atingido. Tente amanhã ou fale com a Big Tricot." }, 429);
+  const senha = gerarSenhaTemporaria();
+  const hash = await hashSenha(senha);
+  const r = await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL WHERE id=? AND COALESCE(senha_hash,'')=''").bind(hash, cli.id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ erro: "ja_tem_acesso", msg: "Esse cliente já tem acesso." }, 409);
+  await c.env.DB.prepare("INSERT INTO loja_acesso_log (id, cliente_id, rep_id) VALUES (?,?,?)").bind(uid(), cli.id, rep.id).run().catch(() => {});
+  return c.json({ ok: true, nome: cli.fantasia || cli.nome || "", cnpj: doc, senha, whatsapp: soDigitos(cli.whatsapp) || soDigitos(cli.telefone), loja: "https://pedidos.bigtricot.com.br" });
 });
 
 // DIAGNÓSTICO do RISCADO da Edição Limitada (HTML, público gated por ?k=). Fica aqui (em
