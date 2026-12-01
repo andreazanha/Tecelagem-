@@ -3,6 +3,7 @@
 // (coluna PRODUCAO lida pela ponte). Aqui a gente só mostra a necessidade. Edição Limitada fica fora.
 import { useEffect, useMemo, useState } from "react";
 import { api, type UnidadePE, type NecessidadeResumo, type OpAberta } from "../api";
+import { abrirPdf } from "../romaneiosUtil";
 
 const STATUS: Record<UnidadePE["status"], { txt: string; cor: string; bg: string }> = {
   zerado_pedido: { txt: "⛔ Zerado — tem pedido", cor: "#991b1b", bg: "#fef2f2" },
@@ -65,7 +66,7 @@ export function ProducaoNecessidade() {
     try {
       const r = await api.gerarPdfs(o.pedido_id);
       const arq = (r.arquivos || []).find((a) => a.tipo === "pronta-entrega") || (r.arquivos || [])[0];
-      if (arq) window.open(arq.url, "_blank"); else setErro("PDF não gerado.");
+      if (arq) await abrirPdf(arq.url, `${arq.tipo}-${o.numero || o.pedido_id}.pdf`); else setErro("PDF não gerado.");
     } catch (e) { setErro((e as Error).message); }
     finally { setOcupado(""); }
   }
