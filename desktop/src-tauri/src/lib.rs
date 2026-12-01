@@ -57,8 +57,12 @@ const NAV_SCRIPT: &str = r#"
     var bar = document.createElement('div');
     bar.style.cssText = 'flex:none;height:46px;background:#17171b;color:#fff;display:flex;align-items:center;gap:8px;padding:0 12px;font:600 13px system-ui,Segoe UI,Arial';
     var titulo = document.createElement('span'); titulo.textContent = 'Visualização'; titulo.style.cssText = 'margin-right:auto;opacity:.85';
-    var fechar = document.createElement('button'); fechar.textContent = '✕ Fechar';
-    fechar.style.cssText = 'background:#d8a24a;color:#17171b;border:0;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer';
+    // Mesmo padrao do botao "Sair" do portal: fundo transparente, borda cinza discreta, texto e icone brancos (amarelo so p/ alerta).
+    var fechar = document.createElement('button'); fechar.type = 'button';
+    fechar.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg><span>Fechar</span>';
+    fechar.style.cssText = 'display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 16px;box-sizing:border-box;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:12px;font:600 13px system-ui,Segoe UI,Arial;cursor:pointer';
+    fechar.addEventListener('mouseenter', function(){ fechar.style.background = 'rgba(255,255,255,.08)'; });
+    fechar.addEventListener('mouseleave', function(){ fechar.style.background = 'transparent'; });
     var ifr = document.createElement('iframe'); ifr.src = url;
     ifr.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
     function sair(){ try{ ov.remove(); }catch(e){} document.removeEventListener('keydown', onKey, true); }
