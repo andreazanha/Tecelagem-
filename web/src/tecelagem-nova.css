@@ -366,3 +366,57 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-dt.tnv-late{ color:var(--red); font-weight:700; }
 tr.s-late td{ background:#fdf3f2; }
 .tnv-sit.def{ color:var(--red); } .tnv-sit.wait{ color:var(--orange); }
+
+/* ---- Expedição: lista simples ---- */
+.tnv-simple{ width:100%; }
+.tnv-simple .r{ text-align:right; }
+.tnv-simple tbody td{ padding:0 10px; height:44px; }
+
+/* ---- Conferência por bipagem (tela cheia): cabeçalho azul-marinho, leitura em destaque, tabela compacta ---- */
+.tnv-cx{ position:fixed; inset:0; z-index:200; display:flex; flex-direction:column; background:var(--ground); font-family:var(--ds-font); color:var(--ink); }
+.tnv-cx .cx-hd{ flex:0 0 auto; background:var(--navy); color:#fff; display:flex; align-items:center; gap:18px; padding:0 16px; min-height:58px; }
+.tnv-cx .cx-hd-l{ display:flex; align-items:baseline; gap:14px; min-width:0; flex:1 1 auto; }
+.tnv-cx .cx-num{ font-size:18px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; }
+.tnv-cx .cx-cli{ font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tnv-cx .cx-fase{ font-size:12px; color:#aeb9cc; white-space:nowrap; }
+.tnv-cx .cx-prog{ flex:0 0 300px; display:flex; flex-direction:column; gap:5px; }
+.tnv-cx .cx-cont{ font-size:13px; font-weight:700; text-align:right; } .tnv-cx .cx-cont.ok{ color:#7ee0a8; }
+.tnv-cx .cx-bar{ height:8px; border-radius:4px; background:#2e4068; overflow:hidden; }
+.tnv-cx .cx-fill{ height:100%; background:var(--orange); transition:width .2s ease; } .tnv-cx .cx-fill.ok{ background:var(--green); }
+.tnv-cx .cx-x{ flex:0 0 auto; width:34px; height:32px; display:flex; align-items:center; justify-content:center; border:0; border-radius:6px; background:transparent; color:#aeb9cc; cursor:pointer; }
+.tnv-cx .cx-x:hover{ background:var(--navy2); color:#fff; }
+.tnv-cx .cx-info{ flex:0 0 auto; display:flex; flex-wrap:wrap; gap:6px 26px; padding:8px 16px; background:var(--surface); border-bottom:1px solid var(--line); font-size:13px; color:var(--muted); }
+.tnv-cx .cx-info b{ color:var(--ink); margin-right:5px; }
+.tnv-cx .cx-body{ flex:1 1 auto; min-height:0; overflow:auto; padding:14px 16px; }
+.tnv-cx .cx-msg{ color:var(--muted); font-size:14px; padding:10px 0; }
+.tnv-cx .cx-scan{ display:flex; gap:10px; margin-bottom:10px; }
+.tnv-cx .cx-input{ flex:1 1 auto; height:56px; box-sizing:border-box; font:inherit; font-size:20px; font-weight:600; padding:0 18px; border:2px solid var(--teal); border-radius:8px; background:#fff; color:var(--ink); box-shadow:0 0 0 3px var(--teal-soft); }
+.tnv-cx .cx-input:focus{ outline:none; border-color:var(--teal-ink); box-shadow:0 0 0 4px var(--teal-line); }
+.tnv-cx .cx-cam{ flex:0 0 auto; height:56px; display:inline-flex; align-items:center; gap:8px; padding:0 18px; font:inherit; font-size:14px; font-weight:600; color:var(--ink2); background:#fff; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+.tnv-cx .cx-cam:hover{ background:var(--ground); } .tnv-cx .cx-cam.on{ background:var(--navy); border-color:var(--navy); color:#fff; }
+.tnv-cx .cx-camera{ margin-bottom:10px; max-width:420px; }
+.tnv-cx .cx-fb{ padding:9px 14px; border-radius:7px; font-size:14px; font-weight:600; margin-bottom:10px; border:1px solid; }
+.tnv-cx .cx-fb.ok{ background:var(--green-soft); border-color:#b6e3c8; color:#12683a; }
+.tnv-cx .cx-fb.aviso{ background:var(--orange-soft); border-color:#f0d3a0; color:var(--ds-orange-ink); }
+.tnv-cx .cx-fb.erro{ background:var(--red-soft); border-color:var(--ds-red-line); color:#a3271f; }
+.tnv-cx .cx-dica{ font-size:12.5px; color:var(--muted); margin-bottom:12px; }
+.tnv-cx .cx-tbl{ width:100%; border-collapse:separate; border-spacing:0; background:#fff; border:1px solid var(--line); font-size:13.5px; }
+.tnv-cx .cx-tbl th{ position:sticky; top:0; background:var(--colh); color:#36414f; font-size:11px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; text-align:left; padding:0 10px; height:34px; border-bottom:1px solid var(--rowline); border-right:1px solid #c2ccd9; }
+.tnv-cx .cx-tbl th.r, .tnv-cx .cx-tbl td.r{ text-align:right; font-variant-numeric:tabular-nums; }
+.tnv-cx .cx-tbl td{ padding:0 10px; height:40px; border-bottom:1px solid var(--rowline); border-right:1px solid var(--colsep); }
+.tnv-cx .cx-tbl tr:not(.cx-det){ cursor:pointer; }
+.tnv-cx .cx-tbl tr.alt td{ background:var(--zebra); }
+.tnv-cx .cx-tbl tr.full td:first-child{ box-shadow:inset 3px 0 0 var(--green); } .tnv-cx .cx-tbl tr.pend td:first-child{ box-shadow:inset 3px 0 0 var(--orange); }
+.tnv-cx .cx-tbl td.b{ font-weight:600; } .tnv-cx .cx-tbl td.mono{ font-variant-numeric:tabular-nums; font-weight:600; }
+.tnv-cx .cx-tbl td.ch{ padding:0; text-align:center; }
+.tnv-cx .cx-chev{ display:inline-flex; color:var(--muted); transition:transform .12s ease; } .tnv-cx .cx-chev.open{ transform:rotate(90deg); }
+.tnv-cx .cx-sit{ font-size:12.5px; font-weight:700; } .tnv-cx .cx-sit.ok{ color:var(--green); } .tnv-cx .cx-sit.pend{ color:var(--orange); }
+.tnv-cx .cx-det td{ background:#f7f9fc; padding:10px 14px 12px 44px; height:auto; }
+.tnv-cx .cx-pecas{ display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:6px 12px; }
+.tnv-cx .cx-peca{ display:flex; align-items:center; gap:10px; font-size:12.5px; padding:5px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+.tnv-cx .cx-peca .n{ color:var(--muted); font-weight:600; min-width:26px; } .tnv-cx .cx-peca .cod{ font-weight:600; font-variant-numeric:tabular-nums; flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; }
+.tnv-cx .cx-peca.on .st{ color:var(--green); font-weight:700; } .tnv-cx .cx-peca.off .st{ color:var(--orange); font-weight:700; }
+.tnv-cx .cx-peca .und{ font:inherit; font-size:12px; font-weight:600; color:var(--red); background:transparent; border:1px solid var(--ds-red-line); border-radius:5px; padding:2px 8px; cursor:pointer; }
+.tnv-cx .cx-ft{ flex:0 0 auto; display:flex; align-items:center; gap:9px; padding:11px 16px; background:#fafbfd; border-top:1px solid var(--line); }
+.tnv-cx .cx-ft .sp{ flex:1; }
+.tnv-cx .cx-ft .tnv-b:disabled{ opacity:.5; cursor:not-allowed; }
