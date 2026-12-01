@@ -10,11 +10,19 @@ import "../tecelagem-nova.css";
 
 const nVar = (gs: GrupoModelo[]) => gs.reduce((a, g) => a + g.itens.length, 0);
 
-export default function ProdutosExclusivos() {
+const CATALOGOS: { nome: string; desc: string; modos?: string[] }[] = [
+  { nome: "Catálogo Interno Big Tricot", desc: "Equipe da Big. Monta pedidos, inclusive de exclusivos e private label." },
+  { nome: "Catálogo do Representante", desc: "Login do representante. Envia o pedido à Big." },
+  { nome: "Catálogo do Cliente", desc: "Um só cadastro e uma só publicação. O representante escolhe o modo ao compartilhar.", modos: ["Somente consulta", "Com montagem de pedido"] },
+];
+
+// gestao=true: é a tela GESTÃO DE CATÁLOGOS (3 catálogos + colunas Interno/Representante/Cliente); a regra de
+// visibilidade é a mesma de sempre (restrito = só Interno). gestao=false: título antigo (mantido por compatibilidade).
+export default function ProdutosExclusivos({ gestao = false }: { gestao?: boolean }) {
   const [itens, setItens] = useState<VisItem[] | null>(null);
   const [erro, setErro] = useState("");
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<"todos" | "restritos" | "publicos">("restritos");
+  const [filtro, setFiltro] = useState<"todos" | "restritos" | "publicos">(gestao ? "todos" : "restritos");
   const [busy, setBusy] = useState("");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
 
@@ -77,10 +85,21 @@ export default function ProdutosExclusivos() {
     <div className="quadro-page tec-nova">
       <div className="tnv tnv-app" style={{ height: "calc(100vh - 150px)" }}>
         <div className="tnv-faixa">
-          <h1>Produtos exclusivos e restritos</h1>
+          <h1>{gestao ? "Gestão de Catálogos" : "Produtos exclusivos e restritos"}</h1>
           <span className="tnv-fsp" />
           <span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span>
         </div>
+        {gestao && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 10, padding: "10px 12px 4px" }}>
+            {CATALOGOS.map((c) => (
+              <div key={c.nome} style={{ border: "1px solid var(--line)", borderRadius: 6, background: "#fff", padding: "8px 12px" }}>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{c.nome}</div>
+                <div style={{ fontSize: 12.5, color: "#6b7686", marginTop: 2 }}>{c.desc}</div>
+                {c.modos && <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>{c.modos.map((m) => <span key={m} style={{ fontSize: 11.5, fontWeight: 700, border: "1px solid var(--line)", borderRadius: 4, padding: "1px 9px" }}>{m}</span>)}</div>}
+              </div>
+            ))}
+          </div>
+        )}
         <div className="tnv-tools">
           <label className="tnv-search"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, nome ou código (inclui as variações)…" /></label>
           <button className="tnv-tbtn" onClick={() => setAbertos(new Set(linhas.map((g) => g.modelo)))}>Expandir todos</button>
@@ -99,7 +118,7 @@ export default function ProdutosExclusivos() {
           <div className="tnv-scroll">
             {erro ? <div className="tnv-vaz2">{erro}</div>
               : !itens ? <div className="tnv-vaz2">Carregando…</div>
-              : <ModelosAgrupados grupos={linhas} abertos={abertosEf} alternar={alternar} busy={busy} onMudar={mudar} onMudarLote={mudarLote}
+              : <ModelosAgrupados grupos={linhas} abertos={abertosEf} alternar={alternar} busy={busy} onMudar={mudar} onMudarLote={mudarLote} tresColunas={gestao}
                   vazio={filtro === "restritos" && !q ? "— nenhum modelo restrito: todos aparecem nos catálogos" : "— nada neste filtro"} />}
           </div>
         </div>
