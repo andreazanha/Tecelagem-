@@ -3671,6 +3671,32 @@ integracao.get("/diag-el", async (c) => {
 // Monta o HTML da loja com os dados injetados. repPortal=true marca a página como
 // "portal do representante" (usado no subdomínio vendas.* pra abrir o login do rep
 // direto na raiz, sem ?rep=1 na URL). Lança erro se não conseguir montar os dados.
+// Tira preço e estoque (nunca vão no HTML/JSON público: vêm de /api/loja/precos e /disponibilidade, só com sessão).
+export function limparPrecosEstoque(produtos: unknown[]): void {
+  for (const p0 of produtos) {
+    const p = p0 as { grupos?: ({ linhas?: Record<string, unknown>[] } & Record<string, unknown>)[] } & Record<string, unknown>;
+    if (!p || typeof p !== "object") continue;
+    delete p.estoque_geral; delete p.estoque; delete p._desc_pct;
+    for (const g of (p.grupos || [])) {
+      if (g && typeof g === "object") delete g.estoque;
+      for (const l of (g.linhas || [])) { if (l && typeof l === "object") { delete l.sul; delete l.norte; delete l.sul0; delete l.norte0; } }
+    }
+  }
+}
+// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno / aguardando) — para o representante autorizado
+// (representantes.ve_exclusivos=1) ver no portal. Só a diferença entre o catálogo completo e o público, sem preço nem estoque.
+export async function dadosExclusivosLoja(env: Env): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown }> {
+  const lista = (d: Record<string, unknown>) => {
+    const el = d.edicao_limitada as { produtos?: unknown[] } | undefined;
+    return [...(Array.isArray(d.produtos) ? (d.produtos as unknown[]) : []), ...(el && Array.isArray(el.produtos) ? el.produtos : [])] as { id?: string }[];
+  };
+  const publico = new Set(lista(await gerarDocSite(env, false)).map((p) => String(p.id)));
+  const cheio = await gerarDocSite(env, true);
+  const extras = lista(cheio).filter((p) => !publico.has(String(p.id)));
+  limparPrecosEstoque(extras);
+  return { produtos: extras, banco_cores: cheio.banco_cores, banco_tamanhos: cheio.banco_tamanhos };
+}
+
 export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
   let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string };
   {

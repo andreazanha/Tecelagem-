@@ -605,6 +605,14 @@ function ModalRep({ edit, setEdit, salvar, salvando }: { edit: Partial<Represent
           <div className="com-sec">Meta</div>
           <label className="campo"><span>Meta mensal (peças)</span><input type="number" step="1" min="0" value={edit.meta_pecas ?? ""} onChange={(e) => set({ meta_pecas: e.target.value === "" ? 0 : Math.max(0, Math.round(Number(e.target.value))) })} placeholder="ex.: 300" /><small className="muted">Quantas peças o representante deve vender no mês. Aparece no acompanhamento e no relatório semanal. Deixe 0 pra sem meta.</small></label>
 
+          <div className="com-sec">Acesso aos produtos</div>
+          <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <input type="checkbox" style={{ marginTop: 3 }} checked={!!(edit.ve_exclusivos ? 1 : 0)} onChange={(e) => set({ ve_exclusivos: e.target.checked ? 1 : 0 })} />
+            <span>Vê produtos <b>exclusivos e private label</b>
+              <small className="muted" style={{ display: "block" }}>Marque para quem precisa enxergar, no portal de vendas, os produtos que ficam escondidos dos representantes (ex.: o dono, que também é representante). Só amplia o que a pessoa vê: vender um exclusivo continua exigindo cliente autorizado.</small>
+            </span>
+          </label>
+
           <div className="com-sec">Acesso aos clientes</div>
           <label style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
             <input type="checkbox" style={{ marginTop: 3 }} checked={!!(edit.ve_todos ? 1 : 0)} onChange={(e) => set({ ve_todos: e.target.checked ? 1 : 0 })} />
