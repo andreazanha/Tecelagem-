@@ -211,6 +211,65 @@
   .pd-act:active{transform:translateY(1px)}
   /* ===== Detalhe do Pedido v2 (layout Big Tricot) ===== */
   #pedModal.pd2mode .sheet{max-width:1120px; inset:3% 2%; background:#fff; border-radius:16px}
+  /* ===== Detalhe do pedido — ÁREA DO REPRESENTANTE (padrão ERP, tabela agrupada por modelo/cor) ===== */
+  #pedModal.rdmode .sheet{max-width:1400px; inset:3% 2%; background:#EEF1F5; border-radius:4px; display:flex; flex-direction:column; overflow:hidden; color:#1F2A3C}
+  .rd-h{flex:0 0 auto; background:#17253F; color:#fff; padding:10px 16px; display:flex; align-items:center; gap:16px; flex-wrap:wrap}
+  .rd-h h1{margin:0; font-size:15px; font-weight:600}
+  .rd-num{font-size:14px; font-weight:600; display:flex; align-items:center; gap:10px}
+  .rd-sit{display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:600; color:#9fb0cc}
+  .rd-sit i{width:7px; height:7px; border-radius:50%; background:#9fb0cc; display:inline-block}
+  .rd-sit.wait{color:#FBBF24} .rd-sit.wait i{background:#FBBF24}
+  .rd-sit.ok{color:#4ADE80} .rd-sit.ok i{background:#4ADE80}
+  .rd-meta{font-size:12px; color:#9fb0cc; margin-left:auto; text-align:right; line-height:1.5}
+  .rd-meta b{color:#e6edf8; font-weight:600}
+  .rd-btn{display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border:1px solid #c4ccd8; background:#fff; color:#1F2A3C; border-radius:4px; font:600 12.5px inherit; cursor:pointer}
+  .rd-btn svg{width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+  .rd-btn.fe{background:transparent; color:#fff; border-color:#4a5d80}
+  .rd-btn.pri{background:#0F766E; border-color:#0F766E; color:#fff}
+  .rd-btn.del{color:#B42318; border-color:#e5b4ae}
+  .rd-corpo{flex:1 1 auto; overflow:auto; padding:12px 16px}
+  .rd-tb{width:100%; border-collapse:collapse; background:#fff; border:1px solid #D9DFE7; font-size:13px}
+  .rd-tb thead th{position:sticky; top:0; z-index:2; background:#E9EDF2; font-size:11.5px; font-weight:600; color:#4b586b; text-align:left; padding:7px 10px; border-bottom:1px solid #D9DFE7; border-right:1px solid #D9DFE7; white-space:nowrap}
+  .rd-tb thead th:last-child{border-right:0}
+  .rd-tb td{padding:5px 10px; border-bottom:1px solid #E6EAF0; border-right:1px solid #EEF1F5; vertical-align:middle}
+  .rd-tb td:last-child{border-right:0}
+  .rd-tb .r{text-align:right; font-variant-numeric:tabular-nums}
+  .rd-tb tr.g td{background:#DDE5EF; font-weight:600; border-bottom:1px solid #D9DFE7; padding:6px 10px; cursor:pointer}
+  .rd-tb tr.g .ch{display:inline-flex; vertical-align:middle; margin-right:6px; transition:transform .12s}
+  .rd-tb tr.g.fech .ch{transform:rotate(-90deg)}
+  .rd-tb tr.g .ch svg{width:14px; height:14px; stroke:#4b586b; fill:none; stroke-width:2.2}
+  .rd-tb tr.g .dot{display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:-1px; margin:0 5px 0 8px; border:1px solid rgba(0,0,0,.15)}
+  .rd-tb tr.g .mut{font-weight:500; color:#6B7686; margin-left:10px}
+  .rd-tb tr.i.z td{background:#F6F8FA}
+  .rd-tb tr.sub td{background:#F1F4F8; font-weight:600; border-bottom:2px solid #D9DFE7}
+  .rd-tb tr.oc{display:none}
+  .rd-th{width:40px; height:40px; border:1px solid #D9DFE7; border-radius:3px; display:flex; align-items:center; justify-content:center; background:#E9EDF2; color:#6B7686; font-weight:700; overflow:hidden; cursor:zoom-in; padding:0}
+  .rd-th img{width:100%; height:100%; object-fit:cover; display:block}
+  .rd-ref{font:600 11.5px ui-monospace,Menlo,Consolas,monospace; color:#4b586b}
+  .rd-kit{display:inline-block; background:#E9EDF2; color:#4b586b; border-radius:3px; font-size:10.5px; font-weight:700; padding:1px 5px; margin-right:6px}
+  .rd-f{flex:0 0 auto; display:flex; align-items:center; gap:10px; background:#fff; border-top:1px solid #D9DFE7; padding:9px 16px; flex-wrap:wrap}
+  .rd-f .st{color:#6B7686; font-size:12.5px}
+  .rd-f .st b{color:#1F2A3C}
+  .rd-f .tot{margin-left:auto; font-size:13px; color:#6B7686}
+  .rd-f .tot b{font-size:18px; color:#1F2A3C; margin-left:6px}
+  .rd-zoom{position:fixed; inset:0; z-index:14000; background:rgba(15,25,45,.6); display:flex; align-items:center; justify-content:center; padding:20px; cursor:zoom-out}
+  .rd-zoom img{max-width:92vw; max-height:90vh; border:1px solid #D9DFE7; background:#fff}
+  @media(max-width:760px){
+    #pedModal.rdmode .sheet{inset:0; border-radius:0; max-width:none}
+    .rd-meta{margin-left:0; text-align:left; width:100%}
+    .rd-tb .hm{display:none}
+    .rd-tb{table-layout:auto}
+    .rd-tb colgroup{display:none}
+    .rd-tb{font-size:12px}
+    .rd-tb thead th{font-size:10.5px}
+    .rd-th{width:28px; height:28px}
+    .rd-tb td,.rd-tb thead th{padding:4px 4px}
+    .rd-tb td.r{white-space:nowrap}
+    .rd-corpo{padding:8px}
+    .rd-tb td,.rd-tb thead th{padding:5px 6px}
+    .rd-btn{flex:1; justify-content:center; white-space:nowrap; padding:0 8px}
+    .rd-f .tot{margin-left:0; width:100%}
+  }
   /* Janelas de aviso/confirmação padrão (substituem alert/confirm nativos) */
   .btdlg-bg{position:fixed;inset:0;z-index:13000;background:rgba(15,25,45,.45);display:flex;align-items:center;justify-content:center;padding:16px}
   .btdlg{width:460px;max-width:94vw;background:#fff;border-radius:4px;box-shadow:0 12px 40px rgba(15,25,45,.35);overflow:hidden;font-family:inherit;color:#1F2A3C}
@@ -1949,6 +2008,52 @@ table.ec-fix{table-layout:fixed}
         '<div class="pd2-foot-c">Total do pedido <b>'+brl(total)+'</b></div>'+
         '<div class="pd2-foot-r">'+(o.botoes||'')+'</div></div>';
   }
+  // REPRESENTANTE: mesma informação, no padrão ERP (tabela única agrupada por modelo/cor; o cliente mantém o layout próprio).
+  var RD_CHEV='<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
+  var RD_IC={pdf:'<path d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16"/>',ed:'<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',ok:'<path d="m5 12 5 5 9-10"/>',del:'<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',x:'<path d="M18 6 6 18M6 6l12 12"/>'};
+  function rdBtn(cls,ic,txt,on){ return '<button type="button" class="rd-btn '+cls+'" onclick="'+on+'"><svg viewBox="0 0 24 24">'+RD_IC[ic]+'</svg>'+txt+'</button>'; }
+  function __pedSheetRepHTML(o){
+    var grupos=__grpModeloCor(o.itens), totalQtd=0, totalCalc=0, nz=0, mob=false; try{ mob=window.matchMedia("(max-width:760px)").matches; }catch(e){}   /* celular: colunas Ref./Unit./Cor somem, o colspan acompanha */
+    var linhasHtml=grupos.map(function(g,gi){
+      var sub=0, qg=0, rows='';
+      g.itens.forEach(function(it){
+        var pe=__prodDoRef(it.ref); var kit=__ehKit(it,pe);
+        var q=Number(it.qtd)||0, u=Number(it.valor_unit)||0, tt=q*u; sub+=tt; qg+=q; totalQtd+=q;
+        var tp=__tipoPeca(it.ref), raw=String(it.tamanho||it.descricao||"");
+        var enchM=raw.match(/\(\s*(com|sem)\s+enchimento\s*\)/i), enchTxt=enchM?(" · "+enchM[1].toLowerCase()+" enchimento"):"";
+        var tam = kit ? (__descKit(raw)+enchTxt) : (tp ? (tp+(it.tamanho?(" · "+it.tamanho):"")) : (it.tamanho||it.descricao||"—"));
+        nz++;
+        var th='<span class="rd-th" onclick="__rdZoom(this)" data-src="'+esc(g.foto||"")+'">'+(g.foto?'<img src="'+esc(g.foto)+'" loading="lazy" onerror="this.remove()">':esc(String(g.modelo||"?").slice(0,1)))+'</span>';
+        rows+='<tr class="i g'+gi+(nz%2?'':' z')+'"><td>'+th+'</td><td class="rd-ref hm">'+esc(String(it.ref||""))+'</td><td>'+(kit?'<span class="rd-kit">Kit</span>':'')+esc(g.modelo)+'</td><td class="hm">'+esc(g.cor||"—")+'</td><td>'+esc(tam)+'</td><td class="r">'+q+'</td><td class="r hm">'+brl(u)+'</td><td class="r">'+brl(tt)+'</td></tr>';
+      });
+      totalCalc+=sub;
+      var cabec='<tr class="g" data-g="'+gi+'" onclick="__rdToggle('+gi+')"><td colspan="'+(mob?5:8)+'"><span class="ch">'+RD_CHEV+'</span>'+esc(g.modelo)+'<span class="dot" style="background:'+esc(g.hex||"#ccc")+'"></span>'+esc(String(g.cor||"").toUpperCase())+'<span class="mut">'+g.itens.length+(g.itens.length===1?' item':' itens')+' · '+qg+(qg===1?' peça':' peças')+' · subtotal '+brl(sub)+'</span></td></tr>';
+      var subl='<tr class="sub g'+gi+'"><td colspan="'+(mob?3:5)+'" class="r">Subtotal do modelo</td><td class="r">'+qg+'</td>'+(mob?'':'<td></td>')+'<td class="r">'+brl(sub)+'</td></tr>';
+      return cabec+rows+subl;
+    }).join("");
+    var total=(o.total!=null?Number(o.total):totalCalc);
+    var sitCls=(o.badgeCls==='ok')?'ok':(o.badgeCls==='wait')?'wait':'';
+    var tabela=grupos.length?('<table class="rd-tb"><colgroup><col style="width:62px"><col class="hm" style="width:110px"><col><col class="hm" style="width:150px"><col style="width:150px"><col style="width:80px"><col class="hm" style="width:120px"><col style="width:130px"></colgroup>'+
+      '<thead><tr><th>Foto</th><th class="hm">Referência</th><th>Modelo</th><th class="hm">Cor</th><th>Tamanho</th><th class="r">Qtd.</th><th class="r hm">Valor unit.</th><th class="r">Valor total</th></tr></thead><tbody>'+linhasHtml+'</tbody></table>'):'<div style="color:#6B7686;padding:24px">Sem itens.</div>';
+    return '<div class="rd-h"><h1>Detalhes do pedido</h1>'+
+        '<span class="rd-num">'+esc(o.numeroTxt||('Pedido nº '+o.numero))+' <span class="rd-sit '+sitCls+'"><i></i>'+esc(o.statusLabel||"")+'</span></span>'+
+        '<span class="rd-meta"><b>'+esc(o.cliente||"")+'</b>'+(o.cnpj?(' · CNPJ '+esc(o.cnpj)):'')+'<br>'+esc(o.data||"")+(o.expira?(' · '+esc(o.expira)):'')+'</span>'+
+        rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'+
+      '<div class="rd-corpo">'+tabela+'</div>'+
+      '<div class="rd-f"><span class="st"><b>'+grupos.length+'</b> '+(grupos.length===1?'modelo':'modelos')+' · <b>'+totalQtd+'</b> peças</span>'+
+        '<span class="tot">Total do pedido <b>'+brl(total)+'</b></span>'+(o.botoes||'')+'</div>';
+  }
+  window.__rdToggle=function(gi){
+    var h=document.querySelector('.rd-tb tr.g[data-g="'+gi+'"]'); if(!h) return;
+    var fech=h.classList.toggle("fech");
+    var rs=document.querySelectorAll('.rd-tb tr.g'+gi); for(var k=0;k<rs.length;k++) rs[k].classList.toggle("oc",fech);
+  };
+  window.__rdZoom=function(el){
+    var s=el&&el.getAttribute("data-src"); if(!s) return;
+    var z=document.createElement("div"); z.className="rd-zoom"; z.innerHTML='<img src="'+esc(s)+'" alt="">';
+    z.addEventListener("click",function(){ try{ document.body.removeChild(z); }catch(e){} });
+    document.body.appendChild(z);
+  };
   window.__pd2Toggle=function(gi){ var el=document.getElementById("pd2c-"+gi); if(el) el.classList.toggle("closed"); };
   // CLIENTE: abre a janela do pedido selecionado.
   window.__abrirPedido=function(ix){
@@ -1972,7 +2077,7 @@ table.ec-fix{table-layout:fixed}
     });
     var m=document.getElementById("pedModal"); m.classList.add("pd2mode","show"); document.body.style.overflow="hidden";
   };
-  window.__fecharPed=function(){ document.getElementById("pedModal").classList.remove("show","pd2mode"); document.body.style.overflow="hidden"; };
+  window.__fecharPed=function(){ document.getElementById("pedModal").classList.remove("show","pd2mode","rdmode"); document.body.style.overflow="hidden"; };
   // Baixa o PDF do pedido DIRETO (dl=1 → attachment), sem abrir visualizador/impressora.
   window.baixarPedidoPdf=function(id){
     abrirPdfPedido(id);  /* fetch→blob em aparelho de toque (funciona no iframe do iPhone, leva a sessão) */
@@ -3107,27 +3212,29 @@ table.ec-fix{table-layout:fixed}
   // itens por modelo/cor/tamanho com valor unitário e total, total no rodapé e ações.
   window.__repAbrirPedido=function(id){
     var sheet=document.getElementById("pedSheet");
-    var m=document.getElementById("pedModal"); m.classList.add("pd2mode","show"); document.body.style.overflow="hidden";
-    sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()" aria-label="Fechar">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Carregando…</div></div>';
+    var m=document.getElementById("pedModal"); m.classList.remove("pd2mode"); m.classList.add("rdmode","show"); document.body.style.overflow="hidden";
+    sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Carregando…</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>';
     fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
-      .then(function(d){ if(!d||!d.ok){ sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Não consegui carregar os itens.</div></div>'; return; } sheet.innerHTML=__repPedSheetHtml(d,id); })
-      .catch(function(){ sheet.innerHTML='<div class="pd2-top"><div class="pd2-title">Detalhe do Pedido</div><button class="pd2-x" onclick="__fecharPed()">✕</button></div><div class="pd2-scroll"><div class="rep-vazio" style="padding:24px">Sem conexão. Tente de novo.</div></div>'; });
+      .then(function(d){ if(!d||!d.ok){ sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Não consegui carregar os itens.</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'; return; } sheet.innerHTML=__repPedSheetHtml(d,id); })
+      .catch(function(){ sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Sem conexão. Tente de novo.</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'; });
   };
   function __repPedSheetHtml(d,id){
     // Mesmo padrão do cliente: só 'aprovado' (Confirmado) leva o selo verde com ✓.
     // 'syntech' (Aguardando aprovação) fica neutro, igual o cliente.
     var badge = (d.status==='aprovado')?'ok' : (d.status==='erro'||d.status==='espera')?'wait' : 'info';
     REP_DET={id:id,cliente:d.cliente||'',total:d.total,pecas:(d.itens||[]).reduce(function(s,i){return s+(Number(i.qtd)||0);},0)};
-    var botoes='<button class="pd2-pdf" onclick="__repPedPdf(\''+esc(id)+'\')">⬇ Baixar PDF</button>';
-    if(d.editavel){ botoes+='<button class="pd2-act" onclick="__fecharPed();__repReabrir(\''+esc(id)+'\')">✏️ Reabrir</button>'+
-      '<button class="pd2-act go" onclick="__repPedEnviar(\''+esc(id)+'\',\''+(d.forma?"1":"")+'\')">✅ Enviar à Big</button>'+
-      '<button class="pd2-act del" onclick="__repPedExcluir(\''+esc(id)+'\')">Excluir</button>'; }
+    var botoes=rdBtn('','pdf','Baixar PDF','__repPedPdf(\''+esc(id)+'\')');
+    if(d.editavel){ botoes+=rdBtn('','ed','Reabrir','__fecharPed();__repReabrir(\''+esc(id)+'\')')+
+      rdBtn('pri','ok','Enviar à Big','__repPedEnviar(\''+esc(id)+'\',\''+(d.forma?"1":"")+'\')')+
+      rdBtn('del','del','Excluir','__repPedExcluir(\''+esc(id)+'\')'); }
+    var pl=null; try{ for(var q=0;q<REP_PED_LISTA.length;q++){ if(String(REP_PED_LISTA[q].id)===String(id)){ pl=REP_PED_LISTA[q]; break; } } }catch(e){}
+    var expTxt=(pl&&pl.status==="espera")?__expiraTxt(pl.expira_em):"";
     // Depois que o pedido foi pro Syntech ('syntech' = "Enviado para a Big Tricot"), o rep NÃO
     // vê mais Aprovar/Cancelar — cancelar aqui não cancelaria no Syntech. Fica só o Baixar PDF.
     // (Quem aprova é a Big, no Syntech. O envio do rep é o botão "✅ Enviar à Big" acima.)
-    return __pedSheetHTML({
-      numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge,
+    return __pedSheetRepHTML({
+      numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge, expira:(expTxt?('reserva expira em '+expTxt):''),
       cliente:d.cliente||'', cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data),
       itens:d.itens||[], total:d.total, botoes:botoes
     });
