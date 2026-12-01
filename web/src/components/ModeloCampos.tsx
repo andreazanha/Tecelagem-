@@ -5,6 +5,9 @@ import { api, type LojaImagemProduto, type CatalogoProdutoExtra } from "../api";
 import { dialog } from "../ds/dialog";
 import { modeloDe } from "./useVisibilidade";
 
+// Modelo de um produto do catálogo: se o id é de um modelo AGRUPADO à mão (ex.: "cl1090-"), ele é o próprio modelo.
+export const modeloDoId = (id: string, agrupados?: Set<string>): string => (agrupados && agrupados.has(String(id).toLowerCase()) ? String(id).toLowerCase() : modeloDe(id));
+
 // Lê a lista de produtos do catálogo com fotos/cores (uma vez) e entrega os de um modelo.
 export function useFotosLoja() {
   const [prods, setProds] = useState<LojaImagemProduto[] | null>(null);
@@ -13,7 +16,7 @@ export function useFotosLoja() {
   useEffect(carregar, []);
   return { prods, erro, recarregar: carregar };
 }
-export const prodsDoModelo = (prods: LojaImagemProduto[] | null, modelo: string) => (prods || []).filter((p) => modeloDe(p.id) === modelo);
+export const prodsDoModelo = (prods: LojaImagemProduto[] | null, modelo: string, agrupados?: Set<string>) => (prods || []).filter((p) => modeloDoId(p.id, agrupados) === modelo);
 
 function Foto({ url, onTrocar, onRemover, rotulo, hex }: { url: string; onTrocar: (f: File) => void; onRemover?: () => void; rotulo: string; hex?: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -67,10 +70,10 @@ export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[];
   );
 }
 
-export function DescricaoModelo({ modelo }: { modelo: string }) {
+export function DescricaoModelo({ modelo, agrupados }: { modelo: string; agrupados?: Set<string> }) {
   const [lista, setLista] = useState<CatalogoProdutoExtra[] | null>(null);
   const [msg, setMsg] = useState("");
-  useEffect(() => { api.catalogoProdutosExtra().then((r) => setLista(r.filter((p) => modeloDe(p.id) === modelo))).catch(() => setLista([])); }, [modelo]);
+  useEffect(() => { api.catalogoProdutosExtra().then((r) => setLista(r.filter((p) => modeloDoId(p.id, agrupados) === modelo))).catch(() => setLista([])); }, [modelo]);
   async function salvar(p: CatalogoProdutoExtra, texto: string) {
     if (texto.trim() === (p.extra_texto || "").trim()) return;
     try { await api.produtoExtraSalvar(p.id, p.extra_video || "", texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
