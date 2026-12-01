@@ -352,3 +352,16 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-parc-ck.on{ border-color:var(--teal); background:var(--teal); }
 .tnv-parc-ck.done{ border-color:var(--green); background:var(--green); }
 .tnv-parc-f{ gap:8px; }
+
+/* ---- Costura: filtro das costureiras (SEMPRE em uma linha; rolagem horizontal se faltar espaço) ---- */
+.tnv-cfil-wrap{ flex:0 0 auto; background:var(--surface); border:1px solid var(--line); border-top:0; padding:8px 12px; }
+.tnv-cfil{ display:flex; flex-wrap:nowrap; gap:8px; overflow-x:auto; overflow-y:hidden; padding-bottom:2px; scrollbar-width:thin; }
+.tnv-cchip{ flex:0 0 auto; width:168px; height:36px; box-sizing:border-box; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:0 12px; border:1px solid var(--line); border-radius:7px; background:var(--surface); font:inherit; font-size:13px; font-weight:600; color:var(--ink2); cursor:pointer; white-space:nowrap; }
+.tnv-cchip:hover{ background:var(--ground); }
+.tnv-cchip .nm{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tnv-cchip .ct{ flex:0 0 auto; min-width:26px; text-align:center; font-size:13px; font-weight:700; color:var(--ink); background:var(--ground); border:1px solid var(--line); border-radius:5px; padding:0 7px; line-height:20px; }
+.tnv-cchip.on{ background:var(--navy); border-color:var(--navy); color:#fff; }
+.tnv-cchip.on .ct{ color:#fff; background:#2e4068; border-color:#39496b; }
+.tnv-ki.static{ cursor:default; } .tnv-ki.static:hover{ background:transparent; }
+.tnv-dt.tnv-late{ color:var(--red); font-weight:700; }
+tr.s-late td{ background:#fdf3f2; }

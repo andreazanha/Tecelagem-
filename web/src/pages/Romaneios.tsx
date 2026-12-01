@@ -170,7 +170,8 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   const [ok, setOk] = useState("");
   // Confirmação de geração: só gera DEPOIS de imprimir (sem imprimir, nada é registrado).
   const [confirmar, setConfirmar] = useState(false);
-  const [impresso, setImpresso] = useState(false);
+  const [impresso, setImpresso] = useState(false); // impressão SOLICITADA (o sistema não enxerga a impressora)
+  const [impConfirmada, setImpConfirmada] = useState(false); // operador confirmou que imprimiu
   const [editando, setEditando] = useState(false);
   // itens editáveis + cadastros (para valores ao adicionar)
   const [serv, setServ] = useState<ServEdit[]>([]);
@@ -341,7 +342,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
             <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false)}>
               {gerando === "ver" ? "Abrindo…" : "Visualizar PDF"}
             </button>
-            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => { setImpresso(false); setConfirmar(true); }}>
+            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => { setImpresso(false); setImpConfirmada(false); setConfirmar(true); }}>
               {gerando === "gerar" ? "Gerando…" : "Gerar romaneio"}
             </button>
           </div>
@@ -353,16 +354,22 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
             <div className="ds-pw-t"><span className="ds-pw-tt">Confirmar geração do romaneio</span></div>
             <div className="ds-pw-sub">Romaneio Nº <b>{pedido.numero}</b> · {pedido.cliente_nome}</div>
             <div className="ds-pw-b">
-              <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Imprima o romaneio antes de gerar. Sem imprimir, o romaneio <b>não é gerado</b>.</p>
-              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: impresso ? "var(--ds-green)" : "var(--ds-orange-ink)" }}>{impresso ? "Impressão feita — pode confirmar." : "Ainda não impresso."}</p>
+              <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Para concluir a geração do romaneio, é necessário realizar a impressão.</p>
+              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: impConfirmada ? "var(--ds-green)" : impresso ? "var(--ds-blue)" : "var(--ds-orange-ink)" }}>{impConfirmada ? "Impressão confirmada" : impresso ? "Impressão solicitada" : "Aguardando impressão"}</p>
+              {impresso && !impConfirmada && (
+                <div style={{ marginTop: 10 }}>
+                  <p style={{ margin: "0 0 8px", fontSize: 13, color: "var(--ds-muted)" }}>O sistema não consegue verificar a impressão física. Confirme que o romaneio foi impresso.</p>
+                  <button className="ds-btn ds-sm ds-out" onClick={() => setImpConfirmada(true)}>Confirmo que foi impresso</button>
+                </div>
+              )}
               {erro && <div className="ds-pw-erro">{erro}</div>}
             </div>
             <div className="ds-df">
               <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => setConfirmar(false)}>Cancelar</button>
-              <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false, { onImprimir: () => setImpresso(true) })}>
+              <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => { setImpConfirmada(false); gerar(false, { onImprimir: () => setImpresso(true) }); }}>
                 {gerando === "ver" ? "Abrindo…" : "Imprimir romaneio"}
               </button>
-              <button className="ds-btn ds-pri" disabled={!impresso || !!gerando} onClick={async () => { await gerar(true, { abrir: false }); setConfirmar(false); }}>
+              <button className="ds-btn ds-pri" disabled={!impConfirmada || !!gerando} onClick={async () => { await gerar(true, { abrir: false }); setConfirmar(false); }}>
                 {gerando === "gerar" ? "Gerando…" : "Confirmar e gerar"}
               </button>
             </div>
