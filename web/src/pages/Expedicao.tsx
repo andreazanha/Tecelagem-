@@ -84,7 +84,7 @@ export function Expedicao() {
           <div className="tnv-scroll">
             <table className="tnv-grid tnv-simple">
               <colgroup>
-                <col style={{ width: "150px" }} /><col /><col style={{ width: "110px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: "200px" }} />
+                <col style={{ width: "150px" }} /><col /><col style={{ width: "110px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: "230px" }} />
               </colgroup>
               <thead>
                 <tr>
