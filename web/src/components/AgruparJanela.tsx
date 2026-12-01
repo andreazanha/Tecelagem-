@@ -1,0 +1,59 @@
+// AGRUPAR PRODUTOS (Gestão de Catálogos): junta códigos que não se ligam sozinhos pelo número do modelo
+// (ex.: 6644 capa de almofada + 6645 peseira da Paola) em UM modelo — na Gestão e no catálogo (um cartão só).
+// Só organização: não altera cadastros do Syntech, fotos, descrições nem visibilidade.
+import { useMemo, useState } from "react";
+import { api } from "../api";
+import { dialog } from "../ds/dialog";
+import type { GrupoModelo } from "./ModelosAgrupados";
+
+export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: GrupoModelo[]; onFechar: () => void; onFeito: () => void }) {
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [nome, setNome] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lista = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return grupos.filter((g) => !g.itens.some((i) => i.fora_padrao) && (!t || g.nome.toLowerCase().includes(t) || g.modelo.includes(t) || g.itens.some((i) => i.refs.some((r) => r.toLowerCase().includes(t)))));
+  }, [grupos, q]);
+  const alterna = (m: string) => setSel((s) => { const n = new Set(s); if (n.has(m)) n.delete(m); else n.add(m); return n; });
+  async function agrupar() {
+    const bases = grupos.filter((g) => sel.has(g.modelo)).flatMap((g) => g.itens.map((i) => i.base));
+    if (bases.length < 2) { dialog.avisar("Escolha mais produtos", "Marque pelo menos 2 produtos para agrupar."); return; }
+    if (!(await dialog.confirmar({ titulo: `Agrupar ${sel.size} produtos em "${nome.trim()}"?`, texto: "Eles passam a aparecer como UM modelo na Gestão e num cartão só no catálogo. Não muda nada no Syntech, nas fotos nem na visibilidade. Dá para separar depois.", okLabel: "Agrupar" }))) return;
+    setBusy(true);
+    try {
+      const r = await api.visAgrupar(bases, nome.trim());
+      if (!r.ok) { dialog.erro("Não consegui agrupar.", r.msg || r.error || ""); return; }
+      onFeito(); onFechar();
+    } catch (e) { dialog.erro("Não consegui agrupar.", (e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="gc-win" style={{ width: "min(760px,96vw)", height: "min(640px,92vh)" }} role="dialog" aria-label="Agrupar produtos">
+        <div className="gc-wh"><b>Agrupar produtos</b><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
+        <div style={{ padding: "12px 16px", flex: "none" }}>
+          <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os produtos que são o mesmo modelo (por exemplo, a capa e a peseira da mesma coleção) e dê um nome.</div>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto por nome ou código…" style={{ height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" }} />
+        </div>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", borderTop: "1px solid var(--ds-line)" }}>
+          {lista.map((g) => (
+            <label key={g.modelo} style={{ display: "flex", alignItems: "center", gap: 10, height: 40, padding: "0 16px", borderBottom: "1px solid #eef1f5", cursor: "pointer", background: sel.has(g.modelo) ? "var(--ds-teal-soft)" : undefined }}>
+              <input type="checkbox" checked={sel.has(g.modelo)} onChange={() => alterna(g.modelo)} />
+              <b style={{ width: 90, fontSize: 13.5 }}>{g.modelo}</b>
+              <span style={{ flex: 1, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.itens[0].nome}</span>
+              <span style={{ color: "var(--ds-muted)", fontSize: 12.5 }}>{g.itens.length} {g.itens.length === 1 ? "código" : "códigos"}</span>
+            </label>
+          ))}
+          {lista.length === 0 && <div className="gc-vazio">Nada encontrado.</div>}
+        </div>
+        <div className="gc-wf">
+          <input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Nome do modelo agrupado (ex.: PAOLA)" style={{ height: 32, width: 300, border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14 }} />
+          <span style={{ fontSize: 13 }}>{sel.size} selecionados</span><span className="sp" />
+          <button type="button" className="ds-btn ds-sec" onClick={onFechar}>Cancelar</button>
+          <button type="button" className="ds-btn ds-pri" disabled={busy || sel.size < 2 || !nome.trim()} onClick={agrupar}>Agrupar</button>
+        </div>
+      </div>
+    </div>
+  );
+}

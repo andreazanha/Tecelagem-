@@ -8,6 +8,7 @@ import FotosAba from "./FotosAba";
 import CategoriasAba from "./CategoriasAba";
 import BannersAba from "./BannersAba";
 import CatalogoConfig from "../components/CatalogoConfig";
+import AgruparJanela from "../components/AgruparJanela";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import FichaModelo from "../components/FichaModelo";
 import VisibilidadeAba from "./VisibilidadeAba";
@@ -35,6 +36,7 @@ export default function GestaoCatalogos() {
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [ficha, setFicha] = useState<string | null>(null);
+  const [agrupando, setAgrupando] = useState(false);
   const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
 
   const q = busca.trim().toLowerCase();
@@ -83,6 +85,7 @@ export default function GestaoCatalogos() {
                 <button key={k} type="button" className={"gc-chip " + c + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>{nm} <b>{v.itens ? n : "…"}</b></button>
               ))}
               <button type="button" className="gc-chip" style={{ minWidth: 132, justifyContent: "center" }} onClick={() => setAbertos(tudo ? new Set() : new Set(linhas.map((g) => g.modelo)))}>{tudo ? "Recolher todos" : "Expandir todos"}</button>
+              <button type="button" className="gc-chip" title="Juntar produtos que são o mesmo modelo" onClick={() => setAgrupando(true)}>Agrupar produtos</button>
               <span className="gc-leg">
                 <span><i className="gc-vi ok" style={{ width: 20, height: 20, fontStyle: "normal" }}>✓</i> Publicado</span>
                 <span><i className="gc-vi no" style={{ width: 20, height: 20, fontStyle: "normal" }}>—</i> Oculto</span>
@@ -107,6 +110,7 @@ export default function GestaoCatalogos() {
         )}
       </div>
       {fichaG && <FichaModelo g={fichaG} v={v} onFechar={() => setFicha(null)} />}
+      {agrupando && <AgruparJanela grupos={grupos} onFechar={() => setAgrupando(false)} onFeito={v.carregar} />}
       {cfgCat && <CatalogoConfig inicial={cfgCat} onFechar={() => setCfgCat(null)} irAba={setAba} />}
     </div>
   );

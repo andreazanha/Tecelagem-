@@ -1507,6 +1507,8 @@ export const api = {
   visRestricaoListar: (modelo: string) => fetch(`/api/visibilidade/restricao?modelo=${encodeURIComponent(modelo)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string }[] }>(r)),
   visRestricaoSalvar: (modelo: string, cliente_id: string, remover = false) => jsonPost("/api/visibilidade/restricao", { modelo, cliente_id, remover }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
+  visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
+  visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeLiberar: (modelo: string, aguardar = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
   visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
@@ -2519,4 +2521,4 @@ export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number 
 export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
 export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
-export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };

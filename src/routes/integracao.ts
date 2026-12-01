@@ -2700,6 +2700,16 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   const normTam = (t: unknown): TamIn => (typeof t === "string"
     ? { medida: t }
     : { medida: String((t as TamIn)?.medida || (t as TamIn)?.tamanho || "").trim(), tamanho: (t as TamIn)?.tamanho, atacado: Number((t as TamIn)?.atacado) || 0, varejo: Number((t as TamIn)?.varejo) || 0 });
+  // AGRUPAMENTO MANUAL (Gestão de Catálogos): códigos escolhidos viram UM produto no catálogo (um cartão, com grupos por tipo).
+  const agrupaCat = new Map<string, { modelo: string; nome: string }>();
+  try { for (const r of (await env.DB.prepare("SELECT base, modelo, nome FROM catalogo_agrupa").all<{ base: string; modelo: string; nome: string | null }>()).results || []) agrupaCat.set(String(r.base).toLowerCase(), { modelo: String(r.modelo), nome: String(r.nome || "") }); } catch { /* sem agrupamento */ }
+  const letraDoProduto = (p: { nome?: string | null; classe?: string | null }): string => {
+    const n = String(p.nome || "").toUpperCase(), c = String(p.classe || "").toUpperCase();
+    if (/\bPES\b|PESEIRA|MANTA/.test(n)) return "P";
+    if (c.includes("CAPA") || /\bCAPA\b/.test(n)) return "C";
+    if (/\bALM\b|ALMOFADA/.test(n)) return "A";
+    return "";
+  };
   const variacoes: Variacao[] = prods.map((p) => {
     const cores = ((): { nome?: string; hex?: string }[] => { try { return JSON.parse(p.cores || "[]"); } catch { return []; } })();
     const tamanhos = ((): TamIn[] => { try { const a = JSON.parse(p.tamanhos || "[]"); return (Array.isArray(a) ? a : []).map(normTam).filter((x) => x.medida); } catch { return []; } })();
@@ -2713,7 +2723,8 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
       const norte = Math.round(base * (1 + markupNorte / 100) * 100) / 100;
       return { id: `${p.ref}-${idTam(t.medida)}`, cod: p.ref, id_tamanho: idTam(t.medida), sul, norte };
     });
-    return { ref: p.ref, base: baseCod(p.ref), letra: tipoLetra(p.ref), nomeModelo: nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
+    const agr = agrupaCat.get(baseCod(p.ref).toLowerCase());
+    return { ref: p.ref, base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
   });
 
   // agrupa as variações (A/C/P) por modelo (código base)

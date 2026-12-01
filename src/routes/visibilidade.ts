@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -48,10 +48,12 @@ visibilidade.get("/", async (c) => {
   }
   for (const m of marcas) { const b = String(m.ref).toLowerCase(); if (!mapa.has(b)) mapa.set(b, { base: b, nome: "(código sem produto no Syntech)", grupo: "", refs: [], modelo: modeloDe(b), classes: new Set<string>(), tamanhos: new Set<string>() }); }
   const aguard = new Set(await refsAguardando(c.env));
+  const agrupa = await carregarAgrupa(c.env);
   const itens = [...mapa.values()].map((x) => {
+    const ag = agrupa.get(x.base.replace(/[a-z]+$/, "") || x.base);
     const m = marca.get(x.base);
     const vis = m ? m.visibilidade : (x.auto ? "exclusivo" : "publico");
-    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: x.modelo, classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (x.plain || limpaNome(x.nome) || x.nome), fora_padrao: !!x.fora, aguardando: x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
+    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: ag ? ag.modelo : x.modelo, agrupado: !!ag, classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (ag && ag.nome ? ag.nome : (x.plain || limpaNome(x.nome) || x.nome)), fora_padrao: !!x.fora, aguardando: x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
   }).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   // Situação da ficha comercial por MODELO (foto, texto, categoria, coleção) + listas de categorias/coleções.
   const fichas: Record<string, { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null }> = {};
@@ -67,10 +69,43 @@ visibilidade.get("/", async (c) => {
   return c.json({ itens, fotos_base: fotosBase, ponte, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
 });
 
+// AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
+// (ou o grupo que um deles já tenha). Só organização: não altera cadastros do Syntech, fotos, descrições nem visibilidade.
+visibilidade.post("/agrupar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ bases?: string[]; nome?: string }>().catch(() => ({} as { bases?: string[]; nome?: string }));
+  const bases = [...new Set((Array.isArray(b.bases) ? b.bases : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))];
+  const nome = String(b.nome || "").trim().slice(0, 80);
+  if (bases.length < 2) return c.json({ error: "poucos", msg: "Escolha pelo menos 2 produtos para agrupar." }, 400);
+  if (!nome) return c.json({ error: "nome", msg: "Dê um nome ao modelo agrupado." }, 400);
+  if (bases.some((x) => x.startsWith("fora:") || /\s/.test(x))) return c.json({ error: "fora_padrao", msg: "Código fora do padrão não pode ser agrupado." }, 400);
+  const atual = await carregarAgrupa(c.env);
+  const existente = bases.map((x) => atual.get(x)?.modelo).find(Boolean);
+  const alvo = existente || [...bases].sort((x, y) => x.localeCompare(y, "pt", { numeric: true }))[0];
+  const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
+  // quem já estava num grupo com o mesmo alvo mantém; os de OUTRO grupo também passam para o alvo
+  const juntar = new Set(bases);
+  for (const [bs, v] of atual) if (bases.some((x) => atual.get(x)?.modelo === v.modelo)) juntar.add(bs);
+  const stmts = [...juntar].map((x) => c.env.DB.prepare("INSERT INTO catalogo_agrupa (base, modelo, nome, criado_em, criado_por) VALUES (?,?,?,datetime('now'),?) ON CONFLICT(base) DO UPDATE SET modelo=excluded.modelo, nome=excluded.nome").bind(x, alvo, nome, quem));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, modelo: alvo, n: juntar.size });
+});
+visibilidade.post("/desagrupar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ base?: string }>().catch(() => ({} as { base?: string }));
+  const base = String(b.base || "").trim().toLowerCase();
+  if (!base) return c.json({ error: "base_invalida" }, 400);
+  await c.env.DB.prepare("DELETE FROM catalogo_agrupa WHERE base=?").bind(base).run();
+  // se sobrou só UM código no grupo, desfaz o grupo inteiro (agrupar de 1 não faz sentido)
+  await c.env.DB.prepare("DELETE FROM catalogo_agrupa WHERE modelo IN (SELECT modelo FROM catalogo_agrupa GROUP BY modelo HAVING COUNT(*) < 2)").run();
+  return c.json({ ok: true });
+});
+
 // LIBERAR / VOLTAR A AGUARDAR um MODELO (todos os códigos dele) para os catálogos externos. Só Master.
 async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo: string): Promise<string[]> {
   const todos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || [];
-  return todos.map((r) => String(r.ref)).filter((r) => modeloDe(r) === modelo);
+  const agr = await carregarAgrupa(c.env);
+  return todos.map((r) => String(r.ref)).filter((r) => (agr.get(baseDoRef(r))?.modelo ?? modeloDe(r)) === modelo);
 }
 visibilidade.post("/liberar", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
