@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -14,9 +14,9 @@ const VALIDAS = new Set(["publico", "exclusivo", "private_label", "interno"]);
 // (ED = edição limitada, KT = insumo de kit, KC/KA/QC/QA/MC/MA = kits prontos) e fica com o número.
 // 1092A / 1092C / ED1092-A / KT1092-A / KC1092-1 → modelo "1092". Sem número no começo → o próprio código.
 const foraPadrao = (ref: string) => /\s/.test(String(ref || ""));
-const modeloDe = (ref: string) => { if (foraPadrao(ref)) return "fora:" + String(ref || "").trim().toLowerCase(); const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
+const modeloDe = (ref: string) => { if (foraPadrao(ref)) return "fora:" + String(ref || "").trim().toLowerCase(); if (codigoAvulso(ref)) return String(ref || "").trim().toLowerCase(); const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
 const limpaNome = (n: string) => String(n || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|PESEIRA E MANTA|KITS?)\s+/i, "").replace(/\s+(KING|QUEEN|MANTA)\b.*$/i, "").replace(/\s*\+.*$/, "").trim();
-const baseDe = (ref: string) => String(ref || "").trim().toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").trim().toLowerCase();
+const baseDe = (ref: string) => baseDoRef(ref);
 
 async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
   const u = await usuarioLogado(c.env, c);
@@ -52,7 +52,7 @@ visibilidade.get("/", async (c) => {
   const aguard = new Set(await refsAguardando(c.env));
   const agrupa = await carregarAgrupa(c.env);
   const itens = [...mapa.values()].map((x) => {
-    const ag = agrupa.get(x.base.replace(/[a-z]+$/, "") || x.base);
+    const ag = agrupa.get(x.base);
     const m = marca.get(x.base);
     const vis = m ? m.visibilidade : (x.auto ? "exclusivo" : "publico");
     return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: ag ? ag.modelo : x.modelo, agrupado: !!ag, detalhe: x.det.sort((a, b) => a.ref.localeCompare(b.ref, "pt", { numeric: true })), classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (ag && ag.nome ? ag.nome : (x.plain || limpaNome(x.nome) || x.nome)), fora_padrao: !!x.fora, aguardando: x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
