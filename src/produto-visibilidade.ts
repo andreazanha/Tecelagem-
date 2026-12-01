@@ -22,6 +22,16 @@ export const modeloDe = (ref: string): string => {
   return m ? m[1] : r.toLowerCase();
 };
 
+// AGRUPAMENTO MANUAL (tabela catalogo_agrupa): código-pai → modelo escolhido pela Master.
+export type Agrupa = Map<string, { modelo: string; nome: string }>;
+export const baseDoRef = (ref: string): string => String(ref || "").trim().toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").trim().toLowerCase();
+export async function carregarAgrupa(env: Env): Promise<Agrupa> {
+  const rows = (await env.DB.prepare("SELECT base, modelo, nome FROM catalogo_agrupa").all<{ base: string; modelo: string; nome: string | null }>().catch(() => ({ results: [] as { base: string; modelo: string; nome: string | null }[] }))).results || [];
+  return new Map(rows.map((r) => [String(r.base).toLowerCase(), { modelo: String(r.modelo), nome: String(r.nome || "") }]));
+}
+// Modelo de um código considerando o agrupamento manual (senão, o número do modelo no código).
+export const modeloCom = (agr: Agrupa, ref: string): string => agr.get(baseDoRef(ref))?.modelo ?? modeloDe(ref);
+
 // CATÁLOGO INTERNO: exclusivo / private label só podem ser vendidos para cliente AUTORIZADO (catalogo_restricao_cliente).
 // Uso interno NÃO restringe cliente. Devolve a mensagem de bloqueio (ou "" se tudo certo).
 export async function bloqueioExclusivoCliente(env: Env, clienteId: string, refs: string[]): Promise<string> {
@@ -31,9 +41,10 @@ export async function bloqueioExclusivoCliente(env: Env, clienteId: string, refs
   if (!restritos.size) return "";
   const nomes = new Map<string, string>();
   const modelos = new Set<string>();
+  const agr = await carregarAgrupa(env);
   for (const ref of refs) {
     if (!refOculta(restritos, ref)) continue;
-    const m = modeloDe(ref);
+    const m = modeloCom(agr, ref);
     modelos.add(m);
     if (!nomes.has(m)) nomes.set(m, String(ref));
   }
