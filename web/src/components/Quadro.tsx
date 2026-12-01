@@ -1907,7 +1907,7 @@ function AcaoModal({
       const f = destino.fonte;
       const p =
         f.tipo === "prestadores"
-          ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico).map((x) => x.nome))
+          ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))
           // operadores do setor EXATO (exclui "Todos os setores")
           : api.listarOperadores(f.setor).then((l) => l.filter((x) => (x.setor || "") === f.setor).map((x) => x.nome));
       tarefas.push(
@@ -2782,7 +2782,7 @@ function EnviarCosturaModal({ card, costureira, onFechar, onEnviar }: {
   const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
   useEffect(() => {
     api.listarPrestadores()
-      .then((l) => setPessoas(l.filter((x) => (x.servico || "") === "costura").map((x) => x.nome)))
+      .then((l) => setPessoas(l.filter((x) => (x.servico || "") === "costura" && Number(x.ativo ?? 1) !== 0).map((x) => x.nome)))
       .catch(() => {});
   }, []);
   // Garante que a costureira do romaneio apareça na lista mesmo se o cadastro não retornar.
