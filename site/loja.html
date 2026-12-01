@@ -211,6 +211,25 @@
   .pd-act:active{transform:translateY(1px)}
   /* ===== Detalhe do Pedido v2 (layout Big Tricot) ===== */
   #pedModal.pd2mode .sheet{max-width:1120px; inset:3% 2%; background:#fff; border-radius:16px}
+  /* Janelas de aviso/confirmação padrão (substituem alert/confirm nativos) */
+  .btdlg-bg{position:fixed;inset:0;z-index:13000;background:rgba(15,25,45,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+  .btdlg{width:460px;max-width:94vw;background:#fff;border-radius:4px;box-shadow:0 12px 40px rgba(15,25,45,.35);overflow:hidden;font-family:inherit;color:#1F2A3C}
+  .btdlg-h{background:#17253F;color:#fff;padding:12px 16px;font-size:15px;font-weight:700}
+  .btdlg-h.perigo{background:#7f1d1d}
+  .btdlg-b{padding:16px;font-size:13.5px;line-height:1.5;background:#EEF1F5}
+  .btdlg-lin{background:#fff;border:1px solid #D9DFE7;margin:0 0 12px}
+  .btdlg-lin div{display:flex;justify-content:space-between;gap:14px;padding:7px 10px;border-bottom:1px solid #E6EAF0;font-size:13px}
+  .btdlg-lin div:last-child{border-bottom:0}
+  .btdlg-lin span{color:#6B7686}.btdlg-lin b{text-align:right}
+  .btdlg-av{margin:0;color:#4b586b}
+  .btdlg-er{margin-top:10px;padding:8px 10px;background:#fdecea;border:1px solid #f0b4ae;color:#B42318;font-weight:600;font-size:13px}
+  .btdlg-f{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;background:#fff;border-top:1px solid #D9DFE7}
+  .btdlg-f button{height:32px;padding:0 14px;border:1px solid #c4ccd8;background:#fff;color:#1F2A3C;border-radius:4px;font:600 13px inherit;cursor:pointer}
+  .btdlg-f button.ok{background:#0F766E;border-color:#0F766E;color:#fff}
+  .btdlg-f button.perigo{background:#B42318;border-color:#B42318;color:#fff}
+  .btdlg-f button:disabled{opacity:.65;cursor:default}
+  .btdlg-sp{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.5);border-top-color:#fff;border-radius:50%;animation:btdspin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes btdspin{to{transform:rotate(360deg)}}
   .pd2-top{flex:0 0 auto; display:flex; align-items:center; gap:16px; padding:16px 22px; border-bottom:1px solid #eee4d6; background:#fff}
   .pd2-logobox{flex:0 0 auto; background:#2c3e50; border-radius:11px; padding:8px 14px; display:inline-flex; align-items:center}
   .pd2-logo{height:28px; width:auto; display:block}
@@ -1120,7 +1139,7 @@ table.ec-fix{table-layout:fixed}
     {key:"outros", titulo:"Outros",         sub:"", test:function(p){return !p.pronta_entrega&&!p._edicao_limitada&&["polisoft","soft","natal"].indexOf(p.linha)<0;}}
   ];
 
-  function brl(v){ v=Number(v)||0; return "R$ "+v.toFixed(2).replace(".",","); }
+  function brl(v){ v=Number(v)||0; return "R$ "+v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
   // Preço só aparece pra cliente LIBERADO. Em análise, mostra um cadeado no lugar.
   function precoVis(v){ return LIBERADO ? brl(v) : '<span style="color:#b08968">🔒</span>'; }
   // Preço da linha, lido do PRECOS (buscado após login). Sem login/sem carregar → 0 (mostra 🔒).
@@ -1558,8 +1577,8 @@ table.ec-fix{table-layout:fixed}
     });
   }
   function adicionarAoCarrinho(){
-    if(REP_SOVER){ alert(CONSULTA_COD ? "Este é um catálogo para consulta. Para comprar, fale com o seu representante." : "Você está só vendo o catálogo. Para montar um pedido, toque em ← Voltar e escolha um cliente. 👈"); return; }
-    if(!LIBERADO){ alert("Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá montar o pedido. 💛"); return; }
+    if(REP_SOVER){ btAlerta(CONSULTA_COD ? "Este é um catálogo para consulta. Para comprar, fale com o seu representante." : "Você está só vendo o catálogo. Para montar um pedido, toque em ← Voltar e escolha um cliente. 👈"); return; }
+    if(!LIBERADO){ btAlerta("Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá montar o pedido. 💛"); return; }
     var prevCart=clonarCart();              // pra desfazer se o servidor recusar a reserva
     var p=sel.prod, add=0, LIN=linhasDoProd(p);
     // Percorre TODAS as cores selecionadas (a chave é "corId|cod|idtam") — não só a
@@ -1575,7 +1594,7 @@ table.ec-fix{table-layout:fixed}
       }
       add+=q;
     });
-    if(!add){ alert("Escolha a quantidade de pelo menos um tamanho."); return; }
+    if(!add){ btAlerta("Escolha a quantidade de pelo menos um tamanho."); return; }
     sel.qtd={}; // zera a seleção de todas as cores
     salvarCart(); atualizarCartN();
     // feedback: zera os inputs e pergunta se continua no mesmo modelo ou escolhe outro
@@ -1670,7 +1689,7 @@ table.ec-fix{table-layout:fixed}
   function avisoSemEstoque(j){
     var faltas=(j&&j.faltas)||[];
     var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": restam "+(Number(f.tem)||0); }).join("\n")) : "";
-    alert("Esse item acabou de ser reservado por outra loja — não há estoque suficiente agora."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
+    btAlerta("Esse item acabou de ser reservado por outra loja — não há estoque suficiente agora."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
   }
 
   // Espelha o carrinho atual no servidor (rascunho + reserva). Resolve {ok:true} ou
@@ -2097,6 +2116,54 @@ table.ec-fix{table-layout:fixed}
       .catch(function(){ erro("Sem conexão no momento. Tente novamente."); btn.disabled=false; btn.textContent="Finalizar pedido"; });
   }
 
+  // ---------- janelas padrão (aviso / confirmação) — no lugar de alert()/confirm() nativos ----------
+  function btSemEmoji(s){ return String(s==null?"":s).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{FE0F}\u{200D}]/gu,"").replace(/ +\n/g,"\n").replace(/[ ]{2,}/g," ").trim(); }
+  function btJanela(o){
+    var ov=document.createElement("div"); ov.className="btdlg-bg";
+    ov.innerHTML='<div class="btdlg" role="dialog" aria-modal="true"><div class="btdlg-h'+(o.perigo?' perigo':'')+'">'+esc(o.titulo)+'</div><div class="btdlg-b">'+o.corpo+'<div class="btdlg-er" hidden></div></div><div class="btdlg-f"></div></div>';
+    var f=ov.querySelector(".btdlg-f"), er=ov.querySelector(".btdlg-er"), ctl={trava:false,btns:[]};
+    function onKey(e){ if(e.key==="Escape" && !ctl.trava){ ctl.fechar(); } }
+    ctl.fechar=function(){ document.removeEventListener("keydown",onKey); try{ document.body.removeChild(ov); }catch(e){} };
+    ctl.erro=function(m){ er.textContent=btSemEmoji(m); er.hidden=false; };
+    ctl.ocupado=function(txt){ ctl.trava=true; er.hidden=true; ctl.btns.forEach(function(b){ b.disabled=true; }); if(ctl.okBtn) ctl.okBtn.innerHTML='<span class="btdlg-sp"></span>'+esc(txt||"Aguarde…"); };
+    ctl.livre=function(){ ctl.trava=false; ctl.btns.forEach(function(b){ b.disabled=false; }); if(ctl.okBtn) ctl.okBtn.textContent=ctl.okTxt; };
+    (o.botoes||[]).forEach(function(bt){
+      var b=document.createElement("button"); b.type="button"; b.textContent=bt.txt; if(bt.cls) b.className=bt.cls;
+      if(bt.cls==="ok"||bt.cls==="perigo"){ ctl.okBtn=b; ctl.okTxt=bt.txt; }
+      b.addEventListener("click",function(){ if(ctl.trava) return; bt.fn(ctl); });
+      ctl.btns.push(b); f.appendChild(b);
+    });
+    ov.addEventListener("mousedown",function(e){ if(e.target===ov && !ctl.trava && !o.fixo) ctl.fechar(); });
+    document.addEventListener("keydown",onKey);
+    document.body.appendChild(ov);
+    try{ (ctl.okBtn||ctl.btns[0]).focus(); }catch(e){}
+    return ctl;
+  }
+  function btCorpo(msg,linhas){
+    var h="";
+    if(linhas&&linhas.length) h+='<div class="btdlg-lin">'+linhas.map(function(l){ return '<div><span>'+esc(l[0])+'</span><b>'+esc(l[1])+'</b></div>'; }).join("")+'</div>';
+    if(msg) h+='<p class="btdlg-av">'+esc(btSemEmoji(msg)).replace(/\n/g,"<br>")+'</p>';
+    return h;
+  }
+  // Aviso simples (substitui alert). Não trava o código: a janela só fecha ao clicar.
+  function btAlerta(msg,titulo){
+    btJanela({titulo:titulo||"Aviso", corpo:btCorpo(msg), botoes:[{txt:"Entendi",cls:"ok",fn:function(c){ c.fechar(); }}]});
+  }
+  // Confirmação (substitui confirm). o: {titulo,msg,linhas,okTxt,perigo,gerencia}. onOk(ctl): se o.gerencia, quem chama controla ctl (ocupado/erro/fechar); senão fecha e executa.
+  function btConfirma(o,onOk){
+    btJanela({titulo:o.titulo||"Confirmar", perigo:o.perigo, corpo:btCorpo(o.msg,o.linhas), botoes:[
+      {txt:"Cancelar",fn:function(c){ c.fechar(); }},
+      {txt:o.okTxt||"Confirmar",cls:o.perigo?"perigo":"ok",fn:function(c){ if(o.gerencia){ onOk(c); } else { c.fechar(); onOk(); } }}
+    ]});
+  }
+  // Confirmação de ENVIO do pedido à Big (cliente, peças, total) — bloqueia cliques repetidos e mostra erro sem perder o pedido.
+  function btConfirmaEnvio(info,enviar){
+    btConfirma({titulo:"Confirmar envio do pedido", okTxt:"Confirmar envio", gerencia:true,
+      linhas:[["Cliente",info.cliente||"—"],["Total de peças",String(info.pecas||0)],["Valor total",brl(info.total||0)]],
+      msg:"Depois de enviado, o pedido fica bloqueado para edição e aguarda a aprovação da Big Tricot."},
+      function(c){ c.ocupado("Enviando pedido…"); enviar(c); });
+  }
+
   // ---------- pedido do REPRESENTANTE (espera / PDF / enviar à Big) ----------
   function repColetarPedido(acao){
     var itens=CART.map(function(it){ return {cod:it.cod, medida:it.medida, corNome:it.corNome, corId:it.corId, qtd:it.qtd, preco:it.preco, regiao:it.regiao, nome:it.nome, grupo:it.grupo}; });
@@ -2188,14 +2255,14 @@ table.ec-fix{table-layout:fixed}
     if(!CART.length) return;
     var forma=document.getElementById("repForma");
     if(!forma||!forma.value){ repMsg("#b91c1c","Escolha a forma de pagamento antes de enviar."); return; }
-    if(!confirm("Enviar este pedido para a Big Tricot?\nDepois de enviado ele trava — pra mexer você precisa pedir liberação.")) return;
-    var b=document.getElementById("repEnviarBig"); if(b){ b.disabled=true; b.textContent="Enviando…"; }
-    repMsg("#666","");
-    salvarRepPedido("enviar").then(function(res){
-      if(res.ok&&res.j.ok){ CART=[]; salvarCart(); atualizarCartN();
-        repTelaOk("✅ Pedido enviado!","O pedido de <b>"+esc(repNomeCli())+"</b> foi enviado. A Big Tricot vai conferir e aprovar — aí ele entra no Syntech com o seu código.");
-      } else { if(b){b.disabled=false;b.textContent="✅ Enviar à Big";} repMsg("#b91c1c",(res.j&&res.j.msg)||"Não consegui enviar."); }
-    }).catch(function(){ if(b){b.disabled=false;b.textContent="✅ Enviar à Big";} repMsg("#b91c1c","Sem conexão. Tente de novo."); });
+    btConfirmaEnvio({cliente:repNomeCli(),pecas:cartQtd(),total:cartTotal()},function(c){
+      salvarRepPedido("enviar").then(function(res){
+        if(res.ok&&res.j.ok){ var nomeCli=repNomeCli(); CART=[]; salvarCart(); atualizarCartN(); c.fechar();
+          repTelaOk("Pedido enviado!","O pedido de <b>"+esc(nomeCli)+"</b> foi enviado. A Big Tricot vai conferir e aprovar — aí ele entra no Syntech com o seu código.");
+          btAlerta("O pedido de "+nomeCli+" foi enviado à Big Tricot e agora aguarda aprovação.","Pedido enviado");
+        } else { c.livre(); c.erro((res.j&&res.j.msg)||"Não consegui enviar o pedido. Ele continua salvo."); }
+      }).catch(function(){ c.livre(); c.erro("Sem conexão. Seu pedido continua salvo — tente de novo."); });
+    });
   }
   function repTelaOk(titulo, html){
     document.getElementById("cartPane").innerHTML=
@@ -2482,7 +2549,7 @@ table.ec-fix{table-layout:fixed}
     if(sec==="recebidos"){ repMostrarSub("repRecebidos"); carregarRecebidos(); return; }
     if(sec==="avisos"){ repMostrarSub("repAvisos"); carregarAvisos(); return; }
     var nomes={avisos:"Avisos"};
-    alert("“"+(nomes[sec]||sec)+"” está chegando! 🧶\nEstamos liberando a área do representante por etapas.");
+    btAlerta("“"+(nomes[sec]||sec)+"” está chegando! 🧶\nEstamos liberando a área do representante por etapas.");
   };
   // ===================== PORTAL DO REP: contadores, compartilhar catálogo, pedidos recebidos =====================
   var CONSULTA_COD="", CONSULTA_REP=null;   // catálogo somente para consulta (link do rep)
@@ -2621,26 +2688,34 @@ table.ec-fix{table-layout:fixed}
   function confirmarRecebido(){
     var sel=document.getElementById("rrForma");
     if(!sel.value){ msgEm("rrMsg","#b91c1c","Escolha a forma de pagamento antes de confirmar."); return; }
-    if(!confirm("Confirmar e enviar este pedido à Big Tricot?\n\nDepois de enviado, ele segue o fluxo normal de pedidos de representante.")) return;
-    salvarRecebido(true).then(function(ok){
-      if(!ok) return;
-      setOcupado(true); msgEm("rrMsg","#6b7686","Enviando à Big Tricot…");
-      jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"confirmar"}).then(function(res){
-        if(res.ok&&res.j.ok){ msgEm("rrMsg","#065f46",res.j.msg||"Pedido enviado à Big Tricot."); contarRecebidos(); setTimeout(function(){ __repSecao("recebidos"); },1100); return; }
-        setOcupado(false);
-        var m=res.j.msg||"Não consegui enviar o pedido."; if(res.j.faltas&&res.j.faltas.length) m+=" ("+textoFaltas(res.j.faltas)+")";
-        msgEm("rrMsg","#b91c1c",m);
-        if(res.j.erro==="sem_estoque") window.__repAbrirRecebido(REP_REC_ATUAL.id);
-      }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
+    var pecasRr=Number((document.getElementById("rrPecas")||{}).textContent)||0;
+    var totRr=(document.getElementById("rrTotal")||{}).textContent||"";
+    btConfirma({titulo:"Confirmar envio do pedido", okTxt:"Confirmar envio", gerencia:true,
+      linhas:[["Cliente",REP_REC_ATUAL.cliente||"—"],["Total de peças",String(pecasRr)],["Valor total",totRr]],
+      msg:"Depois de enviado, o pedido fica bloqueado para edição e aguarda a aprovação da Big Tricot."},
+    function(c){
+      c.ocupado("Enviando pedido…");
+      salvarRecebido(true).then(function(ok){
+        if(!ok){ c.livre(); c.erro("Não consegui salvar as alterações. O pedido continua como estava."); return; }
+        setOcupado(true);
+        jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"confirmar"}).then(function(res){
+          if(res.ok&&res.j.ok){ c.fechar(); msgEm("rrMsg","#065f46",res.j.msg||"Pedido enviado à Big Tricot."); contarRecebidos(); btAlerta(res.j.msg||"Pedido enviado à Big Tricot. Agora ele aguarda aprovação.","Pedido enviado"); setTimeout(function(){ __repSecao("recebidos"); },400); return; }
+          setOcupado(false); c.livre();
+          var m=res.j.msg||"Não consegui enviar o pedido."; if(res.j.faltas&&res.j.faltas.length) m+=" ("+textoFaltas(res.j.faltas)+")";
+          c.erro(m);
+          if(res.j.erro==="sem_estoque") window.__repAbrirRecebido(REP_REC_ATUAL.id);
+        }).catch(function(){ setOcupado(false); c.livre(); c.erro("Sem conexão. Seu pedido continua salvo — tente de novo."); });
+      }).catch(function(){ c.livre(); c.erro("Sem conexão. Tente de novo."); });
     });
   }
   function cancelarRecebido(){
-    if(!confirm("Cancelar este pedido recebido?\n\nAs peças reservadas voltam para o estoque. Essa ação não pode ser desfeita.")) return;
-    setOcupado(true);
-    jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"cancelar"}).then(function(res){
-      if(res.ok&&res.j.ok){ contarRecebidos(); __repSecao("recebidos"); return; }
-      setOcupado(false); msgEm("rrMsg","#b91c1c",res.j.msg||"Não consegui cancelar.");
-    }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
+    btConfirma({titulo:"Cancelar pedido recebido", perigo:true, okTxt:"Cancelar pedido", msg:"As peças reservadas voltam para o estoque. Essa ação não pode ser desfeita."},function(){
+      setOcupado(true);
+      jpost("/api/loja/rep-recebido-acao",{id:REP_REC_ATUAL.id,acao:"cancelar"}).then(function(res){
+        if(res.ok&&res.j.ok){ contarRecebidos(); __repSecao("recebidos"); return; }
+        setOcupado(false); msgEm("rrMsg","#b91c1c",res.j.msg||"Não consegui cancelar.");
+      }).catch(function(){ setOcupado(false); msgEm("rrMsg","#b91c1c","Sem conexão. Tente de novo."); });
+    });
   }
 
   // ---------- Adicionar produto a um pedido recebido ----------
@@ -2869,12 +2944,13 @@ table.ec-fix{table-layout:fixed}
   // Libera o acesso SÓ por confirmação explícita (regras existentes: carteira própria, sem senha ainda, senha provisória).
   function wzLiberar(){
     var cli=wzCli(); if(!cli) return;
-    if(!confirm("Gerar a senha provisória de "+(cli.fantasia||cli.nome||"este cliente")+"?\n\nA senha aparece só agora, dentro da mensagem. No primeiro acesso o cliente cria a própria senha.")) return;
-    var b=document.getElementById("wzLiberar"); if(b) b.disabled=true;
-    jpost("/api/loja/rep-liberar-acesso",{cliente_id:cli.id}).then(function(res){
-      if(!res.ok||!res.j.ok){ if(b) b.disabled=false; wzErro(res.j.msg||"Não consegui liberar o acesso agora. Tente de novo."); return; }
-      cli.tem_senha=true; WZ.senha=res.j.senha; WZ.cnpjAcesso=res.j.cnpj; WZ.msgEdited=false; WZ.erro=""; wzRender();
-    }).catch(function(){ if(b) b.disabled=false; wzErro("Sem conexão. Tente de novo."); });
+    btConfirma({titulo:"Gerar senha provisória", okTxt:"Gerar senha", msg:"Gerar a senha provisória de "+(cli.fantasia||cli.nome||"este cliente")+"?\n\nA senha aparece só agora, dentro da mensagem. No primeiro acesso o cliente cria a própria senha."},function(){
+      var b=document.getElementById("wzLiberar"); if(b) b.disabled=true;
+      jpost("/api/loja/rep-liberar-acesso",{cliente_id:cli.id}).then(function(res){
+        if(!res.ok||!res.j.ok){ if(b) b.disabled=false; wzErro(res.j.msg||"Não consegui liberar o acesso agora. Tente de novo."); return; }
+        cli.tem_senha=true; WZ.senha=res.j.senha; WZ.cnpjAcesso=res.j.cnpj; WZ.msgEdited=false; WZ.erro=""; wzRender();
+      }).catch(function(){ if(b) b.disabled=false; wzErro("Sem conexão. Tente de novo."); });
+    });
   }
   // Atalho do "Novo cliente": volta ao assistente já na etapa 3 com o cliente recém-cadastrado.
   window.__repEnviarCat=function(id){
@@ -3035,6 +3111,7 @@ table.ec-fix{table-layout:fixed}
     // Mesmo padrão do cliente: só 'aprovado' (Confirmado) leva o selo verde com ✓.
     // 'syntech' (Aguardando aprovação) fica neutro, igual o cliente.
     var badge = (d.status==='aprovado')?'ok' : (d.status==='erro'||d.status==='espera')?'wait' : 'info';
+    REP_DET={id:id,cliente:d.cliente||'',total:d.total,pecas:(d.itens||[]).reduce(function(s,i){return s+(Number(i.qtd)||0);},0)};
     var botoes='<button class="pd2-pdf" onclick="__repPedPdf(\''+esc(id)+'\')">⬇ Baixar PDF</button>';
     if(d.editavel){ botoes+='<button class="pd2-act" onclick="__fecharPed();__repReabrir(\''+esc(id)+'\')">✏️ Reabrir</button>'+
       '<button class="pd2-act go" onclick="__repPedEnviar(\''+esc(id)+'\',\''+(d.forma?"1":"")+'\')">✅ Enviar à Big</button>'+
@@ -3111,39 +3188,42 @@ table.ec-fix{table-layout:fixed}
     fetch("/api/loja/rep-pedido-itens?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
-        if(!(res.ok && res.j.ok)){ alert((res.j&&res.j.msg)||"Não consegui reabrir o pedido."); return; }
+        if(!(res.ok && res.j.ok)){ btAlerta((res.j&&res.j.msg)||"Não consegui reabrir o pedido."); return; }
         iniciarPedidoRep(res.j.cliente);     // abre o catálogo montando pedido pra esse cliente
         REP_PEDIDO_ID=id;                    // continua editando ESTE rascunho
         REP_PEDIDO_FORMA=res.j.cod_prazo||""; REP_PEDIDO_OBS=res.j.observacao||""; REP_PEDIDO_ENT=res.j.data_entrega||"";
         CART=(res.j.itens||[]).map(reconstruirItemCart);
         salvarCart(); atualizarCartN(); abrirCarrinho();
       })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
+      .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
   };
   window.__repPedExcluir=function(id){
-    if(!confirm("Excluir este pedido em espera? Não dá pra desfazer.")) return;
-    fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"excluir"})})
-      .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { alert((j&&j.msg)||"Não consegui excluir."); } })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
+    btConfirma({titulo:"Excluir pedido em espera", perigo:true, okTxt:"Excluir", msg:"Excluir este pedido em espera? Não dá para desfazer."},function(){
+      fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"excluir"})})
+        .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { btAlerta((j&&j.msg)||"Não consegui excluir.","Não foi possível excluir"); } })
+        .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
+    });
   };
   // Rep cancela pedido JÁ ENVIADO (enquanto a Big não aprovou). Devolve o estoque.
   window.__repCancelarPedido=function(id){
-    if(!confirm("Cancelar este pedido?\n\nAs peças voltam para o estoque. Só dá para cancelar enquanto a Big Tricot ainda não aprovou. Não dá para desfazer.")) return;
-    fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"cancelar"})})
-      .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { alert((j&&j.msg)||"Não consegui cancelar. Fale com a Big Tricot."); } })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
+    btConfirma({titulo:"Cancelar pedido", perigo:true, okTxt:"Cancelar pedido", msg:"As peças voltam para o estoque. Só dá para cancelar enquanto a Big Tricot ainda não aprovou. Não dá para desfazer."},function(){
+      fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"cancelar"})})
+        .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { btAlerta((j&&j.msg)||"Não consegui cancelar. Fale com a Big Tricot.","Não foi possível cancelar"); } })
+        .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
+    });
   };
   // Rep aprova/confirma o próprio pedido enviado (enquanto "Aguardando aprovação").
   window.__repAprovarPedido=function(id){
-    if(!confirm("Aprovar este pedido? Ele passa a 'Confirmado' e segue para a Big Tricot produzir.")) return;
-    fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"aprovar"})})
-      .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { alert((j&&j.msg)||"Não consegui aprovar. Tente de novo."); } })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
+    btConfirma({titulo:"Aprovar pedido", okTxt:"Aprovar", msg:"Aprovar este pedido? Ele passa a 'Confirmado' e segue para a Big Tricot produzir."},function(){
+      fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"aprovar"})})
+        .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); carregarRepPedidos(); } else { btAlerta((j&&j.msg)||"Não consegui aprovar. Tente de novo.","Não foi possível aprovar"); } })
+        .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
+    });
   };
   // Escolha da forma de pagamento (prazo) em BOTÕES CLICÁVEIS (substitui o prompt antigo, que
   // listava os prazos como texto e não dava pra clicar). Chama onPick(codigo, descricao).
   function __pedirPrazo(onPick){
-    if(!REP_PRAZOS.length){ alert("Carregando formas de pagamento… tente de novo em instantes."); return; }
+    if(!REP_PRAZOS.length){ btAlerta("Carregando formas de pagamento… tente de novo em instantes."); return; }
     var ov=document.createElement("div");
     ov.style.cssText="position:fixed;inset:0;z-index:12000;background:rgba(20,16,12,.55);display:flex;align-items:center;justify-content:center;padding:16px";
     ov.innerHTML='<div style="width:420px;max-width:94vw;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 24px 70px rgba(0,0,0,.34)">'+
@@ -3162,11 +3242,17 @@ table.ec-fix{table-layout:fixed}
     document.body.appendChild(ov);
   }
   function __repPedEnviarGo(id,cod_prazo,forma_desc){
-    if(!confirm("Enviar este pedido para a Big Tricot?\nDepois de enviado ele trava.")) return;
-    fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"enviar",cod_prazo:cod_prazo,forma_desc:forma_desc})})
-      .then(function(r){return r.json();}).then(function(j){ if(j&&j.ok){ __fecharPed(); alert(j.msg||"Pedido enviado!"); carregarRepPedidos(); } else { alert((j&&j.msg)||"Não consegui enviar."); } })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
+    var det=(REP_DET&&REP_DET.id===id)?REP_DET:{};
+    btConfirmaEnvio({cliente:det.cliente,pecas:det.pecas,total:det.total},function(c){
+      fetch("/api/loja/rep-pedido-acao",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rep:(REP&&REP.id)||"",pedido_id:id,acao:"enviar",cod_prazo:cod_prazo,forma_desc:forma_desc})})
+        .then(function(r){return r.json();}).then(function(j){
+          if(j&&j.ok){ c.fechar(); __fecharPed(); carregarRepPedidos(); btAlerta(j.msg||"Pedido enviado à Big Tricot. Agora ele aguarda aprovação.","Pedido enviado"); }
+          else { c.livre(); c.erro((j&&j.msg)||"Não consegui enviar o pedido. Ele continua salvo."); }
+        })
+        .catch(function(){ c.livre(); c.erro("Sem conexão. Seu pedido continua salvo — tente de novo."); });
+    });
   }
+  var REP_DET=null;
   window.__repPedEnviar=function(id,temForma){
     // Sem forma ainda → mostra os prazos em botões clicáveis; com forma já definida → envia direto.
     if(!temForma){ __pedirPrazo(function(cod_prazo,forma_desc){ __repPedEnviarGo(id,cod_prazo,forma_desc); }); return; }
@@ -3175,8 +3261,8 @@ table.ec-fix{table-layout:fixed}
   window.__repCliente=function(id){
     var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
     if(!cli) return;
-    if(cli.bloqueado){ alert("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
-    if(!cli.liberado){ alert("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
+    if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
+    if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
     iniciarPedidoRep(cli);
   };
   function iniciarPedidoRep(cli){
@@ -3219,7 +3305,7 @@ table.ec-fix{table-layout:fixed}
       var cartSalvando=CART.slice();
       salvarRepPedido("espera").then(function(res){
         if(res.ok&&res.j.ok){ CART=[]; salvarCart(); atualizarCartN(); REP_PEDIDO_ID=""; REP_PEDIDO_FORMA=""; REP_PEDIDO_OBS=""; REP_PEDIDO_ENT=""; try{ carregarRepPedidos(); }catch(e){} }
-        else { try{ alert("Não consegui guardar o carrinho em Meus pedidos. Seus itens continuam salvos neste aparelho."); }catch(e){} }
+        else { try{ btAlerta("Não consegui guardar o carrinho em Meus pedidos. Seus itens continuam salvos neste aparelho."); }catch(e){} }
       }).catch(function(){});
     }
     REP_CLIENTE=null; REP_SOVER=false;
@@ -3427,7 +3513,7 @@ table.ec-fix{table-layout:fixed}
             if(res.j.tem_senha){ mostrarRepView(); }
             else { TOKEN_REP=rtok; mostrarCriarSenha(res.j.nome, ""); }
           }
-          else { if(res.j&&res.j.erro==="link_expirado"){ try{ alert(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarRepView(); }   // inválido/expirado → login do rep (pede novo)
+          else { if(res.j&&res.j.erro==="link_expirado"){ try{ btAlerta(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarRepView(); }   // inválido/expirado → login do rep (pede novo)
         })
         .catch(function(){ mostrarRepView(); });
       return;
@@ -3462,7 +3548,7 @@ table.ec-fix{table-layout:fixed}
           if(res.ok && res.j.ok){
             if(res.j.tem_senha){ TOKEN_ACESSO=""; mostrarEnt(); abrirEntrada(); }   // já tem senha → login normal
             else { mostrarCriarSenha(res.j.nome, res.j.cnpj_mascara); }               // 1º acesso → cria senha
-          } else { TOKEN_ACESSO=""; if(res.j&&res.j.erro==="link_expirado"){ try{ alert(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarEnt(); abrirEntrada(); }   // inválido/expirado → login (pede novo)
+          } else { TOKEN_ACESSO=""; if(res.j&&res.j.erro==="link_expirado"){ try{ btAlerta(res.j.msg||"Esse link venceu. Peça um novo à Big Tricot."); }catch(e){} } mostrarEnt(); abrirEntrada(); }   // inválido/expirado → login (pede novo)
         })
         .catch(function(){ TOKEN_ACESSO=""; abrirEntrada(); });
       return;
