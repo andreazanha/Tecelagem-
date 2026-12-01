@@ -753,7 +753,7 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         </div>
         <div class="rp-card">
           <div class="rp-ch">Catálogo com opção de pedido</div>
-          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar (a Big aprova). O pedido chega primeiro para você conferir.</div>
+          <div class="rp-cd">O cliente entra com <b>CNPJ e senha</b> e monta o próprio pedido. Quem ainda não é cliente pode se cadastrar por este link e <b>já entra aprovado</b>, na sua carteira. O pedido chega primeiro para você conferir.</div>
           <input class="rp-link" id="repLinkPedido" readonly value="Carregando…">
           <div class="rp-acts">
             <button class="rp-btn" onclick="__repCopiar('repLinkPedido')">Copiar link</button>
@@ -2969,7 +2969,8 @@ body.consulta .bf-right-top, body.consulta #saudacao, body.consulta #avisoLib{di
         btn.disabled=false; btn.textContent="Enviar cadastro";
         if(res.j.ok){
           // Cadastro novo criado: já loga (em análise, sem preços). Senão, mostra a mensagem.
-          if(res.j.criado){ aplicarSessao(body.nome, "sul", false, body.cnpj); }
+          if(res.j.aprovado){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(body.nome, res.j.regiao||"sul", true, body.cnpj); }   // cadastro pelo link do rep: já entra aprovado
+          else if(res.j.criado){ aplicarSessao(body.nome, "sul", false, body.cnpj); }
           else { msg.style.color="#166534"; msg.textContent=res.j.msg||"Cadastro recebido!"; btn.style.display="none"; var grid=document.querySelector("#cadView [style*='grid']"); if(grid) grid.style.display="none"; }
         }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; if(res.j.erro==="ja_cadastrado") setTimeout(mostrarEnt,2200); }

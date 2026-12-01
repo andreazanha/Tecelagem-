@@ -1406,11 +1406,20 @@ loja.post("/cadastro", async (c) => {
     ).bind(uid(), campos.nome, campos.fantasia, campos.cnpj, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash).run();
   }
   {
+    // Cadastro feito pelo LINK de um representante: o cliente já entra APROVADO e na carteira dele (igual ao cliente que o
+    // próprio rep cadastra). Não pega cliente que já é do Syntech nem que seja de OUTRO representante, nem recusado.
     const viaLink = await repPorLink(c.env, s("rep_link"));
     if (viaLink) {
-      await c.env.DB.prepare(
-        "UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo) WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? AND COALESCE(codigo_erp,'')='' AND COALESCE(representante,'')=''"
-      ).bind(viaLink.nome, viaLink.codigo_erp, cnpjDig).run().catch(() => {});
+      const r = await c.env.DB.prepare(
+        "UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo), loja_status='aprovado', loja_regiao=COALESCE(NULLIF(loja_regiao,''), ?), loja_criar_erp=1, origem='rep' " +
+        "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? AND COALESCE(codigo_erp,'')='' " +
+        "AND (COALESCE(TRIM(representante),'')='' OR lower(TRIM(representante))=lower(?)) AND COALESCE(loja_status,'')<>'recusado'"
+      ).bind(viaLink.nome, viaLink.codigo_erp, regiaoDeUF(uf), cnpjDig, viaLink.nome).run().catch(() => null);
+      if (Number((r as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0) > 0) {
+        const tok = await criarSessaoLoja(c.env, "cliente", cnpjDig, nome);
+        c.header("Set-Cookie", setCookieLoja(tok), { append: true });
+        return c.json({ ok: true, aprovado: true, criado: true, sessao: tok, nome, regiao: regiaoDeUF(uf), msg: "Cadastro aprovado! Você já pode montar o seu pedido. O pedido vai primeiro para o seu representante, " + viaLink.nome + "." }, 201);
+      }
     }
   }
   return c.json({ ok: true, pendente: true, criado: true, msg: "Recebemos seu cadastro! 🎉 Você já pode ver o catálogo; os preços e pedidos liberam assim que a Big Tricot aprovar seu acesso." }, 201);
