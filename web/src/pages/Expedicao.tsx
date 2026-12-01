@@ -2,15 +2,30 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type CardExpedicao, type Volume } from "../api";
 import { MedidasModal } from "../components/MedidasModal";
 import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal";
-import { br, opCodigo, tipoDe } from "../expedicaoUtil";
+import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
+import "../tecelagem-nova.css";
 
-// Expedição: pedidos aprovados na Revisão chegam aqui. Separe/embale (Expedir),
-// preencha o Formulário de Medidas e Pesos (📐) e envie ao Fiscal.
+// Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
+// medidas/pesos/volumes e expedir (envia ao Fiscal). Visual no padrão dos demais setores.
+const Ic = ({ d, s = 16 }: { d: string; s?: number }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    {d.split("|").map((p, i) => <path key={i} d={p} />)}
+  </svg>
+);
+const D = {
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z|M20 20l-3.2-3.2",
+  refresh: "M21 12a9 9 0 1 1-2.6-6.4|M21 3v6h-6",
+  max: "M8 3H5a2 2 0 0 0-2 2v3|M16 3h3a2 2 0 0 1 2 2v3|M8 21H5a2 2 0 0 1-2-2v-3|M16 21h3a2 2 0 0 0 2-2v-3",
+  truck: "M3 7h11v9H3z|M14 10h4l3 3v3h-7z|M7 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z|M17 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+  play: "M7 4.5v15l12-7.5z",
+};
+
 export function Expedicao() {
   const [cards, setCards] = useState<CardExpedicao[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
+  const [maxi, setMaxi] = useState(false);
   const [medidas, setMedidas] = useState<CardExpedicao | null>(null);
   const [conf, setConf] = useState<CardExpedicao | null>(null);
 
@@ -34,7 +49,7 @@ export function Expedicao() {
   }
 
   const q = busca.trim().toLowerCase();
-  const filtrados = useMemo(
+  const lista = useMemo(
     () =>
       q
         ? cards.filter(
@@ -46,48 +61,75 @@ export function Expedicao() {
         : cards,
     [cards, q]
   );
-  const lista = filtrados;
+  const totalPecas = lista.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const podeExpedir = podeFuncao(getUser(), "expedicao.fase");
 
   return (
-    <div className="quadro-page">
-      <div className="page-head">
-        <div>
+    <div className="quadro-page tec-nova">
+      <div className={"tnv tnv-app" + (maxi ? " tnv-max" : "")}>
+        <div className="tnv-faixa">
+          <span className="tnv-fic"><Ic d={D.truck} s={20} /></span>
           <h1>Expedição</h1>
-          <div className="breadcrumb">Produção › Expedição</div>
+          <span className="tnv-fsp" />
         </div>
-        <div className="row-gap">
-          <input className="busca-ped" placeholder="🔎 Pedido, código pai ou cliente…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          <button className="btn" onClick={recarregar}>↻ Atualizar</button>
-        </div>
-      </div>
 
-      {carregando ? (
-        <div className="card pad">Carregando…</div>
-      ) : (
-        <div className="card">
-          <div className="exp-colh"><span>🚚 Pedidos para expedir</span><span className="exp-c">{lista.length}</span></div>
-          <div className="exp-list">
-            {lista.length === 0 && <div className="kcol-vazio">Nenhum pedido para expedir.</div>}
-            {lista.map((c) => {
-              const t = tipoDe(c.partes);
-              return (
-                <div className="exp-row" key={c.pedido_id}>
-                  <span className={"exp-tp " + t.cls}>{t.label}</span>
-                  <div className="exp-idcli"><span className="exp-num">{opCodigo(c)}</span><span className="exp-cli">{c.cliente_nome}</span></div>
-                  <span className="exp-pcs">{c.pecas || 0} pç</span>
-                  <span className="exp-dt">entrega {br(c.data_entrega)}</span>
-                  {podeFuncao(getUser(), "expedicao.fase") && (
-                    <button className="kbtn tecer" onClick={() => setConf(c)}>▶ Conferir e expedir</button>
-                  )}
-                </div>
-              );
-            })}
+        <div className="tnv-tools">
+          <label className="tnv-search"><Ic d={D.search} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, código pai ou cliente…" /></label>
+          <button className="tnv-tbtn ic" onClick={recarregar} title="Atualizar"><Ic d={D.refresh} s={15} />Atualizar</button>
+          <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Ic d={D.max} s={15} />Maximizar</button>
+        </div>
+
+        <div className="tnv-tblbox" style={{ borderTop: "1px solid var(--line)" }}>
+          <div className="tnv-scroll">
+            <table className="tnv-grid tnv-simple">
+              <colgroup>
+                <col style={{ width: "150px" }} /><col /><col style={{ width: "110px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: "200px" }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th><div className="thin">Pedido</div></th>
+                  <th><div className="thin">Cliente</div></th>
+                  <th className="r"><div className="thin">Peças</div></th>
+                  <th><div className="thin">Entrega</div></th>
+                  <th><div className="thin">Situação</div></th>
+                  <th className="r"><div className="thin">Ações</div></th>
+                </tr>
+              </thead>
+              <tbody>
+                {carregando ? (
+                  <tr><td colSpan={6}><div className="tnv-vaz2">Carregando…</div></td></tr>
+                ) : lista.length === 0 ? (
+                  <tr><td colSpan={6}><div className="tnv-vaz2">— nenhum pedido para expedir</div></td></tr>
+                ) : lista.map((c, i) => {
+                  const atrasado = !!c.data_entrega && c.data_entrega.slice(0, 10) < hoje;
+                  return (
+                    <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (atrasado ? " s-late" : "")}>
+                      <td><span className="tnv-cnum tnv-num">{opCodigo(c)}</span></td>
+                      <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
+                      <td className="r"><span className="tnv-num">{c.pecas || 0}</span></td>
+                      <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
+                      <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>
+                      <td>
+                        <div className="tnv-acts">
+                          <span className="tnv-slot" />
+                          {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />Conferir e expedir</button>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
-      )}
-      <p className="muted" style={{ marginTop: 14, fontSize: 12 }}>
-        Clique em <b>▶ Conferir e expedir</b> para <b>bipar peça por peça</b> (cada peça tem um código único — não dá pra bipar a mesma duas vezes). Só depois de tudo conferido abre a tela de <b>medidas e pesos</b>, e o pedido segue para o <b>Fiscal</b>.
-      </p>
+
+        <div className="tnv-foot">
+          <span>Pedidos exibidos: <b>{lista.length}</b></span>
+          <span>Peças exibidas: <b className="tnv-num">{totalPecas}</b></span>
+          <span className="sp" />
+        </div>
+      </div>
 
       {conf && (
         <ConferenciaBipagemModal
@@ -99,7 +141,7 @@ export function Expedicao() {
             cnpj: conf.cliente_cnpj_cad || conf.cliente_cnpj,
             representante: conf.vendedor,
             cepCidade: [conf.cliente_cep, [conf.cliente_cidade, conf.cliente_uf].filter(Boolean).join(" - ")].filter(Boolean).join("  ·  "),
-            entrega: conf.data_entrega ? br(conf.data_entrega) : "",
+            entrega: conf.data_entrega ? brLong(conf.data_entrega) : "",
           }}
           onFechar={() => setConf(null)}
           onConcluir={() => { const c = conf; setConf(null); setMedidas(c); }}
