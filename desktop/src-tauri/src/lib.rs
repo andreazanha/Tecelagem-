@@ -50,7 +50,19 @@ const NAV_SCRIPT: &str = r#"
   }
 
   // Sobreposição interna: mostra um PDF/relatório/imagem por cima do sistema, sem abrir navegador.
+  // Catálogo interno e área do representante abrem SEM a barra "Visualização": o botão Fechar fica no cabeçalho do próprio
+  // portal e avisa esta camada por postMessage (ver o ouvinte 'message' mais abaixo).
+  function semBarra(u){
+    try { var x = new URL(u, location.href); return x.pathname.indexOf('/catalogo-interno') === 0 || /^vendas\./i.test(x.hostname); }
+    catch(e){ return false; }
+  }
+  var _ultOv = { u: '', t: 0 };
   function sobrepor(url){
+    // Um clique pode disparar o window.open duas vezes (link + código da página): ignora o repetido em 1,5 s.
+    var agora = Date.now();
+    if (_ultOv.u === url && agora - _ultOv.t < 1500) return;
+    _ultOv = { u: url, t: agora };
+    var sem = semBarra(url);
     var ov = document.createElement('div');
     ov.setAttribute('data-bigtricot-ov','1');
     ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#0b0b0e;display:flex;flex-direction:column';
@@ -63,16 +75,31 @@ const NAV_SCRIPT: &str = r#"
     fechar.style.cssText = 'display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 12px;box-sizing:border-box;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:6px;font:600 12.5px system-ui,Segoe UI,Arial;cursor:pointer';
     fechar.addEventListener('mouseenter', function(){ fechar.style.background = 'rgba(255,255,255,.08)'; });
     fechar.addEventListener('mouseleave', function(){ fechar.style.background = 'transparent'; });
-    var ifr = document.createElement('iframe'); ifr.src = url;
+    var ifr = document.createElement('iframe'); ifr.name = sem ? 'bigtricot-visualizacao-sembarra' : 'bigtricot-visualizacao'; ifr.src = url;
     ifr.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
     function sair(){ try{ ov.remove(); }catch(e){} document.removeEventListener('keydown', onKey, true); }
+    ov._sair = sair;
     function onKey(e){ if(e.key === 'Escape') sair(); }
     fechar.addEventListener('click', sair);
     bar.appendChild(titulo); bar.appendChild(fechar);
-    ov.appendChild(bar); ov.appendChild(ifr);
+    if (!sem) ov.appendChild(bar);  // sem barra: o iframe ocupa a janela inteira
+    ov.appendChild(ifr);
     (document.body || document.documentElement).appendChild(ov);
     document.addEventListener('keydown', onKey, true);
   }
+
+  window.addEventListener('message', function(e){
+    try {
+      var d = e.data;
+      if (!d || d.bigtricot !== 'fechar-visualizacao') return;
+      if (!interno(e.origin)) return;
+      var ovs = document.querySelectorAll('[data-bigtricot-ov]');
+      for (var i = 0; i < ovs.length; i++) {
+        var f = ovs[i].querySelector('iframe');
+        if (f && f.contentWindow === e.source && ovs[i]._sair) { ovs[i]._sair(); return; }
+      }
+    } catch(x){}
+  }, false);
 
   // Janela em branco pra escrever HTML e imprimir → iframe escondido (imprime dentro do app).
   function janelaImpressao(){
