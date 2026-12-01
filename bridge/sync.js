@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-01.2";
+const PONTE_VERSAO = "2026-12-02.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -442,6 +442,32 @@ async function rodadaKits(db) {
 
 // ── CATÁLOGO: produtos (nome, preços, grupo, classe, cores, tamanhos) ─────────
 // Incremental por PRODUTOS.DATA_ALT_REG (muda em qualquer alteração, incl. estoque).
+// Tipos de fio do Syntech (tabela TIPO_FIO): código → nome. SÓ LEITURA; se a tabela tiver outro formato, devolve vazio
+// (o servidor mostra o código do fio no lugar do nome).
+async function lerTiposFio(db) {
+  const mapa = {};
+  try {
+    const rows = await query(db, "SELECT * FROM TIPO_FIO");
+    for (const r of rows) {
+      const k = Object.keys(r);
+      const cod = r.CODIGO != null ? r.CODIGO : (r.COD != null ? r.COD : (r.NUMERO != null ? r.NUMERO : (r.ID != null ? r.ID : null)));
+      const nomeKey = ["NOME", "DESCRICAO", "TIPO_FIO", "TIPO", "DESCR"].find((x) => r[x] != null && String(r[x]).trim()) || k.find((x) => typeof r[x] === "string" && String(r[x]).trim() && !/^(COD|FLAG|ID)/.test(x));
+      if (cod != null && nomeKey) mapa[String(Number(cod)) === String(cod).trim() ? String(Number(cod)) : String(cod).trim()] = String(r[nomeKey]).trim();
+    }
+  } catch (e) { log("  (tipos de fio indisponíveis —", e.message + ")"); }
+  return mapa;
+}
+// FIOS do produto (até 8 linhas "bico"): [{cod, nome, perc, parte}] só das linhas preenchidas.
+function fiosDoProduto(p, tipos) {
+  const out = [];
+  for (let n = 1; n <= 8; n++) {
+    const cod = p["TIPO_FIO" + n], perc = p["PERC" + n];
+    if ((cod == null || cod === "") && (perc == null || perc === "")) continue;
+    const c = cod == null ? "" : String(Number(cod) === Number(cod) ? Number(cod) : cod).trim();
+    out.push({ cod: c, nome: tipos[c] || "", perc: Number(perc) || 0, parte: String(p["PARTE" + n] == null ? "" : p["PARTE" + n]).trim() });
+  }
+  return out;
+}
 async function enviarProdutos(itens) {
   const url = CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/produtos";
   const r = await fetch(url, {
@@ -469,24 +495,34 @@ async function rodadaProdutos(db, estado, opts = {}) {
   const inicio = (CONFIG.produtos && CONFIG.produtos.desde ? `${CONFIG.produtos.desde} 00:00:00` : "1900-01-01 00:00:00");
   // repuxaV4 (dez/2026): releitura COMPLETA, inclusive produtos sem data de alteração e ignorando CONFIG.produtos.desde
   // (produtos novos de um grupo/cliente exclusivo, ex.: Artelasse, não estavam chegando). Só LÊ do Syntech.
-  const repuxarTudo = !soCodigos && (!estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4 || estado.relDia !== hojeUTC);
+  const repuxarTudo = !soCodigos && (!estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4 || !estado.composV1 || estado.relDia !== hojeUTC);
   // Releitura de folga de 24 h: a marca d'água pode ficar ADIANTADA (fuso/data não confiável — foi o que escondeu produtos novos);
   // reler o último dia é barato (reenvio por código é idempotente) e a conferência por código cobre o resto.
   const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd ? recuarMin(estado.ultimaAltProd, 24 * 60) : inicio);
   if (repuxarTudo) log("produtos: releitura COMPLETA (uma vez por dia / após atualização da ponte)…");
-  const SQL_PROD =
-    (CONFIG.produtos && CONFIG.produtos.sql) ||
+  // COMPOSIÇÃO (texto) e FIO (tipo + %) do cadastro do produto no Syntech — só LEITURA.
+  const COLS_COMPOS = ", A.COMPOSICAO, A.TIPO_COMPOSICAO, A.OBS" + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `, A.TIPO_FIO${n}, A.PERC${n}, A.PARTE${n}`).join("");
+  const montarSqlProd = (comCompos) =>
     `SELECT A.CODIGO, A.NOME, A.UNIDADE, A.PRECO_VENDA, A.PRECO_VENDA_LJ, A.INATIVO,
             A.PROMOCAO, A.DESCONTO_AUTO, B.DESCRICAO AS CLASSE, C.DESCRICAO AS GRUPO,
-            A.DATA_ALT_REG, A.ESTOQUE_ATUAL
+            A.DATA_ALT_REG, A.ESTOQUE_ATUAL${comCompos ? COLS_COMPOS : ""}
        FROM PRODUTOS A
        LEFT JOIN CLASS_PROD B ON B.CODIGO = A.CLASSIFICACAO
        LEFT JOIN GRUPO_PROD C ON C.CODIGO = A.GRUPO
       WHERE ${soCodigos ? "TRIM(A.CODIGO) IN (" + soCodigos.map(() => "?").join(",") + ")" : "(A.DATA_ALT_REG > ?" + (repuxarTudo ? " OR A.DATA_ALT_REG IS NULL" : "") + ")"}
       ORDER BY A.DATA_ALT_REG`;
+  const SQL_PROD = (CONFIG.produtos && CONFIG.produtos.sql) || montarSqlProd(true);
+  const SQL_PROD_BASE = (CONFIG.produtos && CONFIG.produtos.sql) || montarSqlProd(false);
   let prods = [];
+  let temCompos = !(CONFIG.produtos && CONFIG.produtos.sql); // consulta personalizada não traz composição
   try { prods = await query(db, SQL_PROD, soCodigos ? soCodigos : [desde]); }
-  catch (e) { log("! produtos: consulta falhou —", e.message); return; }
+  catch (e) {
+    log("! produtos: consulta com composição falhou (", e.message, ") — lendo sem composição");
+    temCompos = false;
+    try { prods = await query(db, SQL_PROD_BASE, soCodigos ? soCodigos : [desde]); }
+    catch (e2) { log("! produtos: consulta falhou —", e2.message); return; }
+  }
+  const tiposFio = temCompos ? await lerTiposFio(db) : {};
   if (!prods.length) { if (!soCodigos) log(`produtos: sem novidades (desde ${desde})`); return; }
 
   log(`produtos: ${prods.length} novo(s)/alterado(s)`);
@@ -541,6 +577,7 @@ async function rodadaProdutos(db, estado, opts = {}) {
       estoque_geral: Number(p.ESTOQUE_ATUAL) || 0,
       inativo: String(p.INATIVO || "") === "S" ? 1 : 0,
       cores, tamanhos,
+      ...(temCompos ? { composicao: String(p.COMPOSICAO == null ? "" : p.COMPOSICAO).trim(), tipo_composicao: String(p.TIPO_COMPOSICAO == null ? "" : p.TIPO_COMPOSICAO).trim(), fios: fiosDoProduto(p, tiposFio), tem_compos: 1 } : {}),
       data_alt_reg: p.DATA_ALT_REG instanceof Date ? p.DATA_ALT_REG.toISOString() : String(p.DATA_ALT_REG || ""),
     });
     if (p.DATA_ALT_REG && !soCodigos) {
@@ -555,7 +592,7 @@ async function rodadaProdutos(db, estado, opts = {}) {
     const ok = await enviarProdutos(lote.slice(i, i + 200));
     if (ok) enviados += Math.min(200, lote.length - i); else todasOk = false;
   }
-  if (!soCodigos && todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true, ...(repuxarTudo ? { relDia: hojeUTC } : {}) });
+  if (!soCodigos && todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true, composV1: true, ...(repuxarTudo ? { relDia: hojeUTC } : {}) });
   log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? (soCodigos ? " (conferência por código)" : ` última alteração: ${maiorAlt}`) : " (envio incompleto — tentarei de novo na próxima rodada)"));
 }
 

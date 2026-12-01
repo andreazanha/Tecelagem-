@@ -4405,6 +4405,7 @@ integracao.post("/produtos", async (c) => {
     desconto_pct?: number | string;
     estoque_geral?: number | string; inativo?: number | string | boolean;
     cores?: unknown; tamanhos?: unknown; data_alt_reg?: string;
+    composicao?: string; tipo_composicao?: string; fios?: unknown; tem_compos?: number | boolean;
   };
   const b = await c.req.json<{ itens?: ProdIn[] }>().catch(() => ({} as { itens?: ProdIn[] }));
   const itens: ProdIn[] = Array.isArray(b.itens) ? b.itens : [];
@@ -4430,6 +4431,13 @@ integracao.post("/produtos", async (c) => {
       str(it.data_alt_reg)
     )
   );
+  // Composição/fio vindos do Syntech (ponte nova): só grava quando a ponte avisa (tem_compos) — ponte antiga não apaga nada.
+  for (const it of itens) {
+    if (!str(it.ref) || !it.tem_compos) continue;
+    const fios = Array.isArray(it.fios) ? it.fios : [];
+    stmts.push(c.env.DB.prepare("UPDATE erp_produtos SET composicao=?, composicao_tipo=?, fios=?, compos_em=datetime('now') WHERE ref=?")
+      .bind(str(it.composicao), str(it.tipo_composicao), JSON.stringify(fios), str(it.ref)));
+  }
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, n: stmts.length });
 });
