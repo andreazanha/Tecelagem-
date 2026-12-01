@@ -81,7 +81,7 @@ export function DialogHost() {
   const ehConfirm = req.kind === "confirmar";
   const okPerigo = req.perigo || req.kind === "erro";
   return (
-    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) resolver(req.id, ehConfirm ? false : true); }}>
+    <div className="ds-dlg-bg ds-dlg-top" onMouseDown={(e) => { if (e.target === e.currentTarget) resolver(req.id, ehConfirm ? false : true); }}>
       <div className="ds-dlg" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-dh"><Icone kind={req.kind} perigo={req.perigo} /><span className="ds-dt">{req.titulo}</span></div>
         {req.texto ? <div className="ds-db">{req.texto}</div> : <div style={{ height: 6 }} />}

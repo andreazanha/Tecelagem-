@@ -11,15 +11,16 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [nome, setNome] = useState("");
   const [busy, setBusy] = useState(false);
+  // Cada linha é um CÓDIGO-PAI (ex.: 6644, CL1090-C/P), não o modelo inteiro: assim dá para juntar só os códigos certos.
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return grupos.filter((g) => !g.itens.some((i) => i.fora_padrao) && (!t || g.nome.toLowerCase().includes(t) || g.modelo.includes(t) || g.itens.some((i) => i.refs.some((r) => r.toLowerCase().includes(t)))));
+    return grupos.flatMap((g) => g.itens).filter((i) => !i.fora_padrao && (!t || i.nome.toLowerCase().includes(t) || i.base.includes(t) || i.refs.some((r) => r.toLowerCase().includes(t))));
   }, [grupos, q]);
   const alterna = (m: string) => setSel((s) => { const n = new Set(s); if (n.has(m)) n.delete(m); else n.add(m); return n; });
   async function agrupar() {
-    const bases = grupos.filter((g) => sel.has(g.modelo)).flatMap((g) => g.itens.map((i) => i.base));
+    const bases = [...sel];
     if (bases.length < 2) { dialog.avisar("Escolha mais produtos", "Marque pelo menos 2 produtos para agrupar."); return; }
-    if (!(await dialog.confirmar({ titulo: `Agrupar ${sel.size} produtos em "${nome.trim()}"?`, texto: "Eles passam a aparecer como UM modelo na Gestão e num cartão só no catálogo. Não muda nada no Syntech, nas fotos nem na visibilidade. Dá para separar depois.", okLabel: "Agrupar" }))) return;
+    if (!(await dialog.confirmar({ titulo: `Agrupar ${sel.size} códigos em "${nome.trim()}"?`, texto: "Eles passam a aparecer como UM modelo na Gestão e num cartão só no catálogo. Não muda nada no Syntech, nas fotos nem na visibilidade. Dá para separar depois.", okLabel: "Agrupar" }))) return;
     setBusy(true);
     try {
       const r = await api.visAgrupar(bases, nome.trim());
@@ -33,16 +34,16 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
       <div className="gc-win" style={{ width: "min(760px,96vw)", height: "min(640px,92vh)" }} role="dialog" aria-label="Agrupar produtos">
         <div className="gc-wh"><b>Agrupar produtos</b><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div style={{ padding: "12px 16px", flex: "none" }}>
-          <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os produtos que são o mesmo modelo (por exemplo, a capa e a peseira da mesma coleção) e dê um nome.</div>
+          <div style={{ fontSize: 13.5, color: "var(--ds-muted)", marginBottom: 8 }}>Marque os códigos que são o mesmo modelo (por exemplo, 6644, 6645 e CL1090 da Paola) e dê um nome. Cada linha é um código; um código com C e P (capa e peseira) aparece numa linha só.</div>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar produto por nome ou código…" style={{ height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 5, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" }} />
         </div>
         <div style={{ flex: 1, minHeight: 0, overflow: "auto", borderTop: "1px solid var(--ds-line)" }}>
-          {lista.map((g) => (
-            <label key={g.modelo} style={{ display: "flex", alignItems: "center", gap: 10, height: 40, padding: "0 16px", borderBottom: "1px solid #eef1f5", cursor: "pointer", background: sel.has(g.modelo) ? "var(--ds-teal-soft)" : undefined }}>
-              <input type="checkbox" checked={sel.has(g.modelo)} onChange={() => alterna(g.modelo)} />
-              <b style={{ width: 90, fontSize: 13.5 }}>{g.modelo}</b>
-              <span style={{ flex: 1, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.itens[0].nome}</span>
-              <span style={{ color: "var(--ds-muted)", fontSize: 12.5 }}>{g.itens.length} {g.itens.length === 1 ? "código" : "códigos"}</span>
+          {lista.map((i) => (
+            <label key={i.base} style={{ display: "flex", alignItems: "center", gap: 10, height: 40, padding: "0 16px", borderBottom: "1px solid #eef1f5", cursor: "pointer", background: sel.has(i.base) ? "var(--ds-teal-soft)" : undefined }}>
+              <input type="checkbox" checked={sel.has(i.base)} onChange={() => alterna(i.base)} />
+              <b style={{ width: 130, fontSize: 13.5, overflow: "hidden", textOverflow: "ellipsis" }} title={i.refs.join(", ")}>{i.refs[0]}</b>
+              <span style={{ flex: 1, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={i.nome}>{i.nome}</span>
+              <span style={{ color: "var(--ds-muted)", fontSize: 12.5 }}>{i.agrupado ? "já agrupado" : i.grupo}</span>
             </label>
           ))}
           {lista.length === 0 && <div className="gc-vazio">Nada encontrado.</div>}

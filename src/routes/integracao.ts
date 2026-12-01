@@ -2785,7 +2785,7 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
     // sul0/norte0 (para o site mostrar riscado). Assim o cliente paga o valor com desconto.
     const gruposBase: { id: string; titulo: string; ref: string; estoque: number; linhas: LinhaEL[]; compartilha: boolean }[] = isEL
       ? regroupEL(g.base, vars)
-      : vars.map((v) => ({ id: `${g.base}-${v.letra || "x"}`, titulo: TIPO_NOME[v.letra] || "", ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }));
+      : (() => { const usados = new Set<string>(); return vars.map((v) => { let id = `${g.base}-${v.letra || "x"}`; if (usados.has(id)) id = `${id}-${v.ref}`; usados.add(id); return { id, titulo: TIPO_NOME[v.letra] || "", ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }; }); })();
     // DESCONTO EL: incide SÓ sobre a CAPA. O ENCHIMENTO (que no Syntech não tem valor próprio) é
     // derivado como (almofada − capa) e fica CHEIO. Ex.: capa 63, almofada 86 → enchimento 23; com
     // 50% → capa 31,50 e almofada = 86 − 63×50% = 54,50. Peseiras/mantas (peça única) levam o
@@ -3486,7 +3486,7 @@ integracao.get("/catalogo-site", async (c) => {
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env);
+  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando
   const normais = Array.isArray(doc.produtos) ? (doc.produtos as Record<string, unknown>[]) : [];
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
   const limitada = elDoc && Array.isArray(elDoc.produtos) ? (elDoc.produtos as Record<string, unknown>[]) : [];
@@ -3597,7 +3597,7 @@ integracao.post("/loja-imagem-upload", async (c) => {
 // overrides aplicados — pra a dona ver e trocar. Inclui a Edição Limitada.
 integracao.get("/loja-imagens", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env);
+  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
   type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string };
   const banco = Array.isArray((doc as { banco_cores?: unknown }).banco_cores) ? (doc as { banco_cores: { id?: string; nome?: string; hex?: string }[] }).banco_cores : [];
