@@ -31,7 +31,7 @@ import { expirarCarrinhosVencidos } from "./loja-estoque";
 import { expirarConferenciasVencidas } from "./loja-rep-conferencia";
 import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-avisos";
 import { enviarWhatsapp } from "./routes/atendimento";
-import { loja, abrirSessaoInterna, setCookieLoja } from "./routes/loja";
+import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieLoja } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import compras from "./routes/compras";
@@ -293,11 +293,11 @@ app.use("*", async (c, next) => {
 // (inclui exclusivos, private label e produtos novos aguardando). Só entra com o link de uso único gerado por
 // POST /api/loja/interno-lancar (exige usuário do sistema com permissão); sem link válido, nada é servido.
 app.get("/catalogo-interno", async (c) => {
-  const ab = await abrirSessaoInterna(c.env, new URL(c.req.url).searchParams.get("t") || "");
+  const ab = (await abrirSessaoInterna(c.env, new URL(c.req.url).searchParams.get("t") || "")) || (await sessaoInternaAtual(c));
   if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Link expirado</h3><p>Volte ao sistema e abra o Catálogo Interno de novo (o link vale só 3 minutos e uma vez).</p>", 401, { "Cache-Control": "no-store" });
   try {
     const html = await construirLojaHtml(c.env, true, true);
-    const boot = "<script>try{localStorage.setItem('bt_loja_tok'," + JSON.stringify(ab.token) + ");localStorage.setItem('bt_rep'," + JSON.stringify(JSON.stringify({ id: ab.rep.id, nome: ab.rep.nome, email: "", trocar_senha: false })) + ");localStorage.removeItem('bt_cnpj');}catch(e){}document.addEventListener('DOMContentLoaded',function(){var e=document.querySelector('.rep-hello');if(e)e.textContent='Catálogo Interno (equipe)';document.title='Catálogo Interno — Big Tricot';});</script>";
+    const boot = "<script>try{history.replaceState(null,'','/catalogo-interno');}catch(e){}try{localStorage.setItem('bt_loja_tok'," + JSON.stringify(ab.token) + ");localStorage.setItem('bt_rep'," + JSON.stringify(JSON.stringify({ id: ab.rep.id, nome: ab.rep.nome, email: "", trocar_senha: false })) + ");localStorage.removeItem('bt_cnpj');}catch(e){}document.addEventListener('DOMContentLoaded',function(){var e=document.querySelector('.rep-hello');if(e)e.textContent='Catálogo Interno (equipe)';document.title='Catálogo Interno — Big Tricot';var s=document.getElementById('repSair');if(s&&!document.getElementById('repFechar')){var b=document.createElement('button');b.id='repFechar';b.type='button';b.className='rep-sair';b.textContent='Fechar';b.style.marginRight='10px';b.style.marginLeft='auto';b.onclick=function(){try{window.close();}catch(x){}};s.parentNode.insertBefore(b,s);if(s.parentNode.style){}}});</script>";
     const out = html.includes("</head>") ? html.replace("</head>", boot + "</head>") : boot + html;
     c.header("Set-Cookie", setCookieLoja(ab.token), { append: true });
     return c.html(out, 200, { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" });
