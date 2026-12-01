@@ -227,9 +227,11 @@ pub fn run() {
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(inicial))
                 .title(concat!("Big Tricot — v", env!("CARGO_PKG_VERSION")))
+                // Sempre abre MAXIMIZADA (ocupa a área útil da tela e deixa a barra de tarefas do Windows visível).
+                // O tamanho abaixo só vale se o usuário "restaurar" a janela.
                 .inner_size(1360.0, 860.0)
                 .min_inner_size(1024.0, 640.0)
-                .center()
+                .maximized(true)
                 .initialization_script(NAV_SCRIPT)
                 .on_navigation(move |url| {
                     let interno = host_interno(url.host_str().unwrap_or(""));
@@ -241,6 +243,8 @@ pub fn run() {
                 })
                 .build()
                 .expect("falha ao criar a janela principal do Big Tricot");
+            // Garante o maximizado mesmo se o Windows ignorar a opção na criação (tela pequena/escala).
+            if let Some(w) = app.get_webview_window("main") { let _ = w.maximize(); }
 
             Ok(())
         })
