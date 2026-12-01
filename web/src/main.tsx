@@ -246,7 +246,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/config-pausas" element={<Protegido admin><MotivosPausa /></Protegido>} />
           <Route path="/imagens-loja" element={<Protegido admin><ImagensLoja /></Protegido>} />
           <Route path="/auditoria-catalogo" element={<Protegido admin><AuditoriaCatalogo /></Protegido>} />
-          <Route path="/produtos-exclusivos" element={<Protegido admin><ProdutosExclusivos /></Protegido>} />
+          <Route path="/produtos-exclusivos" element={<Navigate to="/gestao-catalogos" replace />} />
           <Route path="/gestao-catalogos" element={<Protegido admin><GestaoCatalogos /></Protegido>} />
           <Route path="/acessos-loja" element={<Protegido admin><AcessosLoja /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
