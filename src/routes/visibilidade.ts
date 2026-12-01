@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -47,12 +47,72 @@ visibilidade.get("/", async (c) => {
     mapa.set(b, x);
   }
   for (const m of marcas) { const b = String(m.ref).toLowerCase(); if (!mapa.has(b)) mapa.set(b, { base: b, nome: "(código sem produto no Syntech)", grupo: "", refs: [], modelo: modeloDe(b), classes: new Set<string>(), tamanhos: new Set<string>() }); }
+  const aguard = new Set(await refsAguardando(c.env));
   const itens = [...mapa.values()].map((x) => {
     const m = marca.get(x.base);
     const vis = m ? m.visibilidade : (x.auto ? "exclusivo" : "publico");
-    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: x.modelo, classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (x.plain || limpaNome(x.nome) || x.nome), fora_padrao: !!x.fora, visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
+    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: x.modelo, classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (x.plain || limpaNome(x.nome) || x.nome), fora_padrao: !!x.fora, aguardando: x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
   }).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
-  return c.json({ itens, fotos_base: fotosBase });
+  // Situação da ficha comercial por MODELO (foto, texto, categoria, coleção) + listas de categorias/coleções.
+  const fichas: Record<string, { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null }> = {};
+  const ficha = (m: string) => (fichas[m] ||= { foto: false, texto: false, categoria_id: null, colecao_id: null });
+  try {
+    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem").all<{ modelo: string }>()).results || []) ficha(modeloDe(r.modelo)).foto = true;
+    for (const r of (await c.env.DB.prepare("SELECT ref FROM loja_produto_extra WHERE COALESCE(texto,'') <> ''").all<{ ref: string }>()).results || []) ficha(modeloDe(r.ref)).texto = true;
+    for (const r of (await c.env.DB.prepare("SELECT modelo, categoria_id, colecao_id FROM catalogo_modelo").all<{ modelo: string; categoria_id: number | null; colecao_id: number | null }>()).results || []) { const f = ficha(String(r.modelo)); f.categoria_id = r.categoria_id; f.colecao_id = r.colecao_id; }
+  } catch { /* tabelas novas ainda não existem: sem ficha */ }
+  const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
+  return c.json({ itens, fotos_base: fotosBase, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+});
+
+// LIBERAR / VOLTAR A AGUARDAR um MODELO (todos os códigos dele) para os catálogos externos. Só Master.
+async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo: string): Promise<string[]> {
+  const todos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || [];
+  return todos.map((r) => String(r.ref)).filter((r) => modeloDe(r) === modelo);
+}
+visibilidade.post("/liberar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; aguardar?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean }));
+  const modelo = String(b.modelo || "").trim().toLowerCase();
+  if (!modelo || modelo.startsWith("fora:")) return c.json({ error: "modelo_invalido", msg: "Esse código está fora do padrão e não pode ser liberado." }, 400);
+  const refs = await refsDoModelo(c, modelo);
+  if (!refs.length) return c.json({ error: "modelo_sem_codigos" }, 404);
+  const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
+  const stmts = refs.map((r) => b.aguardar
+    ? c.env.DB.prepare("DELETE FROM catalogo_liberado_ref WHERE ref=?").bind(r)
+    : c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_liberado_ref (ref, liberado_em, liberado_por) VALUES (?, datetime('now'), ?)").bind(r, quem));
+  for (let i = 0; i < stmts.length; i += 90) await c.env.DB.batch(stmts.slice(i, i + 90));
+  return c.json({ ok: true, n: refs.length });
+});
+
+// CATEGORIAS e COLEÇÕES (organização comercial). tipo = 'categoria' | 'colecao'. Só Master.
+visibilidade.post("/lista", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }>().catch(() => ({} as { tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }));
+  const t = b.tipo === "colecao" ? "catalogo_colecao" : b.tipo === "categoria" ? "catalogo_categoria" : "";
+  if (!t) return c.json({ error: "tipo_invalido" }, 400);
+  if (b.excluir && b.id) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM " + t + " WHERE id=?").bind(b.id),
+      c.env.DB.prepare("UPDATE catalogo_modelo SET " + (t === "catalogo_colecao" ? "colecao_id" : "categoria_id") + "=NULL WHERE " + (t === "catalogo_colecao" ? "colecao_id" : "categoria_id") + "=?").bind(b.id),
+    ]);
+    return c.json({ ok: true });
+  }
+  const nome = String(b.nome || "").trim().slice(0, 80);
+  if (!nome) return c.json({ error: "nome_obrigatorio" }, 400);
+  if (b.id) await c.env.DB.prepare("UPDATE " + t + " SET nome=?, ordem=COALESCE(?, ordem), ativa=COALESCE(?, ativa) WHERE id=?").bind(nome, b.ordem ?? null, b.ativa == null ? null : (b.ativa ? 1 : 0), b.id).run();
+  else await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+  return c.json({ ok: true });
+});
+// Categoria/coleção de um MODELO.
+visibilidade.post("/modelo-cfg", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; categoria_id?: number | null; colecao_id?: number | null }>().catch(() => ({} as { modelo?: string; categoria_id?: number | null; colecao_id?: number | null }));
+  const modelo = String(b.modelo || "").trim().toLowerCase();
+  if (!modelo || modelo.length > 40) return c.json({ error: "modelo_invalido" }, 400);
+  await c.env.DB.prepare("INSERT INTO catalogo_modelo (modelo, categoria_id, colecao_id, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(modelo) DO UPDATE SET categoria_id=excluded.categoria_id, colecao_id=excluded.colecao_id, atualizado_em=datetime('now')")
+    .bind(modelo, b.categoria_id ?? null, b.colecao_id ?? null).run();
+  return c.json({ ok: true });
 });
 
 // Define a visibilidade de um modelo. 'publico' = remove a marcação (volta a aparecer).

@@ -279,6 +279,18 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Gestão de Catálogos (dez/2026)** — central única do Master em Comercial › Gestão de Catálogos (substitui "Produtos
+  exclusivos"; a rota antiga redireciona). 3 catálogos (Interno · Representante · Cliente; o Cliente tem 2 modos, escolhidos pelo
+  rep ao compartilhar) + abas Produtos · Fotos · Categorias e coleções · Banners · Visibilidade · Configurações. **Modelo = número
+  no código do Syntech** (1092A / ED1092-A / KC1092-1 → 1092; `modeloDe`), nunca por nome; código com espaço/TAB fica sozinho como
+  Pendente. **Regras de visibilidade (servidor, `src/produto-visibilidade.ts` `refsOcultos`):** exclusivo/private label/uso interno
+  (tabela `produto_visibilidade`), exclusivo automático do Syntech (Classificação EXCLUSIVO ou grupo ARTELASSE) e **produto novo
+  AGUARDANDO configuração** (não está em `catalogo_liberado_ref`; a migração 0249 liberou tudo o que já existia; o Master libera
+  pela ficha do modelo). Fotos usam `loja_imagem`, descrição usa `loja_produto_extra`, banners usam `loja_banners` (mesmos dados das
+  telas antigas); categorias/coleções (`catalogo_categoria/colecao/modelo`) são só organização (ainda não mudam as seções da loja).
+  Planejamento: `docs/16-GESTAO-DE-CATALOGOS.md`; mockups: `prototipo/gestao-catalogos-v5.html`. Código: `web/src/pages/GestaoCatalogos.tsx`,
+  `components/ModeloLista|FichaModelo|ModeloCampos|CatalogoConfig`, `src/routes/visibilidade.ts`.
+
 - **Portal do representante novo + Compartilhar catálogo + Pedidos recebidos (dez/2026, ainda NÃO publicado)** —
   visual definitivo do portal (`site/loja.html`, azul-marinho/cinza/verde-petróleo, logo Big Tricot) com 8 atalhos e
   indicadores. **Compartilhar catálogo:** o MESMO catálogo em 2 modos por link do rep (`/?r=CODIGO&m=consulta|pedido`;

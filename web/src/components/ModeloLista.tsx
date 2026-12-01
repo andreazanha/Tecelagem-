@@ -6,6 +6,8 @@ import type { VisItem } from "../api";
 import { situacaoGrupo, type GrupoModelo } from "./ModelosAgrupados";
 
 export const ehPendente = (g: GrupoModelo) => g.itens.some((i) => i.fora_padrao);
+// produto NOVO do Syntech ainda não liberado: fica fora dos catálogos de Representante e Cliente
+export const ehAguardando = (g: GrupoModelo) => !ehPendente(g) && g.itens.some((i) => i.aguardando);
 
 const Vi = ({ v, dica }: { v: "ok" | "par" | "no"; dica: string }) => (
   <span className={"gc-vi " + v} title={dica}>{v === "ok" ? "✓" : v === "par" ? "◐" : "—"}</span>
@@ -36,8 +38,9 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, onEd
           const aberta = abertos.has(g.modelo);
           const sit = situacaoGrupo(g);
           const pend = ehPendente(g);
-          const rc: "ok" | "par" | "no" = pend ? "no" : sit === "publico" ? "ok" : sit === "misto" ? "par" : "no";
-          const dica = (cat: string) => pend ? "Ignorado pelo catálogo (código fora do padrão)" : rc === "ok" ? `Publicado no catálogo ${cat}` : rc === "par" ? "Parcial: só algumas variações aparecem" : `Oculto no catálogo ${cat}`;
+          const agu = ehAguardando(g);
+          const rc: "ok" | "par" | "no" = pend || agu ? "no" : sit === "publico" ? "ok" : sit === "misto" ? "par" : "no";
+          const dica = (cat: string) => agu ? "Aguardando configuração: ainda não liberado" : pend ? "Ignorado pelo catálogo (código fora do padrão)" : rc === "ok" ? `Publicado no catálogo ${cat}` : rc === "par" ? "Parcial: só algumas variações aparecem" : `Oculto no catálogo ${cat}`;
           const ref = pend ? "—" : g.modelo;
           return [
             <tr key={"m" + g.modelo} className={"gm" + (aberta ? " gc-open" : "")} onClick={() => alternar(g.modelo)}>
@@ -48,7 +51,7 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, onEd
               <td className="c"><Vi v={pend ? "no" : "ok"} dica={pend ? dica("Interno") : "Publicado no catálogo Interno"} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Representante")} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Cliente")} /></td>
-              <td>{pend ? <span className="gc-sit pe">● Pendente</span> : sit === "publico" ? <span className="gc-sit ok" title="Aparece nos catálogos">● Liberado</span> : sit === "misto" ? <span className="gc-sit pe">● Parcial</span> : <span className="gc-sit re">● Restrito</span>}</td>
+              <td>{pend ? <span className="gc-sit pe">● Pendente</span> : agu ? <span className="gc-sit pe" title="Produto novo: ainda não aparece nos catálogos">● Aguardando</span> : sit === "publico" ? <span className="gc-sit ok" title="Aparece nos catálogos">● Liberado</span> : sit === "misto" ? <span className="gc-sit pe">● Parcial</span> : <span className="gc-sit re">● Restrito</span>}</td>
               <td onClick={(e) => e.stopPropagation()}><span className="gc-ac"><button type="button" title="Configurar modelo" onClick={() => onEditar(g)}><Lapis /></button></span></td>
             </tr>,
             aberta && (
@@ -62,7 +65,7 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, onEd
                       <td>{x.grupo || "—"}</td>
                       <td>{x.classes.join(", ") || "—"}</td>
                       <td title={x.tamanhos.join(", ")}>{x.tamanhos.slice(0, 3).join(" · ") || "—"}{x.tamanhos.length > 3 ? "…" : ""}</td>
-                      <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.fora_padrao ? "Fora do padrão" : x.visibilidade === "publico" ? "Publicado" : "Só Interno"}</td>
+                      <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.fora_padrao ? "Fora do padrão" : x.aguardando ? "Aguardando" : x.visibilidade === "publico" ? "Publicado" : "Só Interno"}</td>
                     </tr>
                   ))}</tbody>
                 </table>

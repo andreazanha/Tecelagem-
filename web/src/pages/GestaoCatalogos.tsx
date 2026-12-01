@@ -3,7 +3,11 @@
 // coleções, Banners e Configurações entram nas próximas etapas. Planejamento: docs/16-GESTAO-DE-CATALOGOS.md.
 import { useMemo, useState } from "react";
 import { dialog } from "../ds/dialog";
-import ModeloLista, { ehPendente } from "../components/ModeloLista";
+import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
+import FotosAba from "./FotosAba";
+import CategoriasAba from "./CategoriasAba";
+import BannersAba from "./BannersAba";
+import CatalogoConfig from "../components/CatalogoConfig";
 import FichaModelo from "../components/FichaModelo";
 import VisibilidadeAba from "./VisibilidadeAba";
 import { useVisibilidade } from "../components/useVisibilidade";
@@ -22,10 +26,6 @@ const CATALOGOS = [
   { nome: "Catálogo do Representante", ico: ICO.rep, url: "https://vendas.bigtricot.com.br" },
   { nome: "Catálogo do Cliente", ico: ICO.cli, url: "https://pedidos.bigtricot.com.br" },
 ];
-const EM_BREVE: Record<string, string> = {
-  fotos: "Fotos por modelo e por cor: próxima etapa.", categorias: "Categorias e coleções: próxima etapa.",
-  banners: "Banners e aparência: próxima etapa.", config: "Configurações do catálogo: próxima etapa.",
-};
 
 export default function GestaoCatalogos() {
   const v = useVisibilidade();
@@ -34,6 +34,7 @@ export default function GestaoCatalogos() {
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [ficha, setFicha] = useState<string | null>(null);
+  const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
 
   const q = busca.trim().toLowerCase();
   const grupos = useMemo(() => agruparModelos(v.itens || []), [v.itens]);
@@ -42,7 +43,7 @@ export default function GestaoCatalogos() {
   const casa = (g: GrupoModelo) => !q || g.modelo.includes(q) || g.nome.toLowerCase().includes(q) || g.itens.some(casaVar);
   const noFiltro = (g: GrupoModelo) => {
     const s = situacaoGrupo(g);
-    return filtro === "todos" || (filtro === "publicos" ? s === "publico" && !ehPendente(g) : filtro === "restritos" ? s !== "publico" : ehPendente(g));
+    return filtro === "todos" || (filtro === "publicos" ? s === "publico" && !ehPendente(g) && !ehAguardando(g) : filtro === "restritos" ? s !== "publico" : ehPendente(g) || ehAguardando(g));
   };
   const linhas = useMemo(() => grupos.filter((g) => noFiltro(g) && casa(g)), [grupos, filtro, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const abertosEf = useMemo(() => {
@@ -50,9 +51,9 @@ export default function GestaoCatalogos() {
     if (q) for (const g of linhas) if (g.itens.some(casaVar) && !g.modelo.includes(q) && !g.nome.toLowerCase().includes(q)) s.add(g.modelo);
     return s;
   }, [abertos, linhas, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const nPub = grupos.filter((g) => situacaoGrupo(g) === "publico" && !ehPendente(g)).length;
+  const nPub = grupos.filter((g) => situacaoGrupo(g) === "publico" && !ehPendente(g) && !ehAguardando(g)).length;
   const nRes = grupos.filter((g) => situacaoGrupo(g) !== "publico").length;
-  const nPen = grupos.filter(ehPendente).length;
+  const nPen = grupos.filter((g) => ehPendente(g) || ehAguardando(g)).length;
   const nVar = linhas.reduce((a, g) => a + g.itens.length, 0);
   const tudo = linhas.length > 0 && linhas.every((g) => abertos.has(g.modelo));
   const alternar = (m: string) => setAbertos((s) => { const n = new Set(s); if (n.has(m)) n.delete(m); else n.add(m); return n; });
@@ -62,11 +63,11 @@ export default function GestaoCatalogos() {
       <div className="tnv tnv-app" style={{ height: "calc(100vh - 150px)", display: "flex", flexDirection: "column" }}>
         <div className="tnv-faixa"><h1>Gestão de Catálogos</h1><span className="tnv-fsp" /><span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span></div>
         <div className="gc-cats">
-          {CATALOGOS.map((c) => (
+          {CATALOGOS.map((c, ci) => (
             <div key={c.nome} className="gc-cat">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{c.ico}</svg>
               <b>{c.nome}</b>
-              <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => dialog.avisar("Configurar catálogo", "A configuração individual de cada catálogo (exibição, acesso, aparência e publicação) entra numa próxima etapa.")}>Configurar</button>
+              <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setCfgCat(((["Interno", "Representante", "Cliente"] as const)[ci]))}>Configurar</button>
               <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => c.url ? window.open(c.url, "_blank") : dialog.avisar("Catálogo Interno", "O catálogo interno (montar pedido pela equipe) entra numa próxima etapa.")}>Visualizar</button>
             </div>
           ))}
@@ -93,13 +94,19 @@ export default function GestaoCatalogos() {
                   : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" />}
               </div>
             </div>
-            <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações</span><span className="sp" /><span className="env">Restrito = só no catálogo Interno. Clique no lápis para configurar o modelo.</span></div>
+            <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações</span><span className="sp" /><span className="env">Restrito = só no catálogo Interno. Aguardando = produto novo ainda não liberado. Clique no lápis para configurar o modelo.</span></div>
           </div>
         )}
         {aba === "visibilidade" && <VisibilidadeAba itens={v.itens} erro={v.erro} busy={v.busy} carregar={v.carregar} mudar={v.mudar} mudarLote={v.mudarLote} />}
-        {EM_BREVE[aba] && <div className="gc-vazio" style={{ flex: 1 }}>{EM_BREVE[aba]}</div>}
+        {aba === "fotos" && <FotosAba />}
+        {aba === "categorias" && <CategoriasAba v={v} />}
+        {aba === "banners" && <BannersAba />}
+        {aba === "config" && (
+          <div className="gc-vazio" style={{ flex: 1 }}>As configurações de cada catálogo ficam no botão <b>Configurar</b> do cartão do catálogo (Interno, Representante ou Cliente).</div>
+        )}
       </div>
-      {fichaG && <FichaModelo g={fichaG} busy={v.busy} onFechar={() => setFicha(null)} onMudar={v.mudar} onMudarLote={v.mudarLote} />}
+      {fichaG && <FichaModelo g={fichaG} v={v} onFechar={() => setFicha(null)} />}
+      {cfgCat && <CatalogoConfig inicial={cfgCat} onFechar={() => setCfgCat(null)} irAba={setAba} />}
     </div>
   );
 }
