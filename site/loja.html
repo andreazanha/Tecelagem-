@@ -2101,10 +2101,11 @@ table.ec-fix{table-layout:fixed}
   function repColetarPedido(acao){
     var itens=CART.map(function(it){ return {cod:it.cod, medida:it.medida, corNome:it.corNome, corId:it.corId, qtd:it.qtd, preco:it.preco, regiao:it.regiao, nome:it.nome, grupo:it.grupo}; });
     var forma=document.getElementById("repForma");
-    var cod_prazo=forma?forma.value:"";
+    var cod_prazo=forma?forma.value:(REP_PEDIDO_FORMA||"");
     var forma_desc=(forma&&forma.selectedIndex>0)?forma.options[forma.selectedIndex].text:"";
-    var obs=(document.getElementById("repObs")||{}).value||"";
-    var data_entrega=(document.getElementById("repEntrega")||{}).value||"";
+    var obsEl=document.getElementById("repObs"), entEl=document.getElementById("repEntrega");
+    var obs=obsEl?(obsEl.value||""):(REP_PEDIDO_OBS||"");
+    var data_entrega=entEl?(entEl.value||""):(REP_PEDIDO_ENT||"");
     var cnpj=String((REP_CLIENTE&&REP_CLIENTE.cnpj)||"").replace(/\D/g,"");
     return {cnpj:cnpj, itens:itens, vendedor:(REP&&REP.nome)||"", acao:acao, cod_prazo:cod_prazo, forma_desc:forma_desc, observacao:obs, data_entrega:data_entrega, pedido_id:REP_PEDIDO_ID||""};
   }
@@ -3213,6 +3214,14 @@ table.ec-fix{table-layout:fixed}
     try{ window.scrollTo({top:0}); }catch(e){}
   }
   window.__repVoltarArea=function(){
+    // Saiu do catálogo com itens no carrinho: guarda como pedido EM ESPERA (aparece em Meus pedidos, é só reabrir e finalizar).
+    if(REP_CLIENTE && !REP_SOVER && CART.length){
+      var cartSalvando=CART.slice();
+      salvarRepPedido("espera").then(function(res){
+        if(res.ok&&res.j.ok){ CART=[]; salvarCart(); atualizarCartN(); REP_PEDIDO_ID=""; REP_PEDIDO_FORMA=""; REP_PEDIDO_OBS=""; REP_PEDIDO_ENT=""; try{ carregarRepPedidos(); }catch(e){} }
+        else { try{ alert("Não consegui guardar o carrinho em Meus pedidos. Seus itens continuam salvos neste aparelho."); }catch(e){} }
+      }).catch(function(){});
+    }
     REP_CLIENTE=null; REP_SOVER=false;
     document.getElementById("repPedBar").style.display="none";
     try{ document.body.classList.remove("rep-mode"); document.body.classList.remove("rep-sover"); }catch(e){}
