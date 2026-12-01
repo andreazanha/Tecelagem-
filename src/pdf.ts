@@ -739,7 +739,8 @@ export async function gerarRomaneioTassel(
   const SLATE = hx("#334155");
   // 5 colunas: Cor | Tam | Tasseis | Vl Unit | Vl Total
   const colX = [ix, ix + iw * 0.40, ix + iw * 0.53, ix + iw * 0.69, ix + iw * 0.85, ix + iw];
-  const viaH = (A4H - 16) / 3;
+  const TOPO = 26; // margem superior (a impressora costuma cortar o topo)
+  const viaH = (A4H - 16 - (TOPO - 8)) / 3;
   const nRows = rom.linhas.length || 1;
 
   function drawVia(top: number, n: number) {
@@ -818,9 +819,9 @@ export async function gerarRomaneioTassel(
     }
   }
 
-  for (let i = 0; i < 3; i++) drawVia(8 + i * viaH, i + 1);
+  for (let i = 0; i < 3; i++) drawVia(TOPO + i * viaH, i + 1);
   for (let i = 1; i < 3; i++) {
-    const cutY = i * viaH + 4;
+    const cutY = TOPO + i * viaH - 4;
     seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
     const ct = "CORTAR AQUI";
     const ctw = bld.widthOfTextAtSize(ct, 7.5) + 22;
@@ -964,11 +965,12 @@ export async function gerarRomaneioCostura(
     T("Assinatura / Data", ix + iw * 0.53, fy + 22, 7.5, reg, MUTE);
   }
 
-  const viaH = (A4H - 16) / 2;
-  drawVia(20);
-  drawVia(20 + viaH);
+  const TOPO = 34; // margem superior (a impressora costuma cortar o topo)
+  const viaH = (A4H - 16 - (TOPO - 20)) / 2;
+  drawVia(TOPO);
+  drawVia(TOPO + viaH);
   // linha de corte entre as vias
-  const cutY = viaH + 12;
+  const cutY = TOPO + viaH - 8;
   seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
   const ct = "CORTAR AQUI";
   const ctw = bld.widthOfTextAtSize(ct, 8) + 26;
