@@ -19,6 +19,7 @@ import {
   type ItemBase,
   type Catalogo,
 } from "../classificar";
+import { carregarComposicoes } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
 import { fotosProdutoDoPedido } from "../catalogo-fotos";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
@@ -56,7 +57,7 @@ async function catalogos(env: Env): Promise<Catalogo> {
     tassel_peseira: number | null;
     tassel_almofada: number | null;
   }>();
-  return criarCatalogo(m.results);
+  return criarCatalogo(m.results, await carregarComposicoes(env));
 }
 
 // Tabela de valores de tassel → `${COR}|${TAM}` -> valor (mão de obra por tassel).

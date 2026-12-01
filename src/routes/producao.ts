@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../index";
 import { classificar, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
+import { carregarComposicoes } from "../composicao";
 import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { necessidadeProducao } from "../loja-estoque";
@@ -262,7 +263,7 @@ async function catalogoDe(env: Env) {
   const m = await env.DB.prepare(
     "SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos"
   ).all();
-  return criarCatalogo(m.results as never[]);
+  return criarCatalogo(m.results as never[], await carregarComposicoes(env));
 }
 
 // Quantidade de peças de uma PARTE a partir de uma classificação (usado no

@@ -8,6 +8,8 @@
 //  • O modelo de cada item é resolvido por CÓDIGO (grade) primeiro — bem mais confiável que o
 //    nome — e só então pelo nome (prefixo PES/MAN/ALMOFADA + modelo, ou nome contido no texto).
 
+import { formatarComposicao } from "./composicao";
+
 export interface ItemBase {
   produto: string;
   ref?: string | null;
@@ -26,7 +28,7 @@ export interface Bloco {
   comp: string;
   cor: string;
   // cada linha traz o TIPO junto do tamanho (ex.: "Almofada 55X35", "Peseira 70X250")
-  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number }[];
+  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string }[];
   total: number;
   valorTotal?: number; // soma de qtd × valor_unit das linhas (espelho do cliente)
   // Combinação de cores casada (nome do pedido = nome da combinação): as guias de fio GFx → cor.
@@ -169,6 +171,7 @@ export interface Catalogo {
   porNome: Map<string, ModeloInfo>; // norm(nome) -> info
   porCodigo: Map<string, ModeloInfo>; // norm(codigo) -> info
   lista: ModeloInfo[];
+  composPorRef?: Map<string, string>; // REF (Syntech, exato) -> composição bruta do Syntech
 }
 
 export interface CatalogoRow {
@@ -183,7 +186,7 @@ export interface CatalogoRow {
 
 // Monta o catálogo: começa com os 12 modelos base da Parte 1 e deixa as linhas do banco
 // (tela de Cadastros) sobrescreverem nome/parte/composição/código.
-export function criarCatalogo(rows: CatalogoRow[]): Catalogo {
+export function criarCatalogo(rows: CatalogoRow[], compos?: { ref: string; composicao: string | null }[]): Catalogo {
   const porNome = new Map<string, ModeloInfo>();
   const set = (info: ModeloInfo) => porNome.set(norm(info.nome), info);
 
@@ -207,7 +210,9 @@ export function criarCatalogo(rows: CatalogoRow[]): Catalogo {
   for (const info of porNome.values()) {
     if (info.codigo) porCodigo.set(norm(info.codigo), info);
   }
-  return { porNome, porCodigo, lista: [...porNome.values()] };
+  const composPorRef = new Map<string, string>();
+  for (const r of compos || []) { const k = String(r.ref || "").trim().toUpperCase(); if (k && r.composicao) composPorRef.set(k, r.composicao); }
+  return { porNome, porCodigo, lista: [...porNome.values()], composPorRef };
 }
 
 // Resolve qual modelo do catálogo corresponde ao item: código (grade) → nome (prefixo) →
@@ -251,11 +256,14 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
     const ref = kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase;
     const cor = (it.cor_grade || "").trim();
+    // COMPOSIÇÃO do fio: do cadastro do produto no Syntech (por código). 'DIVERSOS'/vazio → "A definir" (nunca suposição).
+    const rawSyn = cat.composPorRef?.get(String(it.ref || "").trim().toUpperCase());
+    const cItem = rawSyn != null ? (formatarComposicao(rawSyn) || "A definir") : (info?.composicao || "");
     // Bloco = modelo + cor; o TIPO vai na linha do tamanho (Almofada 55X35, Peseira 70X250).
     const key = `${modelo}|${cor}`;
     let b = map.get(key);
     if (!b) {
-      b = { modelo, ref, cor, comp: info?.composicao || "", sizes: [], total: 0 };
+      b = { modelo, ref, cor, comp: cItem, sizes: [], total: 0 };
       map.set(key, b);
       sizeIdx.set(key, new Map());
       ordem.push(key);
@@ -273,10 +281,15 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       if (!sz.valorUnit && valor) sz.valorUnit = valor;
     } else {
       idxMap.set(sk, b.sizes.length);
-      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor });
+      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem });
     }
     b.total += it.qtd;
     b.valorTotal = (b.valorTotal || 0) + it.qtd * valor;
+  }
+  // composições diferentes no mesmo modelo/cor: cada linha mostra a sua e o cabeçalho não escolhe uma só
+  for (const b of map.values()) {
+    const cs = new Set(b.sizes.map((s) => s.comp || ""));
+    if (cs.size > 1) b.comp = ""; else for (const s of b.sizes) delete s.comp;
   }
   // dentro do bloco: ordena as linhas por tipo e depois por tamanho
   for (const b of map.values()) {
@@ -306,7 +319,7 @@ export function juntarCapaAlmofadaBlocos(blocos: Bloco[]): Bloco[] {
         if (tot > 0) z.valorUnit = Math.round((tot / z.qtd) * 100) / 100;
       } else {
         idx.set(sk, sizes.length);
-        sizes.push({ tipo, tamanho: s.tamanho, qtd: s.qtd, valorUnit: s.valorUnit });
+        sizes.push({ tipo, tamanho: s.tamanho, qtd: s.qtd, valorUnit: s.valorUnit, comp: s.comp });
       }
     }
     sizes.sort((a, c) => a.tipo.localeCompare(c.tipo, "pt") || a.tamanho.localeCompare(c.tamanho, "pt"));
