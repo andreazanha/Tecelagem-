@@ -252,7 +252,7 @@ function EditarExtra({ p, onClose, onSalvo }: { p: CatalogoProdutoExtra; onClose
 // ─────────────────────────── LOJA B2B / RESERVA ───────────────────────────
 // Interruptores e preços da loja/reserva (antes ficavam na Conexão do WhatsApp).
 // Carrega/salva pela mesma config do servidor (atendConfig / atendSalvarConfig).
-function LojaB2B() {
+export function LojaB2B() {
   const [cfg, setCfg] = useState<ZapiConfig | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState("");

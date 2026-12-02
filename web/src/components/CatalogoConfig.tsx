@@ -16,7 +16,7 @@ const Linha = ({ t, d, tag }: { t: string; d: string; tag?: string }) => (
   </div>
 );
 
-export default function CatalogoConfig({ inicial, onFechar, irAba }: { inicial: Cat; onFechar: () => void; irAba: (a: "banners" | "visibilidade") => void }) {
+export default function CatalogoConfig({ inicial, onFechar, irAba }: { inicial: Cat; onFechar: () => void; irAba: (a: "banners" | "visibilidade" | "config") => void }) {
   const [cat, setCat] = useState<Cat>(inicial);
   const [sec, setSec] = useState<Sec>("geral");
   const nav = useNavigate();
@@ -45,7 +45,7 @@ export default function CatalogoConfig({ inicial, onFechar, irAba }: { inicial: 
               <Linha t="Quais produtos aparecem" d={externo ? "Os liberados e não restritos. Produto novo fica aguardando até ser liberado; exclusivo e private label ficam só no Interno." : "Todos os produtos, inclusive exclusivos, private label e aguardando."} />
               <div style={{ marginTop: 10 }}><button type="button" className="ds-btn ds-sec" onClick={() => { onFechar(); irAba("visibilidade"); }}>Abrir Visibilidade</button></div>
               <Linha t="Preços e estoque" d="Seguem as regras comerciais atuais (preço regional, estoque só de kits e edição limitada)." />
-              <div style={{ marginTop: 10 }}><button type="button" className="ds-btn ds-sec" onClick={() => nav("/config-loja")}>Abrir Configuração da loja</button></div></>)}
+              <div style={{ marginTop: 10 }}><button type="button" className="ds-btn ds-sec" onClick={() => { onFechar(); irAba("config"); }}>Abrir Loja B2B / Reserva</button></div></>)}
             {sec === "acesso" && (<><div className="ds-seclab">Acesso e modos</div>
               <Linha t="Login" d={i.acesso} />
               <Linha t="Pedido" d={i.pedido} />

@@ -1,6 +1,7 @@
 // GESTÃO DE CATÁLOGOS — central administrativa (só Master). Etapa 1: tela principal (3 catálogos, abas), aba
 // Produtos (modelos agrupados, ficha do modelo) e aba Visibilidade (configuração detalhada). Fotos, Categorias e
 // coleções, Banners e Configurações entram nas próximas etapas. Planejamento: docs/16-GESTAO-DE-CATALOGOS.md.
+import { LojaB2B } from "./ConfigLoja";
 import { useMemo, useState } from "react";
 import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
@@ -113,7 +114,11 @@ export default function GestaoCatalogos() {
         {aba === "categorias" && <CategoriasAba v={v} />}
         {aba === "banners" && <BannersAba />}
         {aba === "config" && (
-          <div className="gc-vazio" style={{ flex: 1 }}>As configurações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente).</div>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
+            <p className="rj-nota" style={{ marginTop: 0 }}>As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente). Abaixo, as regras da <b>loja B2B e das reservas</b>.</p>
+            <div className="rj-s">Loja B2B / Reserva</div>
+            <LojaB2B />
+          </div>
         )}
       </div>
       {fichaG && <FichaModelo g={fichaG} v={v} onFechar={() => setFicha(null)} />}
