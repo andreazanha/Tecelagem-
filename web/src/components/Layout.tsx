@@ -219,7 +219,6 @@ const GRUPOS: MenuGrupo[] = [
   },
   {
     id: "producao", icon: "🏭", label: "Produção", itens: [
-      { to: "/todos-pedidos", icon: "📋", label: "Pedidos", page: "todos-pedidos" },
       { to: "/estoque", icon: "⚡", label: "Separação Pronta Entrega", page: "estoque" },
       { to: "/producao", icon: "🧶", label: "Tecelagem", page: "producao" },
       { to: "/passadoria", icon: "🔥", label: "Passadoria", page: "passadoria" },
@@ -233,38 +232,25 @@ const GRUPOS: MenuGrupo[] = [
   },
   {
     id: "estoque", icon: "📊", label: "Estoque", itens: [
-      // Fios + insumos (matéria prima) foram movidos para o PCP › Estoque de matéria prima.
+      // Reorganização do menu (etapa 1): só muda o AGRUPAMENTO; rotas, ícones e permissões de cada item são os mesmos.
       { to: "/estoque-visao", icon: "📊", label: "Visão do Estoque", page: "pedidos" },
-      { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
-      { to: "/estoque-reposicao", icon: "📦", label: "Estoque & Reposição", page: "pedidos" },
-      { to: "/reposicao", icon: "🧶", label: "Reposição (novo)", func: "estoque.criar_reposicao" },
-      { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
       { to: "/estoque-syntech", icon: "🔎", label: "Estoque do Syntech", page: "pedidos" },
-      { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
+      { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
+      { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
       // "Preparar Entrada" virou a cola embutida DENTRO da Separação Pronta Entrega (Produção),
       // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
-      { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
-      { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
-      { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
-    ],
-  },
-  {
-    // PRODUTOS — Central de Produtos (uma linha por modelo). Etapa 1; as telas antigas continuam nos menus de origem.
-    id: "produtos", icon: "📦", label: "Produtos", itens: [
-      { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
-    ],
-  },
-  {
-    id: "pcp", icon: "📋", label: "PCP", itens: [
-      { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
-      { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
-      { to: "/pedidos-erp", icon: "🔗", label: "Pedidos Syntech", page: "pedidos" },
-      { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
-      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },
-      { to: "/ordens-compra", icon: "📝", label: "Ordens de compra", func: "compras.ordem" },
-      // ESTOQUE DE MATÉRIA PRIMA dentro do PCP: fios + insumos (materiais) + atalho de cadastro.
+      // REPOSIÇÃO: as telas continuam as mesmas; viram um submenu (serão unificadas depois, com aprovação).
       {
-        icon: "🧱", label: "Estoque de matéria prima", page: "estoque", children: [
+        icon: "📦", label: "Reposição", children: [
+          { to: "/estoque-reposicao", icon: "📦", label: "Estoque & Reposição", page: "pedidos" },
+          { to: "/reposicao", icon: "🧶", label: "Reposição (novo)", func: "estoque.criar_reposicao" },
+          { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
+          { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
+        ],
+      },
+      // MATÉRIA-PRIMA (antes dentro do PCP): fios + materiais + entrada/saída.
+      {
+        icon: "🧱", label: "Matéria-prima", page: "estoque", children: [
           { to: "/fio-por-cor", icon: "🧵", label: "Estoque de fios", page: "estoque" },
           // Tela dedicada de movimentação: botões Entrada (verde) / Saída (vermelho) por item + QR.
           { to: "/estoque-materiais", icon: "📦", label: "Entrada / Saída de materiais", page: "estoque" },
@@ -272,11 +258,42 @@ const GRUPOS: MenuGrupo[] = [
           { to: "/cadastros?aba=materiais", icon: "🧷", label: "Materiais (estoque + cadastro)", page: "cadastros", dyn: "materiais", children: [] },
         ],
       },
-      // CADASTROS dentro do PCP — submenu com um "Cadastro de ..." por tipo.
+    ],
+  },
+  {
+    // PRODUTOS — Central de Produtos (uma linha por modelo) + os cadastros ATUAIS, que continuam no menu
+    // até a Central estar completa e validada (só então cada um sai do menu).
+    id: "produtos", icon: "📦", label: "Produtos", itens: [
+      { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
       {
-        icon: "🗂️", label: "Cadastros", page: "cadastros", children: [
+        icon: "🗂️", label: "Cadastros atuais", children: [
           { to: "/cadastros?aba=produtos", icon: "📦", label: "Cadastro de Produtos", page: "cadastros" },
           { to: "/cadastros?aba=tamanhos", icon: "📏", label: "Cadastro de Tamanhos", page: "cadastros" },
+          { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
+          { to: "/ficha-programa", icon: "📐", label: "Ficha Técnica de Programa", page: "producao" },
+          { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "pcp", icon: "📋", label: "PCP", itens: [
+      // PEDIDOS na ordem do fluxo operacional: da loja → conferência no Syntech → todos. (Mesmas telas e permissões de antes.)
+      {
+        icon: "📋", label: "Pedidos", children: [
+          { to: "/loja-pedidos", icon: "🛒", label: "Da Loja B2B", admin: true },
+          { to: "/pedidos-erp", icon: "🔗", label: "Conferência Syntech", page: "pedidos" },
+          { to: "/todos-pedidos", icon: "📋", label: "Todos os Pedidos", page: "todos-pedidos" },
+        ],
+      },
+      { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
+      { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
+      { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
+      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },
+      { to: "/ordens-compra", icon: "📝", label: "Ordens de compra", func: "compras.ordem" },
+      // CADASTROS que continuam no PCP: materiais e fornecedores.
+      {
+        icon: "🗂️", label: "Cadastros", page: "cadastros", children: [
           // Materiais: submenu dinâmico (Fios + insumos cadastrados + Compras).
           { icon: "🧷", label: "Cadastro de Materiais", page: "cadastros", dyn: "materiais", children: [] },
           { to: "/cadastros?aba=fornecedores", icon: "🚛", label: "Cadastro de Fornecedores", page: "cadastros" },
@@ -294,7 +311,6 @@ const GRUPOS: MenuGrupo[] = [
         { to: "/relatorio-vendas", icon: "🏆", label: "Vendas (o que vende mais)", admin: true },
       ] },
       { icon: "🛍️", label: "Loja e catálogo", acc: true, children: [
-        { to: "/loja-pedidos", icon: "🛒", label: "Pedidos da Loja (B2B)", admin: true },
         { to: "/config-loja", icon: "🖼️", label: "Configurar catálogo (banner, vídeos)", admin: true },
         { to: "/imagens-loja", icon: "🎨", label: "Imagens (fotos de cor e produto)", admin: true },
       ] },
@@ -305,13 +321,9 @@ const GRUPOS: MenuGrupo[] = [
       ] },
       { icon: "📈", label: "Relatórios", acc: true, children: [
         { to: "/relatorio-producao", icon: "🏭", label: "Relatório de Produção", admin: true },
-        { icon: "⏰", label: "Relatório de Atrasos", soon: true },
-        { icon: "🔍", label: "Relatório de Revisão", soon: true },
-        { icon: "🪡", label: "Relatório de Costureiras", soon: true },
         { to: "/relatorio-estoque", icon: "📦", label: "Relatório de Estoque", admin: true },
       ] },
       { icon: "🧵", label: "Técnico", acc: true, children: [
-        { to: "/ficha-programa", icon: "📐", label: "Ficha Técnica de Programa", page: "producao" },
         { to: "/auditoria-catalogo", icon: "🔎", label: "Auditoria do catálogo (Syntech)", admin: true },
         { to: "/diag-syntech", icon: "🔧", label: "Diagnóstico do Syntech (estoque)", admin: true },
       ] },
@@ -325,10 +337,6 @@ const GRUPOS: MenuGrupo[] = [
   {
     id: "config", icon: "⚙️", label: "Configurações", itens: [
       { to: "/config-pausas", icon: "⏸️", label: "Motivos de pausa", admin: true },
-      { icon: "🎛️", label: "Parâmetros", soon: true },
-      { icon: "💤", label: "Proteção de Tela", soon: true },
-      { icon: "🔌", label: "Integrações", soon: true },
-      { icon: "🕑", label: "Histórico do Sistema", soon: true },
     ],
   },
 ];
@@ -424,7 +432,18 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
         .map((it) => (it.children ? { ...it, children: it.children.filter((ch) => itemVisivel(u, ch)) } : it))
         .filter((it) => (it.children ? it.children.length > 0 : itemVisivel(u, it)));
     } else {
-      itens = itens.filter((it) => itemVisivel(u, it));
+      // Submenus (qualquer nível): cada FILHO só aparece para quem tem a permissão DELE; o submenu some se ficar vazio
+      // e, se o próprio submenu tem regra (page/func/admin), ela também vale. Nunca amplia o acesso de ninguém.
+      const visivelArvore = (it: MenuItem): MenuItem | null => {
+        if (it.children && it.children.length) {
+          const ch = it.children.map(visivelArvore).filter((x): x is MenuItem => !!x);
+          if (!ch.length) return null;
+          if ((it.page || it.pages || it.func || it.admin) && !itemVisivel(u, it)) return null;
+          return { ...it, children: ch };
+        }
+        return itemVisivel(u, it) ? it : null;
+      };
+      itens = itens.map(visivelArvore).filter((x): x is MenuItem => !!x);
     }
     return { ...g, itens };
   }).filter((g) => g.itens.length);
@@ -815,6 +834,7 @@ const ATALHO_CURTO: Record<string, string> = {
   "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
   "Abrir a loja (catálogo)": "Loja", "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
   "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",
+  "Da Loja B2B": "Pedidos", "Conferência Syntech": "Syntech", "Todos os Pedidos": "Pedidos",
 };
 const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
 
