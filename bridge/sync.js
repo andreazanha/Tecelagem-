@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-02.1";
+const PONTE_VERSAO = "2026-12-02.2";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1572,6 +1572,96 @@ async function rodadaClientesSync(db) {
   log(`clientes-sync: ${enviados} enviado(s) ✓ (${criados} criado(s), ${atualizados} atualizado(s))`);
 }
 
+// ── HISTÓRICO DE VENDAS FATURADAS (SÓ LEITURA) → carteira do representante ──────────
+// Lê PEDIDO (status 30 = faturado, não cancelado) + ITENS_PEDIDO e espelha no sistema. NUNCA escreve no Syntech.
+// 1ª carga em lotes pequenos (200 pedidos por rodada); depois, a cada 6h relê o que mudou nos últimos dias e,
+// uma vez por semana, refaz a varredura completa (pega cancelamentos e faturamentos antigos).
+const HIST_LOTE = 200;
+const HIST_FATURADO = 30;
+function histData(v) {
+  const d = v instanceof Date ? v : (v ? new Date(v) : null);
+  if (!d || isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+async function histMontar(db, peds) {
+  if (!peds.length) return [];
+  const nums = peds.map((p) => Math.trunc(Number(p.NUMERO))).filter((n) => n > 0).join(",");
+  if (!nums) return [];
+  const itens = await query(db,
+    `SELECT IT.NUMERO, IT.COD_PROD, PR.NOME AS PRODUTO, IT.TAMANHO, IT.PRECO, IT.QUANT_PED, IT.QUANT_ENTR, IT.BAIXADO
+       FROM ITENS_PEDIDO IT LEFT JOIN PRODUTOS PR ON PR.CODIGO = IT.COD_PROD
+      WHERE IT.NUMERO IN (${nums}) AND COALESCE(IT.BAIXADO, ' ') <> 'B'`);
+  const porNum = new Map();
+  for (const i of itens) { const k = Number(i.NUMERO); if (!porNum.has(k)) porNum.set(k, []); porNum.get(k).push(i); }
+  // data do faturamento, quando a PEDIDO_RASTR responder; senão fica a data do pedido.
+  const faturadoEm = new Map();
+  try {
+    const rs = await query(db, `SELECT * FROM PEDIDO_RASTR WHERE STATUS = ${HIST_FATURADO} AND NUMERO IN (${nums})`);
+    for (const r of rs) { const d = Object.values(r).find((v) => v instanceof Date); if (d) faturadoEm.set(Number(r.NUMERO), histData(d)); }
+  } catch (e) { log("  (histórico: PEDIDO_RASTR indisponível —", e.message + ")"); }
+  return peds.map((p) => {
+    const n = Number(p.NUMERO), l = porNum.get(n) || [];
+    const entregou = l.some((i) => Number(i.QUANT_ENTR) > 0);
+    return {
+      numero: n,
+      cod_cli: String(p.COD_CLI == null ? "" : p.COD_CLI).trim(),
+      cnpj: String(p.CNPJ_CPF == null ? "" : p.CNPJ_CPF).replace(/\D/g, ""),
+      data: histData(p.DATA),
+      data_fat: faturadoEm.get(n) || "",
+      status: p.STATUS == null ? null : Number(p.STATUS),
+      canc: String(p.CANC == null ? "" : p.CANC).trim(),
+      itens: l.map((i) => ({
+        ref: String(i.COD_PROD == null ? "" : i.COD_PROD).trim(),
+        produto: String(i.PRODUTO == null ? "" : i.PRODUTO).trim(),
+        tamanho: String(i.TAMANHO == null ? "" : i.TAMANHO).trim(),
+        qtd: Number(entregou ? i.QUANT_ENTR : i.QUANT_PED) || 0,
+        preco: Number(i.PRECO) || 0,
+      })).filter((i) => i.qtd > 0),
+    };
+  });
+}
+async function histEnviar(pedidos, completo) {
+  const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/historico-vendas", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+    body: JSON.stringify({ pedidos, completo: !!completo }),
+  });
+  if (!r.ok) throw new Error("envio recusado (" + r.status + ")");
+}
+async function rodadaHistoricoVendas(db) {
+  const h = { num: 0, fim: false, fimEm: "", revEm: "", ...(lerEstado().histVendas || {}) };
+  const salvar = () => salvarEstado({ ...lerEstado(), histVendas: h });
+  const passou = (iso, horas) => !iso || (Date.now() - Date.parse(iso)) > horas * 3600 * 1000;
+  const SEL = (n) => `SELECT FIRST ${n} P.NUMERO, P.DATA, P.COD_CLI, P.STATUS, P.CANC, C.CNPJ_CPF
+       FROM PEDIDO P LEFT JOIN CLIENTES C ON C.CODIGO = P.COD_CLI`;
+  if (h.fim && passou(h.fimEm, 24 * 7)) { h.fim = false; h.num = 0; }
+  if (!h.fim) {
+    const peds = await query(db, `${SEL(HIST_LOTE)} WHERE P.STATUS = ${HIST_FATURADO} AND COALESCE(P.CANC, 'N') <> 'S' AND P.NUMERO > ? ORDER BY P.NUMERO`, [h.num]);
+    const acabou = peds.length < HIST_LOTE;
+    await histEnviar(await histMontar(db, peds), acabou);
+    if (peds.length) h.num = Number(peds[peds.length - 1].NUMERO);
+    if (acabou) { h.fim = true; h.fimEm = new Date().toISOString(); }
+    salvar();
+    log(`histórico de vendas: ${peds.length} faturado(s) enviado(s)${acabou ? " — carga completa ✓" : ` (até o nº ${h.num})`}`);
+  }
+  if (passou(h.revEm, 6)) {
+    const desde = formatarParaFirebird(new Date(Date.now() - 3 * 86400000)).slice(0, 10) + " 00:00:00";
+    let apos = 0, total = 0;
+    for (let volta = 0; volta < 5; volta++) {
+      const peds = await query(db, `${SEL(HIST_LOTE)} WHERE P.DATA_ALT_REG >= ? AND P.NUMERO > ? ORDER BY P.NUMERO`, [desde, apos]);
+      if (!peds.length) break;
+      await histEnviar(await histMontar(db, peds), false);
+      apos = Number(peds[peds.length - 1].NUMERO); total += peds.length;
+      if (peds.length < HIST_LOTE) break;
+    }
+    h.revEm = new Date().toISOString(); salvar();
+    if (total) log(`histórico de vendas: ${total} pedido(s) alterado(s) revisado(s) ✓`);
+  }
+}
+async function historicoSeguro(db) {
+  try { await rodadaHistoricoVendas(db); } catch (e) { log("! histórico de vendas:", e.message); }
+}
+
 async function rodada() {
   const estado = lerEstado();
   const desde = estado.ultimaAlt || (CONFIG.desde ? `${CONFIG.desde} 00:00:00` : "1900-01-01 00:00:00");
@@ -1614,7 +1704,7 @@ async function rodada() {
     let pedidos;
     try { pedidos = await query(db, SQL_PEDIDOS(true), [desdeReler]); }
     catch (e) { log(`  (DATA_ENTR indisponível — ${e.message}; importando sem data de entrega)`); pedidos = await query(db, SQL_PEDIDOS(false), [desdeReler]); }
-    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } return; }
+    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } await historicoSeguro(db); return; }
 
     log(`${pedidos.length} pedido(s) aprovado(s) novo(s)/alterado(s)`);
     let maiorAlt = estado.ultimaAlt || null;
@@ -1638,6 +1728,7 @@ async function rodada() {
     await rodadaEstoque(db);
     await rodadaKits(db);
     try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); }
+    await historicoSeguro(db);
   } catch (e) {
     log("! erro na rodada:", e.message);
   } finally {

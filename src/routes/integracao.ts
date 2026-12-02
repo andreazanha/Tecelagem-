@@ -14,6 +14,7 @@ import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
 import { ehDocDeBaixa, ehNomeDeBaixa, marcarPedidosDeBaixa } from "../baixa-cliente";
+import { gravarVendas, situacaoHistorico, type VendaIn } from "../carteira-historico";
 import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
@@ -526,6 +527,20 @@ integracao.post("/clientes-sync", async (c) => {
   for (let i = 0; i < stmts.length; i += 50) { const res = await c.env.DB.batch(stmts.slice(i, i + 50)); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
   const totSyntech = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE origem='syntech'").first<{ n: number }>().catch(() => null);
   return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0 });
+});
+
+// ── HISTÓRICO DE VENDAS FATURADAS (a ponte só LÊ no Syntech e manda o espelho pra cá) ──
+integracao.post("/historico-vendas", async (c) => {
+  if (!tokenPonteOk(c.env, c.req.header("X-Integracao-Token") || "")) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ pedidos?: VendaIn[]; completo?: boolean }>().catch(() => ({} as { pedidos?: VendaIn[]; completo?: boolean }));
+  const pedidos = Array.isArray(b.pedidos) ? b.pedidos : [];
+  if (pedidos.length > 500) return c.json({ error: "lote_grande" }, 413);
+  return c.json({ ok: true, ...(await gravarVendas(c.env, pedidos, b.completo === true)) });
+});
+// Acompanhar a carga (só leitura, totais).
+integracao.get("/historico-vendas-situacao", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  return c.json(await situacaoHistorico(c.env));
 });
 
 // ── LISTA os pedidos do ERP aguardando conferência ──────────────────────────────

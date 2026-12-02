@@ -2299,11 +2299,27 @@ table.ec-fix{table-layout:fixed}
   // No COMPUTADOR o representante quer SALVAR/IMPRIMIR → abre o PDF numa aba (tem salvar).
   // No TABLET/CELULAR, o fluxo é mandar pelo WhatsApp → usa o compartilhar do aparelho.
   function ehDispositivoToque(){ try{ return (navigator.maxTouchPoints||0) > 1 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent||""); }catch(e){ return false; } }
+  // No APP DE WINDOWS e no computador o PDF abre numa janela que não leva o login: pede antes um link temporário (10 min).
+  function noApp(){ return !!window.__BIG_TRICOT_DESKTOP__; }
+  function linkPdf(id){
+    return jpost("/api/loja/pedido-pdf/"+encodeURIComponent(id)+"/link",{}).then(function(res){
+      if(!res.ok||!res.j.ok) throw new Error((res.j&&res.j.msg)||"Não consegui abrir o PDF agora. Tente de novo.");
+      return res.j.url;
+    });
+  }
+  function abrirPdfLink(id,baixar){
+    if(noApp()) return linkPdf(id).then(function(u){ window.open(u,"_blank"); }).catch(function(e){ toast(e.message); });
+    var janela=baixar?null:window.open("about:blank","_blank"); /* abre já no clique para o navegador não bloquear */
+    return linkPdf(id).then(function(u){
+      if(baixar){ var a=document.createElement("a"); a.href=u+"&dl=1"; document.body.appendChild(a); a.click(); a.remove(); }
+      else if(janela){ janela.location.href=u; } else { location.href=u; }
+    }).catch(function(e){ if(janela) janela.close(); toast(e.message); });
+  }
   function repCompartilharPdf(id){
     var url="/api/loja/pedido-pdf/"+encodeURIComponent(id);  /* dono (rep) conferido pela sessão */
     var nomeArq="pedido-"+String(id).slice(0,8)+".pdf";
-    // Desktop (sem toque): abre numa aba nova pra ver/salvar/imprimir.
-    if(!ehDispositivoToque()){ try{ window.open(url,"_blank"); }catch(e){ location.href=url; } return Promise.resolve(); }
+    // Computador e app de Windows: abre pra ver/salvar/imprimir.
+    if(noApp() || !ehDispositivoToque()) return abrirPdfLink(id,false);
     // Tablet/celular: compartilha o arquivo (WhatsApp); se não der, baixa.
     return fetch(url).then(function(r){ if(!r.ok) throw new Error("pdf"); return r.blob(); }).then(function(blob){
       try{
@@ -2322,12 +2338,13 @@ table.ec-fix{table-layout:fixed}
   function abrirPdfPedido(id){
     var url="/api/loja/pedido-pdf/"+encodeURIComponent(id)+"?dl=1";
     var nomeArq="pedido-"+String(id).slice(0,8)+".pdf";
-    if(!ehDispositivoToque()){ var a=document.createElement("a"); a.href=url; a.download=nomeArq; document.body.appendChild(a); a.click(); setTimeout(function(){ try{a.remove();}catch(e){} },200); return; }
+    if(noApp()){ abrirPdfLink(id,false); return; }
+    if(!ehDispositivoToque()){ abrirPdfLink(id,true); return; }
     fetch(url).then(function(r){ if(!r.ok) throw new Error("pdf"); return r.blob(); }).then(function(blob){
       var burl=URL.createObjectURL(blob);
       try{ if(!window.open(burl,"_blank")){ var a=document.createElement("a"); a.href=burl; a.download=nomeArq; document.body.appendChild(a); a.click(); a.remove(); } }catch(e){ location.href=burl; }
       try{ setTimeout(function(){ URL.revokeObjectURL(burl); },8000); }catch(e){}
-    }).catch(function(){ try{ window.open(url,"_blank"); }catch(e){ location.href=url; } });
+    }).catch(function(){ abrirPdfLink(id,false); });
   }
   function repGerarPdfEnviar(){
     if(!CART.length) return;
