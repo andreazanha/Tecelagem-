@@ -237,7 +237,6 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/estoque-visao", icon: "📊", label: "Visão do Estoque", page: "pedidos" },
       { to: "/estoque-syntech", icon: "🔎", label: "Estoque do Syntech", page: "pedidos" },
       { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
-      { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
       // "Preparar Entrada" virou a cola embutida DENTRO da Separação Pronta Entrega (Produção),
       // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
       // REPOSIÇÃO UNIFICADA: uma entrada só, com abas (Acompanhar · Necessidade e mínimos · Criar · Precisa produzir).
@@ -816,7 +815,7 @@ const ATALHO_CURTO: Record<string, string> = {
   "Ordens de compra": "Compras", "Reposição (novo)": "Reposição", "Criar reposição": "Criar rep.",
   "Visão do Estoque": "Estoque", "Impressão de etiquetas": "Etiquetas", "Cadastros da Loja": "Cadastros",
   "Estoque & Reposição": "Est.+Rep.", "Estoque do Syntech": "Est. ERP", "Precisa Produzir": "Produzir",
-  "Baixa de Estoque": "Baixa", "Ficha Técnica": "Ficha", "Separação Pronta Entrega ": "Separação",
+  "Ficha Técnica": "Ficha", "Separação Pronta Entrega ": "Separação",
   "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
   "Abrir a loja (catálogo)": "Loja", "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
   "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",

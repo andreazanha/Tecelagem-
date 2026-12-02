@@ -52,7 +52,6 @@ import { EstoqueVisao } from "./pages/EstoqueVisao";
 import { AvisosCorte } from "./pages/AvisosCorte";
 import { Inventario } from "./pages/Inventario";
 import { PreparaEntrada } from "./pages/PreparaEntrada";
-import { EstoqueBaixa } from "./pages/EstoqueBaixa";
 import { Expedicao } from "./pages/Expedicao";
 import { Fiscal } from "./pages/Fiscal";
 import { Transporte } from "./pages/Transporte";
@@ -240,7 +239,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/estoque-visao" element={<Protegido page="pedidos"><EstoqueVisao /></Protegido>} />
           <Route path="/estoque-inventario" element={<Protegido page="pedidos"><Inventario /></Protegido>} />
           <Route path="/preparar-entrada" element={<Protegido page="pedidos"><PreparaEntrada /></Protegido>} />
-          <Route path="/estoque-baixa" element={<Protegido page="pedidos"><EstoqueBaixa /></Protegido>} />
+          <Route path="/estoque-baixa" element={<Navigate to="/" replace />} />{/* tela retirada: a baixa será feita de outra maneira */}
           <Route path="/estoque-syntech" element={<Protegido page="pedidos"><EstoqueSyntech /></Protegido>} />
           <Route path="/estoque-reposicao" element={<Protegido page="pedidos"><EstoqueReposicao /></Protegido>} />
           <Route path="/criar-reposicao" element={<Protegido func="estoque.criar_reposicao"><CriarReposicao /></Protegido>} />
