@@ -13,6 +13,7 @@ import { usuarioLogado } from "../sessao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
+import { ehDocDeBaixa, ehNomeDeBaixa, marcarPedidosDeBaixa } from "../baixa-cliente";
 import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
@@ -158,9 +159,11 @@ async function posProcessar(env: Env, pedidoId: string, autor?: Autor) {
 // VENDA (reposicao=0). O estoque não baixa errado: kit não tem ficha → consumo = 0.
 async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boolean> {
   const ped = await env.DB.prepare(
-    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(vendedor,'') AS vendedor, data_pedido FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
-  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; vendedor: string; data_pedido: string | null }>().catch(() => null);
+    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, cliente_cnpj, COALESCE(vendedor,'') AS vendedor, data_pedido FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
+  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; cliente_cnpj: string | null; vendedor: string; data_pedido: string | null }>().catch(() => null);
   if (!ped || ped.erp_numero == null) return false;
+  // PEDIDO DE BAIXA DE ESTOQUE: para no Syntech; não segue para conferência, produção nem separação.
+  if (await ehDocDeBaixa(env, ped.cliente_cnpj)) { await marcarPedidosDeBaixa(env); return false; }
   const num = String(ped.erp_numero);
   const existe = await env.DB.prepare(
     "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 LIMIT 1"
@@ -233,10 +236,16 @@ integracao.post("/pedido", async (c) => {
   // (status do cliente vira "Confirmado") e soltamos a reserva (o Syntech já baixou o estoque).
   // Best-effort/idempotente: re-envio da ponte mantém a 1ª data e é no-op na reserva.
   const lojaPed = await c.env.DB.prepare(
-    `SELECT id FROM pedidos
+    `SELECT id, cliente_cnpj FROM pedidos
       WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT)
         AND COALESCE(erp_sync_status,'')='enviado' LIMIT 1`
-  ).bind(numero).first<{ id: string }>().catch(() => null);
+  ).bind(numero).first<{ id: string; cliente_cnpj: string | null }>().catch(() => null);
+  // BAIXA DE ESTOQUE aprovada: só registra a aprovação. A peça segue segurada até faturar/cancelar (ver /loja-pedidos-status).
+  if (lojaPed?.id && (await ehDocDeBaixa(c.env, lojaPed.cliente_cnpj))) {
+    await marcarPedidosDeBaixa(c.env);
+    await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=?").bind(lojaPed.id).run();
+    return c.json({ ok: true, loja: true, baixa: true, pedido_loja_id: lojaPed.id, numero, produz: false, conferencia: false });
+  }
   if (lojaPed?.id) {
     try {
       await c.env.DB.batch([
@@ -253,6 +262,9 @@ integracao.post("/pedido", async (c) => {
     } catch { /* best-effort; nunca quebra a resposta pra ponte */ }
     return c.json({ ok: true, loja: true, pedido_loja_id: lojaPed.id, numero, produz: false, conferencia: true });
   }
+
+  // Pedido do cliente de baixa lançado direto no Syntech: também não entra na conferência nem na produção.
+  if (await ehNomeDeBaixa(c.env, clienteNome)) return c.json({ ok: true, baixa: true, numero, produz: false, conferencia: false });
 
   const pedidoId = uid();
   const stmts = [
@@ -3914,6 +3926,7 @@ integracao.get("/pedidos-para-erp", async (c) => {
   const filtroLiberado = modo === "on"
     ? " AND (COALESCE(p.vendedor,'') = '' OR COALESCE(p.erp_liberado,0) = 1)"
     : " AND COALESCE(p.erp_liberado,0) = 1";
+  await marcarPedidosDeBaixa(c.env); // pedido do cliente de baixa segue marcado como "não é venda" (vai sem título)
   // REPOSIÇÃO: só entra na fila do Syntech quando o INTERRUPTOR estiver LIGADO (reposicao_syntech_ativo,
   // off por padrão). Os pedidos de reposição (canal='reposicao', cliente = Big Tricot) não passam pelo
   // filtroLiberado (não têm representante); a ponte grava com prazo 9 + forma 5.
@@ -3942,7 +3955,8 @@ integracao.get("/pedidos-para-erp", async (c) => {
     ).bind(p.id).all<ItemLoja>();
     try {
       const itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
-      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
+      const deBaixa = await ehDocDeBaixa(c.env, p.cliente_cnpj); // sem representante = sem comissão
+      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: deBaixa ? null : p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
     } catch (e) {
       // Preço de peça não encontrado no Syntech: NÃO manda o pedido (nunca chuta). Fica pendente e avisa.
       erros.push({ id: p.id, cliente: p.cliente_nome, erro: (e as Error).message });
