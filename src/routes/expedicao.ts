@@ -165,7 +165,7 @@ expedicao.get("/todos", async (c) => {
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = p.id) AS pecas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = p.id) AS partes
        FROM pedidos p
-      WHERE EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = p.id)`
+      WHERE EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = p.id) AND COALESCE(p.status,'') <> 'excluido'`
   ).all<{
     pedido_id: string;
     numero_erp: string | null;
