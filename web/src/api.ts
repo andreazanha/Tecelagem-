@@ -1567,6 +1567,8 @@ export const api = {
   reservaLiberar: (pedido_id: string, motivo: string) => jsonPost("/api/integracao/reserva-liberar", { pedido_id, motivo }).then((r) => j<{ ok?: boolean; liberadas?: number; error?: string; msg?: string }>(r)),
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
+  lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
+  lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),
   lojaPedidoDetalhe: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`).then((r) => j<{ pedido: LojaPedido; itens: LojaPedidoItem[] }>(r)),
   lojaLiberar: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/liberar`, {}).then((r) => j<{ ok: boolean }>(r)),
   lojaReenviar: (id: string, forcar?: boolean) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/reenviar`, forcar ? { forcar: true } : {}).then((r) => j<{ ok: boolean }>(r)),

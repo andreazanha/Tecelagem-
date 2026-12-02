@@ -66,6 +66,9 @@
   .saud{display:flex; align-items:center; gap:5px; font-size:12px; color:#cfc7ba; white-space:nowrap; min-width:0; max-width:320px}
   .saud b{color:#f0ebe2; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .saud a{flex:0 0 auto}
+  .saud-rep{display:flex; flex-direction:column; align-items:flex-end; min-width:0; max-width:100%; line-height:1.35}
+  .saud-rep>*{max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .saud-quem{font-size:11px; letter-spacing:.03em; opacity:.85; color:#fff}
   .btn-cart{height:42px; box-sizing:border-box; display:inline-flex; align-items:center; gap:7px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:12px; padding:0 16px; font-weight:600; font-size:13px; cursor:pointer; white-space:nowrap; flex:0 0 auto}
   .btn-cart .n{background:#fff; color:var(--accent); border-radius:999px; min-width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center; font-size:12px; padding:0 5px}
   /* Contador discreto da reserva (Etapa 2): pílula pequena, sem gritar. Vermelho suave quando acaba. */
@@ -1274,7 +1277,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
           if(tk){
             init = init || {};
             var h = new Headers((init && init.headers) || (typeof input!=="string" && input && input.headers) || {});
-            if(!h.has("X-Loja-Sessao")) h.set("X-Loja-Sessao", tk);
+            var cab = window.__CAT_INTERNO__ ? "X-Loja-Interno" : "X-Loja-Sessao"; /* equipe e representante são logins separados */
+            if(!h.has(cab)) h.set(cab, tk);
             init.headers = h;
           }
         }
@@ -3630,6 +3634,12 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
     iniciarPedidoRep(cli);
   };
+  // Topo do catálogo com o representante logado: o nome de quem está atendendo em cima, o cliente embaixo.
+  function saudRep(linha){
+    var quem=(REP&&REP.nome)||"";
+    if(!quem) return linha;
+    return '<span class="saud-rep"><span class="saud-quem">'+(window.__CAT_INTERNO__?"":"Representante: ")+esc(quem)+'</span>'+linha+'</span>';
+  }
   function iniciarPedidoRep(cli){
     REP_CLIENTE=cli;
     REP_PEDIDO_ID=""; REP_PEDIDO_FORMA=""; REP_PEDIDO_OBS=""; REP_PEDIDO_ENT="";  // novo pedido pra esse cliente
@@ -3643,7 +3653,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     try{ document.body.classList.add("rep-mode"); }catch(e){}
     var ban=document.getElementById("banner"); if(ban) ban.style.display="none";
     var sa=document.getElementById("saudacao");
-    if(sa){ sa.style.display="flex"; sa.innerHTML='<b style="color:#fff">'+esc(cli.nome||cli.fantasia||"Cliente")+'</b>'; }
+    if(sa){ sa.style.display="flex"; sa.innerHTML=saudRep('<b style="color:#fff">'+esc(cli.nome||cli.fantasia||"Cliente")+'</b>'); }
     atualizarAvisoLib();
     var bar=document.getElementById("repPedBar"); bar.style.display="none"; // substituído pelo Voltar no cabeçalho
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
@@ -3658,7 +3668,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     try{ document.body.classList.add("rep-mode"); document.body.classList.add("rep-sover"); }catch(e){}
     var ban=document.getElementById("banner"); if(ban) ban.style.display="none";
     var sa=document.getElementById("saudacao");
-    if(sa){ sa.style.display="flex"; sa.innerHTML='<b style="color:#fff">Catálogo</b> · só visualização'; }
+    if(sa){ sa.style.display="flex"; sa.innerHTML=saudRep('<span><b style="color:#fff">Catálogo</b> · só visualização</span>'); }
     atualizarAvisoLib();
     document.getElementById("repPedBar").style.display="none";
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();

@@ -4195,6 +4195,37 @@ integracao.get("/loja-pedidos", async (c) => {
   ).all();
   return c.json({ modo, pedidos: results });
 });
+// MUDAR O REPRESENTANTE de um pedido do catálogo (só administrador). Se o pedido JÁ está no Syntech, a troca vale só no
+// nosso sistema (o GUIA/comissão enviado não muda). Se AINDA NÃO foi, ele irá ao Syntech com o novo representante (a tela avisa).
+// Pedido do cliente em conferência do representante e cancelado ficam de fora. Fica registrado quem trocou.
+integracao.get("/loja-representantes", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!u.admin) return c.json({ error: "so_admin", msg: "Só o administrador muda o representante." }, 403);
+  const { results } = await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(ativo,1)=1 ORDER BY nome").all<{ id: string; nome: string }>();
+  return c.json({ representantes: results || [] });
+});
+integracao.post("/loja-pedidos/:id/representante", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!u.admin) return c.json({ error: "so_admin", msg: "Só o administrador muda o representante." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ rep_id?: string }>().catch(() => ({} as { rep_id?: string }));
+  const rep = b.rep_id ? await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(ativo,1)=1").bind(String(b.rep_id)).first<{ id: string; nome: string }>() : null;
+  if (!rep) return c.json({ error: "rep_invalido", msg: "Escolha um representante ativo." }, 400);
+  const ped = await c.env.DB.prepare("SELECT COALESCE(vendedor,'') AS vendedor, COALESCE(erp_sync_status,'') AS sync, erp_numero FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ vendedor: string; sync: string; erp_numero: number | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (!["pendente", "erro", "enviado", "faturado"].includes(ped.sync)) return c.json({ error: "situacao", msg: "Nessa situação não dá para mudar o representante do pedido." }, 409);
+  const stmts = [
+    c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE id=? AND canal='loja_b2b'").bind(rep.nome, id),
+    c.env.DB.prepare("INSERT INTO loja_pedido_rep_troca (pedido_id, de, para, usuario) VALUES (?,?,?,?)").bind(id, ped.vendedor, rep.nome, u.id),
+  ];
+  // a cópia que já foi para a conferência ("Pedidos Syntech") acompanha o novo nome
+  if (ped.erp_numero != null) stmts.push(c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE COALESCE(erp_integracao,0)=1 AND CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(vendedor,'')=?").bind(rep.nome, String(ped.erp_numero), ped.vendedor));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, vendedor: rep.nome });
+});
 integracao.get("/loja-pedidos/:id", async (c) => {
   const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
