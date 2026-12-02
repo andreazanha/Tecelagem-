@@ -41,6 +41,7 @@ import { RelatorioEstoqueMov } from "./pages/RelatorioEstoqueMov";
 import { LojaPedidos } from "./pages/LojaPedidos";
 import { CadastrosLoja } from "./pages/CadastrosLoja";
 import { PedidosErp } from "./pages/PedidosErp";
+import { CentralPedidos } from "./pages/CentralPedidos";
 import { ReservasProtegidas } from "./pages/ReservasProtegidas";
 import { EstoqueSyntech } from "./pages/EstoqueSyntech";
 import { EstoqueReposicao } from "./pages/EstoqueReposicao";
@@ -233,6 +234,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 
           <Route path="/romaneios" element={<Protegido page="romaneios"><Romaneios /></Protegido>} />
           <Route path="/pcp" element={<Protegido page="pedidos"><Pcp /></Protegido>} />
+          <Route path="/central-pedidos" element={<Protegido><CentralPedidos /></Protegido>} />
           <Route path="/pedidos-erp" element={<Protegido page="pedidos"><PedidosErp /></Protegido>} />
           <Route path="/reservas-protegidas" element={<Protegido admin><ReservasProtegidas /></Protegido>} />
           <Route path="/estoque-visao" element={<Protegido page="pedidos"><EstoqueVisao /></Protegido>} />
