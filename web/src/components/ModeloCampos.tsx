@@ -74,23 +74,33 @@ export function DescricaoModelo({ modelo, agrupados }: { modelo: string; agrupad
   const [lista, setLista] = useState<CatalogoProdutoExtra[] | null>(null);
   const [msg, setMsg] = useState("");
   useEffect(() => { api.catalogoProdutosExtra().then((r) => setLista(r.filter((p) => modeloDoId(p.id, agrupados) === modelo))).catch(() => setLista([])); }, [modelo]);
-  async function salvar(p: CatalogoProdutoExtra, texto: string) {
-    if (texto.trim() === (p.extra_texto || "").trim()) return;
-    try { await api.produtoExtraSalvar(p.id, p.extra_video || "", texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
+  async function salvar(p: CatalogoProdutoExtra, texto: string, video: string) {
+    if (texto.trim() === (p.extra_texto || "").trim() && video.trim() === (p.extra_video || "").trim()) return;
+    try { await api.produtoExtraSalvar(p.id, video.trim(), texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto, extra_video: video.trim(), tem_video: x.tem_video || !!video.trim() } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
     catch (e) { dialog.erro("Não consegui salvar a descrição.", (e as Error).message); }
   }
   if (!lista) return <div className="gc-vazio">Carregando…</div>;
   if (!lista.length) return <div className="gc-vazio">Este modelo ainda não está no catálogo; a descrição fica disponível depois que ele aparece.</div>;
   return (
     <div style={{ maxWidth: 760 }}>
-      {lista.map((p) => (
-        <div key={p.id} style={{ marginBottom: 14 }}>
-          <label style={{ display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", marginBottom: 4 }}>{p.nome} · {p.id}</label>
-          <textarea defaultValue={p.extra_texto} onBlur={(e) => salvar(p, e.target.value)} placeholder="Texto do catálogo para este produto (composição, cuidados, observações)…"
-            style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 4, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical" }} />
-        </div>
-      ))}
-      <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "Salva ao sair do campo. O texto aparece no anúncio do produto no catálogo."}</div>
+      {lista.map((p) => <LinhaExtra key={p.id} p={p} salvar={salvar} />)}
+      <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "Salva ao sair do campo. O vídeo e o texto aparecem no anúncio do produto no catálogo."}</div>
+    </div>
+  );
+}
+
+// Um produto do modelo: link do vídeo (mp4) + texto do catálogo. Mesma gravação da antiga tela "Configurar catálogo › Vídeos e textos".
+function LinhaExtra({ p, salvar }: { p: CatalogoProdutoExtra; salvar: (p: CatalogoProdutoExtra, texto: string, video: string) => void }) {
+  const [video, setVideo] = useState(p.extra_video || "");
+  const [texto, setTexto] = useState(p.extra_texto || "");
+  const lb = { display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", marginBottom: 4 } as const;
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <label style={lb}>{p.nome} · {p.id}{p.kit ? " · kit" : ""}</label>
+      <input value={video} onChange={(e) => setVideo(e.target.value)} onBlur={() => salvar(p, texto, video)} placeholder="Link do vídeo (mp4): https://.../video.mp4"
+        style={{ width: "100%", height: 32, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box", marginBottom: 6 }} />
+      <textarea value={texto} onChange={(e) => setTexto(e.target.value)} onBlur={() => salvar(p, texto, video)} placeholder="Texto do catálogo para este produto (composição, cuidados, observações)…"
+        style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 4, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical", boxSizing: "border-box" }} />
     </div>
   );
 }

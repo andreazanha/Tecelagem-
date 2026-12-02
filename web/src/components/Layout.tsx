@@ -310,10 +310,6 @@ const GRUPOS: MenuGrupo[] = [
         { to: "/dashboard", icon: "📺", label: "Painel Geral", admin: true },
         { to: "/relatorio-vendas", icon: "🏆", label: "Vendas (o que vende mais)", admin: true },
       ] },
-      { icon: "🛍️", label: "Loja e catálogo", acc: true, children: [
-        { to: "/config-loja", icon: "🖼️", label: "Configurar catálogo (banner, vídeos)", admin: true },
-        { to: "/imagens-loja", icon: "🎨", label: "Imagens (fotos de cor e produto)", admin: true },
-      ] },
       { icon: "🎛️", label: "Controle", acc: true, children: [
         { to: "/reservas-protegidas", icon: "🔒", label: "Reservas protegidas", admin: true },
         { to: "/controle-tecelagem", icon: "📈", label: "Controle da Tecelagem", admin: true },
@@ -810,6 +806,10 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 }
 
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
+// Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
+// é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos" };
+const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
 function catalogoAtalhos(u: NonNullable<ReturnType<typeof getUser>>): AtalhoDef[] {
@@ -1035,7 +1035,7 @@ export function Layout() {
   // Carrega os atalhos do usuário (do banco) e, se admin, a lista de setores (pro padrão do Master).
   useEffect(() => {
     if (!u) return;
-    fetch("/api/usuarios/atalhos", { headers: authH() }).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(j.atalhos); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
+    fetch("/api/usuarios/atalhos", { headers: authH() }).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(aliasAtalhos(j.atalhos)); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
     if (u.admin) fetch("/api/setores", { headers: authH() }).then((r) => r.json()).then((j) => { const arr = (Array.isArray(j) ? j : (j?.setores || j?.lista || [])) as { id: string; nome: string }[]; setSetoresLista(arr.filter((s) => s && s.id).map((s) => ({ id: s.id, nome: s.nome || s.id }))); }).catch(() => {});
   }, [u?.id]);
   function salvarAtalhos(lista: string[], oculto: boolean) {
