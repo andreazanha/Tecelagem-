@@ -3522,9 +3522,17 @@ table.ec-fix{table-layout:fixed}
   // "Visualização". O Fechar daqui avisa a camada (postMessage seguro: a camada só obedece a quem está dentro do próprio
   // iframe dela) e ela se fecha, voltando ao sistema SEM encerrar a sessão. No navegador comum (sem a camada) o botão não aparece.
   (function(){
-    var EM_APP=false; try{ EM_APP=(window.name==="bigtricot-visualizacao-sembarra" && window.parent!==window); }catch(e){}
+    // Duas situações do app: (1) o portal É o iframe da camada (nome da janela) — catálogo interno; (2) o portal está ANINHADO
+    // (a página vendas. é uma casca que embute o portal), e aí quem sabe que está no app é o TOPO: o sistema (sistema.bigtricot.com.br).
+    var EM_APP=false;
+    try{ EM_APP=(window.name==="bigtricot-visualizacao-sembarra" && window.parent!==window); }catch(e){}
+    if(!EM_APP){ try{
+      var ao=(location.ancestorOrigins?Array.prototype.slice.call(location.ancestorOrigins):[]);
+      EM_APP=(window.parent!==window) && ao.some(function(o){ try{ var h=new URL(o).hostname; return h==="sistema.bigtricot.com.br" || h==="localhost" || h==="127.0.0.1"; }catch(e){ return false; } });
+    }catch(e){} }
     if(!EM_APP) return;
-    function fecharVis(){ try{ window.parent.postMessage({bigtricot:"fechar-visualizacao"},"*"); }catch(e){} }
+    // Avisa a camada: a quem está logo acima (caso 1) e ao topo (caso 2; o sistema fecha a camada ao receber).
+    function fecharVis(){ var m={bigtricot:"fechar-visualizacao"}; try{ window.parent.postMessage(m,"*"); }catch(e){} try{ if(window.top!==window.parent) window.top.postMessage(m,"*"); }catch(e){} }
     var bh=document.getElementById("repFechar"); if(bh) bh.addEventListener("click",fecharVis);
     if(bh) bh.hidden=false;
   })();
