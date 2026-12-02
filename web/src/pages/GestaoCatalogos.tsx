@@ -2,6 +2,7 @@
 // Produtos (modelos agrupados, ficha do modelo) e aba Visibilidade (configuração detalhada). Fotos, Categorias e
 // coleções, Banners e Configurações entram nas próximas etapas. Planejamento: docs/16-GESTAO-DE-CATALOGOS.md.
 import { LojaB2B } from "./ConfigLoja";
+import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
 import { useMemo, useState } from "react";
 import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
@@ -18,8 +19,8 @@ import { useVisibilidade } from "../components/useVisibilidade";
 import { agruparModelos, situacaoGrupo, type GrupoModelo } from "../components/ModelosAgrupados";
 import "../tecelagem-nova.css";
 
-type Aba = "produtos" | "fotos" | "categorias" | "banners" | "visibilidade" | "config";
-const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["fotos", "Fotos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["config", "Configurações"]];
+type Aba = "produtos" | "fotos" | "categorias" | "banners" | "visibilidade" | "limitada" | "config";
+const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["fotos", "Fotos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
 const ICO = {
   interno: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />,
   rep: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,
@@ -43,7 +44,8 @@ export default function GestaoCatalogos() {
   const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
 
   const q = busca.trim().toLowerCase();
-  const grupos = useMemo(() => agruparModelos(v.itens || []), [v.itens]);
+  // Edição Limitada (códigos ED) NÃO se mistura com os produtos comuns: tem aba própria (ED1012 ≠ 1012).
+  const grupos = useMemo(() => agruparModelos((v.itens || []).filter((x) => !(x.refs.length && x.refs.every((r) => /^ED\d/i.test(r.trim()))))), [v.itens]);
   const fichaG = ficha ? grupos.find((g) => g.modelo === ficha) || null : null;
   const casaVar = (x: GrupoModelo["itens"][number]) => x.base.includes(q) || x.refs.some((r) => r.toLowerCase().includes(q)) || x.nome.toLowerCase().includes(q) || x.grupo.toLowerCase().includes(q);
   const casa = (g: GrupoModelo) => !q || g.modelo.includes(q) || g.nome.toLowerCase().includes(q) || g.itens.some(casaVar);
@@ -110,6 +112,7 @@ export default function GestaoCatalogos() {
           </div>
         )}
         {aba === "visibilidade" && <VisibilidadeAba itens={v.itens} erro={v.erro} busy={v.busy} carregar={v.carregar} mudar={v.mudar} mudarLote={v.mudarLote} />}
+        {aba === "limitada" && <EdicaoLimitadaAba aoMudar={v.carregar} />}
         {aba === "fotos" && <FotosAba agrupados={v.agrupados} />}
         {aba === "categorias" && <CategoriasAba v={v} />}
         {aba === "banners" && <BannersAba />}
