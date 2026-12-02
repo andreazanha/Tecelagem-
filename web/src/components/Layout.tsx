@@ -228,6 +228,7 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/expedicao", icon: "📮", label: "Expedição", page: "expedicao" },
       { to: "/fiscal", icon: "🧾", label: "Fiscal", page: "fiscal" },
       { to: "/transporte", icon: "🚚", label: "Transporte", page: "transporte" },
+      { to: "/todos-pedidos", icon: "📋", label: "Todos os Pedidos", page: "todos-pedidos" },
     ],
   },
   {
@@ -268,8 +269,8 @@ const GRUPOS: MenuGrupo[] = [
     id: "pcp", icon: "📋", label: "PCP", itens: [
       // PEDIDOS na ordem do fluxo operacional: da loja → conferência no Syntech → todos. (Mesmas telas e permissões de antes.)
       // PEDIDOS UNIFICADOS: uma entrada só, com abas (Pedidos Catálogo · Conferência Syntech · Todos os Pedidos); cada aba respeita a permissão da tela antiga.
-      { to: "/central-pedidos", icon: "📋", label: "Pedidos", pages: ["pedidos", "todos-pedidos"], orAdmin: true },
-      { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
+      { to: "/central-pedidos", icon: "📋", label: "Pedidos", pages: ["pedidos"], orAdmin: true },
+      // "Criar pedido" saiu do menu (André: não vamos mais usar). A rota continua existindo; nada foi apagado.
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
       { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },
@@ -793,7 +794,7 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
 // Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
 // é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
-const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/loja-pedidos": "/central-pedidos", "/pedidos-erp": "/central-pedidos", "/todos-pedidos": "/central-pedidos", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/loja-pedidos": "/central-pedidos", "/pedidos-erp": "/central-pedidos", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
 const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
