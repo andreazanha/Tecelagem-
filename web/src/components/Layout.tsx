@@ -187,7 +187,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean }
+interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -239,15 +239,9 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
       // "Preparar Entrada" virou a cola embutida DENTRO da Separação Pronta Entrega (Produção),
       // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
-      // REPOSIÇÃO: as telas continuam as mesmas; viram um submenu (serão unificadas depois, com aprovação).
-      {
-        icon: "📦", label: "Reposição", children: [
-          { to: "/estoque-reposicao", icon: "📦", label: "Estoque & Reposição", page: "pedidos" },
-          { to: "/reposicao", icon: "🧶", label: "Reposição (novo)", func: "estoque.criar_reposicao" },
-          { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
-          { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
-        ],
-      },
+      // REPOSIÇÃO UNIFICADA: uma entrada só, com abas (Acompanhar · Necessidade e mínimos · Criar · Precisa produzir).
+      // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram do menu).
+      { to: "/reposicao", icon: "📦", label: "Reposição", page: "pedidos", orFunc: "estoque.criar_reposicao" },
       // MATÉRIA-PRIMA (antes dentro do PCP): fios + materiais + entrada/saída.
       {
         icon: "🧱", label: "Matéria-prima", page: "estoque", children: [
@@ -349,6 +343,7 @@ const TVS = [
 function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.soon) return !!u?.admin;
   if (it.admin) return !!u?.admin;          // só o dono vê (menu Gestão)
+  if (it.page && it.orFunc) return pode(u, it.page) || podeFuncao(u, it.orFunc); // vê se tem a tela OU a função
   if (it.func) return podeFuncao(u, it.func); // tela liberada por FUNÇÃO (ex.: ordem de compra)
   if (it.pages) return podeAlgum(u, it.pages); // tela liberada por QUALQUER UMA de várias permissões
   if (it.page) return pode(u, it.page);
@@ -808,7 +803,7 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
 // Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
 // é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
-const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos" };
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
 const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
