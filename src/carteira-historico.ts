@@ -5,6 +5,8 @@
 //   Ativo: comprou há até 90 dias, mas não se encaixa nos dois acima (ex.: voltou a comprar agora).
 //   Inativo: já comprou e está há mais de 90 dias sem comprar.
 //   Sem compras: nunca teve pedido faturado.
+// O Syntech começou a ser usado agora: quem tem compra ANTIGA anotada no cadastro não vira "sem compras" nem "novo"
+// (a data antiga só prova que já era cliente; não entra em contagem, valor nem dias sem comprar).
 //   Histórico incompleto: a carga ainda não terminou, ou o cadastro não tem como ser ligado ao Syntech. Nunca chuta.
 import type { Env } from "./index";
 
@@ -19,7 +21,7 @@ export type Resumo = {
 const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 const dia = (iso: string) => Math.floor(Date.parse(iso.slice(0, 10) + "T00:00:00Z") / 86400000);
 
-export function classificar(vendas: Venda[], identificado: boolean, cargaCompleta: boolean, r: Regras, hojeIso: string): Resumo {
+export function classificar(vendas: Venda[], identificado: boolean, cargaCompleta: boolean, r: Regras, hojeIso: string, compraAntiga = false): Resumo {
   const l = [...vendas].filter((v) => v.data).sort((a, b) => a.data.localeCompare(b.data));
   const hoje = dia(hojeIso);
   const corte = new Date(hojeIso.slice(0, 10) + "T00:00:00Z");
@@ -37,9 +39,9 @@ export function classificar(vendas: Venda[], identificado: boolean, cargaComplet
   };
   let classe: Classe;
   if (!cargaCompleta || !identificado) classe = "incompleto";
-  else if (!l.length) classe = "sem_compras";
+  else if (!l.length) classe = compraAntiga ? "incompleto" : "sem_compras";
   else if ((diasSem as number) > r.diasRecente) classe = "inativo";
-  else if (l.length === 1) classe = "novo";
+  else if (l.length === 1) classe = compraAntiga ? "ativo" : "novo";
   else classe = na12.length >= r.minRecorrente ? "recorrente" : "ativo";
   return { ...base, classe };
 }
@@ -55,10 +57,11 @@ export async function regrasCarteira(env: Env): Promise<Regras> {
 
 // Resumo de cada cliente a partir do espelho. Liga pelo código do Syntech e/ou pelo CNPJ/CPF completo.
 export async function historicoDosClientes(env: Env) {
-  const completo = !!(await config(env, "historico_vendas_completo"));
+  const marcado = !!(await config(env, "historico_vendas_completo"));
   const regras = await regrasCarteira(env);
   const { results } = await env.DB.prepare("SELECT numero, COALESCE(cod_cli,'') AS cod_cli, COALESCE(cnpj,'') AS cnpj, COALESCE(NULLIF(data_fat,''), data, '') AS data, pecas, valor FROM erp_venda")
     .all<Venda & { cod_cli: string; cnpj: string }>().catch(() => ({ results: [] as (Venda & { cod_cli: string; cnpj: string })[] }));
+  const completo = marcado && results.length > 0; // carga "completa" sem nenhuma venda não vale: ninguém vira "sem compras" por engano
   const porCod = new Map<string, Venda[]>(), porDoc = new Map<string, Venda[]>();
   const poe = (m: Map<string, Venda[]>, k: string, v: Venda) => { if (k) (m.get(k) || m.set(k, []).get(k)!).push(v); };
   for (const v of results) { poe(porCod, v.cod_cli.trim(), v); poe(porDoc, soDig(v.cnpj), v); }
@@ -72,7 +75,7 @@ export async function historicoDosClientes(env: Env) {
   };
   return {
     completo, regras, vendasDe,
-    resumo: (codigo: unknown, cnpj: unknown): Resumo => { const h = vendasDe(codigo, cnpj); return classificar(h.vendas, h.identificado, completo, regras, hoje); },
+    resumo: (codigo: unknown, cnpj: unknown, compraAntiga?: unknown): Resumo => { const h = vendasDe(codigo, cnpj); return classificar(h.vendas, h.identificado, completo, regras, hoje, !!String(compraAntiga ?? "").trim()); },
   };
 }
 
@@ -111,5 +114,6 @@ export async function gravarVendas(env: Env, pedidos: VendaIn[], completo: boole
 }
 export async function situacaoHistorico(env: Env) {
   const t = await env.DB.prepare("SELECT COUNT(*) AS pedidos, COUNT(DISTINCT cod_cli) AS clientes, MIN(data) AS de, MAX(data) AS ate, ROUND(SUM(valor),2) AS valor, SUM(CASE WHEN COALESCE(data_fat,'')<>'' THEN 1 ELSE 0 END) AS com_data_faturamento FROM erp_venda").first().catch(() => null);
-  return { completo_em: await config(env, "historico_vendas_completo"), atualizado_em: await config(env, "historico_vendas_em"), ...(t || {}) };
+  const vazio = !Number((t as { pedidos?: number } | null)?.pedidos || 0);
+  return { completo_em: vazio ? "" : await config(env, "historico_vendas_completo"), atualizado_em: await config(env, "historico_vendas_em"), ...(t || {}) };
 }
