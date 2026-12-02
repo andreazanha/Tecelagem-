@@ -410,7 +410,7 @@ async function garantirCards(env: Env) {
     `SELECT p.id, p.reposicao, p.entrega_pe, COALESCE(p.bloqueado,0) AS bloqueado FROM pedidos p
       WHERE NOT EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = p.id)
         AND NOT EXISTS (SELECT 1 FROM producao_op_estoque o WHERE o.pedido_id = p.id AND o.concluida_em IS NOT NULL)
-        AND COALESCE(p.status, '') NOT IN ('aguardando_aprovacao', 'aguardando_explosao')`
+        AND COALESCE(p.status, '') NOT IN ('aguardando_aprovacao', 'aguardando_explosao', 'excluido')`
   ).all<{ id: string; reposicao: number; entrega_pe: string | null; bloqueado: number }>();
   if (!faltantes.length) return;
   const cat = await catalogoDe(env);
@@ -501,7 +501,7 @@ producao.get("/", async (c) => {
             (SELECT GROUP_CONCAT(a.texto, char(10)) FROM pedido_avisos a WHERE a.pedido_id = pr.pedido_id AND a.setor = pr.setor) AS aviso
        FROM producao pr
        JOIN pedidos p ON p.id = pr.pedido_id
-      WHERE pr.setor = ?
+      WHERE pr.setor = ? AND COALESCE(p.status, '') <> 'excluido'
    ORDER BY pr.prioridade DESC, (p.data_entrega IS NULL), p.data_entrega, p.numero_erp`
   )
     .bind(setor)

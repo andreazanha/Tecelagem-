@@ -76,7 +76,7 @@ export const comercial = new Hono<{ Bindings: Env }>();
 comercial.get("/vendas", async (c) => {
   const de = (c.req.query("de") || "").trim();
   const ate = (c.req.query("ate") || "").trim();
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0"];
+  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }
@@ -111,7 +111,7 @@ comercial.get("/vendas/detalhe", async (c) => {
   const ate = (c.req.query("ate") || "").trim();
   if (!vend) return c.json({ error: "vendedor é obrigatório" }, 400);
 
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0"];
+  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }
