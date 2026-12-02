@@ -123,3 +123,66 @@ central.put("/modelo/:modelo", async (c) => {
   ).bind(modelo, String(b.galga || "").trim().slice(0, 20), String(b.especificacao_fio || "").trim().slice(0, 300), sit, g.u.nome || g.u.id).run();
   return c.json({ ok: true });
 });
+
+// ─────────── FICHA DE MATERIAIS por TAMANHO (etapa 2) ───────────
+// Usa a MESMA tabela da ficha atual (produto_insumos, 1 ficha por variação/produto) — a baixa automática não muda.
+// Na Central a ficha é editada por TAMANHO: ao salvar, vale para todas as variações (cores) daquele tamanho do modelo.
+type FichaLinha = { insumo_id: string | null; nome: string; tipo: string; qtd_por_unidade: number; unidade: string; observacao: string };
+const sigLinhas = (ls: FichaLinha[]) => JSON.stringify(ls.map((l) => [l.insumo_id || "", norm(l.nome), norm(l.tipo), Number(l.qtd_por_unidade) || 0, norm(l.unidade)]));
+
+async function variacoesDoModelo(env: Env, modelo: string) {
+  const b = await carregarBase(env);
+  const x = agrupar(b).get(modelo);
+  return x ? x.locais.filter((l) => l.ativo) : null;
+}
+
+central.get("/modelo/:modelo/ficha", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const vars = await variacoesDoModelo(c.env, modelo);
+  if (!vars) return c.json({ error: "modelo_nao_encontrado" }, 404);
+  const ids = vars.map((v) => v.id);
+  const linhasDe = new Map<string, FichaLinha[]>();
+  if (ids.length) {
+    const rows = (await c.env.DB.prepare(`SELECT produto_id, insumo_id, nome, tipo, qtd_por_unidade, unidade, observacao FROM produto_insumos WHERE produto_id IN (${ids.map(() => "?").join(",")}) ORDER BY rowid`).bind(...ids).all<{ produto_id: string; insumo_id: string | null; nome: string; tipo: string | null; qtd_por_unidade: number; unidade: string | null; observacao: string | null }>()).results || [];
+    for (const r of rows) { const a = linhasDe.get(r.produto_id) || []; a.push({ insumo_id: r.insumo_id || null, nome: r.nome, tipo: r.tipo || "", qtd_por_unidade: Number(r.qtd_por_unidade) || 0, unidade: r.unidade || "", observacao: r.observacao || "" }); linhasDe.set(r.produto_id, a); }
+  }
+  const grupos = new Map<string, { tamanho: string; variacoes: { id: string; codigo: string; cor: string }[] }>();
+  for (const v of vars) {
+    const k = normTam(v.tamanho);
+    const gp = grupos.get(k) || { tamanho: v.tamanho || "(sem tamanho)", variacoes: [] };
+    gp.variacoes.push({ id: v.id, codigo: String(v.ref || "").trim(), cor: v.cor || "" });
+    grupos.set(k, gp);
+  }
+  const tamanhos = [...grupos.values()].map((gp) => {
+    const comFicha = gp.variacoes.filter((v) => (linhasDe.get(v.id) || []).length > 0);
+    const base = comFicha.length ? linhasDe.get(comFicha[0].id)! : [];
+    const ref = sigLinhas(base);
+    const divergentes = gp.variacoes.filter((v) => sigLinhas(linhasDe.get(v.id) || []) !== ref).map((v) => v.codigo + (v.cor ? " · " + v.cor : ""));
+    return { tamanho: gp.tamanho, variacoes: gp.variacoes, linhas: base, divergentes };
+  }).sort((a, z) => a.tamanho.localeCompare(z.tamanho, "pt", { numeric: true }));
+  return c.json({ tamanhos });
+});
+
+central.put("/modelo/:modelo/ficha", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const b = await c.req.json<{ tamanho?: string; itens?: Partial<FichaLinha>[] }>().catch(() => ({} as { tamanho?: string; itens?: Partial<FichaLinha>[] }));
+  const vars = await variacoesDoModelo(c.env, modelo);
+  if (!vars) return c.json({ error: "modelo_nao_encontrado" }, 404);
+  const alvo = vars.filter((v) => normTam(v.tamanho) === normTam(b.tamanho));
+  if (!alvo.length) return c.json({ error: "tamanho_invalido" }, 400);
+  const itens = (b.itens || []).filter((i) => String(i.nome || "").trim());
+  const stmts: D1PreparedStatement[] = [];
+  for (const v of alvo) {
+    stmts.push(c.env.DB.prepare("DELETE FROM produto_insumos WHERE produto_id = ?").bind(v.id));
+    for (const l of itens) {
+      stmts.push(c.env.DB.prepare("INSERT INTO produto_insumos (id, produto_id, insumo_id, nome, tipo, qtd_por_unidade, unidade, observacao) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(), v.id, l.insumo_id || null, String(l.nome).trim().slice(0, 120), String(l.tipo || "").trim().slice(0, 40) || null, Math.max(0, Number(l.qtd_por_unidade) || 0), String(l.unidade || "").trim().slice(0, 12) || null, String(l.observacao || "").trim().slice(0, 200) || null));
+    }
+  }
+  stmts.push(c.env.DB.prepare("INSERT INTO produtos_log (id, tipo, descricao, usuario, ref_id) VALUES (?,?,?,?,?)")
+    .bind(crypto.randomUUID(), "ficha", `Ficha técnica (Central) modelo ${modelo} · ${b.tamanho}: ${itens.length} material(is) em ${alvo.length} variação(ões)`, g.u.nome || null, alvo[0].id));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, variacoes: alvo.length, total: itens.length });
+});

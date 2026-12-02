@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CentralModeloLinha, type CentralModeloDet } from "../api";
+import { api, type CentralModeloLinha, type CentralModeloDet, type CentralFichaTamanho, type CentralFichaLinha, type Insumo } from "../api";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
@@ -119,6 +119,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
   const [espec, setEspec] = useState("");
   const [sit, setSit] = useState("ativo");
   const [salvando, setSalvando] = useState(false);
+  const [reg, setReg] = useState<Reg | null>(null);
 
   useEffect(() => {
     api.centralModelo(modelo).then((r) => { setD(r); setGalga(r.galga); setEspec(r.especificacao_fio); setSit(r.situacao); }).catch((e) => setErro((e as Error).message));
@@ -198,7 +199,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
               <p className="rj-nota"><b>Tamanhos:</b> {tamanhosSy.join(", ") || "—"} · <b>Cores:</b> {coresSy.join(", ") || "—"}</p>
             </>
           )}
-          {d && aba === "materiais" && <Atalho txt="A ficha de materiais por tamanho será trazida para cá na próxima etapa (mesma tabela, baixa automática preservada). Por enquanto, edite na tela atual." to="/produtos?aba=ficha" label="Abrir Ficha Técnica (Estoque)" />}
+          {d && aba === "materiais" && <AbaFichaMateriais modelo={modelo} registrar={setReg} />}
           {d && aba === "programa" && <Atalho txt="A programação e a ficha da máquina por tamanho serão trazidas para cá em etapa própria. Por enquanto, use a Ficha Técnica de Programa." to="/ficha-programa" label="Abrir Ficha Técnica de Programa" />}
           {d && aba === "custos" && <Atalho txt="Custos e formação de preço serão implementados depois de validarmos a metodologia de cálculo. Área restrita ao Master e gestores autorizados." />}
           {d && aba === "catalogo" && <Atalho txt="Fotos, descrição comercial, categorias, banners e visibilidade continuam na Gestão de Catálogos (sem duplicar cadastro)." to="/gestao-catalogos" label="Abrir Gestão de Catálogos" />}
@@ -208,9 +209,102 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
           <span className="sp" />
           <button type="button" className="rj-btn" onClick={onFechar}>Fechar</button>
           {aba === "dados" && <button type="button" className="rj-btn pri" disabled={!sujo || salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar"}</button>}
+          {aba === "materiais" && <button type="button" className="rj-btn pri" disabled={!reg || !reg.sujo || reg.salvando} onClick={() => reg?.salvar()}>{reg?.salvando ? "Salvando…" : "Salvar ficha"}</button>}
         </div>
       </div>
     </div>
+  );
+}
+
+
+// ── ABA FICHA DE MATERIAIS — por tamanho; mesma tabela da baixa automática (produto_insumos) ──
+const TIPOS_MAT = ["Fio", "Etiqueta", "Zíper", "Forro", "Enchimento", "Tassel", "Embalagem", "Outros aviamentos"];
+type Reg = { sujo: boolean; salvando: boolean; salvar: () => void };
+function AbaFichaMateriais({ modelo, registrar }: { modelo: string; registrar: (r: Reg | null) => void }) {
+  const [tams, setTams] = useState<CentralFichaTamanho[] | null>(null);
+  const [ins, setIns] = useState<Insumo[]>([]);
+  const [erro, setErro] = useState("");
+  const [sel, setSel] = useState(0);
+  const [linhas, setLinhas] = useState<CentralFichaLinha[]>([]);
+  const [orig, setOrig] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const ass = (l: CentralFichaLinha[]) => JSON.stringify(l);
+
+  function carregar(manter?: string) {
+    api.centralFicha(modelo).then((r) => {
+      setTams(r.tamanhos);
+      const i = Math.max(0, manter ? r.tamanhos.findIndex((t) => t.tamanho === manter) : 0);
+      setSel(i); const l = r.tamanhos[i]?.linhas || []; setLinhas(l); setOrig(ass(l));
+    }).catch((e) => setErro((e as Error).message));
+  }
+  useEffect(() => { carregar(); api.listarInsumos({ ativo: "1" }).then(setIns).catch(() => {}); /* eslint-disable-next-line */ }, [modelo]);
+
+  const sujo = ass(linhas) !== orig;
+  const atual = tams?.[sel];
+  async function salvar() {
+    if (!atual) return;
+    const n = atual.variacoes.length;
+    if (!(await dialog.confirmar({ titulo: "Salvar ficha de materiais", texto: `A ficha do tamanho ${atual.tamanho} será gravada em ${n} variação(ões) (todas as cores). A baixa automática passa a usar esta ficha.`, okLabel: "Salvar" }))) return;
+    setSalvando(true);
+    try { await api.centralFichaSalvar(modelo, atual.tamanho, linhas.filter((l) => l.nome.trim())); carregar(atual.tamanho); }
+    catch (e) { dialog.erro("Não foi possível salvar", (e as Error).message); } finally { setSalvando(false); }
+  }
+  useEffect(() => { registrar({ sujo, salvando, salvar }); return () => registrar(null); /* eslint-disable-next-line */ }, [sujo, salvando, linhas, sel, tams]);
+
+  async function trocar(i: number) {
+    if (i === sel || !tams) return;
+    if (sujo && !(await dialog.confirmar({ titulo: "Alterações não salvas", texto: "Descartar as alterações desta ficha e trocar de tamanho?", okLabel: "Descartar", perigo: true }))) return;
+    setSel(i); const l = tams[i].linhas; setLinhas(l); setOrig(ass(l));
+  }
+  function copiarDe(tamanho: string) {
+    const o = tams?.find((t) => t.tamanho === tamanho); if (!o) return;
+    setLinhas(o.linhas.map((l) => ({ ...l })));
+  }
+  const set = (i: number, p: Partial<CentralFichaLinha>) => setLinhas((ls) => ls.map((l, k) => (k === i ? { ...l, ...p } : l)));
+  function escolher(i: number, id: string) {
+    const m = ins.find((x) => x.id === id);
+    if (m) set(i, { insumo_id: id, nome: m.nome, unidade: m.unidade || "un", tipo: linhas[i].tipo || m.categoria || "" }); else set(i, { insumo_id: null });
+  }
+  const fixo: React.CSSProperties = { width: "100%" };
+
+  if (erro) return <div className="rj-msg er">{erro}</div>;
+  if (!tams) return <div className="rj-nota">Carregando…</div>;
+  if (!tams.length) return <div className="tnv-vaz2">Este modelo ainda não tem variações cadastradas (Cadastro de Produtos), então não há onde gravar a ficha.</div>;
+  return (
+    <>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: "#6B7686", textTransform: "uppercase", marginRight: 4 }}>Tamanho</span>
+        {tams.map((t, i) => <button key={t.tamanho} type="button" className={"rj-btn sm" + (i === sel ? " pri" : "")} onClick={() => trocar(i)}>{t.tamanho}</button>)}
+        <span style={{ flex: 1 }} />
+        {tams.length > 1 && (
+          <select className="rj-sel" style={{ minWidth: 280 }} value="" onChange={(e) => { if (e.target.value) copiarDe(e.target.value); }}>
+            <option value="">Copiar ficha de outro tamanho…</option>
+            {tams.filter((t, i) => i !== sel && t.linhas.length).map((t) => <option key={t.tamanho} value={t.tamanho}>{t.tamanho} ({t.linhas.length} materiais)</option>)}
+          </select>
+        )}
+        <button type="button" className="rj-btn sm pri" onClick={() => setLinhas((ls) => [...ls, { insumo_id: null, nome: "", tipo: "", qtd_por_unidade: 0, unidade: "un", observacao: "" }])}>+ Material</button>
+      </div>
+      <p className="rj-nota">Consumo <b>por peça</b>. Mesma ficha que alimenta a baixa automática: só baixa o que estiver ligado ao cadastro de materiais. Ao salvar, vale para as {atual?.variacoes.length} variações deste tamanho ({[...new Set(atual?.variacoes.map((v) => v.cor).filter(Boolean))].join(", ") || "—"}).</p>
+      {atual && atual.divergentes.length > 0 && <div className="rj-msg er" style={{ background: "#FEF3C7", borderColor: "#f1d68a", color: "#7a5a12" }}>Hoje estas variações têm fichas diferentes entre si ou vazias: {atual.divergentes.join("; ")}. Mostrando a primeira ficha preenchida — ao salvar, todas passam a ter a ficha mostrada aqui.</div>}
+      <table className="rj-tb">
+        <colgroup><col style={{ width: 150 }} /><col style={{ width: 260 }} /><col /><col style={{ width: 120 }} /><col style={{ width: 80 }} /><col style={{ width: 200 }} /><col style={{ width: 50 }} /></colgroup>
+        <thead><tr><th>Tipo</th><th>Material (cadastro)</th><th>Nome na ficha</th><th className="r">Consumo por peça</th><th>Un.</th><th>Observação</th><th></th></tr></thead>
+        <tbody>
+          {linhas.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", color: "#6B7686" }}>Sem materiais. Use “+ Material” ou copie de outro tamanho.</td></tr>}
+          {linhas.map((l, i) => (
+            <tr key={i}>
+              <td><select className="rj-sel" style={fixo} value={l.tipo} onChange={(e) => set(i, { tipo: e.target.value })}><option value="">—</option>{[...new Set([...TIPOS_MAT, l.tipo].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}</select></td>
+              <td><select className="rj-sel" style={fixo} value={l.insumo_id || ""} onChange={(e) => escolher(i, e.target.value)}><option value="">— livre (sem baixa) —</option>{ins.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></td>
+              <td><input className="rj-sel" style={fixo} value={l.nome} onChange={(e) => set(i, { nome: e.target.value })} placeholder="ex.: Zíper invisível" /></td>
+              <td className="r"><input className="rj-sel" style={{ ...fixo, textAlign: "right" }} type="number" min={0} step="any" value={l.qtd_por_unidade} onChange={(e) => set(i, { qtd_por_unidade: Number(e.target.value) })} /></td>
+              <td><input className="rj-sel" style={fixo} value={l.unidade} onChange={(e) => set(i, { unidade: e.target.value })} /></td>
+              <td><input className="rj-sel" style={fixo} value={l.observacao} onChange={(e) => set(i, { observacao: e.target.value })} /></td>
+              <td><button type="button" className="rj-btn sm" title="Remover" onClick={() => setLinhas((ls) => ls.filter((_, k) => k !== i))}>✕</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
 
