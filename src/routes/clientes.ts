@@ -101,7 +101,7 @@ async function fichaDoCliente(env: Env, cli: ClienteRow) {
     `SELECT p.id, p.numero_erp, p.data_pedido, p.status,
             COALESCE(SUM(i.qtd * i.valor_unit), 0) AS valor
        FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE p.cliente_nome = ? AND COALESCE(p.reposicao,0)=0
+      WHERE p.cliente_nome = ? AND COALESCE(p.reposicao,0)=0 AND COALESCE(p.status,'') <> 'excluido'
       GROUP BY p.id
       ORDER BY (p.data_pedido IS NULL), p.data_pedido DESC`
   ).bind(cli.nome).all<{ id: string; numero_erp: string | null; data_pedido: string | null; status: string; valor: number }>();

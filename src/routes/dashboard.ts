@@ -57,7 +57,7 @@ dashboard.get("/", async (c) => {
     `SELECT p.numero_erp numero, p.cliente_nome cliente, p.data_entrega,
             CASE WHEN p.data_entrega < date('now') THEN 1 ELSE 0 END atrasado,
             (SELECT pr.setor FROM producao pr WHERE pr.pedido_id=p.id ORDER BY ${ORDEM_SETOR} LIMIT 1) etapa
-       FROM pedidos p WHERE p.data_entrega IS NOT NULL
+       FROM pedidos p WHERE p.data_entrega IS NOT NULL AND COALESCE(p.status,'') <> 'excluido'
    ORDER BY p.data_entrega ASC LIMIT 14`
   );
 
@@ -78,7 +78,7 @@ dashboard.get("/", async (c) => {
     .prepare(
       `SELECT p.id, p.numero_erp numero, p.cliente_nome cliente, p.vendedor, p.data_entrega, p.created_at,
               (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens i WHERE i.pedido_id=p.id) pecas
-         FROM pedidos p ORDER BY p.created_at DESC, p.rowid DESC LIMIT 1`
+         FROM pedidos p WHERE COALESCE(p.status,'') <> 'excluido' ORDER BY p.created_at DESC, p.rowid DESC LIMIT 1`
     )
     .first()) as Record<string, unknown> | null;
 
@@ -132,17 +132,17 @@ dashboard.get("/", async (c) => {
 
   // ── Ticker de eventos (entradas, expedições, atrasos) ──────────────────────
   const entraram = (await all(
-    "SELECT numero_erp numero, cliente_nome cliente FROM pedidos ORDER BY created_at DESC, rowid DESC LIMIT 5"
+    "SELECT numero_erp numero, cliente_nome cliente FROM pedidos WHERE COALESCE(status,'') <> 'excluido' ORDER BY created_at DESC, rowid DESC LIMIT 5"
   )) as { numero: string | null; cliente: string }[];
   const expedidos = (await all(
     `SELECT p.numero_erp numero, p.cliente_nome cliente
        FROM producao pr JOIN pedidos p ON p.id=pr.pedido_id
-      WHERE pr.setor='expedicao' AND pr.status='pronto'
+      WHERE pr.setor='expedicao' AND pr.status='pronto' AND COALESCE(p.status,'') <> 'excluido'
    ORDER BY pr.finalizado_em DESC LIMIT 5`
   )) as { numero: string | null; cliente: string }[];
   const atrasos = (await all(
     `SELECT numero_erp numero, cliente_nome cliente FROM pedidos
-      WHERE data_entrega IS NOT NULL AND data_entrega < date('now')
+      WHERE data_entrega IS NOT NULL AND data_entrega < date('now') AND COALESCE(status,'') <> 'excluido'
    ORDER BY data_entrega ASC LIMIT 5`
   )) as { numero: string | null; cliente: string }[];
 
