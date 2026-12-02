@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
+import { getUser } from "../auth";
 
 type Versao = "producao" | "cliente" | "romaneio" | "pronta";
 
@@ -196,6 +197,24 @@ export function PedidosErp() {
     catch { dialog.erro("Não consegui aceitar."); }
     finally { setOcupado(null); }
   }
+  const ehAdmin = !!getUser()?.admin;
+  // EXCLUIR (só admin): exclusão local — o pedido some e NÃO volta na sincronização (a regra fica no servidor). Nada muda no Syntech.
+  async function excluirSel() {
+    if (!ehAdmin || !selecionados.length) return;
+    const nums = selecionados.map((p) => p.numero_erp).join(", ");
+    const n = selecionados.length;
+    if (!(await dialog.confirmar({ titulo: n === 1 ? `Excluir o pedido ${nums}?` : `Excluir ${n} pedidos?`, texto: `${n === 1 ? "Ele será removido" : "Eles serão removidos"} do sistema e não voltam na próxima sincronização. Nada é alterado no Syntech. Pedidos que já têm produção, estoque ou faturamento não são excluídos. (${nums})`, okLabel: "Excluir", perigo: true }))) return;
+    setOcupado("__sel__");
+    try {
+      const r = await api.erpExcluir(selecionados.map((p) => p.id));
+      const ok = new Set(r.excluidos);
+      setLista((xs) => xs.filter((x) => !ok.has(x.id)));
+      setSel((s) => { const m = new Set(s); ok.forEach((id) => m.delete(id)); return m; });
+      if (r.bloqueados.length) dialog.avisar(`${r.excluidos.length} excluído(s) · ${r.bloqueados.length} não pôde(ram) ser excluído(s)`, r.bloqueados.map((b) => `Pedido ${b.numero ?? b.id}: ${b.motivo}`).join(" · "));
+      else toast(`${r.excluidos.length} pedido(s) excluído(s).`);
+    } catch { dialog.erro("Não consegui excluir (só o administrador pode)."); }
+    finally { setOcupado(null); }
+  }
   async function recusarSel() {
     if (!selecionados.length) return;
     const nums = selecionados.map((p) => p.numero_erp).join(", ");
@@ -295,7 +314,7 @@ export function PedidosErp() {
   );
 
   return (
-    <>
+    <div className="ds-fx">
       <div className="ds-pagehd">
         <div><div className="ds-crumb">PCP › Pedidos Syntech</div><h1 className="ds-title">Pedidos Syntech</h1></div>
         <span className="ds-sp" />
@@ -356,8 +375,8 @@ export function PedidosErp() {
 
       {/* tabela */}
       {carregando ? <div className="ds-table"><div className="ds-muted" style={{ padding: 18 }}>Carregando…</div></div> : (
-        <div className="ds-table">
-          <div style={{ overflowX: "auto" }}>
+        <div className="ds-table ds-fx-tab">
+          <div className="ds-fx-scroll">
           <div style={{ minWidth: GRID_MINW }}>
           {cabecalho}
           {filtrados.length === 0 ? (
@@ -384,24 +403,19 @@ export function PedidosErp() {
           })}
           </div>
           </div>
-          {/* barra de ações (seleção) */}
-          {sel.size >= 1 && (
-            <div className="ds-actbar">
-              <span className="ds-ai"><b>{sel.size}</b> pedido{sel.size > 1 ? "s" : ""} selecionado{sel.size > 1 ? "s" : ""} · <b className="ds-num">{totPecasSel}</b> peças</span>
-              <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())}>Limpar seleção</button>
-              <span className="ds-sp" />
-              {sel.size === 1 ? (
-                <>
-                  <button className="ds-btn ds-sec" onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
-                  <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
-                  <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
-                  <button className="ds-btn ds-pri" disabled={!!ocupado} onClick={() => setConfWin(selecionados[0])}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>
-                </>
-              ) : (
-                <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
-              )}
-            </div>
-          )}
+          {/* barra de ações: SEMPRE visível (botões ficam desativados sem seleção) */}
+          <div className="ds-actbar">
+            <span className="ds-ai"><b>{sel.size}</b> pedido{sel.size === 1 ? "" : "s"} selecionado{sel.size === 1 ? "" : "s"} · <b className="ds-num">{totPecasSel}</b> peça{totPecasSel === 1 ? "" : "s"}</span>
+            <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())} disabled={sel.size === 0}>Limpar seleção</button>
+            <span className="ds-sp" />
+            <button className="ds-btn ds-sec" disabled={sel.size !== 1} onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
+            <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
+            <button className="ds-btn ds-danger" disabled={sel.size === 0 || ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
+            {ehAdmin && <button className="ds-btn ds-danger-solid" disabled={sel.size === 0 || ocupado === "__sel__"} onClick={excluirSel} title="Excluir (só administrador)"><IcoTrash />Excluir</button>}
+            {sel.size >= 2
+              ? <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
+              : <button className="ds-btn ds-pri" disabled={sel.size !== 1 || !!ocupado} onClick={() => setConfWin(selecionados[0])}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>}
+          </div>
         </div>
       )}
 
@@ -479,7 +493,7 @@ export function PedidosErp() {
       {estWin && <JanelaEstoque onFechar={() => setEstWin(false)} sync={sync} syncFresco={sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null}
         estBusca={estBusca} setEstBusca={setEstBusca} estRows={estRows} estLoad={estLoad} buscarEstoque={buscarEstoque}
         diag={diag} diagLoad={diagLoad} rodarDiag={rodarDiag} onChecar={carregarSync} onZerar={zerarEspelho} />}
-    </>
+    </div>
   );
 }
 

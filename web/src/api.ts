@@ -1552,6 +1552,7 @@ export const api = {
   erpSetDataEntrega: (id: string, dataISO: string | null) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/data-entrega`, { data_entrega: dataISO }).then((r) => j<{ ok: boolean; data_entrega: string | null }>(r)),
   erpAprovar: (id: string, entrega?: "junto" | "separado") => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aprovar`, entrega ? { entrega } : {}).then((r) => j<{ ok: boolean }>(r)),
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
+  erpExcluir: (ids: string[]) => jsonPost("/api/integracao/pendentes/excluir", { ids }).then((r) => j<{ ok: boolean; excluidos: string[]; bloqueados: { id: string; numero: string | null; motivo: string }[] }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
   // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
