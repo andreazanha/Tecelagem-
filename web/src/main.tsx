@@ -77,6 +77,7 @@ import AuditoriaCatalogo from "./pages/AuditoriaCatalogo";
 import "./ds/ds.css"; // Design System (folha central) — base do visual; ver DESIGN_SYSTEM.md
 import { DialogHost } from "./ds/dialog"; // janela de confirmação/aviso/erro padrão (no lugar de alert/confirm)
 import "./styles.css";
+import "./abrir-fora"; // no app de Windows, link de fora abre no navegador do computador
 import "./fechar-visualizacao"; // fecha a camada de visualização do app quando o portal pede (botão Fechar)
 
 // Protege uma página: exige login e a permissão da tela. Sem permissão, manda
