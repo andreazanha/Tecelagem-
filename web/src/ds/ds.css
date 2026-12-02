@@ -413,6 +413,37 @@
 .gc-rule{ padding:10px 12px; border-radius:6px; border:1px solid #fde68a; background:#fffbeb; color:#78350f; font-size:13.5px; margin-bottom:12px; }
 @media (max-width:900px){ .gc-wm{ grid-template-columns:1fr; } .gc-nav{ flex-direction:row; border-right:0; border-bottom:1px solid var(--ds-line); } }
 
+/* ===== AGRUPAR PRODUTOS: lista por modelo à esquerda, escolhidos e nome à direita ===== */
+.gc-win.gcag{ width:min(1180px,96vw); height:min(760px,92vh); }
+.gcag-m{ flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 320px; }
+.gcag-l{ display:flex; flex-direction:column; min-width:0; min-height:0; }
+.gcag-bar{ flex:none; display:flex; gap:8px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--ds-line); background:#fff; }
+.gcag-bar input{ flex:1; min-width:0; height:28px; border:1px solid #cfd7e3; border-radius:4px; padding:0 10px; font:inherit; font-size:13px; box-sizing:border-box; }
+.gcag-sc{ flex:1; min-height:0; overflow:auto; }
+.gcag-t{ width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-size:12.5px; }
+.gcag-t th{ position:sticky; top:0; z-index:2; background:var(--ds-colh); height:28px; padding:0 8px; text-align:left; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; color:#36414f; border-bottom:1px solid #b9c3d1; border-right:1px solid var(--ds-colsep); white-space:nowrap; }
+.gcag-t td{ height:30px; padding:0 8px; border-bottom:1px solid var(--ds-rowline); border-right:1px solid var(--ds-colsep); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gcag-t th:last-child,.gcag-t td:last-child{ border-right:0; }
+.gcag-t tbody tr{ cursor:pointer; background:#fff; } .gcag-t tbody tr.alt{ background:var(--ds-zebra); } .gcag-t tbody tr:hover{ background:var(--ds-hover); }
+.gcag-t tbody tr.on,.gcag-t tbody tr.on:hover{ background:var(--ds-teal-soft); }
+.gcag-t tr.filho td.cod{ padding-left:30px; }
+.gcag-t .c{ text-align:center; padding:0; }
+.gcag-t input[type=checkbox]{ width:15px; height:15px; accent-color:var(--ds-teal); vertical-align:middle; cursor:pointer; margin:0; }
+.gcag-cod{ font-weight:700; font-variant-numeric:tabular-nums; }
+.gcag-qt{ margin-left:8px; font-size:11px; font-weight:600; color:var(--ds-muted); }
+.gcag-tag{ margin-left:8px; font-size:10.5px; font-weight:700; color:var(--ds-teal-ink); border:1px solid var(--ds-teal-line); background:#fff; border-radius:3px; padding:0 5px; }
+.gcag-r{ display:flex; flex-direction:column; min-height:0; border-left:1px solid var(--ds-line); background:#F5F7FA; }
+.gcag-rh{ flex:none; height:28px; display:flex; align-items:center; padding:0 12px; background:var(--ds-colh); border-bottom:1px solid #b9c3d1; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; color:#36414f; }
+.gcag-sel{ flex:1; min-height:60px; overflow:auto; }
+.gcag-it{ display:flex; align-items:center; gap:8px; padding:5px 12px; background:#fff; border-bottom:1px solid var(--ds-rowline); font-size:12.5px; }
+.gcag-it div{ flex:1; min-width:0; } .gcag-it b,.gcag-it small{ display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .gcag-it small{ color:var(--ds-muted); font-size:11.5px; }
+.gcag-it button{ border:0; background:none; color:var(--ds-red); font:600 12px inherit; cursor:pointer; padding:2px 0; }
+.gcag-vz{ padding:14px 12px; font-size:12.5px; color:var(--ds-muted); line-height:1.5; }
+.gcag-nome{ flex:none; padding:10px 12px; border-top:1px solid var(--ds-line); background:#fff; }
+.gcag-nome label{ display:block; font-size:12px; font-weight:700; color:var(--ds-muted); margin-bottom:4px; }
+.gcag-nome input{ width:100%; height:30px; border:1px solid #cfd7e3; border-radius:4px; padding:0 9px; font:600 13.5px inherit; color:var(--ds-ink); box-sizing:border-box; }
+@media (max-width:900px){ .gcag-m{ grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) 240px; } .gcag-r{ border-left:0; border-top:1px solid var(--ds-line); } .gcag-t col.c-pc,.gcag-t col.c-ln{ width:0; } .gcag-t th:nth-child(n+4),.gcag-t td:nth-child(n+4){ display:none; } }
+
 /* Janela de confirmação/aviso SEMPRE acima de qualquer janela interna (ficha, agrupar…) */
 .ds-dlg-bg.ds-dlg-top{ z-index:300; }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Syn } from "../ds/Syn";
 import { Link } from "react-router-dom";
 import { api, type CentralModeloLinha, type CentralModeloDet, type CentralFichaTamanho, type CentralFichaLinha, type CentralProgTamanho, type Insumo } from "../api";
 import { getUser } from "../auth";
@@ -630,9 +631,6 @@ function AbaProgramacao({ modelo, registrar }: { modelo: string; registrar: (r: 
   );
 }
 
-function Syn() {
-  return <span className="ds-src" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></svg></span>;
-}
 function Campo({ l, v, syn }: { l: string; v: string; syn?: boolean }) {
   return <label className="rj-fl" style={FL}><span>{l}{syn ? <Syn /> : null}</span><input value={v} readOnly style={{ background: "#F1F4F8", color: "#4b586b", width: "100%" }} title={v} /></label>;
 }
