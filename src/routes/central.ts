@@ -83,9 +83,18 @@ central.get("/modelo/:modelo", async (c) => {
   const b = await carregarBase(c.env);
   const x = agrupar(b).get(modelo);
   if (!x) return c.json({ error: "modelo_nao_encontrado" }, 404);
-  const ex = await c.env.DB.prepare("SELECT galga, especificacao_fio, situacao, atualizado_em, atualizado_por FROM central_modelo WHERE modelo=?").bind(modelo).first<{ galga: string | null; especificacao_fio: string | null; situacao: string; atualizado_em: string | null; atualizado_por: string | null }>().catch(() => null);
+  const ex = await c.env.DB.prepare("SELECT galga, especificacao_fio, situacao, atualizado_em, atualizado_por, fio_id FROM central_modelo WHERE modelo=?").bind(modelo).first<{ fio_id: string | null; galga: string | null; especificacao_fio: string | null; situacao: string; atualizado_em: string | null; atualizado_por: string | null }>().catch(() => null);
   const cat = await c.env.DB.prepare("SELECT c.nome AS categoria, co.nome AS colecao FROM catalogo_modelo m LEFT JOIN catalogo_categoria c ON c.id=m.categoria_id LEFT JOIN catalogo_colecao co ON co.id=m.colecao_id WHERE m.modelo=?").bind(modelo).first<{ categoria: string | null; colecao: string | null }>().catch(() => null);
   const nome = nomeDoModelo(x);
+  // UM tipo de fio por modelo (cadastro atual tipos_fio; o preço por kg já existe lá). Sem preço cadastrado = sem custo do fio (nunca estimado).
+  // A COMPOSIÇÃO vem do Syntech; o fio é o tipo do cadastro cujo nome bate com ela (ex.: "100% Acrílico"). Se não bater, o Master escolhe um (fio_id).
+  const compSyntech = [...new Set(x.erp.map((p) => formatarComposicao(p.composicao)).filter((t) => t && !/diversos|a definir/i.test(t)))][0] || "";
+  const tiposFio = (await c.env.DB.prepare("SELECT id, nome, preco FROM tipos_fio").all<{ id: string; nome: string; preco: number | null }>().catch(() => ({ results: [] as { id: string; nome: string; preco: number | null }[] }))).results || [];
+  const fioEscolhido = ex?.fio_id ? tiposFio.find((f) => f.id === ex.fio_id) || null : null;
+  const fioAuto = !fioEscolhido && compSyntech ? tiposFio.find((f) => norm(f.nome) === norm(compSyntech)) || null : null;
+  const fio = fioEscolhido || fioAuto;
+  // Parâmetros de custo digitados pelo Master POR TAMANHO (hora da tecelagem, costura, tassel). Só admin enxerga/edita.
+  const params = g.u.admin ? ((await c.env.DB.prepare("SELECT tam, valor_hora, valor_costura, valor_tassel FROM central_custo WHERE modelo=?").bind(modelo).all<{ tam: string; valor_hora: number | null; valor_costura: number | null; valor_tassel: number | null }>().catch(() => ({ results: [] as { tam: string; valor_hora: number | null; valor_costura: number | null; valor_tassel: number | null }[] }))).results || []) : [];
   // peso/tempo já cadastrados por modelo × tamanho (casa pelo NOME do modelo e pela medida; sem casar = vazio)
   const mt = (await c.env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
   const pesoDe = (tam: string) => { const r = mt.find((m) => norm(m.modelo_nome) === norm(nome) && normTam(m.tamanho) === normTam(tam)); return r ? { peso: r.peso, tempo: r.tempo } : { peso: null, tempo: null }; };
@@ -100,9 +109,41 @@ central.get("/modelo/:modelo", async (c) => {
     id: l.id, codigo: String(l.ref || "").trim(), cor: l.cor || "", tamanho: l.tamanho || "", ativo: !!l.ativo, tipo: l.tipo || "avulso",
     materiais: b.comInsumo.get(l.id) || 0, ...pesoDe(l.tamanho || ""),
   })).sort((a, z) => a.codigo.localeCompare(z.codigo, "pt", { numeric: true }));
+  // UMA LINHA POR TAMANHO do Syntech (cada tamanho é um custo): preço atacado/varejo por tamanho vêm do espelho (TAMANHO_PROD);
+  // peso/tempo do cadastro de tamanhos atual (só leitura); variações locais e materiais na ficha só contam quando já existem aqui.
+  const tabela: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number; custo_fio: number | null; custo_tecelagem: number | null; valor_hora: number | null; valor_costura: number | null; valor_tassel: number | null; custo_aviamentos: number | null; custo_total: number | null }[] = [];
+  for (const p of x.erp) {
+    let lista: { medida?: string; tamanho?: string; atacado?: number; varejo?: number }[] = [];
+    try { const j = JSON.parse(p.tamanhos || "[]") as unknown[]; lista = j.map((t) => (typeof t === "string" ? { medida: t } : (t as { medida?: string }))); } catch { /* sem tamanhos */ }
+    if (!lista.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) lista = [{ medida: md }]; }
+    for (const t of lista) {
+      const medida = String(t.medida || t.tamanho || "").trim(); if (!medida) continue;
+      const locais = x.locais.filter((l) => normTam(l.tamanho || "") === normTam(medida));
+      tabela.push({ ref: String(p.ref).trim(), medida, atacado: t.atacado ? Number(t.atacado) : null, varejo: t.varejo ? Number(t.varejo) : null,
+        ...pesoDe(medida), custo_fio: null as number | null, custo_tecelagem: null as number | null, valor_hora: null as number | null, valor_costura: null as number | null, valor_tassel: null as number | null, custo_aviamentos: null as number | null, custo_total: null as number | null, variacoes: locais.length, materiais: locais.reduce((s, l) => s + (b.comInsumo.get(l.id) || 0), 0) });
+    }
+  }
+  // peso (kg) × preço do fio por kg  |  tempo (min) ÷ 60 × custo da hora da tecelagem — só quando os dois dados existem
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  for (const l of tabela) {
+    const pr = params.find((q) => q.tam === normTam(l.medida));
+    l.valor_hora = pr?.valor_hora ?? null; l.valor_costura = pr?.valor_costura ?? null; l.valor_tassel = pr?.valor_tassel ?? null;
+    if (fio?.preco && l.peso) l.custo_fio = r2(l.peso * fio.preco);
+    if (l.valor_hora && l.tempo) l.custo_tecelagem = r2((l.tempo / 60) * l.valor_hora);
+    // aviamentos = ficha de materiais deste tamanho (1ª variação local com ficha) × preço do cadastro de Materiais; sem ficha = não entra
+    if (g.u.admin) {
+      const loc = x.locais.find((v) => normTam(v.tamanho || "") === normTam(l.medida) && (b.comInsumo.get(v.id) || 0) > 0);
+      if (loc) { const av = await c.env.DB.prepare("SELECT COALESCE(SUM(pi.qtd_por_unidade * COALESCE(m.preco,0)),0) AS v FROM produto_insumos pi LEFT JOIN materiais m ON m.id=pi.insumo_id WHERE pi.produto_id=?").bind(loc.id).first<{ v: number }>().catch(() => null); if (av) l.custo_aviamentos = r2(Number(av.v) || 0); }
+    }
+    const partes = [l.custo_fio, l.custo_tecelagem, l.valor_costura, l.valor_tassel, l.custo_aviamentos].filter((v): v is number => typeof v === "number");
+    // o total só aparece com o essencial calculado (fio e tecelagem); senão ficaria um valor parcial que engana
+    l.custo_total = l.custo_fio !== null && l.custo_tecelagem !== null ? r2(partes.reduce((s, v) => s + v, 0)) : null;
+  }
+  if (!g.u.admin) for (const l of tabela) { l.valor_hora = l.valor_costura = l.valor_tassel = l.custo_fio = l.custo_tecelagem = l.custo_aviamentos = l.custo_total = null; } // custo é só do Master
+  tabela.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true }) || a.medida.localeCompare(z.medida, "pt", { numeric: true }));
   const primeiro = sy.find((s) => !s.inativo) || sy[0];
   return c.json({
-    modelo, nome,
+    modelo, nome, tabela_tamanhos: tabela, fio_id: fioEscolhido?.id || "", fio_nome: fio?.nome || "", fio_automatico: !!fioAuto, composicao_syntech: compSyntech, fio_preco_kg: g.u.admin ? (fio?.preco ?? null) : null,
     foto: primeiro && primeiro.classe ? `${b.fotosBase}/${encodeURIComponent(primeiro.classe)}/${encodeURIComponent(primeiro.ref)}.jpg` : "",
     syntech: sy, variacoes,
     categoria: cat?.categoria || "", colecao: cat?.colecao || "",
@@ -115,13 +156,36 @@ central.get("/modelo/:modelo", async (c) => {
 central.put("/modelo/:modelo", async (c) => {
   const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
   const modelo = decodeURIComponent(c.req.param("modelo"));
-  const b = await c.req.json<{ galga?: string; especificacao_fio?: string; situacao?: string }>().catch(() => ({} as { galga?: string; especificacao_fio?: string; situacao?: string }));
+  const b = await c.req.json<{ galga?: string; especificacao_fio?: string; situacao?: string; fio_id?: string }>().catch(() => ({} as { galga?: string; especificacao_fio?: string; situacao?: string; fio_id?: string }));
   const sit = b.situacao === "inativo" ? "inativo" : "ativo";
   await c.env.DB.prepare(
-    `INSERT INTO central_modelo (modelo, galga, especificacao_fio, situacao, atualizado_em, atualizado_por) VALUES (?,?,?,?,datetime('now'),?)
-     ON CONFLICT(modelo) DO UPDATE SET galga=excluded.galga, especificacao_fio=excluded.especificacao_fio, situacao=excluded.situacao, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por`
-  ).bind(modelo, String(b.galga || "").trim().slice(0, 20), String(b.especificacao_fio || "").trim().slice(0, 300), sit, g.u.nome || g.u.id).run();
+    `INSERT INTO central_modelo (modelo, galga, especificacao_fio, situacao, atualizado_em, atualizado_por, fio_id) VALUES (?,?,?,?,datetime('now'),?,?)
+     ON CONFLICT(modelo) DO UPDATE SET galga=excluded.galga, especificacao_fio=excluded.especificacao_fio, situacao=excluded.situacao, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por, fio_id=excluded.fio_id`
+  ).bind(modelo, String(b.galga || "").trim().slice(0, 20), String(b.especificacao_fio || "").trim().slice(0, 300), sit, g.u.nome || g.u.id, String(b.fio_id || "").trim() || null).run();
   return c.json({ ok: true });
+});
+
+// PARÂMETROS DE CUSTO POR TAMANHO (SÓ ADMIN): valor da hora da tecelagem, da costura (mão de obra externa) e do tassel.
+// "aplicar_todos" copia os 3 valores para todos os tamanhos do Syntech do modelo. Nada é estimado: campo vazio = não entra.
+central.put("/modelo/:modelo/custo-parametros", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ error: "somente_admin" }, 403);
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const b = await c.req.json<{ tamanho?: string; valor_hora?: number | string | null; valor_costura?: number | string | null; valor_tassel?: number | string | null; aplicar_todos?: boolean }>().catch(() => ({} as { tamanho?: string; valor_hora?: number | string | null; valor_costura?: number | string | null; valor_tassel?: number | string | null; aplicar_todos?: boolean }));
+  const num = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".")); return String(v ?? "").trim() !== "" && Number.isFinite(n) && n >= 0 ? n : null; };
+  const vh = num(b.valor_hora), vc = num(b.valor_costura), vt = num(b.valor_tassel);
+  const tam = normTam(b.tamanho || "");
+  if (!tam) return c.json({ error: "tamanho_obrigatorio" }, 400);
+  let alvos = [tam];
+  if (b.aplicar_todos) {
+    const base = await carregarBase(c.env); const x = agrupar(base).get(modelo);
+    if (x) { const s = new Set<string>([tam]); for (const p of x.erp) { try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const m = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (m) s.add(normTam(m)); } } catch { /* sem tamanhos */ } } alvos = [...s]; }
+  }
+  const quem = g.u.nome || g.u.id;
+  await c.env.DB.batch(alvos.map((t) => c.env.DB.prepare(
+    "INSERT INTO central_custo (modelo, tam, valor_hora, valor_costura, valor_tassel, atualizado_em, atualizado_por) VALUES (?,?,?,?,?,datetime('now'),?) ON CONFLICT(modelo, tam) DO UPDATE SET valor_hora=excluded.valor_hora, valor_costura=excluded.valor_costura, valor_tassel=excluded.valor_tassel, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por"
+  ).bind(modelo, t, vh, vc, vt, quem)));
+  return c.json({ ok: true, tamanhos: alvos.length });
 });
 
 // ─────────── FICHA DE MATERIAIS por TAMANHO (etapa 2) ───────────
