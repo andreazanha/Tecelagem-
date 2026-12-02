@@ -449,6 +449,8 @@ Frentes abertas / em evolução (atualizar conforme avança):
 - **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
 - **Chat interno por setor** (`chat.ts`, `setores.ts`).
 
+- **Pedidos Syntech — barra fixa + Excluir (dez/2026, NÃO publicado):** tela `PedidosErp.tsx` com página de altura da janela (`.ds-fx` no ds.css): filtros e cabeçalho da tabela parados, rola só a lista, barra de ações SEMPRE visível (contagem de pedidos/peças + Visualizar/Aceitar/Recusar/Excluir/Produzir-Separação-Explodir; sem seleção ficam desativados). **Excluir** (só admin, tela e API `POST /api/integracao/pendentes/excluir`): exclusão LOCAL — o pedido vira status `excluido` (migração 0256: `excluido_em/excluido_por`) e o registro FICA com o mesmo `numero_erp`, então `/pedido` (idempotente por numero_erp) devolve "duplicado" e a ponte nunca o recria. Nada é alterado no Syntech. Bloqueia se já houver produção, histórico, movimento de estoque, reserva, romaneio ou expedição/faturamento. `/api/pedidos` e `/pendentes` escondem `excluido`. (O "Recusar" antigo apaga de verdade a linha — por isso pode voltar se o pedido for alterado no Syntech; Excluir não.)
+
 Já no ar recentemente:
 - **Pedidos Syntech no Design System** (`web/src/pages/PedidosErp.tsx`): tela reescrita no padrão DS
   — indicadores (A conferir / Aceitos filtram), barra de integração compacta com "Consultar estoque",

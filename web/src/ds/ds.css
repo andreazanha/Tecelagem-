@@ -525,3 +525,14 @@
 .rj-fl{ display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--ds-muted); } .rj-fl input{ height:28px; border:1px solid #cfd7e3; border-radius:4px; padding:0 8px; font:500 13px inherit; color:var(--ds-ink); background:#fff; }
 .rj.dg{ width:min(1000px,96vw); height:min(820px,94vh); } .rj.dg .gc-tabs{ border-top:0; }
 .rj-pn label, .rj-pn .rj-fl{ text-transform:none; letter-spacing:0; font-size:13px; }
+
+/* TELA DE LISTA COM BARRA FIXA: página com altura da janela; cabeçalho/indicadores/filtros ficam parados, rola SÓ a lista
+   (.ds-fx-scroll) e a barra de ações (.ds-actbar) fica sempre visível no rodapé. */
+.ds-fx{ display:flex; flex-direction:column; height:calc(100vh - 150px); min-height:480px; }
+.ds-fx > *{ flex:none; }
+.ds-fx > .ds-fx-tab{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
+.ds-fx-tab .ds-fx-scroll{ flex:1 1 auto; min-height:0; overflow:auto; }
+.ds-fx-tab .ds-colh{ position:sticky; top:0; z-index:2; }
+.ds-fx-tab > .ds-actbar{ flex:none; position:static; }
+.ds-btn.ds-danger-solid{ background:var(--ds-red); color:#fff; border-color:var(--ds-red); } .ds-btn.ds-danger-solid:hover{ filter:brightness(.92); }
+.ds-btn.ds-danger-solid:disabled{ opacity:.45; cursor:not-allowed; }

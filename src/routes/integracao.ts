@@ -539,6 +539,40 @@ integracao.get("/pendentes", async (c) => {
   return c.json(results);
 });
 
+// EXCLUIR pedido do Syntech (SÓ ADMIN). Exclusão LOCAL: o pedido vira status 'excluido' (some de todas as telas),
+// mas o registro FICA com o mesmo numero_erp — assim a porta de entrada (/pedido, idempotente por numero_erp) devolve
+// "duplicado" se a ponte reenviar e o pedido nunca volta. NADA é alterado dentro do Syntech.
+// Bloqueia se o pedido já tem produção, estoque/reserva, separação/expedição, romaneio ou faturamento.
+integracao.post("/pendentes/excluir", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ error: "somente_admin" }, 403);
+  const b = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = Array.from(new Set((Array.isArray(b.ids) ? b.ids : []).map((x) => String(x)).filter(Boolean))).slice(0, 200);
+  if (!ids.length) return c.json({ error: "sem_ids" }, 400);
+  const excluidos: string[] = [];
+  const bloqueados: { id: string; numero: string | null; motivo: string }[] = [];
+  const tem = async (sql: string, id: string) => { try { return !!(await c.env.DB.prepare(sql).bind(id).first()); } catch { return false; } };
+  for (const id of ids) {
+    const p = await c.env.DB.prepare("SELECT id, numero_erp, status, COALESCE(erp_integracao,0) AS erp, COALESCE(erp_sync_status,'') AS sync FROM pedidos WHERE id = ?")
+      .bind(id).first<{ id: string; numero_erp: string | null; status: string | null; erp: number; sync: string }>();
+    if (!p || !p.erp) { bloqueados.push({ id, numero: p?.numero_erp ?? null, motivo: "Não é um pedido do Syntech." }); continue; }
+    let motivo = "";
+    if (!["aguardando_aprovacao", "aguardando_explosao"].includes(String(p.status || ""))) motivo = "Já saiu da fila de conferência.";
+    else if (await tem("SELECT 1 FROM producao WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem produção.";
+    else if (await tem("SELECT 1 FROM producao_eventos WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem histórico de produção.";
+    else if (await tem("SELECT 1 FROM material_mov WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem movimento de estoque.";
+    else if (await tem("SELECT 1 FROM erp_reserva WHERE pedido_id = ? LIMIT 1", id)) motivo = "Tem reserva de estoque.";
+    else if (await tem("SELECT 1 FROM producao_op_estoque WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem movimento de estoque.";
+    else if (await tem("SELECT 1 FROM romaneios_costura WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem romaneio.";
+    else if (await tem("SELECT 1 FROM expedicao WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já está na expedição/faturamento.";
+    if (motivo) { bloqueados.push({ id, numero: p.numero_erp, motivo }); continue; }
+    await c.env.DB.prepare("UPDATE pedidos SET status='excluido', excluido_em=datetime('now'), excluido_por=? WHERE id=? AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')")
+      .bind(g.u.id, id).run();
+    excluidos.push(id);
+  }
+  return c.json({ ok: true, excluidos, bloqueados });
+});
+
 // Troca a DATA DE ENTREGA de um pedido do Syntech (é só um dado/metadado — NÃO move o pedido,
 // não aprova, não explode). O PCP pode ajustar na janela do pedido. Espera ISO (yyyy-mm-dd) ou vazio.
 integracao.post("/pendentes/:id/data-entrega", async (c) => {
