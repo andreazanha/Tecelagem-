@@ -2119,6 +2119,11 @@ export const api = {
   },
   toggleEstoqueProduto: (id: string, on: boolean) =>
     jsonPost(`/api/produtos/${id}/estoque-flag`, { on, usuario: quemSou() }).then((r) => j<{ ok: boolean; controla_estoque: boolean }>(r)),
+  // CENTRAL DE PRODUTOS (por modelo)
+  centralModelos: () => fetch("/api/central/modelos").then((r) => j<{ itens: CentralModeloLinha[] }>(r)),
+  centralModelo: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m)).then((r) => j<CentralModeloDet>(r)),
+  centralSalvar: (m: string, b: { galga: string; especificacao_fio: string; situacao: string }) =>
+    fetch("/api/central/modelo/" + encodeURIComponent(m), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
   obterProduto: (id: string) => fetch(`/api/produtos/${id}`).then((r) => j<Produto & { ficha: FichaItem[]; kit: KitComponente[] }>(r)),
   salvarProduto: (p: Partial<Produto>) =>
     jsonPost("/api/produtos", { ...p, usuario: quemSou() }).then((r) => j<{ id: string }>(r)),
@@ -2524,3 +2529,10 @@ export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | n
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
 export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
 export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+
+export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
+export type CentralModeloDet = {
+  modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;
+  syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
+  variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
+};

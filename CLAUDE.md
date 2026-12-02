@@ -279,6 +279,8 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 Frentes abertas / em evolução (atualizar conforme avança):
 
+- **Central de Produtos (dez/2026, etapa 1, ainda NÃO publicada)** — estrutura aprovada pelo André (diagnóstico em `docs/17-CENTRAL-DE-PRODUTOS-DIAGNOSTICO.md`, mockup `prototipo/central-produtos-v1.html`). Uma linha por MODELO (número do código; `modeloCom`). Etapa 1 = lista + Dados gerais + Cores e tamanhos (`web/src/pages/CentralProdutos.tsx`, `src/routes/central.ts`, tabela nova `central_modelo` — galga/especificação do fio/situação; migração 0254); menu Produtos › Central de Produtos. LÊ erp_produtos/produtos/modelo_tamanhos/produto_insumos; não altera nada existente. **Próximas etapas:** Ficha de materiais (reaproveita `produto_insumos`), Programação (liga `ficha_programa` ao modelo/tamanho), Configurações gerenciais + Custos e preços (SÓ Master/gestor, nunca em API pública/PDF; **metodologia ainda NÃO validada** — 4 perguntas pendentes no doc), por fim esconder telas antigas do menu (sem apagar).
+
 - **Gestão de Catálogos (dez/2026)** — central única do Master em Comercial › Gestão de Catálogos (substitui "Produtos
   exclusivos"; a rota antiga redireciona). 3 catálogos (Interno · Representante · Cliente; o Cliente tem 2 modos, escolhidos pelo
   rep ao compartilhar) + abas Produtos · Fotos · Categorias e coleções · Banners · Visibilidade · Configurações. **Modelo = número

@@ -7,6 +7,7 @@ import { Pedidos } from "./pages/Pedidos";
 import { NovoPedido } from "./pages/NovoPedido";
 import { PedidoDetalhe } from "./pages/PedidoDetalhe";
 import { Cadastros } from "./pages/Cadastros";
+import { CentralProdutos } from "./pages/CentralProdutos";
 import { ImpressaoEtiquetas } from "./pages/ImpressaoEtiquetas";
 import { Produtos } from "./pages/Produtos";
 import { Comercial } from "./pages/Comercial";
@@ -212,6 +213,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/pedidos/novo" element={<Protegido page="pedidos"><NovoPedido /></Protegido>} />
           <Route path="/pedidos/:id/editar" element={<Protegido page="pedidos"><NovoPedido /></Protegido>} />
           <Route path="/pedidos/:id" element={<Protegido page="pedidos"><PedidoDetalhe /></Protegido>} />
+          <Route path="/central-produtos" element={<Protegido page={["cadastros", "produtos"]}><CentralProdutos /></Protegido>} />
           <Route path="/cadastros" element={<Protegido page="cadastros"><Cadastros /></Protegido>} />
           <Route path="/compras" element={<Protegido func="compras.ordem"><GestaoCompras aba="sugeridas" /></Protegido>} />
           <Route path="/ordens-compra" element={<Protegido func="compras.ordem"><GestaoCompras aba="ordens" /></Protegido>} />
