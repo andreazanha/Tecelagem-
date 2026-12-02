@@ -2133,6 +2133,8 @@ export const api = {
     fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, dados }) }).then((r) => j<{ ok: boolean }>(r)),
   centralProgFoto: (m: string, tamanho: string, file: File) => { const f = new FormData(); f.append("file", file); f.append("tamanho", tamanho); return fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao/foto", { method: "POST", body: f }).then((r) => j<{ ok: boolean; foto: string }>(r)); },
   catalogoED: () => fetch("/api/visibilidade/edicao-limitada", { headers: authHeaders() }).then((r) => j<{ itens: ModeloED[] }>(r)),
+  carteiraRegras: () => fetch(`/api/visibilidade/carteira-regras`).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
+  carteiraRegrasSalvar: (b: { diasRecente: number; mesesJanela: number; minRecorrente: number }) => jsonPost("/api/visibilidade/carteira-regras", b).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
   catalogoEDAcao: (b: { modelos: string[]; acao: "publicar" | "programar" | "aguardar" | "retirar"; data?: string; hora?: string }) =>
     fetch("/api/visibilidade/edicao-limitada/acao", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(b) })
       .then(async (r) => { const d = (await r.json().catch(() => ({}))) as { ok?: boolean; msg?: string; error?: string }; if (!r.ok) throw new Error(d.msg || d.error || "Não consegui salvar."); return d; }),

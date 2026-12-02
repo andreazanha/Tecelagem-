@@ -8,6 +8,7 @@
 //  3) grava em pedidos/pedido_itens num canal próprio ('loja_b2b'), status
 //     'aguardando_aprovacao' (fora da produção) e erp_sync_status='pendente'.
 // O envio pro Syntech é feito DEPOIS pela ponte (passo 4), atrás da trava erp_liberado.
+import { historicoDosClientes } from "../carteira-historico";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
@@ -92,6 +93,7 @@ async function carteiraDoRep(env: Env, repNome: string) {
   // Os pedidos guardam o CNPJ só com dígitos; o cadastro guarda formatado — normaliza os dois.
   const consulta = env.DB.prepare(
     `SELECT c.id, c.nome, c.fantasia, c.cnpj, c.cidade, c.uf, c.loja_regiao, COALESCE(c.codigo_erp,'') AS codigo_erp,
+            COALESCE(c.razao_social,'') AS razao_social, COALESCE(NULLIF(c.ultima_compra,''), c.ultimo_faturamento, '') AS compra_antiga,
             COALESCE(c.rep_codigo,'') AS rep_codigo, COALESCE(c.representante,'') AS representante,
             COALESCE(c.loja_status,'') AS loja_status, COALESCE(c.bloqueado,0) AS bloqueado,
             CASE WHEN COALESCE(c.senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha,
@@ -105,7 +107,8 @@ async function carteiraDoRep(env: Env, repNome: string) {
       WHERE ${filtro}
       ORDER BY c.nome`
   );
-  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ whatsapp: string; tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
+  const historico = await historicoDosClientes(env);
+  const { results } = await (veTodos ? consulta : consulta.bind(codigo, codigo, repNome)).all<{ razao_social: string; compra_antiga: string; whatsapp: string; tem_senha: number; id: string; nome: string | null; fantasia: string | null; cnpj: string | null; cidade: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string; bloqueado: number; ultimo_pedido: string | null }>();
   return results.map((r) => ({
     id: r.id, nome: r.nome, fantasia: r.fantasia, cnpj: r.cnpj, cidade: r.cidade, uf: r.uf,
     regiao: regiaoDoCliente(r.loja_regiao, r.uf),
@@ -115,6 +118,10 @@ async function carteiraDoRep(env: Env, repNome: string) {
     tem_senha: Number(r.tem_senha) === 1,
     whatsapp: String(r.whatsapp || "").replace(/\D+/g, ""),
     ultimo_pedido: r.ultimo_pedido || null,
+    codigo_erp: String(r.codigo_erp || "").trim(),
+    razao_social: r.razao_social || "",
+    // histórico FATURADO do Syntech e classificação comercial (não muda situação cadastral nem permissões)
+    historico: historico.resumo(r.codigo_erp, r.cnpj, r.compra_antiga),
   }));
 }
 
@@ -1985,6 +1992,56 @@ loja.get("/rep-cliente-ficha", async (c) => {
     bloqueado: Number(cli.bloqueado) === 1, liberado: clienteLiberado(String(cli.codigo_erp || ""), String(cli.loja_status || ""), String(cli.rep_codigo || ""), String(cli.representante || "")), tem_senha: Number(cli.tem_senha) === 1,
     cadastrado_em: t(cli.created_at),
   });
+});
+
+// ABAS "Pedidos" e "Histórico de compras" da ficha — SÓ LEITURA, só para cliente da carteira do rep.
+// Junta os pedidos FATURADOS do Syntech (espelho erp_venda) com os pedidos do catálogo deste cliente, sem duplicar pelo número.
+loja.get("/rep-cliente-historico", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const id = String(c.req.query("id") || "").trim();
+  const cli = id ? await c.env.DB.prepare(
+    "SELECT cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, COALESCE(NULLIF(ultima_compra,''), ultimo_faturamento, '') AS compra_antiga FROM clientes WHERE id=? LIMIT 1"
+  ).bind(id).first<{ cnpj: string | null; codigo_erp: string; rep_codigo: string; representante: string; compra_antiga: string }>() : null;
+  if (!cli) return c.json({ erro: "nao_encontrado", msg: "Cliente não encontrado." }, 404);
+  if (!(await repVeCliente(c.env, rep.id, cli.rep_codigo, cli.representante))) return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  const h = await historicoDosClientes(c.env);
+  const faturados = h.vendasDe(cli.codigo_erp, cli.cnpj).vendas.sort((a, b) => b.numero - a.numero).slice(0, 80);
+  type Item = { produto: string; ref: string; descricao: string; qtd: number; valor_unit: number };
+  type Linha = { numero: string; data: string; pecas: number; valor: number; situacao: string; syntech: boolean; itens: Item[] };
+  const linhas: Linha[] = [];
+  const porNumero = new Map<number, Linha>();
+  const doc = soDigitos(cli.cnpj);
+  if (doc.length >= 11) {
+    const { results } = await c.env.DB.prepare(
+      `SELECT id, erp_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado
+         FROM pedidos WHERE canal='loja_b2b' AND COALESCE(reposicao,0)=0 AND COALESCE(status,'')<>'excluido' AND COALESCE(erp_sync_status,'')<>'rascunho'
+          AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')=?
+        ORDER BY created_at DESC LIMIT 60`
+    ).bind(doc).all<{ id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string }>();
+    for (const p of results || []) {
+      const { results: its } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
+        .bind(p.id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
+      const itens = (its || []).map((i) => ({ produto: String(i.produto || ""), ref: String(i.ref || ""), descricao: [i.cor_grade, i.tamanho].map((x) => String(x || "").trim()).filter(Boolean).join(" · "), qtd: Number(i.qtd) || 0, valor_unit: Number(i.valor_unit) || 0 }));
+      const situacao = p.sync === "cancelado" ? "Cancelado" : p.sync === "faturado" ? "Faturado" : p.aprovado.trim() ? "Aprovado" : p.sync === "erro" ? "Com erro" : p.sync === "conferencia" ? "Em conferência" : "Enviado para a Big Tricot";
+      const linha: Linha = {
+        numero: p.erp_numero ? String(p.erp_numero) : p.id.slice(0, 8).toUpperCase(), data: String(p.created_at || p.data_pedido || "").slice(0, 10),
+        pecas: itens.reduce((s, i) => s + i.qtd, 0), valor: Number(p.valor_total) || itens.reduce((s, i) => s + i.qtd * i.valor_unit, 0), situacao, syntech: !!p.erp_numero, itens,
+      };
+      linhas.push(linha);
+      if (p.erp_numero) porNumero.set(Number(p.erp_numero), linha);
+    }
+  }
+  for (const v of faturados) {
+    const { results: its } = await c.env.DB.prepare("SELECT ref, produto, tamanho, qtd, preco FROM erp_venda_item WHERE numero=? ORDER BY seq")
+      .bind(v.numero).all<{ ref: string | null; produto: string | null; tamanho: string | null; qtd: number | null; preco: number | null }>();
+    const itens = (its || []).map((i) => ({ produto: String(i.produto || ""), ref: String(i.ref || ""), descricao: String(i.tamanho || ""), qtd: Number(i.qtd) || 0, valor_unit: Number(i.preco) || 0 }));
+    const dados: Linha = { numero: String(v.numero), data: v.data, pecas: v.pecas, valor: v.valor, situacao: "Faturado", syntech: true, itens };
+    const ja = porNumero.get(v.numero);
+    if (ja) Object.assign(ja, dados); else linhas.push(dados);
+  }
+  linhas.sort((a, b) => b.data.localeCompare(a.data));
+  return c.json({ ok: true, resumo: h.resumo(cli.codigo_erp, cli.cnpj, cli.compra_antiga), pedidos: linhas });
 });
 
 // DIAGNÓSTICO do RISCADO da Edição Limitada (HTML, público gated por ?k=). Fica aqui (em

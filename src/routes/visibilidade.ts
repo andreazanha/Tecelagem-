@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
+import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
@@ -24,6 +25,18 @@ async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
   if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos produtos exclusivos." }, 403) };
   return { u };
 }
+
+// Prazos da classificação comercial da carteira dos representantes (só Master).
+visibilidade.get("/carteira-regras", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  return c.json({ regras: await regrasCarteira(c.env) });
+});
+visibilidade.post("/carteira-regras", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const regras = await salvarRegrasCarteira(c.env, await c.req.json<Partial<Regras>>().catch(() => ({})));
+  if (!regras) return c.json({ error: "invalido", msg: "Preencha números inteiros: dias de 1 a 3650, meses de 1 a 120 e compras de 2 a 100." }, 400);
+  return c.json({ ok: true, regras });
+});
 
 // Lista os MODELOS (agrupados pelo código-pai) com a visibilidade atual. Inclui marcações sem produto correspondente.
 visibilidade.get("/", async (c) => {
