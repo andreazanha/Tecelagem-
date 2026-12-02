@@ -186,3 +186,86 @@ central.put("/modelo/:modelo/ficha", async (c) => {
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, variacoes: alvo.length, total: itens.length });
 });
+
+// ─────────── PROGRAMAÇÃO E PRODUÇÃO por TAMANHO (etapa 3) ───────────
+// Só dados técnicos de máquina — nenhum valor financeiro. Peso/tempo do cadastro de tamanhos entram só como SUGESTÃO.
+type ProgRow = { tamanho: string | null; programa_nome: string | null; programa_ref: string | null; maquina: string | null; galga: string | null; tempo_min: number | null; peso_kg: number | null; medida_antes: string | null; medida_depois: string | null; regulagens: string | null; guias: string | null; observacoes: string | null; ficha_programa_id: string | null; foto_key: string | null };
+const txt = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+const numOuNull = (v: unknown) => { if (v === "" || v == null) return null; const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) && n >= 0 ? n : null; };
+
+central.get("/modelo/:modelo/programacao", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const b = await carregarBase(c.env);
+  const x = agrupar(b).get(modelo);
+  if (!x) return c.json({ error: "modelo_nao_encontrado" }, 404);
+  const nome = nomeDoModelo(x);
+  const salvos = (await c.env.DB.prepare("SELECT tamanho_chave, tamanho, programa_nome, programa_ref, maquina, galga, tempo_min, peso_kg, medida_antes, medida_depois, regulagens, guias, observacoes, ficha_programa_id, foto_key FROM central_programa WHERE modelo=?").bind(modelo).all<ProgRow & { tamanho_chave: string }>().catch(() => ({ results: [] as (ProgRow & { tamanho_chave: string })[] }))).results || [];
+  const mt = (await c.env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
+  const galgaModelo = (await c.env.DB.prepare("SELECT galga FROM central_modelo WHERE modelo=?").bind(modelo).first<{ galga: string | null }>().catch(() => null))?.galga || "";
+  const tams = new Map<string, string>();
+  for (const l of x.locais.filter((l) => l.ativo)) { const k = normTam(l.tamanho); if (k && !tams.has(k)) tams.set(k, l.tamanho || ""); }
+  const tamanhos = [...tams.entries()].map(([k, tam]) => {
+    const s = salvos.find((r) => r.tamanho_chave === k);
+    const sug = mt.find((m) => norm(m.modelo_nome) === norm(nome) && normTam(m.tamanho) === k);
+    let guias: unknown[] = []; try { guias = JSON.parse(s?.guias || "[]"); } catch { guias = []; }
+    return {
+      tamanho: tam, salvo: !!s,
+      dados: { programa_nome: s?.programa_nome || "", programa_ref: s?.programa_ref || "", maquina: s?.maquina || "", galga: s?.galga || galgaModelo, tempo_min: s?.tempo_min ?? sug?.tempo ?? null, peso_kg: s?.peso_kg ?? sug?.peso ?? null, medida_antes: s?.medida_antes || "", medida_depois: s?.medida_depois || "", regulagens: s?.regulagens || "", guias, observacoes: s?.observacoes || "", ficha_programa_id: s?.ficha_programa_id || "", foto: s?.foto_key ? s.foto_key.replace(/^central\//, "").replace(/\.[a-z]+$/, "") : "" },
+    };
+  }).sort((a, z) => a.tamanho.localeCompare(z.tamanho, "pt", { numeric: true }));
+  return c.json({ nome, tamanhos });
+});
+
+central.put("/modelo/:modelo/programacao", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const b = await c.req.json<{ tamanho?: string; dados?: Record<string, unknown> }>().catch(() => ({} as { tamanho?: string; dados?: Record<string, unknown> }));
+  const vars = await variacoesDoModelo(c.env, modelo);
+  if (!vars) return c.json({ error: "modelo_nao_encontrado" }, 404);
+  const k = normTam(b.tamanho);
+  if (!vars.some((v) => normTam(v.tamanho) === k)) return c.json({ error: "tamanho_invalido" }, 400);
+  const d = b.dados || {};
+  const guias = (Array.isArray(d.guias) ? d.guias : []).slice(0, 40).map((x) => { const o = (x || {}) as Record<string, unknown>; return { num: txt(o.num, 10), fio: txt(o.fio, 80), cabos: txt(o.cabos, 10), fio2: txt(o.fio2, 80) }; });
+  await c.env.DB.prepare(
+    `INSERT INTO central_programa (modelo, tamanho_chave, tamanho, programa_nome, programa_ref, maquina, galga, tempo_min, peso_kg, medida_antes, medida_depois, regulagens, guias, observacoes, ficha_programa_id, atualizado_em, atualizado_por)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),?)
+     ON CONFLICT(modelo, tamanho_chave) DO UPDATE SET tamanho=excluded.tamanho, programa_nome=excluded.programa_nome, programa_ref=excluded.programa_ref, maquina=excluded.maquina, galga=excluded.galga, tempo_min=excluded.tempo_min, peso_kg=excluded.peso_kg, medida_antes=excluded.medida_antes, medida_depois=excluded.medida_depois, regulagens=excluded.regulagens, guias=excluded.guias, observacoes=excluded.observacoes, ficha_programa_id=excluded.ficha_programa_id, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por`
+  ).bind(modelo, k, txt(b.tamanho, 40), txt(d.programa_nome, 120), txt(d.programa_ref, 60), txt(d.maquina, 80), txt(d.galga, 20), numOuNull(d.tempo_min), numOuNull(d.peso_kg), txt(d.medida_antes, 60), txt(d.medida_depois, 60), txt(d.regulagens, 600), JSON.stringify(guias), txt(d.observacoes, 1000), txt(d.ficha_programa_id, 60) || null, g.u.nome || g.u.id).run();
+  return c.json({ ok: true });
+});
+
+// Foto da peça (R2). O arquivo é servido por um código aleatório (não adivinhável), como a imagem da ficha de programa.
+central.post("/modelo/:modelo/programacao/foto", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const modelo = decodeURIComponent(c.req.param("modelo"));
+  const form = await c.req.formData().catch(() => null);
+  const file = form?.get("file") as unknown as File | null;
+  const tam = String(form?.get("tamanho") || "");
+  if (!file || typeof file.arrayBuffer !== "function") return c.json({ error: "sem_arquivo" }, 400);
+  const vars = await variacoesDoModelo(c.env, modelo);
+  const k = normTam(tam);
+  if (!vars || !vars.some((v) => normTam(v.tamanho) === k)) return c.json({ error: "tamanho_invalido" }, 400);
+  if (file.size > 8 * 1024 * 1024) return c.json({ error: "arquivo_grande" }, 413);
+  const ct = file.type || "image/jpeg";
+  if (!/^image\//.test(ct)) return c.json({ error: "so_imagem" }, 400);
+  const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+  const id = crypto.randomUUID();
+  const key = `central/${id}.${ext}`;
+  await c.env.BUCKET.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
+  await c.env.DB.prepare(
+    `INSERT INTO central_programa (modelo, tamanho_chave, tamanho, foto_key, atualizado_em, atualizado_por) VALUES (?,?,?,?,datetime('now'),?)
+     ON CONFLICT(modelo, tamanho_chave) DO UPDATE SET foto_key=excluded.foto_key, atualizado_em=excluded.atualizado_em, atualizado_por=excluded.atualizado_por`
+  ).bind(modelo, k, tam.slice(0, 40), key, g.u.nome || g.u.id).run();
+  return c.json({ ok: true, foto: id });
+});
+
+central.get("/foto/:id", async (c) => {
+  const id = c.req.param("id");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.notFound();
+  const r = await c.env.DB.prepare("SELECT foto_key FROM central_programa WHERE foto_key LIKE ? LIMIT 1").bind(`central/${id}.%`).first<{ foto_key: string }>();
+  if (!r?.foto_key) return c.notFound();
+  const obj = await c.env.BUCKET.get(r.foto_key);
+  if (!obj) return c.notFound();
+  return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType || "image/jpeg", "Cache-Control": "private, max-age=300" } });
+});

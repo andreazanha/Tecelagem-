@@ -2125,6 +2125,10 @@ export const api = {
   centralFicha: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m) + "/ficha").then((r) => j<{ tamanhos: CentralFichaTamanho[] }>(r)),
   centralFichaSalvar: (m: string, tamanho: string, itens: CentralFichaLinha[]) =>
     fetch("/api/central/modelo/" + encodeURIComponent(m) + "/ficha", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, itens }) }).then((r) => j<{ ok: boolean; variacoes: number; total: number }>(r)),
+  centralProg: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao").then((r) => j<{ nome: string; tamanhos: CentralProgTamanho[] }>(r)),
+  centralProgSalvar: (m: string, tamanho: string, dados: CentralProgTamanho["dados"]) =>
+    fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, dados }) }).then((r) => j<{ ok: boolean }>(r)),
+  centralProgFoto: (m: string, tamanho: string, file: File) => { const f = new FormData(); f.append("file", file); f.append("tamanho", tamanho); return fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao/foto", { method: "POST", body: f }).then((r) => j<{ ok: boolean; foto: string }>(r)); },
   centralSalvar: (m: string, b: { galga: string; especificacao_fio: string; situacao: string }) =>
     fetch("/api/central/modelo/" + encodeURIComponent(m), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
   obterProduto: (id: string) => fetch(`/api/produtos/${id}`).then((r) => j<Produto & { ficha: FichaItem[]; kit: KitComponente[] }>(r)),
@@ -2535,6 +2539,10 @@ export type VisItem = { base: string; nome: string; grupo: string; refs: string[
 
 export type CentralFichaLinha = { insumo_id: string | null; nome: string; tipo: string; qtd_por_unidade: number; unidade: string; observacao: string };
 export type CentralFichaTamanho = { tamanho: string; variacoes: { id: string; codigo: string; cor: string }[]; linhas: CentralFichaLinha[]; divergentes: string[] };
+export type CentralProgTamanho = {
+  tamanho: string; salvo: boolean;
+  dados: { programa_nome: string; programa_ref: string; maquina: string; galga: string; tempo_min: number | null; peso_kg: number | null; medida_antes: string; medida_depois: string; regulagens: string; guias: { num: string; fio: string; cabos: string; fio2: string }[]; observacoes: string; ficha_programa_id: string; foto: string };
+};
 export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
 export type CentralModeloDet = {
   modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;

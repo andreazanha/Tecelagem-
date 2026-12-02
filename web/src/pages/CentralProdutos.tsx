@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type CentralModeloLinha, type CentralModeloDet, type CentralFichaTamanho, type CentralFichaLinha, type Insumo } from "../api";
+import { api, type CentralModeloLinha, type CentralModeloDet, type CentralFichaTamanho, type CentralFichaLinha, type CentralProgTamanho, type Insumo } from "../api";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
@@ -200,7 +200,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
             </>
           )}
           {d && aba === "materiais" && <AbaFichaMateriais modelo={modelo} registrar={setReg} />}
-          {d && aba === "programa" && <Atalho txt="A programação e a ficha da máquina por tamanho serão trazidas para cá em etapa própria. Por enquanto, use a Ficha Técnica de Programa." to="/ficha-programa" label="Abrir Ficha Técnica de Programa" />}
+          {d && aba === "programa" && <AbaProgramacao modelo={modelo} registrar={setReg} />}
           {d && aba === "custos" && <Atalho txt="Custos e formação de preço serão implementados depois de validarmos a metodologia de cálculo. Área restrita ao Master e gestores autorizados." />}
           {d && aba === "catalogo" && <Atalho txt="Fotos, descrição comercial, categorias, banners e visibilidade continuam na Gestão de Catálogos (sem duplicar cadastro)." to="/gestao-catalogos" label="Abrir Gestão de Catálogos" />}
         </div>
@@ -209,7 +209,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
           <span className="sp" />
           <button type="button" className="rj-btn" onClick={onFechar}>Fechar</button>
           {aba === "dados" && <button type="button" className="rj-btn pri" disabled={!sujo || salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar"}</button>}
-          {aba === "materiais" && <button type="button" className="rj-btn pri" disabled={!reg || !reg.sujo || reg.salvando} onClick={() => reg?.salvar()}>{reg?.salvando ? "Salvando…" : "Salvar ficha"}</button>}
+          {(aba === "materiais" || aba === "programa") && <button type="button" className="rj-btn pri" disabled={!reg || !reg.sujo || reg.salvando} onClick={() => reg?.salvar()}>{reg?.salvando ? "Salvando…" : aba === "programa" ? "Salvar programação" : "Salvar ficha"}</button>}
         </div>
       </div>
     </div>
@@ -304,6 +304,169 @@ function AbaFichaMateriais({ modelo, registrar }: { modelo: string; registrar: (
           ))}
         </tbody>
       </table>
+    </>
+  );
+}
+
+
+// ── ABA PROGRAMAÇÃO E PRODUÇÃO — por tamanho; só dados técnicos (nenhum valor financeiro) ──
+type ProgDados = CentralProgTamanho["dados"];
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+
+// Ficha para a MÁQUINA (impressão). Monta só campos técnicos: não existe campo de custo/preço aqui.
+function abrirFichaMaquina(nomeModelo: string, modelo: string, tamanho: string, d: ProgDados) {
+  const guias = (d.guias || []).filter((g) => g.num || g.fio || g.cabos || g.fio2);
+  const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Ficha da máquina — ${esc(nomeModelo)} ${esc(tamanho)}</title>
+<style>body{font:13px/1.4 Arial,sans-serif;color:#1F2A3C;margin:24px}h1{font-size:18px;margin:0 0 2px}.sub{color:#6B7686;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;margin-bottom:12px}td,th{border:1px solid #c4ccd8;padding:5px 8px;text-align:left;vertical-align:top}th{background:#E9EDF2;width:30%}
+.g th{width:auto}img{max-width:260px;max-height:260px;border:1px solid #c4ccd8}.rod{color:#6B7686;font-size:11px;margin-top:16px}</style></head><body>
+<h1>Ficha técnica da máquina</h1><div class="sub">Modelo ${esc(modelo)} · ${esc(nomeModelo)} · Tamanho ${esc(tamanho)}</div>
+<table><tr><th>Programa</th><td>${esc(d.programa_nome)} ${d.programa_ref ? "· " + esc(d.programa_ref) : ""}</td></tr>
+<tr><th>Máquina</th><td>${esc(d.maquina)}</td></tr><tr><th>Galga</th><td>${esc(d.galga)}</td></tr>
+<tr><th>Tempo de tecimento</th><td>${d.tempo_min == null ? "" : esc(d.tempo_min) + " min"}</td></tr>
+<tr><th>Peso da peça</th><td>${d.peso_kg == null ? "" : esc(d.peso_kg) + " kg"}</td></tr>
+<tr><th>Medidas antes do acabamento</th><td>${esc(d.medida_antes)}</td></tr><tr><th>Medidas depois do acabamento</th><td>${esc(d.medida_depois)}</td></tr>
+<tr><th>Regulagens</th><td>${esc(d.regulagens)}</td></tr><tr><th>Observações técnicas</th><td>${esc(d.observacoes)}</td></tr></table>
+${guias.length ? `<table class="g"><thead><tr><th>Guia</th><th>Fio</th><th>Cabos</th><th>Fio 2</th></tr></thead><tbody>${guias.map((g) => `<tr><td>${esc(g.num)}</td><td>${esc(g.fio)}</td><td>${esc(g.cabos)}</td><td>${esc(g.fio2)}</td></tr>`).join("")}</tbody></table>` : ""}
+${d.foto ? `<img src="${location.origin}/api/central/foto/${esc(d.foto)}" alt="Foto da peça">` : ""}
+<div class="rod">Big Tricot · impresso em ${new Date().toLocaleDateString("pt-BR")} · documento técnico, sem valores financeiros</div>
+<script>window.onload=function(){setTimeout(function(){window.print()},400)}</script></body></html>`;
+  const w = window.open("");
+  if (!w) { dialog.avisar("Janela bloqueada", "Permita janelas para gerar a ficha da máquina."); return; }
+  w.document.write(html); w.document.close();
+}
+
+function AbaProgramacao({ modelo, registrar }: { modelo: string; registrar: (r: Reg | null) => void }) {
+  const [info, setInfo] = useState<{ nome: string; tamanhos: CentralProgTamanho[] } | null>(null);
+  const [erro, setErro] = useState("");
+  const [sel, setSel] = useState(0);
+  const [d, setD] = useState<ProgDados | null>(null);
+  const [orig, setOrig] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [fichas, setFichas] = useState<{ id: string; numero?: string; descricao?: string; maquina?: string; galga?: string }[]>([]);
+  const [maqs, setMaqs] = useState<string[]>([]);
+  const [galgas, setGalgas] = useState<string[]>([]);
+  const ass = (x: ProgDados | null) => JSON.stringify(x);
+
+  function carregar(manter?: string) {
+    api.centralProg(modelo).then((r) => {
+      setInfo(r);
+      const i = Math.max(0, manter ? r.tamanhos.findIndex((t) => t.tamanho === manter) : 0);
+      setSel(i); const x = r.tamanhos[i]?.dados || null; setD(x); setOrig(ass(x));
+    }).catch((e) => setErro((e as Error).message));
+  }
+  useEffect(() => {
+    carregar();
+    api.fichasListar().then((l) => setFichas(l)).catch(() => {});
+    api.fichasMaquinas().then((l) => setMaqs(l.map((m) => m.nome))).catch(() => {});
+    api.fichasGalgas().then((l) => setGalgas(l.map((m) => m.nome))).catch(() => {});
+    /* eslint-disable-next-line */
+  }, [modelo]);
+
+  const sujo = ass(d) !== orig;
+  const atual = info?.tamanhos[sel];
+  async function salvar() {
+    if (!atual || !d) return;
+    setSalvando(true);
+    try { await api.centralProgSalvar(modelo, atual.tamanho, d); carregar(atual.tamanho); }
+    catch (e) { dialog.erro("Não foi possível salvar", (e as Error).message); } finally { setSalvando(false); }
+  }
+  useEffect(() => { registrar({ sujo, salvando, salvar }); return () => registrar(null); /* eslint-disable-next-line */ }, [sujo, salvando, d, sel, info]);
+
+  async function trocar(i: number) {
+    if (i === sel || !info) return;
+    if (sujo && !(await dialog.confirmar({ titulo: "Alterações não salvas", texto: "Descartar as alterações e trocar de tamanho?", okLabel: "Descartar", perigo: true }))) return;
+    setSel(i); const x = info.tamanhos[i].dados; setD(x); setOrig(ass(x));
+  }
+  const set = (p: Partial<ProgDados>) => setD((x) => (x ? { ...x, ...p } : x));
+  const setG = (i: number, p: Partial<{ num: string; fio: string; cabos: string; fio2: string }>) => setD((x) => (x ? { ...x, guias: x.guias.map((g, k) => (k === i ? { ...g, ...p } : g)) } : x));
+
+  async function importar(id: string) {
+    if (!id || !d) return;
+    try {
+      const f = await api.fichaObter(id);
+      const reg = [(f.graduacao || []).filter((g) => g.num || g.local).map((g) => `Graduação ${g.num || ""} ${g.local || ""}`.trim()).join("; "),
+        (f.take_down || []).filter((g) => g.tc || g.tr || g.local).map((g) => `Take-down ${g.tc || ""}/${g.tr || ""} ${g.local || ""}`.trim()).join("; "),
+        (f.velocidade || []).filter((g) => g.n || g.ms || g.local).map((g) => `Velocidade ${g.n || ""} ${g.ms || ""} ${g.local || ""}`.trim()).join("; ")].filter(Boolean).join(" · ");
+      set({
+        programa_nome: f.descricao || d.programa_nome, programa_ref: f.numero || d.programa_ref, maquina: f.maquina || d.maquina, galga: f.galga || d.galga,
+        peso_kg: f.peso_total ? Number(String(f.peso_total).replace(",", ".")) || d.peso_kg : d.peso_kg,
+        regulagens: reg || d.regulagens, ficha_programa_id: id,
+        guias: (f.guia_fios || []).map((g) => ({ num: g.num || "", fio: g.fio || "", cabos: g.cabos || "", fio2: g.fio2 || "" })),
+      });
+      dialog.sucesso("Dados importados", "Conferir e salvar. A Ficha de Programa original não foi alterada.");
+    } catch (e) { dialog.erro("Não foi possível importar", (e as Error).message); }
+  }
+  async function foto(file: File | undefined) {
+    if (!file || !atual) return;
+    if (sujo && !(await dialog.confirmar({ titulo: "Enviar foto", texto: "A foto é gravada na hora. As outras alterações ainda não salvas continuam na tela.", okLabel: "Enviar foto" }))) return;
+    try { const r = await api.centralProgFoto(modelo, atual.tamanho, file); set({ foto: r.foto }); setOrig((o) => { try { const x = JSON.parse(o); x.foto = r.foto; return JSON.stringify(x); } catch { return o; } }); }
+    catch (e) { dialog.erro("Não foi possível enviar a foto", (e as Error).message); }
+  }
+
+  if (erro) return <div className="rj-msg er">{erro}</div>;
+  if (!info || !d) return <div className="rj-nota">Carregando…</div>;
+  if (!info.tamanhos.length) return <div className="tnv-vaz2">Este modelo ainda não tem variações cadastradas, então não há tamanho para programar.</div>;
+  const w100: React.CSSProperties = { width: "100%" };
+  return (
+    <>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, color: "#6B7686", textTransform: "uppercase", marginRight: 4 }}>Tamanho</span>
+        {info.tamanhos.map((t, i) => <button key={t.tamanho} type="button" className={"rj-btn sm" + (i === sel ? " pri" : "")} onClick={() => trocar(i)}>{t.tamanho}{t.salvo ? "" : " ·"}</button>)}
+        <span style={{ flex: 1 }} />
+        <select className="rj-sel" style={{ minWidth: 300 }} value="" onChange={(e) => importar(e.target.value)}>
+          <option value="">Importar da Ficha de Programa existente…</option>
+          {fichas.map((f) => <option key={f.id} value={f.id}>{[f.numero, f.descricao, f.maquina].filter(Boolean).join(" · ") || f.id}</option>)}
+        </select>
+        <button type="button" className="rj-btn sm" onClick={() => abrirFichaMaquina(info.nome, modelo, atual?.tamanho || "", d)}>Gerar ficha da máquina (sem valores)</button>
+      </div>
+      <p className="rj-nota">Dados técnicos por tamanho. Peso e tempo vêm sugeridos do cadastro de tamanhos (se existir) e podem ser ajustados aqui — o cadastro original não é alterado. Tamanho com “·” ainda sem programação salva.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+        <div>
+          <div className="rj-s">Programa e máquina</div>
+          <div className="rj-g">
+            <label className="rj-fl" style={FL}>Nome do programa<input style={w100} value={d.programa_nome} onChange={(e) => set({ programa_nome: e.target.value })} /></label>
+            <label className="rj-fl" style={FL}>Referência / nº<input style={w100} value={d.programa_ref} onChange={(e) => set({ programa_ref: e.target.value })} /></label>
+            <label className="rj-fl" style={FL}>Máquina<input style={w100} list="central-maqs" value={d.maquina} onChange={(e) => set({ maquina: e.target.value })} /></label>
+            <label className="rj-fl" style={FL}>Galga<input style={w100} list="central-galgas" value={d.galga} onChange={(e) => set({ galga: e.target.value })} /></label>
+            <label className="rj-fl" style={FL}>Tempo de tecimento (min)<input style={w100} type="number" min={0} step="any" value={d.tempo_min ?? ""} onChange={(e) => set({ tempo_min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            <label className="rj-fl" style={FL}>Peso da peça (kg)<input style={w100} type="number" min={0} step="any" value={d.peso_kg ?? ""} onChange={(e) => set({ peso_kg: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            <label className="rj-fl" style={FL}>Medidas antes do acabamento<input style={w100} value={d.medida_antes} onChange={(e) => set({ medida_antes: e.target.value })} /></label>
+            <label className="rj-fl" style={FL}>Medidas depois do acabamento<input style={w100} value={d.medida_depois} onChange={(e) => set({ medida_depois: e.target.value })} /></label>
+            <label className="rj-fl s3" style={FL}>Regulagens<input style={w100} value={d.regulagens} onChange={(e) => set({ regulagens: e.target.value })} /></label>
+          </div>
+          <datalist id="central-maqs">{maqs.map((m) => <option key={m} value={m} />)}</datalist>
+          <datalist id="central-galgas">{galgas.map((m) => <option key={m} value={m} />)}</datalist>
+          <div className="rj-s">Guias de fio</div>
+          <table className="rj-tb">
+            <colgroup><col style={{ width: 80 }} /><col /><col style={{ width: 100 }} /><col /><col style={{ width: 50 }} /></colgroup>
+            <thead><tr><th>Guia</th><th>Fio</th><th>Cabos</th><th>Fio 2 / cor</th><th></th></tr></thead>
+            <tbody>
+              {d.guias.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", color: "#6B7686" }}>Sem guias. Adicione ou importe da Ficha de Programa.</td></tr>}
+              {d.guias.map((g, i) => (
+                <tr key={i}>
+                  <td><input className="rj-sel" style={w100} value={g.num} onChange={(e) => setG(i, { num: e.target.value })} /></td>
+                  <td><input className="rj-sel" style={w100} value={g.fio} onChange={(e) => setG(i, { fio: e.target.value })} /></td>
+                  <td><input className="rj-sel" style={w100} value={g.cabos} onChange={(e) => setG(i, { cabos: e.target.value })} /></td>
+                  <td><input className="rj-sel" style={w100} value={g.fio2} onChange={(e) => setG(i, { fio2: e.target.value })} /></td>
+                  <td><button type="button" className="rj-btn sm" title="Remover" onClick={() => setD((x) => (x ? { ...x, guias: x.guias.filter((_, k) => k !== i) } : x))}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ marginTop: 6 }}><button type="button" className="rj-btn sm" onClick={() => setD((x) => (x ? { ...x, guias: [...x.guias, { num: String(x.guias.length + 1), fio: "", cabos: "", fio2: "" }] } : x))}>+ Guia</button></div>
+        </div>
+        <div>
+          <div className="rj-s">Foto da peça</div>
+          <div style={{ height: 200, background: "#E9EDF2", border: "1px dashed #b3bdcc", display: "flex", alignItems: "center", justifyContent: "center", color: "#6B7686", overflow: "hidden" }}>
+            {d.foto ? <img src={`/api/central/foto/${d.foto}`} alt="Foto da peça" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : "Sem foto"}
+          </div>
+          <label className="rj-btn sm" style={{ display: "inline-flex", marginTop: 6, cursor: "pointer" }}>{d.foto ? "Trocar foto" : "Enviar foto"}<input type="file" accept="image/*" hidden onChange={(e) => { foto(e.target.files?.[0]); e.target.value = ""; }} /></label>
+          <div className="rj-s">Observações técnicas</div>
+          <textarea className="rj-sel" style={{ width: "100%", height: 110, padding: 7 }} value={d.observacoes} onChange={(e) => set({ observacoes: e.target.value })} />
+          {d.ficha_programa_id && <p className="rj-nota">Importado da Ficha de Programa vinculada (somente cópia dos dados).</p>}
+        </div>
+      </div>
     </>
   );
 }
