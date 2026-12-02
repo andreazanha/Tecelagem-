@@ -2130,7 +2130,9 @@ export const api = {
   centralProgSalvar: (m: string, tamanho: string, dados: CentralProgTamanho["dados"]) =>
     fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, dados }) }).then((r) => j<{ ok: boolean }>(r)),
   centralProgFoto: (m: string, tamanho: string, file: File) => { const f = new FormData(); f.append("file", file); f.append("tamanho", tamanho); return fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao/foto", { method: "POST", body: f }).then((r) => j<{ ok: boolean; foto: string }>(r)); },
-  centralSalvar: (m: string, b: { galga: string; especificacao_fio: string; situacao: string }) =>
+  centralCustoParametros: (m: string, b: { tamanho: string; valor_hora: string; valor_costura: string; valor_tassel: string; aplicar_todos?: boolean }) =>
+    fetch(`/api/central/modelo/${encodeURIComponent(m)}/custo-parametros`, { method: "PUT", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; tamanhos: number }>(r)),
+  centralSalvar: (m: string, b: { galga: string; especificacao_fio: string; situacao: string; fio_id?: string }) =>
     fetch("/api/central/modelo/" + encodeURIComponent(m), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
   obterProduto: (id: string) => fetch(`/api/produtos/${id}`).then((r) => j<Produto & { ficha: FichaItem[]; kit: KitComponente[] }>(r)),
   salvarProduto: (p: Partial<Produto>) =>
@@ -2547,7 +2549,8 @@ export type CentralProgTamanho = {
 export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
 export type CentralModeloDet = {
   modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;
-  tabela_tamanhos?: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number }[];
+  tabela_tamanhos?: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number; custo_fio: number | null; custo_tecelagem: number | null; valor_hora: number | null; valor_costura: number | null; valor_tassel: number | null; custo_aviamentos: number | null; custo_total: number | null }[];
+  fio_id?: string; fio_nome?: string; fio_preco_kg?: number | null; fio_automatico?: boolean; composicao_syntech?: string;
   syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
   variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
 };
