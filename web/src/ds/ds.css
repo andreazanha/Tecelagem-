@@ -536,3 +536,7 @@
 .ds-fx-tab > .ds-actbar{ flex:none; position:static; }
 .ds-btn.ds-danger-solid{ background:var(--ds-red); color:#fff; border-color:var(--ds-red); } .ds-btn.ds-danger-solid:hover{ filter:brightness(.92); }
 .ds-btn.ds-danger-solid:disabled{ opacity:.45; cursor:not-allowed; }
+
+/* SÍMBOLO "vem do Syntech": ícone pequeno ao lado de qualquer campo/coluna cujo valor é lido do Syntech (somente leitura). */
+.ds-src{ display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; color:var(--ds-teal); vertical-align:-3px; flex:none; }
+.ds-src svg{ width:14px; height:14px; }
