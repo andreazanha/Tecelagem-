@@ -1,9 +1,27 @@
-# Auditoria estrutural do sistema Big Tricot — diagnóstico e proposta de simplificação (v2)
+# Auditoria estrutural do sistema Big Tricot — diagnóstico e proposta de simplificação (v3)
 
 > **Etapa de AUDITORIA. Somente leitura.** Nada foi alterado, criado, excluído, migrado ou publicado. Os números e os dados de ALANA são **reais**, lidos do sistema em produção por consultas de leitura e do próprio código.
 > **Aguardando a sua aprovação** antes de qualquer mudança.
 > Método: leitura do código (74 rotas de tela, 74 arquivos de tela, 33 arquivos de API, 255 migrações, ponte do Syntech), cruzamento automático **tela → APIs → tabelas**, histórico do git (data da 1ª versão de cada tela) e consultas de leitura aos dados reais.
 > Aviso de leitura: a coluna "tabelas" do Anexo A é montada automaticamente pelos endpoints que cada tela chama; tabelas com nomes iguais a colunas (`cores`, `tamanhos`, `pedidos`…) podem aparecer a mais. Onde isso importa, conferi a mão (seção 5).
+
+---
+
+## 0. Método, acesso e limitações (leia primeiro)
+
+**Meu acesso:** o usuário "Claude IA" entra **só por token de API** (não tem senha de tela). Por segurança **não coloco token nem senha em campo de login/navegador** — então **não consegui abrir a tela real de produção**. Para cumprir as 4 etapas, fiz assim:
+
+1. **Etapa 1 (visual):** percorri **todas as telas e abas (83 rotas/abas, inclusive as que não estão no menu)** numa **cópia local do MESMO código**, com um usuário de teste local, extraindo título, abas, botões e colunas de cada uma, e tirei capturas lado a lado das telas que parecem duplicadas (seção 5B). A cópia local **não tem dados reais** (só dados de teste), então ela mostra **estrutura e funcionalidades**, não uso.
+2. **Etapa 2 (código):** leitura do código-fonte (74 telas, 33 APIs, 255 migrações, ponte), cruzando **tela → APIs → tabelas** e a data da 1ª versão de cada tela no git.
+3. **Dados reais:** consultas **de leitura** em produção com o meu usuário (produtos locais, modelos, espelho do Syntech, composição, fichas). Várias telas (Central, Gestão de Catálogos…) **devolvem 403** para o meu usuário — nesses casos usei o código e a cópia local.
+4. **Etapas 3 e 4:** análise dos itens de produto/estoque/pedidos pedidos por você, tabela de simplificação e proposta de menu.
+
+**Limitações (não inventei nada além disto):**
+- Não vi **dados reais nas telas** nem **quem usa o quê**: o sistema não registra quais telas cada pessoa abre. "Aparentemente sem uso" é só **indício**.
+- `/catalogo-interno` abre por link de uso único (3 min): na cópia local mostrou "Link expirado" (comportamento esperado).
+- `/estoque-syntech` e `/auditoria-catalogo` **não carregaram conteúdo** na cópia local (dependem do espelho/ponte): **a conferir em produção**.
+- A coluna "tabelas" é um mapeamento automático e pode listar tabelas a mais (nomes iguais a colunas).
+- **Nada foi alterado:** nenhuma ação em produção, nenhum pedido/estoque/cadastro tocado, nenhuma integração ou notificação disparada (a cópia local não tem credenciais), nenhuma migration executada, nada publicado.
 
 ---
 
@@ -160,6 +178,25 @@ Para cada um: finalidade real · quando nasceu · tabelas · APIs · de onde vê
 
 ---
 
+## 5B. Auditoria visual: o que vi, tela a tela, nas duplicidades
+
+| # | O que comparei | O que vi | Conclusão |
+|---|---|---|---|
+| 1 | **Fotos**: Gestão de Catálogos › Fotos × Imagens da loja | Mesma função (lista de modelos → foto do produto e de cada cor). A Gestão tem o visual ERP (lista à esquerda, painel à direita); Imagens da loja tem o **visual antigo** (cartões arredondados, "Buscar produto pelo nome ou código") | Duplicada → **unificar** |
+| 2 | **Banners**: Gestão › Banners × Configurar catálogo › Banner | Mesmos campos (Título · Situação · Ativo · Ordem, "Nova banner", "Troca a cada __ s"); a segunda no visual antigo (botões laranja) | Duplicada → **unificar** |
+| 3 | **Vídeos e textos**: Configurar catálogo × Gestão › ficha do modelo › Descrição | As duas gravam vídeo e texto do produto (`produtoExtraSalvar`) | Duplicada → **unificar** |
+| 4 | **Loja B2B / Reserva** (3ª aba de Configurar catálogo) | **Não existe na Gestão.** É configuração de **sistema**: reservas ligadas, validade (horas), aviso de carrinho, pop-ups de PCP/CRM, horário de envio. O interruptor "Desligado — não envia nada" também aparece em Pedidos da Loja | **Preservar** e mover para Configurações |
+| 5 | **Reposição** (3 telas) | "Estoque & Reposição" (visual antigo, faixa "Saldo do Syntech"); "Reposição de estoque" em `/reposicao` (indicadores + Aguardando lançamento · Histórico · Recebimento; botões Nova reposição / Lançar estoque pronto / Ligar integração); e `/criar-reposicao` com **o mesmo título "Reposição de estoque"** (3 painéis: produtos · cor/peça · reposição; abas Nova reposição · Histórico; "Envio ao Syntech: deslig.") | As duas novas são partes do mesmo módulo; a antiga repete → **unificar** em uma "Reposição" |
+| 6 | **Quatro listas de produto** | **Gestão › Produtos** (Ref. · Modelo · Var. · Interno · Representante · Cliente · Situação) · **Central** (Foto · Referência · Modelo · Composição · Galga · Variações · Ficha · Preço) · **/produtos** (Nome · Tipo · Ref · Categoria · Cor · Tamanho · Estoque · Status, com "Variações (cores/tamanhos)" e "Novo produto") · **/cadastros › Produtos** (coleções "Pronta entrega/Polisoft" e modelos). A aba **Insumos de /produtos já redireciona para Materiais** | Mesma coisa em 4 visões → **uma lista por modelo** |
+| 7 | **Pedidos** | `/pedidos` (lista antiga: Nº ERP · Cliente · Tipo · Itens · Peças · Entrega · Status) × `/todos-pedidos` (Pedido · Cliente · Tipo · Fase atual · Onde está · Entrega) × Pedidos Syntech (A conferir / Aceitos / Checar agora) × Pedidos da Loja (B2B) | Lista antiga duplicada; as outras duas são **fases do mesmo pedido** |
+| 8 | **Matéria-prima** | Estoque de fios (Escanear · Imprimir QR) · Estoque de materiais (Forro · Zíper · Etiqueta: Item · Tamanho · Un. · Caixas) · Cadastros › Materiais (13 colunas, abas Forro/Zíper, botão Compras) · e **Compras sugeridas aparece em 2 lugares** (`/compras` e Cadastros › Materiais › Compras) | 3 telas + 1 repetição → **unificar** |
+| 9 | **Usuários** | `/acessos` (Usuários 14 · Prestadores · Setores 11) × abas Usuários/Setores/Operadores de `/cadastros` (mesma função) | Duplicada → **desativar as abas** |
+| 10 | **Estilo visual** | Padrão ERP (Tecelagem, Gestão de Catálogos, Pedidos Syntech, Central, Comercial) × **visual antigo** (Imagens da loja, Configurar catálogo, Cadastros, Produtos, Estoque & Reposição, Fios, Materiais) | Quando unificar, o visual novo prevalece |
+| 11 | **Itens vazios/incompletos** | 7 itens de menu **sem tela** (Relatório de Atrasos/Revisão/Costureiras, Parâmetros, Proteção de Tela, Integrações, Histórico do Sistema); "Vendas (Dashboard)" e "Representantes" abrem a **mesma** tela | Remover do menu |
+| 12 | **Telas só por endereço (fora do menu)** | `/pedidos`, `/funil`, `/preparar-entrada`, `/estoque-scan`, `/compras`, `/clientes/:id`, `/pedidos/:id` | Decidir um a um (seção 11) |
+
+---
+
 ## 6. Mapa de sobreposição de "o que é um produto/modelo"
 
 ### 6.1 Cadastros que descrevem o mesmo produto
@@ -286,6 +323,99 @@ O sistema **não registra qual tela cada pessoa abre** — por isso nada deve sa
 | **Configurações** | Cadastros auxiliares (Fios e cores · Materiais · Máquinas e galgas · Tamanhos* ) · Motivos de pausa · Parâmetros de custo e preço* (Master) · Painéis de TV |
 \* só se mantido após a decisão correspondente.
 **Resultado:** de ~73 itens de menu para ~30 entradas; nenhum recurso removido.
+
+### 12.1 O que cada entrada nova absorve (sem perder recurso)
+- **CRM:** absorve Funil, Navegador CRM, Painel do Gestor e Setores do Atendimento; **Clientes** absorve Cadastros da Loja e Acessos das lojas (abas "Cadastro" e "Acesso à loja").
+- **Comercial › Vendas:** absorve "Vendas (Dashboard)", Relatório de vendas (ranking) e a visão geral; **Catálogos** = Gestão de Catálogos (absorve Imagens da loja, Configurar catálogo — exceto "Loja B2B/Reserva" —, Auditoria do catálogo).
+- **Pedidos:** abas Todos · Da loja B2B · Conferência Syntech (+ "Criar pedido" só se mantido).
+- **Produtos › Central:** absorve Cadastro de Produtos (modelos), Cadastro de Tamanhos, Ficha Técnica e Ficha de Programa.
+- **Estoque › Reposição:** absorve Estoque & Reposição, Reposição (novo), Criar reposição, Precisa Produzir e Preparar Entrada. **Estoque › Matéria-prima:** absorve Fios, Materiais, Entrada/Saída, aba Insumos e Compras sugeridas.
+- **Configurações:** recebe "Loja B2B / Reserva" (hoje escondida em Configurar catálogo), Cadastros auxiliares (Fios e cores, Fornecedores, Máquinas e galgas) e Motivos de pausa.
+
+---
+
+## 12B. Tabela de simplificação — cada item do menu atual (77 itens)
+Recomendação: **Manter** · **Unificar** · **Reorganizar** · **Desativar**. *Desativar\** = só após confirmar uso com as equipes. A coluna "Dependências" lista só o que eu consegui comprovar no código.
+
+| Menu atual | Tela (rota) | Finalidade | Origem dos dados | Dependências | Possíveis duplicidades | Recomendação |
+|---|---|---|---|---|---|---|
+| CRM | CRM (Funil + WhatsApp) (`/atendimento`) | CRM: conversas WhatsApp + funil + IA (arquivo de 4.146 linhas) | Interno (WhatsApp/IA/funil) | Clientes, pedidos | `/funil` (fora do menu) · Painel do Gestor · Setores | **Manter (absorve Funil, Navegador, Painel, Setores)** |
+| CRM | Navegador CRM (`/navegador-crm`) | Navegador interno do CRM | Interno | CRM | — | **Reorganizar → dentro do CRM** |
+| CRM | Painel do Gestor (`/painel-atendimento`) | Painel do gestor do atendimento | Interno (`atend_*`) | CRM | — | **Reorganizar → dentro do CRM** |
+| CRM | Clientes (`/clientes`) | Clientes (importação de planilha, régua de reativação, vínculo com vendedor) | Syntech (sincroniza) + interno (CRM) | CRM, loja | Cadastros da Loja · Acessos das lojas | **Unificar (abas) → CRM › Clientes** |
+| CRM | Lojas Parceiras (`/lojas-parceiras`) | Cadastro de lojas parceiras | Interno | — | — | **Manter** |
+| CRM | Treinar a Big (IA) (`/treinar-bia`) | Treinar a IA do atendimento | Interno (`ia_conhecimento`) | CRM/IA | — | **Manter** |
+| CRM | Setores do Atendimento (`/setores-atendimento`) | Setores do atendimento | Interno (`atend_setores`) | CRM | — | **Reorganizar → dentro do CRM** |
+| CRM | Vendas (Dashboard) (`/comercial`) | Central de Representantes (visão geral de vendas, carteira, relatórios, automações) | Interno (pedidos da loja/ponte) | — | Painel Geral · Relatório de vendas · Representantes | **Unificar → Comercial › Vendas** |
+| Comercial | Cadastros da Loja (`/cadastros-loja`) | Cadastros da Loja: dar acesso à loja a cliente/representante, região, forma de pagamento | Syntech (clientes/prazos) + interno | Loja | Clientes · Acessos das lojas | **Unificar → CRM › Clientes (aba Acesso à loja)** |
+| Comercial | Abrir a loja (catálogo) (`pedidos.bigtricot.com.br`) | Abre a loja/portal em outro endereço | Link externo | — | — | **Manter (atalho)** |
+| Comercial | Representantes (`/comercial`) | Central de Representantes (visão geral de vendas, carteira, relatórios, automações) | Syntech (carteira) + interno | Loja, comissão | Item 'Vendas (Dashboard)' aponta para a mesma tela | **Manter** |
+| Comercial | Catálogo Interno (montar pedido) (`/catalogo-interno`) | Gera link para a equipe montar pedido no portal do representante | Interno (portal do representante) | Gestão de Catálogos | — | **Manter (Comercial › Catálogos)** |
+| Comercial | Gestão de Catálogos (`/gestao-catalogos`) | Gestão de Catálogos: modelos, fotos, categorias, banners, visibilidade | Syntech (códigos/nomes/grupo) + interno comercial (`catalogo_*`, `loja_*`, `produto_visibilidade`) | **Loja, catálogo interno, exclusivos, autorizações de cliente, liberação de produto novo** | Imagens da loja · Configurar catálogo · Auditoria | **Manter — casa do comercial por modelo** |
+| Comercial | Abrir área do representante (`vendas.bigtricot.com.br`) | Abre a loja/portal em outro endereço | Link externo | — | — | **Manter (atalho)** |
+| Produção | Pedidos (`/todos-pedidos`) | Todos os pedidos: rastreio por fase e linha do tempo | Interno: `pedidos` (rastreio por fase) | Todos os setores | `/pedidos` (lista antiga, fora do menu) | **Manter → Pedidos › Todos** |
+| Produção | Separação Pronta Entrega (`/estoque`) | Separação Pronta Entrega (entrada dos kits após a Costura) | Interno (`producao`, `produtos`/`produto_mov`) | Costura → estoque de kits | Rota chama-se /estoque (confunde com Estoque) | **Manter (Produção)** |
+| Produção | Tecelagem (`/producao`) | Tecelagem (quadro de produção) | Interno | — | — | **Manter** |
+| Produção | Passadoria (`/passadoria`) | Passadoria (quadro) | Interno | — | — | **Manter** |
+| Produção | Corte (`/corte`) | Corte (quadro) | Interno | — | — | **Manter** |
+| Produção | Costura (`/costura`) | Costura (quadro) | Interno | — | — | **Manter** |
+| Produção | Revisão (`/revisao`) | Revisão (quadro) | Interno | — | — | **Manter** |
+| Produção | Expedição (`/expedicao`) | Expedição (quadro) | Interno | — | — | **Manter** |
+| Produção | Fiscal (`/fiscal`) | Fiscal (quadro) | Interno | — | — | **Manter** |
+| Produção | Transporte (`/transporte`) | Transporte (quadro) | Interno | — | — | **Manter** |
+| Estoque | Visão do Estoque (`/estoque-visao`) | Visão geral do estoque (valor, categorias) | **Syntech** (`erp_estoque`, `erp_produtos`) | — | — | **Manter** |
+| Estoque | Inventário (`/estoque-inventario`) | Contagem física × saldo Syntech | Syntech (saldo) + interno (`inventario`) | — | — | **Manter** |
+| Estoque | Estoque & Reposição (`/estoque-reposicao`) | Estoque & Reposição (versão antiga): mínimos e aprovações | Syntech (saldo) + interno (`estoque_min`, `reposicao_aprovacoes`) | Preparar Entrada, Precisa Produzir | Reposição (novo) · Criar reposição · aba Reposição de /produtos | **Unificar → Estoque › Reposição; desativar após validação** |
+| Estoque | Reposição (novo) (`/reposicao`) | Reposição: acompanhar lançamentos | Syntech (kits, estoque) + interno (`reposicao_lancamentos`, `producao_op_estoque`) | Separação Pronta Entrega, Preparar Entrada | Estoque & Reposição · Criar reposição (mesmo título 'Reposição de estoque') | **Unificar → Estoque › Reposição (aba Acompanhar)** |
+| Estoque | Criar reposição (`/criar-reposicao`) | Reposição: criar (3 painéis) | Syntech (`erp_produtos`, `erp_estoque`, `erp_kit_receita`) + interno | Reposição (novo) | Reposição (novo) | **Unificar → Estoque › Reposição (aba Criar)** |
+| Estoque | Estoque do Syntech (`/estoque-syntech`) | Estoque do Syntech por modelo/cor/tamanho (espelho) | **Syntech** (`erp_estoque`, somente leitura) | Visão do Estoque, Inventário, Reposição | — | **Manter** |
+| Estoque | Precisa Produzir (`/precisa-produzir`) | Fila automática do que falta produzir (pronta entrega) | Syntech (OPs lidas pela ponte) + interno (`estoque_min`) | Preparar Entrada | Reposição | **Unificar → Estoque › Reposição (aba Necessidade)** |
+| Estoque | Baixa de Estoque (`/estoque-baixa`) | Baixa de estoque (perda/brinde) com trava de reserva | Syntech (saldo/reserva) + interno (cliente de ajuste) | Pedidos, reservas | — | **Manter** |
+| Estoque | Ficha Técnica (`/produtos?aba=ficha`) | Ficha de materiais por produto (qtd/unidade) — alimenta a baixa automática | Interno: `produto_insumos` + `insumos` (por produto LOCAL) | **Baixa automática de insumos** na entrada de estoque | Ficha de Programa · aba da Central · `insumos` × `materiais` | **Unificar → Central (ficha por código/tamanho do Syntech), mantendo a baixa** |
+| Estoque | Histórico (`/produtos?aba=historico`) | Histórico de ações de produtos/estoque | Interno: `produtos_log` | — | — | **Reorganizar → dentro de Estoque/Produtos (log)** |
+| Produtos | Central de Produtos (`/central-produtos`) | Central de Produtos (por modelo) — NOVA, sob revisão | Misto: Syntech + `produtos` local + tabelas novas `central_*` | — | Cadastro antigo · Gestão de Catálogos · Ficha · Programação | **Reorganizar → refazer sobre o espelho do Syntech** |
+| PCP | Criar pedido (`/pedidos/novo`) | Criar pedido a partir do PDF do ERP (importa e classifica pelo cadastro de modelos) | Interno: PDF do ERP + `modelos` (nasceu antes do Syntech) | PCP; classificação por `modelos` | Pedidos Syntech (entrada automática) | **Desativar* (só se o PCP confirmar que não usa)** |
+| PCP | Aprovação Tecelagem (`/pcp`) | PCP libera pedidos para a Tecelagem | Interno (`producao`) | Tecelagem | — | **Manter (Produção › PCP)** |
+| PCP | Pedidos Syntech (`/pedidos-erp`) | Pedidos Syntech: conferência dos pedidos que voltam aprovados do Syntech | **Syntech** (pedidos aprovados que voltam) + interno (conferência) | Ponte, reservas, produção, explosão de kit | Pedidos da Loja (B2B) — mesmo pedido, outra fase | **Unificar (como aba) → Pedidos › Conferência Syntech** |
+| PCP | Romaneios (`/romaneios`) | Romaneios de costura e tassel | Interno | Costura, Corte, Fiscal | — | **Manter (Produção › PCP)** |
+| PCP | Impressão de etiquetas (`/impressao-etiquetas`) | Impressão de etiquetas de código de barras | Interno + `modelos` | Expedição | — | **Manter (Produção › PCP)** |
+| PCP | Ordens de compra (`/ordens-compra`) | Ordens de compra de insumos (+ aba Compras sugeridas) | Interno: `ordens_compra` | Materiais (compras sugeridas), fornecedores, PDF+WhatsApp | — | **Manter (Compras)** |
+| PCP › Estoque de matéria prima | Estoque de fios (`/fio-por-cor`) | Estoque de fios por cor | Interno: `cores.saldo`, `material_mov` | Baixa de estoque, QR | Materiais · Entrada/Saída | **Unificar → Estoque › Matéria-prima** |
+| PCP › Estoque de matéria prima | Entrada / Saída de materiais (`/estoque-materiais`) | Entrada/saída de materiais (aviamentos) | Interno: `materiais`, `material_mov` | QR codes (`/estoque-scan`) | Materiais · Estoque de fios | **Unificar → Estoque › Matéria-prima** |
+| PCP › Estoque de matéria prima | Materiais (estoque + cadastro) (`/cadastros?aba=materiais`) | Cadastro + estoque de aviamentos (forro, zíper, etiqueta…) e compras sugeridas | Interno: `materiais`, `material_mov` | Compras, baixa, QR codes | Estoque de fios · Entrada/Saída · aba Insumos antiga · tabela `insumos` | **Unificar → Estoque › Matéria-prima** |
+| PCP › Cadastros | Cadastro de Produtos (`/cadastros?aba=produtos`) | Cadastro de MODELOS (nome, parte 1/2, tassel, composição, cores/tamanhos/combinações) e coleções | Interno antigo: `modelos` (33 linhas; Syntech tem 38 modelos) | **Produção, Romaneios, pedidos da loja, PDFs, Etiquetas, Criar pedido** leem `modelos` (parte/tassel/pronta-entrega) | Repete o Syntech (cores, tamanhos, composição) · Central · Gestão de Catálogos (coleções) | **Unificar → Central de Produtos (por modelo); manter só parte/tassel/etiqueta/pronta-entrega** |
+| PCP › Cadastros | Cadastro de Tamanhos (`/cadastros?aba=tamanhos`) | Lista de tamanhos e peso/tempo por modelo × tamanho | Interno antigo: `tamanhos`, `modelo_tamanhos` | Baixa de fio usa o **peso** (`estoque-baixa.ts`) | Syntech já traz tamanhos por código (com preço) | **Unificar → Central (anexo modelo × tamanho: peso/tempo); descartar a lista** |
+| PCP › Cadastros | Cadastro de Materiais | Submenu dinâmico: Fios + categorias de material + Compras | — | — | — | **Manter** |
+| PCP › Cadastros | Cadastro de Fornecedores (`/cadastros?aba=fornecedores`) | Fornecedores (+ formas de pagamento) | Interno: `fornecedores` | Compras, materiais | — | **Reorganizar → Configurações › Cadastros auxiliares** |
+| Gestão › Painéis e vendas | Painel Geral (`/dashboard`) | Painel Geral (e Painel TV): números do dia por setor | Interno (produção) | TVs | Vendas (Dashboard) · Relatório de vendas | **Reorganizar → Gestão › Painéis** |
+| Gestão › Painéis e vendas | Vendas (o que vende mais) (`/relatorio-vendas`) | Relatório: o que mais vende | Interno (`pedido_itens`) | — | Vendas (Dashboard) · Painel Geral | **Unificar → Comercial › Vendas (aba Ranking)** |
+| Gestão › Loja e catálogo | Pedidos da Loja (B2B) (`/loja-pedidos`) | Pedidos da Loja (B2B): status real do Syntech, aprovação automática | Interno (loja) + Syntech (status por número) | Ponte, reservas, catálogo | Pedidos Syntech | **Unificar (como aba) → Pedidos › Da loja** |
+| Gestão › Loja e catálogo | Configurar catálogo (banner, vídeos) (`/config-loja`) | Configurar catálogo: banners e vídeos/textos de produto | Interno: `config`, `loja_produto_extra` | Loja; **a aba 'Loja B2B / Reserva' é configuração de sistema** (reservas, janela, avisos de carrinho, pop-ups PCP/CRM) | Banner = aba Banners da Gestão · Vídeos/textos = Ficha do modelo na Gestão | **Unificar → Gestão de Catálogos; **mover 'Loja B2B/Reserva' para Configurações**** |
+| Gestão › Loja e catálogo | Imagens (fotos de cor e produto) (`/imagens-loja`) | Imagens da loja: foto do produto e de cada cor | Interno: `loja_imagem` (lista de modelos vem do catálogo) | A loja lê `loja_imagem` | Aba Fotos da Gestão de Catálogos (mesmos dados) | **Unificar → Gestão de Catálogos (Fotos); desativar tela após validação** |
+| Gestão › Controle | Reservas protegidas (`/reservas-protegidas`) | Reservas de estoque protegidas | Syntech + interno (`erp_reserva`) | Loja, estoque | — | **Manter** |
+| Gestão › Controle | Controle da Tecelagem (`/controle-tecelagem`) | Controle da Tecelagem (máquinas, paradas, registros) | Interno (`tecelagem_*`) | — | Lista de máquinas própria (× `ficha_maquina`) | **Manter** |
+| Gestão › Controle | Aviso do Corte (WhatsApp) (`/avisos-corte`) | Aviso do Corte por WhatsApp | Interno + WhatsApp | Corte | — | **Manter** |
+| Gestão › Relatórios | Relatório de Produção (`/relatorio-producao`) | Relatório de produção | Interno | — | — | **Manter (Gestão › Relatórios)** |
+| Gestão › Relatórios | Relatório de Atrasos | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela)** |
+| Gestão › Relatórios | Relatório de Revisão | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela)** |
+| Gestão › Relatórios | Relatório de Costureiras | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela)** |
+| Gestão › Relatórios | Relatório de Estoque (`/relatorio-estoque`) | Relatório de movimentação de estoque | Interno (`produto_mov`/`material_mov`) | — | — | **Manter (Gestão › Relatórios)** |
+| Gestão › Técnico | Ficha Técnica de Programa (`/ficha-programa`) | Ficha Técnica de Programa (máquina, galga, fio, guias) | Interno: `produto_insumos` + `insumos` (por produto LOCAL) | **Baixa automática de insumos** na entrada de estoque | Ficha de Programa · aba da Central · `insumos` × `materiais` | **Unificar → Central (ficha por código/tamanho do Syntech), mantendo a baixa** |
+| Gestão › Técnico | Auditoria do catálogo (Syntech) (`/auditoria-catalogo`) | Conferência Syntech × catálogo | Syntech × catálogo (somente leitura) | — | Aba de conferência da Gestão | **Reorganizar → aba da Gestão de Catálogos** |
+| Gestão › Técnico | Diagnóstico do Syntech (estoque) (`/diag-syntech`) | Diagnóstico técnico das procedures/tabelas do Syntech | Syntech (procedures/tabelas) | — | Rotas `diag-*` da ponte | **Desativar* (investigação encerrada?)** |
+| Gestão › Acessos | Usuários e acessos (`/acessos`) | Usuários, prestadores, setores e permissões | Interno | Todos | Abas Operadores/Setores/Usuários de /cadastros | **Manter (absorve as abas duplicadas)** |
+| Gestão › Acessos | Usuário IA (`/ia-acessos`) | Usuário IA (token, aprovações) | Interno | — | — | **Manter** |
+| Gestão › Acessos | Acessos das lojas (`/acessos-loja`) | Acesso (CNPJ/senha) de clientes e representantes à loja | Interno (`loja_sessoes`) + clientes/representantes | Loja | Cadastros da Loja · Clientes | **Unificar → CRM › Clientes (aba Acesso à loja)** |
+| Configurações | Motivos de pausa (`/config-pausas`) | Motivos de pausa (Master) | Interno (`pausa_motivos`) | Produção | — | **Manter** |
+| Configurações | Parâmetros | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela) — ou virar 'Parâmetros de custo'** |
+| Configurações | Proteção de Tela | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela)** |
+| Configurações | Integrações | — (item sem tela) | (sem tela) | — | — | **Desativar do menu (sem tela)** |
+| Configurações | Histórico do Sistema | — (item sem tela) | Interno: `produtos_log` | — | — | **Reorganizar → dentro de Estoque/Produtos (log)** |
+| Configurações | Painel TV (`/dashboard`) | Painel Geral (e Painel TV): números do dia por setor | Interno | — | — | **Manter (Configurações › Painéis)** |
+| Configurações | TV Tecelagem (`/tv/tecelagem`) | Tela de TV da Tecelagem (somente leitura) | Interno | — | — | **Manter (Configurações › Painéis)** |
+| Configurações | TV Costura (`/tv/costura`) | Tela de TV da Costura | Interno | — | — | **Manter (Configurações › Painéis)** |
+| Configurações | TV Revisão (`/tv/revisao`) | Tela de TV da Revisão | Interno | — | — | **Manter (Configurações › Painéis)** |
+| Configurações | TV Novo Pedido (`/tv/novo-pedido`) | Tela de TV: avisa pedido novo | Interno | — | — | **Manter (Configurações › Painéis)** |
 
 ---
 
