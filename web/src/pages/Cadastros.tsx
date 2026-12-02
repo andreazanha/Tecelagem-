@@ -1765,7 +1765,7 @@ const capFirst = (s: string) => { const t = (s || "").trim(); return t ? t.charA
 const nBR = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const rBR = (v: number) => "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function AbaMateriais() {
+export function AbaMateriais() {
   // Insumos CADASTRÁVEIS: cada categoria é uma sub-aba (dinâmica) com sua própria
   // tela e controle de estoque. O submenu do topo faz deep-link via ?mat=<slug>.
   // ?mat=__compras abre a lista de compras (saldo abaixo do mínimo).
