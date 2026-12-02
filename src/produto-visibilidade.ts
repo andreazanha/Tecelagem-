@@ -72,7 +72,36 @@ export async function bloqueioExclusivoCliente(env: Env, clienteId: string, refs
   return faltam.length ? "Produto exclusivo: este cliente não está autorizado a comprar " + faltam.map((m) => nomes.get(m) || m).join(", ") + ". Cadastre o cliente autorizado na Gestão de Catálogos." : "";
 }
 
+// EDIÇÃO LIMITADA (código ED + número): o Master decide quando entra. ED que não está em catalogo_liberado_ref fica
+// escondido SEMPRE (independe da chave de "produto novo aguardando"). Programados entram sozinhos na hora marcada.
+export async function promoverEdAgendados(env: Env): Promise<void> {
+  try {
+    const due = (await env.DB.prepare("SELECT ref, por FROM catalogo_ed WHERE estado='programado' AND entra_em IS NOT NULL AND entra_em <= datetime('now')").all<{ ref: string; por: string | null }>()).results || [];
+    if (!due.length) return;
+    const stm = [];
+    for (const d of due) {
+      stm.push(env.DB.prepare("INSERT OR IGNORE INTO catalogo_liberado_ref (ref, liberado_em, liberado_por) VALUES (?, datetime('now'), ?)").bind(d.ref, "agenda: " + (d.por || "master")));
+      stm.push(env.DB.prepare("UPDATE catalogo_ed SET estado='publicado', em=datetime('now') WHERE ref=? AND estado='programado'").bind(d.ref));
+    }
+    for (let i = 0; i < stm.length; i += 90) await env.DB.batch(stm.slice(i, i + 90));
+  } catch { /* tabela ainda não criada */ }
+}
+async function refsEdEscondidas(env: Env): Promise<string[]> {
+  try {
+    await promoverEdAgendados(env);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM catalogo_liberado_ref").first<{ n: number }>();
+    if (!n || !(Number(n.n) > 0)) return []; // trava: lista vazia nunca esconde tudo
+    const rows = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*' AND ref NOT IN (SELECT ref FROM catalogo_liberado_ref)").all<{ ref: string }>()).results || [];
+    return rows.map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean);
+  } catch { return []; }
+}
+
 export async function refsAguardando(env: Env): Promise<string[]> {
+  const ed = await refsEdEscondidas(env);
+  return [...new Set([...ed, ...(await refsNovosAguardando(env))])];
+}
+
+async function refsNovosAguardando(env: Env): Promise<string[]> {
   try {
     const ativo = await env.DB.prepare("SELECT valor FROM config WHERE chave='catalogo_aguardando_ativo'").first<{ valor: string | null }>();
     if (String(ativo?.valor || "") !== "1") return [];

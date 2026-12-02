@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -104,11 +104,87 @@ visibilidade.post("/desagrupar", async (c) => {
   return c.json({ ok: true });
 });
 
+// ─────────── EDIÇÃO LIMITADA: o Master decide quando entra no catálogo ───────────
+const ehED = (ref: string) => /^ED\d/i.test(String(ref || "").trim());
+async function modelosED(env: Env) {
+  const prods = ((await env.DB.prepare("SELECT ref, nome, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
+  const agr = await carregarAgrupa(env);
+  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string> }>();
+  for (const p of prods) {
+    const k = agr.get(baseDoRef(p.ref))?.modelo ?? modeloDe(p.ref);
+    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>() };
+    x.refs.push(p.ref);
+    const nm = limpaNome(String(p.nome || "")).trim(); if (nm && (!x.nome || nm.length < x.nome.length)) x.nome = nm;
+    try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) x.tamanhos.add(md); } } catch { /* sem tamanhos */ }
+    m.set(k, x);
+  }
+  return m;
+}
+visibilidade.get("/edicao-limitada", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  await promoverEdAgendados(c.env);
+  const mapa = await modelosED(c.env);
+  const lib = new Map(((await c.env.DB.prepare("SELECT ref, liberado_em, liberado_por FROM catalogo_liberado_ref WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*'").all<{ ref: string; liberado_em: string | null; liberado_por: string | null }>()).results || []).map((r) => [r.ref, r]));
+  const dec = new Map(((await c.env.DB.prepare("SELECT ref, estado, entra_em, por, em FROM catalogo_ed").all<{ ref: string; estado: string; entra_em: string | null; por: string | null; em: string | null }>()).results || []).map((r) => [r.ref, r]));
+  const est = (await c.env.DB.prepare("SELECT ref, SUM(saldo) AS s FROM erp_estoque WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*' GROUP BY ref").all<{ ref: string; s: number }>().catch(() => ({ results: [] as { ref: string; s: number }[] }))).results || [];
+  const res = (await c.env.DB.prepare("SELECT ref, SUM(qtd) AS q FROM erp_reserva WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*' GROUP BY ref").all<{ ref: string; q: number }>().catch(() => ({ results: [] as { ref: string; q: number }[] }))).results || [];
+  const fotos = ((await c.env.DB.prepare("SELECT DISTINCT UPPER(TRIM(modelo)) AS m FROM loja_imagem WHERE UPPER(TRIM(modelo)) GLOB 'ED[0-9]*'").all<{ m: string }>().catch(() => ({ results: [] as { m: string }[] }))).results || []).map((r) => r.m);
+  const soma = (lista: { ref: string; s?: number; q?: number }[], refs: string[], k: "s" | "q") => lista.filter((r) => refs.some((x) => x.trim().toUpperCase() === String(r.ref).trim().toUpperCase())).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const itens = [...mapa.values()].map((x) => {
+    const liberados = x.refs.filter((r) => lib.has(r));
+    const ds = x.refs.map((r) => dec.get(r)).filter(Boolean) as { estado: string; entra_em: string | null; por: string | null; em: string | null }[];
+    const prog = ds.find((d) => d.estado === "programado");
+    const estado = liberados.length === x.refs.length ? "publicado" : prog ? "programado" : ds.some((d) => d.estado === "retirado") ? "retirado" : "aguardando";
+    const d = prog || ds[0];
+    const quem = estado === "publicado" && !d ? (lib.get(x.refs[0])?.liberado_por || "") : (d?.por || "");
+    // estoque: capa e almofada ED são a mesma peça (controle pela CAPA) — soma só a capa quando existir
+    const capas = x.refs.filter((r) => /C$/i.test(r.trim()));
+    const baseEst = capas.length ? x.refs.filter((r) => !/A$/i.test(r.trim())) : x.refs;
+    return { modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
+      foto_propria: x.refs.some((r) => fotos.some((f) => r.trim().toUpperCase().startsWith(f))), estado, parcial: liberados.length > 0 && liberados.length < x.refs.length,
+      entra_em: estado === "programado" ? prog?.entra_em || null : null, quem: /^migracao/.test(quem) ? "" : quem };
+  }).sort((a, z) => a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
+  return c.json({ itens });
+});
+visibilidade.post("/edicao-limitada/acao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelos?: string[]; acao?: string; data?: string; hora?: string }>().catch(() => ({} as { modelos?: string[]; acao?: string; data?: string; hora?: string }));
+  const acao = String(b.acao || "");
+  if (!["publicar", "programar", "aguardar", "retirar"].includes(acao)) return c.json({ error: "acao_invalida" }, 400);
+  let entra: string | null = null;
+  if (acao === "programar") {
+    const m = String(b.data || "").trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/); const h = String(b.hora || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m || !h) return c.json({ error: "data_invalida", msg: "Informe a data como DD/MM/AAAA e a hora como HH:MM." }, 400);
+    const [d, mes, a, hh, mi] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(h[1]), Number(h[2])];
+    const dt = new Date(Date.UTC(a, mes - 1, d, hh + 3, mi)); // horário de Brasília (UTC-3) → UTC
+    const volta = new Date(Date.UTC(a, mes - 1, d));
+    if (hh > 23 || mi > 59 || volta.getUTCDate() !== d || volta.getUTCMonth() !== mes - 1) return c.json({ error: "data_invalida", msg: "Data ou hora que não existe." }, 400);
+    if (dt.getTime() <= Date.now()) return c.json({ error: "data_passada", msg: "Escolha uma data e hora no futuro (ou use Publicar agora)." }, 400);
+    entra = dt.toISOString().slice(0, 19).replace("T", " ");
+  }
+  const mapa = await modelosED(c.env);
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "Master");
+  const estado = acao === "publicar" ? "publicado" : acao === "programar" ? "programado" : acao === "retirar" ? "retirado" : "aguardando";
+  const stm = []; let n = 0;
+  for (const mod of (Array.isArray(b.modelos) ? b.modelos : []).slice(0, 500)) {
+    const x = mapa.get(String(mod)); if (!x) continue; n++;
+    for (const ref of x.refs) {
+      stm.push(acao === "publicar"
+        ? c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_liberado_ref (ref, liberado_em, liberado_por) VALUES (?, datetime('now'), ?)").bind(ref, quem)
+        : c.env.DB.prepare("DELETE FROM catalogo_liberado_ref WHERE ref=?").bind(ref));
+      stm.push(c.env.DB.prepare("INSERT INTO catalogo_ed (ref, estado, entra_em, por, em) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(ref) DO UPDATE SET estado=excluded.estado, entra_em=excluded.entra_em, por=excluded.por, em=excluded.em").bind(ref, estado, entra, quem));
+    }
+  }
+  if (!n) return c.json({ error: "nenhum_modelo" }, 400);
+  for (let i = 0; i < stm.length; i += 90) await c.env.DB.batch(stm.slice(i, i + 90));
+  return c.json({ ok: true, n });
+});
+
 // LIBERAR / VOLTAR A AGUARDAR um MODELO (todos os códigos dele) para os catálogos externos. Só Master.
 async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo: string): Promise<string[]> {
   const todos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || [];
   const agr = await carregarAgrupa(c.env);
-  return todos.map((r) => String(r.ref)).filter((r) => (agr.get(baseDoRef(r))?.modelo ?? modeloDe(r)) === modelo);
+  return todos.map((r) => String(r.ref)).filter((r) => !ehED(r) && (agr.get(baseDoRef(r))?.modelo ?? modeloDe(r)) === modelo);
 }
 visibilidade.post("/liberar", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
