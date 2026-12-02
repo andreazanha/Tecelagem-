@@ -3532,7 +3532,9 @@ table.ec-fix{table-layout:fixed}
     }catch(e){} }
     if(!EM_APP) return;
     // Avisa a camada: a quem está logo acima (caso 1) e ao topo (caso 2; o sistema fecha a camada ao receber).
-    function fecharVis(){ var m={bigtricot:"fechar-visualizacao"}; try{ window.parent.postMessage(m,"*"); }catch(e){} try{ if(window.top!==window.parent) window.top.postMessage(m,"*"); }catch(e){} }
+    // As páginas vendas. e sistema. são CASCAS externas que embutem o portal/sistema num iframe: quem fecha a camada é o SISTEMA (iframe
+    // do meio), não o topo. Por isso o aviso sobe por TODAS as camadas (cada uma só reage se for a dona da camada; nenhum dado vai junto).
+    function fecharVis(){ var m={bigtricot:"fechar-visualizacao"}; try{ var w=window; for(var i=0;i<6 && w.parent && w.parent!==w;i++){ w=w.parent; try{ w.postMessage(m,"*"); }catch(e){} } }catch(e){} }
     var bh=document.getElementById("repFechar"); if(bh) bh.addEventListener("click",fecharVis);
     if(bh) bh.hidden=false;
   })();
