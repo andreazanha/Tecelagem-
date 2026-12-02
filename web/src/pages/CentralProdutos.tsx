@@ -114,7 +114,7 @@ function TabelaTamanhos({ linhas }: { linhas: NonNullable<CentralModeloDet["tabe
   if (!linhas.length) return <div className="tnv-vaz2">Nenhum tamanho encontrado no Syntech para este modelo.</div>;
   return (
     <table className="rj-tb">
-      <thead><tr><th>Código</th><th>Tamanho</th><th className="r">Atacado (Syntech)</th><th className="r">Varejo (Syntech)</th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Variações aqui</th><th className="r">Materiais na ficha</th></tr></thead>
+      <thead><tr><th>Código<Syn /></th><th>Tamanho<Syn /></th><th className="r">Atacado<Syn /></th><th className="r">Varejo<Syn /></th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Variações aqui</th><th className="r">Materiais na ficha</th></tr></thead>
       <tbody>{linhas.map((l, i) => (
         <tr key={l.ref + "|" + l.medida + i}>
           <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{l.ref}</td><td>{l.medida}</td>
@@ -126,19 +126,31 @@ function TabelaTamanhos({ linhas }: { linhas: NonNullable<CentralModeloDet["tabe
   );
 }
 
-// CUSTOS (só Master): lista de TODOS os tamanhos do modelo; clicar abre a tela do tamanho com os dados e os PARÂMETROS
-// (valor da hora, da costura e do tassel). Cada tamanho é um custo. Só entra valor cadastrado/digitado — nada é estimado.
+// CUSTOS (só Master): lista de TODOS os tamanhos do modelo (do Syntech); clicar abre a tela do tamanho. Cada tamanho é um custo.
+// Os valores vêm dos cadastros que JÁ existem (materiais: etiquetas/zíper/embalagem · costura/mão de obra externa · tassel).
+// O valor da hora da tecelagem é UM só (preenchido uma vez). Só entra valor cadastrado/digitado — nada é estimado.
 type LinhaTam = NonNullable<CentralModeloDet["tabela_tamanhos"]>[number];
+type Opcoes = Awaited<ReturnType<typeof api.centralCustoOpcoes>>;
 const brTxt = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
 function AbaCustos({ d, modelo, recarregar }: { d: CentralModeloDet; modelo: string; recarregar: () => void }) {
   const linhas = d.tabela_tamanhos || [];
   const [sel, setSel] = useState<LinhaTam | null>(null);
+  const [hora, setHora] = useState(d.custo_hora ? brTxt(d.custo_hora) : "");
+  const [msg, setMsg] = useState("");
+  async function salvarHora() {
+    try { await api.centralCustoHora(hora); setMsg("Valor da hora salvo."); recarregar(); setTimeout(() => setMsg(""), 2500); }
+    catch (e) { setMsg((e as Error).message || "Não consegui salvar."); }
+  }
   return (
     <>
-      <p className="rj-nota">Cada tamanho tem o seu custo (não depende da cor). Clique em um tamanho para ver os dados e preencher os parâmetros. Só entra valor já cadastrado ou digitado — nada é estimado. Área restrita ao Master.</p>
+      <p className="rj-nota">Cada tamanho tem o seu custo (não depende da cor). Clique em um tamanho para ver os dados e escolher os itens (etiquetas, zíper, embalagem, costura, tassel) dos cadastros que já existem. Só entra valor cadastrado — nada é estimado. Área restrita ao Master.</p>
+      <div className="rj-g" style={{ gridTemplateColumns: "280px auto", alignItems: "end", marginBottom: 10 }}>
+        <label className="rj-fl" style={FL}>Valor da hora da tecelagem (R$/h) — preencha uma vez, vale para todos<input value={hora} onChange={(e) => setHora(e.target.value)} onBlur={salvarHora} placeholder="ex.: 45,00" style={{ width: "100%" }} /></label>
+        <span className="rj-nota" style={{ margin: 0 }}>{msg}</span>
+      </div>
       {linhas.length === 0 ? <div className="tnv-vaz2">Nenhum tamanho encontrado no Syntech para este modelo.</div> : (
         <table className="rj-tb">
-          <thead><tr><th>Código</th><th>Tamanho</th><th className="r">Atacado (Syntech)</th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Fio</th><th className="r">Tecelagem</th><th className="r">Costura</th><th className="r">Tassel</th><th className="r">Aviamentos</th><th className="r">Custo</th></tr></thead>
+          <thead><tr><th>Código<Syn /></th><th>Tamanho<Syn /></th><th className="r">Atacado<Syn /></th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Fio</th><th className="r">Tecelagem</th><th className="r">Costura</th><th className="r">Tassel</th><th className="r">Aviamentos</th><th className="r">Custo</th></tr></thead>
           <tbody>{linhas.map((l, i) => (
             <tr key={l.ref + "|" + l.medida + i} onClick={() => setSel(l)} style={{ cursor: "pointer" }} title="Abrir o custo deste tamanho">
               <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{l.ref}</td><td style={{ fontWeight: 600 }}>{l.medida}</td>
@@ -154,45 +166,88 @@ function AbaCustos({ d, modelo, recarregar }: { d: CentralModeloDet; modelo: str
   );
 }
 
+type ItemEd = { tipo: "material" | "costura" | "tassel"; ref_id: string; qtd: string };
 function CustoTamanho({ d, modelo, l, onFechar, onSalvo }: { d: CentralModeloDet; modelo: string; l: LinhaTam; onFechar: () => void; onSalvo: () => void }) {
-  const [hora, setHora] = useState(brTxt(l.valor_hora));
-  const [costura, setCostura] = useState(brTxt(l.valor_costura));
-  const [tassel, setTassel] = useState(brTxt(l.valor_tassel));
+  const [horaPropria, setHoraPropria] = useState(brTxt(l.hora_propria));
+  const [peso, setPeso] = useState(l.peso == null ? "" : brTxt(l.peso));
+  const [tempo, setTempo] = useState(l.tempo == null ? "" : String(l.tempo));
+  const [fioPreco, setFioPreco] = useState(d.fio_preco_kg ? brTxt(d.fio_preco_kg) : "");
+  const [itens, setItens] = useState<ItemEd[]>((l.itens || []).map((i) => ({ tipo: i.tipo as ItemEd["tipo"], ref_id: i.ref_id, qtd: String(i.qtd).replace(".", ",") })));
+  const [op, setOp] = useState<Opcoes | null>(null);
   const [todos, setTodos] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
+  useEffect(() => { api.centralCustoOpcoes().then(setOp).catch(() => setOp({ materiais: [], costura: [], tassel: [] })); }, []);
+  const valorDe = (it: ItemEd): number => {
+    if (!op) return 0;
+    if (it.tipo === "costura") return op.costura.find((c) => c.nome === it.ref_id)?.valor ?? 0;
+    if (it.tipo === "tassel") return op.tassel.find((t) => t.tamanho === it.ref_id)?.valor ?? 0;
+    return op.materiais.find((m) => m.id === it.ref_id)?.preco ?? 0;
+  };
+  const qn = (s: string) => { const n = Number(String(s).replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const totalItens = itens.reduce((s, it) => s + qn(it.qtd) * valorDe(it), 0);
+  const add = (tipo: ItemEd["tipo"]) => setItens((x) => [...x, { tipo, ref_id: "", qtd: "1" }]);
+  const upd = (k: number, p: Partial<ItemEd>) => setItens((x) => x.map((it, i) => (i === k ? { ...it, ...p } : it)));
   async function salvar() {
     setSalvando(true); setErro("");
-    try { await api.centralCustoParametros(modelo, { tamanho: l.medida, valor_hora: hora, valor_costura: costura, valor_tassel: tassel, aplicar_todos: todos }); onSalvo(); }
-    catch (e) { setErro((e as Error).message || "Não consegui salvar."); setSalvando(false); }
+    try {
+      await api.centralCustoParametros(modelo, { tamanho: l.medida, valor_hora: horaPropria, aplicar_todos: todos, peso, tempo, ...(d.fio_nome ? { fio_preco: fioPreco } : {}), itens: itens.filter((i) => i.ref_id).map((i) => ({ tipo: i.tipo, ref_id: i.ref_id, qtd: i.qtd })) });
+      onSalvo();
+    } catch (e) { setErro((e as Error).message || "Não consegui salvar."); setSalvando(false); }
   }
-  const linha = (rotulo: string, v: number | null, dica?: string) => <tr><td>{rotulo}{dica ? <span style={{ color: "var(--ds-muted,#6B7686)", fontSize: 12 }}> · {dica}</span> : null}</td><td className="r">{brl(v)}</td></tr>;
+  const nomeTipo: Record<ItemEd["tipo"], string> = { material: "Material", costura: "Costura (mão de obra externa)", tassel: "Tassel" };
   return (
     <div className="rj-bg" style={{ zIndex: 95 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="rj" role="dialog" aria-label="Custo do tamanho" style={{ width: "min(900px,96vw)", height: "min(720px,94vh)" }}>
+      <div className="rj" role="dialog" aria-label="Custo do tamanho" style={{ width: "min(1000px,96vw)", height: "min(820px,95vh)" }}>
         <div className="rj-h"><b>Custo · {d.nome} · {l.medida}</b><button type="button" onClick={onFechar}>Fechar</button></div>
         <div className="rj-b">
           {erro && <div className="rj-msg er">{erro}</div>}
           <div className="rj-s">Dados do tamanho</div>
           <div className="rj-g" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-            <Campo l="Código" v={l.ref} /><Campo l="Preço atacado (Syntech)" v={brl(l.atacado) === "—" ? "—" : brl(l.atacado)} />
-            <Campo l="Peso (kg)" v={num(l.peso)} /><Campo l="Tempo (min)" v={l.tempo == null ? "—" : String(l.tempo)} />
-            <Campo l="Composição do fio (Syntech)" v={d.composicao_syntech || "—"} /><Campo l="Fio do modelo" v={d.fio_nome ? d.fio_nome + (d.fio_automatico ? " (pela composição)" : "") : "escolha em Dados gerais"} /><Campo l="Preço do fio (R$/kg)" v={d.fio_preco_kg ? brl(d.fio_preco_kg) : "sem preço (Cadastros › Tipos de fio)"} />
-            <Campo l="Variações aqui" v={String(l.variacoes)} /><Campo l="Materiais na ficha" v={String(l.materiais)} />
+            <Campo l="Código" syn v={l.ref} /><Campo l="Preço atacado" syn v={brl(l.atacado)} />
+            <label className="rj-fl" style={FL}>Peso (kg por peça)<input value={peso} onChange={(e) => setPeso(e.target.value)} placeholder="ex.: 1,200" style={{ width: "100%" }} /></label>
+            <label className="rj-fl" style={FL}>Tempo (min por peça)<input value={tempo} onChange={(e) => setTempo(e.target.value)} placeholder="ex.: 90" style={{ width: "100%" }} /></label>
+            <Campo l="Composição do fio" syn v={d.composicao_syntech || "—"} /><Campo l="Fio do modelo" v={d.fio_nome ? d.fio_nome + (d.fio_automatico ? " (pela composição)" : "") : "escolha em Dados gerais"} />
+            <label className="rj-fl" style={FL}>Preço do fio (R$/kg) — vale p/ todos com este fio<input value={fioPreco} onChange={(e) => setFioPreco(e.target.value)} disabled={!d.fio_nome} placeholder={d.fio_nome ? "ex.: 38,00" : "escolha o fio em Dados gerais"} style={{ width: "100%" }} /></label>
+            <label className="rj-fl" style={FL}>Valor da hora deste tamanho (opcional)<input value={horaPropria} onChange={(e) => setHoraPropria(e.target.value)} placeholder={d.custo_hora ? "padrão: " + brl(d.custo_hora) + "/h" : "defina o valor da hora na aba"} style={{ width: "100%" }} /></label>
           </div>
-          <div className="rj-s">Parâmetros (você preenche)</div>
-          <div className="rj-g" style={{ gridTemplateColumns: "repeat(3,1fr)" }}>
-            <label className="rj-fl" style={FL}>Valor da hora da tecelagem (R$/h)<input value={hora} onChange={(e) => setHora(e.target.value)} placeholder="ex.: 45,00" style={{ width: "100%" }} /></label>
-            <label className="rj-fl" style={FL}>Valor da costura (R$ por peça)<input value={costura} onChange={(e) => setCostura(e.target.value)} placeholder="ex.: 8,00" style={{ width: "100%" }} /></label>
-            <label className="rj-fl" style={FL}>Valor do tassel (R$ por peça)<input value={tassel} onChange={(e) => setTassel(e.target.value)} placeholder="ex.: 2,50" style={{ width: "100%" }} /></label>
+          <div className="rj-s">Itens de custo (escolhidos dos cadastros que já existem)</div>
+          <table className="rj-tb">
+            <thead><tr><th style={{ width: 210 }}>Tipo</th><th>Item (do cadastro)</th><th className="r" style={{ width: 90 }}>Qtd</th><th className="r" style={{ width: 120 }}>Valor</th><th className="r" style={{ width: 120 }}>Subtotal</th><th style={{ width: 40 }} /></tr></thead>
+            <tbody>
+              {itens.length === 0 && <tr><td colSpan={6} style={{ color: "var(--ds-muted,#6B7686)" }}>Nenhum item. Use os botões abaixo para escolher etiquetas, zíper, embalagem, costura ou tassel.</td></tr>}
+              {itens.map((it, k) => (
+                <tr key={k}>
+                  <td>{nomeTipo[it.tipo]}</td>
+                  <td>
+                    <select className="rj-sel" style={{ width: "100%" }} value={it.ref_id} onChange={(e) => upd(k, { ref_id: e.target.value })}>
+                      <option value="">— escolher —</option>
+                      {it.tipo === "material" && (op?.materiais || []).map((m) => <option key={m.id} value={m.id}>{m.nome}{m.unidade ? " · " + m.unidade : ""}</option>)}
+                      {it.tipo === "costura" && (op?.costura || []).map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+                      {it.tipo === "tassel" && (op?.tassel || []).map((t) => <option key={t.tamanho} value={t.tamanho}>Tassel {t.tamanho}</option>)}
+                    </select>
+                  </td>
+                  <td className="r"><input value={it.qtd} onChange={(e) => upd(k, { qtd: e.target.value })} style={{ width: 70, textAlign: "right" }} /></td>
+                  <td className="r">{it.ref_id ? brl(valorDe(it)) : "—"}</td>
+                  <td className="r">{it.ref_id ? brl(qn(it.qtd) * valorDe(it)) : "—"}</td>
+                  <td><button type="button" className="rj-btn sm" title="Remover" onClick={() => setItens((x) => x.filter((_, i) => i !== k))}>×</button></td>
+                </tr>))}
+            </tbody>
+          </table>
+          <div style={{ display: "flex", gap: 8, margin: "10px 0", flexWrap: "wrap" }}>
+            <button type="button" className="rj-btn sm" onClick={() => add("material")}>+ Material (etiqueta, zíper, embalagem…)</button>
+            <button type="button" className="rj-btn sm" onClick={() => add("costura")}>+ Costura</button>
+            <button type="button" className="rj-btn sm" onClick={() => add("tassel")}>+ Tassel</button>
+            <span className="sp" /><span style={{ fontSize: 13 }}>Itens: <b>{brl(totalItens)}</b></span>
           </div>
-          <label style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 13, margin: "10px 0" }}><input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />Aplicar estes 3 valores a todos os tamanhos do modelo</label>
-          <div className="rj-s">Custo deste tamanho (com o que já está preenchido)</div>
+          <label style={{ display: "flex", gap: 7, alignItems: "center", fontSize: 13, margin: "6px 0 12px" }}><input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />Aplicar os itens e o valor da hora a todos os tamanhos do modelo</label>
+          <div className="rj-s">Custo deste tamanho (com o que já está preenchido e salvo)</div>
           <table className="rj-tb"><tbody>
-            {linha("Fio", l.custo_fio, "peso × preço do fio por kg")}
-            {linha("Tecelagem", l.custo_tecelagem, "tempo ÷ 60 × valor da hora (grave para recalcular)")}
-            {linha("Costura", l.valor_costura)}{linha("Tassel", l.valor_tassel)}
-            {linha("Aviamentos", l.custo_aviamentos, "ficha de materiais × preço do cadastro de Materiais")}
+            <tr><td>Fio <span style={{ color: "var(--ds-muted,#6B7686)", fontSize: 12 }}>· peso × preço do fio por kg</span></td><td className="r">{brl(l.custo_fio)}</td></tr>
+            <tr><td>Tecelagem <span style={{ color: "var(--ds-muted,#6B7686)", fontSize: 12 }}>· tempo ÷ 60 × valor da hora</span></td><td className="r">{brl(l.custo_tecelagem)}</td></tr>
+            <tr><td>Costura</td><td className="r">{brl(l.valor_costura)}</td></tr>
+            <tr><td>Tassel</td><td className="r">{brl(l.valor_tassel)}</td></tr>
+            <tr><td>Aviamentos (etiquetas, zíper, embalagem…)</td><td className="r">{brl(l.custo_aviamentos)}</td></tr>
             <tr><td style={{ fontWeight: 700 }}>Custo total{l.custo_total == null ? <span style={{ fontWeight: 400, color: "var(--ds-muted,#6B7686)", fontSize: 12 }}> · falta {[l.custo_fio == null ? "peso e preço do fio" : "", l.custo_tecelagem == null ? "tempo e valor da hora" : ""].filter(Boolean).join(" e ")}</span> : null}</td><td className="r" style={{ fontWeight: 700 }}>{brl(l.custo_total)}</td></tr>
           </tbody></table>
         </div>
@@ -259,11 +314,11 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
             <>
               <div className="rj-s">Do Syntech (somente leitura)</div>
               <div className="rj-g" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-                <Campo l="Referência" v={modelo} /><Campo l="Nome" v={d.nome} /><Campo l="Grupo" v={primeiro?.grupo || "—"} />
-                <Campo l="Situação no Syntech" v={sy.length && sy.every((s) => s.inativo) ? "Inativo" : "Ativo"} />
-                <Campo l="Composição do fio" v={[...new Set(sy.map((s) => s.composicao).filter((c) => c && c !== "A definir"))].join(" · ") || "A definir"} />
-                <Campo l="Classe" v={[...new Set(sy.map((s) => s.classe).filter(Boolean))].join(" · ") || "—"} />
-                <Campo l="Códigos no Syntech" v={sy.map((s) => s.ref).join(", ") || "—"} />
+                <Campo l="Referência" v={modelo} syn /><Campo l="Nome" syn v={d.nome} /><Campo l="Grupo" syn v={primeiro?.grupo || "—"} />
+                <Campo l="Situação no Syntech" syn v={sy.length && sy.every((s) => s.inativo) ? "Inativo" : "Ativo"} />
+                <Campo l="Composição do fio" syn v={[...new Set(sy.map((s) => s.composicao).filter((c) => c && c !== "A definir"))].join(" · ") || "A definir"} />
+                <Campo l="Classe" syn v={[...new Set(sy.map((s) => s.classe).filter(Boolean))].join(" · ") || "—"} />
+                <Campo l="Códigos no Syntech" syn v={sy.map((s) => s.ref).join(", ") || "—"} />
                 <Campo l="Categoria / coleção" v={[d.categoria, d.colecao].filter(Boolean).join(" · ") || "— (definida na Gestão de Catálogos)"} />
               </div>
               <div className="rj-s">Da Big Tricot (editável)</div>
@@ -280,10 +335,10 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
           {d && aba === "cores" && (
             <>
               <div className="rj-s">Tamanhos do modelo (vêm do Syntech)</div>
-              <p className="rj-nota">Tamanhos, cores e preços vêm sempre do Syntech (somente leitura). Cada tamanho é uma linha — e é um custo. Peso e tempo, do cadastro de tamanhos atual; “—” = ainda não cadastrado.</p>
+              <p className="rj-nota">Tamanhos, cores e preços vêm sempre do Syntech (somente leitura) — o ícone de banco de dados marca o que vem de lá. Cada tamanho é uma linha — e é um custo. Peso e tempo, do cadastro de tamanhos atual; “—” = ainda não cadastrado.</p>
               <TabelaTamanhos linhas={d.tabela_tamanhos || []} />
               <div className="rj-s">Cores do modelo (vêm do Syntech)</div>
-              <table className="rj-tb"><thead><tr><th style={{ width: 150 }}>Código</th><th>Produto</th><th>Cores</th></tr></thead>
+              <table className="rj-tb"><thead><tr><th style={{ width: 150 }}>Código<Syn /></th><th>Produto<Syn /></th><th>Cores<Syn /></th></tr></thead>
                 <tbody>{sy.map((s) => <tr key={s.ref}><td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{s.ref}</td><td>{s.nome}</td><td>{s.cores.length ? s.cores.join(", ") : "—"} <span style={{ color: "var(--ds-muted,#6B7686)" }}>({s.cores.length})</span></td></tr>)}</tbody></table>
               <details style={{ marginTop: 14 }}><summary style={{ cursor: "pointer", fontSize: 13, color: "var(--ds-muted,#6B7686)" }}>Cadastro local antigo de variações (referência; não é a fonte de tamanhos, cores nem valores)</summary>
               <p className="rj-nota">Variações cadastradas para este modelo. Os <b>códigos individuais</b> (estoque, produção, Syntech) são preservados — aqui só ficam agrupados. Peso e tempo vêm do cadastro de tamanhos atual (— = ainda não cadastrado).</p>
@@ -575,8 +630,11 @@ function AbaProgramacao({ modelo, registrar }: { modelo: string; registrar: (r: 
   );
 }
 
-function Campo({ l, v }: { l: string; v: string }) {
-  return <label className="rj-fl" style={FL}>{l}<input value={v} readOnly style={{ background: "#F1F4F8", color: "#4b586b", width: "100%" }} title={v} /></label>;
+function Syn() {
+  return <span className="ds-src" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" /></svg></span>;
+}
+function Campo({ l, v, syn }: { l: string; v: string; syn?: boolean }) {
+  return <label className="rj-fl" style={FL}><span>{l}{syn ? <Syn /> : null}</span><input value={v} readOnly style={{ background: "#F1F4F8", color: "#4b586b", width: "100%" }} title={v} /></label>;
 }
 function Atalho({ txt, to, label }: { txt: string; to?: string; label?: string }) {
   return (

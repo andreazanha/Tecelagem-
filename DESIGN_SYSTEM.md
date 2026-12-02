@@ -137,3 +137,6 @@ consistência com as demais telas do ERP. Gere um screenshot e **olhe** antes de
 
 O Design System é **só aparência**. Não altera regra de negócio, integração
 (Syntech/ponte), permissões, cronômetro nem movimentação de produção.
+
+## Símbolo "vem do Syntech" (obrigatório)
+Todo campo, coluna ou cabeçalho cuja informação é **lida do Syntech** (código, tamanho, cor, preço, composição…) leva o ícone de banco de dados ao lado do rótulo: classe `.ds-src` (ds.css), com tooltip "Vem do Syntech (somente leitura)". Campos que o usuário digita não levam o símbolo. Na Central de Produtos: componente `<Syn />` e a propriedade `syn` do `Campo`.
