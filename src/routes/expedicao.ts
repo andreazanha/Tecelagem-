@@ -36,6 +36,8 @@ async function registrarEvento(env: Env, pedido_id: string, fase: string, status
 expedicao.get("/", async (c) => {
   await garantirExpedicao(c.env);
   const fase = c.req.query("fase") || "expedicao";
+  // Transporte › Histórico: os já despachados há MAIS de 15 dias (os que a lista normal deixa de mostrar). Só leitura.
+  const historico = fase === "transporte" && c.req.query("historico") === "1";
   const { results } = await c.env.DB.prepare(
     `SELECT e.pedido_id, e.fase, e.status, e.volumes, e.nf_numero, e.frete, e.transportadora, e.entrou_em,
             p.numero_erp, p.codigo_pai, p.cliente_nome, p.data_pedido, p.data_entrega, p.observacao,
@@ -55,11 +57,13 @@ expedicao.get("/", async (c) => {
               THEN (SELECT c4.id FROM clientes c4 WHERE lower(trim(c4.nome)) = lower(trim(p.cliente_nome))) END)
       WHERE e.fase = ?
         -- Transporte: cards já despachados numa transportadora somem após 15 dias.
-        AND NOT (e.fase = 'transporte' AND e.transportadora IS NOT NULL
-                 AND e.entrou_em < datetime('now', '-15 days'))
-   ORDER BY (p.data_entrega IS NULL), p.data_entrega, p.numero_erp`
+        AND ((? = 0 AND NOT (e.fase = 'transporte' AND e.transportadora IS NOT NULL
+                 AND e.entrou_em < datetime('now', '-15 days')))
+             OR (? = 1 AND e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days')))
+   ORDER BY CASE WHEN ? = 1 THEN e.entrou_em END DESC, (p.data_entrega IS NULL), p.data_entrega, p.numero_erp
+   LIMIT CASE WHEN ? = 1 THEN 1000 ELSE -1 END`
   )
-    .bind(fase)
+    .bind(fase, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0)
     .all();
   return c.json(results);
 });

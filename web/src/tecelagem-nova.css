@@ -600,3 +600,15 @@ tr.s-late td{ background:#fdf3f2; }
 .cmp-cfg-i{ display:flex; align-items:center; justify-content:space-between; gap:12px; border:1px solid var(--ds-line,#d5dae3); border-radius:7px; padding:10px 12px; }
 
 .cp-sit.aj{ color:var(--orange); } .cp-sit.ok{ color:var(--teal); }
+
+/* abas COMPACTAS (Transporte): mesma linguagem das abas de divisão, com altura menor e quebra de linha em telas estreitas */
+.tnv-dtabs.cmp{ flex-wrap:wrap; gap:6px; }
+.tnv-dtabs.cmp .tnv-dtab{ flex:0 0 auto; height:34px; padding:0 10px 0 12px; gap:8px; }
+.tnv-dtabs.cmp .tnv-dtab .nm{ font-size:12.5px; }
+.tnv-dtabs.cmp .tnv-dtab .ct{ font-size:12.5px; padding:0 7px; min-width:24px; }
+.tnv-foot.acoes{ padding-right:74px; gap:14px; } /* espaço para o botão do chat */
+.tnv-foot.acoes .tnv-ab{ height:30px; }
+.tnv .tnv-ab:disabled{ opacity:.45; cursor:default; }
+.tnv-menu-up{ position:absolute; bottom:34px; right:0; min-width:230px; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 -10px 28px rgba(18,28,48,.18); padding:4px 0; z-index:70; }
+.tnv-menu-up button{ display:block; width:100%; text-align:left; background:none; border:0; padding:8px 14px; font:inherit; font-size:13px; color:var(--ink); cursor:pointer; }
+.tnv-menu-up button:hover{ background:var(--ground); }
