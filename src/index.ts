@@ -105,8 +105,10 @@ app.use("*", async (c, next) => {
     c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers: h });
   } catch { /* não quebra a resposta se algo der errado */ }
 });
+// A página pública "Onde comprar" (site externo ao repositório) só pode LER a lista pública de lojas parceiras, nada mais.
+const ORIGEM_ONDE_COMPRAR = "https://ondecomprar.bigtricot.com.br";
 app.use("/api/*", cors({
-  origin: (o) => (o && ORIGENS_OK.has(o) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
+  origin: (o, c) => (o && (ORIGENS_OK.has(o) || (o === ORIGEM_ONDE_COMPRAR && c.req.path === "/api/parceiros/publico")) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
   allowHeaders: ["Content-Type", "Authorization", "X-Auth-Token", "X-Integracao-Token"],
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   credentials: true,
