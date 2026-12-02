@@ -167,7 +167,7 @@ const NOMES_ROTA: Record<string, string> = {
   produtos: "Produtos", comercial: "Comercial", clientes: "Clientes", funil: "Funil",
   atendimento: "Atendimento", "navegador-crm": "Navegador CRM", "lojas-parceiras": "Lojas Parceiras",
   "treinar-bia": "Treinar Bia", "setores-atendimento": "Setores", "painel-atendimento": "Painel",
-  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Pedidos da Loja", "reservas-protegidas": "Reservas",
+  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Pedidos Syntech", "reservas-protegidas": "Reservas",
   "estoque-syntech": "Estoque Syntech", catalogo: "Catálogo", "config-loja": "Configurar Catálogo",
   "config-pausas": "Motivos de pausa",
   "acessos-loja": "Acessos das lojas",
@@ -176,7 +176,7 @@ const NOMES_ROTA: Record<string, string> = {
   corte: "Corte", costura: "Costura", revisao: "Revisão", estoque: "Estoque", "fio-por-cor": "Fio por Cor",
   "estoque-materiais": "Estoque Materiais", "estoque-scan": "Scan Estoque", "relatorio-vendas": "Relatório de Vendas",
   "relatorio-producao": "Relatório de Produção", "relatorio-estoque": "Relatório de Estoque",
-  "loja-pedidos": "Pedidos da Loja", "cadastros-loja": "Cadastros da Loja", expedicao: "Expedição",
+  "loja-pedidos": "Pedidos Catálogo", "cadastros-loja": "Cadastros da Loja", expedicao: "Expedição",
   "impressao-etiquetas": "Etiquetas", fiscal: "Fiscal", transporte: "Transporte", "todos-pedidos": "Todos os Pedidos",
   "ficha-programa": "Ficha Programa", dashboard: "Dashboard", "sem-acesso": "Sem acesso",
 };

@@ -267,7 +267,7 @@ const GRUPOS: MenuGrupo[] = [
   {
     id: "pcp", icon: "📋", label: "PCP", itens: [
       // PEDIDOS na ordem do fluxo operacional: da loja → conferência no Syntech → todos. (Mesmas telas e permissões de antes.)
-      // PEDIDOS UNIFICADOS: uma entrada só, com abas (Da Loja B2B · Conferência Syntech · Todos os Pedidos); cada aba respeita a permissão da tela antiga.
+      // PEDIDOS UNIFICADOS: uma entrada só, com abas (Pedidos Catálogo · Conferência Syntech · Todos os Pedidos); cada aba respeita a permissão da tela antiga.
       { to: "/central-pedidos", icon: "📋", label: "Pedidos", pages: ["pedidos", "todos-pedidos"], orAdmin: true },
       { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
@@ -819,7 +819,7 @@ const ATALHO_CURTO: Record<string, string> = {
   "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
   "Abrir a loja (catálogo)": "Loja", "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
   "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",
-  "Da Loja B2B": "Pedidos", "Conferência Syntech": "Syntech", "Todos os Pedidos": "Pedidos",
+  "Da Loja B2B": "Pedidos", "Pedidos Catálogo": "Pedidos", "Conferência Syntech": "Syntech", "Todos os Pedidos": "Pedidos",
 };
 const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
 

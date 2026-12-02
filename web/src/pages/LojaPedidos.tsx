@@ -110,7 +110,7 @@ export function LojaPedidos() {
 
   return (
     <>
-      <div className="page-head"><div><h1>Pedidos da Loja (B2B)</h1><div className="breadcrumb">Gestão › Pedidos vindos do catálogo online</div></div>
+      <div className="page-head"><div><h1>Pedidos Catálogo</h1><div className="breadcrumb">PCP › Pedidos vindos do catálogo online</div></div>
         <div style={{ display: "flex", gap: 8 }}>
           {pedidos.length > 0 ? (
             <button className="btn btn-soft" style={{ color: "#b91c1c" }} disabled={agindo === "todos"} onClick={limparTodos}>{agindo === "todos" ? "Excluindo…" : "🗑 Excluir todos"}</button>

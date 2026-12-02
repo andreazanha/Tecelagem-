@@ -5,11 +5,11 @@ import { LojaPedidos } from "./LojaPedidos";
 import { PedidosErp } from "./PedidosErp";
 import { TodosPedidos } from "./TodosPedidos";
 
-// ÚNICA entrada "PCP › Pedidos": reúne Da Loja B2B, Conferência Syntech e Todos os Pedidos em abas, SEM mudar regra, API ou
+// ÚNICA entrada "PCP › Pedidos": reúne Pedidos Catálogo, Conferência Syntech e Todos os Pedidos em abas, SEM mudar regra, API ou
 // permissão. Cada aba só aparece para quem já tinha acesso à tela antiga. As rotas antigas continuam existindo (só saíram do menu).
 type Aba = "loja" | "syntech" | "todos";
 const ABAS: { k: Aba; rotulo: string; ok: (u: ReturnType<typeof getUser>) => boolean }[] = [
-  { k: "loja", rotulo: "Da Loja B2B", ok: (u) => !!u?.admin },
+  { k: "loja", rotulo: "Pedidos Catálogo", ok: (u) => !!u?.admin },
   { k: "syntech", rotulo: "Conferência Syntech", ok: (u) => pode(u, "pedidos") },
   { k: "todos", rotulo: "Todos os Pedidos", ok: (u) => pode(u, "todos-pedidos") },
 ];
