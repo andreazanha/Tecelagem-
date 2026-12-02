@@ -108,6 +108,24 @@ export function CentralProdutos() {
   );
 }
 
+const brl = (n: number | null | undefined) => (n ? "R$ " + Number(n).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—");
+// Uma linha por TAMANHO (cada tamanho é um custo). Só leitura; sem custo inventado.
+function TabelaTamanhos({ linhas, custo }: { linhas: NonNullable<CentralModeloDet["tabela_tamanhos"]>; custo?: boolean }) {
+  if (!linhas.length) return <div className="tnv-vaz2">Nenhum tamanho encontrado no Syntech para este modelo.</div>;
+  return (
+    <table className="rj-tb">
+      <thead><tr><th>Código</th><th>Tamanho</th><th className="r">Atacado (Syntech)</th><th className="r">Varejo (Syntech)</th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Variações aqui</th><th className="r">Materiais na ficha</th>{custo && <th className="r">Custo</th>}</tr></thead>
+      <tbody>{linhas.map((l, i) => (
+        <tr key={l.ref + "|" + l.medida + i}>
+          <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{l.ref}</td><td>{l.medida}</td>
+          <td className="r">{brl(l.atacado)}</td><td className="r">{brl(l.varejo)}</td><td className="r">{num(l.peso)}</td><td className="r">{l.tempo == null ? "—" : l.tempo}</td>
+          <td className="r">{l.variacoes}</td><td className="r">{l.materiais}</td>{custo && <td className="r" style={{ color: "var(--ds-muted,#6B7686)" }}>a calcular</td>}
+        </tr>))}
+      </tbody>
+    </table>
+  );
+}
+
 type AbaM = "dados" | "cores" | "materiais" | "programa" | "custos" | "catalogo";
 
 function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar: () => void; onSalvo: () => void }) {
@@ -195,13 +213,21 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
                   </tbody>
                 </table>
               )}
+              <div className="rj-s">Tamanhos do modelo no Syntech</div>
+              <p className="rj-nota">Cada tamanho é uma linha (e é um custo). Preços por tamanho vêm do Syntech (somente leitura); peso e tempo, do cadastro de tamanhos atual; “—” = ainda não cadastrado aqui.</p>
+              <TabelaTamanhos linhas={d.tabela_tamanhos || []} />
               <div className="rj-s">No Syntech</div>
               <p className="rj-nota"><b>Tamanhos:</b> {tamanhosSy.join(", ") || "—"} · <b>Cores:</b> {coresSy.join(", ") || "—"}</p>
             </>
           )}
           {d && aba === "materiais" && <AbaFichaMateriais modelo={modelo} registrar={setReg} />}
           {d && aba === "programa" && <AbaProgramacao modelo={modelo} registrar={setReg} />}
-          {d && aba === "custos" && <Atalho txt="Custos e formação de preço serão implementados depois de validarmos a metodologia de cálculo. Área restrita ao Master e gestores autorizados." />}
+          {d && aba === "custos" && (
+            <>
+              <p className="rj-nota">Cada tamanho tem o seu custo. A coluna de custo só será calculada depois de validarmos a metodologia (nenhum valor é estimado). Área restrita ao Master e gestores autorizados.</p>
+              <TabelaTamanhos linhas={d.tabela_tamanhos || []} custo />
+            </>
+          )}
           {d && aba === "catalogo" && <Atalho txt="Fotos, descrição comercial, categorias, banners e visibilidade continuam na Gestão de Catálogos (sem duplicar cadastro)." to="/gestao-catalogos" label="Abrir Gestão de Catálogos" />}
         </div>
         <div className="rj-f">

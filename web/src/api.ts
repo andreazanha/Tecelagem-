@@ -2547,6 +2547,7 @@ export type CentralProgTamanho = {
 export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
 export type CentralModeloDet = {
   modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;
+  tabela_tamanhos?: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number }[];
   syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
   variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
 };

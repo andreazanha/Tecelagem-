@@ -100,9 +100,24 @@ central.get("/modelo/:modelo", async (c) => {
     id: l.id, codigo: String(l.ref || "").trim(), cor: l.cor || "", tamanho: l.tamanho || "", ativo: !!l.ativo, tipo: l.tipo || "avulso",
     materiais: b.comInsumo.get(l.id) || 0, ...pesoDe(l.tamanho || ""),
   })).sort((a, z) => a.codigo.localeCompare(z.codigo, "pt", { numeric: true }));
+  // UMA LINHA POR TAMANHO do Syntech (cada tamanho é um custo): preço atacado/varejo por tamanho vêm do espelho (TAMANHO_PROD);
+  // peso/tempo do cadastro de tamanhos atual (só leitura); variações locais e materiais na ficha só contam quando já existem aqui.
+  const tabela: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number }[] = [];
+  for (const p of x.erp) {
+    let lista: { medida?: string; tamanho?: string; atacado?: number; varejo?: number }[] = [];
+    try { const j = JSON.parse(p.tamanhos || "[]") as unknown[]; lista = j.map((t) => (typeof t === "string" ? { medida: t } : (t as { medida?: string }))); } catch { /* sem tamanhos */ }
+    if (!lista.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) lista = [{ medida: md }]; }
+    for (const t of lista) {
+      const medida = String(t.medida || t.tamanho || "").trim(); if (!medida) continue;
+      const locais = x.locais.filter((l) => normTam(l.tamanho || "") === normTam(medida));
+      tabela.push({ ref: String(p.ref).trim(), medida, atacado: t.atacado ? Number(t.atacado) : null, varejo: t.varejo ? Number(t.varejo) : null,
+        ...pesoDe(medida), variacoes: locais.length, materiais: locais.reduce((s, l) => s + (b.comInsumo.get(l.id) || 0), 0) });
+    }
+  }
+  tabela.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true }) || a.medida.localeCompare(z.medida, "pt", { numeric: true }));
   const primeiro = sy.find((s) => !s.inativo) || sy[0];
   return c.json({
-    modelo, nome,
+    modelo, nome, tabela_tamanhos: tabela,
     foto: primeiro && primeiro.classe ? `${b.fotosBase}/${encodeURIComponent(primeiro.classe)}/${encodeURIComponent(primeiro.ref)}.jpg` : "",
     syntech: sy, variacoes,
     categoria: cat?.categoria || "", colecao: cat?.colecao || "",
