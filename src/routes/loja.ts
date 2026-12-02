@@ -156,6 +156,12 @@ const COOKIE_LOJA = "bt_loja";
 export const setCookieLoja = (t: string) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
+// A EQUIPE (Catálogo Interno) e o REPRESENTANTE são logins SEPARADOS: a equipe usa cookie próprio (só na página dela) e o
+// cabeçalho X-Loja-Interno; nunca escreve no crachá da área do representante, e a área do representante não aceita o da equipe.
+const COOKIE_INTERNO = "bt_loja_int";
+export const setCookieInterno = (t: string) => `${COOKIE_INTERNO}=${encodeURIComponent(t)}; Path=/catalogo-interno; Max-Age=43200; HttpOnly; Secure; SameSite=Lax`;
+const apagarCookieInterno = () => `${COOKIE_INTERNO}=; Path=/catalogo-interno; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+
 export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null): Promise<string> {
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
   await env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, ?, ?, ?, datetime('now','+30 days'))").bind(token, tipo, ref, nome || null).run();
@@ -166,15 +172,19 @@ export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: st
 // (quando o app embute a loja numa janela que NÃO guarda cookie — "Visualização"). O header é
 // o mesmo token; a loja o guarda no aparelho ao entrar e o manda em cada chamada /api/loja/*.
 function tokenSessao(c: { req: { header: (n: string) => string | undefined } }): string {
+  const equipe = String(c.req.header("x-loja-interno") || "").trim();
+  if (equipe) return equipe;
   return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
 }
 type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null };
 async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
   const tok = tokenSessao(c);
   if (!tok) return null;
-  const r = await c.env.DB.prepare("SELECT tipo, ref, nome FROM loja_sessoes WHERE token = ? AND expira_em > datetime('now')")
-    .bind(tok).first<{ tipo: string; ref: string; nome: string | null }>().catch(() => null);
+  const r = await c.env.DB.prepare("SELECT s.tipo, s.ref, s.nome, COALESCE(r.interno,0) AS interno FROM loja_sessoes s LEFT JOIN representantes r ON s.tipo='rep' AND r.id=s.ref WHERE s.token = ? AND s.expira_em > datetime('now')")
+    .bind(tok).first<{ tipo: string; ref: string; nome: string | null; interno: number }>().catch(() => null);
   if (!r || (r.tipo !== "cliente" && r.tipo !== "rep")) return null;
+  // sessão da equipe só vale vinda da página do Catálogo Interno (nunca pela área do representante)
+  if (Number(r.interno) === 1 && !String(c.req.header("x-loja-interno") || "").trim()) return null;
   return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome };
 }
 // CATÁLOGO INTERNO: a sessão é do vendedor interno fixo (Equipe Big Tricot, representantes.interno=1)?
@@ -230,11 +240,11 @@ export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<
 // Catálogo Interno: se a página for RECARREGADA (F5, o app reabre, o portal se recarrega) o link de uso único já foi gasto;
 // nesse caso vale a sessão do vendedor interno que ainda está ativa (cookie, 12 h) — sem pedir link novo.
 export async function sessaoInternaAtual(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
-  const sess = await sessaoLoja(c);
-  if (!sess || sess.tipo !== "rep") return null;
-  const rep = await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(interno,0)=1 AND COALESCE(ativo,1)=1").bind(sess.ref).first<{ id: string; nome: string }>().catch(() => null);
-  const token = tokenSessao(c);
-  return rep && token ? { token, rep, quem: "" } : null;
+  const token = lerCookie(c.req.header("cookie"), COOKIE_INTERNO);
+  if (!token) return null;
+  const rep = await c.env.DB.prepare("SELECT r.id, r.nome FROM loja_sessoes s JOIN representantes r ON r.id=s.ref WHERE s.token=? AND s.tipo='rep' AND s.expira_em > datetime('now') AND COALESCE(r.interno,0)=1 AND COALESCE(r.ativo,1)=1")
+    .bind(token).first<{ id: string; nome: string }>().catch(() => null);
+  return rep ? { token, rep, quem: "" } : null;
 }
 
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
@@ -355,7 +365,8 @@ loja.get("/sessao", async (c) => {
 // SAIR — encerra a sessão da loja (cliente OU rep): apaga o crachá do banco e o cookie.
 loja.post("/sair", async (c) => {
   await apagarSessaoLoja(c.env, c);
-  c.header("Set-Cookie", apagarCookieLoja(), { append: true });
+  // sair do Catálogo Interno não derruba o login do representante neste aparelho (e vice-versa)
+  c.header("Set-Cookie", c.req.header("x-loja-interno") ? apagarCookieInterno() : apagarCookieLoja(), { append: true });
   return c.json({ ok: true });
 });
 

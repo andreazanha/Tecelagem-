@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type LojaPedido, type LojaPedidoItem } from "../api";
+import MudarRepresentante from "../components/MudarRepresentante";
 
 const brl = (v: number | null) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",");
 // O banco guarda os horários em UTC ("YYYY-MM-DD HH:MM:SS", sem fuso). Aqui convertemos
@@ -50,6 +51,7 @@ export function LojaPedidos() {
   const [aberto, setAberto] = useState<string | null>(null);
   const [itens, setItens] = useState<Record<string, LojaPedidoItem[]>>({});
   const [agindo, setAgindo] = useState<string | null>(null);
+  const [trocando, setTrocando] = useState<LojaPedido | null>(null);
   const [ponte, setPonte] = useState<{ status: string; ha_segundos: number | null; ultimo_contato: string | null } | null>(null);
 
   function carregar() {
@@ -156,7 +158,7 @@ export function LojaPedidos() {
       {pedidos.length ? (
         <div className="card" style={{ overflowX: "auto" }}>
           <table className="table">
-            <thead><tr><th>Quando</th><th>Cliente</th><th>CNPJ</th><th style={{ textAlign: "right" }}>Peças</th><th style={{ textAlign: "right" }}>Total</th><th>Situação</th><th title="STATUS lido no Syntech pela ponte (10 = Aprovado)">Syntech</th><th></th></tr></thead>
+            <thead><tr><th>Quando</th><th>Cliente</th><th>CNPJ</th><th>Representante</th><th style={{ textAlign: "right" }}>Peças</th><th style={{ textAlign: "right" }}>Total</th><th>Situação</th><th title="STATUS lido no Syntech pela ponte (10 = Aprovado)">Syntech</th><th></th></tr></thead>
             <tbody>
               {pedidos.map((p) => {
                 const s = statusTxt(p, modo);
@@ -171,12 +173,16 @@ export function LojaPedidos() {
                       <td>{dataHora(p.created_at || p.data_pedido)}</td>
                       <td>{p.cliente_nome || "—"}</td>
                       <td>{p.cliente_cnpj || "—"}</td>
+                      <td>{p.vendedor || "—"}</td>
                       <td style={{ textAlign: "right" }}>{p.pecas ?? "—"}</td>
                       <td style={{ textAlign: "right" }}>{brl(p.valor_total)}</td>
                       <td style={{ color: s.cor }}>{s.txt}{p.erp_sync_status === "erro" && p.erp_sync_erro ? <div style={{ fontSize: 11 }}>{p.erp_sync_erro}</div> : null}</td>
                       <td style={{ whiteSpace: "nowrap", fontSize: 13 }}>{statusSyntech(p)}</td>
                       <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                         <button className="btn btn-soft" style={{ padding: "5px 9px", marginRight: 6 }} onClick={() => verItens(p.id)}>{aberto === p.id ? "Fechar" : "Ver itens"}</button>
+                        {["pendente", "erro", "enviado", "faturado"].includes(p.erp_sync_status || "pendente") ? (
+                          <button className="btn btn-soft" style={{ padding: "5px 9px", marginRight: 6 }} onClick={() => setTrocando(p)}>Mudar representante</button>
+                        ) : null}
                         {precisaLiberar(p, modo) ? (
                           <button className="btn btn-primary" style={{ padding: "5px 9px" }} disabled={agindo === p.id} onClick={() => liberar(p.id)}>{agindo === p.id ? "…" : "Liberar envio"}</button>
                         ) : null}
@@ -195,7 +201,7 @@ export function LojaPedidos() {
                       </td>
                     </tr>
                     {aberto === p.id ? (
-                      <tr><td colSpan={8} style={{ background: "var(--bg-soft)", color: "var(--ink)" }}>
+                      <tr><td colSpan={9} style={{ background: "var(--bg-soft)", color: "var(--ink)" }}>
                         {!itens[p.id] ? <div style={{ padding: 8, color: "var(--muted)" }}>Carregando itens…</div> : (
                           <table className="table" style={{ margin: 4 }}>
                             <thead><tr><th>Produto</th><th>Ref</th><th>Cor</th><th>Tamanho</th><th style={{ textAlign: "right" }}>Qtd</th><th style={{ textAlign: "right" }}>Preço</th></tr></thead>
@@ -222,6 +228,7 @@ export function LojaPedidos() {
           </table>
         </div>
       ) : null}
+      {trocando ? <MudarRepresentante pedido={trocando} onFechar={() => setTrocando(null)} onFeito={() => { setTrocando(null); carregar(); }} /> : null}
     </>
   );
 }
