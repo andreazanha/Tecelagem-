@@ -112,6 +112,14 @@ export async function gravarVendas(env: Env, pedidos: VendaIn[], completo: boole
   for (let i = 0; i < stmts.length; i += 80) await env.DB.batch(stmts.slice(i, i + 80));
   return { gravados, removidos };
 }
+// Prazos da classificação, ajustados pelo administrador (tabela config).
+export async function salvarRegrasCarteira(env: Env, r: Partial<Regras>): Promise<Regras | null> {
+  const campos: [string, number, number, number][] = [["carteira_dias_recente", Number(r.diasRecente), 1, 3650], ["carteira_meses_janela", Number(r.mesesJanela), 1, 120], ["carteira_min_recorrente", Number(r.minRecorrente), 2, 100]];
+  if (campos.some(([, v, min, max]) => !Number.isInteger(v) || v < min || v > max)) return null;
+  await env.DB.batch(campos.map(([chave, v]) => env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?,?,datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(chave, String(v))));
+  return regrasCarteira(env);
+}
+
 export async function situacaoHistorico(env: Env) {
   const t = await env.DB.prepare("SELECT COUNT(*) AS pedidos, COUNT(DISTINCT cod_cli) AS clientes, MIN(data) AS de, MAX(data) AS ate, ROUND(SUM(valor),2) AS valor, SUM(CASE WHEN COALESCE(data_fat,'')<>'' THEN 1 ELSE 0 END) AS com_data_faturamento FROM erp_venda").first().catch(() => null);
   const vazio = !Number((t as { pedidos?: number } | null)?.pedidos || 0);

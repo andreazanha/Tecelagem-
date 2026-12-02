@@ -863,6 +863,96 @@ table.ec-fix{table-layout:fixed}
 
 
 
+
+/* ===== Minha carteira (tabela) e Ficha do cliente (abas) ===== */
+#repArea.ct-on{overflow:hidden}
+html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:not([style*="display: none"])) body{overflow:hidden}
+#repArea.ct-on .rep-wrap{max-width:none; height:calc(100% - var(--rt,60px)); box-sizing:border-box; padding:10px 18px 8px}
+#repArea.ct-on #repCartView{height:100%}
+.ct-root{display:flex; flex-direction:column; height:100%; min-height:0}
+.ct-tit{display:flex; align-items:center; gap:12px; margin-bottom:10px; flex:none}
+.ct-tit .rep-voltar{margin:0; height:34px}
+.ct-tit .rep-h2{margin:0; font-size:19px}
+.ct-inds{display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; margin-bottom:10px; flex:none}
+.ct-k{display:flex; align-items:baseline; justify-content:space-between; gap:8px; background:#fff; border:1px solid #DCE3EC; border-left:3px solid; border-radius:8px; padding:8px 12px; font:inherit; text-align:left; cursor:pointer; min-width:0}
+.ct-k span{font-size:12px; font-weight:600; color:#64748b}
+.ct-k b{font-size:19px; color:#17253F}
+.ct-k.on{background:#e8f4f2; border-top-color:#0F766E; border-right-color:#0F766E; border-bottom-color:#0F766E}
+.ct-av{flex:none; background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; border-radius:8px; padding:7px 12px; margin-bottom:10px; font-size:12.5px}
+.ct-filtros{display:grid; grid-template-columns:minmax(220px,2fr) 1fr 90px 1fr 1fr 1.2fr; gap:8px; margin-bottom:10px; flex:none}
+.ct-busca{display:flex; align-items:center; gap:8px; height:34px; padding:0 10px; background:#fff; border:1px solid #DCE3EC; border-radius:7px; min-width:0}
+.ct-busca svg{width:16px; height:16px; flex:none; stroke:#64748b; fill:none; stroke-width:2; stroke-linecap:round}
+.ct-busca input{border:0; outline:0; background:transparent; width:100%; min-width:0; font:inherit; font-size:13px; color:#1f2937}
+.ct-filtros select{height:34px; min-width:0; width:100%; border:1px solid #DCE3EC; border-radius:7px; background:#fff; padding:0 8px; font:inherit; font-size:13px; color:#17253F}
+.ct-mf{display:none; height:34px; padding:0 14px; border:1px solid #cfd7e3; border-radius:7px; background:#fff; color:#17253F; font:inherit; font-size:13px; font-weight:600; cursor:pointer}
+.ct-rola{flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; background:#fff; border:1px solid #DCE3EC; border-bottom:0; border-radius:8px 8px 0 0}
+.ct-tb{width:100%; border-collapse:separate; border-spacing:0; table-layout:fixed; font-size:13px}
+.ct-tb th{position:sticky; top:0; z-index:1; background:#E9EDF2; color:#17253F; font-size:11.5px; text-align:left; padding:8px; border-bottom:1px solid #d5dbe5; white-space:nowrap; overflow:hidden}
+.ct-tb td{height:44px; box-sizing:border-box; padding:5px 8px; border-bottom:1px solid #eef1f5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:#fff; color:#1f2937}
+.ct-tb tbody tr{cursor:pointer}
+.ct-tb tbody tr:nth-child(even) td{background:#F5F7FA}
+.ct-tb tbody tr:hover td{background:#eef4f8}
+.ct-tb .n{text-align:right}
+.ct-tb th.ct-cod{width:7%} .ct-tb th.ct-doc{width:10.5%} .ct-tb th.ct-cid{width:11%} .ct-tb th.ct-uc{width:8%} .ct-tb th.ct-dias{width:5.5%} .ct-tb th.ct-ped{width:5%} .ct-tb th.ct-tot{width:8.5%} .ct-tb th.ct-cla{width:9.5%} .ct-tb th.ct-sit{width:9%} .ct-tb th.ct-ac{width:120px}
+.ct-nm{font-weight:700; color:#17253F; overflow:hidden; text-overflow:ellipsis}
+.ct-sm{display:none; font-size:11.5px; color:#64748b; overflow:hidden; text-overflow:ellipsis}
+.ct-vz{color:#94a3b8} .ct-ruim{color:#b91c1c}
+.ct-cl{display:inline-flex; align-items:center; gap:6px; font-weight:600; white-space:nowrap}
+.ct-cl i{width:8px; height:8px; border-radius:50%; flex:none}
+.ct-ac div{display:flex; justify-content:flex-end; gap:5px}
+.ct-b{width:32px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center; border:1px solid #cfd7e3; border-radius:7px; background:#fff; color:#17253F; cursor:pointer}
+.ct-b.pri{background:#0F766E; border-color:#0F766E; color:#fff}
+.ct-b:disabled{opacity:.35; cursor:default}
+.ct-b svg, .ct-ff svg{width:16px; height:16px; flex:none; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.ct-syn{display:inline-flex; margin-left:4px; vertical-align:-2px; color:#0F766E}
+.ct-syn svg{width:12px; height:12px; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round}
+.ct-tb .ct-nada td{height:auto; padding:18px; white-space:normal; color:#64748b; cursor:default}
+.ct-maisw{text-align:center} .ct-maisw .rp-btn{margin:10px 0}
+.ct-rod{flex:none; display:flex; justify-content:space-between; gap:10px; padding:7px 12px; background:#fff; border:1px solid #DCE3EC; border-radius:0 0 8px 8px; color:#64748b; font-size:12px}
+.fc-win.ct-ficha{width:min(920px,100%); height:min(640px,100%); max-height:100%}
+.ct-fht{flex:1; min-width:0} .ct-fht b{display:block} .ct-fht span{display:block; font-size:12px; opacity:.75}
+.ct-abas{display:flex; gap:4px; padding:0 12px; background:#fff; border-bottom:1px solid #DCE3EC; flex:none}
+.ct-abas button{border:0; border-bottom:3px solid transparent; background:transparent; height:40px; padding:0 12px; font:inherit; font-size:13px; font-weight:600; color:#64748b; cursor:pointer; white-space:nowrap}
+.ct-abas button.on{color:#0F766E; border-bottom-color:#0F766E}
+.ct-ficha .fc-b{min-height:0}
+.ct-ficha .fc-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ct-ficha .fc-it.dois{grid-column:span 2}
+.ct-opc{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.ct-opc .fc-sec{display:flex; flex-direction:column; gap:8px} .ct-opc .fc-sec h4{margin:0} .ct-opc p{margin:0; flex:1; font-size:13px; color:#64748b}
+.ct-pw{background:#fff; border:1px solid #DCE3EC; border-radius:10px; overflow:hidden}
+.ct-pt{width:100%; border-collapse:collapse; font-size:13px}
+.ct-pt th{background:#E9EDF2; color:#17253F; font-size:11.5px; text-align:left; padding:8px 10px}
+.ct-pt td{padding:7px 10px; border-bottom:1px solid #eef1f5; white-space:nowrap}
+.ct-pt td.ct-q{white-space:normal}
+.ct-pt .n{text-align:right}
+.ct-pt .ct-its td{background:#F5F7FA; white-space:normal}
+.ct-its div{display:flex; justify-content:space-between; gap:12px; padding:3px 0}
+.ct-its b{white-space:nowrap}
+.ct-ver{height:28px; min-width:62px; border:1px solid #cfd7e3; border-radius:7px; background:#fff; color:#17253F; font:inherit; font-size:12px; font-weight:600; cursor:pointer}
+.ct-ff{padding:10px 16px} .ct-ff .rp-btn{display:inline-flex; align-items:center; justify-content:center; gap:6px; height:36px; font-size:13px} .ct-ff #fcFechar{margin-right:auto}
+@media(max-width:1450px){ .ct-tb .ct-doc{display:none} .ct-sm1{display:block} }
+@media(max-width:1250px){ .ct-tb .ct-sit,.ct-tb .ct-dias,.ct-tb .ct-cid,.ct-tb .ct-cod{display:none} .ct-sm2{display:block} .ct-tb th.ct-uc{width:12%} .ct-tb th.ct-ped{width:8%} .ct-tb th.ct-tot{width:13%} .ct-tb th.ct-cla{width:14%}
+  .ct-inds{grid-template-columns:repeat(3,minmax(0,1fr))} .ct-filtros{grid-template-columns:repeat(6,minmax(0,1fr))} .ct-busca{grid-column:span 3} #ctCidade{grid-column:span 2} #ctClasse,#ctSit,#ctOrdem{grid-column:span 2} }
+@media(max-width:700px){
+  #repArea.ct-on .rep-wrap{padding:8px 10px 6px}
+  .ct-inds{display:flex; overflow-x:auto; scrollbar-width:none} .ct-k{flex:0 0 auto; min-width:108px; flex-direction:column; gap:0}
+  .ct-filtros{grid-template-columns:1fr auto} .ct-busca,#ctCidade,#ctClasse,#ctSit,#ctOrdem{grid-column:auto} .ct-mf{display:inline-block} .ct-filtros select{display:none} .ct-filtros.aberto select{display:block; grid-column:1/-1}
+  .ct-leg{display:none}
+  .ct-tb,.ct-tb tbody{display:block} .ct-tb thead{display:none}
+  .ct-tb tr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; padding:9px 10px; border-bottom:1px solid #DCE3EC}
+  .ct-tb tbody tr:nth-child(even){background:#F5F7FA} .ct-tb tbody tr:nth-child(even) td,.ct-tb tbody tr:hover td{background:transparent}
+  .ct-tb td{display:none; height:auto; padding:0; border:0; background:transparent}
+  .ct-tb td.ct-cli{display:block; grid-column:1; grid-row:1} .ct-tb td.ct-cla{display:block; grid-column:2; grid-row:1} .ct-tb td.ct-ac{display:block; grid-column:1/-1}
+  .ct-ac div{justify-content:stretch} .ct-ac .ct-b{flex:1; width:auto; height:36px}
+  .ct-tb .ct-nada td{display:block; grid-column:1/-1}
+  .fc-win.ct-ficha{height:100%; border-radius:0}
+  .ct-abas{padding:0 4px; justify-content:space-between} .ct-abas button{padding:0 5px; font-size:11.5px}
+  .ct-ficha .fc-grid{grid-template-columns:1fr 1fr} .ct-opc{grid-template-columns:1fr}
+  .ct-h560{display:none} .ct-pt th,.ct-pt td{padding:7px 5px; font-size:12px}
+  .ct-ficha .fc-x{flex:none}
+  .ct-ff{gap:6px; padding:8px} .ct-ff .rp-btn{flex:1 1 0; padding:0 4px; font-size:12px; height:40px; line-height:1.15} .ct-ff svg{display:none} .ct-ff #fcFechar{margin:0}
+}
+@media(max-width:380px){ .ct-abas button{padding:0 3px; font-size:10.5px} }
 </style>
 </head>
 <body>
@@ -1003,11 +1093,22 @@ table.ec-fix{table-layout:fixed}
 
     <!-- Sub-tela: carteira -->
     <div id="repCartView" style="display:none">
-      <button class="rep-voltar" onclick="__repHome()">← Voltar</button>
-      <h2 class="rep-h2" id="repCartTit">Minha carteira <span class="rep-count" id="repCount"></span></h2>
-      <div class="rep-dica" id="repCartDica">Toque num cliente para atender.</div>
-      <label class="rep-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="repBusca" type="text" placeholder="Buscar cliente por nome, CNPJ ou cidade…" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <div id="repCarteira" class="rep-list"></div>
+      <div class="ct-root">
+        <div class="ct-tit"><button class="rep-voltar" onclick="__repHome()">← Voltar</button><h2 class="rep-h2" id="repCartTit">Minha carteira</h2></div>
+        <div class="ct-inds" id="ctInds"></div>
+        <div class="ct-av" id="ctAviso" style="display:none">O histórico de compras vem dos pedidos faturados no Syntech. Ele vai sendo preenchido conforme os faturamentos.</div>
+        <div class="ct-filtros" id="ctFiltros">
+          <label class="ct-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="repBusca" type="text" placeholder="Nome, razão social, CNPJ ou código" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          <button type="button" class="ct-mf" id="ctMf">Filtros</button>
+          <select id="ctCidade" aria-label="Cidade"></select><select id="ctUf" aria-label="UF"></select><select id="ctClasse" aria-label="Classificação comercial"></select><select id="ctSit" aria-label="Situação cadastral"></select>
+          <select id="ctOrdem" aria-label="Ordenar"><option value="nome">Ordenar: nome</option><option value="ultima">Ordenar: última compra</option><option value="pedidos">Ordenar: quantidade de pedidos</option><option value="valor">Ordenar: valor comprado</option></select>
+        </div>
+        <div class="ct-rola" id="ctRola">
+          <table class="ct-tb"><thead><tr><th class="ct-cod">Código<span class="ct-syn" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span></th><th class="ct-cli">Cliente</th><th class="ct-doc">CNPJ</th><th class="ct-cid">Cidade/UF</th><th class="ct-uc">Últ. compra<span class="ct-syn" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span></th><th class="ct-dias n">Dias sem</th><th class="ct-ped n">Pedidos</th><th class="ct-tot n">Total 12 meses</th><th class="ct-cla">Classificação</th><th class="ct-sit">Situação</th><th class="ct-ac n">Ações</th></tr></thead><tbody id="repCarteira"></tbody></table>
+          <div class="ct-maisw"><button type="button" class="rp-btn" id="ctMais" style="display:none">Mostrar mais clientes</button></div>
+        </div>
+        <div class="ct-rod"><span id="ctCont"></span><span class="ct-leg"><span class="ct-syn" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span> informação vinda do Syntech</span></div>
+      </div>
     </div>
     <!-- Sub-tela: montar pedido (1º passo) -->
     <div id="repMontar" style="display:none">
@@ -2665,11 +2766,11 @@ table.ec-fix{table-layout:fixed}
     host.innerHTML='<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Vendas dos últimos 6 meses">'+parts+'</svg>';
   }
   var REP_SUBS=["repHome","repCartView","repMontar","repNovoCli","repNovoOk","repPedidos","repCompart","repRecebidos","repRecebidoDet","repAvisos"];
-  function repMostrarSub(id){ REP_SUBS.forEach(function(s){ var e=document.getElementById(s); if(e) e.style.display=(s===id)?"block":"none"; }); try{ document.getElementById("repArea").scrollTop=0; }catch(e){} }
+  function repMostrarSub(id){ document.getElementById("repArea").classList.toggle("ct-on",id==="repCartView"); REP_SUBS.forEach(function(s){ var e=document.getElementById(s); if(e) e.style.display=(s===id)?"block":"none"; }); try{ document.getElementById("repArea").scrollTop=0; }catch(e){} }
   window.__repHome=function(){ repMostrarSub("repHome"); carregarRepVendas(); try{ contarRecebidos(); }catch(e){} };
-  window.__repEscolher=function(){ __repSecao("carteira"); };
+  window.__repEscolher=function(){ cartAbrir("pedido"); };
   window.__repSecao=function(sec){
-    if(sec==="carteira"){ document.getElementById("repCartTit").innerHTML='Minha carteira <span class="rep-count" id="repCount"></span>'; document.getElementById("repCartDica").textContent="Toque num cliente para montar o pedido dele."; var rb=document.getElementById("repBusca"); if(rb) rb.value=""; repMostrarSub("repCartView"); renderCarteira(REP_CLIENTES); return; }
+    if(sec==="carteira"){ cartAbrir("carteira"); return; }
     if(sec==="montar"){ repMostrarSub("repMontar"); return; }
     if(sec==="novo"){ ncLimpar(); repMostrarSub("repNovoCli"); return; }
     if(sec==="produtos"){ iniciarRepVerProdutos(); return; }
@@ -3087,35 +3188,106 @@ table.ec-fix{table-layout:fixed}
     __repSecao("compartilhar");
   };
 
-  // ---------- Ficha cadastral do cliente (SÓ CONSULTA) — a mesma janela serve Minha carteira, Novo pedido e Compartilhar catálogo ----------
+  // ---------- Ficha do cliente (SÓ CONSULTA) em abas — a mesma janela serve Minha carteira, Novo pedido e Compartilhar catálogo ----------
   var EYE_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-  function fecharFicha(){ var o=document.getElementById("fcBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); }
+  var ZAP_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>';
+  var CAR_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.1 2.1h2l2.7 12.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L22 7H5.1"/></svg>';
+  var SHR_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>';
+  var SYN_SVG='<span class="ct-syn" title="Vem do Syntech (somente leitura)" aria-label="Vem do Syntech"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>';
+  var CLASSES={recorrente:["Recorrente","#0F766E"],novo:["Novo","#2563eb"],ativo:["Ativo","#15803d"],inativo:["Inativo","#b45309"],sem_compras:["Sem compras","#94a3b8"],incompleto:["Histórico incompleto","#c2410c"]};
+  function histDe(c){ return c.historico||{classe:"incompleto",pedidos:0,total12m:0,ticket:0,frequenciaDias:null,primeira:"",ultima:"",diasSem:null}; }
+  function classeHtml(k,curto){ var x=CLASSES[k]||CLASSES.incompleto; return '<span class="ct-cl"><i style="background:'+x[1]+'"></i>'+(curto&&k==="incompleto"?"Incompleto":x[0])+'</span>'; }
+  // Situação CADASTRAL (não é a classificação comercial e não muda permissão nenhuma)
+  function sitCad(c){
+    if(c.bloqueado) return {k:"bloqueado",txt:"Bloqueado",cor:"#b91c1c"};
+    if(!String(c.cnpj||"").replace(/\D/g,"")) return {k:"semdoc",txt:"Sem CNPJ",cor:"#b91c1c"};
+    if(!docValido(c)) return {k:"docruim",txt:"CNPJ inválido",cor:"#b91c1c"};
+    if(!c.liberado) return {k:"analise",txt:"Em análise",cor:"#1d4ed8"};
+    return {k:"liberado",txt:"Liberado",cor:"#15803d"};
+  }
+  function cliPorId(id){ for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)) return REP_CLIENTES[i]; } return null; }
+  function zapNum(v){ var d=String(v||"").replace(/\D/g,""); if(d.length<10) return ""; return d.length<=11?"55"+d:d; }
+  function abrirZap(v){ var n=zapNum(v); if(!n){ toast("Esse cliente está sem WhatsApp no cadastro."); return; } window.open("https://wa.me/"+n,"_blank","noopener"); }
   function fcDataBr(s){ var m=String(s||"").match(/(\d{4})-(\d{2})-(\d{2})/); return m?(m[3]+"/"+m[2]+"/"+m[1]):""; }
+  var FICHA=null;
+  function fecharFicha(){ var o=document.getElementById("fcBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); FICHA=null; document.removeEventListener("keydown",fichaEsc); }
+  function fichaEsc(e){ if(e.key==="Escape") fecharFicha(); }
   window.__repFicha=function(id){
     fecharFicha();
+    var cli=cliPorId(id)||{};
+    FICHA={id:id,aba:"cad",f:null,h:null,erroF:"",erroH:"",aberto:{}};
     var o=document.createElement("div"); o.id="fcBg"; o.className="fc-bg";
-    o.innerHTML='<div class="fc-win" role="dialog" aria-modal="true"><div class="fc-h"><b>Ficha do cliente</b><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div><div class="fc-b" id="fcB"><div class="rep-vazio">Carregando…</div></div><div class="fc-f"><button type="button" class="rp-btn" id="fcFechar">Fechar</button></div></div>';
+    o.innerHTML='<div class="fc-win ct-ficha" role="dialog" aria-modal="true"><div class="fc-h"><div class="ct-fht"><b id="fcNome">'+esc(cli.nome||cli.fantasia||"Ficha do cliente")+'</b><span id="fcSub"></span></div><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div>'+
+      '<div class="ct-abas" id="fcAbas"></div><div class="fc-b" id="fcB"></div>'+
+      '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>Novo pedido</span></button></div></div>';
     document.body.appendChild(o);
     o.addEventListener("click",function(e){ if(e.target===o) fecharFicha(); });
+    document.addEventListener("keydown",fichaEsc);
     document.getElementById("fcX").addEventListener("click",fecharFicha);
     document.getElementById("fcFechar").addEventListener("click",fecharFicha);
-    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){
-      var b=document.getElementById("fcB"); if(!b) return;
-      if(!res.ok||!res.j.ok){ b.innerHTML='<div class="rep-vazio">'+esc(res.j.msg||"Não consegui abrir a ficha agora.")+'</div>'; return; }
-      var f=res.j, doc=fmtDocCli({cnpj:f.cnpj}), s=sitCli({bloqueado:f.bloqueado,cnpj:f.cnpj,liberado:f.liberado,tem_senha:f.tem_senha});
-      function it(k,v,full){ return '<div class="fc-it'+(full?' full':'')+'"><span class="fc-k">'+k+'</span><span class="fc-v'+(v?'':' vz')+'">'+(v?esc(v):'—')+'</span></div>'; }
-      var cepFmt=String(f.cep||"").replace(/\D/g,""); cepFmt=cepFmt.length===8?cepFmt.slice(0,5)+"-"+cepFmt.slice(5):f.cep;
-      var rua=[f.endereco, f.numero?("nº "+f.numero):"", f.complemento].filter(Boolean).join(", ");
-      var cid=[f.cidade,f.uf].filter(Boolean).join("/");
-      b.innerHTML=
-        '<div class="fc-sec"><h4>Identificação</h4><div class="fc-grid">'+it("Código no Syntech",f.codigo_erp)+it("CNPJ / CPF",doc||f.cnpj)+it("Razão social",f.razao_social,true)+it("Nome fantasia",f.fantasia,true)+it("Inscrição estadual",f.inscricao_estadual)+it("Nome do responsável",f.responsavel)+'</div></div>'+
-        '<div class="fc-sec"><h4>Contato</h4><div class="fc-grid">'+it("Telefone",f.telefone)+it("WhatsApp",f.whatsapp)+it("E-mail",f.email,true)+'</div></div>'+
-        '<div class="fc-sec"><h4>Endereço</h4><div class="fc-grid">'+it("Logradouro",rua,true)+it("Bairro",f.bairro)+it("CEP",cepFmt)+it("Cidade / UF",cid,true)+'</div></div>'+
-        '<div class="fc-sec"><h4>Comercial</h4><div class="fc-grid">'+it("Representante responsável",f.representante)+it("Tabela de preços",f.tabela_precos)+it("Condições de pagamento",f.condicoes_pagamento,true)+'</div></div>'+
-        '<div class="fc-sec"><h4>Acesso ao catálogo</h4><div class="fc-grid"><div class="fc-it full"><span class="fc-k">Situação</span><span class="fc-v"><span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></span></div></div></div>'+
-        '<div class="fc-sec"><h4>Cadastro</h4><div class="fc-grid">'+it("Cadastro criado em",fcDataBr(f.cadastrado_em))+it("Última atualização cadastral","")+'</div></div>';
-    }).catch(function(){ var b=document.getElementById("fcB"); if(b) b.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
+    document.getElementById("fcZap").addEventListener("click",function(){ var c=cliPorId(id)||{}; abrirZap((FICHA&&FICHA.f&&(FICHA.f.whatsapp||FICHA.f.telefone))||c.whatsapp); });
+    document.getElementById("fcShare").addEventListener("click",function(){ FICHA.aba="acesso"; fichaDesenhar(); });
+    document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id); });
+    fichaDesenhar();
+    var eu=FICHA;
+    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.f=res.j; else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
+    jget("/api/loja/rep-cliente-historico?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.h=res.j; else eu.erroH=res.j.msg||"Não consegui carregar o histórico agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroH="Sem conexão. Tente de novo."; fichaDesenhar(); });
   };
+  function fcIt(k,v,cls,syn){ return '<div class="fc-it'+(cls?' '+cls:'')+'"><span class="fc-k">'+k+(syn?SYN_SVG:'')+'</span><span class="fc-v'+(v?'':' vz')+'">'+(v?esc(v):'Não informado')+'</span></div>'; }
+  function fcSec(t,corpo){ return '<div class="fc-sec"><h4>'+t+'</h4><div class="fc-grid">'+corpo+'</div></div>'; }
+  function fichaDesenhar(){
+    if(!FICHA) return;
+    var c=cliPorId(FICHA.id)||{}, f=FICHA.f, s=sitCad(c);
+    document.getElementById("fcSub").textContent=[c.codigo_erp?("Código "+c.codigo_erp):"Sem código no Syntech",[c.cidade,c.uf].filter(Boolean).join("/"),s.txt].filter(Boolean).join(" · ");
+    document.getElementById("fcZap").disabled=!zapNum((f&&(f.whatsapp||f.telefone))||c.whatsapp);
+    var abas=[["cad","Cadastro"],["ped","Pedidos"],["his","Histórico de compras"],["acesso","Acesso ao catálogo"]];
+    var ab=document.getElementById("fcAbas");
+    ab.innerHTML=abas.map(function(a){ return '<button type="button" data-a="'+a[0]+'" class="'+(FICHA.aba===a[0]?'on':'')+'">'+a[1]+'</button>'; }).join("");
+    var bs=ab.querySelectorAll("button"); for(var i=0;i<bs.length;i++){ bs[i].addEventListener("click",function(){ FICHA.aba=this.getAttribute("data-a"); fichaDesenhar(); document.getElementById("fcB").scrollTop=0; }); }
+    var b=document.getElementById("fcB"), rolagem=b.scrollTop;
+    if(FICHA.aba==="cad"){
+      if(!f){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroF||"Carregando…")+'</div>'; return; }
+      var cep=String(f.cep||"").replace(/\D/g,""); cep=cep.length===8?cep.slice(0,5)+"-"+cep.slice(5):f.cep;
+      var rua=[f.endereco, f.numero?("nº "+f.numero):"", f.complemento].filter(Boolean).join(", ");
+      b.innerHTML=
+        fcSec("Identificação",fcIt("Código no Syntech",f.codigo_erp,"",true)+fcIt("CNPJ / CPF",fmtDocCli({cnpj:f.cnpj})||f.cnpj)+fcIt("Inscrição estadual",f.inscricao_estadual)+fcIt("Razão social",f.razao_social,"full")+fcIt("Nome fantasia",f.fantasia,"dois")+fcIt("Responsável",f.responsavel))+
+        fcSec("Contato",fcIt("Telefone",f.telefone)+fcIt("WhatsApp",f.whatsapp)+fcIt("E-mail",f.email))+
+        fcSec("Endereço",fcIt("Logradouro",rua,"dois")+fcIt("Bairro",f.bairro)+fcIt("CEP",cep)+fcIt("Cidade / UF",[f.cidade,f.uf].filter(Boolean).join("/"),"dois"))+
+        fcSec("Comercial",fcIt("Representante",f.representante)+fcIt("Tabela de preços",f.tabela_precos)+fcIt("Condições de pagamento",f.condicoes_pagamento)+fcIt("Cadastro criado em",fcDataBr(f.cadastrado_em)));
+    } else if(FICHA.aba==="ped"){
+      if(!FICHA.h){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroH||"Carregando…")+'</div>'; return; }
+      var ps=FICHA.h.pedidos||[];
+      if(!ps.length){ b.innerHTML='<div class="rep-vazio">Nenhum pedido deste cliente no catálogo nem faturado no Syntech.</div>'; return; }
+      b.innerHTML='<div class="ct-pw"><table class="ct-pt"><thead><tr><th>Número</th><th>Data</th><th class="n ct-h560">Peças</th><th class="n">Valor</th><th>Situação</th><th class="n">Itens</th></tr></thead><tbody>'+
+        ps.map(function(p,i){
+          var ab2=!!FICHA.aberto[i];
+          var linhas='<tr><td><b>'+esc(p.numero)+'</b>'+(p.syntech?SYN_SVG:'')+'</td><td>'+(fcDataBr(p.data)||"—")+'</td><td class="n ct-h560">'+p.pecas+'</td><td class="n">'+brl(p.valor)+'</td><td class="ct-q">'+esc(p.situacao)+'</td><td class="n"><button type="button" class="ct-ver" data-i="'+i+'">'+(ab2?"Fechar":"Ver")+'</button></td></tr>';
+          if(ab2) linhas+='<tr class="ct-its"><td colspan="6">'+((p.itens||[]).length?(p.itens.map(function(t){ return '<div><span>'+t.qtd+'× '+esc(t.produto||t.ref)+(t.descricao?' · '+esc(t.descricao):'')+(t.ref&&t.produto?' · '+esc(t.ref):'')+'</span><b>'+brl(t.qtd*t.valor_unit)+'</b></div>'; }).join("")):'<div>Sem itens detalhados.</div>')+'</td></tr>';
+          return linhas;
+        }).join("")+'</tbody></table></div>';
+      var vs=b.querySelectorAll(".ct-ver"); for(var v=0;v<vs.length;v++){ vs[v].addEventListener("click",function(){ var k=this.getAttribute("data-i"); FICHA.aberto[k]=!FICHA.aberto[k]; fichaDesenhar(); }); }
+      b.scrollTop=rolagem;
+    } else if(FICHA.aba==="his"){
+      if(!FICHA.h){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroH||"Carregando…")+'</div>'; return; }
+      var r=FICHA.h.resumo, tem=r.pedidos>0, aviso="";
+      if(r.classe==="incompleto") aviso='<div class="ct-av">O histórico deste cliente ainda não está completo, por isso ele não é classificado. Os números abaixo contam apenas o que já foi faturado no Syntech.</div>';
+      b.innerHTML=aviso+fcSec("Compras faturadas",
+        fcIt("Total nos últimos 12 meses",tem?brl(r.total12m):"","",true)+fcIt("Pedidos faturados",tem?String(r.pedidos):"","",true)+fcIt("Ticket médio",tem?brl(r.ticket):"","",true)+
+        fcIt("Frequência média",r.frequenciaDias!=null?("a cada "+r.frequenciaDias+" dias"):"","",true)+fcIt("Primeira compra",fcDataBr(r.primeira),"",true)+fcIt("Última compra",fcDataBr(r.ultima),"",true)+
+        fcIt("Dias sem comprar",r.diasSem!=null?String(r.diasSem):"","",true)+'<div class="fc-it"><span class="fc-k">Classificação comercial</span><span class="fc-v">'+classeHtml(r.classe)+'</span></div>');
+    } else {
+      var sc=sitCli(c), motivo="";
+      if(c.bloqueado) motivo="Cliente bloqueado. Fale com a Big Tricot.";
+      else if(!docValido(c)) motivo="Cadastro sem CNPJ válido. Fale com a Big Tricot para regularizar.";
+      else if(!c.liberado) motivo="O cadastro ainda está em análise.";
+      b.innerHTML=fcSec("Situação do acesso",'<div class="fc-it full"><span class="fc-v"><span class="ec-sit" style="color:'+sc.cor+'"><i style="background:'+sc.cor+'"></i>'+sc.txt+'</span></span></div>')+
+        '<div class="ct-opc"><div class="fc-sec"><h4>Catálogo de consulta</h4><p>Vê produtos e preços, sem login e sem fazer pedido.</p><button type="button" class="rp-btn" id="fcCons">Compartilhar consulta</button></div>'+
+        '<div class="fc-sec"><h4>Catálogo de pedidos</h4><p>'+esc(motivo||(c.tem_senha?"Entra com CNPJ e senha e monta o pedido.":"Na próxima tela você gera a senha provisória do cliente."))+'</p><button type="button" class="rp-btn pri" id="fcPedCat"'+(motivo?' disabled':'')+'>Compartilhar pedidos</button></div></div>';
+      var vai=function(modo){ var id=FICHA.id; fecharFicha(); WZ_PRESET={modo:modo,sel:id,step:3}; __repSecao("compartilhar"); };
+      document.getElementById("fcCons").addEventListener("click",function(){ vai("consulta"); });
+      document.getElementById("fcPedCat").addEventListener("click",function(){ if(!this.disabled) vai("pedido"); });
+    }
+  }
 
   // ---------- Avisos ----------
   function carregarAvisos(){
@@ -3159,39 +3331,101 @@ table.ec-fix{table-layout:fixed}
     var m=String(s||"").match(/(\d{4})-(\d{2})-(\d{2})/);
     return m ? (m[3]+"/"+m[2]+"/"+m[1]) : "";
   }
+  // ---------- Minha carteira: indicadores, filtros e tabela ----------
+  var CTR=cartNova("carteira");
+  function cartNova(modo){ return {modo:modo,q:"",cidade:"",uf:"",classe:"",sit:"",ordem:"nome",mais:200}; }
+  function cartAbrir(modo){
+    CTR=cartNova(modo);
+    document.getElementById("repCartTit").textContent=modo==="pedido"?"Escolha o cliente do pedido":"Minha carteira";
+    var q=document.getElementById("repBusca"); if(q) q.value="";
+    document.getElementById("ctFiltros").classList.remove("aberto");
+    repMostrarSub("repCartView"); cartAltura(); renderCarteira(REP_CLIENTES);
+  }
+  function cartAltura(){ var a=document.getElementById("repArea"), t=a&&a.querySelector(".rep-top"); if(t&&t.offsetHeight) a.style.setProperty("--rt",t.offsetHeight+"px"); }
+  window.addEventListener("resize",cartAltura);
   function renderCarteira(clientes){
     REP_CLIENTES=clientes||REP_CLIENTES;
-    document.getElementById("repCount").textContent="· "+REP_CLIENTES.length+" cliente"+(REP_CLIENTES.length===1?"":"s");
-    desenharCarteira();
+    cartOpcoes(); desenharCarteira();
+  }
+  function cartSelect(id,rotulo,opcoes,atual){
+    var e=document.getElementById(id);
+    e.innerHTML='<option value="">'+rotulo+'</option>'+opcoes.map(function(o){ return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>'; }).join("");
+    e.value=atual;
+  }
+  function cartOpcoes(){
+    var ufs={}, cids={};
+    REP_CLIENTES.forEach(function(c){ var u=String(c.uf||"").trim().toUpperCase(), m=String(c.cidade||"").trim().toUpperCase(); if(u) ufs[u]=1; if(m&&(!CTR.uf||u===CTR.uf)) cids[m]=1; });
+    if(CTR.cidade&&!cids[CTR.cidade]) CTR.cidade="";
+    cartSelect("ctCidade","Cidade: todas",Object.keys(cids).sort().map(function(x){ return [x,x]; }),CTR.cidade);
+    cartSelect("ctUf","UF",Object.keys(ufs).sort().map(function(x){ return [x,x]; }),CTR.uf);
+    cartSelect("ctClasse","Classificação: todas",Object.keys(CLASSES).map(function(k){ return [k,CLASSES[k][0]]; }),CTR.classe);
+    cartSelect("ctSit","Situação cadastral: todas",[["liberado","Liberado"],["analise","Em análise"],["bloqueado","Bloqueado"],["semdoc","Sem CNPJ"],["docruim","CNPJ inválido"]],CTR.sit);
+    document.getElementById("ctOrdem").value=CTR.ordem;
+  }
+  function cartFiltrados(){
+    var termo=CTR.q.trim().toLowerCase(), dig=termo.replace(/\D/g,"");
+    var l=REP_CLIENTES.filter(function(c){
+      if(CTR.classe&&histDe(c).classe!==CTR.classe) return false;
+      if(CTR.sit&&sitCad(c).k!==CTR.sit) return false;
+      if(CTR.uf&&String(c.uf||"").trim().toUpperCase()!==CTR.uf) return false;
+      if(CTR.cidade&&String(c.cidade||"").trim().toUpperCase()!==CTR.cidade) return false;
+      if(!termo) return true;
+      var txt=((c.nome||"")+" "+(c.fantasia||"")+" "+(c.razao_social||"")+" "+(c.codigo_erp||"")+" "+(c.cidade||"")+" "+(c.uf||"")).toLowerCase();
+      return txt.indexOf(termo)>=0 || (dig.length>=3 && /^[\d.\/\- ]+$/.test(termo) && String(c.cnpj||"").replace(/\D/g,"").indexOf(dig)>=0);
+    });
+    var nome=function(c){ return String(c.nome||c.fantasia||""); };
+    l.sort(function(a,b){
+      var ha=histDe(a), hb=histDe(b), d=0;
+      if(CTR.ordem==="ultima") d=String(hb.ultima||"").localeCompare(String(ha.ultima||""));
+      else if(CTR.ordem==="pedidos") d=(hb.pedidos||0)-(ha.pedidos||0);
+      else if(CTR.ordem==="valor") d=(hb.total12m||0)-(ha.total12m||0);
+      return d||nome(a).localeCompare(nome(b),"pt-BR");
+    });
+    return l;
   }
   function desenharCarteira(){
-    var termo=(document.getElementById("repBusca").value||"").trim().toLowerCase();
-    var dig=termo.replace(/\D/g,"");
-    var box=document.getElementById("repCarteira");
-    if(!REP_CLIENTES.length){ box.innerHTML='<div class="rep-vazio">Você ainda não tem clientes na carteira. Fale com a Big Tricot.</div>'; return; }
-    var lista=REP_CLIENTES.filter(function(c){
-      if(!termo) return true;
-      var nome=(c.nome||c.fantasia||"").toLowerCase();
-      var cid=((c.cidade||"")+" "+(c.uf||"")).toLowerCase();
-      var cnpjD=String(c.cnpj||"").replace(/\D/g,"");
-      return nome.indexOf(termo)>=0 || cid.indexOf(termo)>=0 || (dig.length>=2 && cnpjD.indexOf(dig)>=0);
-    });
-    if(!lista.length){ box.innerHTML='<div class="rep-vazio">Nenhum cliente encontrado para “'+esc(termo)+'”.</div>'; return; }
-    var calSvg='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
-    box.innerHTML=lista.map(function(c){
-      var cidade=[c.cidade,c.uf].filter(Boolean).join("/");
-      var chip = c.bloqueado ? '<span class="rep-chip block">● Bloqueado</span>'
-        : c.liberado ? '<span class="rep-chip ok">● Liberado</span>'
-        : '<span class="rep-chip wait">● Em análise</span>';
-      var dt=fmtDataCurta(c.ultimo_pedido);
-      var ped=dt ? ('<div class="ped">'+calSvg+'Último pedido: <b>'+dt+'</b></div>')
-                 : '<div class="ped">'+calSvg+'Sem pedidos ainda</div>';
-      return '<div class="rp-rowwrap"><button class="rep-row" onclick="__repCliente(\''+esc(c.id)+'\')">'+
-        '<div class="ri"><div class="nm">'+esc(c.nome||c.fantasia||"(sem nome)")+'</div>'+
-        '<div class="sub">'+(c.cnpj?esc(c.cnpj):'sem CNPJ')+(cidade?' · '+esc(cidade):'')+'</div>'+ped+'</div>'+
-        '<div class="rr">'+chip+'<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></button>'+'<button type="button" class="rp-eye" title="Ver ficha do cliente" aria-label="Ver ficha do cliente" onclick="__repFicha(\''+esc(c.id)+'\')">'+EYE_SVG+'</button>'+'</div>';
-    }).join("");
+    var cont={recorrente:0,novo:0,inativo:0,sem_compras:0,incompleto:0}, faturou=false;
+    REP_CLIENTES.forEach(function(c){ var h=histDe(c); if(cont[h.classe]!=null) cont[h.classe]++; if(h.pedidos>0) faturou=true; });
+    var inds=[["","Total de clientes",REP_CLIENTES.length,"#17253F"],["recorrente","Recorrentes",cont.recorrente,"#0F766E"],["novo","Novos",cont.novo,"#2563eb"],["inativo","Inativos",cont.inativo,"#b45309"],["sem_compras","Sem compras",cont.sem_compras,"#94a3b8"],["incompleto","Histórico incompleto",cont.incompleto,"#c2410c"]];
+    var k=document.getElementById("ctInds");
+    k.innerHTML=inds.map(function(i){ return '<button type="button" class="ct-k'+(CTR.classe===i[0]?' on':'')+'" data-c="'+i[0]+'" style="border-left-color:'+i[3]+'"><span>'+i[1]+'</span><b>'+i[2]+'</b></button>'; }).join("");
+    var bk=k.querySelectorAll(".ct-k"); for(var a=0;a<bk.length;a++){ bk[a].addEventListener("click",function(){ CTR.classe=this.getAttribute("data-c"); CTR.mais=200; document.getElementById("ctClasse").value=CTR.classe; desenharCarteira(); document.getElementById("ctRola").scrollTop=0; }); }
+    document.getElementById("ctAviso").style.display=(REP_CLIENTES.length&&!faturou)?"block":"none";
+    var lista=cartFiltrados(), parte=lista.slice(0,CTR.mais), tb=document.getElementById("repCarteira");
+    tb.innerHTML=parte.length?parte.map(function(c){
+      var h=histDe(c), s=sitCad(c), doc=fmtDocCli(c), crua=String(c.cnpj||"").trim(), cid=[c.cidade,c.uf].filter(Boolean).join("/");
+      var nome=c.nome||c.fantasia||"(sem nome)", vz='<span class="ct-vz">—</span>', mostra=h.pedidos>0||h.classe==="sem_compras";
+      var docHtml=doc&&docValido(c)?esc(doc):(crua?'<span class="ct-ruim">'+esc(crua)+'</span>':vz);
+      return '<tr data-id="'+esc(c.id)+'"><td class="ct-cod">'+(c.codigo_erp?esc(c.codigo_erp):vz)+'</td>'+
+        '<td class="ct-cli"><div class="ct-nm" title="'+esc(nome)+'">'+esc(nome)+'</div><div class="ct-sm ct-sm1">'+docHtml+'</div><div class="ct-sm ct-sm2">'+esc(cid||"Sem cidade")+' · <span style="color:'+s.cor+'">'+s.txt+'</span></div></td>'+
+        '<td class="ct-doc">'+docHtml+'</td><td class="ct-cid" title="'+esc(cid)+'">'+(cid?esc(cid):vz)+'</td>'+
+        '<td class="ct-uc">'+(fcDataBr(h.ultima)||vz)+'</td><td class="ct-dias n">'+(h.diasSem!=null?h.diasSem:vz)+'</td>'+
+        '<td class="ct-ped n">'+(mostra?h.pedidos:vz)+'</td><td class="ct-tot n">'+(mostra?brl(h.total12m):vz)+'</td>'+
+        '<td class="ct-cla">'+classeHtml(h.classe,true)+'</td><td class="ct-sit"><span class="ct-cl" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></td>'+
+        '<td class="ct-ac"><div><button type="button" class="ct-b" data-ac="ficha" title="Ver ficha do cliente" aria-label="Ver ficha do cliente">'+EYE_SVG+'</button><button type="button" class="ct-b" data-ac="zap" title="WhatsApp" aria-label="WhatsApp"'+(zapNum(c.whatsapp)?'':' disabled')+'>'+ZAP_SVG+'</button><button type="button" class="ct-b pri" data-ac="pedido" title="Novo pedido" aria-label="Novo pedido">'+CAR_SVG+'</button></div></td></tr>';
+    }).join(""):'<tr class="ct-nada"><td colspan="11">'+(REP_CLIENTES.length?"Nenhum cliente encontrado com esses filtros.":"Você ainda não tem clientes na carteira. Fale com a Big Tricot.")+'</td></tr>';
+    document.getElementById("ctMais").style.display=lista.length>parte.length?"inline-flex":"none";
+    document.getElementById("ctCont").textContent="Mostrando "+parte.length+" de "+lista.length+(lista.length!==REP_CLIENTES.length?" (carteira: "+REP_CLIENTES.length+")":" clientes");
   }
+  function cartLigar(){
+    var q=function(id){ return document.getElementById(id); };
+    if(!q("ctInds")) return;
+    var muda=function(){ CTR.mais=200; desenharCarteira(); q("ctRola").scrollTop=0; };
+    q("repBusca").addEventListener("input",function(){ CTR.q=this.value; muda(); });
+    q("ctCidade").addEventListener("change",function(){ CTR.cidade=this.value; muda(); });
+    q("ctUf").addEventListener("change",function(){ CTR.uf=this.value; cartOpcoes(); muda(); });
+    q("ctClasse").addEventListener("change",function(){ CTR.classe=this.value; muda(); });
+    q("ctSit").addEventListener("change",function(){ CTR.sit=this.value; muda(); });
+    q("ctOrdem").addEventListener("change",function(){ CTR.ordem=this.value; muda(); });
+    q("ctMf").addEventListener("click",function(){ q("ctFiltros").classList.toggle("aberto"); });
+    q("ctMais").addEventListener("click",function(){ CTR.mais+=200; desenharCarteira(); });
+    q("repCarteira").addEventListener("click",function(e){
+      var tr=e.target.closest("tr[data-id]"); if(!tr) return;
+      var id=tr.getAttribute("data-id"), bt=e.target.closest(".ct-b"), ac=bt?bt.getAttribute("data-ac"):(CTR.modo==="pedido"?"pedido":"ficha");
+      if(ac==="ficha") __repFicha(id); else if(ac==="zap"){ var c=cliPorId(id); abrirZap(c&&c.whatsapp); } else __repCliente(id);
+    });
+  }
+  setTimeout(cartLigar,0);
   // ---- Meus pedidos do representante (em espera + enviados) ----
   function carregarRepPedidos(){
     var box=document.getElementById("repPedLista");
@@ -3559,7 +3793,6 @@ table.ec-fix{table-layout:fixed}
   document.getElementById("ncVoltar").addEventListener("click",function(){ if(WZ_SALVO) voltarAoWizard(null); else __repHome(); });
   (function(){ var f=document.getElementById("ncForm"); if(f) f.addEventListener("submit",function(e){ e.preventDefault(); }); })();
   document.getElementById("rnReceita").addEventListener("click",repPuxarReceita);
-  document.getElementById("repBusca").addEventListener("input",desenharCarteira);
   // Tela de sucesso do cadastro: seguir pro pedido ou voltar ao menu.
   document.getElementById("repOkPedido").addEventListener("click",function(){
     var cli=null, dig=String(REP_NOVO_CNPJ||"").replace(/\D/g,"");
