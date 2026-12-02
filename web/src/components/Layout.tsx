@@ -243,15 +243,9 @@ const GRUPOS: MenuGrupo[] = [
       // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram do menu).
       { to: "/reposicao", icon: "📦", label: "Reposição", page: "pedidos", orFunc: "estoque.criar_reposicao" },
       // MATÉRIA-PRIMA (antes dentro do PCP): fios + materiais + entrada/saída.
-      {
-        icon: "🧱", label: "Matéria-prima", page: "estoque", children: [
-          { to: "/fio-por-cor", icon: "🧵", label: "Estoque de fios", page: "estoque" },
-          // Tela dedicada de movimentação: botões Entrada (verde) / Saída (vermelho) por item + QR.
-          { to: "/estoque-materiais", icon: "📦", label: "Entrada / Saída de materiais", page: "estoque" },
-          // Materiais = tela única (estoque + cadastro). Submenu dinâmico: Fios + insumos + Compras.
-          { to: "/cadastros?aba=materiais", icon: "🧷", label: "Materiais (estoque + cadastro)", page: "cadastros", dyn: "materiais", children: [] },
-        ],
-      },
+      // MATÉRIA-PRIMA UNIFICADA: uma entrada só, com abas (Estoque de fios · Entrada/Saída · Materiais e compras).
+      // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram deste menu).
+      { to: "/materia-prima", icon: "🧱", label: "Matéria-prima", pages: ["estoque", "cadastros"] },
     ],
   },
   {
@@ -803,7 +797,7 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
 // Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
 // é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
-const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
 const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
