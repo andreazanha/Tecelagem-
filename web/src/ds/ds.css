@@ -528,7 +528,7 @@
 
 /* TELA DE LISTA COM BARRA FIXA: página com altura da janela; cabeçalho/indicadores/filtros ficam parados, rola SÓ a lista
    (.ds-fx-scroll) e a barra de ações (.ds-actbar) fica sempre visível no rodapé. */
-.ds-fx{ display:flex; flex-direction:column; height:calc(100vh - 150px); min-height:480px; }
+.ds-fx{ display:flex; flex-direction:column; height:calc(100vh - 150px - var(--ds-fx-sub,0px)); min-height:480px; }
 .ds-fx > *{ flex:none; }
 .ds-fx > .ds-fx-tab{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
 .ds-fx-tab .ds-fx-scroll{ flex:1 1 auto; min-height:0; overflow:auto; }
