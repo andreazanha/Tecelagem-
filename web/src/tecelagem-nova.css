@@ -612,3 +612,50 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv-menu-up{ position:absolute; bottom:34px; right:0; min-width:230px; background:#fff; border:1px solid var(--line); border-radius:8px; box-shadow:0 -10px 28px rgba(18,28,48,.18); padding:4px 0; z-index:70; }
 .tnv-menu-up button{ display:block; width:100%; text-align:left; background:none; border:0; padding:8px 14px; font:inherit; font-size:13px; color:var(--ink); cursor:pointer; }
 .tnv-menu-up button:hover{ background:var(--ground); }
+
+/* ───── Matéria-prima: abas dentro da faixa + Estoque de fios ───── */
+.tnv-ftabs{ display:flex; gap:6px; margin-left:14px; min-width:0; overflow-x:auto; scrollbar-width:none; }
+.tnv-ftbtn{ white-space:nowrap; }
+.tnv-ftbtn.on,.tnv-ftbtn.on:hover{ background:var(--teal); border-color:var(--teal); color:#fff; }
+.tnv-so-faixa{ margin-bottom:10px; } .tnv-so-faixa .tnv-faixa{ border-radius:9px; }
+.tnv-ki-fixo{ cursor:default; } .tnv-ki-fixo:hover{ background:transparent; }
+.tnv-sel{ height:34px; border:1px solid var(--line); border-radius:7px; background:var(--surface); padding:0 10px; font:inherit; font-size:13px; font-weight:600; color:var(--ink); max-width:230px; }
+.tnv-tools .tnv-fsp{ flex:1; }
+.tnv-tbtn:disabled{ opacity:.5; cursor:default; }
+.tnv-fios{ width:100%; }
+.tnv-fios col.c-cod{ width:200px; } .tnv-fios col.c-saldo{ width:170px; } .tnv-fios col.c-ac{ width:318px; }
+.tnv-fios th.r,.tnv-fios td.r{ text-align:right; } .tnv-fios th.c{ text-align:center; }
+.tnv-fios tbody tr{ cursor:default; }
+.tnv-fios tbody td{ height:34px; white-space:nowrap; text-overflow:ellipsis; }
+.tnv-fios tbody tr.tnv-grupo,.tnv-fios tbody tr.tnv-grupo:hover{ background:var(--grph); }
+.tnv-fios tbody tr.tnv-grupo td{ height:30px; font-size:12.5px; color:var(--navy); text-transform:uppercase; letter-spacing:.03em; }
+.tnv-fios tr.tnv-grupo span{ margin-left:12px; font-size:12px; color:var(--muted); text-transform:none; letter-spacing:0; }
+.tnv-amostra{ display:inline-block; width:18px; height:18px; border-radius:50%; border:1px solid #0000002e; margin-right:10px; vertical-align:-4px; background-size:cover; background-position:center; }
+.tnv-amostra.vazia{ border:1px dashed #b9c3d1; background:var(--raised); }
+/* a página cabe na janela: só a tabela rola */
+.content:has(.tnv-pg-fios){ overflow:hidden; padding-bottom:6px; }
+.tnv-app.tnv-pg-fios{ height:100%; min-height:0; }
+.tnv-fios tbody td.tnv-saldo.pos,.rj-tb td.tnv-saldo.pos{ color:var(--ds-green); font-weight:700; }
+.tnv-fios tbody td.tnv-saldo.zero,.rj-tb td.tnv-saldo.zero{ color:var(--ds-red); font-weight:700; }
+.tnv-acts3{ display:grid; grid-template-columns:repeat(3,92px); gap:6px; justify-content:center; }
+.tnv-acts3 .tnv-ab{ width:92px; height:26px; padding:0; }
+.rj.tnv-rj-peq{ width:min(440px,96vw); height:auto; max-height:94vh; }
+.rj.tnv-rj-med{ width:min(620px,96vw); height:min(560px,94vh); }
+.tnv-rj-nota{ margin:0 0 10px; font-size:13px; color:var(--ds-muted); } .tnv-rj-nota b{ color:var(--ds-ink); }
+@media (max-width:760px){
+  .tnv-sel{ flex:1 1 140px; max-width:none; }
+  .tnv-tools .tnv-fsp{ display:none; }
+  .tnv-ftabs{ margin-left:0; flex:1 1 100%; }
+  /* sem a coluna Código as células andam uma posição: 2ª = saldo, 3ª = ações */
+  .tnv-fios col.c-cod{ width:62px; } .tnv-fios col.c-saldo{ width:186px; } .tnv-fios col.c-ac{ width:0; }
+  .tnv-k4 .tnv-ki{ flex:1 1 0; min-width:0; padding:8px 3px; text-align:center; } .tnv-k4 .kn{ font-size:17px; } .tnv-k4 .kl{ font-size:10px; line-height:1.2; }
+  .tnv-ftabs .tnv-ftbtn{ padding:0 8px; font-size:12px; }
+  .content:has(.tnv-pg-fios){ overflow:auto; }
+  .tnv-app.tnv-pg-fios{ height:auto; }
+  .tnv-pg-fios .tnv-foot span:last-child{ display:none; }
+  .tnv-amostra{ width:13px; height:13px; margin-right:6px; vertical-align:-2px; }
+  .tnv-fios thead th:nth-child(2),.tnv-fios tbody tr:not(.tnv-grupo) td:nth-child(2){ display:none; }
+  .tnv-fios thead th,.tnv-fios tbody td{ padding:0 6px; }
+  .tnv-grid.tnv-fios thead th{ font-size:10px; letter-spacing:0; padding:0 4px; }
+  .tnv-acts3{ grid-template-columns:repeat(3,55px); gap:3px; } .tnv-acts3 .tnv-ab{ width:55px; font-size:11px; }
+}

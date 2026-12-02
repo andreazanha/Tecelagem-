@@ -31,7 +31,6 @@ import { Corte } from "./pages/Corte";
 import { Costura } from "./pages/Costura";
 import { Revisao } from "./pages/Revisao";
 import { Estoque } from "./pages/Estoque";
-import { FioPorCor } from "./pages/FioPorCor";
 import { MateriaPrima } from "./pages/MateriaPrima";
 import { EstoqueMateriais } from "./pages/EstoqueMateriais";
 import { EstoqueScan } from "./pages/EstoqueScan";
@@ -267,7 +266,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/revisao" element={<Protegido page="revisao"><Revisao /></Protegido>} />
           <Route path="/estoque" element={<Protegido page="estoque"><Estoque /></Protegido>} />
           <Route path="/materia-prima" element={<Protegido><MateriaPrima /></Protegido>} />
-          <Route path="/fio-por-cor" element={<Protegido page="estoque"><FioPorCor /></Protegido>} />
+          <Route path="/fio-por-cor" element={<Navigate to="/materia-prima?t=fios" replace />} />
           <Route path="/estoque-materiais" element={<Protegido page="estoque"><EstoqueMateriais /></Protegido>} />
           <Route path="/estoque-scan" element={<Protegido page="estoque"><EstoqueScan /></Protegido>} />
           <Route path="/relatorio-vendas" element={<Protegido page="todos-pedidos"><RelatorioVendas /></Protegido>} />
