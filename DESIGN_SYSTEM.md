@@ -144,5 +144,8 @@ Todo campo, coluna ou cabeçalho cuja informação é **lida do Syntech** (códi
 ## Campo com pesquisa (`.ds-combo`)
 `.ds-search` + lista `.ds-combo-l` (botões com código em negrito e nome; clique escolhe, Enter pega o primeiro, Esc fecha). Usado em Impressão de etiquetas › Pedidos.
 
+## Conversa no celular (`.at-m*`, `.ds-aviso-msg`)
+Até 759px: cabeçalho de uma linha (voltar, foto, nome com reticências, três pontos), só as mensagens rolam, campo fixo até 4 linhas. Aviso de mensagem: faixa pequena dentro do fluxo, nunca flutuando sobre a conversa.
+
 ## Painel ao lado (`.ds-lado*`)
 Painel fixo à direita que divide a tela com o sistema (hoje: Catálogo Interno, `components/CatalogoLado.tsx`). Barra azul-marinho com ações, divisória arrastável, estados: lado a lado, minimizado (aba vertical), tela inteira. `body.ds-com-lado #root` encolhe o sistema. Tela menor que 1000px: abre inteiro. Troca de modo no topo: `.ds-lado-seg` (botões com `aria-selected`; o ativo fica branco), hoje Equipe | Representante.

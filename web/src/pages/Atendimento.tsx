@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
@@ -159,6 +159,33 @@ function IcoAt({ n, size = 18 }: { n: string; size?: number }) {
 }
 
 // ── Página do robô de atendimento ────────────────────────────────────────────────
+// CELULAR: a conversa acompanha a área realmente visível (barras do navegador e teclado), para o cabeçalho e o campo
+// de mensagem ficarem sempre na tela. No computador não faz nada.
+const CELULAR = "(max-width: 759.98px)";
+function useTelaDoCelular() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let cheia = vv.height;
+    const ajustar = () => {
+      const el = ref.current; if (!el) return;
+      if (!window.matchMedia(CELULAR).matches) { el.style.removeProperty("--at-vvh"); el.style.removeProperty("--at-vvt"); el.classList.remove("teclado"); return; }
+      const msgs = el.querySelector<HTMLElement>(".at-msgs");
+      const noFim = !!msgs && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+      cheia = Math.max(cheia, vv.height);
+      el.style.setProperty("--at-vvh", Math.round(vv.height) + "px");
+      el.style.setProperty("--at-vvt", Math.round(vv.offsetTop) + "px");
+      el.classList.toggle("teclado", cheia - vv.height > 150);
+      if (msgs && noFim) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
+    };
+    ajustar();
+    vv.addEventListener("resize", ajustar); vv.addEventListener("scroll", ajustar); window.addEventListener("resize", ajustar);
+    return () => { vv.removeEventListener("resize", ajustar); vv.removeEventListener("scroll", ajustar); window.removeEventListener("resize", ajustar); };
+  }, []);
+  return ref;
+}
+
 export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; onCrmTab?: (t: "inbox" | "funil") => void } = {}) {
   const [board, setBoard] = useState<AtendBoard | null>(null);
   const [abrir, setAbrir] = useState<string | null>(null);
@@ -606,7 +633,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
       ultimoInRef.current = maxIn;
       if (!mudoRef.current) tocarDing();
       const nova = board.conversas.find((c) => (c.ultima_in_em || "") === maxIn);
-      if (nova) { setToastMsg(nova); if (toastTimer.current) clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToastMsg(null), 9000); }
+      if (nova && nova.id !== abrir) { setToastMsg(nova); if (toastTimer.current) clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToastMsg(null), 9000); }
     }
   }, [board]);
 
@@ -648,9 +675,23 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     for (const id of Array.from(alertadosRef.current)) if (!ids.has(id)) alertadosRef.current.delete(id);
   }, [board]);
 
+  // Celular: aviso pequeno, dentro do fluxo da tela (nunca por cima da conversa, dos botões ou do campo).
+  const doAlerta = alerta && alerta.id !== abrir ? alerta : null;
+  const avisar = doAlerta || (toastMsg && toastMsg.id !== abrir ? toastMsg : null);
+  const avisoCel = avisar ? (
+    <div className="ds-aviso-msg" role="status">
+      <button type="button" className="ds-aviso-abrir" onClick={() => { setAbrir(avisar.id); setAlerta(null); setToastMsg(null); }}>
+        <b>{avisar.nome || avisar.contato_nome || telBonito(avisar.telefone)}</b>
+        <span>{doAlerta ? "Precisa de um atendente" : extrairIaNota(avisar.ultima_msg || "").visivel || "Mensagem nova"}</span>
+      </button>
+      <button type="button" className="ds-aviso-x" aria-label="Dispensar aviso" onClick={() => { if (doAlerta) setAlerta(null); else setToastMsg(null); }}>×</button>
+    </div>
+  ) : null;
+
   return (
-    <div className="quadro-page" style={{ maxWidth: "none" }}>
-      {alerta && (
+    <div className="quadro-page at-central-wa" style={{ maxWidth: "none" }}>
+      {!wide && !abrir && avisoCel}
+      {wide && alerta && alerta.id !== abrir && (
         <div onClick={() => { setAbrir(alerta.id); setAlerta(null); }} style={{ position: "fixed", top: 16, right: 16, zIndex: 200, background: "#dc2626", color: "#fff", borderRadius: 12, padding: "12px 16px", boxShadow: "0 10px 30px #0006", cursor: "pointer", maxWidth: 320, animation: "atpulse 1s ease-in-out infinite" }}>
           <div style={{ fontWeight: 800, fontSize: 14 }}>🔔 Atendimento humano!</div>
           <div style={{ fontSize: 13, marginTop: 2 }}>{alerta.nome || alerta.contato_nome || telBonito(alerta.telefone)} precisa de um atendente.</div>
@@ -658,7 +699,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </div>
       )}
       {/* AVISO GRANDE de mensagem nova (bem mais evidente que o pontinho) — some sozinho. */}
-      {toastMsg && (
+      {wide && toastMsg && toastMsg.id !== abrir && (
         <div onClick={() => { setAbrir(toastMsg.id); setToastMsg(null); }}
           style={{ position: "fixed", top: 18, left: "50%", transform: "translateX(-50%)", zIndex: 210, background: "#16a34a", color: "#fff", borderRadius: 14, padding: "13px 20px", boxShadow: "0 12px 34px #0007", cursor: "pointer", maxWidth: "92vw", display: "flex", alignItems: "center", gap: 12, animation: "atToastIn .25s ease-out" }}>
           {(() => {
@@ -865,7 +906,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </div>
       )}
       {reservasOpen && <ReservasModal onFechar={() => setReservasOpen(false)} />}
-      {abrir && <ConversaModal id={abrir} onFechar={() => setAbrir(null)} onMudou={recarregar} />}
+      {abrir && <ConversaModal key={abrir} id={abrir} onFechar={() => setAbrir(null)} onMudou={recarregar} aviso={!wide ? avisoCel : null} />}
       {cfgOpen && <ConfigZapi onFechar={() => setCfgOpen(false)} onMudou={checarConexao} />}
     </div>
   );
@@ -1487,7 +1528,9 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
 
 
 // ── Conversa (thread estilo WhatsApp + contexto + ações do atendente) ──────────────
-export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar: () => void; onMudou: () => void }) {
+export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; onFechar: () => void; onMudou: () => void; aviso?: ReactNode }) {
+  const [menuCel, setMenuCel] = useState(false); // menu de três pontos do cabeçalho no celular
+  const janela = useTelaDoCelular();
   const [d, setD] = useState<AtendConversaDetalhe | null>(null);
   const [texto, setTexto] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2014,10 +2057,11 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   }, [humano, bloqueado]);
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card at-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={janela} className="modal-card at-modal" onClick={(e) => e.stopPropagation()}>
         <div className="at-thd">
+          <button type="button" className="at-m at-m-voltar" onClick={onFechar} aria-label="Voltar para as conversas"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg></button>
           <div className="at-av" style={fotoPerfil ? { backgroundImage: `url(${fotoPerfil})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{fotoPerfil ? "" : iniciais(d?.nome || d?.contato_nome || d?.telefone)}</div>
-          <div className="info">
+          <div className="info" onClick={() => { if (window.matchMedia(CELULAR).matches) setCtxOpen(true); }}>
             <div className="nm">{d?.nome || d?.contato_nome || (d ? telBonito(d.telefone) : "…")}</div>
             <div className="sub">{d ? telBonito(d.telefone) : ""}{d?.cidade ? ` · ${d.cidade}/${d.uf || ""}` : ""}</div>
           </div>
@@ -2032,7 +2076,21 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
           {/* Celular: abre os "Dados coletados" (vendedor, funil, ações) numa aba que desliza. */}
           <button className="at-thd-info" onClick={() => setCtxOpen(true)} title="Dados do cliente" aria-label="Dados do cliente">ℹ️</button>
           <button className="modal-x" onClick={onFechar}>✕</button>
+          {/* Celular: as ações secundárias ficam no menu de três pontos. */}
+          <div className="at-m at-m-mais">
+            <button type="button" onClick={() => setMenuCel((v) => !v)} aria-label="Mais opções" aria-expanded={menuCel}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></button>
+            {menuCel && (<>
+              <div className="at-m-fundo" onClick={() => setMenuCel(false)} />
+              <div className="at-m-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenuCel(false); setCtxOpen(true); }}>Dados do cliente e ações</button>
+                {podeFuncao(getUser(), "pedido.criar") && <button type="button" role="menuitem" onClick={() => { setMenuCel(false); abrirCatalogoInterno().then((erro) => { if (erro) dialog.erro("Catálogo Interno", erro); }); }}>Abrir o catálogo</button>}
+                {humano && d && d.coluna !== "efetuou-pedido" && <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenuCel(false); moverColuna("efetuou-pedido"); }}>Cliente comprou (Efetuou pedido)</button>}
+                {d && <p>Etapa: {d.coluna.replace(/-/g, " ")}{bloqueado ? " · mensagens bloqueadas" : ""}</p>}
+              </div>
+            </>)}
+          </div>
         </div>
+        {aviso}
 
         <div className="at-body">
           <div className="at-msgs">
@@ -2314,7 +2372,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
         <div className="at-compose" style={{ position: "relative" }}>
           {/* Prévia do anexo (foto colada ou escolhida) com legenda antes de enviar */}
           {anexo && (
-            <div style={{ position: "absolute", left: 8, right: 8, bottom: "100%", marginBottom: 8, background: "var(--card,#fff)", border: "1px solid var(--line,#e2e8f0)", borderRadius: 12, boxShadow: "0 12px 32px #0002", padding: 12, zIndex: 26 }}>
+            <div className="at-anexo-previa" style={{ position: "absolute", left: 8, right: 8, bottom: "100%", marginBottom: 8, background: "var(--card,#fff)", border: "1px solid var(--line,#e2e8f0)", borderRadius: 12, boxShadow: "0 12px 32px #0002", padding: 12, zIndex: 26 }}>
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                 {anexo.ehImg
                   ? <img src={anexo.url} alt="prévia" style={{ maxWidth: 130, maxHeight: 130, borderRadius: 8, objectFit: "cover" }} />
@@ -2402,7 +2460,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
           {/* Input de arquivo ÚNICO — fica sempre no DOM pra os dois modos (robô e humano) acionarem. */}
           <input ref={arqRef} type="file" multiple accept="image/*,audio/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.xml,.csv,.txt,.zip,text/xml,application/xml" style={{ display: "none" }} onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length === 1) escolherAnexo(fs[0]); else if (fs.length > 1) enviarVarios(fs); e.currentTarget.value = ""; }} />
           {/* Alternar: falar com o CLIENTE (WhatsApp) ou deixar NOTA INTERNA (só a equipe vê) */}
-          <div style={{ flexBasis: "100%", display: "flex", gap: 6, marginBottom: 4 }}>
+          <div className="at-modos" style={{ flexBasis: "100%", display: "flex", gap: 6, marginBottom: 4 }}>
             <button className="at-modo-pill" style={modo === "cliente" ? { background: "#25d366", color: "#fff", borderColor: "#25d366" } : {}} onClick={() => setModo("cliente")}>💬 Cliente</button>
             {podeFuncao(getUser(), "crm.nota") && <button className="at-modo-pill" style={modo === "interno" ? { background: "#f59e0b", color: "#fff", borderColor: "#f59e0b" } : {}} onClick={() => setModo("interno")}>📝 Nota interna</button>}
           </div>
@@ -2437,7 +2495,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
                   </>)}
                 </div>
                 {/* Emojis (😊): abre um painel pra clicar, como no WhatsApp do computador. */}
-                <div style={{ position: "relative", flex: "0 0 auto" }}>
+                <div className="at-emoji" style={{ position: "relative", flex: "0 0 auto" }}>
                   <button className="at-send" style={{ background: emojiOpen ? "rgba(0,128,105,.12)" : "transparent" }} disabled={busy} onClick={() => setEmojiOpen((v) => !v)} title="Emojis">
                     <svg viewBox="0 0 24 24" width="23" height="23" fill="#54656f"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 18a8 8 0 110-16 8 8 0 010 16zm-3.5-9a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm7 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM12 17.5c2.03 0 3.8-1.11 4.74-2.75a.75.75 0 00-1.3-.75A3.98 3.98 0 0112 16a3.98 3.98 0 01-3.44-1.99.75.75 0 10-1.3.74A5.48 5.48 0 0012 17.5z"/></svg>
                   </button>
@@ -2454,7 +2512,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
                 {gravando && <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#ef4444", fontWeight: 800, fontSize: 13, fontVariantNumeric: "tabular-nums", flex: "0 0 auto" }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", animation: "atpulse 1s ease-in-out infinite" }} />{mmss(gravSeg)}</span>}
                 {/* Cliente COMPROU → move a conversa pra "Efetuou pedido" (botão ao lado do microfone). */}
                 {d && d.coluna !== "efetuou-pedido" && !gravando && (
-                  <button className="at-send" style={{ background: "#059669", flex: "0 0 auto" }} disabled={busy} onClick={() => moverColuna("efetuou-pedido")} title="Cliente comprou — mover pra 'Efetuou pedido'">
+                  <button className="at-send at-comprou" style={{ background: "#059669", flex: "0 0 auto" }} disabled={busy} onClick={() => moverColuna("efetuou-pedido")} title="Cliente comprou — mover pra 'Efetuou pedido'">
                     <span style={{ fontSize: 18 }}>🛒</span>
                   </button>
                 )}
