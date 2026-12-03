@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { romaneioCostura, romaneioTassel, criarCatalogo, type ItemBase, type RomaneioCostura } from "../classificar";
+import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
@@ -37,9 +37,7 @@ async function tabelaTassel(env: Env): Promise<Record<string, number>> {
     tamanho: string;
     valor: number;
   }>();
-  const m: Record<string, number> = {};
-  for (const r of results) m[`${(r.cor || "").trim().toUpperCase()}|${(r.tamanho || "").trim().toUpperCase()}`] = Number(r.valor) || 0;
-  return m;
+  return tabelaDeTasseis(results);
 }
 
 // Monta as linhas do romaneio: cada serviço cadastrado cobra a família dele
@@ -80,7 +78,7 @@ async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: strin
       const cor = (l.cor || "").trim();
       const tam: "G" | "P" = (l.tamanho || "G").trim().toUpperCase() === "P" ? "P" : "G";
       const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+      const valorUnit = valorDoTassel(valores, cor, tam);
       return { cor, tamanho: tam, tasseis: qtd, valorUnit, total: qtd * valorUnit };
     });
 }
@@ -477,7 +475,7 @@ romaneios.post("/avulso", async (c) => {
       const cor = (l.cor || "").trim();
       const tam = (l.tamanho || "G").trim().toUpperCase() === "P" ? "P" : "G";
       const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+      const valorUnit = valorDoTassel(valores, cor, tam);
       return { cor, tamanho: tam as "G" | "P", tasseis: qtd, valorUnit, total: qtd * valorUnit };
     });
     const totalTasseis = linhas.reduce((s, l) => s + l.tasseis, 0);

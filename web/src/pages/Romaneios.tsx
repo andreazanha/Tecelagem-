@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type RomaneioPedido, type RomaneioData, type Costura } from "../api";
 import { abrirPdf, brl, br, agrupLabel } from "../romaneiosUtil";
+import { tabelaDeTasseis, valorDoTassel } from "../../../src/tassel";
 import {
   Busca, RomaneioAvulso, RomaneiosGerados, RelatoriosPagamento, CosturaCadastro, TasseisCadastro, DescontosCadastro, PrestadoresCadastro,
 } from "./RomaneiosTelas";
@@ -172,8 +173,12 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
       setServ(d.servicos.map((s) => ({ nome: s.nome, agrupamento: s.agrupamento, qtd: s.qtd, valorUnit: s.valorUnit })));
       setTas((d.tassel?.linhas || []).map((l) => ({ cor: l.cor, tamanho: l.tamanho, tasseis: l.tasseis, valorUnit: l.valorUnit })));
     }).catch((e) => setErro((e as Error).message)).finally(() => setCarregando(false));
-    api.listarPrestadores().then((l) => setPessoas(l.filter((x) => (x.servico || "") === (ehTassel ? "tassel" : "costura") && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))).catch(() => {});
-    if (ehTassel) api.listarTasseis().then((l) => setValTassel(Object.fromEntries(l.map((t) => [`${t.cor.toUpperCase()}|${t.tamanho.toUpperCase()}`, t.valor])))).catch(() => {});
+    api.listarPrestadores().then((l) => {
+      const nomes = l.filter((x) => (x.servico || "") === (ehTassel ? "tassel" : "costura") && Number(x.ativo ?? 1) !== 0).map((x) => x.nome);
+      setPessoas(nomes);
+      if (ehTassel && nomes.length === 1) setPessoa((v) => v || nomes[0]); // só há uma prestadora de tassel: já vem escolhida
+    }).catch(() => {});
+    if (ehTassel) api.listarTasseis().then((l) => setValTassel(tabelaDeTasseis(l))).catch(() => {});
     else api.listarCostura().then(setServCad).catch(() => {});
   }, [pedido.pedido_id, ehTassel]);
 
@@ -199,7 +204,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   // helpers de edição
   const valDeServ = (nome: string) => servCad.find((s) => s.nome === nome)?.valor || 0;
   const agrDeServ = (nome: string) => servCad.find((s) => s.nome === nome)?.agrupamento || "todas";
-  const valDeTas = (cor: string, tam: string) => valTassel[`${cor.toUpperCase()}|${tam.toUpperCase()}`] || 0;
+  const valDeTas = (cor: string, tam: string) => valorDoTassel(valTassel, cor, tam.toUpperCase());
   const totServ = serv.reduce((s, l) => s + l.qtd * l.valorUnit, 0);
   const pecServ = serv.reduce((s, l) => s + l.qtd, 0);
   const totTas = tas.reduce((s, l) => s + l.tasseis * l.valorUnit, 0);

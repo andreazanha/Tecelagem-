@@ -2067,6 +2067,7 @@ function CardModal({
   const [hist, setHist] = useState<Awaited<ReturnType<typeof api.historicoProducao>> | null>(null);
   const [verHist, setVerHist] = useState(false);
   const [verPedido, setVerPedido] = useState(false); // prévia (igual ao PDF) — só da parte do card
+  const [verTassel, setVerTassel] = useState(false); // romaneio de tassel (padrão: prestadora, valor, registro)
   // Edição do cliente do card (cards desmembrados de OP consolidada — 1 cliente por OP).
   const [editCli, setEditCli] = useState<string | null>(null);
   const [salvandoCli, setSalvandoCli] = useState(false);
@@ -2123,6 +2124,7 @@ function CardModal({
 
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      {verTassel && <RomaneioModal tipo="tassel" pedido={cardParaRomaneio(card)} onFechar={() => setVerTassel(false)} />}
       <div className="modal-card cardmodal" onClick={(e) => e.stopPropagation()}>
         <div className={"modal-hd " + t.cls}>
           <div className="modal-hd-top">
@@ -2193,7 +2195,7 @@ function CardModal({
               {card.codigo_pai && <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id, true), `producao-sep-${card.codigo_pai}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Separado</button>}
               <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProntaEntrega(card.pedido_id), `pronta-entrega-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Pronta entrega", e instanceof Error ? e.message : undefined); } }}>🖨 Pronta entrega</button>
               <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfCliente(card.pedido_id, !!card.codigo_pai), `cliente-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Cliente</button>
-              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.romaneioTasselPdf(card.pedido_id), `romaneio-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Romaneio de tassel", e instanceof Error ? e.message : undefined); } }}>🖨 Romaneio</button>
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={() => setVerTassel(true)}>🖨 Romaneio de tassel</button>
             </div>
           )}
 

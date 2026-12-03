@@ -3,8 +3,9 @@ import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
 import { getUser } from "../auth";
+import { RomaneioModal } from "./Romaneios";
 
-type Versao = "producao" | "cliente" | "romaneio" | "pronta";
+type Versao = "producao" | "cliente" | "pronta";
 
 const dataBR = (s: string | null) => {
   if (!s) return "—";
@@ -102,6 +103,7 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   // janelas
   const [confWin, setConfWin] = useState<ErpPendente | null>(null);
   const [estWin, setEstWin] = useState(false);
+  const [tassel, setTassel] = useState<{ id: string; numero: string; cliente: string; entrega: string | null } | null>(null);
   const [prodView, setProdView] = useState(true);
   // config produzir/explodir
   type ConfigTela = { modo: "produzir" | "explodir"; pedidos: ErpPendente[]; temBoth: Record<string, boolean>; escolha: Record<string, "junto" | "separado">; temProd: boolean; temPE: boolean };
@@ -280,12 +282,11 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
     setImprimiu(true);
     try {
-      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(id)
-        : tipo === "pronta" ? await api.pdfProntaEntrega(id)
+      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(id)
         : tipo === "producao" ? await api.pdfProducao(id, separar)
         : await api.pdfCliente(id, separar);
       verPdf(blob, `${tipo}-${numero}.pdf`);
-    } catch (e) { const titulo = tipo === "romaneio" ? "Romaneio de tassel" : tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
+    } catch (e) { const titulo = tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
   }
 
   const situacaoBadge = (status: string) => status === "aguardando_explosao"
@@ -441,7 +442,7 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
                     {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
                     {feito.temPE && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta")}><IcoPrinter />Pronta entrega — separação no estoque</button>}
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
-                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "romaneio")}><IcoPrinter />Romaneio de tassel</button>
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { setImprimiu(true); setTassel({ id: feito.id, numero: String(feito.numero), cliente: feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome, entrega: null }); }}><IcoPrinter />Romaneio de tassel</button>
                   </div>
                 </>
               ) : (<>
@@ -489,6 +490,8 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
         </Backdrop>
       )}
 
+      {tassel && <RomaneioModal tipo="tassel" onFechar={() => setTassel(null)} pedido={{ pedido_id: tassel.id, numero: tassel.numero, cliente_nome: tassel.cliente, data_pedido: null, data_entrega: tassel.entrega, reposicao: false, peseirasMantas: 0, almofadasCapas: 0, outros: 0, totalPecas: 0 }} />}
+
       {/* ── JANELA: Estoque Syntech ── */}
       {estWin && <JanelaEstoque onFechar={() => setEstWin(false)} sync={sync} syncFresco={sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null}
         estBusca={estBusca} setEstBusca={setEstBusca} estRows={estRows} estLoad={estLoad} buscarEstoque={buscarEstoque}
@@ -517,6 +520,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
   const [passo, setPasso] = useState<PassoPedido>("conferencia");
+  const [verTassel, setVerTassel] = useState(false);
   const [escolha, setEscolha] = useState<"junto" | "separado">("junto");
   const [dataEntrega, setDataEntrega] = useState<string>((p.data_entrega || "").slice(0, 10));
   const [ocupado, setOcupado] = useState(false);
@@ -540,8 +544,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   async function salvarData(iso: string) { setDataEntrega(iso); try { await api.erpSetDataEntrega(p.id, iso || null); } catch { /* best-effort, não bloqueia */ } }
   async function imprimir(tipo: Versao) {
     try {
-      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(p.id)
-        : tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
+      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
         : tipo === "producao" ? await api.pdfProducao(p.id)
         : await api.pdfCliente(p.id);
       verPdf(blob, `${tipo}-${p.numero_erp}.pdf`);
@@ -560,7 +563,8 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   }
   const destinoTxt = temBoth ? "Misto (produção + separação)" : temProd ? "Produção (tecelagem)" : "Separação (estoque / pronta entrega)";
 
-  return (
+  return (<>
+    {verTassel && <RomaneioModal tipo="tassel" onFechar={() => setVerTassel(false)} pedido={{ pedido_id: p.id, numero: String(p.numero_erp), cliente_nome: p.cliente_nome, data_pedido: p.data_pedido, data_entrega: dataEntrega || null, reposicao: false, peseirasMantas: 0, almofadasCapas: 0, outros: 0, totalPecas: 0 }} />}
     <Backdrop onFechar={onFechar}>
       <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Pedido {p.numero_erp} — {p.cliente_nome}</span>
@@ -603,7 +607,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
               {temProd && <DocLinha titulo="Ordem de Produção (tecelagem)" onAbrir={() => imprimir("producao")} />}
               {temPE && <DocLinha titulo="Romaneio de Separação (pronta entrega)" onAbrir={() => imprimir("pronta")} />}
               <DocLinha titulo="Cópia do cliente (com valores)" onAbrir={() => imprimir("cliente")} />
-              <DocLinha titulo="Romaneio de tassel" onAbrir={() => imprimir("romaneio")} />
+              <DocLinha titulo="Romaneio de tassel" onAbrir={() => setVerTassel(true)} />
             </div>
           </>) : (<>
             <div className="ds-seclab">Aprovação do pedido</div>
@@ -639,7 +643,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
         </div>
       </div>
     </Backdrop>
-  );
+  </>);
 }
 
 // ───────────────────────────── JANELA DE ESTOQUE SYNTECH ─────────────────────────────

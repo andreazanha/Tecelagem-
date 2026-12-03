@@ -2105,15 +2105,6 @@ export const api = {
     if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
-  // Romaneio de tassel: gera (POST) e devolve o PDF pronto. Se não tem tassel, joga a mensagem do backend.
-  romaneioTasselPdf: async (id: string) => {
-    const r = await fetch(`/api/pedidos/${encodeURIComponent(id)}/romaneio-tassel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (!r.ok) { let m = "Este pedido não tem tassel a confeccionar."; try { const j = (await r.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
-    const j = (await r.json()) as { url?: string };
-    const pdf = await fetch(j.url || `/api/pedidos/${encodeURIComponent(id)}/pdf/romaneio-tassel`);
-    if (!pdf.ok) throw new Error("Não consegui abrir o romaneio de tassel.");
-    return pdf.blob();
-  },
   importarPdf: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);

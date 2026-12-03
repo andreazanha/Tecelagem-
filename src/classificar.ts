@@ -9,6 +9,7 @@
 //    nome — e só então pelo nome (prefixo PES/MAN/ALMOFADA + modelo, ou nome contido no texto).
 
 import { formatarComposicao } from "./composicao";
+import { valorDoTassel, type TabelaTassel } from "./tassel";
 
 export interface ItemBase {
   produto: string;
@@ -423,7 +424,7 @@ export function tasseisPorPeca(it: ItemBase, cat: Catalogo): number {
   const info = resolverModelo(it, cat);
   return (grande ? info?.tasselPeseira : info?.tasselAlmofada) || (/(\bCOM\s+|\bC\/\s*)TASS?EL/i.test(nome) ? TASSEIS_POR_PECA : 0);
 }
-export type TabelaTassel = Record<string, number>; // `${COR}|${TAM}` -> valor unit
+export { tabelaDeTasseis, valorDoTassel, type TabelaTassel } from "./tassel";
 
 export interface TasselLinha {
   cor: string;
@@ -450,7 +451,7 @@ export function romaneioTassel(itens: ItemBase[], cat: Catalogo, valores: Tabela
     const grande = tipo === "Peseira" || tipo === "Manta"; // tassel G; almofada/capa: P
     const cor = (it.cor_grade || "").trim();
     const tam: "G" | "P" = grande ? "G" : "P";
-    const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+    const valorUnit = valorDoTassel(valores, cor, tam);
     const key = `${cor}|${tam}`;
     let l = map.get(key);
     if (!l) {
