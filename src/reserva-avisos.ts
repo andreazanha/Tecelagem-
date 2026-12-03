@@ -251,6 +251,7 @@ export async function processarCarrinhoAbandonado(env: Env, sender: Sender): Pro
        FROM pedidos
       WHERE canal='loja_b2b' AND COALESCE(erp_sync_status,'')='rascunho'
         AND aviso_carrinho_em IS NULL
+        AND COALESCE(idem,'') NOT LIKE 'sim:%'
         AND NOT EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=pedidos.id AND dv.encerrada_em IS NULL)
         AND reserva_aviso2_em IS NULL
         AND COALESCE(created_at, data_pedido) IS NOT NULL

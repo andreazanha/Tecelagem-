@@ -561,6 +561,14 @@
    (.ds-fx-scroll) e a barra de ações (.ds-actbar) fica sempre visível no rodapé. */
 .ds-fx{ display:flex; flex-direction:column; height:calc(100vh - 150px - var(--ds-fx-sub,0px)); min-height:480px; }
 .ds-fx > *{ flex:none; }
+.ds-fx > .ds-fx{ flex:1 1 auto; height:auto; min-height:0; }
+/* Simulador de celular/tablet: controles à esquerda, aparelho usando toda a altura */
+.ds-fx.sim{ flex-direction:row; gap:14px; height:calc(100vh - 150px); }
+.sim-lado{ width:250px; flex:none; display:flex; flex-direction:column; gap:10px; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:14px; overflow:auto; }
+.sim-nota{ margin:0; font-size:12.5px; line-height:1.45; color:var(--ds-muted); border-left:3px solid var(--ds-orange); padding-left:9px; }
+.ds-fx.sim > .sim-area{ flex:1 1 auto; min-width:0; display:flex; background:var(--ds-raised); border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:8px; }
+@media(max-width:800px){ .ds-fx.sim{ flex-direction:column; height:auto; } .sim-lado{ width:auto; } .ds-fx.sim > .sim-area{ height:70vh; flex:none; } }
+.ds-fx > .ds-fx .ds-actbar{ padding-right:84px; } /* não deixa o botão flutuante da conversa cobrir a ação principal */ /* tela com abas: o conteúdo da aba ocupa o que sobra */
 .ds-fx > .ds-fx-tab{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; }
 .ds-fx-tab .ds-fx-scroll{ flex:1 1 auto; min-height:0; overflow:auto; }
 .ds-fx-tab .ds-colh{ position:sticky; top:0; z-index:2; }

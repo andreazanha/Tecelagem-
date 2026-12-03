@@ -3,6 +3,7 @@
 // coleções, Banners e Configurações entram nas próximas etapas. Planejamento: docs/16-GESTAO-DE-CATALOGOS.md.
 import { LojaB2B } from "./ConfigLoja";
 import CarteiraRegras from "../components/CarteiraRegras";
+import EnvioSyntech from "../components/EnvioSyntech";
 import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
 import { useMemo, useState } from "react";
 import { dialog } from "../ds/dialog";
@@ -120,6 +121,8 @@ export default function GestaoCatalogos() {
         {aba === "config" && (
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
             <p className="rj-nota" style={{ marginTop: 0 }}>As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente). Abaixo, as regras da <b>loja B2B e das reservas</b>.</p>
+            <div className="rj-s">Envio dos pedidos ao Syntech</div>
+            <EnvioSyntech />
             <div className="rj-s">Carteira dos representantes</div>
             <CarteiraRegras />
             <div className="rj-s">Loja B2B / Reserva</div>

@@ -839,7 +839,7 @@ export interface LojaPedido {
   erp_sync_status: string; erp_liberado: number; erp_numero: number | null; erp_sync_erro: string | null;
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
   vendedor?: string | null;
-  itens?: number; pecas?: number;
+  itens?: number; pecas?: number; teste?: number;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
   ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
 }
@@ -1571,6 +1571,8 @@ export const api = {
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
   lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
   lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),
+  simuladorAbrir: (como: string, id: string) => jsonPost("/api/loja/simulador-lancar", { como, id }).then((r) => j<{ url: string }>(r)),
+  simuladorLimpar: () => jsonPost("/api/loja/simulador-limpar", {}).then((r) => j<{ apagados: number }>(r)),
   lojaDevolver: (id: string, motivo: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/devolver`, { motivo }).then((r) => j<{ ok?: boolean }>(r)),
   lojaDesfazerDevolucao: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/desfazer-devolucao`, {}).then((r) => j<{ ok?: boolean }>(r)),
   lojaPedidoDetalhe: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`).then((r) => j<{ pedido: LojaPedido; itens: LojaPedidoItem[] }>(r)),

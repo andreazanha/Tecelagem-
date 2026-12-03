@@ -1276,7 +1276,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         var url = (typeof input==="string") ? input : (input && input.url) || "";
         if(url.indexOf("/api/loja/")!==-1){
           var tk = lojaTok();
-          if(tk){
+          if(window.__SIM__){ init = init || {}; var hs = new Headers(init.headers || (typeof input!=="string" && input && input.headers) || {}); hs.set("X-Loja-Sim", tk||"-"); init.headers = hs; } /* simulador: nunca usa o login do aparelho */
+          else if(tk){
             init = init || {};
             var h = new Headers((init && init.headers) || (typeof input!=="string" && input && input.headers) || {});
             var cab = window.__CAT_INTERNO__ ? "X-Loja-Interno" : "X-Loja-Sessao"; /* equipe e representante são logins separados */
@@ -2752,7 +2753,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     __repHome();
     try{ var qsR=new URLSearchParams(location.search); var idR=qsR.get("recebido"); if(idR){ history.replaceState(null,"",location.pathname+"?rep=1"); window.__repAbrirRecebido(idR); } }catch(e){}
     try{ if(!window.__recTimer) window.__recTimer=setInterval(function(){ if(REP && !document.hidden) contarRecebidos(); }, 60000); }catch(e){}
-    if(rep.trocar_senha) mostrarTrocaRepObrigatoria(rep.nome);
+    if(rep.trocar_senha && !window.__SIM__) mostrarTrocaRepObrigatoria(rep.nome);
   }
   // Mini painel de vendas: busca os números reais do rep e desenha o gráfico de barras.
   function carregarRepVendas(){

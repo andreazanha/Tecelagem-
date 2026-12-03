@@ -86,7 +86,7 @@ function classificaItens(itens: { ref: string | null }[]): { prod: boolean; pe: 
 }
 function destinoRef(ref: string | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
 
-export function PedidosErp() {
+export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   const [lista, setLista] = useState<ErpPendente[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -315,10 +315,10 @@ export function PedidosErp() {
 
   return (
     <div className="ds-fx">
-      <div className="ds-pagehd">
+      {!embutida && <div className="ds-pagehd">
         <div><div className="ds-crumb">PCP › Pedidos Syntech</div><h1 className="ds-title">Pedidos Syntech</h1></div>
         <span className="ds-sp" />
-      </div>
+      </div>}
 
       {/* indicadores (A conferir / Aceitos funcionam como filtro) */}
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
