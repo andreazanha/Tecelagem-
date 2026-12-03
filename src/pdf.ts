@@ -368,7 +368,7 @@ export async function gerarPdfParte(
     ry += 18;
     for (const s of b.sizes) {
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -677,7 +677,7 @@ export async function gerarPdfCliente(
     for (const s of b.sizes) {
       const vu = s.valorUnit || 0;
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -721,7 +721,7 @@ export async function gerarRomaneioTassel(
   const M = 34;
   const ix = M;
   const iw = A4W - 2 * M;
-  const page = doc.addPage([A4W, A4H]);
+  let page = doc.addPage([A4W, A4H]);
 
   const T = (s: string, x: number, yTop: number, size: number, f: PDFFont, c = INK) =>
     page.drawText(s, { x, y: A4H - yTop, size, font: f, color: c });
@@ -742,8 +742,10 @@ export async function gerarRomaneioTassel(
   // 5 colunas: Cor | Tam | Tasseis | Vl Unit | Vl Total
   const colX = [ix, ix + iw * 0.40, ix + iw * 0.53, ix + iw * 0.69, ix + iw * 0.85, ix + iw];
   const TOPO = 26; // margem superior (a impressora costuma cortar o topo)
-  const viaH = (A4H - 16 - (TOPO - 8)) / 3;
   const nRows = rom.linhas.length || 1;
+  // até 10 linhas cabem as 3 vias na mesma folha; mais que isso, cada via ganha a sua folha (nada se sobrepõe)
+  const folhaPorVia = nRows > 10;
+  const viaH = folhaPorVia ? A4H - 16 - (TOPO - 8) : (A4H - 16 - (TOPO - 8)) / 3;
 
   function drawVia(top: number, n: number) {
     // Cabeçalho branco compacto: logo à esquerda, ROMANEIO Nº à direita.
@@ -821,8 +823,11 @@ export async function gerarRomaneioTassel(
     }
   }
 
-  for (let i = 0; i < 3; i++) drawVia(TOPO + i * viaH, i + 1);
-  for (let i = 1; i < 3; i++) {
+  for (let i = 0; i < 3; i++) {
+    if (folhaPorVia && i > 0) page = doc.addPage([A4W, A4H]);
+    drawVia(folhaPorVia ? TOPO : TOPO + i * viaH, i + 1);
+  }
+  for (let i = 1; !folhaPorVia && i < 3; i++) {
     const cutY = TOPO + i * viaH - 4;
     seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
     const ct = "CORTAR AQUI";

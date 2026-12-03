@@ -510,7 +510,7 @@ function DocLinha({ titulo, onAbrir }: { titulo: string; onAbrir: () => void }) 
     </div>
   );
 }
-function JanelaPedido({ p, onFechar, onConcluido, toast }: {
+export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   p: ErpPendente; onFechar: () => void; onConcluido: (msg: string) => void; toast: (t: string) => void;
 }) {
   const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);

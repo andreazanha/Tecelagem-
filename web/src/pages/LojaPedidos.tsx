@@ -2,10 +2,11 @@
 // representante, confirmar, reenviar, cancelar), no padrão do Design System. O controle do envio automático e o "excluir
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
-import { api, type LojaPedido, type LojaPedidoItem } from "../api";
+import { api, type LojaPedido, type LojaPedidoItem, type ErpPendente } from "../api";
+import { JanelaPedido } from "./PedidosErp";
 import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
-import { getUser } from "../auth";
+import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
 
 const brl = (v: number | null | undefined) => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -51,7 +52,15 @@ export function LojaPedidos() {
   const [trocando, setTrocando] = useState<LojaPedido | null>(null);
   const [devolvendo, setDevolvendo] = useState<LojaPedido | null>(null);
   const [ponte, setPonte] = useState<{ status: string; ha_segundos: number | null } | null>(null);
-  const admin = !!getUser()?.admin; // quem só confere (PCP) vê: itens, devolver, trazer de volta e liberar
+  const admin = !!getUser()?.admin; // quem só confere (PCP) vê: itens, devolver, trazer de volta e aprovar
+  const produz = pode(getUser(), "pedidos"); // enviar para a produção usa a mesma permissão da conferência
+  const [produzir, setProduzir] = useState<ErpPendente | null>(null);
+  async function abrirProducao(idProducao: string) {
+    setAgindo(true);
+    try { const x = (await api.erpPendentes()).find((y) => y.id === idProducao); if (x) setProduzir(x); else { dialog.erro("Pedidos do catálogo", "Esse pedido já saiu da fila de conferência."); carregar(); } }
+    catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui abrir."); }
+    finally { setAgindo(false); }
+  }
 
   const carregar = () => {
     api.lojaPedidos().then((d) => setPedidos(d.pedidos || [])).catch(() => setPedidos((x) => x || []));
@@ -129,7 +138,7 @@ export function LojaPedidos() {
                   <span>{x.vendedor || "Cliente direto"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{x.pecas ?? "—"}</span>
                   <span className="ds-r ds-num">{brl(x.valor_total)}</span>
-                  <span className="ds-dt-cli"><span className={"ds-badge " + BADGE[gx]}>{ROTULO[gx]}{x.producao_numero ? " · " + x.producao_numero : ""}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
+                  <span className="ds-dt-cli"><span className={"ds-badge " + (x.producao_id ? "ds-paus" : BADGE[gx])}>{x.producao_id ? "Aprovado · falta enviar" : ROTULO[gx]}{x.producao_numero ? " · " + x.producao_numero : ""}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
                 </div>
               );
@@ -150,7 +159,9 @@ export function LojaPedidos() {
           {admin && p?.producao_numero && (p.erp_sync_status === "producao" || p.erp_sync_status === "erro") && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id))}>Enviar ao Syntech agora</button>}
           {p && Number(p.reposicao) === 1
             ? <button className="ds-btn ds-pri" disabled={g !== "aguardando" || agindo} onClick={() => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id))}>Liberar envio</button>
-            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Entra em “Conferência e produção”. ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Está em “Conferência e produção” com o número ${r.numero}.`); })}>Aprovar para produção</button>}
+            : p?.producao_id && produz
+            ? <button className="ds-btn ds-pri" disabled={agindo} onClick={() => abrirProducao(p.producao_id!)}>Enviar para produção</button>
+            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Entra em “Conferência e produção”. ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção”." : "Falta enviar para a produção (precisa do acesso a Conferência e produção)."}`); })}>Aprovar para produção</button>}
         </div>
       </div>
 
@@ -170,6 +181,7 @@ export function LojaPedidos() {
           </div>
         </div>
       )}
+      {produzir ? <JanelaPedido p={produzir} onFechar={() => { setProduzir(null); carregar(); }} onConcluido={(msg) => { setProduzir(null); carregar(); if (msg) dialog.sucesso("Produção", msg); }} toast={(m) => dialog.avisar("Produção", m)} /> : null}
       {devolvendo ? <DevolverPedido pedido={devolvendo} onFechar={() => setDevolvendo(null)} onFeito={() => { setDevolvendo(null); carregar(); }} /> : null}
       {trocando ? <MudarRepresentante pedido={trocando} onFechar={() => setTrocando(null)} onFeito={() => { setTrocando(null); carregar(); }} /> : null}
     </div>

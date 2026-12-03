@@ -17,11 +17,12 @@ export async function proximoNumeroProducao(env: Env): Promise<string> {
 }
 
 // Cria o registro de conferência/produção a partir do pedido do catálogo. KT/ED → separação; demais → tecelagem.
+// O nome de cada item é o do CÓDIGO no Syntech (como nos outros pedidos): é dele que a ficha da tecelagem tira o tipo da peça.
 export async function stmtsProducaoDaLoja(env: Env, lojaId: string, numero: string): Promise<D1PreparedStatement[] | null> {
   const p = await env.DB.prepare("SELECT COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(vendedor,'') AS vendedor, data_pedido, data_entrega, observacao FROM pedidos WHERE id=? AND canal='loja_b2b'")
     .bind(lojaId).first<{ cliente_nome: string; vendedor: string; data_pedido: string | null; data_entrega: string | null; observacao: string | null }>();
   if (!p) return null;
-  const itens = (await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
+  const itens = (await env.DB.prepare("SELECT COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
     .bind(lojaId).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number | null; kit: number; cod_cor: number | null; valor_unit: number | null }>()).results || [];
   if (!itens.length) return null;
   const id = uid();
