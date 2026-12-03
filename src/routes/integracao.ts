@@ -4223,7 +4223,8 @@ integracao.get("/loja-pedidos", async (c) => {
             (SELECT d.pecas_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_pecas_antes,
             (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes,
             CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste,
-            p.producao_numero, p.producao_aprovada_em, COALESCE(p.reposicao,0) AS reposicao
+            p.producao_numero, p.producao_aprovada_em, COALESCE(p.reposicao,0) AS reposicao,
+            (SELECT x.id FROM pedidos x WHERE p.producao_numero IS NOT NULL AND COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=p.producao_numero AND x.status IN ('aguardando_aprovacao','aguardando_explosao') LIMIT 1) AS producao_id
        FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();

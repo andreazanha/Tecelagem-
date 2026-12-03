@@ -25,12 +25,12 @@ export function composicaoOuADefinir(raw?: string | null): string {
   return formatarComposicao(raw) || COMPOSICAO_A_DEFINIR;
 }
 
-export interface ComposRow { ref: string; composicao: string | null }
+export interface ComposRow { nome?: string | null; ref: string; composicao: string | null }
 
 // Lê a composição por CÓDIGO (ref) do espelho do Syntech. Mapa: ref em maiúsculas sem espaços → texto bruto do Syntech.
 export async function carregarComposicoes(env: { DB: D1Database }): Promise<ComposRow[]> {
   try {
-    const { results } = await env.DB.prepare("SELECT ref, composicao FROM erp_produtos WHERE composicao IS NOT NULL AND TRIM(composicao) <> ''").all<ComposRow>();
+    const { results } = await env.DB.prepare("SELECT ref, composicao, nome FROM erp_produtos WHERE (composicao IS NOT NULL AND TRIM(composicao) <> '') OR UPPER(COALESCE(nome,'')) LIKE '%TASSEL%'").all<ComposRow>();
     return results || [];
   } catch { return []; }
 }

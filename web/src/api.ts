@@ -840,7 +840,7 @@ export interface LojaPedido {
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
   vendedor?: string | null;
   itens?: number; pecas?: number; teste?: number;
-  producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number;
+  producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
   ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
 }

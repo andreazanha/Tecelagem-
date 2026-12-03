@@ -28,7 +28,7 @@ export interface Bloco {
   comp: string;
   cor: string;
   // cada linha traz o TIPO junto do tamanho (ex.: "Almofada 55X35", "Peseira 70X250")
-  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string }[];
+  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string; tassel?: boolean }[];
   total: number;
   valorTotal?: number; // soma de qtd × valor_unit das linhas (espelho do cliente)
   // Combinação de cores casada (nome do pedido = nome da combinação): as guias de fio GFx → cor.
@@ -172,6 +172,7 @@ export interface Catalogo {
   porCodigo: Map<string, ModeloInfo>; // norm(codigo) -> info
   lista: ModeloInfo[];
   composPorRef?: Map<string, string>; // REF (Syntech, exato) -> composição bruta do Syntech
+  nomeTasselPorRef?: Map<string, string>; // REF -> nome no Syntech, só para produtos que citam TASSEL
 }
 
 export interface CatalogoRow {
@@ -186,7 +187,7 @@ export interface CatalogoRow {
 
 // Monta o catálogo: começa com os 12 modelos base da Parte 1 e deixa as linhas do banco
 // (tela de Cadastros) sobrescreverem nome/parte/composição/código.
-export function criarCatalogo(rows: CatalogoRow[], compos?: { ref: string; composicao: string | null }[]): Catalogo {
+export function criarCatalogo(rows: CatalogoRow[], compos?: { ref: string; composicao: string | null; nome?: string | null }[]): Catalogo {
   const porNome = new Map<string, ModeloInfo>();
   const set = (info: ModeloInfo) => porNome.set(norm(info.nome), info);
 
@@ -212,7 +213,9 @@ export function criarCatalogo(rows: CatalogoRow[], compos?: { ref: string; compo
   }
   const composPorRef = new Map<string, string>();
   for (const r of compos || []) { const k = String(r.ref || "").trim().toUpperCase(); if (k && r.composicao) composPorRef.set(k, r.composicao); }
-  return { porNome, porCodigo, lista: [...porNome.values()], composPorRef };
+  const nomeTasselPorRef = new Map<string, string>();
+  for (const r of compos || []) { const k = String(r.ref || "").trim().toUpperCase(); if (k && /TASSEL/i.test(String(r.nome || ""))) nomeTasselPorRef.set(k, String(r.nome)); }
+  return { porNome, porCodigo, lista: [...porNome.values()], composPorRef, nomeTasselPorRef };
 }
 
 // Resolve qual modelo do catálogo corresponde ao item: código (grade) → nome (prefixo) →
@@ -245,6 +248,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     // Para KIT a linha mostra a COMPOSIÇÃO (peseira/manta + almofada/capa); para os demais, o tipo.
     const kit = ehKit(it, cat);
     const tipo = kit ? "" : tipoDe(it.produto, it.tamanho);
+    const tassel = !kit && tasseisPorPeca(it, cat) > 0; // peça com e sem tassel ficam em linhas separadas
     // código do MODELO (cadastro) — ignora a grade do ERP quando o modelo é conhecido;
     // assim os produtos do mesmo modelo/cor ficam num bloco só (ex.: Aspen Almofada + Manta).
     // KIT (pronta entrega): mantém o prefixo KT/ED no código (o código do modelo é só "1082";
@@ -271,7 +275,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const tamanho = kit
       ? composicaoKit(it.produto, (it.tamanho || "").trim())
       : (it.tamanho || "—").trim() || "—";
-    const sk = `${tipo}|${tamanho}`;
+    const sk = `${tipo}|${tamanho}|${tassel}`;
     const idxMap = sizeIdx.get(key)!;
     const valor = Number(it.valor_unit) || 0;
     // Consolida: mesmo tipo+medida soma a quantidade (junta pedidos repetidos numa OP).
@@ -281,7 +285,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       if (!sz.valorUnit && valor) sz.valorUnit = valor;
     } else {
       idxMap.set(sk, b.sizes.length);
-      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem });
+      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem, ...(tassel ? { tassel } : {}) });
     }
     b.total += it.qtd;
     b.valorTotal = (b.valorTotal || 0) + it.qtd * valor;
@@ -302,24 +306,24 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
 }
 
 // TECELAGEM: capa e almofada do mesmo modelo/cor/tamanho são a MESMA peça tricotada
-// (a almofada é a capa com enchimento). Junta as linhas numa só, com o nome "Almofada",
-// somando a quantidade (valor = média ponderada). Só pra produção — NÃO altera o
+// (a almofada é a capa com enchimento). Quando há as duas, junta numa linha "Almofada",
+// somando a quantidade; só capa continua "Capa". Com e sem tassel nunca se juntam (valor = média ponderada). Só pra produção — NÃO altera o
 // documento do cliente (lá capa e almofada ficam separadas).
 export function juntarCapaAlmofadaBlocos(blocos: Bloco[]): Bloco[] {
   return blocos.map((b) => {
     const idx = new Map<string, number>();
     const sizes: Bloco["sizes"] = [];
     for (const s of b.sizes) {
-      const tipo = s.tipo === "Capa" ? "Almofada" : s.tipo;
-      const sk = `${tipo}|${s.tamanho}`;
+      const sk = `${s.tipo === "Capa" ? "Almofada" : s.tipo}|${s.tamanho}|${!!s.tassel}`;
       if (idx.has(sk)) {
         const z = sizes[idx.get(sk)!];
+        if (z.tipo !== s.tipo) z.tipo = "Almofada";
         const tot = (z.valorUnit || 0) * z.qtd + (s.valorUnit || 0) * s.qtd;
         z.qtd += s.qtd;
         if (tot > 0) z.valorUnit = Math.round((tot / z.qtd) * 100) / 100;
       } else {
         idx.set(sk, sizes.length);
-        sizes.push({ tipo, tamanho: s.tamanho, qtd: s.qtd, valorUnit: s.valorUnit, comp: s.comp });
+        sizes.push({ ...s });
       }
     }
     sizes.sort((a, c) => a.tipo.localeCompare(c.tipo, "pt") || a.tamanho.localeCompare(c.tamanho, "pt"));
@@ -403,6 +407,22 @@ export function romaneioCostura(itens: ItemBase[], reposicao: boolean, cat: Cata
 // Regra: peseira → tassel tamanho G; almofada → tassel tamanho P. A quantidade por peça
 // vem do MODELO (tasselPeseira/tasselAlmofada). O valor (mão de obra) vem da tabela de
 // Tasseis por (cor, tamanho). Tudo somado automaticamente.
+export const TASSEIS_POR_PECA = 4;
+
+// Nome que vale para tipo/tassel: o do CÓDIGO no Syntech quando ele cita tassel (pedido do catálogo traz o nome do cartão).
+const nomeParaTassel = (it: ItemBase, cat: Catalogo) => cat.nomeTasselPorRef?.get(String(it.ref || "").trim().toUpperCase()) || it.produto;
+
+// Quantos tasseis UMA peça leva: vale o cadastro do modelo (Peseira/Manta ou Almofada/Capa);
+// sem ele, o próprio nome dizendo "COM TASSEL" já conta (4 por peça). "SEM TASSEL" nunca conta.
+export function tasseisPorPeca(it: ItemBase, cat: Catalogo): number {
+  const nome = nomeParaTassel(it, cat);
+  const tipo = tipoDe(nome, it.tamanho);
+  const grande = tipo === "Peseira" || tipo === "Manta";
+  if (!grande && tipo !== "Almofada" && tipo !== "Capa") return 0;
+  if (/\bSEM\s+TASS?EL/i.test(nome)) return 0;
+  const info = resolverModelo(it, cat);
+  return (grande ? info?.tasselPeseira : info?.tasselAlmofada) || (/(\bCOM\s+|\bC\/\s*)TASS?EL/i.test(nome) ? TASSEIS_POR_PECA : 0);
+}
 export type TabelaTassel = Record<string, number>; // `${COR}|${TAM}` -> valor unit
 
 export interface TasselLinha {
@@ -424,13 +444,12 @@ export function romaneioTassel(itens: ItemBase[], cat: Catalogo, valores: Tabela
   const ordem: string[] = [];
   for (const it of itens) {
     if (ehKit(it, cat)) continue;
-    const tipo = tipoDe(it.produto, it.tamanho);
-    if (tipo !== "Peseira" && tipo !== "Almofada") continue;
-    const info = resolverModelo(it, cat);
-    const porPeca = tipo === "Peseira" ? info?.tasselPeseira || 0 : info?.tasselAlmofada || 0;
+    const porPeca = tasseisPorPeca(it, cat);
     if (porPeca <= 0) continue;
+    const tipo = tipoDe(nomeParaTassel(it, cat), it.tamanho);
+    const grande = tipo === "Peseira" || tipo === "Manta"; // tassel G; almofada/capa: P
     const cor = (it.cor_grade || "").trim();
-    const tam: "G" | "P" = tipo === "Peseira" ? "G" : "P";
+    const tam: "G" | "P" = grande ? "G" : "P";
     const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
     const key = `${cor}|${tam}`;
     let l = map.get(key);
