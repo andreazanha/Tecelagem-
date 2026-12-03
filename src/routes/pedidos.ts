@@ -15,7 +15,7 @@ import {
   ehKit,
   agrupar,
   juntarCapaAlmofadaBlocos,
-  romaneioTassel,
+  romaneioTassel, tabelaDeTasseis,
   norm,
   type ItemBase,
   type Catalogo,
@@ -68,9 +68,7 @@ async function tabelaTassel(env: Env): Promise<Record<string, number>> {
     tamanho: string;
     valor: number;
   }>();
-  const m: Record<string, number> = {};
-  for (const r of results) m[`${(r.cor || "").trim().toUpperCase()}|${(r.tamanho || "").trim().toUpperCase()}`] = Number(r.valor) || 0;
-  return m;
+  return tabelaDeTasseis(results);
 }
 
 // Cores cadastradas → mapa NOME(maiúsculo) -> { hex, foto } para a bolinha de cor do PDF.
