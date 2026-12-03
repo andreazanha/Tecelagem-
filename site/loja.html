@@ -1645,7 +1645,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       }).join("");
       if(!rows) return "";                    // seção sem nenhuma opção visível → some
       // EL: cada tamanho vira um cartãozinho unindo capa + almofada (fica claro que é o par).
-      return '<div class="grp'+(p&&p._edicao_limitada?' grp-el':'')+'"><div class="t">'+esc(g.titulo||"Itens")+'</div>'+rows+'</div>';
+      return '<div class="grp'+(p&&p._edicao_limitada?' grp-el':'')+'"><div class="t">'+esc(g.desc||g.titulo||"Itens")+'</div>'+rows+'</div>';
     }).join("");
     if(!grupos) grupos='<div class="estx off" style="padding:10px 0">Sem opções em estoque nesta cor.</div>';
     return '<div class="lbl">'+(REP_SOVER?'Tamanhos e preços':'Escolha os tamanhos')+' — <b>'+esc(cc.nome||"")+'</b></div>'+grupos;
@@ -2209,9 +2209,21 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       })
       .catch(function(){ alert("Sem conexão. Tente de novo."); });
   };
+  // Descrição da linha = a descrição DO CADASTRO daquele código (ex.: "CAPA GRID 55X35 COM TASSEL"), e não o nome genérico do tipo.
+  function descCadastro(cod){
+    for(var i=0;i<PRODUTOS.length;i++){ var gs=PRODUTOS[i].grupos||[]; for(var j=0;j<gs.length;j++){ if(gs[j].desc && String(gs[j].ref)===String(cod)) return gs[j].desc; } }
+    return "";
+  }
+  function descCarrinho(it){
+    var d=descCadastro(it.cod);
+    if(!d) return [it.grupo, it.medida, it.corNome].filter(Boolean).join(" · ");
+    var limpa=function(x){ return String(x||"").toUpperCase().replace(/×/g,"X").replace(/\s+/g,""); };
+    var med=(it.medida && limpa(d).indexOf(limpa(it.medida))<0) ? it.medida : "";
+    return [d, med, it.corNome].filter(Boolean).join(" · ");
+  }
   function renderCarrinho(){
     var linhas = CART.map(function(it,ix){
-      var desc=[it.grupo, it.medida, it.corNome].filter(Boolean).join(" · ");
+      var desc=descCarrinho(it);
       var sub=(Number(it.qtd)||0)*(Number(it.preco)||0);
       return '<tr>'+
         '<td class="c-prod" title="'+esc(it.nome)+'">'+esc(it.nome)+'</td>'+
@@ -2253,6 +2265,9 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         '</div>';
     }
     var qtdTot=cartQtd();
+    // Redesenhar (mudar quantidade, excluir, reserva) NÃO pode jogar a lista de volta pro começo: guarda onde a pessoa estava.
+    var painel=document.getElementById("cartPane"), listaAntes=painel.querySelector(".itens");
+    var posLista=listaAntes?listaAntes.scrollTop:0, posPainel=painel.scrollTop;
     document.getElementById("cartPane").innerHTML=
       '<div class="ctopo"><div class="ctit"><h3 class="serif">Meu carrinho</h3>'+
         '<div class="csub">'+(nomeCab?('Cliente: <b>'+esc(nomeCab)+'</b> · '):'')+qtdTot+' '+(qtdTot===1?'item':'itens')+'</div>'+
@@ -2271,6 +2286,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var bEsp=document.getElementById("repEspera"); if(bEsp) bEsp.onclick=repDeixarEspera;
     var bCont=document.getElementById("repContinuar"); if(bCont) bCont.onclick=repContinuarComprando;
     var bBig=document.getElementById("repEnviarBig"); if(bBig) bBig.onclick=repEnviarBig;
+    var listaNova=box.querySelector(".itens"); if(listaNova) listaNova.scrollTop=posLista;
+    box.scrollTop=posPainel;
   }
   // "Começar um pedido novo": desvincula o rascunho atual (que CONTINUA salvo em "Meus Pedidos"
   // até expirar sozinho) e esvazia SÓ o carrinho local — assim o próximo item abre um pedido NOVO,

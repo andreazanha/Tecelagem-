@@ -2756,7 +2756,7 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   };
 
   type Linha = { id: string; cod: string; id_tamanho: string; sul: number; norte: number };
-  type Variacao = { ref: string; base: string; letra: string; nomeModelo: string; grupo: string; foto: string; estoque: number; cores: { id_cor: string; oculta: boolean }[]; linhas: Linha[] };
+  type Variacao = { ref: string; descricao: string; base: string; letra: string; nomeModelo: string; grupo: string; foto: string; estoque: number; cores: { id_cor: string; oculta: boolean }[]; linhas: Linha[] };
   // tamanho pode vir como texto antigo ("45X45") ou objeto novo com preço por tamanho.
   type TamIn = { medida: string; tamanho?: string; atacado?: number; varejo?: number };
   const normTam = (t: unknown): TamIn => (typeof t === "string"
@@ -2789,7 +2789,7 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
       return { id: `${p.ref}-${idTam(t.medida)}`, cod: p.ref, id_tamanho: idTam(t.medida), sul, norte };
     });
     const agr = agrupaCat.get(baseCod(p.ref).toLowerCase());
-    return { ref: p.ref, base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
+    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
   });
 
   // agrupa as variações (A/C/P) por modelo (código base)
@@ -2848,9 +2848,9 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
     // Monta os grupos e, SÓ na Edição Limitada com desconto, embute o preço com desconto em
     // sul/norte (o preço que o carrinho usa e que vai pro pedido) e guarda o ORIGINAL em
     // sul0/norte0 (para o site mostrar riscado). Assim o cliente paga o valor com desconto.
-    const gruposBase: { id: string; titulo: string; ref: string; estoque: number; linhas: LinhaEL[]; compartilha: boolean }[] = isEL
+    const gruposBase: { id: string; titulo: string; desc?: string; ref: string; estoque: number; linhas: LinhaEL[]; compartilha: boolean }[] = isEL
       ? regroupEL(g.base, vars)
-      : (() => { const usados = new Set<string>(); return vars.map((v) => { let id = `${g.base}-${v.letra || "x"}`; if (usados.has(id)) id = `${id}-${v.ref}`; usados.add(id); return { id, titulo: TIPO_NOME[v.letra] || "", ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }; }); })();
+      : (() => { const usados = new Set<string>(); return vars.map((v) => { let id = `${g.base}-${v.letra || "x"}`; if (usados.has(id)) id = `${id}-${v.ref}`; usados.add(id); return { id, titulo: TIPO_NOME[v.letra] || "", desc: v.descricao, ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }; }); })();
     // DESCONTO EL: incide SÓ sobre a CAPA. O ENCHIMENTO (que no Syntech não tem valor próprio) é
     // derivado como (almofada − capa) e fica CHEIO. Ex.: capa 63, almofada 86 → enchimento 23; com
     // 50% → capa 31,50 e almofada = 86 − 63×50% = 54,50. Peseiras/mantas (peça única) levam o
