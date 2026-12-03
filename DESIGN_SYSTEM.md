@@ -141,8 +141,8 @@ O Design System é **só aparência**. Não altera regra de negócio, integraç�
 ## Símbolo "vem do Syntech" (obrigatório)
 Todo campo, coluna ou cabeçalho cuja informação é **lida do Syntech** (código, tamanho, cor, preço, composição…) leva o ícone de banco de dados ao lado do rótulo: classe `.ds-src` (ds.css), com tooltip "Vem do Syntech (somente leitura)". Campos que o usuário digita não levam o símbolo. Na Central de Produtos: componente `<Syn />` e a propriedade `syn` do `Campo`.
 
-## Campo com pesquisa (`.ds-combo`)
-`.ds-search` + lista `.ds-combo-l` (botões com código em negrito e nome; clique escolhe, Enter pega o primeiro, Esc fecha). Usado em Impressão de etiquetas › Pedidos.
+## Tela de preparo e impressão (três painéis)
+Impressão de etiquetas (`.et-*` em `tecelagem-nova.css`): faixa azul-marinho, três painéis (Configurações 25% · lista de escolha 30% · prévia 45%), cada um com título fixo e rolagem própria, e rodapé fixo com totais e ações. Escolha por tabela compacta com caixas de marcar e "Selecionar todos". Sem dados escolhidos, a prévia mostra uma orientação, nunca exemplo fictício. Zoom muda só a tela. O balão do chat interno fica escondido nessa tela.
 
 ## Conversa no celular (`.at-m*`, `.ds-aviso-msg`)
 Até 759px: cabeçalho de uma linha (voltar, foto, nome com reticências, três pontos), só as mensagens rolam, campo fixo até 4 linhas. Aviso de mensagem: faixa pequena dentro do fluxo, nunca flutuando sobre a conversa.
