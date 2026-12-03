@@ -10,6 +10,7 @@
 // O envio pro Syntech é feito DEPOIS pela ponte (passo 4), atrás da trava erp_liberado.
 import { historicoDosClientes } from "../carteira-historico";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao } from "../loja-devolucao";
+import { travaSimulador, ehSimulador, SQL_NAO_TESTE } from "../loja-simulador";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
@@ -27,6 +28,9 @@ import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-vis
 import { exigirFuncao } from "../permissoes";
 
 export const loja = new Hono<{ Bindings: Env }>();
+loja.use("*", travaSimulador); // páginas do simulador (X-Loja-Sim): nada de verdade é criado nem alterado
+// Fora do simulador, os pedidos de TESTE não aparecem para o representante nem para o cliente.
+const semTeste = (c: { req: { header: (n: string) => string | undefined } }, coluna: string) => (ehSimulador(c) ? "" : " AND " + SQL_NAO_TESTE(coluna));
 
 const uid = () => crypto.randomUUID();
 const soDigitos = (s: unknown) => String(s ?? "").replace(/\D+/g, "");
@@ -173,6 +177,8 @@ export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: st
 // (quando o app embute a loja numa janela que NÃO guarda cookie — "Visualização"). O header é
 // o mesmo token; a loja o guarda no aparelho ao entrar e o manda em cada chamada /api/loja/*.
 function tokenSessao(c: { req: { header: (n: string) => string | undefined } }): string {
+  const simulado = c.req.header("x-loja-sim"); // simulador: só o login dele, nunca o cookie do aparelho
+  if (simulado !== undefined) return simulado.trim() === "-" ? "" : simulado.trim();
   const equipe = String(c.req.header("x-loja-interno") || "").trim();
   if (equipe) return equipe;
   return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
@@ -223,6 +229,50 @@ loja.post("/interno-lancar", async (c) => {
     .bind(token, rep.id, String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "")).run();
   return c.json({ ok: true, url: new URL(c.req.url).origin + "/catalogo-interno?t=" + token });
 });
+// SIMULADOR (só administrador): link de uso único (3 min) para abrir o catálogo/área do representante numa tela simulada.
+async function soAdmin(c: import("hono").Context<{ Bindings: Env }>) { const u = await usuarioLogado(c.env, c); return u && u.admin ? u : null; }
+loja.post("/simulador-lancar", async (c) => {
+  if (!(await soAdmin(c))) return c.json({ error: "so_admin", msg: "Só o administrador usa o simulador." }, 403);
+  const b = await c.req.json<{ como?: string; id?: string }>().catch(() => ({} as { como?: string; id?: string }));
+  const como = b.como === "rep" || b.como === "cliente" ? b.como : "visitante";
+  const id = String(b.id || "").trim();
+  if (como === "rep" && !(await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE id=? AND COALESCE(ativo,1)=1 AND COALESCE(interno,0)=0").bind(id).first())) return c.json({ error: "rep", msg: "Escolha um representante ativo." }, 400);
+  if (como === "cliente" && !(await c.env.DB.prepare("SELECT 1 AS x FROM clientes WHERE id=? AND LENGTH(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','')) >= 11").bind(id).first())) return c.json({ error: "cliente", msg: "Esse cliente está sem CNPJ no cadastro." }, 400);
+  const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+  await c.env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, 'sim', ?, NULL, datetime('now','+3 minutes'))").bind(token, como + ":" + id).run();
+  return c.json({ ok: true, url: "/simulador-loja?t=" + token });
+});
+loja.post("/simulador-limpar", async (c) => {
+  if (!(await soAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const alvo = "SELECT id FROM pedidos WHERE canal='loja_b2b' AND COALESCE(idem,'') LIKE 'sim:%'";
+  const n = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM (" + alvo + ")").first<{ n: number }>();
+  await c.env.DB.batch(["erp_reserva WHERE pedido_id", "pedido_itens WHERE pedido_id", "loja_pedido_devolucao WHERE pedido_id", "pedidos WHERE id"].map((x) => c.env.DB.prepare("DELETE FROM " + x + " IN (" + alvo + ")")));
+  return c.json({ ok: true, apagados: Number(n?.n || 0) });
+});
+// Troca o link do simulador pela sessão (12 h). Usado por GET /simulador-loja em index.ts.
+export async function abrirSimulador(env: Env, lancamento: string): Promise<{ tipo: "rep" | "cliente" | "visitante"; guardar: Record<string, string> } | null> {
+  const t = String(lancamento || "").trim();
+  if (!/^[a-f0-9]{40,80}$/.test(t)) return null;
+  const r = await env.DB.prepare("SELECT ref FROM loja_sessoes WHERE token=? AND tipo='sim' AND expira_em > datetime('now')").bind(t).first<{ ref: string }>().catch(() => null);
+  await env.DB.prepare("DELETE FROM loja_sessoes WHERE token=?").bind(t).run().catch(() => {});
+  if (!r) return null;
+  const [como, id] = r.ref.split(":");
+  const doze = (tok: string) => env.DB.prepare("UPDATE loja_sessoes SET expira_em = datetime('now','+12 hours') WHERE token=?").bind(tok).run().catch(() => {});
+  if (como === "rep") {
+    const rep = await env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(ativo,1)=1 AND COALESCE(interno,0)=0").bind(id).first<{ id: string; nome: string }>();
+    if (!rep) return null;
+    const tok = await criarSessaoLoja(env, "rep", rep.id, rep.nome); await doze(tok);
+    return { tipo: "rep", guardar: { bt_loja_tok: tok, bt_rep: JSON.stringify({ id: rep.id, nome: rep.nome, email: "", trocar_senha: false }) } };
+  }
+  if (como === "cliente") {
+    const cl = await env.DB.prepare("SELECT nome, cnpj, uf, loja_regiao FROM clientes WHERE id=?").bind(id).first<{ nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null }>();
+    if (!cl) return null;
+    const cnpj = soDigitos(cl.cnpj); const tok = await criarSessaoLoja(env, "cliente", cnpj, cl.nome || ""); await doze(tok);
+    return { tipo: "cliente", guardar: { bt_loja_tok: tok, bt_cnpj: cnpj, bt_cli: JSON.stringify({ nome: cl.nome || "", regiao: regiaoDoCliente(cl.loja_regiao, cl.uf), liberado: true }) } };
+  }
+  return { tipo: "visitante", guardar: {} };
+}
+
 // Troca o link de uso único pela sessão do vendedor interno (usado por GET /catalogo-interno em index.ts).
 export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
   const t = String(lancamento || "").trim();
@@ -535,7 +585,7 @@ loja.get("/rep-vendas", async (c) => {
     const r = await c.env.DB.prepare(
       `SELECT COALESCE(valor_total,0) AS v, COALESCE(created_at,'') AS dt
          FROM pedidos
-        WHERE canal='loja_b2b'
+        WHERE canal='loja_b2b'${semTeste(c, "idem")}
           AND TRIM(LOWER(COALESCE(vendedor,''))) = TRIM(LOWER(?))
           AND COALESCE(erp_sync_status,'') <> 'rascunho'
           AND COALESCE(created_at,'') >= datetime('now','-6 months','start of month')`
@@ -743,7 +793,7 @@ loja.get("/rep-pedidos", async (c) => {
             (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
             (SELECT d.motivo FROM loja_pedido_devolucao d WHERE d.pedido_id=p.id AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido
        FROM pedidos p
-      WHERE p.canal='loja_b2b' AND TRIM(LOWER(COALESCE(p.vendedor,''))) = TRIM(LOWER(?))
+      WHERE p.canal='loja_b2b'${semTeste(c, "p.idem")} AND TRIM(LOWER(COALESCE(p.vendedor,''))) = TRIM(LOWER(?))
       ORDER BY p.created_at DESC LIMIT 100`
   ).bind(rep.nome).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; created_at: string | null; sync: string; liberado: number; forma: string; erp_numero: number | null; expira_em: string | null; aprovado: string; pecas: number }>();
   const pedidos = (peds || []).map((p) => {
@@ -982,6 +1032,7 @@ loja.post("/pedido", async (c) => {
   const sess = await sessaoLoja(c);
   if (!sess) return c.json({ erro: "nao_autorizado", relogar: true, msg: "Sua sessão expirou. Entre de novo com seu CNPJ e senha para enviar o pedido — seu carrinho continua salvo." }, 401);
   const ehRep = sess.tipo === "rep";
+  const teste = ehSimulador(c); // pedido do simulador
   const cnpjDig = ehRep ? soDigitos(body.cnpj) : sess.ref;
   const vendedor = ehRep ? (String(sess.nome || "").trim().slice(0, 80) || null) : null;
   // acao: 'espera' = rascunho (não vai pro Syntech) · 'enviar' = manda (rep: aguarda aprovação da Big)
@@ -1006,9 +1057,9 @@ loja.post("/pedido", async (c) => {
   ).bind(cnpjDig).first<{ senha_temporaria: number; id: string; nome: string | null; cnpj: string | null; loja_regiao: string | null; uf: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
-  if (!ehRep && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
+  if (!teste && !ehRep && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
-  if (ehRep) {
+  if (ehRep && !teste) {
     const tmp = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(sess.ref).first<{ t: number }>().catch(() => null);
     if (Number(tmp?.t) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de montar pedidos." }, 403);
   }
@@ -1023,7 +1074,7 @@ loja.post("/pedido", async (c) => {
   let repConf: Awaited<ReturnType<typeof repResponsavel>> = null;
   if (!ehRep && acao === "enviar") {
     repConf = await repResponsavel(c.env, cli.rep_codigo, cli.representante);
-    if (!repConf && !String(cli.rep_codigo).trim() && !String(cli.representante).trim()) {
+    if (!teste && !repConf && !String(cli.rep_codigo).trim() && !String(cli.representante).trim()) {
       const viaLink = await repPorLink(c.env, String(body.rep_link || ""));
       if (viaLink) {
         await c.env.DB.prepare("UPDATE clientes SET representante=?, rep_codigo=COALESCE(NULLIF(?,''), rep_codigo) WHERE id=?").bind(viaLink.nome, viaLink.codigo_erp, cli.id).run();
@@ -1042,7 +1093,7 @@ loja.post("/pedido", async (c) => {
 
   // idempotência: se o mesmo checkout já foi gravado, devolve o mesmo pedido.
   // (Pula quando é rep: rep pode salvar várias versões do rascunho / reenviar.)
-  const idem = String(body.idem || "").trim().slice(0, 80) || null;
+  const idem = teste ? "sim:" + uid() : String(body.idem || "").trim().slice(0, 80) || null;
   if (idem && !ehRep && !pedidoEditar) {
     const ex = await c.env.DB.prepare("SELECT id, erp_numero FROM pedidos WHERE canal='loja_b2b' AND idem = ? LIMIT 1")
       .bind(idem).first<{ id: string; erp_numero: number | null }>();
@@ -1159,7 +1210,7 @@ loja.post("/pedido", async (c) => {
   // INTERRUPTOR "reservas_ativo": desligado (padrão) → NÃO reserva estoque nem abre a janela de 12h.
   // O pedido é salvo igual (itens, prazo, PDF); só a reserva deixa de acontecer. Reservas já criadas
   // por OUTROS pedidos não são tocadas. Ligado → trava atômica da Etapa 7, exatamente como antes.
-  const reservarEstoque = await flagLigado(c.env, FLAG_RESERVAS);
+  const reservarEstoque = !teste && (await flagLigado(c.env, FLAG_RESERVAS));
   let reservaStmts: D1PreparedStatement[] = [];
   let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
   if (reservarEstoque) {
@@ -1247,7 +1298,7 @@ loja.post("/pedido", async (c) => {
   if (devolvido && !ehEspera) await encerrarDevolucao(c.env, pedidoId, "reenviado").run(); // o ajuste voltou para o PCP
 
   // Aviso ao representante (portal + WhatsApp). Carimbo atômico evita aviso duplicado em reenvio.
-  if (repConf) {
+  if (repConf && !teste) {
     const aviso = avisarRepPedidoRecebido(c.env, pedidoId).catch(() => {});
     try { c.executionCtx.waitUntil(aviso); } catch { await aviso; }
   }
@@ -1593,7 +1644,7 @@ loja.get("/meus-pedidos", async (c) => {
   if (s.tipo === "rep") binds.push(String(s.nome || ""));
   const { results: peds } = await c.env.DB.prepare(
     "SELECT id, erp_numero, valor_total, data_pedido, created_at, reserva_expira_em, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(rep_conf_fase,'') AS conf " +
-    "FROM pedidos WHERE canal='loja_b2b' AND NOT " + sqlDevolvido("pedidos.id") + " AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
+    "FROM pedidos WHERE canal='loja_b2b'" + semTeste(c, "pedidos.idem") + " AND NOT " + sqlDevolvido("pedidos.id") + " AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
     "ORDER BY created_at DESC LIMIT 60"
   ).bind(...binds).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string; conf: string }>();
   if (!peds.length) return c.json({ pedidos: [] });
@@ -1749,7 +1800,7 @@ loja.get("/rep-recebidos", async (c) => {
             COALESCE(p.erp_sync_status,'') AS sync, COALESCE(p.rep_conf_fase,'') AS fase, p.reserva_perdida_em AS perdida, p.erp_numero,
             (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas
        FROM pedidos p
-      WHERE p.canal='loja_b2b' AND p.rep_resp_id=? AND (p.erp_sync_status='conferencia' OR p.created_at >= datetime('now','-45 days'))
+      WHERE p.canal='loja_b2b'${semTeste(c, "p.idem")} AND p.rep_resp_id=? AND (p.erp_sync_status='conferencia' OR p.created_at >= datetime('now','-45 days'))
       ORDER BY p.created_at DESC LIMIT 120`
   ).bind(rep.id).all<{ id: string; cliente: string; cnpj: string; total: number; created_at: string | null; sync: string; fase: string; perdida: string | null; erp_numero: number | null; pecas: number }>();
   const lista = (results || []).map((p) => {
@@ -1762,7 +1813,7 @@ loja.get("/rep-recebidos", async (c) => {
     };
   });
   const devolvidos = ((await c.env.DB.prepare(
-    "SELECT p.id, p.cliente_nome AS cliente, d.motivo FROM loja_pedido_devolucao d JOIN pedidos p ON p.id=d.pedido_id WHERE d.encerrada_em IS NULL AND p.erp_sync_status='rascunho' AND LOWER(TRIM(COALESCE(p.vendedor,'')))=LOWER(TRIM(?)) ORDER BY d.em DESC LIMIT 30"
+    "SELECT p.id, p.cliente_nome AS cliente, d.motivo FROM loja_pedido_devolucao d JOIN pedidos p ON p.id=d.pedido_id WHERE d.encerrada_em IS NULL AND p.erp_sync_status='rascunho'" + semTeste(c, "p.idem") + " AND LOWER(TRIM(COALESCE(p.vendedor,'')))=LOWER(TRIM(?)) ORDER BY d.em DESC LIMIT 30"
   ).bind(rep.nome).all<{ id: string; cliente: string | null; motivo: string }>().catch(() => ({ results: [] as { id: string; cliente: string | null; motivo: string }[] }))).results) || [];
   return c.json({ ok: true, devolvidos, contagem: lista.filter((p) => p.pendente).length, pedidos: lista });
 });
@@ -2053,7 +2104,7 @@ loja.get("/rep-cliente-historico", async (c) => {
   if (doc.length >= 11) {
     const { results } = await c.env.DB.prepare(
       `SELECT id, erp_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado
-         FROM pedidos WHERE canal='loja_b2b' AND COALESCE(reposicao,0)=0 AND COALESCE(status,'')<>'excluido' AND COALESCE(erp_sync_status,'')<>'rascunho'
+         FROM pedidos WHERE canal='loja_b2b'${semTeste(c, "idem")} AND COALESCE(reposicao,0)=0 AND COALESCE(status,'')<>'excluido' AND COALESCE(erp_sync_status,'')<>'rascunho'
           AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')=?
         ORDER BY created_at DESC LIMIT 60`
     ).bind(doc).all<{ id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string }>();

@@ -187,7 +187,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean }
+interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -266,8 +266,7 @@ const GRUPOS: MenuGrupo[] = [
   {
     id: "pcp", icon: "📋", label: "PCP", itens: [
       // PEDIDOS direto na lista do PCP (pedido do André; sem a tela de abas), na ordem do fluxo. Mesmas telas e permissões.
-      { to: "/loja-pedidos", icon: "🛍️", label: "Pedidos Catálogo", conferir: true },
-      { to: "/pedidos-erp", icon: "📋", label: "Conferência Syntech", page: "pedidos" },
+      { to: "/pedidos-erp", icon: "📋", label: "Central de Pedidos e Produção", page: "pedidos", orConferir: true },
       // "Criar pedido" saiu do menu (André: não vamos mais usar). A rota continua existindo; nada foi apagado.
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
@@ -289,6 +288,7 @@ const GRUPOS: MenuGrupo[] = [
     // A equipe NÃO vê nem acessa. Controle de quem é admin = tela "Acessos".
     id: "gestao", icon: "🗝️", label: "Gestão", itens: [
       { icon: "📊", label: "Painéis e vendas", acc: true, children: [
+        { to: "/simulador-loja-tela", icon: "📱", label: "Simulador celular e tablet", admin: true },
         { to: "/dashboard", icon: "📺", label: "Painel Geral", admin: true },
         { to: "/relatorio-vendas", icon: "🏆", label: "Vendas (o que vende mais)", admin: true },
       ] },
@@ -332,6 +332,7 @@ function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.soon) return !!u?.admin;
   if (it.admin) return !!u?.admin;          // só o dono vê (menu Gestão)
   if (it.conferir) return podeConferirLoja(u); // administrador ou função marcada no Acessos
+  if (it.orConferir) return pode(u, it.page || "") || podeConferirLoja(u); // vê quem tem a tela OU confere pedidos do catálogo
   if (it.orAdmin && u?.admin) return true;
   if (it.page && it.orFunc) return pode(u, it.page) || podeFuncao(u, it.orFunc); // vê se tem a tela OU a função
   if (it.func) return podeFuncao(u, it.func); // tela liberada por FUNÇÃO (ex.: ordem de compra)
@@ -793,7 +794,7 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
 // Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
 // é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
-const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/central-pedidos": "/pedidos-erp", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/central-pedidos": "/pedidos-erp", "/loja-pedidos": "/pedidos-erp", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
 const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
@@ -819,7 +820,7 @@ const ATALHO_CURTO: Record<string, string> = {
   "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
   "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
   "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",
-  "Da Loja B2B": "Pedidos", "Pedidos Catálogo": "Pedidos", "Conferência Syntech": "Syntech", "Todos os Pedidos": "Pedidos",
+  "Da Loja B2B": "Pedidos", "Pedidos Catálogo": "Pedidos", "Conferência Syntech": "Syntech", "Central de Pedidos e Produção": "Central", "Todos os Pedidos": "Pedidos",
 };
 const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
 

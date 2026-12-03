@@ -32,7 +32,7 @@ import { expirarCarrinhosVencidos } from "./loja-estoque";
 import { expirarConferenciasVencidas } from "./loja-rep-conferencia";
 import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-avisos";
 import { enviarWhatsapp } from "./routes/atendimento";
-import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno } from "./routes/loja";
+import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSimulador } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import compras from "./routes/compras";
@@ -296,6 +296,18 @@ app.use("*", async (c, next) => {
 // CATÁLOGO INTERNO (equipe monta pedido): abre o portal já logado como vendedor interno, com o catálogo COMPLETO
 // (inclui exclusivos, private label e produtos novos aguardando). Só entra com o link de uso único gerado por
 // POST /api/loja/interno-lancar (exige usuário do sistema com permissão); sem link válido, nada é servido.
+// SIMULADOR de celular/tablet (administrador): o catálogo ou a área do representante, com guardados do aparelho separados
+// (prefixo "sim:") e marcado como teste. Só entra com o link de uso único de POST /api/loja/simulador-lancar.
+app.get("/simulador-loja", async (c) => {
+  const ab = await abrirSimulador(c.env, new URL(c.req.url).searchParams.get("t") || "");
+  if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Simulação encerrada</h3><p>Clique em Reiniciar no simulador.</p>", 401, { "Cache-Control": "no-store" });
+  const html = await construirLojaHtml(c.env, ab.tipo === "rep");
+  const guardar = JSON.stringify(ab.guardar).replace(/</g, "\\u003c");
+  const boot = "<style>#repFechar{display:none!important}</style><script>window.__SIM__=true;(function(){try{var P=Storage.prototype;['getItem','setItem','removeItem'].forEach(function(n){var f=P[n];P[n]=function(k){var a=Array.prototype.slice.call(arguments);if(this===window.localStorage&&String(k).indexOf('bt_')===0)a[0]='sim:'+k;return f.apply(this,a);};});Object.keys(localStorage).filter(function(k){return k.indexOf('sim:')===0}).forEach(function(k){delete localStorage[k]});var g=" + guardar + ";Object.keys(g).forEach(function(k){localStorage.setItem(k,g[k])});}catch(e){}try{history.replaceState(null,'','/simulador-loja');}catch(e){}})();</script>";
+  const out = html.includes("</head>") ? html.replace("</head>", () => boot + "</head>") : boot + html;
+  return c.html(out, 200, { "Cache-Control": "no-store" });
+});
+
 app.get("/catalogo-interno", async (c) => {
   const ab = (await abrirSessaoInterna(c.env, new URL(c.req.url).searchParams.get("t") || "")) || (await sessaoInternaAtual(c));
   if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Link expirado</h3><p>Volte ao sistema e abra o Catálogo Interno de novo (o link vale só 3 minutos e uma vez).</p>", 401, { "Cache-Control": "no-store" });

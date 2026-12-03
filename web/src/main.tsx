@@ -37,10 +37,9 @@ import { EstoqueScan } from "./pages/EstoqueScan";
 import { RelatorioVendas } from "./pages/RelatorioVendas";
 import { RelatorioProducao } from "./pages/RelatorioProducao";
 import { RelatorioEstoqueMov } from "./pages/RelatorioEstoqueMov";
-import { LojaPedidos } from "./pages/LojaPedidos";
 import { CadastrosLoja } from "./pages/CadastrosLoja";
-import { PedidosErp } from "./pages/PedidosErp";
 import { CentralPedidos } from "./pages/CentralPedidos";
+import SimuladorLoja from "./pages/SimuladorLoja";
 import { ReservasProtegidas } from "./pages/ReservasProtegidas";
 import { EstoqueSyntech } from "./pages/EstoqueSyntech";
 import { EstoqueReposicao } from "./pages/EstoqueReposicao";
@@ -82,14 +81,13 @@ import "./fechar-visualizacao"; // fecha a camada de visualização do app quand
 
 // Protege uma página: exige login e a permissão da tela. Sem permissão, manda
 // para a primeira página liberada do usuário.
-function Protegido({ page, admin, func, conferir, children }: { page?: string | string[]; admin?: boolean; func?: string; conferir?: boolean; children: React.ReactNode }) {
+function Protegido({ page, admin, func, ouConferir, children }: { page?: string | string[]; admin?: boolean; func?: string; ouConferir?: boolean; children: React.ReactNode }) {
   const u = getUser();
   if (!u) return <Navigate to="/login" replace />;
   if (admin && !u.admin) return <Navigate to={primeiraPagina(u)} replace />;   // área só do dono (Gestão)
-  if (conferir && !podeConferirLoja(u)) return <Navigate to={primeiraPagina(u)} replace />;
   if (func && !podeFuncao(u, func)) return <Navigate to={primeiraPagina(u)} replace />; // tela liberada por FUNÇÃO
   const ok = !page || (Array.isArray(page) ? podeAlgum(u, page) : pode(u, page));
-  if (!ok) return <Navigate to={primeiraPagina(u)} replace />;
+  if (!ok && !(ouConferir && podeConferirLoja(u))) return <Navigate to={primeiraPagina(u)} replace />;
   return <>{children}</>;
 }
 
@@ -168,7 +166,7 @@ const NOMES_ROTA: Record<string, string> = {
   produtos: "Produtos", comercial: "Comercial", clientes: "Clientes", funil: "Funil",
   atendimento: "Atendimento", "navegador-crm": "Navegador CRM", "lojas-parceiras": "Lojas Parceiras",
   "treinar-bia": "Treinar Bia", "setores-atendimento": "Setores", "painel-atendimento": "Painel",
-  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Pedidos Syntech", "reservas-protegidas": "Reservas",
+  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Central de Pedidos e Produção", "reservas-protegidas": "Reservas",
   "estoque-syntech": "Estoque Syntech", catalogo: "Catálogo", "config-loja": "Configurar Catálogo",
   "config-pausas": "Motivos de pausa",
   "acessos-loja": "Acessos das lojas",
@@ -235,8 +233,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 
           <Route path="/romaneios" element={<Protegido page="romaneios"><Romaneios /></Protegido>} />
           <Route path="/pcp" element={<Protegido page="pedidos"><Pcp /></Protegido>} />
-          <Route path="/central-pedidos" element={<Protegido><CentralPedidos /></Protegido>} />
-          <Route path="/pedidos-erp" element={<Protegido page="pedidos"><PedidosErp /></Protegido>} />
+          <Route path="/central-pedidos" element={<Navigate to="/pedidos-erp" replace />} />
+          <Route path="/pedidos-erp" element={<Protegido page="pedidos" ouConferir><CentralPedidos /></Protegido>} />
           <Route path="/reservas-protegidas" element={<Protegido admin><ReservasProtegidas /></Protegido>} />
           <Route path="/estoque-visao" element={<Protegido page="pedidos"><EstoqueVisao /></Protegido>} />
           <Route path="/estoque-inventario" element={<Protegido page="pedidos"><Inventario /></Protegido>} />
@@ -257,6 +255,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/gestao-catalogos" element={<Protegido admin><GestaoCatalogos /></Protegido>} />
           <Route path="/catalogo-interno" element={<Protegido page="pedidos"><CatalogoInterno /></Protegido>} />
           <Route path="/acessos-loja" element={<Protegido admin><AcessosLoja /></Protegido>} />
+          <Route path="/simulador-loja-tela" element={<Protegido admin><SimuladorLoja /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
           <Route path="/ia-acessos" element={<Protegido admin><IaAcessos /></Protegido>} />
           <Route path="/producao" element={<Protegido page="producao"><Producao /></Protegido>} />
@@ -274,7 +273,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/relatorio-vendas" element={<Protegido page="todos-pedidos"><RelatorioVendas /></Protegido>} />
           <Route path="/relatorio-producao" element={<Protegido admin><RelatorioProducao /></Protegido>} />
           <Route path="/relatorio-estoque" element={<Protegido admin><RelatorioEstoqueMov /></Protegido>} />
-          <Route path="/loja-pedidos" element={<Protegido conferir><LojaPedidos /></Protegido>} />
+          <Route path="/loja-pedidos" element={<Navigate to="/pedidos-erp?t=catalogo" replace />} />
           <Route path="/cadastros-loja" element={<Protegido page={["comercial", "representantes"]}><CadastrosLoja /></Protegido>} />
           <Route path="/expedicao" element={<Protegido page="expedicao"><Expedicao /></Protegido>} />
           <Route path="/impressao-etiquetas" element={<Protegido page="expedicao"><ImpressaoEtiquetas /></Protegido>} />

@@ -3960,6 +3960,7 @@ integracao.get("/pedidos-para-erp", async (c) => {
                 AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) END AS cod_guia
        FROM pedidos p LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_sync_status,'pendente')='pendente'
+        AND COALESCE(p.idem,'') NOT LIKE 'sim:%'
         AND ( ((p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))${filtroLiberado})${canalRepo} )
       ORDER BY p.created_at LIMIT 20`
   ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null; reposicao: number }>();
@@ -4202,7 +4203,8 @@ integracao.get("/loja-pedidos", async (c) => {
             (SELECT d.por ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_por,
             (SELECT d.motivo ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_motivo,
             (SELECT d.pecas_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_pecas_antes,
-            (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes
+            (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes,
+            CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste
        FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();
@@ -4295,6 +4297,7 @@ integracao.get("/loja-pedidos/:id", async (c) => {
 integracao.post("/loja-pedidos/:id/liberar", async (c) => {
   const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND COALESCE(idem,'') LIKE 'sim:%'").bind(id).first()) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai ao Syntech." }, 409);
   await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
   return c.json({ ok: true });
 });
