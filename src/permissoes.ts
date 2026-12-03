@@ -56,6 +56,8 @@ export const CHAVES_FUNCAO = new Set<string>([
   "admin.usuarios", "admin.setores", "admin.permissoes",
   // Comercial — vendedor interno (dono de carteira; recebe o pop-up "seu cliente fez pedido")
   "vendedor.interno",
+  // Pedidos do catálogo: conferir, devolver ao representante e liberar o envio (PCP)
+  "loja.conferir",
 ]);
 
 export interface PermsUsuario {

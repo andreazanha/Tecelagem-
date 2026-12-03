@@ -9,6 +9,7 @@
 //     'aguardando_aprovacao' (fora da produção) e erp_sync_status='pendente'.
 // O envio pro Syntech é feito DEPOIS pela ponte (passo 4), atrás da trava erp_liberado.
 import { historicoDosClientes } from "../carteira-historico";
+import { sqlDevolvido, devolucaoAberta, encerrarDevolucao } from "../loja-devolucao";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
@@ -739,7 +740,8 @@ loja.get("/rep-pedidos", async (c) => {
             COALESCE(p.erp_sync_status,'pendente') AS sync, COALESCE(p.erp_liberado,0) AS liberado,
             COALESCE(p.loja_forma_desc,'') AS forma, p.erp_numero, p.reserva_expira_em AS expira_em,
             COALESCE(p.aprovado_erp_em,'') AS aprovado,
-            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas
+            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
+            (SELECT d.motivo FROM loja_pedido_devolucao d WHERE d.pedido_id=p.id AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido
        FROM pedidos p
       WHERE p.canal='loja_b2b' AND TRIM(LOWER(COALESCE(p.vendedor,''))) = TRIM(LOWER(?))
       ORDER BY p.created_at DESC LIMIT 100`
@@ -751,7 +753,7 @@ loja.get("/rep-pedidos", async (c) => {
     const nSuf = p.erp_numero ? (" · nº " + p.erp_numero) : "";
     let status: string, label: string;
     if (p.sync === "cancelado") { status = "cancelado"; label = "Cancelado"; }
-    else if (p.sync === "rascunho") { status = "espera"; label = "Em espera"; }
+    else if (p.sync === "rascunho") { status = "espera"; label = (p as { devolvido?: string }).devolvido ? "Devolvido para ajuste" : "Em espera"; }
     else if (aprovadoDeVerdade || p.sync === "faturado") { status = "aprovado"; label = "Aprovado" + nSuf; }
     else if (p.sync === "enviado") { status = "syntech"; label = "Enviado para a Big Tricot" + nSuf; }
     else if (p.sync === "erro") { status = "erro"; label = "Com erro — a Big resolve"; }
@@ -762,7 +764,7 @@ loja.get("/rep-pedidos", async (c) => {
       total: p.valor_total, pecas: Number(p.pecas) || 0, forma: p.forma,
       // expira_em só faz sentido pro 'em espera' (rascunho com reserva ativa) — igual ao cliente.
       expira_em: p.sync === "rascunho" ? (p.expira_em || "") : "",
-      status, label, editavel: p.sync === "rascunho",
+      status, label, editavel: p.sync === "rascunho", devolvido: (p as { devolvido?: string }).devolvido || "",
     };
   });
   return c.json({ pedidos });
@@ -781,6 +783,16 @@ loja.post("/rep-pedido-acao", async (c) => {
     "SELECT id, COALESCE(erp_sync_status,'') AS sync, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(aprovado_erp_em,'') AS aprovado FROM pedidos WHERE id=? AND canal='loja_b2b' AND TRIM(LOWER(COALESCE(vendedor,'')))=TRIM(LOWER(?)) LIMIT 1"
   ).bind(pid, rep.nome).first<{ id: string; sync: string; prazo: string; aprovado: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  const devolvido = ped.sync === "rascunho" ? await devolucaoAberta(c.env, pid) : null;
+  // Pedido devolvido pelo PCP não é apagado: cancelar/excluir só marca como cancelado (o registro fica).
+  if (devolvido && (acao === "cancelar" || acao === "excluir")) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pid),
+      c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado' WHERE id=? AND canal='loja_b2b'").bind(pid),
+      encerrarDevolucao(c.env, pid, "cancelado"),
+    ]);
+    return c.json({ ok: true, msg: "Pedido cancelado." });
+  }
   // CANCELAR: o rep cancela o PRÓPRIO pedido enquanto a Big não aprovou (rascunho OU enviado-não-aprovado).
   if (acao === "cancelar") {
     if (String(ped.aprovado || "").trim()) return c.json({ erro: "ja_aprovado", msg: "Esse pedido já foi aprovado pela Big Tricot e está em produção. Fale com a Big para cancelar." }, 409);
@@ -843,6 +855,7 @@ loja.post("/rep-pedido-acao", async (c) => {
       ]);
       return c.json({ erro: "sem_estoque", msg: "Alguns itens não têm estoque suficiente agora. Ajuste o pedido e tente novamente.", faltas }, 409);
     }
+    if (devolvido) await encerrarDevolucao(c.env, pid, "reenviado").run();
     return c.json({ ok: true, msg: "Pedido enviado! Aguardando a Big Tricot aprovar." });
   }
   return c.json({ erro: "acao_invalida" }, 400);
@@ -915,13 +928,15 @@ loja.get("/rep-pedido-detalhe", async (c) => {
     const cor = String(r.cor_grade || "").trim(), tamanho = String(r.tamanho || "").trim();
     return { produto: String(r.produto || ""), ref: String(r.ref || ""), cor, tamanho, descricao: [cor, tamanho].filter(Boolean).join(" · "), qtd: q, valor_unit: vu, valor_total: Math.round(q * vu * 100) / 100 };
   });
+  const devolvido = ped.sync === "rascunho" ? (await devolucaoAberta(c.env, id))?.motivo || "" : ""; // devolvido pelo PCP para ajuste
+  if (devolvido) label = "Devolvido para ajuste";
   const pecas = itens.reduce((s, i) => s + i.qtd, 0);
   const total = Number(ped.valor_total) || itens.reduce((s, i) => s + i.valor_total, 0);
   return c.json({
     ok: true, status, label, cliente: ped.cliente_nome || "", cnpj: ped.cnpj || "",
     numero: ped.erp_numero ? String(ped.erp_numero) : String(ped.id).slice(0, 8).toUpperCase(),
     data: ped.created_at || ped.data_pedido || "", forma: ped.forma,
-    pecas, total, editavel: ped.sync === "rascunho", aprovado: foiAprovado, itens,
+    pecas, total, editavel: ped.sync === "rascunho", aprovado: foiAprovado, itens, devolvido,
   });
 });
 
@@ -1156,7 +1171,9 @@ loja.post("/pedido", async (c) => {
   // carrinho ganha janela + contador e ESVAZIA ao vencer (expirarCarrinhosVencidos já apaga o
   // rascunho inteiro). Continua sob o interruptor reservas_ativo: desligado (padrão produção) → sem
   // janela nenhuma. 'alvo' permanece restrito às peças que controlam estoque.
-  const abrirJanela = reservarEstoque && resolvidos.length > 0;
+  // Pedido DEVOLVIDO pelo PCP para ajuste: não ganha janela/vencimento (nunca é apagado sozinho).
+  const devolvido = pedidoEditar && ehRep ? await devolucaoAberta(c.env, pedidoEditar) : null;
+  const abrirJanela = reservarEstoque && resolvidos.length > 0 && !devolvido;
   const reservaResp = ehRep ? "rep" : "cliente";
   // PROTEÇÃO NOTURNA (Etapa 1): o vencimento base é agora+12h; se cair de madrugada (20h–8h SP), o
   // vencimento EFETIVO vai para as 10h da manhã seguinte. Calculado no SERVIDOR (fuso SP) e gravado
@@ -1211,6 +1228,7 @@ loja.post("/pedido", async (c) => {
       await c.env.DB.batch([
         c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pedidoId),
         c.env.DB.prepare("UPDATE pedidos SET reserva_iniciada_em=NULL, reserva_expira_em=NULL, reserva_responsavel=NULL WHERE id=? AND canal='loja_b2b'").bind(pedidoId),
+        ...(devolvido ? [c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='rascunho', loja_fase='em_espera' WHERE id=? AND canal='loja_b2b'").bind(pedidoId)] : []),
       ]);
     } else {
       await c.env.DB.batch([
@@ -1226,6 +1244,8 @@ loja.post("/pedido", async (c) => {
     }, 409);
   }
 
+  if (devolvido && !ehEspera) await encerrarDevolucao(c.env, pedidoId, "reenviado").run(); // o ajuste voltou para o PCP
+
   // Aviso ao representante (portal + WhatsApp). Carimbo atômico evita aviso duplicado em reenvio.
   if (repConf) {
     const aviso = avisarRepPedidoRecebido(c.env, pedidoId).catch(() => {});
@@ -1233,6 +1253,8 @@ loja.post("/pedido", async (c) => {
   }
   const msg = repConf
     ? "Pedido enviado ao seu representante, " + repConf.nome + ", para conferência. Depois que ele confirmar, o pedido segue para a Big Tricot."
+    : devolvido && !ehEspera
+    ? "Pedido ajustado enviado! A Big Tricot vai conferir."
     : ehEspera
     ? "Pedido salvo em espera. Você pode gerar o PDF e enviar ao cliente quando quiser."
     : ehRep
@@ -1363,6 +1385,7 @@ loja.post("/carrinho-limpar", async (c) => {
   ).bind(pid).first<{ id: string; sync: string; vend: string; cnpj: string }>();
   if (!ped) return c.json({ ok: true });               // pedido não existe mais
   if (ped.sync !== "rascunho") return c.json({ ok: true }); // já foi enviado → não mexe
+  if (await devolucaoAberta(c.env, pid)) return c.json({ ok: true }); // devolvido pelo PCP: o carrinho vazio não apaga
   const donoOk = vendedor
     ? ped.vend.trim().toLowerCase() === vendedor.toLowerCase()
     : (cnpjDig.length >= 11 && soDigitos(ped.cnpj) === cnpjDig);
@@ -1570,7 +1593,7 @@ loja.get("/meus-pedidos", async (c) => {
   if (s.tipo === "rep") binds.push(String(s.nome || ""));
   const { results: peds } = await c.env.DB.prepare(
     "SELECT id, erp_numero, valor_total, data_pedido, created_at, reserva_expira_em, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(rep_conf_fase,'') AS conf " +
-    "FROM pedidos WHERE canal='loja_b2b' AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
+    "FROM pedidos WHERE canal='loja_b2b' AND NOT " + sqlDevolvido("pedidos.id") + " AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','') = ? " + filtroRep +
     "ORDER BY created_at DESC LIMIT 60"
   ).bind(...binds).all<{ id: string; erp_numero: number | null; valor_total: number | null; data_pedido: string | null; created_at: string | null; reserva_expira_em: string | null; cliente_nome: string; sync: string; aprovado: string; conf: string }>();
   if (!peds.length) return c.json({ pedidos: [] });
@@ -1619,6 +1642,7 @@ loja.get("/meus-pedidos", async (c) => {
 // (tem que falar com a Big). Solta a reserva de estoque e marca o pedido como 'cancelado'.
 loja.post("/meus-pedidos/:id/cancelar", async (c) => {
   const id = c.req.param("id");
+  if (await devolucaoAberta(c.env, id)) return c.json({ erro: "em_ajuste", msg: "Esse pedido está em ajuste com o seu representante." }, 409);
   const s = await sessaoLoja(c);
   if (!s) return c.json({ erro: "nao_autorizado", relogar: true }, 401);
   const ped = await c.env.DB.prepare(
@@ -1737,7 +1761,10 @@ loja.get("/rep-recebidos", async (c) => {
       label: pendente ? LABEL_CONF(p.fase) : p.sync === "cancelado" ? "Cancelado" : "Enviado à Big Tricot" + (p.erp_numero ? " · nº " + p.erp_numero : ""),
     };
   });
-  return c.json({ ok: true, contagem: lista.filter((p) => p.pendente).length, pedidos: lista });
+  const devolvidos = ((await c.env.DB.prepare(
+    "SELECT p.id, p.cliente_nome AS cliente, d.motivo FROM loja_pedido_devolucao d JOIN pedidos p ON p.id=d.pedido_id WHERE d.encerrada_em IS NULL AND p.erp_sync_status='rascunho' AND LOWER(TRIM(COALESCE(p.vendedor,'')))=LOWER(TRIM(?)) ORDER BY d.em DESC LIMIT 30"
+  ).bind(rep.nome).all<{ id: string; cliente: string | null; motivo: string }>().catch(() => ({ results: [] as { id: string; cliente: string | null; motivo: string }[] }))).results) || [];
+  return c.json({ ok: true, devolvidos, contagem: lista.filter((p) => p.pendente).length, pedidos: lista });
 });
 
 type ItemConf = { id: string; produto: string | null; ref: string | null; cor: string | null; cod_cor: number | null; tamanho: string | null; erp_tam: string | null; qtd: number; valor_unit: number | null };

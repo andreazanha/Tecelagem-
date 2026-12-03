@@ -840,6 +840,8 @@ export interface LojaPedido {
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
   vendedor?: string | null;
   itens?: number; pecas?: number;
+  devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
+  ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
 }
 export interface LojaPedidoItem {
   produto: string | null; ref: string | null; cor_grade: string | null; cod_cor: number | null;
@@ -1569,6 +1571,8 @@ export const api = {
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
   lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
   lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),
+  lojaDevolver: (id: string, motivo: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/devolver`, { motivo }).then((r) => j<{ ok?: boolean }>(r)),
+  lojaDesfazerDevolucao: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/desfazer-devolucao`, {}).then((r) => j<{ ok?: boolean }>(r)),
   lojaPedidoDetalhe: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`).then((r) => j<{ pedido: LojaPedido; itens: LojaPedidoItem[] }>(r)),
   lojaLiberar: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/liberar`, {}).then((r) => j<{ ok: boolean }>(r)),
   lojaReenviar: (id: string, forcar?: boolean) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/reenviar`, forcar ? { forcar: true } : {}).then((r) => j<{ ok: boolean }>(r)),

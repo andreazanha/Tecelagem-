@@ -125,7 +125,8 @@ export async function explodirPedido(env: Env, itens: { ref: string; cor: string
 // (Mesmo filtro é usado no desconto do catálogo e na trava atômica.)
 export const FILTRO_RESERVA_ATIVA =
   "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado') " +
-  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now')) )";
+  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now'))" +
+  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL)) )";
 
 // Quanto já está RESERVADO de uma peça por OUTROS pedidos ATIVOS (sem teto de 7 dias: um pedido
 // recebido no Syntech segura a peça indefinidamente até ser liberado de verdade).
@@ -485,7 +486,8 @@ export async function limparReservasRefletidas(env: Env): Promise<number> {
         WHERE p.id IS NULL
            OR COALESCE(p.erp_sync_status,'') IN ('recusado','cancelado')
            OR (COALESCE(p.erp_sync_status,'')='rascunho'
-               AND (p.reserva_expira_em IS NULL OR p.reserva_expira_em <= datetime('now')))
+               AND (p.reserva_expira_em IS NULL OR p.reserva_expira_em <= datetime('now'))
+               AND NOT EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL))
      )`
   ).run().catch(() => ({ meta: { changes: 0 } }));
   // BAIXA DE ESTOQUE: a reserva segura a peça só até o Syntech refletir a saída. Quando o saldo
