@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
@@ -1117,6 +1118,7 @@ export function Layout() {
         </div>
       </footer>
       <AvisoNovaVersao />
+      <CatalogoLado />
       {pode(u, "pedidos") && <PcpNovoPedidoPopup />}
       <CrmPedidoPopup />
       <ChatWidget />

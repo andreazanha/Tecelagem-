@@ -579,3 +579,21 @@
 /* SÍMBOLO "vem do Syntech": ícone pequeno ao lado de qualquer campo/coluna cujo valor é lido do Syntech (somente leitura). */
 .ds-src{ display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:5px; color:var(--ds-teal); vertical-align:-3px; flex:none; }
 .ds-src svg{ width:14px; height:14px; }
+
+/* ── Painel ao lado (Catálogo Interno): o sistema encolhe à esquerda; "fixed" de dentro respeita a área que sobrou ── */
+body.ds-com-lado #root{ width:calc(100% - var(--ds-lado-w)); transform:translateZ(0); overflow:hidden; }
+.ds-lado{ position:fixed; top:0; right:0; bottom:0; z-index:2147483000; display:flex; background:#fff; }
+.ds-lado-lado{ width:var(--ds-lado-w); } .ds-lado-cheio{ left:0; } .ds-lado-min{ width:34px; }
+.ds-lado-div{ flex:0 0 6px; cursor:col-resize; background:var(--ds-navy); border-right:1px solid var(--ds-navy-2); }
+.ds-lado-div:hover, .ds-lado.arrastando .ds-lado-div{ background:var(--ds-teal); }
+.ds-lado-aba{ flex:1; border:0; background:var(--ds-navy); color:#fff; font:700 13px var(--ds-font, Inter, sans-serif); writing-mode:vertical-rl; cursor:pointer; letter-spacing:.03em; }
+.ds-lado-aba:hover{ background:var(--ds-teal); }
+.ds-lado-corpo{ flex:1; min-width:0; display:flex; flex-direction:column; }
+.ds-lado-min .ds-lado-corpo{ display:none; }
+.ds-lado-t{ flex:0 0 40px; display:flex; align-items:center; gap:6px; padding:0 8px 0 12px; background:var(--ds-navy); color:#fff; font-size:13px; white-space:nowrap; overflow:hidden; }
+.ds-lado-t span{ flex:1; }
+.ds-lado-t button{ height:28px; padding:0 10px; border:1px solid var(--ds-navy-2); border-radius:6px; background:var(--ds-navy-2); color:#fff; font:600 12px var(--ds-font, Inter, sans-serif); cursor:pointer; }
+.ds-lado-t button:hover{ background:var(--ds-teal); border-color:var(--ds-teal); }
+.ds-lado iframe{ flex:1; width:100%; border:0; }
+.ds-lado.arrastando iframe{ pointer-events:none; }
+@media print{ .ds-lado{ display:none; } body.ds-com-lado #root{ width:auto; transform:none; } }

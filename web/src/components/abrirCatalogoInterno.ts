@@ -1,13 +1,21 @@
-// Gera o link de uso único do Catálogo Interno e abre (no app desktop vira a janela de visualização interna).
-// Devolve "" se abriu, ou a mensagem de erro.
+// Abre o Catálogo Interno AO LADO do sistema (dá para ler o CRM/WhatsApp e montar o pedido na mesma tela).
+// Gera o link de uso único; quem desenha o painel é o componente CatalogoLado. Devolve "" se abriu, ou a mensagem de erro.
 import { api } from "../api";
 
-export async function abrirCatalogoInterno(): Promise<string> {
-  try {
-    const r = await api.catalogoInternoLancar();
-    if (!r.ok || !r.url) return r.error === "sem_permissao" ? "Você não tem permissão para criar pedidos." : "Não consegui abrir o Catálogo Interno.";
-    const w = window.open(r.url, "_blank");
-    if (!w && !(window as unknown as { __BIG_TRICOT_DESKTOP__?: boolean }).__BIG_TRICOT_DESKTOP__) window.location.assign(r.url);
-    return "";
-  } catch (e) { return (e as Error).message || "Não consegui abrir o Catálogo Interno."; }
+export const EV_CATALOGO_LADO = "bigtricot:catalogo-lado";
+export const catalogoLado = { aberto: false };
+const avisar = (url: string) => window.dispatchEvent(new CustomEvent(EV_CATALOGO_LADO, { detail: { url } }));
+
+let pedindo: Promise<string> | null = null;
+export function abrirCatalogoInterno(): Promise<string> {
+  if (catalogoLado.aberto) { avisar(""); return Promise.resolve(""); } // já aberto: só mostra de novo, sem perder o que estava na tela
+  pedindo ??= (async () => {
+    try {
+      const r = await api.catalogoInternoLancar();
+      if (!r.ok || !r.url) return r.error === "sem_permissao" ? "Você não tem permissão para criar pedidos." : "Não consegui abrir o Catálogo Interno.";
+      avisar(r.url);
+      return "";
+    } catch (e) { return (e as Error).message || "Não consegui abrir o Catálogo Interno."; }
+  })().finally(() => { pedindo = null; });
+  return pedindo;
 }
