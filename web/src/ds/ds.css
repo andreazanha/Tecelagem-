@@ -176,14 +176,6 @@
 .ds-field input:focus, .ds-field select:focus, .ds-field textarea:focus{ outline:none; border-color:var(--ds-teal); box-shadow:0 0 0 2px var(--ds-teal-soft); }
 .ds-search{ position:relative; display:flex; align-items:center; }
 .ds-search svg{ position:absolute; left:12px; color:var(--ds-muted); pointer-events:none; }
-/* Campo com pesquisa e lista de escolha (.ds-combo): digita e clica no resultado. */
-.ds-combo{ display:flex; flex-direction:column; gap:4px; }
-.ds-combo .ds-search input{ width:100%; }
-.ds-combo-l{ max-height:240px; overflow-y:auto; border:1px solid var(--ds-line); border-radius:var(--ds-radius); background:#fff; }
-.ds-combo-l button{ display:flex; gap:10px; width:100%; padding:8px 12px; border:0; border-bottom:1px solid var(--ds-line); background:#fff; font:inherit; font-size:13px; color:var(--ds-ink); text-align:left; cursor:pointer; }
-.ds-combo-l button b{ flex:0 0 auto; min-width:64px; }
-.ds-combo-l button:hover, .ds-combo-l button:focus-visible{ background:var(--ds-teal); color:#fff; }
-.ds-combo-l p{ margin:0; padding:10px 12px; font-size:12px; color:var(--ds-muted); }
 .ds-search input{ height:40px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); background:#fff; padding:0 14px 0 38px; font:inherit; font-size:14px; color:var(--ds-ink); }
 
 /* ---- CHECKBOX (marcação) ---- */
