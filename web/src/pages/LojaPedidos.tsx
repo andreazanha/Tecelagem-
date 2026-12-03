@@ -19,32 +19,27 @@ const dataHora = (em: string | null | undefined) => {
   return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 };
 
-type Grupo = "aguardando" | "devolvido" | "enviando" | "syntech" | "erro" | "cancelado";
-const ROTULO: Record<Grupo, string> = { aguardando: "Aguardando liberação", devolvido: "Com o representante", enviando: "Enviando ao Syntech", syntech: "No Syntech", erro: "Erro ao enviar", cancelado: "Cancelado" };
-const BADGE: Record<Grupo, string> = { aguardando: "ds-lib", devolvido: "ds-paus", enviando: "ds-tec", syntech: "ds-prod", erro: "ds-paus", cancelado: "ds-lock" };
-// No modo AUTOMÁTICO, pedido de cliente direto (sem representante) vai sozinho; pedido de representante espera a liberação.
-function precisaLiberar(p: LojaPedido, modo: string): boolean {
-  if (p.erp_sync_status !== "pendente" || Number(p.erp_liberado) === 1) return false;
-  return modo === "on" ? !!String(p.vendedor || "").trim() : true;
-}
-function grupoDe(p: LojaPedido, modo: string): Grupo {
+type Grupo = "aguardando" | "devolvido" | "producao" | "enviando" | "syntech" | "erro" | "cancelado";
+const ROTULO: Record<Grupo, string> = { aguardando: "Aguardando aprovação", devolvido: "Com o representante", producao: "Em produção", enviando: "Enviando ao Syntech", syntech: "No Syntech", erro: "Erro ao enviar", cancelado: "Cancelado" };
+const BADGE: Record<Grupo, string> = { aguardando: "ds-lib", devolvido: "ds-paus", producao: "ds-tec", enviando: "ds-tec", syntech: "ds-prod", erro: "ds-paus", cancelado: "ds-lock" };
+function grupoDe(p: LojaPedido): Grupo {
   if (p.devolvido_motivo) return "devolvido";
   if (p.erp_sync_status === "cancelado" || String(p.erp_canc || "").toUpperCase() === "S" || Number(p.erp_status) === 5) return "cancelado";
   if (p.erp_sync_status === "enviado" || p.erp_sync_status === "faturado") return "syntech";
   if (p.erp_sync_status === "erro") return "erro";
-  return precisaLiberar(p, modo) ? "aguardando" : "enviando";
+  if (p.erp_sync_status === "producao") return "producao";
+  return Number(p.erp_liberado) === 1 ? "enviando" : "aguardando";
 }
 // STATUS lido no Syntech (códigos oficiais): 1=Registrado · 5=Cancelado · 10=Aprovado · 20=Separado · 30=Faturado.
 const NOMES: Record<number, string> = { 1: "Registrado", 5: "Cancelado", 10: "Aprovado", 20: "Separado", 30: "Faturado" };
 function noSyntech(p: LojaPedido): string {
-  if (!p.erp_numero) return "—";
+  if (!p.erp_numero) return p.producao_numero ? "vai na Expedição" : "—";
   const n = String(p.erp_canc || "").toUpperCase() === "S" ? 5 : Number(p.erp_status);
   return "nº " + p.erp_numero + (p.erp_status == null && n !== 5 ? "" : " · " + (NOMES[n] || "status " + n));
 }
 const COLS = "40px 142px minmax(170px,1.4fr) minmax(130px,1fr) 70px 120px minmax(190px,1.5fr) 150px";
 
 export function LojaPedidos() {
-  const [modo, setModo] = useState("teste");
   const [pedidos, setPedidos] = useState<LojaPedido[] | null>(null);
   const [sel, setSel] = useState<string>("");
   const [busca, setBusca] = useState("");
@@ -59,7 +54,7 @@ export function LojaPedidos() {
   const admin = !!getUser()?.admin; // quem só confere (PCP) vê: itens, devolver, trazer de volta e liberar
 
   const carregar = () => {
-    api.lojaPedidos().then((d) => { setModo(d.modo || "teste"); setPedidos(d.pedidos || []); }).catch(() => setPedidos((x) => x || []));
+    api.lojaPedidos().then((d) => setPedidos(d.pedidos || [])).catch(() => setPedidos((x) => x || []));
     fetch("/api/integracao/ponte-status", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setPonte(j); }).catch(() => { /* mantém */ });
   };
   useEffect(() => { carregar(); const t = setInterval(carregar, 15000); return () => clearInterval(t); /* eslint-disable-next-line */ }, []);
@@ -67,9 +62,9 @@ export function LojaPedidos() {
   const todos = pedidos || [];
   const reps = useMemo(() => [...new Set(todos.map((p) => String(p.vendedor || "").trim()).filter(Boolean))].sort(), [todos]);
   const q = busca.trim().toLowerCase();
-  const linhas = todos.filter((p) => (!filtro || grupoDe(p, modo) === filtro) && (!rep || p.vendedor === rep) && (!q || String(p.cliente_nome || "").toLowerCase().includes(q) || String(p.cliente_cnpj || "").includes(q) || String(p.erp_numero || "").includes(q)));
+  const linhas = todos.filter((p) => (!filtro || grupoDe(p) === filtro) && (!rep || p.vendedor === rep) && (!q || String(p.cliente_nome || "").toLowerCase().includes(q) || String(p.cliente_cnpj || "").includes(q) || String(p.erp_numero || "").includes(q)));
   const p = linhas.find((x) => x.id === sel) || null;
-  const conta = (g: Grupo) => todos.filter((x) => grupoDe(x, modo) === g).length;
+  const conta = (g: Grupo) => todos.filter((x) => grupoDe(x) === g).length;
 
   function abrirItens(x: LojaPedido) { setVer(x); setItens(null); api.lojaPedidoDetalhe(x.id).then((d) => setItens(d.itens || [])).catch(() => setItens([])); }
   async function agir(fn: () => Promise<unknown>) {
@@ -79,7 +74,9 @@ export function LojaPedidos() {
   }
   const confirmar = async (titulo: string, texto: string, okLabel: string, fn: () => Promise<unknown>, perigo = false) => { if (await dialog.confirmar({ titulo, texto, okLabel, perigo })) await agir(fn); };
 
-  const g = p ? grupoDe(p, modo) : null;
+  const g = p ? grupoDe(p) : null;
+  // aprovar manda para a produção: pedido esperando, ou já registrado no Syntech mas ainda sem produção
+  const podeAprovar = !!p && !p.teste && !Number(p.reposicao) && !p.producao_numero && !p.devolvido_motivo && (g === "aguardando" || g === "erro" || (g === "syntech" && p.erp_sync_status === "enviado" && !(Number(p.erp_status) >= 10)));
   const podeDevolver = !!p && !p.devolvido_motivo && !!String(p.vendedor || "").trim() && !p.erp_numero && (p.erp_sync_status === "erro" || (p.erp_sync_status === "pendente" && Number(p.erp_liberado) !== 1));
   const stSyn = p && p.erp_status != null ? Number(p.erp_status) : null;
   const vivoNoSyntech = !!p && ((stSyn != null && stSyn >= 10) || p.erp_sync_status === "faturado");
@@ -87,7 +84,7 @@ export function LojaPedidos() {
   return (
     <div className="ds-fx">
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
-        {(["aguardando", "devolvido", "enviando", "syntech", "erro"] as Grupo[]).map((k) => (
+        {(["aguardando", "devolvido", "producao", "syntech", "erro"] as Grupo[]).map((k) => (
           <button key={k} type="button" className={"ds-kpi" + (filtro === k ? " ds-on" : "")} onClick={() => { setFiltro(filtro === k ? "" : k); setSel(""); }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">{ROTULO[k]}</span><span className="ds-kn" style={{ color: k === "erro" && conta(k) ? "var(--ds-red)" : "var(--ds-ink)" }}>{pedidos ? conta(k) : "…"}</span></span>
           </button>
@@ -121,7 +118,7 @@ export function LojaPedidos() {
               <span /><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Situação</span><span>Syntech</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
-              const gx = grupoDe(x, modo), on = sel === x.id;
+              const gx = grupoDe(x), on = sel === x.id;
               const nota = x.devolvido_motivo ? "Ajustar: " + x.devolvido_motivo : x.erp_sync_status === "erro" ? x.erp_sync_erro || "" : x.ajuste_motivo ? `Ajustado pelo representante (antes: ${x.ajuste_pecas_antes ?? 0} peças, ${brl(x.ajuste_total_antes)})` : "";
               return (
                 <div key={x.id} data-id={x.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (on ? " ds-sel" : "") + (gx === "erro" ? " ds-late" : gx === "devolvido" ? " ds-paus" : gx === "aguardando" ? " ds-urg" : " ds-run")}
@@ -132,7 +129,7 @@ export function LojaPedidos() {
                   <span>{x.vendedor || "Cliente direto"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{x.pecas ?? "—"}</span>
                   <span className="ds-r ds-num">{brl(x.valor_total)}</span>
-                  <span className="ds-dt-cli"><span className={"ds-badge " + BADGE[gx]}>{ROTULO[gx]}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
+                  <span className="ds-dt-cli"><span className={"ds-badge " + BADGE[gx]}>{ROTULO[gx]}{x.producao_numero ? " · " + x.producao_numero : ""}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
                 </div>
               );
@@ -146,12 +143,14 @@ export function LojaPedidos() {
           {p?.devolvido_motivo
             ? <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Trazer o pedido de volta?", `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, "Trazer de volta", () => api.lojaDesfazerDevolucao(p.id))}>Trazer de volta</button>
             : <button className="ds-btn ds-out" disabled={!podeDevolver || agindo} onClick={() => p && setDevolvendo(p)}>Devolver ao representante</button>}
-          {admin && <button className="ds-btn ds-sec" disabled={!p || !["pendente", "erro", "enviado", "faturado"].includes(p.erp_sync_status)} onClick={() => p && setTrocando(p)}>Mudar representante</button>}
-          {admin && p?.erp_sync_status === "erro" && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => agir(() => api.lojaReenviar(p.id))}>Tentar de novo</button>}
+          {admin && <button className="ds-btn ds-sec" disabled={!p || !["pendente", "erro", "producao", "enviado", "faturado"].includes(p.erp_sync_status)} onClick={() => p && setTrocando(p)}>Mudar representante</button>}
+          {admin && p?.erp_sync_status === "erro" && !p.producao_numero && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => agir(() => api.lojaReenviar(p.id))}>Tentar de novo</button>}
           {admin && p?.erp_sync_status === "enviado" && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true)}>Reenviar</button>}
-          {admin && <button className="ds-btn ds-sec" disabled={!p || !!p.devolvido_motivo || vivoNoSyntech || g === "cancelado" || agindo} onClick={() => p && confirmar("Marcar como confirmado?", "Conta como confirmado no nosso sistema e mantém a reserva. Não envia nem muda nada no Syntech.", "Marcar confirmado", () => api.lojaAprovarManual(p.id))}>Marcar confirmado</button>}
           {admin && <button className="ds-btn ds-danger" disabled={!p || vivoNoSyntech || agindo} onClick={() => p && confirmar("Cancelar este pedido?", "Apaga do nosso sistema e devolve o estoque reservado. Não mexe no Syntech.", "Cancelar pedido", () => api.lojaExcluir(p.id), true)}>Cancelar pedido</button>}
-          <button className="ds-btn ds-pri" disabled={!p || !!p.teste || g !== "aguardando" || agindo} onClick={() => p && confirmar("Liberar o envio ao Syntech?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Entra no Syntech como orçamento, para conferir e aprovar lá.`, "Liberar envio", () => api.lojaLiberar(p.id))}>Liberar envio</button>
+          {admin && p?.producao_numero && (p.erp_sync_status === "producao" || p.erp_sync_status === "erro") && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id))}>Enviar ao Syntech agora</button>}
+          {p && Number(p.reposicao) === 1
+            ? <button className="ds-btn ds-pri" disabled={g !== "aguardando" || agindo} onClick={() => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id))}>Liberar envio</button>
+            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Entra em “Conferência e produção”. ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Está em “Conferência e produção” com o número ${r.numero}.`); })}>Aprovar para produção</button>}
         </div>
       </div>
 

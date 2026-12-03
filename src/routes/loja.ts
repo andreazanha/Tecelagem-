@@ -804,6 +804,7 @@ loja.get("/rep-pedidos", async (c) => {
     let status: string, label: string;
     if (p.sync === "cancelado") { status = "cancelado"; label = "Cancelado"; }
     else if (p.sync === "rascunho") { status = "espera"; label = (p as { devolvido?: string }).devolvido ? "Devolvido para ajuste" : "Em espera"; }
+    else if (p.sync === "producao") { status = "aprovado"; label = "Aprovado · em produção"; }
     else if (aprovadoDeVerdade || p.sync === "faturado") { status = "aprovado"; label = "Aprovado" + nSuf; }
     else if (p.sync === "enviado") { status = "syntech"; label = "Enviado para a Big Tricot" + nSuf; }
     else if (p.sync === "erro") { status = "erro"; label = "Com erro — a Big resolve"; }
@@ -864,9 +865,7 @@ loja.post("/rep-pedido-acao", async (c) => {
   // APROVAR: o rep confirma o PRÓPRIO pedido enviado (status "Enviado para a Big Tricot"). Vira "Aprovado".
   if (acao === "aprovar") {
     if (String(ped.aprovado || "").trim()) return c.json({ ok: true, msg: "Pedido já aprovado." });
-    if (!["enviado", "pendente"].includes(String(ped.sync))) return c.json({ erro: "nao_aprovavel", msg: "Esse pedido não pode ser aprovado agora." }, 409);
-    await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=datetime('now'), erp_liberado=1 WHERE id=? AND canal='loja_b2b'").bind(pid).run();
-    return c.json({ ok: true, msg: "Pedido aprovado! Aprovado para produção." });
+    return c.json({ ok: true, msg: "Pedido enviado à Big Tricot. A aprovação é feita por ela." });
   }
   if (ped.sync !== "rascunho") return c.json({ erro: "nao_rascunho", msg: "Esse pedido já foi enviado." }, 409);
   if (acao === "excluir") {
@@ -966,6 +965,7 @@ loja.get("/rep-pedido-detalhe", async (c) => {
   let status: string, label: string;
   if (ped.sync === "cancelado") { status = "cancelado"; label = "Cancelado"; }
   else if (ped.sync === "rascunho") { status = "espera"; label = "Em espera"; }
+  else if (ped.sync === "producao") { status = "aprovado"; label = "Aprovado · em produção"; }
   else if (foiAprovado || ped.sync === "faturado") { status = "aprovado"; label = ped.erp_numero ? ("Aprovado · nº " + ped.erp_numero) : "Aprovado"; }
   else if (ped.sync === "enviado" || ped.sync === "pendente") { status = "syntech"; label = ped.erp_numero ? ("Enviado para a Big Tricot · nº " + ped.erp_numero) : "Enviado para a Big Tricot"; }
   else if (ped.sync === "erro") { status = "erro"; label = "Com erro — a Big resolve"; }
@@ -1729,8 +1729,7 @@ loja.post("/meus-pedidos/:id/aprovar", async (c) => {
   if (!donoOk) return c.json({ erro: "nao_autorizado" }, 403);
   if (String(ped.aprovado || "").trim()) return c.json({ ok: true, jaAprovado: true });
   if (!["enviado", "pendente"].includes(String(ped.sync))) return c.json({ erro: "nao_aprovavel", msg: "Esse pedido não pode ser aprovado agora." }, 409);
-  // aprovado_erp_em → "Aprovado"; erp_liberado=1 → libera o envio pro Syntech (sem esperar o gestor).
-  await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=datetime('now'), erp_liberado=1 WHERE id=? AND canal='loja_b2b'").bind(id).run();
+  // Quem aprova é a Big, na Central de Pedidos (vai para a produção). Aqui nada é liberado nem enviado.
   return c.json({ ok: true });
 });
 

@@ -11,6 +11,7 @@ import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
+import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
@@ -161,15 +162,18 @@ async function posProcessar(env: Env, pedidoId: string, autor?: Autor) {
 // VENDA (reposicao=0). O estoque não baixa errado: kit não tem ficha → consumo = 0.
 async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boolean> {
   const ped = await env.DB.prepare(
-    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, cliente_cnpj, COALESCE(vendedor,'') AS vendedor, data_pedido FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
-  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; cliente_cnpj: string | null; vendedor: string; data_pedido: string | null }>().catch(() => null);
+    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, cliente_cnpj, COALESCE(vendedor,'') AS vendedor, data_pedido, COALESCE(created_at,'') AS criado, producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
+  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; cliente_cnpj: string | null; vendedor: string; data_pedido: string | null; criado: string; producao_numero: string | null }>().catch(() => null);
   if (!ped || ped.erp_numero == null) return false;
+  // JÁ FOI PARA A PRODUÇÃO antes de ir ao Syntech: a aprovação que volta de lá não cria nada de novo.
+  if (ped.producao_numero) return false;
   // PEDIDO DE BAIXA DE ESTOQUE: para no Syntech; não segue para conferência, produção nem separação.
   if (await ehDocDeBaixa(env, ped.cliente_cnpj)) { await marcarPedidosDeBaixa(env); return false; }
   const num = String(ped.erp_numero);
   const existe = await env.DB.prepare(
-    "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 LIMIT 1"
-  ).bind(num).first().catch(() => null);
+    // o Syntech pode repetir um número já usado antes: só conta registro criado DEPOIS deste pedido
+    "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND COALESCE(created_at,'') >= ? LIMIT 1"
+  ).bind(num, ped.criado).first().catch(() => null);
   if (existe) return false;
   // BLINDAGEM (bug "o pedido explodido volta sozinho"): quando a venda da loja é EXPLODIDA, os
   // pedidos individuais somem e viram UMA OP consolidada cujo numero_erp é a lista juntada
@@ -180,8 +184,8 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
   // remove esses itens, então aí ele volta a aparecer — do jeito certo.
   const naExplosao = await env.DB.prepare(
     `SELECT 1 AS x FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
-      WHERE COALESCE(p.erp_integracao,0)=1 AND CAST(pi.origem AS TEXT)=CAST(? AS TEXT) LIMIT 1`
-  ).bind(num).first().catch(() => null);
+      WHERE COALESCE(p.erp_integracao,0)=1 AND CAST(pi.origem AS TEXT)=CAST(? AS TEXT) AND COALESCE(p.created_at,'') >= ? LIMIT 1`
+  ).bind(num, ped.criado).first().catch(() => null);
   if (naExplosao) return false;
   const itensRaw = (await env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
@@ -228,9 +232,16 @@ integracao.post("/pedido", async (c) => {
 
   // Idempotência: se já importamos esse número do ERP, não duplica (a ponte pode reenviar).
   const existe = await c.env.DB.prepare(
-    "SELECT id, status FROM pedidos WHERE numero_erp = ? AND COALESCE(erp_integracao,0) = 1"
-  ).bind(numero).first<{ id: string; status: string | null }>();
-  if (existe) return c.json({ ok: true, duplicado: true, pedido_id: existe.id, status: existe.status });
+    "SELECT id, status, COALESCE(created_at,'') AS criado, COALESCE(cliente_nome,'') AS cliente, COALESCE(data_pedido,'') AS data FROM pedidos WHERE numero_erp = ? AND COALESCE(erp_integracao,0) = 1 ORDER BY created_at DESC LIMIT 1"
+  ).bind(numero).first<{ id: string; status: string | null; criado: string; cliente: string; data: string }>();
+  if (existe) {
+    // NÚMERO REPETIDO no Syntech: se o registro que temos é ANTERIOR a um pedido do catálogo com esse número, ou é de outro
+    // cliente E de outra data, é outro pedido — não é reenvio.
+    const lojaDepois = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT) AND COALESCE(created_at,'') > ? LIMIT 1").bind(numero, existe.criado).first().catch(() => null);
+    const nomeIgual = existe.cliente.trim().toLowerCase() === clienteNome.trim().toLowerCase();
+    const dataIgual = !str(b.data) || !existe.data || existe.data.slice(0, 10) === String(str(b.data)).slice(0, 10);
+    if (!lojaDepois && (nomeIgual || dataIgual)) return c.json({ ok: true, duplicado: true, pedido_id: existe.id, status: existe.status });
+  }
 
   // CATÁLOGO/KITS NÃO PRODUZEM: se este número do ERP corresponde a um pedido da LOJA (canal
   // 'loja_b2b'), ele é VENDA DE ESTOQUE — NÃO pode virar pedido de produção (senão um kit/pedido do
@@ -240,7 +251,7 @@ integracao.post("/pedido", async (c) => {
   const lojaPed = await c.env.DB.prepare(
     `SELECT id, cliente_cnpj FROM pedidos
       WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT)
-        AND COALESCE(erp_sync_status,'')='enviado' LIMIT 1`
+        AND COALESCE(erp_sync_status,'')='enviado' ORDER BY created_at DESC LIMIT 1`
   ).bind(numero).first<{ id: string; cliente_cnpj: string | null }>().catch(() => null);
   // BAIXA DE ESTOQUE aprovada: só registra a aprovação. A peça segue segurada até faturar/cancelar (ver /loja-pedidos-status).
   if (lojaPed?.id && (await ehDocDeBaixa(c.env, lojaPed.cliente_cnpj))) {
@@ -594,6 +605,7 @@ integracao.post("/pendentes/excluir", async (c) => {
     else if (await tem("SELECT 1 FROM romaneios_costura WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem romaneio.";
     else if (await tem("SELECT 1 FROM expedicao WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já está na expedição/faturamento.";
     if (motivo) { bloqueados.push({ id, numero: p.numero_erp, motivo }); continue; }
+    await stmtVoltaParaAprovacao(c.env, id).run(); // veio do catálogo → volta para "Aguardando aprovação"
     await c.env.DB.prepare("UPDATE pedidos SET status='excluido', excluido_em=datetime('now'), excluido_por=? WHERE id=? AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')")
       .bind(g.u.id, id).run();
     excluidos.push(id);
@@ -884,6 +896,9 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
   }
   let voltaram = 0;
   for (const [org, info] of porOrigem) {
+    // pedido do catálogo aprovado direto para a produção: recria com o mesmo número C…
+    const daLoja = await c.env.DB.prepare("SELECT id FROM pedidos WHERE canal='loja_b2b' AND producao_numero=? LIMIT 1").bind(org).first<{ id: string }>().catch(() => null);
+    if (daLoja?.id) { const s = await stmtsProducaoDaLoja(c.env, daLoja.id, org); if (s) { await c.env.DB.batch(s); voltaram++; continue; } }
     // VENDA DA LOJA: recria da FONTE (tem erp_tamanho/cod_cor/kit certinhos).
     const loja = await c.env.DB.prepare(
       "SELECT id FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT) LIMIT 1"
@@ -3939,8 +3954,10 @@ integracao.get("/pedidos-para-erp", async (c) => {
   if (modo === "off") return c.json({ modo, pedidos: [] });
   // Pedido de REPRESENTANTE (tem vendedor) SEMPRE espera a aprovação da Big — mesmo no modo "on".
   // Pedido de cliente direto segue o modo (on = envia automático; teste = só liberados).
+  // Pedido do catálogo VENDA só vai ao Syntech depois de liberado (conferência completa na Expedição ou um administrador).
+  // Exceção que continua igual: a baixa de estoque (reposicao=1, sem representante) no modo automático.
   const filtroLiberado = modo === "on"
-    ? " AND (COALESCE(p.vendedor,'') = '' OR COALESCE(p.erp_liberado,0) = 1)"
+    ? " AND (COALESCE(p.erp_liberado,0) = 1 OR (COALESCE(p.reposicao,0) = 1 AND COALESCE(p.vendedor,'') = ''))"
     : " AND COALESCE(p.erp_liberado,0) = 1";
   await marcarPedidosDeBaixa(c.env); // pedido do cliente de baixa segue marcado como "não é venda" (vai sem título)
   // REPOSIÇÃO: só entra na fila do Syntech quando o INTERRUPTOR estiver LIGADO (reposicao_syntech_ativo,
@@ -4106,8 +4123,9 @@ integracao.post("/loja-pedidos-status", async (c) => {
     // ENQUANTO ainda não entrou em produção (status aguardando_*). Se já foi produzido/explodido,
     // não mexe (não desfaz produção). Evita pedido fantasma em "Pedidos Syntech".
     if (cancelado && num) {
-      stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (SELECT id FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao'))").bind(num));
-      stmts.push(c.env.DB.prepare("DELETE FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(num));
+      const depois = "COALESCE(created_at,'') >= COALESCE((SELECT created_at FROM pedidos WHERE id=?),'9999')"; // número repetido: nunca apaga registro antigo
+      stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (SELECT id FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao') AND " + depois + ")").bind(num, id));
+      stmts.push(c.env.DB.prepare("DELETE FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao') AND " + depois).bind(num, id));
     }
   }
   if (stmts.length) await c.env.DB.batch(stmts);
@@ -4204,7 +4222,8 @@ integracao.get("/loja-pedidos", async (c) => {
             (SELECT d.motivo ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_motivo,
             (SELECT d.pecas_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_pecas_antes,
             (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes,
-            CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste
+            CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste,
+            p.producao_numero, p.producao_aprovada_em, COALESCE(p.reposicao,0) AS reposicao
        FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();
@@ -4231,7 +4250,7 @@ integracao.post("/loja-pedidos/:id/representante", async (c) => {
   const ped = await c.env.DB.prepare("SELECT COALESCE(vendedor,'') AS vendedor, COALESCE(erp_sync_status,'') AS sync, erp_numero FROM pedidos WHERE id=? AND canal='loja_b2b'")
     .bind(id).first<{ vendedor: string; sync: string; erp_numero: number | null }>();
   if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
-  if (!["pendente", "erro", "enviado", "faturado"].includes(ped.sync)) return c.json({ error: "situacao", msg: "Nessa situação não dá para mudar o representante do pedido." }, 409);
+  if (!["pendente", "erro", "producao", "enviado", "faturado"].includes(ped.sync)) return c.json({ error: "situacao", msg: "Nessa situação não dá para mudar o representante do pedido." }, 409);
   const stmts = [
     c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE id=? AND canal='loja_b2b'").bind(rep.nome, id),
     c.env.DB.prepare("INSERT INTO loja_pedido_rep_troca (pedido_id, de, para, usuario) VALUES (?,?,?,?)").bind(id, ped.vendedor, rep.nome, u.id),
@@ -4240,6 +4259,30 @@ integracao.post("/loja-pedidos/:id/representante", async (c) => {
   if (ped.erp_numero != null) stmts.push(c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE COALESCE(erp_integracao,0)=1 AND CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(vendedor,'')=?").bind(rep.nome, String(ped.erp_numero), ped.vendedor));
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, vendedor: rep.nome });
+});
+// APROVAR: o pedido do catálogo entra em "Conferência e produção" com número próprio, SEM ir ao Syntech agora.
+integracao.post("/loja-pedidos/:id/aprovar-producao", async (c) => {
+  if (!(await usuarioQueConfere(c))) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para aprovar pedidos do catálogo." }, 403); // administrador ou função marcada
+  const id = c.req.param("id");
+  const p = await c.env.DB.prepare("SELECT COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(idem,'') AS idem, cliente_cnpj, producao_numero, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(reposicao,0) AS reposicao FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ sync: string; idem: string; cliente_cnpj: string | null; producao_numero: string | null; aprovado: string; reposicao: number }>();
+  if (!p) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (p.idem.startsWith("sim:")) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai para a produção." }, 409);
+  if (Number(p.reposicao) === 1 || (await ehDocDeBaixa(c.env, p.cliente_cnpj))) return c.json({ error: "baixa", msg: "Baixa de estoque não vai para a produção." }, 409);
+  const pode = !p.producao_numero && (p.sync === "pendente" || p.sync === "erro" || (p.sync === "enviado" && !p.aprovado.trim()));
+  if (!pode) return c.json({ error: "situacao", msg: p.producao_numero ? "Esse pedido já está na produção (" + p.producao_numero + ")." : "Nessa situação o pedido não pode ser aprovado." }, 409);
+  const numero = await proximoNumeroProducao(c.env);
+  const stmts = await stmtsProducaoDaLoja(c.env, id, numero);
+  if (!stmts) return c.json({ error: "sem_itens", msg: "O pedido está sem itens." }, 409);
+  // trava contra dois cliques: só um ganha o número
+  const r = await c.env.DB.prepare(
+    "UPDATE pedidos SET producao_numero=?, producao_aprovada_em=datetime('now'), aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')), erp_sync_erro=NULL, " +
+    "erp_liberado=CASE WHEN erp_sync_status='enviado' THEN erp_liberado ELSE 0 END, erp_sync_status=CASE WHEN erp_sync_status='enviado' THEN 'enviado' ELSE 'producao' END " +
+    "WHERE id=? AND canal='loja_b2b' AND producao_numero IS NULL AND COALESCE(erp_sync_status,'pendente') IN ('pendente','erro','enviado')"
+  ).bind(numero, id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ error: "situacao", msg: "Esse pedido mudou. Atualize a tela." }, 409);
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, numero });
 });
 // DEVOLVER AO REPRESENTANTE: só pedido com representante que ainda NÃO foi (nem está indo) ao Syntech.
 integracao.post("/loja-pedidos/:id/devolver", async (c) => {
@@ -4298,6 +4341,11 @@ integracao.post("/loja-pedidos/:id/liberar", async (c) => {
   const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND COALESCE(idem,'') LIKE 'sim:%'").bind(id).first()) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai ao Syntech." }, 409);
+  const eu = await usuarioLogado(c.env, c);
+  const emProd = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL").bind(id).first();
+  // pedido que está na produção vai ao Syntech sozinho (bipagem completa); fora disso, só um administrador força
+  if (emProd && !eu?.admin) return c.json({ error: "so_admin", msg: "Esse pedido vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 403);
+  if (emProd) await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status IN ('producao','erro')").bind(id).run();
   await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
   return c.json({ ok: true });
 });
@@ -4321,7 +4369,13 @@ integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
 integracao.delete("/loja-pedidos/:id", async (c) => {
   const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  const naFila = "SELECT id FROM pedidos WHERE COALESCE(erp_integracao,0)=1 AND numero_erp=(SELECT producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b')";
+  const prod = await c.env.DB.prepare("SELECT producao_numero AS n, (SELECT status FROM pedidos x WHERE COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=pedidos.producao_numero LIMIT 1) AS st FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ n: string | null; st: string | null }>().catch(() => null);
+  if (prod?.n && !["aguardando_aprovacao", "aguardando_explosao"].includes(String(prod.st || ""))) return c.json({ error: "em_producao", msg: "Esse pedido já entrou na produção (" + prod.n + ") e não pode ser cancelado por aqui." }, 409);
   await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (" + naFila + ")").bind(id),
+    c.env.DB.prepare("DELETE FROM pedidos WHERE id IN (" + naFila + ")").bind(id),
     c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id), // solta a reserva de estoque
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=? AND (SELECT canal FROM pedidos WHERE id=?)='loja_b2b'").bind(id, id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id),
@@ -4638,6 +4692,7 @@ integracao.get("/produtos", async (c) => {
 integracao.post("/pendentes/:id/recusar", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(id).first()) await stmtVoltaParaAprovacao(c.env, id).run();
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ? AND (SELECT COALESCE(erp_integracao,0) FROM pedidos WHERE id = ?) = 1").bind(id, id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id = ? AND COALESCE(erp_integracao,0) = 1 AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(id),

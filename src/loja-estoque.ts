@@ -124,7 +124,7 @@ export async function explodirPedido(env: Env, itens: { ref: string; cor: string
 //  • rascunho (carrinho) conta só enquanto a janela de 12h está ativa.
 // (Mesmo filtro é usado no desconto do catálogo e na trava atômica.)
 export const FILTRO_RESERVA_ATIVA =
-  "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado') " +
+  "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado','producao') " +
   "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now'))" +
   "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL)) )";
 
