@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useState } from "react";
 import { api, type LojaPedido, type LojaPedidoItem } from "../api";
 import MudarRepresentante from "../components/MudarRepresentante";
+import DevolverPedido from "../components/DevolverPedido";
+import { getUser } from "../auth";
+import { dialog } from "../ds/dialog";
 
 const brl = (v: number | null) => "R$ " + (Number(v) || 0).toFixed(2).replace(".", ",");
 // O banco guarda os horários em UTC ("YYYY-MM-DD HH:MM:SS", sem fuso). Aqui convertemos
@@ -52,6 +55,8 @@ export function LojaPedidos() {
   const [itens, setItens] = useState<Record<string, LojaPedidoItem[]>>({});
   const [agindo, setAgindo] = useState<string | null>(null);
   const [trocando, setTrocando] = useState<LojaPedido | null>(null);
+  const [devolvendo, setDevolvendo] = useState<LojaPedido | null>(null);
+  const admin = !!getUser()?.admin; // quem só confere (PCP) vê: itens, devolver e liberar
   const [ponte, setPonte] = useState<{ status: string; ha_segundos: number | null; ultimo_contato: string | null } | null>(null);
 
   function carregar() {
@@ -78,6 +83,10 @@ export function LojaPedidos() {
   async function liberar(id: string) {
     if (!confirm("Liberar este pedido para ir ao Syntech? Ele entra como ORÇAMENTO/PENDENTE lá (dá para conferir e excluir no Syntech).")) return;
     setAgindo(id); try { await api.lojaLiberar(id); carregar(); } finally { setAgindo(null); }
+  }
+  async function desfazer(p: LojaPedido) {
+    if (!(await dialog.confirmar({ titulo: "Trazer o pedido de volta?", texto: `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, okLabel: "Trazer de volta" }))) return;
+    setAgindo(p.id); try { await api.lojaDesfazerDevolucao(p.id); carregar(); } catch (e) { dialog.erro("Pedidos Catálogo", (e as Error).message); } finally { setAgindo(null); }
   }
   async function reenviar(id: string) {
     setAgindo(id); try { await api.lojaReenviar(id); carregar(); } finally { setAgindo(null); }
@@ -114,7 +123,7 @@ export function LojaPedidos() {
     <>
       <div className="page-head"><div><h1>Pedidos Catálogo</h1><div className="breadcrumb">PCP › Pedidos vindos do catálogo online</div></div>
         <div style={{ display: "flex", gap: 8 }}>
-          {pedidos.length > 0 ? (
+          {admin && pedidos.length > 0 ? (
             <button className="btn btn-soft" style={{ color: "#b91c1c" }} disabled={agindo === "todos"} onClick={limparTodos}>{agindo === "todos" ? "Excluindo…" : "🗑 Excluir todos"}</button>
           ) : null}
           <button className="btn btn-soft" onClick={carregar}>Atualizar</button>
@@ -140,7 +149,7 @@ export function LojaPedidos() {
         );
       })() : null}
 
-      <div className="card" style={{ padding: 14, marginBottom: 14 }}>
+      {admin && <div className="card" style={{ padding: 14, marginBottom: 14 }}>
         <div style={{ fontWeight: 600, marginBottom: 8 }}>Envio para o Syntech</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {pil("off", "Desligado", "Não envia nada")}
@@ -150,7 +159,7 @@ export function LojaPedidos() {
         <div style={{ fontSize: 12, color: "#777", marginTop: 8 }}>
           Os pedidos entram no Syntech como <b>orçamento/pendente</b> (não vão direto pra produção) — dá pra conferir e, se precisar, excluir lá. Comece no <b>Teste</b>, libere 1 pedido, confira no Syntech, e só então ligue o <b>Automático</b>.
         </div>
-      </div>
+      </div>}
 
       {carregando && !pedidos.length ? <div style={{ padding: 20, color: "#777" }}>Carregando…</div> : null}
       {!carregando && !pedidos.length ? <div className="card" style={{ padding: 20, color: "#777" }}>Nenhum pedido da loja ainda. Quando um cliente finalizar um pedido no catálogo online (com o CNPJ), ele aparece aqui.</div> : null}
@@ -161,7 +170,9 @@ export function LojaPedidos() {
             <thead><tr><th>Quando</th><th>Cliente</th><th>CNPJ</th><th>Representante</th><th style={{ textAlign: "right" }}>Peças</th><th style={{ textAlign: "right" }}>Total</th><th>Situação</th><th title="STATUS lido no Syntech pela ponte (10 = Aprovado)">Syntech</th><th></th></tr></thead>
             <tbody>
               {pedidos.map((p) => {
-                const s = statusTxt(p, modo);
+                const devolvido = !!p.devolvido_motivo;
+                const s = devolvido ? { txt: "Com o representante (devolvido)", cor: "#b45309" } : statusTxt(p, modo);
+                const podeDevolver = !devolvido && !!String(p.vendedor || "").trim() && !p.erp_numero && (p.erp_sync_status === "erro" || (p.erp_sync_status === "pendente" && Number(p.erp_liberado) !== 1));
                 // Pedido já "vivo" no Syntech (aprovado/separado/faturado) NÃO pode ser aprovado à mão
                 // nem cancelado por aqui — "Cancelar" devolveria estoque que já saiu / dessincroniza.
                 const stSyn = p.erp_status == null ? null : Number(p.erp_status);
@@ -176,26 +187,35 @@ export function LojaPedidos() {
                       <td>{p.vendedor || "—"}</td>
                       <td style={{ textAlign: "right" }}>{p.pecas ?? "—"}</td>
                       <td style={{ textAlign: "right" }}>{brl(p.valor_total)}</td>
-                      <td style={{ color: s.cor }}>{s.txt}{p.erp_sync_status === "erro" && p.erp_sync_erro ? <div style={{ fontSize: 11 }}>{p.erp_sync_erro}</div> : null}</td>
+                      <td style={{ color: s.cor }}>{s.txt}{p.erp_sync_status === "erro" && p.erp_sync_erro ? <div style={{ fontSize: 11 }}>{p.erp_sync_erro}</div> : null}
+                        {devolvido ? <div style={{ fontSize: 12, color: "#555", maxWidth: 260 }}>{dataHora(p.devolvido_em || null)}{p.devolvido_por ? " · " + p.devolvido_por : ""}<br />{p.devolvido_motivo}</div> : null}
+                        {!devolvido && p.ajuste_motivo ? <div style={{ fontSize: 12, color: "#0F766E", maxWidth: 260 }}><b>Ajustado pelo representante</b><br />Antes: {p.ajuste_pecas_antes ?? 0} peças · {brl(p.ajuste_total_antes ?? 0)}<br />Pedido: {p.ajuste_motivo}</div> : null}
+                      </td>
                       <td style={{ whiteSpace: "nowrap", fontSize: 13 }}>{statusSyntech(p)}</td>
                       <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
                         <button className="btn btn-soft" style={{ padding: "5px 9px", marginRight: 6 }} onClick={() => verItens(p.id)}>{aberto === p.id ? "Fechar" : "Ver itens"}</button>
-                        {["pendente", "erro", "enviado", "faturado"].includes(p.erp_sync_status || "pendente") ? (
+                        {admin && ["pendente", "erro", "enviado", "faturado"].includes(p.erp_sync_status || "pendente") ? (
                           <button className="btn btn-soft" style={{ padding: "5px 9px", marginRight: 6 }} onClick={() => setTrocando(p)}>Mudar representante</button>
                         ) : null}
-                        {precisaLiberar(p, modo) ? (
+                        {podeDevolver ? (
+                          <button className="btn btn-soft" style={{ padding: "5px 9px", marginRight: 6, color: "#b45309" }} disabled={agindo === p.id} onClick={() => setDevolvendo(p)}>Devolver ao representante</button>
+                        ) : null}
+                        {devolvido ? (
+                          <button className="btn btn-soft" style={{ padding: "5px 9px" }} disabled={agindo === p.id} onClick={() => desfazer(p)}>Trazer de volta</button>
+                        ) : null}
+                        {!devolvido && precisaLiberar(p, modo) ? (
                           <button className="btn btn-primary" style={{ padding: "5px 9px" }} disabled={agindo === p.id} onClick={() => liberar(p.id)}>{agindo === p.id ? "…" : "Liberar envio"}</button>
                         ) : null}
-                        {p.erp_sync_status === "erro" ? (
+                        {admin && p.erp_sync_status === "erro" ? (
                           <button className="btn btn-primary" style={{ padding: "5px 9px" }} disabled={agindo === p.id} onClick={() => reenviar(p.id)}>{agindo === p.id ? "…" : "Tentar de novo"}</button>
                         ) : null}
-                        {p.erp_sync_status === "enviado" ? (
+                        {admin && p.erp_sync_status === "enviado" ? (
                           <button className="btn btn-soft" style={{ padding: "5px 9px", color: "#b45309" }} title="Use só se conferiu que o pedido NÃO está no Syntech" disabled={agindo === p.id} onClick={() => reenviarForcado(p.id)}>{agindo === p.id ? "…" : "↻ Reenviar"}</button>
                         ) : null}
-                        {!ativoNoSyntech && !canceladoSyn ? (
+                        {admin && !devolvido && !ativoNoSyntech && !canceladoSyn ? (
                           <button className="btn btn-ok" style={{ padding: "5px 9px", marginLeft: 6 }} title="Aprovar manualmente (destrava o pedido parado; conta como Confirmado)" disabled={agindo === p.id} onClick={() => aprovarManual(p.id)}>{agindo === p.id ? "…" : "✓ Aprovar"}</button>
                         ) : null}
-                        {!ativoNoSyntech ? (
+                        {admin && !ativoNoSyntech ? (
                           <button className="btn btn-danger" style={{ padding: "5px 9px", marginLeft: 6 }} title="Cancelar pedido (apaga daqui e devolve o estoque)" disabled={agindo === p.id} onClick={() => excluir(p.id)}>{agindo === p.id ? "…" : "✗ Cancelar"}</button>
                         ) : null}
                       </td>
@@ -228,6 +248,7 @@ export function LojaPedidos() {
           </table>
         </div>
       ) : null}
+      {devolvendo ? <DevolverPedido pedido={devolvendo} onFechar={() => setDevolvendo(null)} onFeito={() => { setDevolvendo(null); carregar(); }} /> : null}
       {trocando ? <MudarRepresentante pedido={trocando} onFechar={() => setTrocando(null)} onFeito={() => { setTrocando(null); carregar(); }} /> : null}
     </>
   );

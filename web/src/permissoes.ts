@@ -83,6 +83,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   {
     id: "pcp", titulo: "PCP", icon: "📋", funcoes: [
       { key: "pcp.liberar", label: "Liberar pedido bloqueado", desc: "tirar o cadeado p/ a Tecelagem" },
+      { key: "loja.conferir", label: "Pedidos do catálogo: conferir, devolver e liberar", desc: "abre PCP › Pedidos Catálogo para ver, devolver ao representante e liberar o envio ao Syntech" },
       { key: "compras.ordem", label: "Criar ordem de compra de insumos", desc: "ver as compras sugeridas e criar a ordem (entra como 'aguardando aprovação')" },
       { key: "compras.aprovar", label: "Aprovar ordem de compra", desc: "o gestor edita, aprova e aí a ordem é enviada pro fornecedor no WhatsApp" },
     ],

@@ -931,6 +931,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 .ct-pt .ct-its td{background:#F5F7FA; white-space:normal}
 .ct-its div{display:flex; justify-content:space-between; gap:12px; padding:3px 0}
 .ct-its b{white-space:nowrap}
+.rped-dev{display:block; margin-top:3px; font-size:12.5px; font-weight:600; color:#b45309; white-space:normal}
+.rd-aviso{background:#fff7ed; border:1px solid #fed7aa; color:#9a3412; border-radius:8px; padding:9px 12px; margin-bottom:10px; font-size:13px; font-weight:600}
 .ct-ver{height:28px; min-width:62px; border:1px solid #cfd7e3; border-radius:7px; background:#fff; color:#17253F; font:inherit; font-size:12px; font-weight:600; cursor:pointer}
 .ct-ff{padding:10px 16px} .ct-ff .rp-btn{display:inline-flex; align-items:center; justify-content:center; gap:6px; height:36px; font-size:13px} .ct-ff #fcFechar{margin-right:auto}
 @media(max-width:1450px){ .ct-tb .ct-doc{display:none} .ct-sm1{display:block} }
@@ -2144,7 +2146,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         '<span class="rd-num">'+esc(o.numeroTxt||('Pedido nº '+o.numero))+' <span class="rd-sit '+sitCls+'"><i></i>'+esc(o.statusLabel||"")+'</span></span>'+
         '<span class="rd-meta"><b>'+esc(o.cliente||"")+'</b>'+(o.cnpj?(' · CNPJ '+esc(o.cnpj)):'')+'<br>'+esc(o.data||"")+(o.expira?(' · '+esc(o.expira)):'')+'</span>'+
         rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'+
-      '<div class="rd-corpo">'+tabela+'</div>'+
+      '<div class="rd-corpo">'+(o.aviso?'<div class="rd-aviso">'+esc(o.aviso)+'</div>':'')+tabela+'</div>'+
       '<div class="rd-f"><span class="st"><b>'+grupos.length+'</b> '+(grupos.length===1?'modelo':'modelos')+' · <b>'+totalQtd+'</b> peças</span>'+
         '<span class="tot">Total do pedido <b>'+brl(total)+'</b></span>'+(o.botoes||'')+'</div>';
   }
@@ -2815,7 +2817,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       var n=Number(res.j.contagem)||0, perd=0;
       (res.j.pedidos||[]).forEach(function(p){ if(p.pendente && p.reserva_perdida) perd++; });
       setBadge("rpBadgeRec",n); var k=document.getElementById("rpKpiRec"); if(k) k.textContent=String(n);
-      setBadge("rpBadgeAvi",n+perd);
+      setBadge("rpBadgeAvi",n+perd+(res.j.devolvidos||[]).length);
     }).catch(function(){});
   }
   function msgEm(id,cor,txt){ var m=document.getElementById(id); if(m){ m.style.color=cor; m.textContent=txt; } }
@@ -3317,8 +3319,9 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     jget("/api/loja/rep-recebidos").then(function(res){
       if(!res.ok){ box.innerHTML='<div class="rep-vazio">Não consegui carregar os avisos. Tente de novo.</div>'; return; }
       var pend=(res.j.pedidos||[]).filter(function(p){ return p.pendente; });
-      if(!pend.length){ box.innerHTML='<div class="rep-vazio">Nenhum aviso no momento. 🧶</div>'; return; }
-      box.innerHTML=pend.map(function(p){
+      var devs=(res.j.devolvidos||[]).map(function(d){ return '<button class="rp-row" onclick="__repSecao(\'pedidos\');__repAbrirPedido(\''+esc(d.id)+'\')"><div class="a"><div class="nm">Pedido devolvido para ajuste</div><div class="sb">'+esc(d.cliente||"Cliente")+' · '+esc(d.motivo)+'</div></div></button>'; }).join("");
+      if(!pend.length&&!devs){ box.innerHTML='<div class="rep-vazio">Nenhum aviso no momento. 🧶</div>'; return; }
+      box.innerHTML=devs+pend.map(function(p){
         var dt=fmtDataCurta(p.data);
         var t=p.reserva_perdida?"Reserva vencida — pedido aguardando sua conferência":"Novo pedido aguardando sua conferência";
         return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')"><div class="a"><div class="nm">'+esc(t)+'</div><div class="sb">'+esc(p.cliente||"Cliente")+' · Pedido nº '+esc(p.numero)+' · '+(p.pecas||0)+' peça(s) · '+brl(p.total||0)+(dt?(" · "+dt):"")+'</div></div></button>';
@@ -3473,7 +3476,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       var exp = (p.status==="espera") ? __expiraTxt(p.expira_em) : "";
       return '<div class="rped">'+
         '<button class="rped-h" onclick="__repAbrirPedido(\''+esc(p.id)+'\')">'+
-          '<span class="rped-hi"><span class="rped-cli">'+esc(p.cliente||"(cliente)")+'</span><span class="rped-res">'+esc(resumo)+(exp?' · <b style="color:#b45309">⏳ '+esc(exp)+'</b>':'')+'</span></span>'+
+          '<span class="rped-hi"><span class="rped-cli">'+esc(p.cliente||"(cliente)")+'</span><span class="rped-res">'+esc(resumo)+(exp?' · <b style="color:#b45309">⏳ '+esc(exp)+'</b>':'')+'</span>'+(p.devolvido?'<span class="rped-dev">Ajustar: '+esc(p.devolvido)+'</span>':'')+'</span>'+
           chipPed(p.status,p.label)+'<span class="rped-chev">'+chevSvg()+'</span>'+
         '</button>'+
       '</div>';
@@ -3499,7 +3502,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var botoes=rdBtn('','pdf','Baixar PDF','__repPedPdf(\''+esc(id)+'\')');
     if(d.editavel){ botoes+=rdBtn('','ed','Reabrir','__fecharPed();__repReabrir(\''+esc(id)+'\')')+
       rdBtn('pri','ok','Enviar à Big','__repPedEnviar(\''+esc(id)+'\',\''+(d.forma?"1":"")+'\')')+
-      rdBtn('del','del','Excluir','__repPedExcluir(\''+esc(id)+'\')'); }
+      rdBtn('del','del',d.devolvido?'Cancelar pedido':'Excluir','__repPedExcluir(\''+esc(id)+'\')'); }
     var pl=null; try{ for(var q=0;q<REP_PED_LISTA.length;q++){ if(String(REP_PED_LISTA[q].id)===String(id)){ pl=REP_PED_LISTA[q]; break; } } }catch(e){}
     var expTxt=(pl&&pl.status==="espera")?__expiraTxt(pl.expira_em):"";
     // Depois que o pedido foi pro Syntech ('syntech' = "Enviado para a Big Tricot"), o rep NÃO
@@ -3507,7 +3510,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     // (Quem aprova é a Big, no Syntech. O envio do rep é o botão "✅ Enviar à Big" acima.)
     return __pedSheetRepHTML({
       numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge, expira:(expTxt?('reserva expira em '+expTxt):''),
-      cliente:d.cliente||'', cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data),
+      cliente:d.cliente||'', cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data), aviso:d.devolvido?('Devolvido pela Big Tricot para ajuste: '+d.devolvido+' — toque em Reabrir, ajuste e envie de novo.'):'',
       itens:d.itens||[], total:d.total, botoes:botoes
     });
   }

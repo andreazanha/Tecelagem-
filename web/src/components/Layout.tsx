@@ -2,7 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
-import { getUser, setUser, pode, podeAlgum, podeFuncao, getToken } from "../auth";
+import { getUser, setUser, pode, podeAlgum, podeFuncao, podeConferirLoja, getToken } from "../auth";
 import { api, type MaterialCategoriaDef } from "../api";
 import { pushSuportado, pushAtivo, ativarPush, desativarPush } from "../push";
 import { Icon } from "./Icon";
@@ -187,7 +187,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean }
+interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -266,7 +266,7 @@ const GRUPOS: MenuGrupo[] = [
   {
     id: "pcp", icon: "📋", label: "PCP", itens: [
       // PEDIDOS direto na lista do PCP (pedido do André; sem a tela de abas), na ordem do fluxo. Mesmas telas e permissões.
-      { to: "/loja-pedidos", icon: "🛍️", label: "Pedidos Catálogo", admin: true },
+      { to: "/loja-pedidos", icon: "🛍️", label: "Pedidos Catálogo", conferir: true },
       { to: "/pedidos-erp", icon: "📋", label: "Conferência Syntech", page: "pedidos" },
       // "Criar pedido" saiu do menu (André: não vamos mais usar). A rota continua existindo; nada foi apagado.
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
@@ -331,6 +331,7 @@ const TVS = [
 function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.soon) return !!u?.admin;
   if (it.admin) return !!u?.admin;          // só o dono vê (menu Gestão)
+  if (it.conferir) return podeConferirLoja(u); // administrador ou função marcada no Acessos
   if (it.orAdmin && u?.admin) return true;
   if (it.page && it.orFunc) return pode(u, it.page) || podeFuncao(u, it.orFunc); // vê se tem a tela OU a função
   if (it.func) return podeFuncao(u, it.func); // tela liberada por FUNÇÃO (ex.: ordem de compra)
@@ -418,7 +419,7 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
         if (it.children && it.children.length) {
           const ch = it.children.map(visivelArvore).filter((x): x is MenuItem => !!x);
           if (!ch.length) return null;
-          if ((it.page || it.pages || it.func || it.admin) && !itemVisivel(u, it)) return null;
+          if ((it.page || it.pages || it.func || it.admin || it.conferir) && !itemVisivel(u, it)) return null;
           return { ...it, children: ch };
         }
         return itemVisivel(u, it) ? it : null;

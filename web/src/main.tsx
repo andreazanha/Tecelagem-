@@ -63,7 +63,7 @@ import { TvRevisao } from "./pages/TvRevisao";
 import { NovoPedidoTV } from "./pages/NovoPedidoTV";
 import { Login } from "./pages/Login";
 import { TVFrame } from "./components/TVFrame";
-import { getUser, pode, podeAlgum, podeFuncao, primeiraPagina } from "./auth";
+import { getUser, pode, podeAlgum, podeFuncao, podeConferirLoja, primeiraPagina } from "./auth";
 import { GestaoCompras } from "./pages/GestaoCompras";
 import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
@@ -82,10 +82,11 @@ import "./fechar-visualizacao"; // fecha a camada de visualização do app quand
 
 // Protege uma página: exige login e a permissão da tela. Sem permissão, manda
 // para a primeira página liberada do usuário.
-function Protegido({ page, admin, func, children }: { page?: string | string[]; admin?: boolean; func?: string; children: React.ReactNode }) {
+function Protegido({ page, admin, func, conferir, children }: { page?: string | string[]; admin?: boolean; func?: string; conferir?: boolean; children: React.ReactNode }) {
   const u = getUser();
   if (!u) return <Navigate to="/login" replace />;
   if (admin && !u.admin) return <Navigate to={primeiraPagina(u)} replace />;   // área só do dono (Gestão)
+  if (conferir && !podeConferirLoja(u)) return <Navigate to={primeiraPagina(u)} replace />;
   if (func && !podeFuncao(u, func)) return <Navigate to={primeiraPagina(u)} replace />; // tela liberada por FUNÇÃO
   const ok = !page || (Array.isArray(page) ? podeAlgum(u, page) : pode(u, page));
   if (!ok) return <Navigate to={primeiraPagina(u)} replace />;
@@ -273,7 +274,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/relatorio-vendas" element={<Protegido page="todos-pedidos"><RelatorioVendas /></Protegido>} />
           <Route path="/relatorio-producao" element={<Protegido admin><RelatorioProducao /></Protegido>} />
           <Route path="/relatorio-estoque" element={<Protegido admin><RelatorioEstoqueMov /></Protegido>} />
-          <Route path="/loja-pedidos" element={<Protegido admin><LojaPedidos /></Protegido>} />
+          <Route path="/loja-pedidos" element={<Protegido conferir><LojaPedidos /></Protegido>} />
           <Route path="/cadastros-loja" element={<Protegido page={["comercial", "representantes"]}><CadastrosLoja /></Protegido>} />
           <Route path="/expedicao" element={<Protegido page="expedicao"><Expedicao /></Protegido>} />
           <Route path="/impressao-etiquetas" element={<Protegido page="expedicao"><ImpressaoEtiquetas /></Protegido>} />

@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
+import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
@@ -4180,8 +4181,14 @@ integracao.post("/prazos", async (c) => {
 });
 
 // ── ADMIN (gestor): tela "Pedidos da Loja" ──────────────────────────────────
+// Ver a lista/os itens e liberar o envio: quem confere pedidos do catálogo (função marcada no Acessos) ou quem já podia.
+async function podeVerLoja(c: Parameters<typeof usuarioQueConfere>[0]): Promise<{ ok: true } | { erro: Response }> {
+  if (await usuarioQueConfere(c)) return { ok: true };
+  const g = await exigirFuncao(c, "relatorios"); return "erro" in g ? { erro: g.erro } : { ok: true };
+}
+const DEV = "FROM loja_pedido_devolucao d WHERE d.pedido_id=p.id";
 integracao.get("/loja-pedidos", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const modo = await modoEnvioLoja(c.env);
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, p.created_at,
@@ -4189,8 +4196,14 @@ integracao.get("/loja-pedidos", async (c) => {
             COALESCE(p.vendedor,'') AS vendedor,
             p.erp_numero, p.erp_sync_erro, p.erp_status, p.erp_canc, p.erp_status_em,
             (SELECT COUNT(*) FROM pedido_itens WHERE pedido_id=p.id) AS itens,
-            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas
-       FROM pedidos p WHERE p.canal='loja_b2b' AND COALESCE(p.erp_sync_status,'')!='rascunho'
+            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
+            (SELECT d.motivo ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_motivo,
+            (SELECT d.em ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_em,
+            (SELECT d.por ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_por,
+            (SELECT d.motivo ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_motivo,
+            (SELECT d.pecas_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_pecas_antes,
+            (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes
+       FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();
   return c.json({ modo, pedidos: results });
@@ -4226,8 +4239,45 @@ integracao.post("/loja-pedidos/:id/representante", async (c) => {
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, vendedor: rep.nome });
 });
+// DEVOLVER AO REPRESENTANTE: só pedido com representante que ainda NÃO foi (nem está indo) ao Syntech.
+integracao.post("/loja-pedidos/:id/devolver", async (c) => {
+  const u = await usuarioQueConfere(c);
+  if (!u) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para devolver pedidos." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ motivo?: string }>().catch(() => ({} as { motivo?: string }));
+  const motivo = String(b.motivo || "").trim().slice(0, 400);
+  if (motivo.length < 3) return c.json({ error: "sem_motivo", msg: "Escreva o motivo da devolução." }, 400);
+  const ped = await c.env.DB.prepare(
+    `SELECT p.valor_total, (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
+            EXISTS (SELECT 1 FROM representantes r WHERE COALESCE(r.ativo,1)=1 AND LOWER(TRIM(r.nome))=LOWER(TRIM(COALESCE(p.vendedor,'')))) AS tem_rep
+       FROM pedidos p WHERE p.id=? AND p.canal='loja_b2b'`
+  ).bind(id).first<{ valor_total: number | null; pecas: number; tem_rep: number }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (!Number(ped.tem_rep)) return c.json({ error: "sem_representante", msg: "Esse pedido não tem um representante ativo para receber a devolução." }, 409);
+  // troca atômica: só devolve se continuar fora do Syntech (se alguém liberou nesse meio tempo, não mexe)
+  const r = await c.env.DB.prepare(
+    "UPDATE pedidos SET erp_sync_status='rascunho', erp_liberado=0, loja_fase='em_espera', erp_sync_erro=NULL, reserva_iniciada_em=NULL, reserva_expira_em=NULL, reserva_expira_original=NULL, reserva_noturna=0, reserva_responsavel=NULL " +
+    "WHERE id=? AND canal='loja_b2b' AND erp_numero IS NULL AND COALESCE(aprovado_erp_em,'')='' AND ((COALESCE(erp_sync_status,'pendente')='pendente' AND COALESCE(erp_liberado,0)=0) OR erp_sync_status='erro')"
+  ).bind(id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ error: "ja_enviado", msg: "Esse pedido já foi liberado ou enviado ao Syntech e não pode mais ser devolvido." }, 409);
+  await c.env.DB.prepare("INSERT INTO loja_pedido_devolucao (pedido_id, motivo, por, total_antes, pecas_antes) VALUES (?,?,?,?,?)")
+    .bind(id, motivo, u.nome, Number(ped.valor_total) || 0, Number(ped.pecas) || 0).run();
+  return c.json({ ok: true });
+});
+// DESFAZER: o PCP traz o pedido de volta como estava (ex.: o representante não respondeu).
+integracao.post("/loja-pedidos/:id/desfazer-devolucao", async (c) => {
+  const u = await usuarioQueConfere(c);
+  if (!u) return c.json({ error: "sem_permissao", msg: "Você não tem permissão." }, 403);
+  const id = c.req.param("id");
+  if (!(await devolucaoAberta(c.env, id))) return c.json({ error: "nao_devolvido", msg: "Esse pedido não está devolvido." }, 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=0, loja_fase='enviado' WHERE id=? AND canal='loja_b2b' AND erp_sync_status='rascunho'").bind(id),
+    encerrarDevolucao(c.env, id, "desfeita"),
+  ]);
+  return c.json({ ok: true });
+});
 integracao.get("/loja-pedidos/:id", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare(
     `SELECT id, cliente_nome, cliente_cnpj, valor_total, data_pedido, created_at,
@@ -4243,7 +4293,7 @@ integracao.get("/loja-pedidos/:id", async (c) => {
   return c.json({ pedido: ped, itens });
 });
 integracao.post("/loja-pedidos/:id/liberar", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
   return c.json({ ok: true });
