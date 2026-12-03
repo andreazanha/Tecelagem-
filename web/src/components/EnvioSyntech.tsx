@@ -4,17 +4,17 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { dialog } from "../ds/dialog";
 
-const MODOS: [string, string, string][] = [["off", "Desligado", "Não envia nada"], ["teste", "Teste", "Só os que forem liberados, um a um"], ["on", "Automático", "Cliente sem representante vai sozinho; os demais esperam a liberação"]];
+const MODOS: [string, string, string][] = [["off", "Desligado", "Nada é enviado ao Syntech, nem os pedidos já bipados"], ["on", "Ligado", "Cada pedido vai ao Syntech quando todas as peças forem bipadas na Expedição"]];
 
 export default function EnvioSyntech() {
   const [modo, setModo] = useState("");
   const [msg, setMsg] = useState("");
-  const carregar = () => api.lojaPedidos().then((d) => setModo(d.modo || "teste")).catch((e) => setMsg((e as Error).message || "Não consegui carregar."));
+  const carregar = () => api.lojaPedidos().then((d) => setModo(d.modo === "off" ? "off" : "on")).catch((e) => setMsg((e as Error).message || "Não consegui carregar."));
   useEffect(() => { carregar(); }, []);
 
   async function trocar(m: string) {
     if (m === modo) return;
-    if (m === "on" && !(await dialog.confirmar({ titulo: "Ligar o envio automático?", texto: "Pedido de cliente sem representante passa a ir sozinho para o Syntech, como orçamento.", okLabel: "Ligar" }))) return;
+    if (m === "on" && !(await dialog.confirmar({ titulo: "Ligar o envio ao Syntech?", texto: "Os pedidos já conferidos na Expedição passam a ser enviados, como orçamento.", okLabel: "Ligar" }))) return;
     try { await api.lojaConfig(m); setModo(m); setMsg("Salvo."); } catch { setMsg("Não consegui mudar o modo."); }
   }
   async function limpar() {

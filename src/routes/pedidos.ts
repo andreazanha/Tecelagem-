@@ -1,3 +1,4 @@
+import { liberarNaExpedicao } from "../loja-producao";
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
@@ -585,7 +586,9 @@ async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<
   if (n > 0) return true;
   const exp = await unidadesEsperadas(env, id);
   if (!exp) return false;
-  const pref = String(exp.ped.numero_erp || exp.ped.id.slice(0, 6));
+  let pref = String(exp.ped.numero_erp || exp.ped.id.slice(0, 6));
+  // número repetido (o Syntech pode reusar): se esse prefixo já é de outro pedido, usa um prefixo próprio
+  if (await env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE pedido_id<>? AND codigo IN (?, ?) LIMIT 1").bind(id, pref + "-001", pref + "-K1").first()) pref = pref + "." + id.slice(0, 4).toUpperCase();
   let pecaSeq = 0;
   const stmts = exp.unidades.map((unit, i) => {
     const seq = i + 1;
@@ -622,6 +625,8 @@ pedidos.get("/:id/conferencia", async (c) => {
 });
 
 // Bipa um código numa FASE: valida pedido, nível (kit×peça) e repetição.
+// Conferência avançou: se TODAS as peças foram bipadas, o pedido do catálogo é liberado para a ponte enviar ao Syntech.
+const aoBipar = async (env: Env, id: string) => { try { await liberarNaExpedicao(env, id); } catch (e) { console.log("liberar na expedição:", (e as Error)?.message); } };
 pedidos.post("/:id/conferencia-bipar", async (c) => {
   const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
@@ -646,6 +651,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     ).bind(id, codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null }>();
     if (refRow) {
       await c.env.DB.prepare(`UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`).bind(u?.nome || null, refRow.codigo).run();
+      await aoBipar(c.env, id);
       return c.json({ status: "ok", peca: { ...refRow, marcado_em: null, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
     }
     // Tem peça desse ref neste pedido/fase, mas TODAS já foram bipadas → já contou tudo.
@@ -671,6 +677,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   await c.env.DB.prepare(
     `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`
   ).bind(u?.nome || null, codigo).run();
+  await aoBipar(c.env, id);
   return c.json({ status: "ok", peca: { ...row, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
 });
 
