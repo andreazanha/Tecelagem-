@@ -10,12 +10,11 @@ import "../tecelagem-nova.css";
 // ROMANEIOS — módulo no padrão visual dos setores: cabeçalho azul-marinho, abas curtas em uma linha e,
 // abaixo, a tela da aba (tabela compacta / indicadores / janelas internas). Só aparência: a lógica
 // (cálculos, PDFs, QR, vias, retornos, pagamentos) é a mesma de antes.
-type AbaRomaneio = "costureiras" | "tassel" | "avulso" | "gerados" | "relatorios" | "tasseis" | "costura" | "descontos" | "prestadores";
+type AbaRomaneio = "tassel" | "avulso" | "gerados" | "relatorios" | "tasseis" | "costura" | "descontos" | "prestadores";
 const ABAS: { id: AbaRomaneio; label: string }[] = [
-  { id: "costureiras", label: "Costureiras" },
+  { id: "gerados", label: "Gerados" },
   { id: "tassel", label: "Tassel" },
   { id: "avulso", label: "Avulso" },
-  { id: "gerados", label: "Gerados" },
   { id: "relatorios", label: "Pagamentos" },
   { id: "costura", label: "Serviços Costura" },
   { id: "tasseis", label: "Valores Tassel" },
@@ -26,7 +25,7 @@ const ABAS: { id: AbaRomaneio; label: string }[] = [
 export function Romaneios() {
   // Mantém a aba ao atualizar a página (não volta para a primeira).
   const [aba, setAba] = useState<AbaRomaneio>(() => {
-    try { const v = localStorage.getItem("romaneios-aba") as AbaRomaneio; return ABAS.some((a) => a.id === v) ? v : "costureiras"; } catch { return "costureiras"; }
+    try { const v = localStorage.getItem("romaneios-aba") as AbaRomaneio; return ABAS.some((a) => a.id === v) ? v : "gerados"; } catch { return "gerados"; }
   });
   useEffect(() => {
     try { localStorage.setItem("romaneios-aba", aba); } catch { /* ok */ }
@@ -51,8 +50,7 @@ export function Romaneios() {
           </div>
         </div>
         <div className="rm-body">
-          {aba === "costureiras" && <RomaneiosPedidos tipo="costura" />}
-          {aba === "tassel" && <RomaneiosPedidos tipo="tassel" />}
+          {aba === "tassel" && <RomaneiosPedidos />}
           {aba === "avulso" && <RomaneioAvulso />}
           {aba === "gerados" && <RomaneiosGerados />}
           {aba === "relatorios" && <RelatoriosPagamento />}
@@ -66,8 +64,10 @@ export function Romaneios() {
   );
 }
 
-// ── Lista de pedidos de produção (Costureiras OU Tassel) ─────────────────────
-function RomaneiosPedidos({ tipo }: { tipo: "costura" | "tassel" }) {
+// ── Pedidos de produção com tassel a confeccionar ────────────────────────────
+// O romaneio de COSTURA não é criado aqui: nasce só no Corte (regra do André).
+function RomaneiosPedidos() {
+  const tipo = "tassel" as "costura" | "tassel";
   const [itens, setItens] = useState<RomaneioPedido[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
@@ -93,7 +93,7 @@ function RomaneiosPedidos({ tipo }: { tipo: "costura" | "tassel" }) {
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar pedido, OP ou cliente…" />
         <span className="rm-hint">
           {tipo === "tassel"
-            ? "Pedidos com tassel a confeccionar. Gera o romaneio de tassel (3 vias) para o prestador."
+            ? "Pedidos com tassel a confeccionar (ainda não são romaneios; os criados ficam em Gerados)."
             : "Pedidos que vão para produção. Gera o romaneio de costura (2 vias) para a costureira."}
         </span>
         <button className="tnv-tbtn ic" onClick={recarregar} title="Atualizar">
