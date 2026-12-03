@@ -3770,13 +3770,18 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
-  // Catálogo Interno (equipe): sair não tem tela de login para voltar. Fecha o painel ao lado; em outra aba, fecha a aba (ou volta ao sistema).
+  // Catálogo Interno em outra aba: não tem tela de login para voltar. Fecha a aba (ou volta ao sistema).
   function sairDaEquipe(){
     if(window.parent!==window){ var m={bigtricot:"fechar-visualizacao"}; try{ var w=window; for(var i=0;i<6 && w.parent && w.parent!==w;i++){ w=w.parent; try{ w.postMessage(m,"*"); }catch(e){} } }catch(e){} return; }
     try{ window.close(); }catch(e){}
     setTimeout(function(){ try{ location.replace("/"); }catch(e){} },300);
   }
-  function repSair(){ try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; setLojaTok(""); if(window.__CAT_INTERNO__){ sairDaEquipe(); return; } try{ location.href=location.pathname+(window.__REP_PORTAL__===true?"":"?rep=1"); return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
+  // No painel ao lado, o Sair da equipe vira "Trocar usuário": o painel mostra o login do representante, sem fechar nada.
+  function equipeNoPainel(){ try{ return !!window.__CAT_INTERNO__ && window.parent!==window && window.name==="bigtricot-visualizacao-sembarra"; }catch(e){ return false; } }
+  (function(){ var b=document.getElementById("repSair"); if(b && equipeNoPainel()) b.textContent="Trocar usuário"; })();
+  function repSair(){
+    if(equipeNoPainel()){ window.parent.postMessage({bigtricot:"trocar-usuario"}, location.origin); return; }
+    try{ fetch("/api/loja/sair",{method:"POST",keepalive:true}); }catch(e){} try{ localStorage.removeItem("bt_rep"); localStorage.removeItem("bt_cnpj"); }catch(e){} REP=null; REP_CLIENTE=null; setLojaTok(""); if(window.__CAT_INTERNO__){ sairDaEquipe(); return; } try{ location.href=location.pathname+(window.__REP_PORTAL__===true?"":"?rep=1"); return; }catch(e){} document.getElementById("repArea").style.display="none"; mostrarEnt(); abrirEntrada(); }
   document.getElementById("repBtn").addEventListener("click",repEntrar);
   document.getElementById("repSenha").addEventListener("keydown",function(e){ if(e.key==="Enter") repEntrar(); });
   // "Esqueci minha senha" do rep: NÃO troca a senha na hora (seria perigoso). Pede ao servidor
