@@ -83,12 +83,17 @@ async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: strin
     });
 }
 
+// Excluídos e os pedidos ORIGINAIS do catálogo/reposição não são ordens de produção (a produção deles é outro
+// registro): romaneio neles pagaria a mesma peça duas vezes.
+const SO_PRODUCAO = "COALESCE(status,'') <> 'excluido' AND NOT (COALESCE(canal,'') IN ('loja_b2b','reposicao') AND COALESCE(erp_integracao,0) = 0)";
+const ehDeProducao = async (env: Env, id: string) => !!(await env.DB.prepare(`SELECT 1 AS x FROM pedidos WHERE id = ? AND ${SO_PRODUCAO}`).bind(id).first());
+
 // LISTA dos pedidos que vão para produção (têm peças a costurar), com o romaneio já somado.
 romaneios.get("/pedidos", async (c) => {
   const cat = await catalogoDe(c.env);
   const { results: peds } = await c.env.DB.prepare(
     `SELECT id, numero_erp, codigo_pai, cliente_nome, data_pedido, data_entrega, reposicao, created_at
-       FROM pedidos ORDER BY created_at DESC`
+       FROM pedidos WHERE ${SO_PRODUCAO} ORDER BY created_at DESC`
   ).all<{
     id: string;
     numero_erp: string | null;
@@ -547,6 +552,10 @@ romaneios.post("/:id", async (c) => {
   const d = await dadosPedido(c.env, id);
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, rom } = d;
+  // Regra do André: romaneio de costura só nasce no CORTE (parte já cortada, ou cores do parcial que estão no Corte).
+  const noCorte = d.parcial || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
+  if (!noCorte || !(await ehDeProducao(c.env, id)))
+    return c.json({ error: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado.", msg: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado." }, 409);
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] }>()
@@ -617,6 +626,8 @@ romaneios.post("/:id/tassel", async (c) => {
   const d = await dadosPedido(c.env, id);
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, itens, cat } = d;
+  if (!(await ehDeProducao(c.env, id)))
+    return c.json({ error: "Este não é um pedido de produção (excluído ou pedido original do catálogo/reposição)." }, 409);
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] });
