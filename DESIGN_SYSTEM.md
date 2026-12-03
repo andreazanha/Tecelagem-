@@ -141,5 +141,8 @@ O Design System é **só aparência**. Não altera regra de negócio, integraç�
 ## Símbolo "vem do Syntech" (obrigatório)
 Todo campo, coluna ou cabeçalho cuja informação é **lida do Syntech** (código, tamanho, cor, preço, composição…) leva o ícone de banco de dados ao lado do rótulo: classe `.ds-src` (ds.css), com tooltip "Vem do Syntech (somente leitura)". Campos que o usuário digita não levam o símbolo. Na Central de Produtos: componente `<Syn />` e a propriedade `syn` do `Campo`.
 
+## Campo com pesquisa (`.ds-combo`)
+`.ds-search` + lista `.ds-combo-l` (botões com código em negrito e nome; clique escolhe, Enter pega o primeiro, Esc fecha). Usado em Impressão de etiquetas › Pedidos.
+
 ## Painel ao lado (`.ds-lado*`)
 Painel fixo à direita que divide a tela com o sistema (hoje: Catálogo Interno, `components/CatalogoLado.tsx`). Barra azul-marinho com ações, divisória arrastável, estados: lado a lado, minimizado (aba vertical), tela inteira. `body.ds-com-lado #root` encolhe o sistema. Tela menor que 1000px: abre inteiro. Troca de modo no topo: `.ds-lado-seg` (botões com `aria-selected`; o ativo fica branco), hoje Equipe | Representante.
