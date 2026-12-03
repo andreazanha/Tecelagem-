@@ -743,9 +743,10 @@ export async function gerarRomaneioTassel(
   const colX = [ix, ix + iw * 0.40, ix + iw * 0.53, ix + iw * 0.69, ix + iw * 0.85, ix + iw];
   const TOPO = 26; // margem superior (a impressora costuma cortar o topo)
   const nRows = rom.linhas.length || 1;
-  // até 10 linhas cabem as 3 vias na mesma folha; mais que isso, cada via ganha a sua folha (nada se sobrepõe)
-  const folhaPorVia = nRows > 10;
-  const viaH = folhaPorVia ? A4H - 16 - (TOPO - 8) : (A4H - 16 - (TOPO - 8)) / 3;
+  // Vias por folha (regra do André): até 10 linhas, as 3 na mesma folha; até 21, duas numa folha e a 3ª na outra;
+  // acima disso, uma por folha (nada se sobrepõe nem fica ilegível).
+  const porFolha = nRows <= 10 ? 3 : nRows <= 21 ? 2 : 1;
+  const viaH = (A4H - 16 - (TOPO - 8)) / porFolha;
 
   function drawVia(top: number, n: number) {
     // Cabeçalho branco compacto: logo à esquerda, ROMANEIO Nº à direita.
@@ -780,7 +781,7 @@ export async function gerarRomaneioTassel(
 
     // Tabela com grade — altura da linha adaptada para caber as 3 vias.
     const ty = iy + 14;
-    const headH = 15, totH = 18, footH = 26;
+    const headH = 15, totH = 18, footH = 40; // espaço das assinaturas sem invadir a linha de corte
     const avail = viaH - (ty - top) - headH - totH - footH - 6;
     const rowH = Math.max(11, Math.min(16, avail / nRows));
     const tableH = headH + nRows * rowH + totH;
@@ -793,7 +794,7 @@ export async function gerarRomaneioTassel(
     TR("Vl Total", colX[5] - 7, ty + 11, 8, bld, SLATE);
     let ry = ty + headH;
     for (const l of rom.linhas) {
-      const yb = ry + rowH - 5;
+      const yb = ry + rowH / 2 + 3.2; // texto no meio da linha, mesmo com linha baixa
       T(fit(l.cor || "—", reg, 9, colX[1] - colX[0] - 12), colX[0] + 7, yb, 9, reg);
       T(l.tamanho, colX[1] + 5, yb, 9, bld);
       TR(String(l.tasseis), colX[3] - 7, yb, 9.5, bld, QBLUE);
@@ -812,28 +813,29 @@ export async function gerarRomaneioTassel(
 
     // Só a 1ª via (Empresa) tem assinatura — dois campos (IDA / RETORNO), igual à costura.
     // 2ª (Prestador) e 3ª (Caixa) são controle, sem assinatura.
-    const fy = ty + tableH + 14;
+    const fy = ty + tableH + 10;
     if (n === 1) {
       seg(ix, fy, ix + iw * 0.45, fy, LINEC2, 0.8);
       seg(ix + iw * 0.53, fy, ix + iw, fy, LINEC2, 0.8);
-      T("Conferido na IDA", ix, fy + 11, 8, bld, SLATE);
-      T("Assinatura / Data", ix, fy + 20, 7, reg, MUTE);
-      T("Conferido no RETORNO", ix + iw * 0.53, fy + 11, 8, bld, SLATE);
-      T("Assinatura / Data", ix + iw * 0.53, fy + 20, 7, reg, MUTE);
+      T("Conferido na IDA", ix, fy + 10, 8, bld, SLATE);
+      T("Assinatura / Data", ix, fy + 18, 7, reg, MUTE);
+      T("Conferido no RETORNO", ix + iw * 0.53, fy + 10, 8, bld, SLATE);
+      T("Assinatura / Data", ix + iw * 0.53, fy + 18, 7, reg, MUTE);
     }
   }
 
   for (let i = 0; i < 3; i++) {
-    if (folhaPorVia && i > 0) page = doc.addPage([A4W, A4H]);
-    drawVia(folhaPorVia ? TOPO : TOPO + i * viaH, i + 1);
-  }
-  for (let i = 1; !folhaPorVia && i < 3; i++) {
-    const cutY = TOPO + i * viaH - 4;
-    seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
-    const ct = "CORTAR AQUI";
-    const ctw = bld.widthOfTextAtSize(ct, 7.5) + 22;
-    R(A4W / 2 - ctw / 2, cutY - 5, ctw, 10, WHITE);
-    TC(ct, A4W / 2, cutY + 2.5, 7.5, bld, hx("#64748b"));
+    const naFolha = i % porFolha;
+    if (i > 0 && naFolha === 0) page = doc.addPage([A4W, A4H]);
+    drawVia(TOPO + naFolha * viaH, i + 1);
+    if (naFolha > 0) { // linha de corte entre vias da mesma folha
+      const cutY = TOPO + naFolha * viaH - 4;
+      seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
+      const ct = "CORTAR AQUI";
+      const ctw = bld.widthOfTextAtSize(ct, 7.5) + 22;
+      R(A4W / 2 - ctw / 2, cutY - 5, ctw, 10, WHITE);
+      TC(ct, A4W / 2, cutY + 2.5, 7.5, bld, hx("#64748b"));
+    }
   }
   return await doc.save();
 }

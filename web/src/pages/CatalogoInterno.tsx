@@ -2,7 +2,6 @@
 // exclusivos e private label — só para cliente autorizado — e produtos novos aguardando). O pedido segue o fluxo da
 // loja (vai à Big, ponte envia ao Syntech, comissão no representante do cliente). Esta tela gera o link de uso único.
 import { useEffect, useState } from "react";
-import { api } from "../api";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import "../tecelagem-nova.css";
 
@@ -12,9 +11,9 @@ export default function CatalogoInterno() {
   async function abrir() {
     setErro(false); setMsg("Abrindo o Catálogo Interno…");
     const r = await abrirCatalogoInterno();
-    if (r) { setErro(true); setMsg(r); } else setMsg("Catálogo Interno aberto em outra janela.");
+    if (r) { setErro(true); setMsg(r); } else setMsg("Catálogo Interno aberto ao lado. Use o menu para ver o CRM ou outra tela ao mesmo tempo.");
   }
-  useEffect(() => { abrir(); void api; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { abrir(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="quadro-page tec-nova">
       <div className="tnv tnv-app" style={{ minHeight: 200 }}>
