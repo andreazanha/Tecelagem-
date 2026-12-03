@@ -176,6 +176,8 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
 export function ImpressaoEtiquetas() {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [sel, setSel] = useState<string[]>([]);
+  const [buscaPed, setBuscaPed] = useState("");
+  const [listaAberta, setListaAberta] = useState(false);
   type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean };
   const [rowsDb, setRowsDb] = useState<Row[]>([]);   // vindos de pedidos salvos
   const [rowsPdf, setRowsPdf] = useState<Row[]>([]); // vindos de PDF aberto (teste)
@@ -374,6 +376,10 @@ export function ImpressaoEtiquetas() {
   const usadasUltima = totalCel === 0 ? 0 : (totalCel % porPagina === 0 ? porPagina : totalCel % porPagina);
   const sobra = totalCel === 0 ? porPagina : porPagina - usadasUltima; // espaços vazios na última folha
   const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${p.cliente_nome}`;
+  // Pesquisa por número do pedido ou nome do cliente (sem ligar para acento ou maiúscula).
+  const termos = normalizar(buscaPed).split(" ").filter(Boolean);
+  const achados = pedidos.filter((p) => { if (sel.includes(p.id)) return false; const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""}`); return termos.every((x) => txt.includes(x)); });
+  const adicionar = (id: string) => { setSel((s) => (s.includes(id) ? s : [...s, id])); setBuscaPed(""); setListaAberta(false); };
   const setLinha = (i: number, patch: Partial<{ qtd: number; incluir: boolean }>) => setLinhas((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const marcarTodas = (v: boolean) => setLinhas((ls) => ls.map((l) => ({ ...l, incluir: v })));
   // O botão "Incluir kits" controla só os kits comuns; os OC entram sempre.
@@ -557,6 +563,7 @@ export function ImpressaoEtiquetas() {
   );
   const ICON = {
     printer: "M6 9V3h12v6|M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2|M6 14h12v7H6z",
+    lupa: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14z|M20 20l-4-4",
     x: "M18 6 6 18|M6 6l12 12", plus: "M12 5v14|M5 12h14", minus: "M5 12h14",
     left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6",
     fit: "M4 9V4h5|M20 9V4h-5|M4 15v5h5|M20 15v5h-5",
@@ -609,11 +616,20 @@ export function ImpressaoEtiquetas() {
 
             <div className="et-sec">
               <div className="et-lbl">Pedidos</div>
-              <div className="ds-field">
-                <select value="" onChange={(e) => { const id = e.target.value; if (id && !sel.includes(id)) setSel((s) => [...s, id]); e.currentTarget.value = ""; }}>
-                  <option value="">— adicionar pedido —</option>
-                  {pedidos.filter((p) => !sel.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-                </select>
+              <div className="ds-combo" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setListaAberta(false); }}>
+                <div className="ds-search">
+                  <Ic d={ICON.lupa} s={16} />
+                  <input value={buscaPed} placeholder="Nº do pedido ou nome do cliente" aria-label="Pesquisar pedido por número ou cliente"
+                    onFocus={() => setListaAberta(true)} onClick={() => setListaAberta(true)}
+                    onChange={(e) => { setBuscaPed(e.target.value); setListaAberta(true); }}
+                    onKeyDown={(e) => { if (e.key === "Escape") setListaAberta(false); if (e.key === "Enter" && buscaPed.trim() && achados[0]) adicionar(achados[0].id); }} />
+                </div>
+                {listaAberta && (
+                  <div className="ds-combo-l" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+                    {achados.map((p) => <button type="button" role="option" aria-selected={false} key={p.id} onClick={() => adicionar(p.id)}><b>{p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</b><span>{p.cliente_nome}</span></button>)}
+                    {!achados.length && <p>{buscaPed.trim() ? "Nenhum pedido encontrado." : "Nenhum pedido para adicionar."} O pedido só aparece aqui depois de ir para produção.</p>}
+                  </div>
+                )}
               </div>
               <label className="ds-btn ds-sm ds-out et-pdfbtn" title="Para testar sem pedido salvo: abra um PDF de pedido do sistema.">
                 <Ic d={ICON.file} s={14} />{importando ? "Lendo…" : "Abrir PDF de pedido"}
