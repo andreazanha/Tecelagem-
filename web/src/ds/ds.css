@@ -596,4 +596,9 @@ body.ds-com-lado #root{ width:calc(100% - var(--ds-lado-w)); transform:translate
 .ds-lado-t button:hover{ background:var(--ds-teal); border-color:var(--ds-teal); }
 .ds-lado iframe{ flex:1; width:100%; border:0; }
 .ds-lado.arrastando iframe{ pointer-events:none; }
+/* com o painel aberto, as janelas do sistema cabem na área que sobrou (e não na largura da tela) */
+body.ds-com-lado .modal-card{ max-width:100%; }
+body.ds-com-lado .at-modal{ width:100%; max-width:min(1180px, 100%); container-type:inline-size; }
+@container (max-width:720px){ body.ds-com-lado .at-modal .at-body{ grid-template-columns:minmax(0,1fr); } body.ds-com-lado .at-modal .at-ctx{ display:none; } body.ds-com-lado .at-modal .at-compose{ padding-right:14px; } }
+body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fab{ display:none; } /* o balão flutuante não cobre o campo de mensagem */
 @media print{ .ds-lado{ display:none; } body.ds-com-lado #root{ width:auto; transform:none; } }

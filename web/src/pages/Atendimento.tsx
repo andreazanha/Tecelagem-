@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
 import { getUser, pode, podeFuncao, type Usuario } from "../auth";
+import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
+import { dialog } from "../ds/dialog";
 
 // Etapas do funil (venda) mostradas dentro da conversa.
 const ETAPAS_FUNIL: { id: string; label: string }[] = [
@@ -2021,6 +2023,12 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
           </div>
           {d && <span className="at-chip" style={{ background: "#eef2ff", color: "#4338ca" }}>{d.coluna.replace(/-/g, " ")}</span>}
           {bloqueado && <span className="at-chip" style={{ background: "#fee2e2", color: "#b91c1c" }} title="Mensagens bloqueadas para este cliente">🚫 bloqueado</span>}
+          {/* Catálogo ao lado: ler o que o cliente pediu e montar o pedido na mesma tela. */}
+          {podeFuncao(getUser(), "pedido.criar") && (
+            <button type="button" className="ds-btn ds-sm ds-sec" title="Abrir o Catálogo Interno ao lado da conversa" onClick={() => abrirCatalogoInterno().then((erro) => { if (erro) dialog.erro("Catálogo Interno", erro); })}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></svg>Catálogo ao lado
+            </button>
+          )}
           {/* Celular: abre os "Dados coletados" (vendedor, funil, ações) numa aba que desliza. */}
           <button className="at-thd-info" onClick={() => setCtxOpen(true)} title="Dados do cliente" aria-label="Dados do cliente">ℹ️</button>
           <button className="modal-x" onClick={onFechar}>✕</button>
