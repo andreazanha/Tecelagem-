@@ -615,3 +615,55 @@ body.ds-com-lado .at-modal{ width:100%; max-width:min(1180px, 100%); container-t
 @container (max-width:720px){ body.ds-com-lado .at-modal .at-body{ grid-template-columns:minmax(0,1fr); } body.ds-com-lado .at-modal .at-ctx{ display:none; } body.ds-com-lado .at-modal .at-compose{ padding-right:14px; } }
 body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fab{ display:none; } /* o balão flutuante não cobre o campo de mensagem */
 @media print{ .ds-lado{ display:none; } body.ds-com-lado #root{ width:auto; transform:none; } }
+
+/* ── CONVERSA NO CELULAR (central do WhatsApp) ───────────────────────────────
+   Cabeçalho baixo e fixo, só as mensagens rolam, campo de mensagem fixo embaixo (até 4 linhas) e botão de enviar sempre
+   visível. Aviso de mensagem nova pequeno e dentro do fluxo (.ds-aviso-msg). O computador não muda. */
+.at-modal .at-thd .info .nm, .at-modal .at-thd .info .sub{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.at-modal .at-body{ min-height:0; }
+.at-modal .at-compose > textarea{ flex:1 1 0; min-width:0; }
+.at-m{ display:none; }
+.ds-aviso-msg{ flex:0 0 auto; display:flex; align-items:stretch; width:100%; min-height:44px; background:var(--ds-navy); color:#fff; }
+.ds-aviso-msg button{ border:0; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.ds-aviso-abrir{ flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; padding:5px 12px; text-align:left; }
+.ds-aviso-abrir b, .ds-aviso-abrir span{ max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12.5px; line-height:1.3; }
+.ds-aviso-abrir span{ opacity:.85; font-size:12px; }
+.ds-aviso-x{ flex:0 0 44px; font-size:20px !important; }
+@media (max-width:759.98px){
+  .at-central-wa > .ds-aviso-msg{ position:sticky; top:0; z-index:20; }
+  .modal-card.at-modal{ top:var(--at-vvt, 0px); bottom:auto; height:var(--at-vvh, 100dvh); max-height:var(--at-vvh, 100dvh); }
+  .at-modal .at-thd{ flex:0 0 auto; gap:8px; min-height:54px; padding:calc(6px + env(safe-area-inset-top, 0px)) 4px 6px; }
+  .at-modal .at-thd .at-av{ flex:0 0 36px; width:36px; height:36px; font-size:13px; }
+  .at-modal .at-thd .info{ flex:1 1 0; min-width:0; cursor:pointer; }
+  .at-modal .at-thd .info .nm{ font-size:15px; line-height:1.3; }
+  .at-modal .at-thd .info .sub{ font-size:12px; line-height:1.3; }
+  .at-modal .at-thd > .at-chip, .at-modal .at-thd > .ds-btn, .at-modal .at-thd > .at-thd-info, .at-modal .at-thd > .modal-x{ display:none; }
+  .at-modal .at-m{ display:flex; flex:0 0 auto; }
+  .at-modal .at-m-voltar, .at-modal .at-m-mais > button{ align-items:center; justify-content:center; width:36px; height:40px; padding:0; border:0; background:transparent; color:#fff; cursor:pointer; }
+  .at-modal .at-m-mais{ position:relative; }
+  .at-modal .at-m-mais > button{ display:flex; }
+  .at-m-fundo{ position:fixed; inset:0; z-index:29; }
+  .at-m-menu{ position:absolute; top:100%; right:4px; z-index:30; width:min(280px, 82vw); background:#fff; border:1px solid var(--ds-line); border-radius:var(--ds-radius); box-shadow:0 8px 24px rgba(0,0,0,.2); overflow:hidden; }
+  .at-m-menu button{ display:block; width:100%; min-height:46px; padding:10px 14px; border:0; border-bottom:1px solid var(--ds-line); background:#fff; color:var(--ds-ink); font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+  .at-m-menu p{ margin:0; padding:9px 14px; font-size:12px; color:var(--ds-muted); text-transform:capitalize; }
+  .at-modal .at-body{ flex:1 1 0; grid-template-columns:minmax(0,1fr) !important; grid-template-rows:minmax(0,1fr) !important; }
+  .at-modal .at-msgs{ padding:10px 10px; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+  .at-modal .at-b{ max-width:85%; min-width:0; }
+  .at-modal .at-b > *{ max-width:100%; }
+  .at-modal .at-compose{ gap:4px; padding:6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .at-modal.teclado .at-compose{ padding-bottom:6px; }
+  .at-modal .at-compose .at-modos{ margin-bottom:0 !important; }
+  .at-modal .at-compose .at-modo-pill{ padding:3px 10px; font-size:11.5px; }
+  .at-modal .at-compose > textarea{ box-sizing:border-box; font-size:16px !important; line-height:22px; padding:9px 14px; min-height:42px; max-height:108px; overflow-y:auto; border-radius:21px; }
+  .at-modal .at-compose .at-emoji, .at-modal .at-compose .at-comprou{ display:none !important; }
+  .at-modal .at-compose .at-send{ flex:0 0 42px; }
+  .at-modal .at-anexo-previa{ max-height:calc(var(--at-vvh, 100dvh) - 170px); overflow-y:auto; overflow-x:hidden; }
+  .at-modal .at-anexo-previa > div:first-child{ flex-direction:column; align-items:stretch !important; }
+  .at-modal .at-anexo-previa .at-file{ max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+  .at-modal .at-anexo-previa audio{ width:100% !important; }
+}
+/* Dentro da central do WhatsApp (celular e tablet) o chat interno e o assistente não aparecem por cima. Nas outras telas, nada muda. */
+@media (max-width:1024px){
+  body:has(.at-central-wa) .chatfab, body:has(.at-central-wa) .chat-aviso, body:has(.at-central-wa) .chatpane, body:has(.at-central-wa) .ia-fab,
+  body:has(.at-modal) .chatfab, body:has(.at-modal) .chat-aviso, body:has(.at-modal) .chatpane, body:has(.at-modal) .ia-fab{ display:none !important; }
+}
