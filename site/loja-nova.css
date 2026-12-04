@@ -37,7 +37,7 @@ body.nv .nv-sec.bege{background:var(--bege)}
 .nv-cats b{font-size:30px; font-weight:600; line-height:1.05} .nv-cats span{font-size:13px; font-weight:600}
 .nv-grade{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:26px 20px}
 .nv-card{text-decoration:none; color:var(--ink); min-width:0}
-.nv-foto{position:relative; aspect-ratio:4/5; background:var(--bege); border-radius:4px; overflow:hidden}
+.nv-foto{position:relative; aspect-ratio:1/1; background:var(--bege); border-radius:4px; overflow:hidden}
 .nv-foto img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
 .nv-foto.enc img{object-fit:cover}
 .nv-sem{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:60px; color:#c3b49a}
@@ -84,11 +84,12 @@ body.nv .modal.pg .sheet{position:static; display:block; max-width:none; min-hei
 .nv-viz button{display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:4px; padding:6px 12px; cursor:pointer; color:var(--ink); font-family:inherit; text-align:left; max-width:220px}
 .nv-viz button.d{text-align:right} .nv-viz small{display:block; font-size:11.5px; color:var(--muted)} .nv-viz b{display:block; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; text-transform:capitalize}
 .nv-prod{display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:44px; padding:26px max(20px,calc((100% - 1360px)/2)) 50px; align-items:start}
-.nv-gal{display:flex; gap:14px; position:sticky; top:16px; min-width:0}
-.nv-thumbs{display:flex; flex-direction:column; gap:10px; max-height:calc(100vh - 240px); overflow:auto; scrollbar-width:none} .nv-thumbs:empty{display:none}
-.nv-thumbs button{width:84px; height:104px; flex:0 0 auto; padding:0; border:2px solid transparent; border-radius:4px; background:var(--bege); overflow:hidden; cursor:pointer}
+/* quadros QUADRADOS, o mesmo formato do encaixe feito no painel; --nv-lado = maior quadrado que cabe na tela */
+.nv-gal{--nv-lado:max(320px, calc(100vh - var(--nv-topo,110px) - 118px)); display:flex; justify-content:center; gap:14px; position:sticky; top:16px; min-width:0}
+.nv-thumbs{display:flex; flex-direction:column; gap:10px; max-height:var(--nv-lado); overflow:auto; scrollbar-width:none} .nv-thumbs:empty{display:none}
+.nv-thumbs button{width:84px; height:84px; flex:0 0 auto; padding:0; border:2px solid transparent; border-radius:4px; background:var(--bege); overflow:hidden; cursor:pointer}
 .nv-thumbs button.on{border-color:var(--accent)} .nv-thumbs img{width:100%; height:100%; object-fit:contain} .nv-thumbs span{font:700 12px inherit}
-.nv-grande{position:relative; flex:1 1 auto; min-width:0; height:calc(100vh - var(--nv-topo,110px) - 100px); min-height:420px; background:var(--bege); border-radius:4px; overflow:hidden}
+.nv-grande{position:relative; flex:0 1 var(--nv-lado); align-self:flex-start; min-width:0; aspect-ratio:1/1; background:var(--bege); border-radius:4px; overflow:hidden}
 .nv-grande>img, .nv-grande>video{z-index:1; position:absolute; inset:0; width:100%; height:100%; object-fit:contain} .nv-grande>img{cursor:zoom-in}
 .nv-seta{z-index:2; position:absolute; top:50%; margin-top:-22px; width:44px; height:44px; border-radius:50%; border:0; background:#fff; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.2)}
 .nv-seta.e{left:14px} .nv-seta.d{right:14px}
@@ -109,9 +110,11 @@ body.nv .nv-info .tamrow .pr{font-size:16px; font-weight:700}
 body.nv .nv-comprar .resumo{flex:0 1 auto; margin:0; padding:0; border:0; background:none; display:flex; flex-direction:column; align-items:flex-start; gap:0}
 body.nv .nv-comprar .addcart{flex:1 1 auto; margin:0; width:auto; min-height:54px; border-radius:4px; background:var(--accent)}
 .nv-aviso{border:1px dashed var(--line); border-radius:6px; padding:12px; text-align:center; color:var(--muted); font-size:13.5px; background:#fff}
+/* computador: a barra "Voltar" e a foto ficam paradas; só o lado das informações rola */
+@media(min-width:1001px){ .nv-pbar{position:sticky; top:0; z-index:6; box-sizing:border-box; height:72px} .nv-gal{--nv-lado:max(320px, calc(100vh - var(--nv-topo,110px) - 118px)); top:98px} }
 .nv-dobra{border-top:1px solid var(--line)} .nv-dobra summary{cursor:pointer; padding:15px 0; font-weight:600; text-transform:capitalize} .nv-dobra ul{margin:0 0 14px; padding-left:18px; font-size:14px; line-height:1.6}
 
-@media(max-width:1000px){ .nv-grade{grid-template-columns:repeat(3,minmax(0,1fr))} .nv-acoes button span{display:none} .nv-acoes{gap:16px} .nv-prod{grid-template-columns:1fr; gap:18px} .nv-gal{position:static; flex-direction:column-reverse} .nv-thumbs{flex-direction:row; max-height:none} .nv-thumbs button{width:62px; height:62px} .nv-grande{height:min(115vw,70vh); min-height:320px; flex:0 0 auto} .nv-info h1{font-size:36px} }
+@media(max-width:1000px){ .nv-grade{grid-template-columns:repeat(3,minmax(0,1fr))} .nv-acoes button span{display:none} .nv-acoes{gap:16px} .nv-prod{grid-template-columns:1fr; gap:18px} .nv-gal{position:static; flex-direction:column-reverse} .nv-thumbs{flex-direction:row; max-height:none} .nv-thumbs button{width:62px; height:62px} .nv-grande{flex:0 0 auto; align-self:center; width:100%; max-width:60vh} .nv-info h1{font-size:36px} }
 @media(max-width:760px){
   #nvMenuBt{display:block}
   .nv-h1{flex-wrap:wrap; gap:10px; padding:10px 14px} .nv-logo img{height:34px} .nv-busca{order:5; flex:1 1 100%; max-width:none}
