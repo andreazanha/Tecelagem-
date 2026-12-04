@@ -84,7 +84,7 @@
     function cartao(p,selo){
       var f=p.fotoMini||p.foto;
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
-        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<i class="nv-fb" style="background-image:'+esc(fundo(f))+'"></i><img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
+        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
         '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }
@@ -123,7 +123,7 @@
     function aberto(){ return $("modal").classList.contains("show"); }
 
     // ---------- páginas ----------
-    function secao(titulo, corpo, link, bege){ return '<section class="nv-sec'+(bege?' bege':'')+'"><div class="nv-th"><h2 class="serif">'+esc(titulo)+'</h2>'+(link?'<a href="'+link+'">Ver todos</a>':'')+'</div>'+corpo+'</section>'; }
+    function secao(titulo, corpo, link, alt){ return '<section class="nv-sec'+(alt?' alt':'')+'"><div class="nv-th"><h2 class="serif">'+esc(titulo)+'</h2>'+(link?'<a href="'+link+'">Ver todos</a>':'')+'</div>'+corpo+'</section>'; }
     function porIds(ids){ return (ids||[]).map(findProd).filter(Boolean); }
     function paginaInicio(){
       var ini=(VT.inicio&&VT.inicio.length)?VT.inicio:[{key:"banner",ligada:true},{key:"categorias",ligada:true},{key:"lancamentos",ligada:true},{key:"pronta",ligada:true},{key:"destaques",ligada:true}];
@@ -132,7 +132,7 @@
         if(!s.ligada) return;
         if(s.key==="banner") html+='<div id="nvBanner"></div>';
         else if(s.key==="categorias"){
-          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k); var livre=l.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||l[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:linear-gradient(180deg,rgba(20,15,11,.05) 30%,rgba(20,15,11,.72)),"+esc(fundo(f)):"")+'"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+l.length+(l.length===1?" produto":" produtos")+'</span></a>'; }).join("")+'</div>');
+          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k); var livre=l.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||l[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:"+esc(fundo(f)):"")+'"><i class="nv-ct"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+l.length+(l.length===1?" produto":" produtos")+'</span></i></a>'; }).join("")+'</div>');
         }
         else if(s.key==="lancamentos"){ var a=porIds(s.produtos); if(a.length) html+=secao("Lançamentos", grade(a,"Lançamento")); }
         else if(s.key==="destaques"){ var d=porIds(s.produtos); if(d.length) html+=secao("Destaques", grade(d)); }
@@ -211,9 +211,8 @@
       var p=sel.prod, box=$("nvGal"); if(!p||!box) return;
       var g=galeria(p), l=g.itens; if(MIDIA>=l.length) MIDIA=0; var at=l[MIDIA];
       var meio=!at?'<span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>' : at.video?'<video controls playsinline preload="metadata" src="'+esc(at.video)+'"></video>' : '<img src="'+esc(at.tela)+'" alt="'+esc(p.nome)+'">';
-      var atras=at&&!at.video?'<i class="nv-fb" style="background-image:'+esc(fundo(at.mini||at.tela))+'"></i>':'';
       box.innerHTML='<div class="nv-thumbs">'+(l.length>1?l.map(function(x,i){ return '<button type="button" data-i="'+i+'"'+(i===MIDIA?' class="on"':'')+'>'+(x.video?'<span>Vídeo</span>':'<img loading="lazy" src="'+esc(x.mini)+'" alt="">')+'</button>'; }).join(""):'')+'</div>'+
-        '<div class="nv-grande">'+atras+meio+(l.length>1?'<button type="button" class="nv-seta e" data-p="-1" aria-label="Foto anterior">'+ic("esq")+'</button><button type="button" class="nv-seta d" data-p="1" aria-label="Próxima foto">'+ic("dir")+'</button>':'')+
+        '<div class="nv-grande">'+meio+(l.length>1?'<button type="button" class="nv-seta e" data-p="-1" aria-label="Foto anterior">'+ic("esq")+'</button><button type="button" class="nv-seta d" data-p="1" aria-label="Próxima foto">'+ic("dir")+'</button>':'')+
         ((l.length>1||g.aviso)?'<span class="nv-cont">'+(l.length>1?(MIDIA+1)+" de "+l.length:"")+(l.length>1&&g.aviso?" · ":"")+esc(g.aviso)+'</span>':'')+
         (at&&!at.video?'<button type="button" class="nv-amp">'+ic("zoom")+'Ampliar</button>':'')+'</div>';
       function abrirZoom(){ var f=l.filter(function(x){return !x.video;}); ampliar(f, Math.max(0,f.indexOf(at)), p.nome||""); }

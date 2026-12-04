@@ -87,14 +87,14 @@ function telaIdentificacao(motivo: string): Response {
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#f4f0ea;color:#2c2721;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
-.card{background:#fff;border:1px solid #ece5d8;border-radius:18px;max-width:420px;width:100%;padding:28px 24px;box-shadow:0 10px 40px rgba(0,0,0,.06);text-align:center}
-.marca{font-weight:800;font-size:22px;color:#ad5033;letter-spacing:.5px}
-.sub{font-size:12.5px;color:#8a8073;letter-spacing:1.5px;margin-top:2px;text-transform:uppercase}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:#F5F7FA;color:#16202F;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.card{background:#fff;border:1px solid #E2E8F0;border-radius:18px;max-width:420px;width:100%;padding:28px 24px;box-shadow:0 10px 40px rgba(0,0,0,.06);text-align:center}
+.marca{font-weight:800;font-size:22px;color:#254B80;letter-spacing:.5px}
+.sub{font-size:12.5px;color:#64748B;letter-spacing:1.5px;margin-top:2px;text-transform:uppercase}
 h1{font-size:18px;margin:20px 0 6px}
-p{font-size:14px;color:#6b645a;line-height:1.5;margin:0 0 18px}
-input{width:100%;padding:12px 14px;border:1px solid #d9d2c6;border-radius:12px;font-size:16px;text-align:center}
-button{width:100%;margin-top:12px;padding:12px 14px;border:0;border-radius:12px;background:#2c3e50;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+p{font-size:14px;color:#64748B;line-height:1.5;margin:0 0 18px}
+input{width:100%;padding:12px 14px;border:1px solid #CBD5E1;border-radius:12px;font-size:16px;text-align:center}
+button{width:100%;margin-top:12px;padding:12px 14px;border:0;border-radius:12px;background:#254B80;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
 button:disabled{opacity:.6}
 .msg{min-height:18px;font-size:13px;margin-top:12px}
 .err{color:#b91c1c}.ok{color:#166534}

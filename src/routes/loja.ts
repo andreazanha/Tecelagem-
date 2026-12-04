@@ -772,13 +772,13 @@ async function enviarEmailReset(env: Env, para: string, nome: string, link: stri
   const nm = escHtml((nome || "").split(" ")[0] || "");
   const lk = escHtml(link);
   const html =
-    `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#2c2721;line-height:1.5">` +
-    `<div style="font-size:20px;font-weight:bold;color:#ad5033;margin-bottom:4px">Big Tricot</div>` +
-    `<div style="font-size:13px;color:#8a8073;letter-spacing:1px;margin-bottom:18px">ÁREA DO REPRESENTANTE</div>` +
+    `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#16202F;line-height:1.5">` +
+    `<div style="font-size:20px;font-weight:bold;color:#254B80;margin-bottom:4px">Big Tricot</div>` +
+    `<div style="font-size:13px;color:#64748B;letter-spacing:1px;margin-bottom:18px">ÁREA DO REPRESENTANTE</div>` +
     `<p>Olá${nm ? " " + nm : ""},</p>` +
     `<p>Recebemos um pedido para redefinir a senha do seu acesso de representante.</p>` +
-    `<p style="margin:22px 0"><a href="${lk}" style="display:inline-block;background:#2c3e50;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:bold">Criar uma nova senha</a></p>` +
-    `<p style="font-size:13px;color:#777">Ou copie e cole este link no navegador:<br><span style="color:#2c3e50">${lk}</span></p>` +
+    `<p style="margin:22px 0"><a href="${lk}" style="display:inline-block;background:#254B80;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:bold">Criar uma nova senha</a></p>` +
+    `<p style="font-size:13px;color:#777">Ou copie e cole este link no navegador:<br><span style="color:#254B80">${lk}</span></p>` +
     `<p style="font-size:13px;color:#777;margin-top:22px">Se você não pediu isso, pode ignorar este e-mail — sua senha atual continua valendo.</p>` +
     `</div>`;
   const r = await fetch("https://api.resend.com/emails", {
