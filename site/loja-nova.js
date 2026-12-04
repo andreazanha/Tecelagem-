@@ -1,9 +1,11 @@
   // ================= CATÁLOGO NOVO (visual) =================
   // Inserido por scripts/gen-site-template.mjs DENTRO do script da loja: usa os mesmos produtos, preços, estoque,
-  // carrinho, reserva e login. Só troca o desenho. Desligado para os clientes: liga com ?novo=1 (?novo=0 desliga).
+  // carrinho, reserva e login. Só troca o desenho. LIGADO na área do representante e no Catálogo Interno (equipe);
+  // na loja do cliente continua desligado até o lançamento: liga com ?novo=1 (?novo=0 desliga).
+  var PORTAL = (function(){ try{ return window.__REP_PORTAL__===true || window.__CAT_INTERNO__===true || new URLSearchParams(location.search).get("rep")==="1"; }catch(e){ return false; } })();
   var NOVO = (function(){
     try{
-      if(window.__REP_PORTAL__===true || window.__CAT_INTERNO__===true) return false;
+      if(PORTAL) return new URLSearchParams(location.search).get("novo")!=="0";
       if(window.__NOVO__===true) return true;
       var v=new URLSearchParams(location.search).get("novo");
       if(v==="1") sessionStorage.setItem("bt_novo","1"); else if(v==="0") sessionStorage.removeItem("bt_novo");
@@ -90,6 +92,7 @@
     // ---------- cabeçalho ----------
     document.body.classList.add("nv");
     if(LINK_REP) document.body.classList.add("nv-rep");
+    if(PORTAL) document.body.classList.add("nv-portal");
     var topo=document.createElement("header"); topo.id="nvTopo";
     topo.innerHTML='<div class="nv-h1"><button type="button" id="nvMenuBt" aria-label="Categorias">'+ic("menu")+'</button><a class="nv-logo" href="#/"><img src="/logo-bt-mark.png" alt="Big Tricot Home Decor"></a><div class="nv-busca">'+ic("lupa")+'</div>'+
       '<div class="nv-acoes"><div class="nv-conta">'+ic("conta")+'<span id="nvConta"></span></div><button type="button" id="nvMeus">'+ic("caixa")+'<span>Meus pedidos</span></button><button type="button" id="nvCart">'+ic("sacola")+'<span>Carrinho</span><b id="nvCartN">0</b></button></div></div>'+
@@ -100,6 +103,7 @@
     var campo=$("q"); campo.placeholder="Buscar produto, referência ou cor"; campo.removeAttribute("readonly"); campo.removeAttribute("onfocus");
     topo.querySelector(".nv-busca").appendChild(campo);
     $("nvConta").appendChild($("saudacao"));
+    var voltarArea=$("repVoltarCat"); if(voltarArea) topo.querySelector(".nv-h1").insertBefore(voltarArea, topo.querySelector(".nv-h1").firstChild);   // aparece só no modo representante
     $("nvCart").onclick=function(){ $("abrirCart").click(); };
     $("nvMeus").onclick=function(){ $("abrirMeus").click(); };
     var gaveta=document.createElement("div"); gaveta.id="nvGaveta"; document.body.appendChild(gaveta);
@@ -280,6 +284,18 @@
     }
     window.addEventListener("hashchange",rota);
     campo.addEventListener("input",function(){ if($("modal").classList.contains("show")){ fecharProduto(); history.replaceState(null,"",location.pathname+location.search+"#/"); rotaAtual="#/"; desenhar(); } window.scrollTo(0,0); });
+
+    // ---------- representante / equipe: entrar e sair do catálogo ----------
+    // cada vez que escolhe um cliente (ou só ver produtos) o catálogo começa na página inicial, sem nada do anterior
+    function aoInicio(){
+      if(aberto()) fecharProduto();
+      filtroTxt=""; campo.value=""; BASE="#/"; rotaAtual="#/"; rolagem={}; LISTA=[]; desenhar.ultima=""; FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""};
+      if(location.hash&&location.hash!=="#/") history.replaceState(null,"",location.pathname+location.search+"#/");
+    }
+    var pedidoRep=iniciarPedidoRep; iniciarPedidoRep=function(cli){ aoInicio(); pedidoRep(cli); };
+    var verRep=iniciarRepVerProdutos; iniciarRepVerProdutos=function(){ aoInicio(); verRep(); };
+    var sairCat=window.__repVoltarArea;
+    window.__repVoltarArea=function(){ if(!aberto()){ sairCat(); return; } semPerder(function(){ fecharProduto(); aoInicio(); desenhar(); sairCat(); }); };
 
     // primeira exibição: depois que o resto da loja terminou de iniciar
     setTimeout(function(){ rotaAtual=location.hash||"#/"; if(/^#\/p\//.test(location.hash)){ rotaAtual=""; rota(); } },0);
