@@ -7,7 +7,7 @@ import { dialog } from "../ds/dialog";
 import { modeloDoId } from "../components/ModeloCampos";
 import "../tecelagem-nova.css";
 
-export default function FotosAba({ agrupados }: { agrupados?: Set<string> }) {
+export default function FotosAba({ agrupados, onSujo }: { agrupados?: Set<string>; onSujo?: (s: boolean) => void }) {
   const { prods, erro, recarregar } = useFotosLoja();
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<string | null>(null);
@@ -41,7 +41,7 @@ export default function FotosAba({ agrupados }: { agrupados?: Set<string> }) {
       <div style={{ overflow: "auto", padding: "14px 18px" }}>
         {!atual ? <div className="gc-vazio">Escolha um modelo na lista para ver e trocar as fotos.</div> : (<>
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}><b style={{ fontSize: 16 }}>{atual.nome} · {atual.modelo}</b><span style={{ color: "var(--ds-muted)", fontSize: 13 }}>{atual.com} de {atual.total} cores com amostra (bolinha)</span></div>
-          <GaleriaModelo key={atual.modelo} prods={atual.l} recarregar={recarregar} onSujo={(s) => { sujo.current = s; }} />
+          <GaleriaModelo key={atual.modelo} prods={atual.l} recarregar={recarregar} onSujo={(s) => { sujo.current = s; onSujo?.(s); }} />
         </>)}
       </div>
     </div>

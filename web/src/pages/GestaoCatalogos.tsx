@@ -5,7 +5,7 @@ import { LojaB2B } from "./ConfigLoja";
 import CarteiraRegras from "../components/CarteiraRegras";
 import EnvioSyntech from "../components/EnvioSyntech";
 import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
 import FotosAba from "./FotosAba";
@@ -19,10 +19,11 @@ import FichaModelo from "../components/FichaModelo";
 import VisibilidadeAba from "./VisibilidadeAba";
 import { useVisibilidade } from "../components/useVisibilidade";
 import { agruparModelos, situacaoGrupo, type GrupoModelo } from "../components/ModelosAgrupados";
+import PaginaInicialAba from "./PaginaInicialAba";
 import "../tecelagem-nova.css";
 
-type Aba = "produtos" | "fotos" | "categorias" | "banners" | "visibilidade" | "limitada" | "config";
-const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["fotos", "Fotos e vídeos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
+type Aba = "produtos" | "inicio" | "fotos" | "categorias" | "banners" | "visibilidade" | "limitada" | "config";
+const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["inicio", "Página inicial"], ["fotos", "Fotos e vídeos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
 const ICO = {
   interno: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />,
   rep: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,
@@ -37,7 +38,10 @@ const CATALOGOS = [
 export default function GestaoCatalogos() {
   const v = useVisibilidade();
   const fotos = useFotosLoja();
-  const [aba, setAba] = useState<Aba>("produtos");
+  const [aba, setAbaDireto] = useState<Aba>("produtos");
+  const sujo = useRef(false); // aba com mudanças ainda não salvas
+  const setAba = async (a: Aba) => { if (a === aba) return; if (sujo.current && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "As mudanças desta aba serão perdidas.", okLabel: "Sair sem salvar", perigo: true }))) return; sujo.current = false; setAbaDireto(a); };
+  const marcar = (s: boolean) => { sujo.current = s; };
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
@@ -115,9 +119,10 @@ export default function GestaoCatalogos() {
         )}
         {aba === "visibilidade" && <VisibilidadeAba itens={v.itens} erro={v.erro} busy={v.busy} carregar={v.carregar} mudar={v.mudar} mudarLote={v.mudarLote} />}
         {aba === "limitada" && <EdicaoLimitadaAba aoMudar={v.carregar} />}
-        {aba === "fotos" && <FotosAba agrupados={v.agrupados} />}
-        {aba === "categorias" && <CategoriasAba v={v} />}
-        {aba === "banners" && <BannersAba />}
+        {aba === "inicio" && <PaginaInicialAba onSujo={marcar} irBanners={() => setAba("banners")} />}
+        {aba === "fotos" && <FotosAba agrupados={v.agrupados} onSujo={marcar} />}
+        {aba === "categorias" && <CategoriasAba v={v} onSujo={marcar} />}
+        {aba === "banners" && <BannersAba onSujo={marcar} />}
         {aba === "config" && (
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
             <p className="rj-nota" style={{ marginTop: 0 }}>As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente). Abaixo, as regras da <b>loja B2B e das reservas</b>.</p>

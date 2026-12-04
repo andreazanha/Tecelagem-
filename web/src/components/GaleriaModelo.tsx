@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GaleriaProduto, type Midia, type LojaImagemProduto } from "../api";
 import { dialog } from "../ds/dialog";
 import { FotosModelo } from "./ModeloCampos";
+import { reduzirImagem } from "../imagem";
 
 type Item = Midia & { k: string };
 let seq = 0;
@@ -14,22 +15,13 @@ const semChave = (l: Item[]) => l.map(({ k: _k, ...m }) => m);
 // Gera no próprio computador as 3 versões da foto (grande, média e pequena), sem cortar nem esticar.
 async function versoes(arquivo: File): Promise<{ url: string; media: string; mini: string }> {
   if (!/^image\/(jpeg|png|webp|gif)$/.test(arquivo.type)) throw new Error(`"${arquivo.name}" não é uma foto JPG, PNG ou WebP.`);
-  const img = await createImageBitmap(arquivo);
   const sobe = async (lado: number, q: number) => {
-    const f = Math.min(1, lado / Math.max(img.width, img.height));
-    const tela = document.createElement("canvas");
-    tela.width = Math.round(img.width * f); tela.height = Math.round(img.height * f);
-    const x = tela.getContext("2d")!; x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, tela.width, tela.height);
-    const gera = (tipo: string) => new Promise<Blob | null>((ok) => tela.toBlob(ok, tipo, q));
-    let b = await gera("image/webp");
-    if (!b || b.type !== "image/webp") b = await gera("image/jpeg"); // aparelho que não grava WebP
-    if (!b) throw new Error("Não consegui preparar a foto.");
-    const r = await api.lojaImagemUpload(new File([b], "foto." + (b.type === "image/webp" ? "webp" : "jpg"), { type: b.type }));
+    const r = await api.lojaImagemUpload(await reduzirImagem(arquivo, lado, q));
     if (!r.ok || !r.url) throw new Error(r.error || "Não consegui enviar a foto.");
     return r.url;
   };
-  try { return { url: await sobe(2000, 0.86), media: await sobe(900, 0.84), mini: await sobe(400, 0.8) }; }
-  finally { img.close(); }
+  if (arquivo.type === "image/gif") return { url: await sobe(0, 1), media: "", mini: "" };
+  return { url: await sobe(2000, 0.86), media: await sobe(900, 0.84), mini: await sobe(400, 0.8) };
 }
 
 export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: LojaImagemProduto[]; recarregar: () => void; onSujo?: (sujo: boolean) => void }) {

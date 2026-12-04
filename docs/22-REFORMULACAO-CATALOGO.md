@@ -47,7 +47,7 @@
 ## 4. Etapas depois da aprovação
 
 1. ✅ Base e painel de fotos e vídeos: tabela `loja_midia` (0268), `GaleriaModelo.tsx`, permissões só do Master. As fotos atuais não são copiadas: entram como sugestão ao abrir o produto.
-2. Painel: banners, página inicial e categorias.
+2. ✅ Painel: banners (imagem de celular e destino), página inicial e páginas de categoria (`config.loja_vitrine`, `src/loja-vitrine.ts`). Categorias: as do Syntech como base automática, mais as criadas no painel.
 3. Loja: cabeçalho, página inicial, páginas de categoria com busca/filtros/ordem.
 4. Loja: tela de produto (galeria por cor, anterior/próximo, compartilhar, botão fixo).
 5. Regra do link do representante: **sem botão de WhatsApp** em nenhuma tela, sem trocar pelo do representante.
@@ -57,6 +57,6 @@ Nada é publicado nem migrado no servidor sem autorização do André.
 
 ## 5. Decisão pendente
 
-Categorias: usar as de hoje (vindas do grupo do Syntech) como base automática, com o painel configurando
+Resolvida (vale a recomendação). Categorias: usar as de hoje (vindas do grupo do Syntech) como base automática, com o painel configurando
 banner/ordem/visibilidade e permitindo criar categorias extras — ou passar a valer só o cadastro do painel.
 Recomendado: a primeira (nenhum produto fica sem categoria e nada precisa ser recadastrado).
