@@ -195,8 +195,8 @@ export function ImpressaoEtiquetas() {
   const [pdfsAbertos, setPdfsAbertos] = useState<{ id: string; nome: string }[]>([]);
   const [importando, setImportando] = useState(false);
   const [compMap, setCompMap] = useState<Record<string, string>>({}); // composição por modelo (minúsculo)
-  // Composição usada quando o cadastro do modelo não tiver uma (ex.: sistema em construção).
-  const [composicaoPadrao, setComposicaoPadrao] = useState<string>(() => { try { return localStorage.getItem("etq-comp") ?? "100% Poliéster"; } catch { return "100% Poliéster"; } });
+  // Composição digitada à mão, só para item sem composição no Syntech nem no cadastro. Começa VAZIA (nunca supor um fio).
+  const [composicaoPadrao, setComposicaoPadrao] = useState<string>(() => { try { return localStorage.getItem("etq-comp-manual") ?? ""; } catch { return ""; } });
   const rows = useMemo<Row[]>(() => [...rowsDb, ...rowsPdf], [rowsDb, rowsPdf]);
   // Edição por linha: quantidade a imprimir e se entra na impressão (reimpressão).
   const [linhas, setLinhas] = useState<{ qtd: number; incluir: boolean }[]>([]);
@@ -313,7 +313,7 @@ export function ImpressaoEtiquetas() {
   }
   useEffect(() => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch { /* ignore */ } }, [cfg]);
   useEffect(() => { try { localStorage.setItem("etq-modo", modoImp); localStorage.setItem("etq-termica", JSON.stringify(termica)); localStorage.setItem("etq-tipo", tipoEtq); } catch { /* ignore */ } }, [modoImp, termica, tipoEtq]);
-  useEffect(() => { try { localStorage.setItem("etq-comp", composicaoPadrao); } catch { /* ignore */ } }, [composicaoPadrao]);
+  useEffect(() => { try { localStorage.setItem("etq-comp-manual", composicaoPadrao); } catch { /* ignore */ } }, [composicaoPadrao]);
   // Ao trocar de pedidos, reinicia a edição (tudo marcado, quantidade do pedido).
   useEffect(() => { setLinhas(rows.map((r) => ({ qtd: Math.max(0, Math.trunc(r.qtd)), incluir: true }))); }, [rows]);
 
@@ -386,6 +386,8 @@ export function ImpressaoEtiquetas() {
   }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro]);
 
   const etqs = useMemo(() => cells.filter(Boolean) as Etq[], [cells]);
+  // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
+  const semComp = modoImp === "folha" || tipoEtq === "costura" ? etqs.filter((e) => !e.composicao).length : 0;
   // Células finais = espaços pulados (folha usada) + células (etiquetas + separadores).
   const finalCells = useMemo<(Etq | null)[]>(() => [...Array(offset).fill(null), ...cells], [offset, cells]);
   const totalCel = finalCells.length;
@@ -853,6 +855,7 @@ export function ImpressaoEtiquetas() {
           <span>Peças: <b className="tnv-num">{totalPecas}</b></span>
           <span>Etiquetas: <b className="tnv-num">{etqs.length}</b></span>
           <span>{modoImp === "termica" ? "Fileiras" : "Páginas"}: <b className="tnv-num">{qtdFolhas}</b></span>
+          {semComp > 0 && <span className="et-semcomp" title="Sem composição no Syntech nem no cadastro: sai sem o fio.">Sem composição: <b className="tnv-num">{semComp}</b></span>}
           <span className="sp" />
           <button className="ds-btn ds-sec" disabled={!nSel} onClick={limparSelecao}>Limpar seleção</button>
           <button className="ds-btn ds-out" disabled={!temEtq || carregando} onClick={imprimirTeste} title={modoImp === "termica" ? "Imprime só a primeira fileira" : "Imprime só a primeira linha de etiquetas"}>Imprimir teste</button>
@@ -881,7 +884,7 @@ export function ImpressaoEtiquetas() {
                     </select>
                   </div>
                   <div className="ds-field"><label>Composição padrão</label>
-                    <input type="text" value={composicaoPadrao} placeholder="ex.: 100% Poliéster" title="Usada quando o modelo não tem composição cadastrada." onChange={(e) => setComposicaoPadrao(e.target.value)} />
+                    <input type="text" value={composicaoPadrao} placeholder="Em branco" title="Só vale para item sem composição no Syntech nem no cadastro." onChange={(e) => setComposicaoPadrao(e.target.value)} />
                   </div>
                 </div>
                 <div className="et-btns">

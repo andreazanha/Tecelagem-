@@ -549,6 +549,7 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv .et-vazio{ align-self:center; display:flex; flex-direction:column; align-items:center; gap:8px; max-width:300px; text-align:center; color:var(--muted); font-size:13px; line-height:1.45; } .tnv .et-vazio b{ font-size:15px; color:var(--navy); }
 .tnv .et-folha, .tnv .et-fileira{ box-shadow:none !important; border:1px solid #c3ccd9 !important; border-radius:2px !important; margin:0 !important; flex:0 0 auto; }
 .tnv .et-rolo{ display:flex; flex-direction:column; flex:0 0 auto; } .tnv .et-rolo .et-fileira{ border-bottom-style:dashed !important; }
+.tnv .et-semcomp{ color:var(--ds-orange-ink); background:var(--ds-orange-soft); padding:2px 8px; border-radius:4px; }
 .tnv .et-foot{ gap:8px 18px; flex-wrap:wrap; } .tnv .et-foot .ds-btn{ height:36px; }
 /* o chat interno flutuante cobria o botão de imprimir */
 body:has(.et-app) .chatfab, body:has(.et-app) .chat-aviso, body:has(.et-app) .chatpane, body:has(.et-app) .ia-fab{ display:none !important; }
