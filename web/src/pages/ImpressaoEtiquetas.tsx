@@ -187,6 +187,7 @@ export function ImpressaoEtiquetas() {
   const [sel, setSel] = useState<string[]>([]);
   const [buscaPed, setBuscaPed] = useState("");
   const [abaMeio, setAbaMeio] = useState<"pedidos" | "itens">("pedidos");
+  const [listaAberta, setListaAberta] = useState(false); // a lista de pedidos começa oculta
   const [rowsTodos, setRowsTodos] = useState<Row[] | null>(null); // só para a coluna "Etiq." da lista
   const [ajuste, setAjuste] = useState<"pagina" | "largura">("pagina");
   const [rowsDb, setRowsDb] = useState<Row[]>([]);   // vindos de pedidos salvos
@@ -252,7 +253,8 @@ export function ImpressaoEtiquetas() {
   }
 
   useEffect(() => {
-    api.listarPedidos().then((ps) => {
+    api.listarPedidos().then((lista) => {
+      const ps = [...lista].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))); // mais novos primeiro
       setPedidos(ps);
       buscarEtiquetas(ps.map((p) => p.id)).then(setRowsTodos).catch(() => setRowsTodos([]));
     }).catch(() => {});
@@ -395,6 +397,9 @@ export function ImpressaoEtiquetas() {
   const termos = normalizar(buscaPed).split(" ").filter(Boolean);
   const achados = pedidos.filter((p) => { const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""}`); return termos.every((x) => txt.includes(x)); });
   const alternar = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const procurando = termos.length > 0;
+  // Com a lista oculta e sem pesquisa, ficam à vista só os pedidos já marcados.
+  const visiveis = listaAberta || procurando ? achados : achados.filter((p) => sel.includes(p.id));
   const todosMarcados = achados.length > 0 && achados.every((p) => sel.includes(p.id));
   const marcarAchados = () => setSel((s) => todosMarcados ? s.filter((id) => !achados.some((p) => p.id === id)) : [...s, ...achados.map((p) => p.id).filter((id) => !s.includes(id))]);
   const limparSelecao = () => { setSel([]); setRowsPdf([]); setPdfsAbertos([]); setAbaMeio("pedidos"); };
@@ -722,7 +727,8 @@ export function ImpressaoEtiquetas() {
                       onKeyDown={(e) => { if (e.key === "Escape") setBuscaPed(""); if (e.key === "Enter" && buscaPed.trim() && achados.length === 1) alternar(achados[0].id); }} />
                   </div>
                   <div className="et-pan-l">
-                    <label className="et-ck"><input type="checkbox" checked={todosMarcados} disabled={!achados.length} onChange={marcarAchados} /> Selecionar todos{buscaPed.trim() ? " da busca" : ""}</label>
+                    <button className="ds-btn ds-sm ds-sec" aria-expanded={listaAberta} onClick={() => { if (listaAberta) setBuscaPed(""); setListaAberta((v) => !v); }}>{listaAberta ? "Ocultar lista" : "Mostrar lista"}</button>
+                    {(listaAberta || procurando) && <label className="et-ck"><input type="checkbox" checked={todosMarcados} disabled={!achados.length} onChange={marcarAchados} /> Selecionar todos{procurando ? " da busca" : ""}</label>}
                     <span className="sp" />
                     <label className="ds-btn ds-sm ds-out et-pdfbtn" title="Para testar sem pedido salvo: abra um PDF de pedido do sistema.">
                       <Ic d={ICON.file} s={14} />{importando ? "Lendo…" : "Abrir PDF de pedido"}
@@ -732,7 +738,7 @@ export function ImpressaoEtiquetas() {
                   </div>
                 </div>
                 <div className="et-pan-b et-tab">
-                  <table className="ds-rt et-peds">
+                  {(visiveis.length > 0 || pdfsAbertos.length > 0) && <table className="ds-rt et-peds">
                     <thead><tr><th className="c" aria-label="Marcar" /><th>Pedido</th><th>Cliente</th><th className="n">Peças</th><th className="n" title="Quantidade de etiquetas">Etiq.</th></tr></thead>
                     <tbody>
                       {pdfsAbertos.map((pf) => (
@@ -741,7 +747,7 @@ export function ImpressaoEtiquetas() {
                           <td className="b">PDF</td><td>{pf.nome}</td><td className="n">{pecasPdf(pf.id)}</td><td className="n">{etqsMarcado[pf.id] || 0}</td>
                         </tr>
                       ))}
-                      {achados.map((p) => { const on = sel.includes(p.id); return (
+                      {visiveis.map((p) => { const on = sel.includes(p.id); return (
                         <tr key={p.id} className={on ? "on" : ""} onClick={() => alternar(p.id)}>
                           <td className="c"><input type="checkbox" checked={on} onClick={(e) => e.stopPropagation()} onChange={() => alternar(p.id)} aria-label={"Marcar pedido " + label(p)} /></td>
                           <td className="b">{p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</td>
@@ -751,8 +757,9 @@ export function ImpressaoEtiquetas() {
                         </tr>
                       ); })}
                     </tbody>
-                  </table>
-                  {!achados.length && <p className="et-vazio-l">{buscaPed.trim() ? "Nenhum pedido encontrado. " : "Nenhum pedido para listar. "}O pedido só aparece aqui depois de ir para produção.</p>}
+                  </table>}
+                  {(listaAberta || procurando) && !achados.length && <p className="et-vazio-l">{procurando ? "Nenhum pedido encontrado. " : "Nenhum pedido para listar. "}O pedido só aparece aqui depois de ir para produção.</p>}
+                  {!listaAberta && !procurando && !visiveis.length && !pdfsAbertos.length && <p className="et-vazio-l">Pesquise pelo número ou cliente, ou clique em <b>Mostrar lista</b>.</p>}
                 </div>
                 <div className="et-pan-n">Pronta entrega fica de fora das etiquetas.</div>
               </>
@@ -832,7 +839,7 @@ export function ImpressaoEtiquetas() {
                 <div className="et-vazio">
                   <Ic d={ICON.printer} s={34} />
                   <b>{carregando || importando ? "Carregando…" : nPedidos === 0 ? "Selecione os pedidos" : "Nenhuma etiqueta para imprimir"}</b>
-                  {!(carregando || importando) && <span>{nPedidos === 0 ? "Marque um ou mais pedidos na lista para ver as etiquetas aqui." : "Confira os itens marcados, as quantidades e a opção de incluir kits."}</span>}
+                  {!(carregando || importando) && <span>{nPedidos === 0 ? "Pesquise e marque um ou mais pedidos para ver as etiquetas aqui." : "Confira os itens marcados, as quantidades e a opção de incluir kits."}</span>}
                 </div>
               )}
             </div>
