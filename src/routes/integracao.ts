@@ -21,6 +21,8 @@ import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
 import { SITE_LOJA_HTML } from "../siteLoja";
+import { vitrineDaLoja } from "../loja-vitrine";
+import { modeloDe as modeloDoRef } from "../produto-visibilidade";
 import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
@@ -3837,7 +3839,7 @@ export async function dadosExclusivosLoja(env: Env): Promise<{ produtos: unknown
 }
 
 export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
-  let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string };
+  let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
     const doc = await gerarDocSite(env, interno);
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
@@ -3869,6 +3871,7 @@ export async function construirLojaHtml(env: Env, repPortal = false, interno = f
       whatsapp = String(w?.valor || "").replace(/\D+/g, "");
     } catch { whatsapp = ""; }
     dados = { produtos: [...normais, ...limitada], banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
+    try { dados.vitrine = await vitrineDaLoja(env, doc as Record<string, unknown>, modeloDoRef); } catch { /* sem vitrine a loja usa o padrão */ }
     // 🔒 SEGURANÇA: preço e estoque NÃO vão no HTML público (qualquer visitante via as duas
     // regiões e o saldo no código-fonte). A estrutura (produtos/cores/tamanhos/seções/flags
     // _kit/_edicao_limitada) continua. O preço vem de /api/loja/precos e o estoque de

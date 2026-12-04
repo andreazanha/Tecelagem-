@@ -5,7 +5,7 @@ import { gerarDocSite } from "./integracao";
 import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, type Midia } from "../loja-midia";
 import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine } from "../loja-vitrine";
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
-import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados } from "../produto-visibilidade";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados, foraPadrao, modeloDe } from "../produto-visibilidade";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -17,8 +17,6 @@ const VALIDAS = new Set(["publico", "exclusivo", "private_label", "interno"]);
 // MODELO = o número do modelo no CÓDIGO do Syntech (vínculo real, não por nome): tira o prefixo de 1–2 letras
 // (ED = edição limitada, KT = insumo de kit, KC/KA/QC/QA/MC/MA = kits prontos) e fica com o número.
 // 1092A / 1092C / ED1092-A / KT1092-A / KC1092-1 → modelo "1092". Sem número no começo → o próprio código.
-const foraPadrao = (ref: string) => /\s/.test(String(ref || ""));
-const modeloDe = (ref: string) => { if (foraPadrao(ref)) return "fora:" + String(ref || "").trim().toLowerCase(); if (codigoAvulso(ref)) return String(ref || "").trim().toLowerCase(); const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
 const limpaNome = (n: string) => String(n || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|PESEIRA E MANTA|KITS?)\s+/i, "").replace(/\s+(KING|QUEEN|MANTA)\b.*$/i, "").replace(/\s*\+.*$/, "").trim();
 const baseDe = (ref: string) => baseDoRef(ref);
 

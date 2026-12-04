@@ -55,6 +55,12 @@
 
 Nada é publicado nem migrado no servidor sem autorização do André.
 
+**Primeira versão rodando (etapas 3, 4 e 5, publicada ESCONDIDA em `/loja-nova` no endereço workers.dev):** `site/loja-nova.js` e `site/loja-nova.css`, colados
+dentro da loja pelo gerador (mesmos produtos, preços, estoque, carrinho, reserva e login). Desligada para os clientes:
+liga com `?novo=1` e desliga com `?novo=0`. Endereços por `#/c/<categoria>` e `#/p/<produto>` (conferir como se
+comportam dentro das páginas-casca `pedidos.`/`vendas.`). Não vale na área do representante nem no Catálogo Interno.
+Falta: aprovação do André, celular real, login/reserva/pedido de ponta a ponta no servidor local, `srcset`.
+
 ## 5. Decisão pendente
 
 Resolvida (vale a recomendação). Categorias: usar as de hoje (vindas do grupo do Syntech) como base automática, com o painel configurando

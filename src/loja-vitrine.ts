@@ -101,3 +101,12 @@ export async function salvarVitrine(env: Env, bruto: unknown): Promise<Vitrine> 
   await env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('loja_vitrine', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(v)).run();
   return v;
 }
+
+// O que a loja nova recebe junto com os produtos: seções da página inicial, páginas de categoria e as categorias criadas no painel.
+export async function vitrineDaLoja(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string) {
+  const { categorias: nomes, produtos } = await catalogoDaVitrine(env, doc, modeloDe);
+  const v = completar(await lerVitrine(env), nomes);
+  const de: Record<string, string[]> = {};
+  for (const p of produtos) { const extras = p.categorias.filter((k) => /^c\d+$/.test(k)); if (extras.length) de[p.id] = extras; }
+  return { inicio: v.inicio, categorias: v.categorias, nomes, de };
+}
