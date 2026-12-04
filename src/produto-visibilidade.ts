@@ -30,6 +30,8 @@ export const medidaGenerica = (m: unknown): boolean => /^(|tam|tamanho|t|-|n\/?a
 // O que mostrar como tamanho quando o cadastro não tem um válido: a medida da descrição; senão a própria descrição original.
 export const rotuloSemTamanho = (desc: string): string => medidaDaDescricao(desc) || String(desc || "").trim();
 
+export const foraPadrao = (ref: string): boolean => /\s/.test(String(ref || ""));
+
 // MODELO = número do modelo no código do Syntech (1092A / ED1092-A / KC1092-1 → "1092"). Mesmo vínculo da Gestão.
 export const modeloDe = (ref: string): string => {
   const r = String(ref || "").trim();

@@ -284,7 +284,7 @@ app.use("*", async (c, next) => {
     // numa tela interna, ex.: /atendimento, jogava o usuário de volta pro começo (Pedidos).
     // Agora o SPA é servido normalmente e o React Router mantém a tela onde você estava.
     const ehLinkAntigo = url.hostname.endsWith(".workers.dev");
-    const manter = p.startsWith("/api/") || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
+    const manter = p.startsWith("/api/") || p === "/loja-nova" || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
     if (ehLinkAntigo && !manter) {
       // páginas do sistema de gestão (SPA) → subdomínio próprio
       return c.redirect("https://sistema.bigtricot.com.br/", 302);
@@ -321,6 +321,19 @@ app.get("/catalogo-interno", async (c) => {
     return c.html(out, 200, { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" });
   } catch (e) {
     return new Response("Não consegui abrir o catálogo interno:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
+});
+
+// CATÁLOGO NOVO em teste: mesmo catálogo e mesmas regras da loja do cliente, só com o desenho novo. Endereço escondido
+// (ninguém chega por link do sistema) até o André aprovar.
+app.get("/loja-nova", async (c) => {
+  try {
+    const html = await construirLojaHtml(c.env, false);
+    const liga = "<script>window.__NOVO__=true;</script>";
+    const out = html.includes("</head>") ? html.replace("</head>", () => liga + "</head>") : liga + html;
+    return c.html(out, 200, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+  } catch (e) {
+    return new Response("Não consegui abrir a loja:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
 });
 
