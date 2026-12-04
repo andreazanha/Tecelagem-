@@ -1350,11 +1350,18 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // Solução: ao entrar, a loja guarda o "crachá" (token) no aparelho e o manda no cabeçalho
   // X-Loja-Sessao em TODA chamada /api/loja/*. O backend aceita cookie OU esse cabeçalho.
   function lojaTokCurto(){ try{ if(window.__SIM__||window.__CAT_INTERNO__||window.__REP_PORTAL__) return ""; return sessionStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
-  function lojaTok(){ var s=lojaTokCurto(); if(s) return s; try{ return localStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
+  /* área do representante: guarda o login em lugar PRÓPRIO, separado do cliente (equipe e simulador já são separados) */
+  var AREA_REP=false;
+  function areaRep(){ if(window.__SIM__||window.__CAT_INTERNO__) return false; if(!AREA_REP) AREA_REP=ehPortalRep(); return AREA_REP; }
+  function chaveTok(){ return areaRep()?"bt_rep_tok":"bt_loja_tok"; }
+  /* quem já estava logado como representante continua logado */
+  try{ if(areaRep() && localStorage.getItem("bt_rep") && !localStorage.getItem("bt_rep_tok") && localStorage.getItem("bt_loja_tok")) localStorage.setItem("bt_rep_tok", localStorage.getItem("bt_loja_tok")); }catch(e){}
+  function lojaTok(){ var s=lojaTokCurto(); if(s) return s; try{ return localStorage.getItem(chaveTok())||""; }catch(e){ return ""; } }
   function setLojaTok(t, curto){
-    try{ sessionStorage.removeItem("bt_loja_tok"); }catch(e){}
-    if(t && curto && !window.__SIM__){ try{ sessionStorage.setItem("bt_loja_tok", t); localStorage.removeItem("bt_loja_tok"); return; }catch(e){} }
-    try{ if(t) localStorage.setItem("bt_loja_tok", t); else localStorage.removeItem("bt_loja_tok"); }catch(e){}
+    var k=chaveTok();
+    if(!areaRep()){ try{ sessionStorage.removeItem(k); }catch(e){} }
+    if(t && curto && !window.__SIM__ && !areaRep()){ try{ sessionStorage.setItem(k, t); localStorage.removeItem(k); return; }catch(e){} }
+    try{ if(t) localStorage.setItem(k, t); else localStorage.removeItem(k); }catch(e){}
   }
   (function(){
     if(window.__ftpLoja) return; window.__ftpLoja=1;
@@ -1366,6 +1373,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         var url = (typeof input==="string") ? input : (input && input.url) || "";
         if(url.indexOf("/api/loja/")!==-1){
           var tk = lojaTok();
+          if(areaRep()){ init = init || {}; var ha = new Headers(init.headers || (typeof input!=="string" && input && input.headers) || {}); ha.set("X-Loja-Area","rep"); init.headers = ha; }
           if(window.__SIM__){ init = init || {}; var hs = new Headers(init.headers || (typeof input!=="string" && input && input.headers) || {}); hs.set("X-Loja-Sim", tk||"-"); init.headers = hs; } /* simulador: nunca usa o login do aparelho */
           else if(tk){
             init = init || {};

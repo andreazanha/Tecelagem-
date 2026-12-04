@@ -161,6 +161,11 @@ export { hashSenha };
 const COOKIE_LOJA = "bt_loja";
 export const setCookieLoja = (t: string, manter = true) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/;${manter ? " Max-Age=2592000;" : ""} HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+// Área do representante: cookie PRÓPRIO. Cliente e representante são logins separados; um nunca derruba o outro no mesmo navegador.
+const COOKIE_REP = "bt_loja_rep";
+const setCookieRep = (t: string) => `${COOKIE_REP}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+const apagarCookieRep = () => `${COOKIE_REP}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+const naAreaRep = (c: { req: { header: (n: string) => string | undefined } }) => c.req.header("x-loja-area") === "rep";
 
 // A EQUIPE (Catálogo Interno) e o REPRESENTANTE são logins SEPARADOS: a equipe usa cookie próprio (só na página dela) e o
 // cabeçalho X-Loja-Interno; nunca escreve no crachá da área do representante, e a área do representante não aceita o da equipe.
@@ -182,7 +187,7 @@ function tokenSessao(c: { req: { header: (n: string) => string | undefined } }):
   if (simulado !== undefined) return simulado.trim() === "-" ? "" : simulado.trim();
   const equipe = String(c.req.header("x-loja-interno") || "").trim();
   if (equipe) return equipe;
-  return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
+  return lerCookie(c.req.header("cookie"), naAreaRep(c) ? COOKIE_REP : COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
 }
 type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null; via?: string | null };
 async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
@@ -305,7 +310,11 @@ export async function sessaoInternaAtual(c: { req: { header: (n: string) => stri
 
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
   const tok = tokenSessao(c);
-  if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
+  if (!tok) return;
+  // sair de uma área nunca apaga o login da outra (equipe e simulador têm o próprio crachá)
+  const proprio = c.req.header("x-loja-interno") || c.req.header("x-loja-sim") !== undefined;
+  const so = proprio ? "" : naAreaRep(c) ? " AND tipo='rep'" : " AND tipo<>'rep'";
+  await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?" + so).bind(tok).run().catch(() => {});
 }
 
 // ── Limite de tentativas de login (loja/rep): 5 erros seguidos → 15 min de bloqueio ──────────
@@ -494,7 +503,7 @@ loja.post("/acesso-ajuda", async (c) => {
 loja.post("/sair", async (c) => {
   await apagarSessaoLoja(c.env, c);
   // sair do Catálogo Interno não derruba o login do representante neste aparelho (e vice-versa)
-  c.header("Set-Cookie", c.req.header("x-loja-interno") ? apagarCookieInterno() : apagarCookieLoja(), { append: true });
+  c.header("Set-Cookie", c.req.header("x-loja-interno") ? apagarCookieInterno() : naAreaRep(c) ? apagarCookieRep() : apagarCookieLoja(), { append: true });
   return c.json({ ok: true });
 });
 
@@ -628,7 +637,7 @@ loja.post("/rep-entrar", async (c) => {
   await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
-  c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
+  c.header("Set-Cookie", setCookieRep(tokenRep), { append: true });
   const tmpRep = okIndividual && !okPadrao ? await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null) : null;
   return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpRep?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
@@ -743,7 +752,7 @@ loja.post("/rep-definir-senha", async (c) => {
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   // Cria a SESSÃO e devolve o token (igual ao login) — p/ funcionar no iframe do iPhone (sem cookie).
   const tokenSess = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
-  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
+  c.header("Set-Cookie", setCookieRep(tokenSess), { append: true });
   return c.json({ ok: true, sessao: tokenSess, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
