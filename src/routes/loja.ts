@@ -435,6 +435,13 @@ loja.get("/acesso-wpp", async (c) => {
   c.header("Cache-Control", "no-store");
   return c.json({ ligado: s.ligado, disponivel: s.disponivel });
 });
+// Com o CNPJ digitado: durante o teste, o botão só aparece para o cadastro em teste (CNPJ no corpo, fora do endereço).
+loja.post("/acesso-wpp", async (c) => {
+  const b = await c.req.json<{ cnpj?: string }>().catch(() => ({} as { cnpj?: string }));
+  const s = await situacaoCanalRapida(c.env, soDigitos(b.cnpj).length >= 11 ? chaveDoc(b.cnpj) : "");
+  c.header("Cache-Control", "no-store");
+  return c.json({ ligado: s.ligado, disponivel: s.disponivel });
+});
 loja.post("/codigo-pedir", async (c) => {
   const b = await c.req.json<{ cnpj?: string; motivo?: string; aparelho?: string }>().catch(() => ({} as { cnpj?: string; motivo?: string; aparelho?: string }));
   if (soDigitos(b.cnpj).length < 11 || soDigitos(b.cnpj).length > 14) return c.json({ erro: "cnpj_invalido", msg: "Digite o CNPJ (ou CPF) da sua loja." }, 400);

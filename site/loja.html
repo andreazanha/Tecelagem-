@@ -3969,8 +3969,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       .then(function(res){
         if(res.j && res.j.erro==="email_desligado"){
           var wa=String((D&&D.whatsapp)||"").replace(/\D/g,""); if(wa && wa.length<=11) wa="55"+wa;
-          if(wa){ if(msg){ msg.style.color="#6b645a"; msg.textContent="Abrindo o WhatsApp da Big para redefinir…"; } try{ window.open("https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! Sou representante e preciso redefinir minha senha de acesso ("+email+")."),"_blank"); }catch(e){} }
-          else if(msg){ msg.style.color="#b91c1c"; msg.textContent="Fale com a Big Tricot para redefinir sua senha."; }
+          if(msg){ msg.style.color="#b91c1c"; msg.textContent="O envio por e-mail está indisponível. Fale com a Big Tricot para redefinir sua senha. ";
+            if(wa){ var bz=document.createElement("button"); bz.type="button"; bz.className="ac-bt zapl"; bz.textContent="Falar com a Big Tricot"; bz.style.cssText="display:block;width:100%;margin-top:8px;padding:10px;border:1px solid #11784a;border-radius:8px;background:#fff;color:#11784a;font-weight:700;cursor:pointer"; bz.onclick=function(){ try{ window.open("https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! Sou representante e preciso redefinir minha senha de acesso ("+email+")."),"_blank"); }catch(e){} }; msg.appendChild(bz); } }
           return;
         }
         if(res.j && res.j.erro==="email_invalido"){ if(msg){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"E-mail inválido."; } return; }
@@ -4036,7 +4036,11 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function esconderAcesso(){ ["wppView","codView","ajudaView"].forEach(function(id){ var e=$ac(id); if(e) e.style.display="none"; }); var o=$ac("entrada"); if(o) o.classList.remove("ac-sub"); if(RELOGIO){ clearInterval(RELOGIO); RELOGIO=null; } }
   function verTela(id){ ["entView","cadView","senhaView","repView"].forEach(function(i){ var e=$ac(i); if(e) e.style.display="none"; }); esconderAcesso(); $ac(id).style.display="block"; $ac("entrada").classList.add("ac-sub"); }
   function pintarWpp(){ $ac("entWppBloco").style.display=WPP.disponivel?"block":"none"; $ac("entWppFora").style.display=(WPP.ligado&&!WPP.disponivel)?"block":"none"; $ac("entBtn").className=WPP.disponivel?"ac-bt linha":"ac-bt"; }
-  function verWpp(){ if(ehPortalRep()) return; fetch("/api/loja/acesso-wpp").then(function(r){ return r.json(); }).then(function(j){ WPP={ligado:!!(j&&j.ligado),disponivel:!!(j&&j.disponivel)}; pintarWpp(); }).catch(function(){}); }
+  // Pergunta ao servidor se o código está disponível; com o CNPJ digitado, vale também o cadastro em teste.
+  var WPP_VEZ=0;
+  function verWpp(){ if(ehPortalRep()) return Promise.resolve(); var vez=++WPP_VEZ, d=String($ac("entCnpj").value||"").replace(/\D/g,"");
+    var pede=(d.length>=11)?fetch("/api/loja/acesso-wpp",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:d})}):fetch("/api/loja/acesso-wpp");
+    return pede.then(function(r){ return r.json(); }).then(function(j){ if(vez!==WPP_VEZ) return; WPP={ligado:!!(j&&j.ligado),disponivel:!!(j&&j.disponivel)}; pintarWpp(); }).catch(function(){}); }
   function numeroBig(){ var wa=String((D&&D.whatsapp)||"").replace(/\D/g,""); if(wa && wa.length<=11) wa="55"+wa; return wa; }
   // Falar com a empresa: abre o WhatsApp da Big com a mensagem pronta (e anota o aviso para conferir o cadastro).
   function falarBig(cnpj, assunto, msgEl){
@@ -4148,13 +4152,19 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   $ac("ajudaOutro").addEventListener("click",function(){ if(!PEND){ mostrarEnt(); return; } var f=Math.ceil((PEND.reenvia-Date.now())/1000); if(f>0){ $ac("ajudaMsg").textContent="Aguarde "+f+" segundos para pedir outro código."; return; } pedirCodigo(PEND.cnpj,PEND.motivo,$ac("ajudaOutro"),$ac("ajudaMsg")); });
   $ac("ajudaFalar").addEventListener("click",function(){ falarBig(PEND?PEND.cnpj:($ac("entCnpj").value||"").trim(),"Não recebi o código de acesso ao catálogo.",$ac("ajudaMsg")); });
   Array.prototype.forEach.call(document.querySelectorAll("#entrada [data-ac]"),function(b){ b.addEventListener("click",function(){ if(b.getAttribute("data-ac")==="codigo" && PEND){ mostrarCodigo(); } else { esquecerPendente(); mostrarEnt(); } }); });
-  // "Esqueci minha senha": pelo código no WhatsApp; se o WhatsApp estiver desligado ou fora, fala com a Big.
+  // "Esqueci minha senha": pelo código no WhatsApp, enviado pelo sistema. NUNCA abre o WhatsApp sozinho:
+  // se o código não estiver disponível, avisa na própria tela e "Falar com a Big" fica como botão, só se a pessoa quiser.
+  var esperaCnpj=null;
+  ["input","change"].forEach(function(ev){ $ac("entCnpj").addEventListener(ev,function(){ var n=$ac("entCnpj").value.replace(/\D/g,"").length; clearTimeout(esperaCnpj); $ac("entMsg").textContent=""; if(n===11||n===14||n<11) esperaCnpj=setTimeout(verWpp, n<11?600:300); }); });
   $ac("entEsqueci").addEventListener("click",function(){
-    if(WPP.disponivel){ comecarCodigo("senha"); return; }
     var cnpj=($ac("entCnpj").value||"").trim(), box=$ac("entMsg");
-    if(cnpj.replace(/\D/g,"").length<11){ box.style.color="#b91c1c"; box.textContent="Digite o CNPJ no campo acima e toque de novo em Esqueci minha senha."; return; }
-    box.style.color="#6b645a"; box.textContent="Abrindo o WhatsApp da Big Tricot…";
-    falarBig(cnpj,"Esqueci minha senha do catálogo. Pode me reenviar o link de acesso?",box);
+    if(cnpj.replace(/\D/g,"").length<11){ if(WPP.disponivel){ comecarCodigo("senha"); return; } box.style.color="#b91c1c"; box.textContent="Digite o CNPJ no campo acima e toque de novo em Esqueci minha senha."; return; }
+    box.style.color="#6b645a"; box.textContent="Um momento…";
+    verWpp().then(function(){
+      if(WPP.disponivel){ box.textContent=""; comecarCodigo("senha"); return; }
+      box.innerHTML='A recuperação de senha pelo código no WhatsApp está indisponível agora. <button type="button" class="ac-bt zapl" data-ac="falar">Falar com a Big Tricot</button>';
+      var f=box.querySelector("[data-ac=falar]"); if(f) f.onclick=function(){ falarBig(cnpj,"Esqueci minha senha do catálogo. Pode me ajudar?",box); };
+    });
   });
   document.getElementById("voltarEnt").addEventListener("click",mostrarEnt);
   function enviarCadastro(){

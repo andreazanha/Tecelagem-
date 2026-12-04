@@ -14,7 +14,7 @@ const EVENTO: Record<string, string> = {
   codigo_ok: "Entrou com o código", codigo_errado: "Código errado", senha_ok: "Entrou com a senha", senha_erro: "Senha errada", senha_trocada: "Criou senha nova",
   pediu_ajuda: "Avisou que não recebeu", limite_pedidos: "Limite de pedidos atingido", limite_tentativas: "Limite de tentativas atingido",
   canal_indisponivel: "WhatsApp indisponível", numero_corrigido: "Número corrigido", acesso_ligado: "Acesso ligado", acesso_desligado: "Acesso desligado",
-  responsavel_conferido: "Responsável conferido", responsavel_retirado: "Conferência retirada",
+  responsavel_conferido: "Responsável conferido", responsavel_retirado: "Conferência retirada", teste_ligado: "Teste ligado para um cadastro", teste_encerrado: "Teste encerrado",
 };
 const MOTIVO: Record<string, string> = {
   cnpj_sem_cadastro: "CNPJ não está no cadastro", documento_repetido: "CNPJ em mais de um cadastro", sem_autorizacao: "Sem acesso liberado ou bloqueado",
@@ -38,6 +38,7 @@ export default function AcessoWhatsapp() {
   const [jan, setJan] = useState<LinhaWpp | null>(null);
   const [num, setNum] = useState("");
   const [janErro, setJanErro] = useState("");
+  const [cnpjTeste, setCnpjTeste] = useState("");
   const carregar = () => { setErro(""); api.acessoWppRelatorio().then((r) => { if (r.linhas) setD(r); else setErro(r.msg || r.error || "Não consegui carregar."); }).catch((e) => setErro((e as Error).message)); };
   useEffect(carregar, []);
 
@@ -53,6 +54,12 @@ export default function AcessoWhatsapp() {
     setBusy(true);
     try { const r = await api.acessoWppLigar(v); if (!r.ok) dialog.erro("Não consegui alterar.", r.msg || r.error || ""); carregar(); }
     catch (e) { dialog.erro("Não consegui alterar.", (e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function teste(cnpj: string) {
+    setBusy(true);
+    try { const r = await api.acessoWppTeste(cnpj); if (!r.ok) dialog.erro("Não consegui salvar o teste.", r.msg || r.error || ""); else setCnpjTeste(""); carregar(); }
+    catch (e) { dialog.erro("Não consegui salvar o teste.", (e as Error).message); }
     finally { setBusy(false); }
   }
   async function responsavel(l: LinhaWpp, liberar: boolean) {
@@ -80,17 +87,34 @@ export default function AcessoWhatsapp() {
   }
 
   const canal = d?.canal;
+  const t = d?.teste;
   const bt = { width: "auto", padding: "0 10px" } as const;
   return (
     <>
       <div className="tnv-tools">
         <label className="tnv-search"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por cliente, CNPJ, número ou representante…" /></label>
-        {canal && <span className={"cp-sit " + (canal.disponivel ? "rec" : canal.ligado ? "fal" : "rus")}><i />{!canal.ligado ? "Acesso pelo WhatsApp desligado" : canal.disponivel ? "Ligado · Z-API conectada" : "Ligado, mas indisponível: " + canal.motivo}</span>}
+        {canal && <span className={"cp-sit " + (canal.ligado ? "rec" : t ? "ag" : "rus")}><i />{canal.ligado ? "Ligado para todos" : t ? "Em teste: só um cadastro" : "Desligado para os clientes"}</span>}
+        {canal && <span className={"cp-sit " + (canal.conectado ? "rec" : "fal")}><i />{canal.conectado ? "Z-API conectada" : canal.motivo || "Z-API desconectada"}</span>}
         <span className="tnv-fsp" />
         <button className="tnv-tbtn" onClick={carregar}>Atualizar</button>
         <button className="tnv-tbtn" disabled={!linhas.length} onClick={baixar}>Baixar lista</button>
-        {canal && <button className={"tnv-ab" + (canal.ligado ? " sec" : "")} style={{ width: "auto", padding: "0 14px", height: 34 }} disabled={busy} onClick={() => ligar(!canal.ligado)}>{canal.ligado ? "Desligar acesso" : "Ligar acesso"}</button>}
+        {canal && <button className={"tnv-ab" + (canal.ligado ? " sec" : "")} style={{ width: "auto", padding: "0 14px", height: 34 }} disabled={busy} onClick={() => ligar(!canal.ligado)}>{canal.ligado ? "Desligar acesso" : "Ligar para todos"}</button>}
       </div>
+      {canal && !canal.ligado && (
+        <div className="tnv-tools">
+          {!t ? (<>
+            <b>Testar com um cadastro só</b>
+            <label className="tnv-search" style={{ maxWidth: 280 }}><input value={cnpjTeste} inputMode="numeric" onChange={(e) => setCnpjTeste(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && cnpjTeste.replace(/\D/g, "").length >= 11) teste(cnpjTeste); }} placeholder="CNPJ ou CPF do cadastro" /></label>
+            <button className="tnv-ab pri" style={{ width: "auto", padding: "0 14px", height: 34 }} disabled={busy || cnpjTeste.replace(/\D/g, "").length < 11} onClick={() => teste(cnpjTeste)}>Testar só com ele</button>
+            <span style={{ fontSize: 12, color: "var(--faint)" }}>Os outros clientes não veem nada.</span>
+          </>) : (<>
+            <span><b>{t.nome || "Cadastro"}</b> · {doc(t.doc)} · WhatsApp no cadastro: <b className="tnv-num">{t.whatsapp || "—"}</b></span>
+            <span className={"cp-sit " + (t.recebe && t.tem_whatsapp !== false ? "rec" : "fal")}><i />{!t.recebe ? "Não recebe: " + (MOTIVO[t.motivo] || t.motivo) : t.tem_whatsapp === false ? "O número não tem WhatsApp" : t.tem_whatsapp ? "Pode receber · número com WhatsApp" : "Pode receber"}</span>
+            <span className="tnv-fsp" />
+            <button className="tnv-ab sec" style={{ width: "auto", padding: "0 14px", height: 34 }} disabled={busy} onClick={() => teste("")}>Encerrar teste</button>
+          </>)}
+        </div>
+      )}
       <div className="tnv-kstrip">
         {FILTROS.map(([k, nm, cor]) => (
           <button key={k} className={"tnv-ki" + (filtro === k ? " on" : "")} onClick={() => setFiltro(k)}>

@@ -12,6 +12,8 @@ const MAX_TENT_CODIGO = 5;
 const MAX_PEDIDOS_CNPJ_HORA = 5, MAX_PEDIDOS_CNPJ_DIA = 10, MAX_PEDIDOS_APARELHO_HORA = 10, MAX_PEDIDOS_IP_HORA = 20, MAX_PEDIDOS_GERAL_HORA = 80;
 const MAX_ERROS_CNPJ_HORA = 10, MAX_ERROS_APARELHO_HORA = 20;
 export const CHAVE_LIGADO = "loja_wpp_acesso";
+// TESTE: com o acesso desligado para todos, o Master pode liberar para UM cadastro (guarda o CNPJ/CPF dele).
+export const CHAVE_TESTE = "loja_wpp_teste";
 const MARCA_MENSAGEM = "código de acesso ao catálogo Big Tricot";
 
 export const textoDoCodigo = (codigo: string) =>
@@ -54,7 +56,7 @@ async function cfg(env: Env, chaves: string[]): Promise<Record<string, string>> 
   const { results } = await env.DB.prepare(`SELECT chave, valor FROM config WHERE chave IN (${chaves.map(() => "?").join(",")})`).bind(...chaves).all<{ chave: string; valor: string | null }>();
   return Object.fromEntries((results || []).map((r) => [r.chave, r.valor || ""]));
 }
-const CHAVES_ZAPI = [CHAVE_LIGADO, "zapi_ativo", "zapi_base", "zapi_instance", "zapi_token", "zapi_client_token", "numero_whatsapp"];
+const CHAVES_ZAPI = [CHAVE_LIGADO, CHAVE_TESTE, "zapi_ativo", "zapi_base", "zapi_instance", "zapi_token", "zapi_client_token", "numero_whatsapp"];
 async function zapiGet(c: Record<string, string>, caminho: string): Promise<Record<string, unknown> | null> {
   try {
     const base = (c.zapi_base || "https://api.z-api.io").replace(/\/+$/, "");
@@ -64,10 +66,12 @@ async function zapiGet(c: Record<string, string>, caminho: string): Promise<Reco
   } catch { return null; }
 }
 export type Canal = { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string };
+// Liberado para este documento: ligado para todos, ou é o cadastro em teste.
+const liberadoPara = (c: Record<string, string>, doc: string) => c[CHAVE_LIGADO] === "1" || (!!doc && c[CHAVE_TESTE] === doc);
 // Ligado nas configurações + Z-API ligada e com o aparelho conectado. O acesso por senha não depende disto.
-export async function situacaoCanal(env: Env): Promise<Canal> {
+export async function situacaoCanal(env: Env, doc = ""): Promise<Canal> {
   const c = await cfg(env, CHAVES_ZAPI);
-  const ligado = c[CHAVE_LIGADO] === "1";
+  const ligado = liberadoPara(c, doc);
   let conectado = false, motivo = "";
   if (c.zapi_ativo !== "1") motivo = "O WhatsApp do sistema está desligado.";
   else if (!c.zapi_instance || !c.zapi_token) motivo = "A Z-API não está configurada.";
@@ -79,11 +83,10 @@ export async function situacaoCanal(env: Env): Promise<Canal> {
   return { ligado, conectado, disponivel: ligado && conectado, motivo };
 }
 let canalGuardado: { em: number; v: Canal } | null = null;
-export async function situacaoCanalRapida(env: Env): Promise<Canal> {
-  const c = await cfg(env, [CHAVE_LIGADO]);
-  if (c[CHAVE_LIGADO] !== "1") return { ligado: false, conectado: false, disponivel: false, motivo: "" };
-  if (canalGuardado && Date.now() - canalGuardado.em < 30000 && canalGuardado.v.ligado) return canalGuardado.v;
-  const v = await situacaoCanal(env); canalGuardado = { em: Date.now(), v }; return v;
+export async function situacaoCanalRapida(env: Env, doc = ""): Promise<Canal> {
+  if (!liberadoPara(await cfg(env, [CHAVE_LIGADO, CHAVE_TESTE]), doc)) return { ligado: false, conectado: false, disponivel: false, motivo: "" };
+  if (canalGuardado && Date.now() - canalGuardado.em < 30000) return canalGuardado.v;
+  const s = await situacaoCanal(env, doc); canalGuardado = { em: Date.now(), v: { ...s, ligado: true, disponivel: s.conectado } }; return canalGuardado.v;
 }
 export const esquecerCanal = () => { canalGuardado = null; };
 
@@ -142,7 +145,7 @@ function sorteiaCodigo(): string {
 
 export type RespostaPedido = { status: 200; corpo: { ok: true; espera: number; validade: number } } | { status: 429 | 503; corpo: { erro: string; msg: string; segundos?: number } };
 export async function pedirCodigo(env: Env, depois: (p: Promise<unknown>) => void, doc: string, motivo: "entrar" | "senha", o: Origem): Promise<RespostaPedido> {
-  const canal = await situacaoCanal(env); // vale para qualquer CNPJ: não revela nada sobre o cadastro
+  const canal = await situacaoCanal(env, doc); // ligado para todos (ou cadastro em teste); não revela nada sobre os outros cadastros
   if (!canal.disponivel) {
     if (canal.ligado) await registrar(env, "canal_indisponivel", { cnpj: doc, ...o, detalhe: canal.motivo });
     return { status: 503, corpo: { erro: "wpp_indisponivel", msg: "O código pelo WhatsApp está indisponível agora. Entre com a sua senha ou fale com a Big Tricot." } };
@@ -235,6 +238,19 @@ export async function ehConversaDeCodigo(env: Env, b: Record<string, unknown>): 
   const n = lerNumero(b.phone);
   if (!n.nucleo) return false;
   return !!(await env.DB.prepare("SELECT 1 AS x FROM loja_codigos WHERE nucleo=? AND criado_em > datetime('now','-15 minutes') LIMIT 1").bind(n.nucleo).first().catch(() => null));
+}
+
+// ── CADASTRO EM TESTE (só Master): confere o telefone e se o código chegaria. Não envia nenhuma mensagem. ──
+export type Teste = { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null };
+export async function cadastroEmTeste(env: Env): Promise<Teste | null> {
+  const c = await cfg(env, CHAVES_ZAPI);
+  const doc = c[CHAVE_TESTE];
+  if (!doc) return null;
+  const r = await podeReceber(env, doc);
+  const cli = r.cli;
+  let tem: boolean | null = null;
+  if (r.ok && c.zapi_ativo === "1" && c.zapi_instance && c.zapi_token) { const e = await zapiGet(c, "phone-exists/" + r.numero.numero); if (e && typeof e.exists === "boolean") tem = e.exists; }
+  return { doc: dig(cli?.cnpj) || doc, nome: cli?.nome || "", whatsapp: cli?.whatsapp || "", recebe: r.ok, motivo: r.ok ? "" : r.motivo, tem_whatsapp: tem };
 }
 
 // ── RELATÓRIO PARA REGULARIZAR CADASTROS (só Master) ─────────────────────────
