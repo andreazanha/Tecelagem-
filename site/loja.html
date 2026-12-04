@@ -2825,8 +2825,10 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   // ---------- Compartilhar catálogo ----------
   function copiarTexto(txt){
-    try{ if(navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(txt); }catch(e){}
-    return new Promise(function(ok,no){ try{ var t=document.createElement("textarea"); t.value=txt; t.style.cssText="position:fixed;opacity:0"; document.body.appendChild(t); t.select(); var r=document.execCommand("copy"); document.body.removeChild(t); r?ok():no(); }catch(e){ no(e); } });
+    // No programa de Windows o portal fica dentro de outras telas e o jeito novo de copiar é recusado: tenta o antigo.
+    function antigo(){ return new Promise(function(ok,no){ try{ var t=document.createElement("textarea"); t.value=txt; t.setAttribute("readonly",""); t.style.cssText="position:fixed;top:0;left:0;opacity:0"; document.body.appendChild(t); t.focus(); t.select(); var r=document.execCommand("copy"); document.body.removeChild(t); r?ok():no(); }catch(e){ no(e); } }); }
+    try{ if(navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(txt).catch(antigo); }catch(e){}
+    return antigo();
   }
   window.__repCopiar=function(id){
     var v=document.getElementById(id).value; if(!REP_LINKS) return;
