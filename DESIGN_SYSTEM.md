@@ -152,3 +152,6 @@ Painel fixo à direita que divide a tela com o sistema (hoje: Catálogo Interno,
 
 ## Galeria de fotos e vídeos (`.ds-gal*`)
 Três colunas: lista (geral e cores), grade de itens (`.ds-gal-item`, foto inteira, sem cortar; principal com borda verde-petróleo) e prévia do celular; rodapé fixo com Descartar e Publicar. Abaixo de 1250px a prévia some; no celular a lista vira faixa. Nada vale antes de publicar e sair com mudanças pede confirmação.
+
+## Lista ordenável com ajustes (`.ds-vt*`)
+Esquerda: itens com setas de ordem, resumo e chave liga/desliga (`.ds-vt-sw`); direita: ajustes do item escolhido; rodapé com Descartar e Salvar. Produtos escolhidos usam a lista `.ds-vt-prods`. Rodapés da Gestão de Catálogos reservam espaço para o balão de conversa.

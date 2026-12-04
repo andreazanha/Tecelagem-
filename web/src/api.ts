@@ -860,6 +860,7 @@ export interface LojaBanner {
   botao_texto?: string; botao_link?: string; ativo?: boolean; ordem?: number;
   nome?: string; inicio?: string; fim?: string;  // agendamento (datas em horário de Brasília; vazio = sem limite)
   produto_id?: string;  // ao clicar, abre esse produto do catálogo (em vez de um link externo)
+  categoria?: string;   // ao clicar, abre essa categoria (vale na loja nova)
 }
 export interface CatalogoProdutoExtra {
   id: string; nome: string; pronta_entrega: boolean; kit: boolean;
@@ -1615,6 +1616,9 @@ export const api = {
   lojaImagens: () => fetch("/api/integracao/loja-imagens").then((r) => j<{ produtos: LojaImagemProduto[] }>(r)),
   lojaImagemUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return fetch("/api/integracao/loja-imagem-upload", { method: "POST", body: fd }).then((r) => j<{ ok: boolean; url: string; error?: string }>(r)); },
   lojaImagemSalvar: (tipo: "produto" | "cor", modelo: string, cor: string, foto: string) => jsonPost("/api/integracao/loja-imagem", { tipo, modelo, cor, foto }).then((r) => j<{ ok: boolean; removido?: boolean }>(r)),
+  // Página inicial e páginas de categoria do catálogo novo.
+  vitrineLer: () => fetch("/api/visibilidade/vitrine").then((r) => j<VitrineDados>(r)),
+  vitrineSalvar: (vitrine: Vitrine) => fetch("/api/visibilidade/vitrine", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vitrine }) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string; vitrine?: Vitrine }>(r)),
   // Galeria do produto no catálogo (várias fotos e vídeos, gerais ou por cor).
   midiaLer: (id: string) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`).then((r) => j<GaleriaProduto>(r)),
   midiaPublicar: (id: string, itens: Midia[]) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens }) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
@@ -2555,6 +2559,11 @@ export type DiagAcessos = {
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
 };
 
+export type Destino = { tipo: "nenhum" | "produto" | "categoria" | "link"; valor: string };
+export type SecaoInicio = { key: string; ligada: boolean; produtos: string[] };
+export type PaginaCategoria = { key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string; botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[] };
+export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[] };
+export type VitrineDados = { vitrine: Vitrine; categorias: { key: string; nome: string; extra: boolean }[]; produtos: { id: string; nome: string; foto: string; categorias: string[] }[]; error?: string; msg?: string };
 export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean };
 export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };
 

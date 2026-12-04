@@ -1,8 +1,9 @@
 // ABA BANNERS da Gestão de Catálogos: lista + editor + pré-visualização. Usa os mesmos dados e a mesma rotina de
 // salvar da tela "Configurar catálogo" (loja_banners): os banners aparecem na loja (cliente e representante).
 // Agendamento por data/hora (horário de Brasília). Ativar/desativar, ordem e tempo de troca.
-import { useEffect, useRef, useState } from "react";
-import { api, type LojaBanner } from "../api";
+import { useEffect, useState } from "react";
+import { api, type LojaBanner, type VitrineDados, type Destino } from "../api";
+import { ImagemSlot, EscolherDestino } from "../components/Vitrine";
 import { dialog } from "../ds/dialog";
 
 const inp = { height: 32, width: "100%", border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box" } as const;
@@ -16,24 +17,31 @@ function situacao(b: LojaBanner): { txt: string; cor: string } {
   return { txt: "No ar", cor: "#15803d" };
 }
 
-export default function BannersAba() {
+export default function BannersAba({ onSujo }: { onSujo?: (s: boolean) => void }) {
+  const [cat, setCat] = useState<VitrineDados | null>(null);
   const [lista, setLista] = useState<LojaBanner[] | null>(null);
   const [intervalo, setIntervalo] = useState(5);
   const [sel, setSel] = useState(0);
   const [sujo, setSujo] = useState(false);
   const [salvando, setSalvando] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { api.vitrineLer().then((r) => { if (r.produtos) setCat(r); }).catch(() => {}); }, []);
+  useEffect(() => { onSujo?.(sujo); }, [sujo]);
+  useEffect(() => () => onSujo?.(false), []);
   useEffect(() => { api.lojaBanners().then((r) => { setLista(r.banners || []); setIntervalo(r.intervalo || 5); }).catch(() => setLista([])); }, []);
 
   const up = (i: number, campo: keyof LojaBanner, valor: unknown) => { setLista((l) => (l || []).map((b, k) => (k === i ? { ...b, [campo]: valor } : b))); setSujo(true); };
   const add = () => { setLista((l) => { const n = [...(l || []), { id: "b" + Date.now().toString(36), ativo: true, ordem: (l || []).length + 1, nome: "Novo banner" } as LojaBanner]; setSel(n.length - 1); return n; }); setSujo(true); };
   async function excluir(i: number) {
     if (!(await dialog.confirmar({ titulo: "Excluir o banner?", texto: "Ele some da loja quando você salvar.", okLabel: "Excluir", perigo: true }))) return;
-    setLista((l) => (l || []).filter((_, k) => k !== i)); setSel(0); setSujo(true);
+    setLista((l) => (l || []).filter((_, k) => k !== i)); setSel(0); setAberto(null); setSujo(true);
   }
-  const mover = (i: number, d: -1 | 1) => setLista((l) => { const a = [...(l || [])]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; setSel(j); setSujo(true); return a.map((b, k) => ({ ...b, ordem: k + 1 })); });
-  async function enviar(f: File) {
-    try { const r = await api.bannerUpload(f); if (r.ok && r.url) up(sel, "img", r.url); else dialog.erro("Não consegui enviar a imagem.", r.error || ""); } catch (e) { dialog.erro("Não consegui enviar a imagem.", (e as Error).message); }
+  const mover = (i: number, d: -1 | 1) => (setAberto(null), setLista((l) => { const a = [...(l || [])]; const j = i + d; if (j < 0 || j >= a.length) return a; [a[i], a[j]] = [a[j], a[i]]; setSel(j); setSujo(true); return a.map((b, k) => ({ ...b, ordem: k + 1 })); }));
+  // "Ao tocar no banner": produto, categoria ou endereço (só um deles fica gravado).
+  const [aberto, setAberto] = useState<{ i: number; tipo: Destino["tipo"] } | null>(null);
+  const destinoDe = (x: LojaBanner, i: number): Destino => x.produto_id ? { tipo: "produto", valor: x.produto_id } : x.categoria ? { tipo: "categoria", valor: x.categoria } : x.botao_link ? { tipo: "link", valor: x.botao_link } : { tipo: aberto?.i === i ? aberto.tipo : "nenhum", valor: "" };
+  function mudarDestino(i: number, d: Destino) {
+    setAberto({ i, tipo: d.tipo });
+    setLista((l) => (l || []).map((x, k) => (k === i ? { ...x, produto_id: d.tipo === "produto" ? d.valor : "", categoria: d.tipo === "categoria" ? d.valor : "", botao_link: d.tipo === "link" ? d.valor : "" } : x))); setSujo(true);
   }
   async function salvar() {
     setSalvando(true);
@@ -68,20 +76,20 @@ export default function BannersAba() {
         <div style={{ overflow: "auto", padding: "12px 18px" }}>
           {!b ? <div className="gc-vazio">Escolha ou crie um banner.</div> : (<>
             <div className="ds-seclab">Editar banner</div>
-            <div onClick={() => fileRef.current?.click()} style={{ border: "2px dashed #b9c3d1", borderRadius: 4, padding: b.img ? 0 : 18, textAlign: "center", color: "var(--ds-muted)", fontWeight: 600, cursor: "pointer", overflow: "hidden", background: "#fff" }}>
-              {b.img ? <img src={b.img} alt="" style={{ width: "100%", display: "block" }} /> : "Clique para enviar a imagem (recomendado 1600×400)"}
+            <div className="ds-vt-banners" key={b.id || sel}>
+              <ImagemSlot classe="pc" rotulo="Computador" dica="Clique para enviar (ex.: 1600 × 400)" lado={2000} url={b.img || ""} onMudar={(u) => up(sel, "img", u)} />
+              <ImagemSlot classe="cel" rotulo="Celular (opcional)" dica="Em pé ou quadrada" lado={1200} url={b.img_mobile || ""} onMudar={(u) => up(sel, "img_mobile", u)} />
             </div>
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) enviar(f); e.target.value = ""; }} />
             <label style={lbl}>Nome interno</label><input style={inp} value={b.nome || ""} onChange={(e) => up(sel, "nome", e.target.value)} />
-            <label style={lbl}>Título do banner</label><input style={inp} value={b.titulo || ""} onChange={(e) => up(sel, "titulo", e.target.value)} />
+            <label style={lbl}>Título sobre o banner (opcional)</label><input style={inp} value={b.titulo || ""} onChange={(e) => up(sel, "titulo", e.target.value)} />
             <label style={lbl}>Subtítulo</label><input style={inp} value={b.sub || ""} onChange={(e) => up(sel, "sub", e.target.value)} />
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div><label style={lbl}>Texto do botão</label><input style={inp} value={b.botao_texto || ""} onChange={(e) => up(sel, "botao_texto", e.target.value)} /></div>
-              <div><label style={lbl}>Link do botão</label><input style={inp} value={b.botao_link || ""} onChange={(e) => up(sel, "botao_link", e.target.value)} /></div>
+              <div style={{ gridColumn: "1 / -1" }}><label style={lbl}>Ao tocar no banner</label><EscolherDestino destino={destinoDe(b, sel)} onMudar={(d) => mudarDestino(sel, d)} produtos={cat?.produtos || []} categorias={cat?.categorias || []} /></div>
               <div><label style={lbl}>De (horário de Brasília)</label><input type="datetime-local" style={inp} value={b.inicio || ""} onChange={(e) => up(sel, "inicio", e.target.value)} /></div>
               <div><label style={lbl}>Até</label><input type="datetime-local" style={inp} value={b.fim || ""} onChange={(e) => up(sel, "fim", e.target.value)} /></div>
             </div>
-            <div style={{ fontSize: 12.5, color: "var(--ds-muted)", marginTop: 8 }}>O banner aparece na loja do cliente e na do representante.</div>
+            <div style={{ fontSize: 12.5, color: "var(--ds-muted)", marginTop: 8 }}>O banner aparece na loja do cliente e na do representante. Abrir uma categoria e a imagem de celular passam a valer por completo no catálogo novo.</div>
           </>)}
         </div>
       </div>

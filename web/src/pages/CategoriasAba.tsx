@@ -1,6 +1,7 @@
 // ABA CATEGORIAS E COLEÇÕES: organização comercial dos modelos (listas editáveis + escolha por modelo).
 // Por enquanto é só organização: não muda as seções que o catálogo mostra hoje.
-import { useState } from "react";
+import { useRef, useState } from "react";
+import PaginasCategorias from "../components/PaginasCategorias";
 import { api, type VisOpcao } from "../api";
 import { dialog } from "../ds/dialog";
 import { agruparModelos } from "../components/ModelosAgrupados";
@@ -45,13 +46,21 @@ function Lista({ tipo, titulo, itens, contagem, v }: { tipo: "categoria" | "cole
   );
 }
 
-export default function CategoriasAba({ v }: { v: VisCtx }) {
+export default function CategoriasAba({ v, onSujo }: { v: VisCtx; onSujo?: (s: boolean) => void }) {
+  const [parte, setParte] = useState<"paginas" | "organizar">("paginas");
+  const sujo = useRef(false);
+  const trocar = async (p: "paginas" | "organizar") => { if (p === parte) return; if (sujo.current && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "As mudanças das páginas serão perdidas.", okLabel: "Sair sem salvar", perigo: true }))) return; sujo.current = false; setParte(p); };
   const grupos = agruparModelos(v.itens || []).filter((g) => !g.itens.some((i) => i.fora_padrao));
   const cCat: Record<number, number> = {}, cCol: Record<number, number> = {};
   for (const g of grupos) { const f = v.fichas[g.modelo]; if (f?.categoria_id) cCat[f.categoria_id] = (cCat[f.categoria_id] || 0) + 1; if (f?.colecao_id) cCol[f.colecao_id] = (cCol[f.colecao_id] || 0) + 1; }
+  const chaves = (
+    <div className="gc-bar"><span className="gc-seg"><button type="button" className={parte === "paginas" ? "on" : ""} onClick={() => trocar("paginas")}>Páginas das categorias</button><button type="button" className={parte === "organizar" ? "on" : ""} onClick={() => trocar("organizar")}>Organizar modelos</button></span></div>
+  );
+  if (parte === "paginas") return <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>{chaves}<PaginasCategorias onSujo={(s) => { sujo.current = s; onSujo?.(s); }} /></div>;
   return (
-    <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "12px 14px" }}>
-      <div className="gc-rule" style={{ background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>Aqui você organiza os modelos. As seções do catálogo da loja (Linha Soft, Polisoft, Natal, Edição Limitada, Pronta Entrega) continuam vindo do Syntech por enquanto.</div>
+    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>{chaves}
+    <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "4px 14px 12px" }}>
+      <div className="gc-rule" style={{ background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>As categorias do Syntech (Linha Soft, Polisoft, Natal, Edição Limitada, Pronta Entrega) são automáticas. As que você criar aqui ganham página própria no catálogo novo; a loja atual não muda.</div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(360px,1fr))", gap: 14, marginBottom: 14 }}>
         <Lista tipo="categoria" titulo="Categorias" itens={v.categorias} contagem={cCat} v={v} />
         <Lista tipo="colecao" titulo="Coleções" itens={v.colecoes} contagem={cCol} v={v} />
@@ -67,6 +76,7 @@ export default function CategoriasAba({ v }: { v: VisCtx }) {
               <td><select style={{ ...inp, width: "100%" }} value={f?.colecao_id ?? ""} onChange={(e) => v.salvarCfg(g.modelo, f?.categoria_id ?? null, e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{v.colecoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></td></tr>); })}</tbody>
         </table>
       </div>
+    </div>
     </div>
   );
 }

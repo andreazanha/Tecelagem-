@@ -3,6 +3,7 @@ import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
 import { gerarDocSite } from "./integracao";
 import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, type Midia } from "../loja-midia";
+import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine } from "../loja-vitrine";
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados } from "../produto-visibilidade";
 
@@ -28,7 +29,6 @@ async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
   return { u };
 }
 
-// Prazos da classificação comercial da carteira dos representantes (só Master).
 // ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
 type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
 async function produtoDoCatalogo(env: Env, id: string) {
@@ -64,6 +64,21 @@ visibilidade.put("/midia/:modelo", async (c) => {
   return c.json({ ok: true, publicada: r.itens.length > 0 });
 });
 
+// ── PÁGINA INICIAL E PÁGINAS DE CATEGORIA (catálogo novo) ──
+const catalogoPublico = async (env: Env) => catalogoDaVitrine(env, await gerarDocSite(env) as Record<string, unknown>, (id) => modeloDe(id));
+visibilidade.get("/vitrine", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const cat = await catalogoPublico(c.env);
+  return c.json({ vitrine: completar(await lerVitrine(c.env), cat.categorias), ...cat });
+});
+visibilidade.put("/vitrine", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ vitrine?: unknown }>().catch(() => ({} as { vitrine?: unknown }));
+  if (!b.vitrine || typeof b.vitrine !== "object") return c.json({ error: "invalido", msg: "Nada para salvar." }, 400);
+  return c.json({ ok: true, vitrine: await salvarVitrine(c.env, b.vitrine) });
+});
+
+// Prazos da classificação comercial da carteira dos representantes (só Master).
 visibilidade.get("/carteira-regras", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   return c.json({ regras: await regrasCarteira(c.env) });
