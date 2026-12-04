@@ -425,6 +425,8 @@ clientes.post("/", async (c) => {
   )
     .bind(id, nome, str(b.contato), str(b.whatsapp), str(b.email), str(b.cidade), str(b.uf), str(b.cnpj), str(b.representante), str(b.instagram), str(b.observacao), bloqueado, str((b as { nascimento?: string }).nascimento), lojaRegiao)
     .run();
+  // Bloqueado pela ficha: encerra quem estiver conectado no catálogo com esse CNPJ.
+  if (bloqueado) await c.env.DB.prepare("DELETE FROM loja_sessoes WHERE tipo='cliente' AND LTRIM(ref,'0') = (SELECT LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') FROM clientes WHERE id=?)").bind(id).run().catch(() => {});
   // Cliente novo/atualizado na base → garante uma loja parceira PENDENTE pra aprovação.
   await garantirParceiroPendente(c.env, id).catch(() => {});
   return c.json({ id, nome });

@@ -26,6 +26,7 @@ import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
 import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
 import { exigirFuncao } from "../permissoes";
+import { pedirCodigo, validarCodigo, criarTicketSenha, usarTicketSenha, situacaoCanalRapida, origemDe, registrar, chaveDoc } from "../loja-acesso-codigo";
 
 export const loja = new Hono<{ Bindings: Env }>();
 loja.use("*", travaSimulador); // páginas do simulador (X-Loja-Sim): nada de verdade é criado nem alterado
@@ -158,7 +159,7 @@ export { hashSenha };
 // dados leem a identidade DESTA sessão (quem é o cliente/representante), ignorando qualquer CNPJ/rep
 // que venha na URL. Assim ninguém vê pedido de outro CNPJ só trocando o parâmetro.
 const COOKIE_LOJA = "bt_loja";
-export const setCookieLoja = (t: string) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+export const setCookieLoja = (t: string, manter = true) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/;${manter ? " Max-Age=2592000;" : ""} HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 // A EQUIPE (Catálogo Interno) e o REPRESENTANTE são logins SEPARADOS: a equipe usa cookie próprio (só na página dela) e o
@@ -167,9 +168,9 @@ const COOKIE_INTERNO = "bt_loja_int";
 export const setCookieInterno = (t: string) => `${COOKIE_INTERNO}=${encodeURIComponent(t)}; Path=/catalogo-interno; Max-Age=43200; HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieInterno = () => `${COOKIE_INTERNO}=; Path=/catalogo-interno; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
-export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null): Promise<string> {
+export async function criarSessaoLoja(env: Env, tipo: "cliente" | "rep", ref: string, nome: string | null, op: { manter?: boolean; via?: "codigo" } = {}): Promise<string> {
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
-  await env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, ?, ?, ?, datetime('now','+30 days'))").bind(token, tipo, ref, nome || null).run();
+  await env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, via, expira_em) VALUES (?, ?, ?, ?, ?, datetime('now', ?))").bind(token, tipo, ref, nome || null, op.via || null, op.manter === false ? "+12 hours" : "+30 days").run();
   env.DB.prepare("DELETE FROM loja_sessoes WHERE expira_em < datetime('now')").run().catch(() => {}); // faxina das expiradas
   return token;
 }
@@ -183,16 +184,20 @@ function tokenSessao(c: { req: { header: (n: string) => string | undefined } }):
   if (equipe) return equipe;
   return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
 }
-type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null };
+type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null; via?: string | null };
 async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
   const tok = tokenSessao(c);
   if (!tok) return null;
-  const r = await c.env.DB.prepare("SELECT s.tipo, s.ref, s.nome, COALESCE(r.interno,0) AS interno FROM loja_sessoes s LEFT JOIN representantes r ON s.tipo='rep' AND r.id=s.ref WHERE s.token = ? AND s.expira_em > datetime('now')")
-    .bind(tok).first<{ tipo: string; ref: string; nome: string | null; interno: number }>().catch(() => null);
+  const r = await c.env.DB.prepare("SELECT s.tipo, s.ref, s.nome, s.via, COALESCE(r.interno,0) AS interno, " +
+    "CASE WHEN s.tipo='cliente' AND EXISTS(SELECT 1 FROM clientes b WHERE COALESCE(b.bloqueado,0)=1 AND LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(b.cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = LTRIM(s.ref,'0')) THEN 1 ELSE 0 END AS bloqueado " +
+    "FROM loja_sessoes s LEFT JOIN representantes r ON s.tipo='rep' AND r.id=s.ref WHERE s.token = ? AND s.expira_em > datetime('now')")
+    .bind(tok).first<{ tipo: string; ref: string; nome: string | null; via: string | null; interno: number; bloqueado: number }>().catch(() => null);
   if (!r || (r.tipo !== "cliente" && r.tipo !== "rep")) return null;
   // sessão da equipe só vale vinda da página do Catálogo Interno (nunca pela área do representante)
   if (Number(r.interno) === 1 && !String(c.req.header("x-loja-interno") || "").trim()) return null;
-  return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome };
+  // cliente bloqueado pela empresa (por qualquer tela): a sessão aberta é encerrada na hora
+  if (Number(r.bloqueado) === 1) { await c.env.DB.prepare("DELETE FROM loja_sessoes WHERE token=?").bind(tok).run().catch(() => {}); return null; }
+  return { tipo: r.tipo as "cliente" | "rep", ref: r.ref, nome: r.nome, via: r.via };
 }
 // CATÁLOGO INTERNO: a sessão é do vendedor interno fixo (Equipe Big Tricot, representantes.interno=1)?
 async function sessaoEhInterna(env: Env, sess: SessaoLoja | null): Promise<boolean> {
@@ -349,9 +354,11 @@ type TamErp = { medida?: string; tamanho?: string };
 // ENTRADA NA LOJA — CNPJ + SENHA. Devolve nome, região de preço e se está LIBERADO
 // (pode ver preços/comprar). Cliente sem senha ainda é guiado a criar pelo link.
 loja.post("/entrar", async (c) => {
-  let body: { cnpj?: string; senha?: string } = {};
+  let body: { cnpj?: string; senha?: string; manter?: boolean; aparelho?: string } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido" }, 400); }
   const cnpjDig = soDigitos(body.cnpj);
+  const manter = body.manter !== false;
+  const origem = await origemDe(c, body.aparelho);
   const senha = String(body.senha || "");
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido." }, 400);
   const chaveLogin = "cli:" + semZeros(cnpjDig);
@@ -359,17 +366,17 @@ loja.post("/entrar", async (c) => {
   if (faltamBloq > 0) return c.json({ erro: "muitas_tentativas", msg: `Muitas tentativas de entrada. Tente de novo em ${faltamBloq} min.` }, 429);
 
   const cli = await c.env.DB.prepare(
-    "SELECT nome, cnpj, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, COALESCE(senha_temporaria,0) AS senha_temporaria, " +
+    "SELECT id, nome, cnpj, uf, loja_regiao, COALESCE(bloqueado,0) AS bloqueado, senha_hash, COALESCE(senha_temporaria,0) AS senha_temporaria, " +
     "COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes " +
     "WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ? AND COALESCE(cnpj,'') <> '' LIMIT 1"
-  ).bind(semZeros(cnpjDig)).first<{ senha_temporaria: number; nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
+  ).bind(semZeros(cnpjDig)).first<{ id: string; senha_temporaria: number; nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; bloqueado: number; senha_hash: string | null; rep_codigo: string; loja_status: string; codigo_erp: string }>();
 
   // SEGURANÇA (item 8): mesma resposta genérica para "CNPJ não existe" e "senha errada" — não
   // revela se o CNPJ está cadastrado (evita descobrir clientes por tentativa). Mantém o convite a
   // cadastrar na própria mensagem, pra quem é novo. "bloqueado" segue com aviso próprio (de propósito).
   const credInvalidas = () => c.json({ erro: "credenciais_invalidas", msg: "CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇" }, 401);
-  if (!cli) { await loginRegistrarFalha(c.env, chaveLogin); return credInvalidas(); }
-  if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
+  const senhaErrada = async () => { await loginRegistrarFalha(c.env, chaveLogin); await registrar(c.env, "senha_erro", { cnpj: chaveDoc(cnpjDig), ...origem }); return credInvalidas(); };
+  if (!cli) return senhaErrada();
 
   // Aceita a SENHA PADRÃO da loja (uma só pra todos — config 'loja_senha_padrao') OU a senha
   // individual do cliente (quem já criou a sua continua funcionando). Com a padrão, o cliente
@@ -378,12 +385,15 @@ loja.post("/entrar", async (c) => {
   const senhaPadrao = ((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_senha_padrao' LIMIT 1").first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
   const okPadrao = senha.length > 0 && senhaPadrao.length > 0 && senha === senhaPadrao;
   const okIndividual = senha.length > 0 && !!cli.senha_hash && (await conferirSenha(senha, cli.senha_hash));
-  if (!okPadrao && !okIndividual) { await loginRegistrarFalha(c.env, chaveLogin); return credInvalidas(); }
+  if (!okPadrao && !okIndividual) return senhaErrada();
   await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
+  // o aviso de bloqueio só aparece para quem sabe a senha (não revela se o CNPJ é cliente)
+  if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
+  await registrar(c.env, "senha_ok", { cnpj: chaveDoc(cnpjDig), clienteId: cli.id, ...origem });
 
   // Cria a SESSÃO do cliente (crachá no servidor) e manda num cookie HttpOnly.
-  const tokenSess = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj) || cnpjDig, cli.nome || null);
-  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
+  const tokenSess = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj) || cnpjDig, cli.nome || null, { manter });
+  c.header("Set-Cookie", setCookieLoja(tokenSess, manter), { append: true });
   return c.json({
     ok: true, sessao: tokenSess, nome: cli.nome || "", trocar_senha: okIndividual && !okPadrao && Number(cli.senha_temporaria) === 1, cnpj: soDigitos(cli.cnpj) || cnpjDig, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
@@ -407,10 +417,70 @@ loja.get("/sessao", async (c) => {
   // Não exige mais senha_hash: com a senha padrão, o cliente pode nem ter senha individual.
   if (!cli || Number(cli.bloqueado) === 1) return c.json({ ok: false });
   return c.json({
-    ok: true, nome: cli.nome || "", cnpj: cnpjDig, trocar_senha: Number(cli.senha_temporaria) === 1, regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+    ok: true, nome: cli.nome || "", cnpj: cnpjDig, trocar_senha: Number(cli.senha_temporaria) === 1 && s.via !== "codigo", regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
     liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo),
     status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
   });
+});
+
+// ── ENTRADA POR CÓDIGO NO WHATSAPP ───────────────────────────────────────────
+const respostaCliente = (cli: { nome: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; loja_status: string; rep_codigo: string; representante: string }, sessao: string) => ({
+  ok: true, sessao, nome: cli.nome || "", cnpj: soDigitos(cli.cnpj), regiao: regiaoDoCliente(cli.loja_regiao, cli.uf),
+  liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante),
+  status: (cli.codigo_erp || cli.rep_codigo) ? "aprovado" : (cli.loja_status || ""),
+});
+// A loja pergunta se mostra o botão (ligado nas configurações e Z-API conectada).
+loja.get("/acesso-wpp", async (c) => {
+  const s = await situacaoCanalRapida(c.env);
+  c.header("Cache-Control", "no-store");
+  return c.json({ ligado: s.ligado, disponivel: s.disponivel });
+});
+loja.post("/codigo-pedir", async (c) => {
+  const b = await c.req.json<{ cnpj?: string; motivo?: string; aparelho?: string }>().catch(() => ({} as { cnpj?: string; motivo?: string; aparelho?: string }));
+  if (soDigitos(b.cnpj).length < 11 || soDigitos(b.cnpj).length > 14) return c.json({ erro: "cnpj_invalido", msg: "Digite o CNPJ (ou CPF) da sua loja." }, 400);
+  const r = await pedirCodigo(c.env, (p) => c.executionCtx.waitUntil(p), chaveDoc(b.cnpj), b.motivo === "senha" ? "senha" : "entrar", await origemDe(c, b.aparelho));
+  return c.json(r.corpo, r.status);
+});
+loja.post("/codigo-validar", async (c) => {
+  const b = await c.req.json<{ cnpj?: string; codigo?: string; motivo?: string; aparelho?: string; manter?: boolean }>().catch(() => ({} as { cnpj?: string; codigo?: string; motivo?: string; aparelho?: string; manter?: boolean }));
+  if (soDigitos(b.cnpj).length < 11) return c.json({ erro: "cnpj_invalido", msg: "Digite o CNPJ (ou CPF) da sua loja." }, 400);
+  const motivo = b.motivo === "senha" ? "senha" : "entrar";
+  const r = await validarCodigo(c.env, chaveDoc(b.cnpj), soDigitos(b.codigo), motivo, await origemDe(c, b.aparelho));
+  if (!r.ok) return c.json(r.corpo, r.status);
+  await loginLimpar(c.env, "cli:" + chaveDoc(b.cnpj));
+  if (motivo === "senha") return c.json({ ok: true, criar_senha: await criarTicketSenha(c.env, r.codigoId) });
+  const manter = b.manter !== false;
+  const tok = await criarSessaoLoja(c.env, "cliente", soDigitos(r.cli.cnpj), r.cli.nome || null, { manter, via: "codigo" });
+  c.header("Set-Cookie", setCookieLoja(tok, manter), { append: true });
+  return c.json(respostaCliente(r.cli, tok));
+});
+loja.post("/senha-nova-codigo", async (c) => {
+  const b = await c.req.json<{ autorizacao?: string; nova?: string; manter?: boolean; aparelho?: string }>().catch(() => ({} as { autorizacao?: string; nova?: string; manter?: boolean; aparelho?: string }));
+  const nova = String(b.nova || "");
+  if (nova.length < 8 || nova.length > 100) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 letras ou números." }, 400);
+  const cli = await usarTicketSenha(c.env, String(b.autorizacao || ""));
+  if (!cli) return c.json({ erro: "autorizacao_vencida", msg: "O tempo para criar a senha acabou. Peça um novo código." }, 403);
+  await c.env.DB.prepare("UPDATE clientes SET senha_hash=?, senha_atualizada_em=datetime('now'), acesso_token=NULL, senha_temporaria=0 WHERE id=?").bind(await hashSenha(nova), cli.id).run();
+  // senha nova: quem estava conectado com a antiga precisa entrar de novo
+  await c.env.DB.prepare("DELETE FROM loja_sessoes WHERE tipo='cliente' AND LTRIM(ref,'0')=?").bind(chaveDoc(cli.cnpj)).run();
+  await registrar(c.env, "senha_trocada", { cnpj: chaveDoc(cli.cnpj), clienteId: cli.id, ...(await origemDe(c, b.aparelho)) });
+  const manter = b.manter !== false;
+  const tok = await criarSessaoLoja(c.env, "cliente", soDigitos(cli.cnpj), cli.nome || null, { manter, via: "codigo" });
+  c.header("Set-Cookie", setCookieLoja(tok, manter), { append: true });
+  return c.json(respostaCliente(cli, tok));
+});
+// O cliente avisou que o código não chegou (entra no relatório de cadastros para conferir).
+loja.post("/acesso-ajuda", async (c) => {
+  const b = await c.req.json<{ cnpj?: string; aparelho?: string }>().catch(() => ({} as { cnpj?: string; aparelho?: string }));
+  const doc = chaveDoc(b.cnpj);
+  if (doc.length < 9) return c.json({ ok: true });
+  const ja = await c.env.DB.prepare("SELECT 1 AS x FROM loja_acesso_registro WHERE evento='pediu_ajuda' AND cnpj=? AND quando > datetime('now','-1 hour')").bind(doc).first();
+  const pediu = await c.env.DB.prepare("SELECT 1 AS x FROM loja_codigos WHERE cnpj=? AND criado_em > datetime('now','-1 hour')").bind(doc).first();
+  if (!ja && pediu) {
+    const cli = await c.env.DB.prepare("SELECT id FROM clientes WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0')=? LIMIT 1").bind(doc).first<{ id: string }>();
+    await registrar(c.env, "pediu_ajuda", { cnpj: doc, clienteId: cli?.id, ...(await origemDe(c, b.aparelho)) });
+  }
+  return c.json({ ok: true });
 });
 
 // SAIR — encerra a sessão da loja (cliente OU rep): apaga o crachá do banco e o cookie.
@@ -760,7 +830,7 @@ loja.post("/rep-cadastrar-cliente", async (c) => {
   const regiaoRep = regiaoDeUF(uf);
   if (ex) {
     await c.env.DB.prepare(
-      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=?, representante=?, origem='rep', loja_status='aprovado', loja_regiao=?, loja_criar_erp=1, loja_cadastro_em=datetime('now') WHERE id=?"
+      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=COALESCE(NULLIF(TRIM(whatsapp),''), ?), representante=?, origem='rep', loja_status='aprovado', loja_regiao=?, loja_criar_erp=1, loja_cadastro_em=datetime('now') WHERE id=?"
     ).bind(nome, campos.fantasia, campos.inscricao_estadual, campos.endereco, campos.numero, campos.bairro, campos.cep, cidade, uf, campos.email, campos.telefone, campos.whatsapp, rep.nome, regiaoRep, ex.id).run();
   } else {
     await c.env.DB.prepare(
@@ -1057,7 +1127,7 @@ loja.post("/pedido", async (c) => {
   ).bind(cnpjDig).first<{ senha_temporaria: number; id: string; nome: string | null; cnpj: string | null; loja_regiao: string | null; uf: string | null; bloqueado: number; codigo_erp: string; rep_codigo: string; representante: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado", msg: "Não encontramos esse CNPJ no nosso cadastro. Fale com a Big Tricot para liberar seu acesso." }, 404);
   if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Seu cadastro está bloqueado no momento. Fale com a Big Tricot." }, 403);
-  if (!teste && !ehRep && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
+  if (!teste && !ehRep && sess.via !== "codigo" && Number(cli.senha_temporaria) === 1) return c.json({ erro: "trocar_senha", msg: "Crie a sua senha definitiva antes de finalizar o pedido." }, 403);
   if (!clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo, cli.representante)) return c.json({ erro: "cadastro_em_analise", msg: "Seu cadastro ainda está em análise. Assim que a Big Tricot aprovar, você poderá finalizar pedidos. 💛" }, 403);
   if (ehRep && !teste) {
     const tmp = await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(sess.ref).first<{ t: number }>().catch(() => null);
@@ -1585,11 +1655,14 @@ loja.post("/cadastro", async (c) => {
   if (senha.length < 8) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 caracteres." }, 400);
 
   const ex = await c.env.DB.prepare(
-    "SELECT id, codigo_erp, COALESCE(loja_status,'') AS loja_status FROM clientes " +
-    "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpjDig).first<{ id: string; codigo_erp: string | null; loja_status: string }>();
-  if (ex && (ex.codigo_erp || "").trim()) return c.json({ erro: "ja_cadastrado", msg: "Essa loja já é nossa cliente! Peça o link de acesso à Big Tricot para criar sua senha." }, 409);
+    "SELECT id, codigo_erp, COALESCE(loja_status,'') AS loja_status, COALESCE(senha_hash,'') AS senha_hash, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante FROM clientes " +
+    "WHERE LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') = ? AND COALESCE(cnpj,'') <> '' LIMIT 1"
+  ).bind(semZeros(cnpjDig)).first<{ id: string; codigo_erp: string | null; loja_status: string; senha_hash: string; rep_codigo: string; representante: string }>();
+  const jaCadastrado = () => c.json({ erro: "ja_cadastrado", msg: "Essa loja já tem cadastro. Volte e toque em Entrar pelo WhatsApp, ou fale com a Big Tricot." }, 409);
+  if (ex && (ex.codigo_erp || "").trim()) return jaCadastrado();
   if (ex && ex.loja_status === "pendente") return c.json({ ok: true, pendente: true, msg: "Seu cadastro já está em análise. Assim que for aprovado, você poderá comprar. 💛" });
+
+  if (ex && (ex.senha_hash || ex.loja_status === "aprovado" || ex.loja_status === "recusado" || ex.rep_codigo.trim() || ex.representante.trim())) return jaCadastrado();
 
   const senhaHash = await hashSenha(senha);
 
@@ -1601,7 +1674,7 @@ loja.post("/cadastro", async (c) => {
   };
   if (ex) {
     await c.env.DB.prepare(
-      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, complemento=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=?, simples_nacional=?, senha_hash=?, senha_atualizada_em=datetime('now'), " +
+      "UPDATE clientes SET nome=?, fantasia=?, inscricao_estadual=?, endereco=?, numero=?, complemento=?, bairro=?, cep=?, cidade=?, uf=?, email=?, telefone=?, whatsapp=COALESCE(NULLIF(TRIM(whatsapp),''), ?), simples_nacional=?, senha_hash=?, senha_atualizada_em=datetime('now'), " +
       "origem='loja', loja_status='pendente', loja_cadastro_em=datetime('now') WHERE id=?"
     ).bind(campos.nome, campos.fantasia, campos.inscricao_estadual, campos.endereco, campos.numero, campos.complemento, campos.bairro, campos.cep, campos.cidade, campos.uf, campos.email, campos.telefone, campos.whatsapp, campos.simples_nacional, senhaHash, ex.id).run();
   } else {

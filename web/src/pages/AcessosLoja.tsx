@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type DiagAcessos, type DiagDoc } from "../api";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
+import AcessoWhatsapp from "../components/AcessoWhatsapp";
 
 type Aba = "clientes" | "representantes";
 type Linha = DiagAcessos["clientes"][number] | DiagAcessos["representantes"][number];
@@ -43,6 +44,7 @@ export default function AcessosLoja() {
   const [d, setD] = useState<DiagAcessos | null>(null);
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<Aba>("representantes");
+  const [wpp, setWpp] = useState(false); // aba "Pelo WhatsApp"
   const [filtro, setFiltro] = useState("todos");
   const [busca, setBusca] = useState("");
   const [busy, setBusy] = useState("");
@@ -182,13 +184,15 @@ export default function AcessosLoja() {
         <div className="tnv-dtabs-wrap">
           <div className="tnv-dtabs">
             {(["representantes", "clientes"] as Aba[]).map((k) => (
-              <button key={k} className={"tnv-dtab cp-tab" + (aba === k ? " on" : "")} onClick={() => { setAba(k); setFiltro(k === "clientes" ? "erp" : "todos"); }}>
+              <button key={k} className={"tnv-dtab cp-tab" + (!wpp && aba === k ? " on" : "")} onClick={() => { setWpp(false); setAba(k); setFiltro(k === "clientes" ? "erp" : "todos"); }}>
                 <span className="main"><span className="nm">{k === "clientes" ? "Clientes (loja pedidos.)" : "Representantes (loja vendas.)"}</span></span>
                 <span className="ct">{d ? d.resumo[k].total : "…"}</span>
               </button>
             ))}
+            <button className={"tnv-dtab cp-tab" + (wpp ? " on" : "")} onClick={() => setWpp(true)}><span className="main"><span className="nm">Clientes pelo WhatsApp</span></span></button>
           </div>
         </div>
+        {wpp ? <AcessoWhatsapp /> : <>
         <div className="tnv-tools">
           <label className="tnv-search"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome, CNPJ ou código Syntech…" /></label>
           <button className="tnv-tbtn" onClick={carregar}>Atualizar</button>
@@ -248,6 +252,7 @@ export default function AcessosLoja() {
           <span className="sp" />
           <span className="env">A senha gerada aparece uma única vez. A senha padrão antiga segue valendo até a migração terminar.</span>
         </div>
+        </>}
       </div>
 
       {/* Janela da senha gerada (fora do .tnv: usa os tokens --ds-*) */}

@@ -76,6 +76,7 @@ acessosLoja.get("/diagnostico", async (c) => {
 // ───────────────────────── AÇÕES (só Master) ─────────────────────────
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { enviarWhatsapp } from "./atendimento";
+import { relatorioNumeros, situacaoCanal, esquecerCanal, conferirResponsavel, registrar, lerNumero, chaveDoc, CHAVE_LIGADO } from "../loja-acesso-codigo";
 
 async function masterOuErro(c: import("hono").Context<{ Bindings: Env }>) {
   const u = await usuarioLogado(c.env, c);
@@ -176,6 +177,49 @@ acessosLoja.post("/corrigir-documento", async (c) => {
   if (b.tipo === "cliente") await c.env.DB.prepare("UPDATE clientes SET cnpj=? WHERE id=?").bind(d, cad.id).run();
   else await c.env.DB.prepare("UPDATE representantes SET documento=? WHERE id=?").bind(d, cad.id).run();
   return c.json({ ok: true, documento: d });
+});
+
+// ───────── ACESSO PELO WHATSAPP: ligar/desligar, relatório dos números e registro ─────────
+acessosLoja.get("/whatsapp", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const [canal, rel] = await Promise.all([situacaoCanal(c.env), relatorioNumeros(c.env)]);
+  const { results } = await c.env.DB.prepare(
+    "SELECT l.id, l.quando, l.evento, l.cnpj, l.detalhe, (SELECT nome FROM clientes WHERE id=l.cliente_id) AS cliente FROM loja_acesso_registro l ORDER BY l.id DESC LIMIT 200").all();
+  const hoje = await c.env.DB.prepare("SELECT SUM(evento='codigo_enviado') AS enviados, SUM(evento='codigo_ok') AS entradas, SUM(evento IN ('falha_envio','sem_whatsapp')) AS falhas, SUM(evento IN ('codigo_errado','senha_erro')) AS erros FROM loja_acesso_registro WHERE quando > datetime('now','-1 day')").first();
+  return c.json({ canal, ...rel, registros: results || [], dia: hoje || {} });
+});
+acessosLoja.post("/whatsapp/ligar", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
+  const v = b.ligar ? "1" : "0";
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_LIGADO, v).run();
+  esquecerCanal();
+  await registrar(c.env, b.ligar ? "acesso_ligado" : "acesso_desligado", { detalhe: String((g.u as { usuario?: string }).usuario || "") });
+  return c.json({ ok: true, canal: await situacaoCanal(c.env) });
+});
+// Correção do número pelo Master (único caminho desta tela). O cliente não troca o próprio número pela loja.
+acessosLoja.post("/whatsapp/numero", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ id?: string; whatsapp?: string }>().catch(() => ({} as { id?: string; whatsapp?: string }));
+  const n = lerNumero(b.whatsapp);
+  if (!n.nucleo) return c.json({ error: "numero_invalido", msg: "Número inválido. Use DDD + número." }, 400);
+  const cli = await c.env.DB.prepare("SELECT id, cnpj, whatsapp FROM clientes WHERE id=?").bind(String(b.id || "")).first<{ id: string; cnpj: string | null; whatsapp: string | null }>();
+  if (!cli) return c.json({ error: "nao_encontrado", msg: "Cadastro não encontrado." }, 404);
+  const doc = chaveDoc(cli.cnpj), antes = lerNumero(cli.whatsapp);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE clientes SET whatsapp=? WHERE id=?").bind(n.numero.slice(2), cli.id),
+    c.env.DB.prepare("UPDATE loja_codigos SET cancelado_em=datetime('now'), ticket_hash=NULL WHERE cnpj=? AND cancelado_em IS NULL").bind(doc),
+  ]);
+  await registrar(c.env, "numero_corrigido", { cnpj: doc, clienteId: cli.id, detalhe: `de final ${antes.nucleo.slice(-4) || "vazio"} para final ${n.nucleo.slice(-4)} · ${String((g.u as { usuario?: string }).usuario || "")}` });
+  return c.json({ ok: true });
+});
+// Número em mais de um cadastro: o Master confirma que é o MESMO responsável autorizado (ou retira a confirmação).
+acessosLoja.post("/whatsapp/responsavel", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ nucleo?: string; liberar?: boolean }>().catch(() => ({} as { nucleo?: string; liberar?: boolean }));
+  const n = await conferirResponsavel(c.env, String(b.nucleo || ""), !!b.liberar, String((g.u as { usuario?: string }).usuario || ""));
+  if (b.liberar && !n) return c.json({ error: "nada_a_liberar", msg: "Esse número não está em mais de um cadastro." }, 400);
+  return c.json({ ok: true, cadastros: n });
 });
 
 // ENVIAR LOGIN + SENHA pelo WhatsApp da loja (Z-API). Só o Master, a cada clique. A senha vem do front (acabou de ser

@@ -41,6 +41,7 @@ const pareceIdDeGrupo = (tel: unknown) => { const d = digitos(tel); return d.sta
 // permissões, sem import circular). Importa para uso local e reexporta para não quebrar quem
 // já importa daqui.
 import { usuarioLogado, type UsuarioAuth } from "../sessao";
+import { ehConversaDeCodigo } from "../loja-acesso-codigo";
 export { usuarioLogado, type UsuarioAuth };
 import { exigirFuncao } from "../permissoes";
 // Gestor de atendimento = admin OU tem a permissão "atendimento-gestor" (vê tudo). Os demais
@@ -1444,6 +1445,8 @@ atendimento.post("/webhook", async (c) => {
     try { await salvarConfigJson(c.env, "webhook_status_ultimo", { status_bruto: st, novo, ids, existe, casou, casouLid, raw: JSON.stringify(b).slice(0, 1500) }); } catch { /* ok */ }
     return c.json({ ok: true, status: novo, n: ids.length, existe, casou, casouLid });
   }
+  // CÓDIGO DE ACESSO DO CATÁLOGO: a mensagem do código e a resposta só com o número não são guardadas nem abrem atendimento.
+  if (await ehConversaDeCodigo(c.env, b)) return c.json({ ignorado: "codigo-de-acesso" });
   // Interruptor mestre: se o atendimento automático estiver desligado, NÃO responde
   // clientes reais (fica em modo teste interno pelo Simulador). Ignora silenciosamente.
   const cfg = await lerConfig(c.env);
