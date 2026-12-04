@@ -28,7 +28,7 @@ import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avis
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
-import { refsOcultos, refOculta, medidaGenerica, rotuloSemTamanho } from "../produto-visibilidade";
+import { refsOcultos, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -3721,7 +3721,15 @@ integracao.get("/loja-imagens", async (c) => {
   const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
-  type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string };
+  type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string; _kit?: boolean; grupos?: { linhas?: { cod?: string }[] }[] };
+  const agr = await carregarAgrupa(c.env);
+  // KIT: é um anúncio à parte, com cores e fotos próprias, mas é o MESMO modelo das peças. O modelo sai dos códigos
+  // das linhas (o que mais aparece). Kit de Edição Limitada não se mistura com o modelo comum.
+  const modeloDoKit = (p: P): string => {
+    const n = new Map<string, number>();
+    for (const g2 of p.grupos || []) for (const l of g2.linhas || []) { const m = l.cod ? modeloCom(agr, String(l.cod)) : ""; if (m) n.set(m, (n.get(m) || 0) + 1); }
+    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+  };
   const banco = Array.isArray((doc as { banco_cores?: unknown }).banco_cores) ? (doc as { banco_cores: { id?: string; nome?: string; hex?: string }[] }).banco_cores : [];
   const corInfo = new Map<string, { nome: string; hex: string }>();
   for (const c2 of banco) corInfo.set(String(c2.id || ""), { nome: String(c2.nome || ""), hex: String(c2.hex || "") });
@@ -3737,6 +3745,7 @@ integracao.get("/loja-imagens", async (c) => {
             : "Outros";
   const monta = (p: P, categoria: string) => ({
     id: String(p.id || ""), nome: String(p.nome || ""), foto: String(p.foto || ""), categoria,
+    ...(p._kit ? { kit: true, ...(categoria === "Edição Limitada" ? {} : { modelo: modeloDoKit(p) }) } : {}),
     cores: (Array.isArray(p.cores) ? p.cores : []).map((c2) => { const ci = corInfo.get(String(c2.id_cor || "")) || { nome: "", hex: "" }; return { id_cor: String(c2.id_cor || ""), nome: ci.nome, hex: ci.hex, foto: String(c2.foto || "") }; }),
   });
   const produtos = [...normais.map((p) => monta(p, catOf(p))), ...el.map((p) => monta(p, "Edição Limitada"))];

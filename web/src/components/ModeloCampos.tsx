@@ -16,7 +16,11 @@ export function useFotosLoja() {
   useEffect(carregar, []);
   return { prods, erro, recarregar: carregar };
 }
-export const prodsDoModelo = (prods: LojaImagemProduto[] | null, modelo: string, agrupados?: Set<string>) => (prods || []).filter((p) => modeloDoId(p.id, agrupados) === modelo);
+// Um kit entra no modelo das suas peças (o servidor informa qual). Os kits vêm depois do produto avulso.
+export const modeloDoProd = (p: LojaImagemProduto, agrupados?: Set<string>): string => p.modelo || modeloDoId(p.id, agrupados);
+export const prodsDoModelo = (prods: LojaImagemProduto[] | null, modelo: string, agrupados?: Set<string>) => (prods || []).filter((p) => modeloDoProd(p, agrupados) === modelo).sort((a, b) => Number(!!a.kit) - Number(!!b.kit));
+// Nome do anúncio quando o modelo tem mais de um na loja.
+export const nomeAnuncio = (p: LojaImagemProduto) => p.kit ? `${p.nome} · kit ${p.categoria === "Edição Limitada" ? "edição limitada" : "pronta entrega"}` : `${p.nome} · ${p.id} (${p.categoria})`;
 
 function Foto({ url, onTrocar, onRemover, rotulo, hex }: { url: string; onTrocar: (f: File) => void; onRemover?: () => void; rotulo: string; hex?: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -59,7 +63,7 @@ export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[];
     <div style={{ opacity: busy ? 0.6 : 1 }}>
       {prods.map((p) => (
         <div key={p.id} style={{ marginBottom: 18 }}>
-          <div className="ds-seclab">{p.nome} · {p.id}</div>
+          <div className="ds-seclab">{nomeAnuncio(p)}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
             {p.cores.map((c) => <Foto key={c.id_cor} url={c.foto} rotulo={c.nome || c.id_cor} hex={c.hex} onTrocar={(f) => subir(f, "cor", p.id, c.id_cor)} onRemover={() => tirar("cor", p.id, c.id_cor)} />)}
           </div>
