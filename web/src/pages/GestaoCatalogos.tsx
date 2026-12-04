@@ -22,7 +22,7 @@ import { agruparModelos, situacaoGrupo, type GrupoModelo } from "../components/M
 import "../tecelagem-nova.css";
 
 type Aba = "produtos" | "fotos" | "categorias" | "banners" | "visibilidade" | "limitada" | "config";
-const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["fotos", "Fotos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
+const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["fotos", "Fotos e vídeos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
 const ICO = {
   interno: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />,
   rep: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,

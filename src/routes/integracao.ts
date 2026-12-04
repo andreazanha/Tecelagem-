@@ -21,6 +21,7 @@ import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
 import { SITE_LOJA_HTML } from "../siteLoja";
+import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
@@ -3509,6 +3510,9 @@ export async function gerarDocSite(env: Env, interno = false): Promise<Record<st
     }
   } catch { /* overrides de imagem: silencioso */ }
 
+  // GALERIA publicada no painel (várias fotos/vídeos por produto e por cor): vale por cima do automático.
+  try { await aplicarMidias(env, prods as Record<string, unknown>[]); } catch { /* galeria: fica o automático */ }
+
   // Estoque REAL por cor/tamanho (espelho do erp_estoque), pra decidir o "sai quando zera"
   // da EL. NÃO usa estoque_geral do cadastro — esse costuma vir 0 mesmo com saldo por cor.
   const estItens = ((cat.estoque as { itens?: Record<string, Record<string, Record<string, number>>> } | undefined)?.itens) || {};
@@ -3566,7 +3570,7 @@ integracao.get("/catalogo-site", async (c) => {
 // Lista os produtos do catálogo (id, nome, se já tem vídeo) + o EXTRA salvo pela dona,
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando
   const normais = Array.isArray(doc.produtos) ? (doc.produtos as Record<string, unknown>[]) : [];
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
@@ -3588,7 +3592,7 @@ integracao.get("/catalogo-produtos", async (c) => {
 
 // Salva (ou apaga) o vídeo/texto EXTRA de um produto do catálogo.
 integracao.post("/produto-extra", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string; video?: string; texto?: string }>().catch(() => ({} as { id?: string; video?: string; texto?: string }));
   const id = String(b.id || "").trim();
   if (!id) return c.json({ error: "sem_id" }, 400);
@@ -3604,11 +3608,20 @@ integracao.post("/produto-extra", async (c) => {
   return c.json({ ok: true });
 });
 
+// Fotos, vídeos e banners do catálogo: só o Master mexe (as telas já são só dele; a API agora também).
+const TIPOS_IMAGEM: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+async function soMasterCatalogo(c: Parameters<typeof usuarioLogado>[1]): Promise<{ u: unknown } | { erro: Response }> {
+  const u = await usuarioLogado(c.env as Env, c);
+  if (!u) return { erro: Response.json({ error: "sessao_invalida", relogar: true }, { status: 401 }) };
+  if (!u.admin) return { erro: Response.json({ error: "so_master", msg: "Só o Master mexe no catálogo." }, { status: 403 }) };
+  return { u };
+}
+
 // ── BANNERS da loja (cadastrados pela dona) ──────────────────────────────────
 // Lê/grava a lista de banners (config loja_banners). Cada banner:
 //   { id, img, kicker, titulo, sub, botao_texto, botao_link, ativo, ordem }
 integracao.get("/loja-banners", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const raw = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_banners'").first<{ valor: string | null }>();
   let banners: unknown[] = [];
   try { const a = raw?.valor ? JSON.parse(raw.valor) : []; if (Array.isArray(a)) banners = a; } catch { banners = []; }
@@ -3617,7 +3630,7 @@ integracao.get("/loja-banners", async (c) => {
   return c.json({ banners, intervalo });
 });
 integracao.post("/loja-banners", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ banners?: unknown[]; intervalo?: number }>().catch(() => ({} as { banners?: unknown[]; intervalo?: number }));
   const lista = Array.isArray(b.banners) ? b.banners.slice(0, 30) : [];
   const intervalo = Math.max(2, Math.min(30, Number(b.intervalo) || 5));
@@ -3629,7 +3642,7 @@ integracao.post("/loja-banners", async (c) => {
 });
 // Upload da imagem do banner → R2 → devolve a URL pública nossa.
 integracao.post("/banner-upload", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const form = await c.req.formData().catch(() => null);
   const entry = form?.get("file");
   if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
@@ -3637,8 +3650,8 @@ integracao.post("/banner-upload", async (c) => {
   if (file.size === 0) return c.json({ error: "arquivo vazio" }, 400);
   if (file.size > 12 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 12MB)" }, 400);
   const ct = file.type || "image/jpeg";
-  if (!ct.startsWith("image/")) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
-  const ext = (String(file.name || "").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "jpg";
+  if (!TIPOS_IMAGEM[ct]) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
+  const ext = TIPOS_IMAGEM[ct];
   const nome = `banner-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   try { await c.env.BUCKET.put(`loja/${nome}`, await file.arrayBuffer(), { httpMetadata: { contentType: ct } }); }
   catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
@@ -3647,19 +3660,47 @@ integracao.post("/banner-upload", async (c) => {
 // Serve a imagem do banner (do R2).
 integracao.get("/loja-arquivo/:nome", async (c) => {
   const nome = c.req.param("nome").replace(/[^a-zA-Z0-9._-]/g, "");
-  const obj = await c.env.BUCKET.get(`loja/${nome}`);
+  // O iPhone só toca vídeo se o servidor entregar o arquivo em pedaços (cabeçalho Range).
+  const faixa = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("Range") || "");
+  const info = faixa && (faixa[1] || faixa[2]) ? await c.env.BUCKET.head(`loja/${nome}`) : null;
+  let ini = 0, fim = 0;
+  if (info && faixa) {
+    ini = faixa[1] ? Number(faixa[1]) : Math.max(0, info.size - Number(faixa[2]));
+    fim = faixa[1] && faixa[2] ? Math.min(Number(faixa[2]), info.size - 1) : info.size - 1;
+    if (ini > fim || ini >= info.size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${info.size}` } });
+  }
+  const obj = await c.env.BUCKET.get(`loja/${nome}`, info ? { range: { offset: ini, length: fim - ini + 1 } } : undefined);
   if (!obj) return c.text("não encontrado", 404);
   const h = new Headers();
   obj.writeHttpMetadata(h);
   h.set("Cache-Control", "public, max-age=31536000, immutable");
-  return new Response(obj.body, { headers: h });
+  h.set("Accept-Ranges", "bytes");
+  h.set("X-Content-Type-Options", "nosniff");
+  if (info) h.set("Content-Range", `bytes ${ini}-${fim}/${info.size}`);
+  return new Response(obj.body, { status: info ? 206 : 200, headers: h });
+});
+// Vídeo MP4 da galeria (até 60 MB) → R2.
+integracao.post("/loja-video-upload", async (c) => {
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
+  const form = await c.req.formData().catch(() => null);
+  const entry = form?.get("file");
+  if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
+  const file = entry as Blob;
+  if (file.size > 60 * 1024 * 1024) return c.json({ error: "vídeo muito grande (máx. 60MB)" }, 400);
+  const dados = await file.arrayBuffer();
+  const marca = new TextDecoder().decode(dados.slice(4, 8));
+  if (marca !== "ftyp") return c.json({ error: "envie um vídeo MP4" }, 400);
+  const nome = `vid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.mp4`;
+  try { await c.env.BUCKET.put(`loja/${nome}`, dados, { httpMetadata: { contentType: "video/mp4" } }); }
+  catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
+  return c.json({ ok: true, url: `${new URL(c.req.url).origin}/api/integracao/loja-arquivo/${nome}` });
 });
 
 // ── IMAGENS da loja (fotos de cor por modelo + foto do produto) ──────────────
 // Página "Imagens": a dona sobe/troca as fotos. Guarda em loja_imagem e serve do R2.
 // Upload da imagem → R2 → devolve a URL nossa (mesmo esquema do banner).
 integracao.post("/loja-imagem-upload", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const form = await c.req.formData().catch(() => null);
   const entry = form?.get("file");
   if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
@@ -3667,8 +3708,8 @@ integracao.post("/loja-imagem-upload", async (c) => {
   if (file.size === 0) return c.json({ error: "arquivo vazio" }, 400);
   if (file.size > 12 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 12MB)" }, 400);
   const ct = file.type || "image/jpeg";
-  if (!ct.startsWith("image/")) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
-  const ext = (String(file.name || "").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "jpg";
+  if (!TIPOS_IMAGEM[ct]) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
+  const ext = TIPOS_IMAGEM[ct];
   const nome = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   try { await c.env.BUCKET.put(`loja/${nome}`, await file.arrayBuffer(), { httpMetadata: { contentType: ct } }); }
   catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
@@ -3677,7 +3718,7 @@ integracao.post("/loja-imagem-upload", async (c) => {
 // Lista os produtos do catálogo (com as cores) e a foto ATUAL de cada um — já com os
 // overrides aplicados — pra a dona ver e trocar. Inclui a Edição Limitada.
 integracao.get("/loja-imagens", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
   type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string };
@@ -3704,7 +3745,7 @@ integracao.get("/loja-imagens", async (c) => {
 // Salva (ou remove, se foto vazia) a foto de um produto (tipo=produto) ou de uma cor de
 // um modelo (tipo=cor). Chave: (tipo, modelo, cor).
 integracao.post("/loja-imagem", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; modelo?: string; cor?: string; foto?: string }>().catch(() => ({} as { tipo?: string; modelo?: string; cor?: string; foto?: string }));
   const tipo = b.tipo === "cor" ? "cor" : "produto";
   const modelo = String(b.modelo || "").trim();

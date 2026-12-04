@@ -149,3 +149,6 @@ Até 759px: cabeçalho de uma linha (voltar, foto, nome com reticências, três 
 
 ## Painel ao lado (`.ds-lado*`)
 Painel fixo à direita que divide a tela com o sistema (hoje: Catálogo Interno, `components/CatalogoLado.tsx`). Barra azul-marinho com ações, divisória arrastável, estados: lado a lado, minimizado (aba vertical), tela inteira. `body.ds-com-lado #root` encolhe o sistema. Tela menor que 1000px: abre inteiro. Troca de modo no topo: `.ds-lado-seg` (botões com `aria-selected`; o ativo fica branco), hoje Equipe | Representante.
+
+## Galeria de fotos e vídeos (`.ds-gal*`)
+Três colunas: lista (geral e cores), grade de itens (`.ds-gal-item`, foto inteira, sem cortar; principal com borda verde-petróleo) e prévia do celular; rodapé fixo com Descartar e Publicar. Abaixo de 1250px a prévia some; no celular a lista vira faixa. Nada vale antes de publicar e sair com mudanças pede confirmação.

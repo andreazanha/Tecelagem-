@@ -61,7 +61,6 @@ export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[];
         <div key={p.id} style={{ marginBottom: 18 }}>
           <div className="ds-seclab">{p.nome} · {p.id}</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14 }}>
-            <Foto url={p.foto} rotulo="Foto do produto" onTrocar={(f) => subir(f, "produto", p.id, "")} onRemover={() => tirar("produto", p.id, "")} />
             {p.cores.map((c) => <Foto key={c.id_cor} url={c.foto} rotulo={c.nome || c.id_cor} hex={c.hex} onTrocar={(f) => subir(f, "cor", p.id, c.id_cor)} onRemover={() => tirar("cor", p.id, c.id_cor)} />)}
           </div>
         </div>
