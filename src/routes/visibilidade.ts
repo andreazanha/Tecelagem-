@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
+import { gerarDocSite } from "./integracao";
+import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, type Midia } from "../loja-midia";
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados } from "../produto-visibilidade";
 
@@ -27,6 +29,41 @@ async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
 }
 
 // Prazos da classificação comercial da carteira dos representantes (só Master).
+// ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
+type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
+async function produtoDoCatalogo(env: Env, id: string) {
+  const doc = await gerarDocSite(env, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
+  const p = [...(doc.produtos || []), ...(doc.edicao_limitada?.produtos || [])].find((x) => String(x.id) === id);
+  if (!p) return null;
+  const banco = new Map((doc.banco_cores || []).map((x) => [String(x.id), x]));
+  const cores = (p.cores || []).map((x) => { const b = banco.get(String(x.id_cor)); return { id: String(x.id_cor || ""), nome: String(b?.nome || x.id_cor || ""), amostra: String((x as { foto?: string }).foto || b?.foto || ""), hex: String(b?.hex || "") }; });
+  return { p, cores };
+}
+visibilidade.get("/midia/:modelo", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const id = c.req.param("modelo");
+  const achado = await produtoDoCatalogo(c.env, id);
+  if (!achado) return c.json({ error: "produto_nao_encontrado", msg: "Este produto não está no catálogo." }, 404);
+  let itens: Midia[] = await midiasDoProduto(c.env, id);
+  const publicada = itens.length > 0;
+  if (!publicada) {
+    // Ainda sem galeria: parte das fotos e do vídeo que o produto JÁ mostra (nada precisa ser recadastrado).
+    const m = (tipo: "foto" | "video", url?: string): Midia[] => (url ? [{ cor: "", tipo, url, media: "", mini: "", oculta: false }] : []);
+    itens = [...m("foto", achado.p.foto), ...(achado.p.fotoDescricao && achado.p.fotoDescricao !== achado.p.foto ? m("foto", achado.p.fotoDescricao) : []), ...m("video", achado.p.video)];
+  }
+  return c.json({ nome: String(achado.p.nome || id), publicada, itens, cores: achado.cores, max: { fotos: MAX_FOTOS, videos: MAX_VIDEOS } });
+});
+visibilidade.put("/midia/:modelo", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const id = c.req.param("modelo");
+  const body = await c.req.json<{ itens?: unknown }>().catch(() => ({} as { itens?: unknown }));
+  const r = validarMidias(body.itens);
+  if ("erro" in r) return c.json({ error: "galeria_invalida", msg: r.erro }, 400);
+  if (r.itens.length && !(await produtoDoCatalogo(c.env, id))) return c.json({ error: "produto_nao_encontrado", msg: "Este produto não está no catálogo." }, 404);
+  await publicarMidias(c.env, id, r.itens, String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || ""));
+  return c.json({ ok: true, publicada: r.itens.length > 0 });
+});
+
 visibilidade.get("/carteira-regras", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   return c.json({ regras: await regrasCarteira(c.env) });

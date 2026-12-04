@@ -1615,6 +1615,10 @@ export const api = {
   lojaImagens: () => fetch("/api/integracao/loja-imagens").then((r) => j<{ produtos: LojaImagemProduto[] }>(r)),
   lojaImagemUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return fetch("/api/integracao/loja-imagem-upload", { method: "POST", body: fd }).then((r) => j<{ ok: boolean; url: string; error?: string }>(r)); },
   lojaImagemSalvar: (tipo: "produto" | "cor", modelo: string, cor: string, foto: string) => jsonPost("/api/integracao/loja-imagem", { tipo, modelo, cor, foto }).then((r) => j<{ ok: boolean; removido?: boolean }>(r)),
+  // Galeria do produto no catálogo (várias fotos e vídeos, gerais ou por cor).
+  midiaLer: (id: string) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`).then((r) => j<GaleriaProduto>(r)),
+  midiaPublicar: (id: string, itens: Midia[]) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens }) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  lojaVideoUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return fetch("/api/integracao/loja-video-upload", { method: "POST", body: fd }).then((r) => j<{ ok: boolean; url: string; error?: string }>(r)); },
   // Estoque de produtos espelhado do ERP (só leitura).
   erpSyncStatus: () =>
     fetch("/api/integracao/sync-status").then((r) =>
@@ -2550,6 +2554,9 @@ export type DiagAcessos = {
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
 };
+
+export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean };
+export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };
 
 export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number };
 export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };

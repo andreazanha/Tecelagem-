@@ -1,6 +1,6 @@
 # Reformulação do catálogo digital — diagnóstico e plano
 
-> Situação: **aguardando aprovação das propostas visuais**. Nada do catálogo foi alterado.
+> Situação: **visual aprovado**. Etapa 1 (galeria de fotos e vídeos no painel e permissões) pronta; a loja ainda tem o visual antigo.
 > Propostas (locais, fora do deploy): `prototipo/catalogo-novo-1-inicio` … `catalogo-novo-5-admin` (`.html` e `.png`).
 > Nas propostas, nomes e fotos são reais; preços, quantidades, textos e "lançamentos/destaques" são exemplo.
 
@@ -46,8 +46,8 @@
 
 ## 4. Etapas depois da aprovação
 
-1. Base: mídias do produto, migração das fotos atuais, permissões das rotas.
-2. Painel: Fotos e vídeos; banners; página inicial; categorias.
+1. ✅ Base e painel de fotos e vídeos: tabela `loja_midia` (0268), `GaleriaModelo.tsx`, permissões só do Master. As fotos atuais não são copiadas: entram como sugestão ao abrir o produto.
+2. Painel: banners, página inicial e categorias.
 3. Loja: cabeçalho, página inicial, páginas de categoria com busca/filtros/ordem.
 4. Loja: tela de produto (galeria por cor, anterior/próximo, compartilhar, botão fixo).
 5. Regra do link do representante: **sem botão de WhatsApp** em nenhuma tela, sem trocar pelo do representante.

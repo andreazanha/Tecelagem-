@@ -1,12 +1,13 @@
 // FICHA DO MODELO (janela de configuração individual): Publicação (liberar produto novo), Fotos e cores,
 // Tamanhos e variações, Descrição + categoria/coleção, Visibilidade, Dados gerais e acesso à Ficha Técnica existente.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type VisItem } from "../api";
 import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, situacaoGrupo, rotuloGrupo, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 import { ehAguardando, ehPendente } from "./ModeloLista";
-import { FotosModelo, DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
+import { DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
+import GaleriaModelo from "./GaleriaModelo";
 import type { VisCtx } from "./useVisibilidade";
 import ClientesAutorizados from "./ClientesAutorizados";
 
@@ -17,7 +18,10 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const [sec, setSec] = useState<Sec>("pub");
   const nav = useNavigate();
   const fotos = useFotosLoja();
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onFechar]);
+  const sujo = useRef(false); // galeria com mudanças não publicadas
+  const seguro = async (acao: () => void) => { if (sujo.current && !(await dialog.confirmar({ titulo: "Descartar o que não foi publicado?", texto: "As mudanças na galeria serão perdidas.", okLabel: "Descartar", perigo: true }))) return; sujo.current = false; acao(); };
+  const fechar = () => { seguro(onFechar); };
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !sujo.current) onFechar(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onFechar]);
   const sit = situacaoGrupo(g);
   const pend = ehPendente(g);
   const aguarda = ehAguardando(g);
@@ -26,17 +30,17 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const completa = checks.every(([, ok]) => ok);
   const status = pend ? "Pendente · código fora do padrão" : aguarda ? "Aguardando configuração · não aparece nos catálogos" : sit === "publico" ? "Liberado nos catálogos" : sit === "misto" ? "Visibilidade parcial" : "Restrito · só Interno";
   const Item = ({ id, nome, ck }: { id: Sec; nome: string; ck?: "ok" | "pe" }) => (
-    <button type="button" className={sec === id ? "on" : ""} onClick={() => setSec(id)}>{nome}{ck ? <span className={"ck " + ck}>{ck === "ok" ? "✓" : "!"}</span> : null}</button>
+    <button type="button" className={sec === id ? "on" : ""} onClick={() => { if (id !== sec) seguro(() => setSec(id)); }}>{nome}{ck ? <span className={"ck " + ck}>{ck === "ok" ? "✓" : "!"}</span> : null}</button>
   );
   const prodsMod = prodsDoModelo(fotos.prods, g.modelo, v.agrupados);
   return (
-    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <div className="gc-win" role="dialog" aria-label={"Configurar " + g.nome}>
-        <div className="gc-wh"><b>{g.nome}{!pend ? " · " + g.modelo : ""}</b><span className="gc-st">{status}</span><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={onFechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
+        <div className="gc-wh"><b>{g.nome}{!pend ? " · " + g.modelo : ""}</b><span className="gc-st">{status}</span><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={fechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div className="gc-wm">
           <div className="gc-nav">
             <Item id="pub" nome="Publicação" ck={aguarda || pend ? "pe" : "ok"} />
-            <Item id="fotos" nome="Fotos e cores" ck={f?.foto ? "ok" : "pe"} />
+            <Item id="fotos" nome="Fotos e vídeos" ck={f?.foto ? "ok" : "pe"} />
             <Item id="var" nome="Tamanhos e variações" ck="ok" />
             <Item id="desc" nome="Descrição" ck={f?.texto && f?.categoria_id ? "ok" : "pe"} />
             <Item id="vis" nome="Visibilidade" ck={sit === "misto" ? "pe" : "ok"} />
@@ -63,8 +67,8 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
               </>)}
             </>)}
             {sec === "fotos" && (<>
-              <div className="ds-seclab">Fotos por cor (nosso armazenamento; vale no catálogo)</div>
-              {fotos.erro ? <div className="gc-vazio">{fotos.erro}</div> : !fotos.prods ? <div className="gc-vazio">Carregando…</div> : <FotosModelo prods={prodsMod} recarregar={() => { fotos.recarregar(); v.carregar(); }} />}
+              <div className="ds-seclab">Fotos e vídeos do produto</div>
+              {fotos.erro ? <div className="gc-vazio">{fotos.erro}</div> : !fotos.prods ? <div className="gc-vazio">Carregando…</div> : <GaleriaModelo prods={prodsMod} recarregar={() => { fotos.recarregar(); v.carregar(); }} onSujo={(s) => { sujo.current = s; }} />}
             </>)}
             {sec === "var" && (<>
               <div className="ds-seclab">Variações do modelo (códigos do Syntech, somente leitura)</div>
@@ -147,7 +151,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
             </>)}
           </div>
         </div>
-        <div className="gc-wf"><span>As alterações valem na hora.</span><span className="sp" /><button type="button" className="ds-btn ds-sec" onClick={onFechar}>Fechar</button></div>
+        <div className="gc-wf"><span>{sec === "fotos" ? "A galeria só muda no catálogo depois de publicada." : "As alterações valem na hora."}</span><span className="sp" /><button type="button" className="ds-btn ds-sec" onClick={fechar}>Fechar</button></div>
       </div>
     </div>
   );

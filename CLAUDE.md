@@ -532,7 +532,8 @@ Já no ar recentemente:
 
 ---
 
-- **Reformulação do catálogo digital (dez/2026, EM APROVAÇÃO, nada implementado):** diagnóstico, plano, limites de fotos e decisão pendente sobre categorias em `docs/22-REFORMULACAO-CATALOGO.md`; propostas em `prototipo/catalogo-novo-*`. Regra nova do André para a implementação: em link compartilhado por representante **não aparece botão de WhatsApp** em nenhuma tela (nem o dele).
+- **Galeria do produto (dez/2026, etapa 1 do catálogo novo):** Gestão de Catálogos › **Fotos e vídeos** (e a mesma seção na ficha do modelo; `GaleriaModelo.tsx`): várias fotos e vídeos por produto, gerais ou ligados a uma cor, ordem, principal, ocultar, substituir, excluir e prévia; nada muda antes de **Publicar galeria**; **Voltar ao automático** apaga a galeria. Tabela `loja_midia` (migração 0268), regra em `src/loja-midia.ts`; até 30 fotos e 3 vídeos MP4 de 60 MB; o computador gera as versões 2000/900/400. Produto sem galeria fica como antes; as bolinhas de cor continuam em `loja_imagem`. **A loja atual só usa a capa e o primeiro vídeo geral**; fotos por cor só aparecem ao cliente quando a nova tela de produto existir. Rotas de fotos, vídeos, banners e textos do catálogo agora são só do Master (antes aceitavam a tela "pedidos").
+- **Reformulação do catálogo digital (dez/2026, visual APROVADO, em etapas):** diagnóstico, plano, limites de fotos e decisão pendente sobre categorias em `docs/22-REFORMULACAO-CATALOGO.md`; propostas em `prototipo/catalogo-novo-*`. Regra nova do André para a implementação: em link compartilhado por representante **não aparece botão de WhatsApp** em nenhuma tela (nem o dele).
 
 ---
 
