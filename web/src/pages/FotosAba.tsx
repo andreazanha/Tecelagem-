@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { useFotosLoja } from "../components/ModeloCampos";
 import GaleriaModelo from "../components/GaleriaModelo";
 import { dialog } from "../ds/dialog";
-import { modeloDoId } from "../components/ModeloCampos";
+import { modeloDoProd } from "../components/ModeloCampos";
 import "../tecelagem-nova.css";
 
 export default function FotosAba({ agrupados, onSujo }: { agrupados?: Set<string>; onSujo?: (s: boolean) => void }) {
@@ -15,8 +15,9 @@ export default function FotosAba({ agrupados, onSujo }: { agrupados?: Set<string
   const escolher = async (m: string) => { if (m === sel) return; if (sujo.current && !(await dialog.confirmar({ titulo: "Descartar o que não foi publicado?", texto: "As mudanças na galeria serão perdidas.", okLabel: "Descartar", perigo: true }))) return; sujo.current = false; setSel(m); };
   const modelos = useMemo(() => {
     const m = new Map<string, NonNullable<typeof prods>>();
-    for (const p of prods || []) { const k = modeloDoId(p.id, agrupados); (m.get(k) || m.set(k, []).get(k)!).push(p); }
-    return [...m.entries()].map(([modelo, l]) => {
+    for (const p of prods || []) { const k = modeloDoProd(p, agrupados); (m.get(k) || m.set(k, []).get(k)!).push(p); }
+    return [...m.entries()].map(([modelo, todos]) => {
+      const l = todos.slice().sort((a, b) => Number(!!a.kit) - Number(!!b.kit));
       const nome = (l.find((p) => /^\d+$/.test(p.id)) || l[0]).nome.replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|KITS?)\s+/i, "");
       const cores = l.flatMap((p) => p.cores); const com = cores.filter((c) => c.foto).length;
       return { modelo, nome, l, com, total: cores.length };

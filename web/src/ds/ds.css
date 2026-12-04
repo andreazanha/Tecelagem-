@@ -661,7 +661,7 @@ body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fa
 }
 
 /* ===== GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ===== */
-.ds-gal-prods{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
+.ds-gal-prods{ display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; } .ds-gal-prods>span{ flex:1 0 100%; font-size:13px; font-weight:600; color:var(--ds-ink-2); }
 .ds-gal{ display:grid; grid-template-columns:190px minmax(0,1fr) 220px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-xs); background:var(--ds-surface); }
 .ds-gal-cores{ background:var(--ds-zebra); border-right:1px solid var(--ds-line); max-height:520px; overflow:auto; }
 .ds-gal-cor{ display:flex; gap:9px; align-items:center; width:100%; text-align:left; border:0; border-bottom:1px solid var(--ds-rowline); border-left:3px solid transparent; background:none; padding:8px 10px; cursor:pointer; font:inherit; color:var(--ds-ink); }

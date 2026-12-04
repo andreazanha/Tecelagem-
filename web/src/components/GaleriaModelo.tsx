@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GaleriaProduto, type Midia, type LojaImagemProduto } from "../api";
 import { dialog } from "../ds/dialog";
-import { FotosModelo } from "./ModeloCampos";
+import { FotosModelo, nomeAnuncio } from "./ModeloCampos";
 import { reduzirImagem } from "../imagem";
 
 type Item = Midia & { k: string };
@@ -157,7 +157,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
   return (
     <div>
       {prods.length > 1 && (
-        <div className="ds-gal-prods">{prods.map((p) => <button key={p.id} type="button" className={"ds-btn ds-sm " + (p.id === id ? "ds-pri" : "ds-sec")} onClick={() => trocarProduto(p.id)}>{p.nome} · {p.id}</button>)}</div>
+        <div className="ds-gal-prods"><span>Este modelo tem {prods.length} anúncios na loja, cada um com as próprias cores e fotos:</span>{prods.map((p) => <button key={p.id} type="button" className={"ds-btn ds-sm " + (p.id === id ? "ds-pri" : "ds-sec")} onClick={() => trocarProduto(p.id)}>{nomeAnuncio(p)}</button>)}</div>
       )}
       {erro ? <div className="gc-vazio">{erro}</div> : !g ? <div className="gc-vazio">Carregando…</div> : (
         <div className="ds-gal">
@@ -177,7 +177,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
             {link !== null && (
               <div className="ds-gal-link"><input autoFocus value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") colarLink(); }} placeholder="https://… .mp4" /><button type="button" className="ds-btn ds-sm ds-pri" onClick={colarLink}>Adicionar</button></div>
             )}
-            {!g.publicada && <div className="gc-rule">Este produto ainda mostra a foto e o vídeo de antes. Eles já estão abaixo: organize, envie mais e publique.</div>}
+            {!g.publicada && itens.length > 0 && <div className="gc-rule">Este produto ainda mostra a foto e o vídeo de antes. Eles já estão abaixo: organize, envie mais e publique.</div>}
             {semCapa && <div className="gc-rule">Deixe ao menos uma <b>foto geral</b> visível: ela é a capa do produto. Sem ela, a capa continua sendo a de antes.</div>}
             <div className="ds-gal-grade">
               {doGrupo.map((i, n) => (
