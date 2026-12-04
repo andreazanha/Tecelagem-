@@ -3,6 +3,7 @@ import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, ty
 import { verPdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
 import { JanelaPausa } from "../ds/JanelaPausa";
+import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { PainelCorteNova } from "./CorteNova";
@@ -585,7 +586,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       )}
 
       {liberarCard && (
-        <LiberarModal card={liberarCard} onFechar={() => setLiberarCard(null)} onFeito={() => { setLiberarCard(null); recarregar(); }} />
+        <JanelaLiberar card={liberarCard} onFechar={() => setLiberarCard(null)} onFeito={() => { setLiberarCard(null); recarregar(); }} />
       )}
 
       {wppCfg && <WppEstoqueModal onFechar={() => setWppCfg(false)} />}
@@ -2524,72 +2525,6 @@ function HistoricoModal({
 // Modal "Dar entrada no estoque" (pedido de reposição, no setor Estoque).
 // Casa os itens do pedido aos produtos e permite EDITAR a quantidade (defeitos etc.).
 // Itens sem produto vinculado são listados com a localização na produção.
-// PCP → Liberar pedido bloqueado: confirma com a SENHA do usuário logado (o backend exige, além
-// disso, a função pcp.liberar). Tira o cadeado e o pedido cai na fila da Tecelagem.
-function LiberarModal({ card, onFechar, onFeito }: { card: CardProducao; onFechar: () => void; onFeito: () => void }) {
-  const [senha, setSenha] = useState("");
-  const [erro, setErro] = useState("");
-  const [salvando, setSalvando] = useState(false);
-  const ehAdmin = !!getUser()?.admin; // dono libera direto; usuário delegado confirma com a senha
-  const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
-  const traduzErro = (m: string) =>
-    m === "senha_incorreta" ? "Senha incorreta."
-    : m === "sem_permissao" ? "Você não tem permissão para liberar (fale com o administrador)."
-    : m === "pedido_nao_encontrado" ? "Pedido não encontrado (atualize a tela)."
-    : m === "sessao_invalida" ? "Sua sessão expirou. Entre de novo."
-    : m || "Não foi possível liberar.";
-  async function confirmar() {
-    if (!ehAdmin && !senha) return setErro("Digite sua senha para liberar.");
-    setSalvando(true);
-    setErro("");
-    try {
-      // api.liberarPedido usa j(): em erro (401/403/404) ele LANÇA com a mensagem do backend,
-      // então o tratamento fica todo no catch (o if !r.ok não era alcançado antes).
-      const r = await api.liberarPedido(card.pedido_id, senha, card.parte);
-      if (!r.ok) throw new Error(traduzErro(r.error || ""));
-      onFeito();
-    } catch (e) {
-      setErro(traduzErro((e as Error).message));
-      setSalvando(false);
-    }
-  }
-  return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd unica">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">🔓 Liberar pedido — {num}</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
-        </div>
-        <div className="pad">
-          {erro && <p className="erro">{erro}</p>}
-          <p className="muted" style={{ marginTop: 0 }}>
-            <strong>{card.cliente_nome || "—"}</strong> · {card.pecas} peças.<br />
-            Liberar tira o cadeado 🔒 e a Tecelagem poderá iniciar.{ehAdmin ? " Confirme para liberar." : <> Confirme com a <strong>sua senha</strong>.</>}
-          </p>
-          {!ehAdmin && (
-            <input
-              type="password"
-              className="input"
-              placeholder="Sua senha"
-              value={senha}
-              autoFocus
-              onChange={(e) => setSenha(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") confirmar(); }}
-              style={{ width: "100%", marginBottom: 12 }}
-            />
-          )}
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-            <button className="btn btn-primary" onClick={confirmar} disabled={salvando}>{salvando ? "Liberando…" : "🔓 Liberar"}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // Depois de gerar o romaneio no Corte: pergunta se envia p/ a Costura e para QUAL costureira
 // (já vem pré-selecionada a que recebeu o romaneio). "Agora não" mantém no Corte (o romaneio já foi
 // gerado e linkado ao pedido de qualquer jeito).

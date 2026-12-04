@@ -24,3 +24,21 @@ export async function medidas(arquivo: File): Promise<{ w: number; h: number }> 
   const img = await createImageBitmap(arquivo);
   try { return { w: img.width, h: img.height }; } finally { img.close(); }
 }
+
+// Recorta um QUADRADO da foto (sx, sy, lado em pixels da própria foto) e grava uma cópia de até "max" px.
+// Nunca aumenta pixels e não mexe no arquivo original.
+export async function recortarQuadrado(img: ImageBitmap, sx: number, sy: number, lado: number, max: number, q = 0.9): Promise<File> {
+  const s = Math.max(1, Math.round(lado)), w = Math.min(max, s);
+  const x0 = Math.max(0, Math.min(img.width - s, Math.round(sx))), y0 = Math.max(0, Math.min(img.height - s, Math.round(sy)));
+  const pedaco = await createImageBitmap(img, x0, y0, s, s, { resizeWidth: w, resizeHeight: w, resizeQuality: "high" });
+  try {
+    const tela = document.createElement("canvas");
+    tela.width = w; tela.height = w;
+    tela.getContext("2d")!.drawImage(pedaco, 0, 0);
+    const gera = (tipo: string) => new Promise<Blob | null>((ok) => tela.toBlob(ok, tipo, q));
+    let b = await gera("image/webp");
+    if (!b || b.type !== "image/webp") b = await gera("image/jpeg");
+    if (!b) throw new Error("Não consegui preparar a foto.");
+    return new File([b], "foto." + (b.type === "image/webp" ? "webp" : "jpg"), { type: b.type });
+  } finally { pedaco.close(); }
+}

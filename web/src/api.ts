@@ -1431,11 +1431,12 @@ export const api = {
   salvarEstoqueWpp: (numeros: string[]) =>
     fetch("/api/produtos/estoque-wpp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ numeros }) }).then((r) => j<{ ok: boolean; numeros: string[] }>(r)),
   // PCP: tira o cadeado do pedido (exige a função pcp.liberar + senha do usuário logado).
-  liberarPedido: (pedido_id: string, senha: string, parte?: string) =>
+  quemLibera: () => fetch("/api/pedidos/liberar/usuarios").then((r) => j<{ id: string; nome: string }[]>(r)),
+  liberarPedido: (pedido_id: string, senha: string, parte?: string, usuario_id?: string) =>
     fetch(`/api/pedidos/${pedido_id}/liberar`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ senha, parte }),
+      body: JSON.stringify({ senha, parte, usuario_id }),
     }).then((r) => j<{ ok: boolean; error?: string; parte?: string | null; restam?: number }>(r)),
   dashboard: () => fetch("/api/dashboard").then((r) => j<DashboardData>(r)),
   tvTecelagem: () => fetch("/api/dashboard/tecelagem").then((r) => j<TvTecelagemData>(r)),
@@ -2565,7 +2566,7 @@ export type SecaoInicio = { key: string; ligada: boolean; produtos: string[] };
 export type PaginaCategoria = { key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string; botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[] };
 export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[] };
 export type VitrineDados = { vitrine: Vitrine; categorias: { key: string; nome: string; extra: boolean }[]; produtos: { id: string; nome: string; foto: string; categorias: string[] }[]; error?: string; msg?: string };
-export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean };
+export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean; enq?: string };
 export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };
 
 export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number };

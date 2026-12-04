@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GaleriaProduto, type Midia, type LojaImagemProduto } from "../api";
 import { dialog } from "../ds/dialog";
 import { FotosModelo, nomeAnuncio } from "./ModeloCampos";
-import { reduzirImagem, medidas } from "../imagem";
+import { medidas } from "../imagem";
+import EncaixeFoto, { sobeFoto, copiasInteiras } from "./EncaixeFoto";
 
 type Item = Midia & { k: string };
 let seq = 0;
@@ -18,17 +19,10 @@ const PEQUENA = 1600; // abaixo disso o zoom mostra pouco detalhe: avisa
 async function versoes(arquivo: File): Promise<{ url: string; media: string; mini: string; aviso: string }> {
   if (!/^image\/(jpeg|png|webp|gif)$/.test(arquivo.type)) throw new Error(`"${arquivo.name}" não é uma foto JPG, PNG ou WebP.`);
   if (arquivo.size > 60 * 1024 * 1024) throw new Error(`"${arquivo.name}" passa de 60 MB.`);
-  const sobe = async (f: File) => {
-    const r = await api.lojaImagemUpload(f);
-    if (!r.ok || !r.url) throw new Error(r.error || "Não consegui enviar a foto.");
-    return r.url;
-  };
-  const url = await sobe(arquivo);
+  const url = await sobeFoto(arquivo);
   if (arquivo.type === "image/gif") return { url, media: "", mini: "", aviso: "" };
   const { w, h } = await medidas(arquivo), lado = Math.max(w, h);
-  const media = lado > 1800 || arquivo.size > 900 * 1024 ? await sobe(await reduzirImagem(arquivo, 1800, 0.92)) : "";
-  const mini = lado > 800 || arquivo.size > 300 * 1024 ? await sobe(await reduzirImagem(arquivo, 800, 0.9)) : "";
-  return { url, media, mini, aviso: lado < PEQUENA ? `${arquivo.name}: ${w} × ${h}` : "" };
+  return { url, ...(await copiasInteiras(arquivo)), aviso: lado < PEQUENA ? `${arquivo.name}: ${w} × ${h}` : "" };
 }
 
 export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: LojaImagemProduto[]; recarregar: () => void; onSujo?: (sujo: boolean) => void }) {
@@ -45,6 +39,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
   const [ver, setVer] = useState(0);
   const [sobre, setSobre] = useState(false);
   const [amostras, setAmostras] = useState(false);
+  const [encaixe, setEncaixe] = useState("");
   const arrasta = useRef<string>("");
   const enviar = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLInputElement>(null);
@@ -130,7 +125,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
     setBusy("Enviando…");
     try {
       if (item.tipo === "video") { const r = await api.lojaVideoUpload(f); if (!r.ok || !r.url) throw new Error(r.error || ""); muda(k, { url: r.url }); }
-      else { const { aviso, ...v } = await versoes(f); muda(k, v); if (aviso) avisarPequenas([aviso]); }
+      else { const { aviso, ...v } = await versoes(f); muda(k, { ...v, enq: "" }); if (aviso) avisarPequenas([aviso]); }
     } catch (e) { dialog.erro("Não consegui substituir.", (e as Error).message); }
     finally { setBusy(""); }
   }
@@ -203,6 +198,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
                   <select value={i.cor} onChange={(e) => muda(i.k, { cor: e.target.value })} title="Em qual cor aparece">
                     <option value="">Geral</option>{cores.map((c) => <option key={c.id} value={c.id}>Cor: {c.nome}</option>)}{foraDoCadastro.map((c) => <option key={c} value={c}>{nomeCor(c)}</option>)}
                   </select>
+                  {i.tipo === "foto" && <button type="button" className="ds-gal-enc" disabled={!!busy} onClick={() => setEncaixe(i.k)}>{i.enq ? "Ajustar encaixe" : "Encaixar no quadrado"}</button>}
                   <div className="ds-gal-acoes">
                     {i.tipo === "foto" ? <button type="button" disabled={i.k === principal || i.oculta} onClick={() => primeiro(i.k)}>{i.k === principal ? "É a principal" : "Tornar principal"}</button> : <button type="button" onClick={() => window.open(i.url, "_blank")}>Abrir</button>}
                     <button type="button" onClick={() => muda(i.k, { oculta: !i.oculta })}>{i.oculta ? "Mostrar" : "Ocultar"}</button>
@@ -239,6 +235,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
           </div>
         </div>
       )}
+      {itens.filter((i) => i.k === encaixe).map((i) => <EncaixeFoto key={i.k} url={i.url} enq={i.enq || ""} onFechar={() => setEncaixe("")} onAplicar={(v) => { muda(i.k, v); setEncaixe(""); }} />)}
       <div className="ds-gal-amostras">
         <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setAmostras(!amostras)}>{amostras ? "Esconder amostras de cor" : "Amostras de cor (bolinhas)"}</button>
         {amostras && <FotosModelo prods={prods} recarregar={recarregar} />}

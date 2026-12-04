@@ -3,7 +3,9 @@ import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
 import { parsePedido } from "../parser";
-import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, permissoesDoUsuario } from "../permissoes";
+import { conferirSenha, ehHash } from "../senha-hash";
+import { loginBloqueado, loginRegistrarFalha, loginLimpar } from "./loja";
 import { usuarioLogado } from "../sessao";
 
 // Funções que podem conferir/bipar a expedição: o operador da Expedição, quem
@@ -903,22 +905,50 @@ pedidos.delete("/:id", async (c) => {
 });
 
 // LIBERAR (PCP) — tira o cadeado do pedido para a Tecelagem poder começar. Exige a função
-// pcp.liberar (o admin decide quem pode) E confirmação com a senha do próprio usuário logado.
+// pcp.liberar (o admin decide quem pode) E confirmação com a senha de QUEM está liberando: o próprio
+// usuário logado ou outro, escolhido na janela, que também tenha a função (PC dividido pela equipe).
+type QuemLibera = { id: string; nome: string; admin: number; senha: string };
+async function usuariosQueLiberam(env: Env): Promise<QuemLibera[]> {
+  const { results } = await env.DB.prepare("SELECT id, nome, COALESCE(admin,0) AS admin, COALESCE(senha,'') AS senha FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 ORDER BY nome COLLATE NOCASE").all<QuemLibera>();
+  const pode: QuemLibera[] = [];
+  for (const x of results || []) {
+    if (x.admin) { pode.push(x); continue; }
+    const perm = await permissoesDoUsuario(env, x.id);
+    if (!perm.configurado || perm.funcoes.has("pcp.liberar")) pode.push(x);
+  }
+  return pode;
+}
+pedidos.get("/liberar/usuarios", async (c) => {
+  const g = await exigirFuncao(c, "pcp.liberar"); if ("erro" in g) return g.erro;
+  return c.json((await usuariosQueLiberam(c.env)).map((x) => ({ id: x.id, nome: x.nome })));
+});
+
 pedidos.post("/:id/liberar", async (c) => {
   const g = await exigirFuncao(c, "pcp.liberar"); if ("erro" in g) return g.erro;
   const u = g.u; // usuário já autenticado pelo guard (não precisa reconsultar a sessão)
   const id = c.req.param("id");
-  const b = await c.req.json<{ senha?: string; parte?: string }>().catch(() => ({}) as { senha?: string; parte?: string });
+  const b = await c.req.json<{ senha?: string; parte?: string; usuario_id?: string }>().catch(() => ({}) as { senha?: string; parte?: string; usuario_id?: string });
   const parte = (b.parte || "").trim(); // vazio = libera o pedido inteiro (todas as partes)
   const ex = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!ex) return c.json({ error: "pedido_nao_encontrado" }, 404);
-  // Admin (dono) libera direto. Usuário DELEGADO confirma a identidade com a própria senha —
-  // mas só quando ele realmente tem senha cadastrada (senha em branco = 1º acesso, não trava).
-  if (!u.admin) {
-    const row = await c.env.DB.prepare("SELECT senha FROM usuarios WHERE id = ?")
-      .bind(u.id).first<{ senha: string }>();
-    const stored = (row?.senha || "").trim();
-    if (stored && stored !== (b.senha || "").trim()) return c.json({ ok: false, error: "senha_incorreta" }, 401);
+  // Admin liberando como ele mesmo passa direto. Nos outros casos confere a senha de quem foi escolhido
+  // (a senha é guardada embaralhada: tem que conferir pelo hash, como no login).
+  const outro = !!b.usuario_id && b.usuario_id !== u.id;
+  if (outro || !u.admin) {
+    const quem = outro ? (await usuariosQueLiberam(c.env)).find((x) => x.id === b.usuario_id)
+      : await c.env.DB.prepare("SELECT id, COALESCE(senha,'') AS senha FROM usuarios WHERE id = ?").bind(u.id).first<{ id: string; senha: string }>();
+    if (!quem) return c.json({ ok: false, error: "usuario_sem_permissao" }, 403);
+    const guardada = String(quem.senha || "");
+    const senha = (b.senha || "").trim();
+    // senha em branco = 1º acesso: só vale para o próprio usuário logado, nunca para assinar por outro
+    if (outro && !guardada.trim()) return c.json({ ok: false, error: "usuario_sem_senha" }, 400);
+    if (guardada.trim()) {
+      const chave = "liberar:" + quem.id;
+      if (await loginBloqueado(c.env, chave)) return c.json({ ok: false, error: "muitas_tentativas" }, 429);
+      const certa = !!senha && (ehHash(guardada) ? await conferirSenha(senha, guardada) : guardada.trim() === senha);
+      if (!certa) { await loginRegistrarFalha(c.env, chave); return c.json({ ok: false, error: "senha_incorreta" }, 401); }
+      await loginLimpar(c.env, chave);
+    }
   }
   // Cadeado é POR PARTE: libera só a parte pedida. Sem parte → libera todas (compatibilidade).
   if (parte) {
