@@ -461,7 +461,19 @@
   .sheet .fechar{border:0; background:var(--chip); width:34px; height:34px; border-radius:50%; font-size:16px; cursor:pointer; color:var(--ink)}
   .det{flex:1 1 auto; display:flex; min-height:0}
   .det .lado-foto{flex:1 1 53%; background:#efe7d8; position:relative; overflow:hidden}
-  .det .lado-foto img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; z-index:1}
+  .det .lado-foto img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; z-index:1; cursor:zoom-in}
+  .det .lado-foto .amp{position:absolute; right:12px; bottom:12px; z-index:2; border:0; border-radius:8px; background:rgba(20,16,12,.72); color:#fff; font:600 13px inherit; padding:9px 14px; cursor:pointer}
+  /* ---- ampliação em tela cheia (zoom) ---- */
+  .zm{position:fixed; inset:0; z-index:950; background:#0e0c0a; color:#fff; display:flex; flex-direction:column}
+  .zm-top{display:flex; align-items:center; gap:8px; padding:10px 12px; flex:0 0 auto}
+  .zm-top span{font-size:14px; font-weight:600} .zm-top i{flex:1; font-style:normal; font-size:12.5px; color:#cfc8bd; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+  .zm button{border:0; background:rgba(255,255,255,.15); color:#fff; border-radius:50%; width:44px; height:44px; font-size:21px; line-height:1; cursor:pointer; flex:0 0 auto}
+  .zm button:disabled{opacity:.35; cursor:default}
+  .zm-area{position:relative; flex:1 1 auto; overflow:hidden; touch-action:none; user-select:none; cursor:zoom-in}
+  .zm-area.perto{cursor:grab}
+  .zm-area img{position:absolute; left:0; top:0; max-width:none; -webkit-user-drag:none; pointer-events:none}
+  .zm-seta{position:absolute; top:50%; margin-top:-22px; z-index:2; background:rgba(0,0,0,.55) !important}
+  .zm-pe{flex:0 0 auto; text-align:center; font-size:12.5px; color:#cfc8bd; padding:9px 12px 12px}
   .det .lado-foto .ph{position:absolute; inset:0; z-index:0; display:flex; align-items:center; justify-content:center; font-family:"Cormorant Garamond",serif; font-size:64px; color:#c3b49a}
   .det .lado-info{flex:1 1 47%; overflow:auto; padding:0 28px 26px}
   .det .linhalb{text-align:center; font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); font-weight:600; margin-top:24px; margin-bottom:3px}
@@ -523,7 +535,7 @@
   .resumo .rz-v{font-size:19px; font-weight:700; color:var(--ink); font-family:'Montserrat',sans-serif}
   .addcart{position:sticky; bottom:0; margin-top:10px; width:100%; min-height:46px; border:0; background:#ae5033; color:#fff; border-radius:10px; padding:12px 15px; font-size:15px; font-weight:600; letter-spacing:.01em; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px}
   .addcart:disabled{background:#cdbfa8; cursor:default}
-  @media(max-width:860px){ .det{flex-direction:column; overflow:auto} .det .lado-foto{flex:0 0 auto; aspect-ratio:4/3} .det .lado-info{overflow:visible} .sheet{inset:0; border-radius:0; max-width:none} }
+  @media(max-width:860px){ .det{flex-direction:column; overflow:auto} .det .lado-foto{flex:0 0 auto; aspect-ratio:1/1} .det .lado-info{overflow:visible} .sheet{inset:0; border-radius:0; max-width:none} }
   /* CELULAR: cada tamanho em 2 linhas — descrição (quebra) em cima; preço à esquerda e
      o controle de quantidade à direita embaixo. Botões 44×44, o controle nunca encolhe. */
   @media(max-width:560px){
@@ -1457,7 +1469,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function cardProd(p){
     var mp=menorPreco(p);
     return '<article class="prod" data-id="'+esc(p.id)+'">'+
-      '<div class="foto">'+ (p.foto? '<div class="ph">'+inicial(p.nome)+'</div><img loading="lazy" src="'+esc(p.foto)+'" onload="this.style.opacity=1" onerror="this.remove()" style="opacity:0;transition:opacity .3s">' : '<div class="ph">'+inicial(p.nome)+'</div>') +
+      '<div class="foto">'+ (p.foto? '<div class="ph">'+inicial(p.nome)+'</div><img loading="lazy" src="'+esc(p.fotoMini||p.foto)+'" onload="this.style.opacity=1" onerror="this.remove()" style="opacity:0;transition:opacity .3s">' : '<div class="ph">'+inicial(p.nome)+'</div>') +
         badgeHTML(p) +
       '</div><div class="info"><div class="nome">'+esc(p.nome)+'</div>'+
       (LIBERADO ? (mp? ((menorPreco0(p)>mp) ? '<div class="preco">a partir de <s style="color:#9c7b4a;font-weight:600">'+brl(menorPreco0(p))+'</s> <b style="color:#b45309">'+brl(mp)+'</b></div>' : '<div class="preco">a partir de <b>'+brl(mp)+'</b></div>') : '<div class="preco">—</div>') : '<div class="preco" style="color:#b08968">🔒 preços após liberação</div>')+
@@ -1662,13 +1674,89 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     return '<div class="corfoto">'+img+'<div class="cf-d"><div class="cf-nm">'+esc(cc.nome)+'</div>'+(cf?'<div class="cf-amp">🔍 clique para ampliar</div>':'')+'</div></div>';
   }
   // Lightbox da foto do tecido da cor (abre a imagem grande pro cliente ver o detalhe).
-  window.__zoomCor=function(src,nome){
-    if(!src) return;
-    var ov=document.createElement("div"); ov.className="lightbox";
-    ov.innerHTML='<img src="'+src+'" alt="">'+(nome?'<div class="cap">'+esc(nome)+'</div>':'')+'<button class="lb-x" aria-label="fechar">✕</button>';
+  window.__zoomCor=function(src,nome){ if(src) ampliar([{tela:src,orig:src}],0,nome||""); };
+  // Fotos ampliáveis do produto: as GERAIS da galeria publicada (tela = cópia leve; orig = arquivo original) ou a capa.
+  function fotosAmpliaveis(p){
+    var l=((p&&p.midias)||[]).filter(function(m){ return m.t==="f" && !m.c; }).map(function(m){ return {tela:m.m||m.u, orig:m.u}; });
+    return l.length ? l : (p&&p.foto ? [{tela:p.foto, orig:p.foto}] : []);
+  }
+  window.__ampliarProduto=function(){ var p=sel.prod; var l=fotosAmpliaveis(p); if(l.length) ampliar(l,0,p.nome||""); };
+  // AMPLIAÇÃO em tela cheia: zoom pela roda do mouse, dois dedos ou botões; arrastar para mover; passar de foto.
+  // Mostra a cópia leve na hora e troca pela ORIGINAL assim que ela chega (só quando o cliente amplia).
+  function ampliar(fotos, inicio, titulo){
+    var ov=document.createElement("div"); ov.className="zm";
+    ov.innerHTML='<div class="zm-top"><span></span><i></i><button type="button" data-a="menos" aria-label="afastar">−</button><button type="button" data-a="mais" aria-label="aproximar">+</button><button type="button" data-a="x" aria-label="fechar">✕</button></div>'+
+      '<div class="zm-area"><img alt=""><button type="button" class="zm-seta" data-a="ant" aria-label="foto anterior" style="left:10px">‹</button><button type="button" class="zm-seta" data-a="prox" aria-label="próxima foto" style="right:10px">›</button></div><div class="zm-pe"></div>';
     document.body.appendChild(ov);
-    ov.addEventListener("click",function(){ try{document.body.removeChild(ov);}catch(e){} });
-  };
+    var area=ov.querySelector(".zm-area"), img=area.querySelector("img"), conta=ov.querySelector(".zm-top span"), pe=ov.querySelector(".zm-pe");
+    ov.querySelector(".zm-top i").textContent=titulo||"";
+    var i=inicio||0, nw=0, nh=0, z=1, x=0, y=0, vez=0;
+    function ajuste(){ return nw ? Math.min(area.clientWidth/nw, area.clientHeight/nh) : 1; }
+    function zmax(){ return Math.max(4, 2/(ajuste()||1)); } // até o dobro dos pontos da foto original
+    function pinta(){
+      if(!nw) return;
+      var w=nw*ajuste()*z, h=nh*ajuste()*z, W=area.clientWidth, H=area.clientHeight;
+      x = w<=W ? (W-w)/2 : Math.min(0, Math.max(W-w, x));
+      y = h<=H ? (H-h)/2 : Math.min(0, Math.max(H-h, y));
+      img.style.width=w+"px"; img.style.height=h+"px"; img.style.transform="translate("+x+"px,"+y+"px)";
+      area.classList.toggle("perto", z>1.01);
+      ov.querySelector('[data-a="menos"]').disabled=z<=1.01; ov.querySelector('[data-a="mais"]').disabled=z>=zmax()-.01;
+    }
+    function zoomEm(nz, px, py){ // mantém parado o ponto (px,py) da tela
+      nz=Math.min(zmax(), Math.max(1, nz)); var k=nz/z; x=px-(px-x)*k; y=py-(py-y)*k; z=nz; pinta();
+    }
+    function meio(k){ zoomEm(z*k, area.clientWidth/2, area.clientHeight/2); }
+    function mostrar(n){
+      i=(n+fotos.length)%fotos.length; z=1; x=0; y=0; nw=0; var minha=++vez, f=fotos[i]; img.style.visibility="hidden";
+      conta.textContent=fotos.length>1 ? (i+1)+" de "+fotos.length : "";
+      [].forEach.call(ov.querySelectorAll(".zm-seta"),function(b){ b.style.display=fotos.length>1?"":"none"; });
+      pe.textContent="Carregando a foto…";
+      function usar(src,w,h){ if(minha!==vez) return; img.src=src; nw=w; nh=h; img.style.visibility=""; pinta(); }
+      var alta=false;
+      if(f.orig!==f.tela){ var a=new Image(); a.onload=function(){ if(!alta) usar(f.tela,a.naturalWidth,a.naturalHeight); }; a.src=f.tela; }
+      var b=new Image();
+      b.onload=function(){ if(minha!==vez) return; alta=true; var antes=nw?ajuste()*z*nw:0; usar(f.orig,b.naturalWidth,b.naturalHeight); if(antes){ z=Math.max(1,antes/(ajuste()*nw)); pinta(); } pe.textContent="Máxima resolução · "+b.naturalWidth+" × "+b.naturalHeight+" · role, use dois dedos ou + para aproximar"; };
+      b.onerror=function(){ if(minha===vez) pe.textContent="Não consegui carregar a foto em alta resolução."; };
+      if(f.orig!==f.tela) pe.textContent="Carregando a foto em alta resolução…";
+      b.src=f.orig;
+    }
+    var dedos={}, ini=null, dist=0, ultimoToque=0;
+    function pos(e){ var r=area.getBoundingClientRect(); return {x:e.clientX-r.left, y:e.clientY-r.top}; }
+    area.addEventListener("pointerdown",function(e){
+      if(e.target.tagName==="BUTTON") return;
+      try{ area.setPointerCapture(e.pointerId); }catch(err){}
+      dedos[e.pointerId]=pos(e); var k=Object.keys(dedos);
+      if(k.length===1) ini={x:dedos[k[0]].x, y:dedos[k[0]].y, moveu:false, pinca:false};
+      else if(k.length===2){ var a=dedos[k[0]], b=dedos[k[1]]; dist=Math.hypot(a.x-b.x,a.y-b.y); if(ini) ini.pinca=true; }
+    });
+    area.addEventListener("pointermove",function(e){
+      if(!dedos[e.pointerId]) return;
+      var antes=dedos[e.pointerId], agora=pos(e); dedos[e.pointerId]=agora; var k=Object.keys(dedos);
+      if(ini && Math.hypot(agora.x-ini.x,agora.y-ini.y)>8) ini.moveu=true;
+      if(k.length>=2){ var a=dedos[k[0]], b=dedos[k[1]], d=Math.hypot(a.x-b.x,a.y-b.y); if(dist>0) zoomEm(z*d/dist,(a.x+b.x)/2,(a.y+b.y)/2); dist=d; x+=(agora.x-antes.x)/2; y+=(agora.y-antes.y)/2; pinta(); }
+      else if(z>1.01){ x+=agora.x-antes.x; y+=agora.y-antes.y; pinta(); }
+    });
+    function solta(e){
+      if(!dedos[e.pointerId]) return;
+      var fim=pos(e); delete dedos[e.pointerId]; dist=0;
+      if(Object.keys(dedos).length || !ini) return;
+      if(!ini.pinca && z<=1.01 && Math.abs(fim.x-ini.x)>60 && fotos.length>1) mostrar(i+(fim.x<ini.x?1:-1));
+      else if(!ini.pinca && !ini.moveu && e.type==="pointerup"){ // dois toques/cliques: aproxima e volta
+        var t=Date.now(); if(t-ultimoToque<350){ zoomEm(z>1.01?1:Math.min(2.5,zmax()),fim.x,fim.y); ultimoToque=0; } else ultimoToque=t;
+      }
+      ini=null;
+    }
+    area.addEventListener("pointerup",solta); area.addEventListener("pointercancel",solta);
+    area.addEventListener("wheel",function(e){ e.preventDefault(); var p=pos(e); zoomEm(z*(e.deltaY<0?1.2:1/1.2),p.x,p.y); },{passive:false});
+    function fechar(){ vez++; document.removeEventListener("keydown",tecla,true); window.removeEventListener("resize",pinta); try{document.body.removeChild(ov);}catch(e){} }
+    function tecla(e){
+      if(e.key==="Escape") fechar(); else if(e.key==="ArrowRight"&&fotos.length>1) mostrar(i+1); else if(e.key==="ArrowLeft"&&fotos.length>1) mostrar(i-1); else if(e.key==="+"||e.key==="=") meio(1.4); else if(e.key==="-") meio(1/1.4); else return;
+      e.preventDefault(); e.stopPropagation();
+    }
+    ov.addEventListener("click",function(e){ var a=e.target.getAttribute&&e.target.getAttribute("data-a"); if(a==="x") fechar(); else if(a==="mais") meio(1.5); else if(a==="menos") meio(1/1.5); else if(a==="ant") mostrar(i-1); else if(a==="prox") mostrar(i+1); });
+    document.addEventListener("keydown",tecla,true); window.addEventListener("resize",pinta);
+    mostrar(i);
+  }
   // saldo da variação (produto+tamanho+cor selecionada), se o estoque por variação existir.
   function estSaldo(cod,idt){
     var med=medidaDe(idt); var m=EST[cod]&&EST[cod][med]; if(!m) return null;
@@ -1764,7 +1852,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function atualizarResumo(){ var el=document.getElementById("resumo"); if(el) el.innerHTML=resumoHTML(sel.prod); }
   function renderDetalhe(){
     var p=sel.prod;
-    var foto = p.foto? '<div class="ph">'+inicial(p.nome)+'</div><img src="'+esc(p.foto)+'" onerror="this.remove()">' : '<div class="ph">'+inicial(p.nome)+'</div>';
+    var foto = p.foto? '<div class="ph">'+inicial(p.nome)+'</div><img src="'+esc(p.foto)+'" alt="" onclick="__ampliarProduto()" onerror="var b=this.parentNode.querySelector(\'.amp\'); if(b) b.remove(); this.remove()"><button type="button" class="amp" onclick="__ampliarProduto()">Ampliar foto</button>' : '<div class="ph">'+inicial(p.nome)+'</div>';
     var video = p.video? '<video class="vid" controls preload="metadata" src="'+esc(p.video)+'"></video>' : '';
     var linhaLb = p.pronta_entrega?"Pronta Entrega":(p._edicao_limitada?"Promoção":("Linha "+(p.linha||"").replace(/^\w/,function(c){return c.toUpperCase();})));
     var ncores=coresVisiveis(p).length;

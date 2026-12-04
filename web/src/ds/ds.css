@@ -723,3 +723,13 @@ body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fa
 .ds-vt-prods .lin button{ width:28px; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-xs); background:var(--ds-surface); cursor:pointer; font-size:11px; color:var(--ds-ink); } .ds-vt-prods .lin button:disabled{ opacity:.3; cursor:default; } .ds-vt-prods .lin .fx{ width:28px; flex:none; }
 @media (max-width:900px){ .ds-vt-corpo{ grid-template-columns:1fr; overflow:auto; } .ds-vt-lado{ border-right:0; border-bottom:1px solid var(--ds-line); max-height:260px; } .ds-vt-painel{ overflow:visible; } .ds-vt-banners, .ds-vt-form{ grid-template-columns:1fr; } }
 .gcm .gc-wf{ padding-right:84px; } /* espaço do balão de conversa */
+
+/* Quadro de um anúncio na descrição do modelo: o que o catálogo mostra + texto a mais */
+.ds-anuncio{ border:1px solid var(--ds-line); border-radius:4px; padding:12px 14px; margin-bottom:12px; background:#fff; }
+.ds-anuncio-top{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; justify-content:space-between; font-size:14px; }
+.ds-anuncio-rot{ display:block; margin-top:10px; font-size:12.5px; font-weight:700; color:var(--ds-muted); }
+.ds-anuncio-textos{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:8px 16px; margin-top:6px; background:var(--ds-colh); border-radius:4px; padding:10px 12px; }
+.ds-anuncio-textos h5{ margin:0 0 3px; font-size:12px; font-weight:700; text-transform:uppercase; color:var(--ds-ink-2); }
+.ds-anuncio-textos p{ margin:0; font-size:13.5px; }
+.ds-anuncio-vazio{ margin-top:4px; font-size:13.5px; color:var(--ds-muted); }
+.ds-anuncio textarea{ display:block; width:100%; box-sizing:border-box; min-height:64px; margin-top:4px; border:1px solid var(--ds-line); border-radius:4px; padding:7px 10px; font:inherit; font-size:14px; font-weight:400; color:var(--ds-ink); resize:vertical; }

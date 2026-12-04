@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type LojaImagemProduto, type CatalogoProdutoExtra } from "../api";
 import { dialog } from "../ds/dialog";
 import { modeloDe } from "./useVisibilidade";
+import { Syn } from "../ds/Syn";
 
 // Modelo de um produto do catálogo: se o id é de um modelo AGRUPADO à mão (ex.: "cl1090-"), ele é o próprio modelo.
 export const modeloDoId = (id: string, agrupados?: Set<string>): string => (agrupados && agrupados.has(String(id).toLowerCase()) ? String(id).toLowerCase() : modeloDe(id));
@@ -73,37 +74,46 @@ export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[];
   );
 }
 
+// DESCRIÇÃO do modelo: para cada anúncio na loja (o avulso e o kit, quando há), mostra o que o catálogo JÁ exibe
+// (categoria e quadros de texto) e o texto a mais da Big (loja_produto_extra.texto, aparece como "Detalhes").
+// O vídeo é cuidado em "Fotos e vídeos"; o link antigo salvo aqui é preservado.
 export function DescricaoModelo({ modelo, agrupados }: { modelo: string; agrupados?: Set<string> }) {
   const [lista, setLista] = useState<CatalogoProdutoExtra[] | null>(null);
+  const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
-  useEffect(() => { api.catalogoProdutosExtra().then((r) => setLista(r.filter((p) => modeloDoId(p.id, agrupados) === modelo))).catch(() => setLista([])); }, [modelo]);
-  async function salvar(p: CatalogoProdutoExtra, texto: string, video: string) {
-    if (texto.trim() === (p.extra_texto || "").trim() && video.trim() === (p.extra_video || "").trim()) return;
-    try { await api.produtoExtraSalvar(p.id, video.trim(), texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto, extra_video: video.trim(), tem_video: x.tem_video || !!video.trim() } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
+  useEffect(() => {
+    api.catalogoProdutosExtra()
+      .then((r) => setLista(r.filter((p) => (p.modelo || modeloDoId(p.id, agrupados)) === modelo).sort((a, b) => Number(a.kit) - Number(b.kit))))
+      .catch((e) => setErro((e as Error).message || "Não consegui carregar a descrição."));
+  }, [modelo]);
+  async function salvar(p: CatalogoProdutoExtra, texto: string) {
+    if (texto.trim() === (p.extra_texto || "").trim()) return;
+    try { await api.produtoExtraSalvar(p.id, p.extra_video || "", texto); setLista((l) => (l || []).map((x) => (x.id === p.id ? { ...x, extra_texto: texto } : x))); setMsg("✓ Salvo"); setTimeout(() => setMsg(""), 2500); }
     catch (e) { dialog.erro("Não consegui salvar a descrição.", (e as Error).message); }
   }
+  if (erro) return <div className="gc-vazio">{erro}</div>;
   if (!lista) return <div className="gc-vazio">Carregando…</div>;
   if (!lista.length) return <div className="gc-vazio">Este modelo ainda não está no catálogo; a descrição fica disponível depois que ele aparece.</div>;
   return (
-    <div style={{ maxWidth: 760 }}>
+    <div style={{ maxWidth: 860 }}>
       {lista.map((p) => <LinhaExtra key={p.id} p={p} salvar={salvar} />)}
-      <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "Salva ao sair do campo. O vídeo e o texto aparecem no anúncio do produto no catálogo."}</div>
+      <div style={{ fontSize: 13, color: "var(--ds-muted)" }}>{msg || "O texto salva ao sair do campo e já vale no catálogo. Vídeos ficam em Fotos e vídeos."}</div>
     </div>
   );
 }
 
-// Um produto do modelo: link do vídeo (mp4) + texto do catálogo. Mesma gravação da antiga tela "Configurar catálogo › Vídeos e textos".
-function LinhaExtra({ p, salvar }: { p: CatalogoProdutoExtra; salvar: (p: CatalogoProdutoExtra, texto: string, video: string) => void }) {
-  const [video, setVideo] = useState(p.extra_video || "");
+function LinhaExtra({ p, salvar }: { p: CatalogoProdutoExtra; salvar: (p: CatalogoProdutoExtra, texto: string) => void }) {
   const [texto, setTexto] = useState(p.extra_texto || "");
-  const lb = { display: "block", fontSize: 12.5, fontWeight: 700, color: "var(--ds-muted)", marginBottom: 4 } as const;
+  const textos = p.textos || [];
   return (
-    <div style={{ marginBottom: 14 }}>
-      <label style={lb}>{p.nome} · {p.id}{p.kit ? " · kit" : ""}</label>
-      <input value={video} onChange={(e) => setVideo(e.target.value)} onBlur={() => salvar(p, texto, video)} placeholder="Link do vídeo (mp4): https://.../video.mp4"
-        style={{ width: "100%", height: 32, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 10px", font: "inherit", fontSize: 14, boxSizing: "border-box", marginBottom: 6 }} />
-      <textarea value={texto} onChange={(e) => setTexto(e.target.value)} onBlur={() => salvar(p, texto, video)} placeholder="Texto do catálogo para este produto (composição, cuidados, observações)…"
-        style={{ width: "100%", minHeight: 90, border: "1px solid #cfd7e3", borderRadius: 4, padding: "7px 10px", font: "inherit", fontSize: 14, resize: "vertical", boxSizing: "border-box" }} />
+    <div className="ds-anuncio">
+      <div className="ds-anuncio-top"><b>{p.nome}{p.kit ? " · kit" : ""}</b><span>No catálogo em: <b>{p.categoria || "—"}</b> <Syn /></span></div>
+      <div className="ds-anuncio-rot">Texto que o catálogo já mostra</div>
+      {textos.length ? <div className="ds-anuncio-textos">{textos.map(([t, v]) => <div key={t}><h5>{t}</h5>{v.split("\n").filter((x) => x.trim()).map((x, i) => <p key={i}>{x}</p>)}</div>)}</div>
+        : <div className="ds-anuncio-vazio">Este anúncio ainda não mostra nenhum texto.</div>}
+      <label className="ds-anuncio-rot">Texto a mais (aparece no catálogo como “Detalhes”)
+        <textarea value={texto} onChange={(e) => setTexto(e.target.value)} onBlur={() => salvar(p, texto)} placeholder="Composição, cuidados, observações… uma informação por linha" />
+      </label>
     </div>
   );
 }

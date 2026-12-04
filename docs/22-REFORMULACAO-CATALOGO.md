@@ -60,3 +60,27 @@ Nada é publicado nem migrado no servidor sem autorização do André.
 Resolvida (vale a recomendação). Categorias: usar as de hoje (vindas do grupo do Syntech) como base automática, com o painel configurando
 banner/ordem/visibilidade e permitindo criar categorias extras — ou passar a valer só o cadastro do painel.
 Recomendado: a primeira (nenhum produto fica sem categoria e nada precisa ser recadastrado).
+
+## Qualidade das fotografias (prioridade absoluta, dez/2026)
+
+Regras: preservar o original na máxima resolução; sem redução permanente, compressão agressiva, filtro ou IA; três níveis
+(vitrine, tela do produto, tela cheia com o original); zoom progressivo, arrastar, roda do mouse, dois dedos e passar de
+foto sem sair; não deformar nem cortar; carregar o original só quando o cliente ampliar; não contratar serviço sem autorização.
+
+Como estava (galeria da etapa 1): o original **não era enviado**; a maior cópia era 2000 px WebP 0,86 e a loja mostrava a de 900 px,
+sem zoom. Foto principal cortada (`cover`).
+
+Como fica: `url` = original; `media` até 1800 px (0,92); `mini` até 800 px (0,9). Limite por foto 60 MB (a Cloudflare limita o
+envio inteiro em torno de 100 MB). Formatos JPG, PNG e WebP (HEIC/TIFF não abrem no navegador).
+
+Medição (foto ALANA do catálogo, 2400 × 1868, 1759 KB): antes, cópia maior 2000 × 1557 (753 KB) e loja 900 × 701 (123 KB);
+depois, original idêntico byte a byte, tela 1800 × 1401 (870 KB), vitrine 800 × 623 (134 KB).
+
+Fotos antigas do catálogo (Cloudinary, 45 capas medidas): nenhuma passa de 2400 px; 19 têm até 1200 px. Para ganhar detalhe
+é preciso reenviar o arquivo da câmera pela galeria. Fotos publicadas na galeria antes desta correção não têm o original:
+usar "Substituir".
+
+Armazenamento: R2 atende (10 GB grátis por mês, sem cobrança de tráfego; depois cerca de US$ 0,015 por GB/mês). Cloudinary
+não é necessário.
+
+Pendente na loja nova: vitrine sem corte, fotos por cor na tela do produto e na ampliação, imagens responsivas (`srcset`).

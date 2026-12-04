@@ -129,7 +129,7 @@ visibilidade.get("/", async (c) => {
   try {
     const agrMod = new Set([...(await carregarAgrupa(c.env)).values()].map((v) => v.modelo.toLowerCase()));
     const chaveId = (id: string) => (agrMod.has(String(id).trim().toLowerCase()) ? String(id).trim().toLowerCase() : modeloDe(id));
-    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem").all<{ modelo: string }>()).results || []) ficha(chaveId(r.modelo)).foto = true;
+    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem UNION SELECT DISTINCT modelo FROM loja_midia WHERE tipo='foto' AND oculta=0").all<{ modelo: string }>()).results || []) ficha(chaveId(r.modelo)).foto = true;
     for (const r of (await c.env.DB.prepare("SELECT ref FROM loja_produto_extra WHERE COALESCE(texto,'') <> ''").all<{ ref: string }>()).results || []) ficha(chaveId(r.ref)).texto = true;
     for (const r of (await c.env.DB.prepare("SELECT modelo, categoria_id, colecao_id FROM catalogo_modelo").all<{ modelo: string; categoria_id: number | null; colecao_id: number | null }>()).results || []) { const f = ficha(String(r.modelo)); f.categoria_id = r.categoria_id; f.colecao_id = r.colecao_id; }
   } catch { /* tabelas novas ainda não existem: sem ficha */ }

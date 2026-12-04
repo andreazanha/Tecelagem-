@@ -64,7 +64,8 @@ export function useVisibilidade() {
   // LIBERAR um produto novo (aguardando configuração) para os catálogos de Representante e Cliente.
   async function liberar(g: GrupoModelo, aguardar = false) {
     const f = fichas[g.modelo];
-    const falta = [!f?.foto && "foto", !f?.texto && "descrição", !f?.categoria_id && "categoria", !f?.colecao_id && "coleção"].filter(Boolean) as string[];
+    // categoria vem do Syntech e coleção é opcional: não entram no aviso
+    const falta = [!f?.foto && "foto enviada aqui", !f?.texto && "texto a mais"].filter(Boolean) as string[];
     const ok = await dialog.confirmar(aguardar
       ? { titulo: `Voltar "${g.nome}" para aguardando?`, texto: "O modelo some dos catálogos de Representante e Cliente até ser liberado de novo.", okLabel: "Voltar a aguardar" }
       : { titulo: `Liberar "${g.nome}" nos catálogos?`, texto: (falta.length ? `A ficha ainda está incompleta (falta: ${falta.join(", ")}). ` : "") + "O modelo passa a aparecer nos catálogos de Representante e Cliente, conforme a visibilidade de cada variação.", okLabel: falta.length ? "Liberar mesmo assim" : "Liberar", perigo: falta.length > 0 });

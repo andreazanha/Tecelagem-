@@ -26,13 +26,17 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const pend = ehPendente(g);
   const aguarda = ehAguardando(g);
   const f = v.fichas[g.modelo];
-  const checks: [string, boolean][] = [["Foto do modelo", !!f?.foto], ["Descrição comercial", !!f?.texto], ["Categoria", !!f?.categoria_id], ["Coleção", !!f?.colecao_id]];
-  const completa = checks.every(([, ok]) => ok);
   const status = pend ? "Pendente · código fora do padrão" : aguarda ? "Aguardando configuração · não aparece nos catálogos" : sit === "publico" ? "Liberado nos catálogos" : sit === "misto" ? "Visibilidade parcial" : "Restrito · só Interno";
   const Item = ({ id, nome, ck }: { id: Sec; nome: string; ck?: "ok" | "pe" }) => (
     <button type="button" className={sec === id ? "on" : ""} onClick={() => { if (id !== sec) seguro(() => setSec(id)); }}>{nome}{ck ? <span className={"ck " + ck}>{ck === "ok" ? "✓" : "!"}</span> : null}</button>
   );
   const prodsMod = prodsDoModelo(fotos.prods, g.modelo, v.agrupados);
+  // Conta o que o catálogo JÁ mostra (foto, texto e categoria vindos do Syntech/catálogo), não só o que foi digitado aqui.
+  const temFoto = !!f?.foto || prodsMod.some((p) => !!p.foto);
+  const temTexto = !!f?.texto || prodsMod.some((p) => p.texto_catalogo);
+  const temCategoria = !!f?.categoria_id || prodsMod.some((p) => p.categoria !== "Outros");
+  const checks: [string, boolean][] = [["Foto do modelo", temFoto], ["Descrição comercial", temTexto], ["Categoria", temCategoria]];
+  const completa = checks.every(([, ok]) => ok);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <div className="gc-win" role="dialog" aria-label={"Configurar " + g.nome}>
@@ -40,9 +44,9 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
         <div className="gc-wm">
           <div className="gc-nav">
             <Item id="pub" nome="Publicação" ck={aguarda || pend ? "pe" : "ok"} />
-            <Item id="fotos" nome="Fotos e vídeos" ck={f?.foto ? "ok" : "pe"} />
+            <Item id="fotos" nome="Fotos e vídeos" ck={temFoto ? "ok" : "pe"} />
             <Item id="var" nome="Tamanhos e variações" ck="ok" />
-            <Item id="desc" nome="Descrição" ck={f?.texto && f?.categoria_id ? "ok" : "pe"} />
+            <Item id="desc" nome="Descrição" ck={temTexto && temCategoria ? "ok" : "pe"} />
             <Item id="vis" nome="Visibilidade" ck={sit === "misto" ? "pe" : "ok"} />
             <Item id="dados" nome="Dados gerais" ck="ok" />
             <hr />
@@ -82,17 +86,19 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
               </table>
             </>)}
             {sec === "desc" && (<>
-              <div className="ds-seclab">Categoria e coleção</div>
+              <div className="ds-seclab">Descrição comercial</div>
+              <DescricaoModelo modelo={g.modelo} agrupados={v.agrupados} />
+              <div className="ds-seclab" style={{ marginTop: 22 }}>Categoria e coleção criadas no painel (opcional)</div>
+              <div className="gc-rule">A categoria que o catálogo usa hoje vem do Syntech (aparece acima, em cada anúncio). Estas são <b>extras</b>, criadas em Categorias e coleções, e passam a aparecer ao cliente na loja nova.</div>
+              {!v.categorias.length && !v.colecoes.length ? <div className="gc-vazio">Você ainda não criou nenhuma categoria ou coleção. Crie na aba <b>Categorias e coleções</b> e elas aparecem aqui para escolher.</div> : (
               <div style={{ display: "flex", gap: 14, marginBottom: 18, flexWrap: "wrap" }}>
                 <label style={{ fontSize: 13, fontWeight: 700, color: "var(--ds-muted)" }}>Categoria<br />
                   <select style={{ ...sel, minWidth: 220 }} value={f?.categoria_id ?? ""} onChange={(e) => v.salvarCfg(g.modelo, e.target.value ? Number(e.target.value) : null, f?.colecao_id ?? null)}>
-                    <option value="">— escolher —</option>{v.categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+                    <option value="">{v.categorias.length ? "— nenhuma —" : "nenhuma criada ainda"}</option>{v.categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
                 <label style={{ fontSize: 13, fontWeight: 700, color: "var(--ds-muted)" }}>Coleção<br />
                   <select style={{ ...sel, minWidth: 220 }} value={f?.colecao_id ?? ""} onChange={(e) => v.salvarCfg(g.modelo, f?.categoria_id ?? null, e.target.value ? Number(e.target.value) : null)}>
-                    <option value="">— escolher —</option>{v.colecoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
-              </div>
-              <div className="ds-seclab">Descrição comercial</div>
-              <DescricaoModelo modelo={g.modelo} agrupados={v.agrupados} />
+                    <option value="">{v.colecoes.length ? "— nenhuma —" : "nenhuma criada ainda"}</option>{v.colecoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+              </div>)}
             </>)}
             {sec === "vis" && (<>
               <div className="ds-seclab">Visibilidade por variação</div>

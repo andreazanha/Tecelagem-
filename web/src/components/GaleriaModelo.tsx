@@ -5,23 +5,30 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GaleriaProduto, type Midia, type LojaImagemProduto } from "../api";
 import { dialog } from "../ds/dialog";
 import { FotosModelo, nomeAnuncio } from "./ModeloCampos";
-import { reduzirImagem } from "../imagem";
+import { reduzirImagem, medidas } from "../imagem";
 
 type Item = Midia & { k: string };
 let seq = 0;
 const comChave = (m: Midia): Item => ({ ...m, k: "m" + ++seq });
 const semChave = (l: Item[]) => l.map(({ k: _k, ...m }) => m);
 
-// Gera no próprio computador as 3 versões da foto (grande, média e pequena), sem cortar nem esticar.
-async function versoes(arquivo: File): Promise<{ url: string; media: string; mini: string }> {
+// A foto ORIGINAL é guardada exatamente como veio (url). As outras duas são cópias para exibir:
+// "media" (tela do produto, até 1800 px) e "mini" (vitrine e miniaturas, até 800 px). Foto já pequena usa a própria original.
+const PEQUENA = 1600; // abaixo disso o zoom mostra pouco detalhe: avisa
+async function versoes(arquivo: File): Promise<{ url: string; media: string; mini: string; aviso: string }> {
   if (!/^image\/(jpeg|png|webp|gif)$/.test(arquivo.type)) throw new Error(`"${arquivo.name}" não é uma foto JPG, PNG ou WebP.`);
-  const sobe = async (lado: number, q: number) => {
-    const r = await api.lojaImagemUpload(await reduzirImagem(arquivo, lado, q));
+  if (arquivo.size > 60 * 1024 * 1024) throw new Error(`"${arquivo.name}" passa de 60 MB.`);
+  const sobe = async (f: File) => {
+    const r = await api.lojaImagemUpload(f);
     if (!r.ok || !r.url) throw new Error(r.error || "Não consegui enviar a foto.");
     return r.url;
   };
-  if (arquivo.type === "image/gif") return { url: await sobe(0, 1), media: "", mini: "" };
-  return { url: await sobe(2000, 0.86), media: await sobe(900, 0.84), mini: await sobe(400, 0.8) };
+  const url = await sobe(arquivo);
+  if (arquivo.type === "image/gif") return { url, media: "", mini: "", aviso: "" };
+  const { w, h } = await medidas(arquivo), lado = Math.max(w, h);
+  const media = lado > 1800 || arquivo.size > 900 * 1024 ? await sobe(await reduzirImagem(arquivo, 1800, 0.92)) : "";
+  const mini = lado > 800 || arquivo.size > 300 * 1024 ? await sobe(await reduzirImagem(arquivo, 800, 0.9)) : "";
+  return { url, media, mini, aviso: lado < PEQUENA ? `${arquivo.name}: ${w} × ${h}` : "" };
 }
 
 export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: LojaImagemProduto[]; recarregar: () => void; onSujo?: (sujo: boolean) => void }) {
@@ -87,17 +94,19 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
     if (!lista.length || !g) return;
     const cabem = g.max.fotos - conta("foto");
     if (cabem <= 0) { dialog.erro("Limite de fotos", `São no máximo ${g.max.fotos} fotos por produto.`); return; }
-    const falhas: string[] = [];
+    const falhas: string[] = [], pequenas: string[] = [];
     const usar = lista.slice(0, cabem), destino = cor;
     for (let n = 0; n < usar.length; n++) {
       setBusy(`Enviando foto ${n + 1} de ${usar.length}…`);
-      try { const v = await versoes(usar[n]); setItens((l) => [...l, comChave({ cor: destino, tipo: "foto", oculta: false, ...v })]); }
+      try { const { aviso, ...v } = await versoes(usar[n]); if (aviso) pequenas.push(aviso); setItens((l) => [...l, comChave({ cor: destino, tipo: "foto", oculta: false, ...v })]); }
       catch (e) { falhas.push((e as Error).message); }
     }
     setBusy("");
     if (lista.length > cabem) falhas.push(`${lista.length - cabem} foto(s) ficaram de fora: o limite é ${g.max.fotos}.`);
     if (falhas.length) dialog.erro("Algumas fotos não foram enviadas", falhas.join("\n"));
+    else if (pequenas.length) avisarPequenas(pequenas);
   }
+  const avisarPequenas = (l: string[]) => dialog.avisar("Foto pequena para zoom", `A foto foi guardada como veio, mas tem pouca resolução, então o zoom mostra pouco detalhe do tricô. Se tiver o arquivo original da câmera, use "Substituir".\n${l.join("\n")}`);
   function podeVideo() {
     if (g && conta("video") >= g.max.videos) { dialog.erro("Limite de vídeos", `São no máximo ${g.max.videos} vídeos por produto.`); return false; }
     return true;
@@ -121,7 +130,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
     setBusy("Enviando…");
     try {
       if (item.tipo === "video") { const r = await api.lojaVideoUpload(f); if (!r.ok || !r.url) throw new Error(r.error || ""); muda(k, { url: r.url }); }
-      else muda(k, await versoes(f));
+      else { const { aviso, ...v } = await versoes(f); muda(k, v); if (aviso) avisarPequenas([aviso]); }
     } catch (e) { dialog.erro("Não consegui substituir.", (e as Error).message); }
     finally { setBusy(""); }
   }
@@ -206,7 +215,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
             <div className={"ds-gal-solta" + (sobre ? " on" : "")} onClick={() => !busy && enviar.current?.click()}
               onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setSobre(true); } }} onDragLeave={() => setSobre(false)}
               onDrop={(e) => { setSobre(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); if (!busy) enviarFotos([...e.dataTransfer.files]); }}>
-              {busy || "Solte várias fotos aqui ou clique para escolher. O sistema cria sozinho as versões leves."}
+              {busy || "Solte várias fotos aqui ou clique para escolher. Envie o arquivo original da câmera: ele é guardado inteiro, e o sistema cria sozinho as cópias leves."}
             </div>
             <input ref={enviar} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { const l = [...(e.target.files || [])]; e.target.value = ""; enviarFotos(l); }} />
             <input ref={video} type="file" accept="video/mp4" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) enviarVideo(f); }} />
