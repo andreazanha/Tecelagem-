@@ -15,7 +15,6 @@
   function montarNovo(){
     var VT = D.vitrine || {inicio:[], categorias:[], nomes:[], de:{}};
     var $ = function(id){ return document.getElementById(id); };
-    var LINK_REP=false; try{ LINK_REP=!!new URLSearchParams(location.search).get("r"); }catch(e){}
     var LISTA=[], ORIGEM={hash:"#/", nome:"Início"}, BASE="#/", FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""}, CAT_ATUAL="", MIDIA=0, rolagem={};
     var SV={
       lupa:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', conta:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -272,8 +271,6 @@
     }
     window.addEventListener("hashchange",rota);
     campo.addEventListener("input",function(){ if($("modal").classList.contains("show")){ fecharProduto(); history.replaceState(null,"",location.pathname+location.search+"#/"); rotaAtual="#/"; desenhar(); } window.scrollTo(0,0); });
-    // link de representante: NENHUM botão de WhatsApp (nem da Big, nem dele)
-    if(LINK_REP){ ligarWhatsApp=function(){ var f=$("waFloat"); if(f) f.remove(); }; var cb=$("cbFalar"); if(cb) cb.remove(); }
 
     // primeira exibição: depois que o resto da loja terminou de iniciar
     setTimeout(function(){ rotaAtual=location.hash||"#/"; if(/^#\/p\//.test(location.hash)){ rotaAtual=""; rota(); } },0);
