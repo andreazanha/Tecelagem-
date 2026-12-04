@@ -1,0 +1,62 @@
+# Reformulação do catálogo digital — diagnóstico e plano
+
+> Situação: **aguardando aprovação das propostas visuais**. Nada do catálogo foi alterado.
+> Propostas (locais, fora do deploy): `prototipo/catalogo-novo-1-inicio` … `catalogo-novo-5-admin` (`.html` e `.png`).
+> Nas propostas, nomes e fotos são reais; preços, quantidades, textos e "lançamentos/destaques" são exemplo.
+
+## 1. Como é hoje (conferido no código e no catálogo publicado)
+
+- Tudo em `site/loja.html` (~373 KB, 4,2 mil linhas): vitrine, login, carrinho e área do representante no mesmo arquivo.
+- Uma página só. Clicar na categoria **rola** até a seção. Não existe endereço de categoria nem de produto.
+- Categorias vêm fixas no código (`SECOES`: Pronta Entrega, Polisoft, Soft, Natal, Edição Limitada, Outros),
+  derivadas do **grupo do Syntech** e do código `ED`. As categorias do painel (`catalogo_categoria`) **não são usadas pela loja**.
+- 41 produtos públicos (26 modelos + 15 kits), na ordem alfabética. Sem lançamentos nem destaques.
+- **Uma foto por produto.** Nas cores, 522 de 528 imagens são **amostras do fio** (não fotos do produto);
+  só 6 são próprias. 34 produtos têm um vídeo (vários em `.mov`).
+- Busca só pelo **nome** (o campo promete cor e referência). Sem filtros nem ordenação.
+- No celular o **banner é escondido**.
+- Produto abre em janela sem anterior/próximo; fechar perde o que não foi adicionado.
+- Botão de WhatsApp aparece em todos os modos; no link "somente consulta" é trocado pelo número do representante.
+- Imagens: Cloudinary (a maioria, vinda do cadastro antigo `catalogo/main`, lido a cada abertura), R2 (uploads novos,
+  até 12 MB, **sem miniatura nem conversão**) e algumas do Syntech. Amostra de cor com ~2 MB; a mesma foto
+  redimensionada pelo Cloudinary fica entre 50 e 110 KB.
+- Página publicada: ~508 KB (104 KB comprimida), com todos os produtos dentro e sem cache.
+- Segurança a corrigir junto: envio/gravação de fotos e banners aceita quem tem a tela "pedidos"
+  (`integracao.ts`, rotas `loja-imagem*` e `banner*`); o painel é só do administrador.
+
+## 2. O que será reaproveitado / o que é novo
+
+| Reaproveita | Novo |
+|---|---|
+| `gerarCatalogoSite` (produtos, preços, estoque, kits, visibilidade) | Tabela de mídias do produto (várias por modelo e por cor: ordem, principal, oculta, tipo) |
+| `loja_imagem` e `loja_produto_extra` (migrados para a tabela nova, sem recadastrar) | Configuração das seções da página inicial (ligar, ordenar, escolher produtos) |
+| Banners (`config.loja_banners`, já com imagem de celular no formato) | Banner e dados por categoria (computador, celular, título, descrição, link, ordem, visibilidade) |
+| `catalogo_categoria`/`catalogo_modelo` | Endereços `/categoria/...` e `/produto/...` (precisa de rota no Worker) |
+| Carrinho, reserva, login, links do representante, conferência | Miniaturas geradas no painel antes do envio |
+
+⚠️ Rotas novas não podem começar com `/r` (hoje todo caminho com `/r` abre o portal do representante).
+
+## 3. Fotos: limite e custo
+
+- Proposta: **até 30 fotos e 3 vídeos por produto** (vídeo MP4 até 60 MB), carregados sob demanda ao abrir o produto.
+- O painel gera 3 tamanhos (≈400, 900 e 2000 px, WebP) no próprio computador antes de enviar: sem serviço novo.
+- R2 (já usado): estimativa de ~20 MB por produto cheio de fotos; 100 produtos ≈ 2 GB. Referência da Cloudflare:
+  10 GB grátis, depois ~US$ 0,015 por GB/mês, sem cobrança de saída. Confirmar na conta.
+- Cloudinary: as fotos atuais continuam onde estão. O plano da conta não é conhecido; conferir o limite de uso.
+
+## 4. Etapas depois da aprovação
+
+1. Base: mídias do produto, migração das fotos atuais, permissões das rotas.
+2. Painel: Fotos e vídeos; banners; página inicial; categorias.
+3. Loja: cabeçalho, página inicial, páginas de categoria com busca/filtros/ordem.
+4. Loja: tela de produto (galeria por cor, anterior/próximo, compartilhar, botão fixo).
+5. Regra do link do representante: **sem botão de WhatsApp** em nenhuma tela, sem trocar pelo do representante.
+6. Testes (preço, estoque, reserva, kits, exclusivos, consulta/pedido, conferência do representante, celular).
+
+Nada é publicado nem migrado no servidor sem autorização do André.
+
+## 5. Decisão pendente
+
+Categorias: usar as de hoje (vindas do grupo do Syntech) como base automática, com o painel configurando
+banner/ordem/visibilidade e permitindo criar categorias extras — ou passar a valer só o cadastro do painel.
+Recomendado: a primeira (nenhum produto fica sem categoria e nada precisa ser recadastrado).

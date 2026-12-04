@@ -1198,19 +1198,91 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 <div id="entrada" style="position:fixed;inset:0;z-index:999;background:rgba(44,39,33,.55);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;padding:18px">
   <div style="background:#fff;border-radius:18px;max-width:420px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.25);overflow:hidden;position:relative">
     <button type="button" id="entFechar" aria-label="Fechar e ver o catálogo" title="Fechar" style="position:absolute;top:10px;right:10px;z-index:2;width:34px;height:34px;border:0;border-radius:50%;background:#f1ece3;color:#6b6358;font-size:16px;line-height:1;cursor:pointer;display:none;align-items:center;justify-content:center">✕</button>
-    <div style="padding:26px 24px 8px;text-align:center">
+    <div class="ac-marca" style="padding:26px 24px 8px;text-align:center">
       <div style="font-family:'Cormorant Garamond',Georgia,serif;font-size:26px;font-weight:700;letter-spacing:.02em;color:#2c2721">BIG TRICOT</div>
       <div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#ad5033;margin-top:2px">Catálogo de atacado</div>
     </div>
     <div style="padding:14px 24px 24px">
+      <style>
+#entrada .ac-rot{display:block;font-size:15px;font-weight:600;color:#2c2721;margin:10px 0 5px}
+#entrada .ac-campo{display:block;width:100%;box-sizing:border-box;height:52px;padding:0 14px;border:1.5px solid #cfc8ba;border-radius:12px;font-size:18px;background:#fff;color:#2c2721}
+#entrada .ac-campo:focus{outline:0;border-color:#ad5033}
+#entrada .ac-manter{display:flex;gap:11px;align-items:flex-start;margin:13px 0;font-size:15px;line-height:1.3;color:#2c2721;cursor:pointer;text-align:left}
+#entrada .ac-manter input{width:24px;height:24px;margin:0;flex:0 0 auto;accent-color:#ad5033}
+#entrada .ac-manter small{display:block;color:#7b7365;font-size:12.5px;margin-top:2px}
+#entrada .ac-bt{display:flex;width:100%;box-sizing:border-box;min-height:52px;align-items:center;justify-content:center;gap:10px;border-radius:12px;font-size:17px;font-weight:700;cursor:pointer;border:2px solid #ad5033;background:#ad5033;color:#fff;margin-top:8px;font-family:inherit}
+#entrada .ac-bt.linha{background:#fff;color:#ad5033}
+#entrada .ac-bt.zap{background:#11784a;border-color:#11784a;min-height:60px;font-size:18px}
+#entrada .ac-bt.zapl{background:#fff;border-color:#11784a;color:#11784a}
+#entrada .ac-bt.claro{background:#f3efe7;border:1px solid #d6d0c4;color:#2c2721}
+#entrada .ac-bt:disabled{opacity:.6;cursor:default}
+#entrada .ac-ou{display:flex;align-items:center;gap:10px;color:#7b7365;font-size:13px;margin:12px 0 2px}
+#entrada .ac-ou:before,#entrada .ac-ou:after{content:"";flex:1;height:1px;background:#ddd6c8}
+#entrada .ac-lk{display:block;margin:12px auto 0;background:none;border:0;color:#5f584e;font-size:15px;text-decoration:underline;cursor:pointer;padding:6px;font-family:inherit}
+#entrada .ac-volta{background:none;border:0;color:#5f584e;font-size:16px;font-weight:600;cursor:pointer;padding:4px 0 10px;font-family:inherit}
+#entrada .ac-tit{font-size:22px;font-weight:700;color:#2c2721;margin:0 0 6px}
+#entrada .ac-txt{font-size:15.5px;line-height:1.45;color:#4d473f;margin:0 0 4px}
+#entrada .ac-msg{font-size:15px;line-height:1.35;margin:8px 0 0;color:#8f2f18}
+#entrada .ac-msg:empty{display:none}
+#entrada .ac-casas{position:relative;display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin:14px 0 4px}
+#entrada .ac-casas span{height:56px;border:1.5px solid #cfc8ba;border-radius:10px;font-size:27px;font-weight:700;display:flex;align-items:center;justify-content:center;color:#2c2721}
+#entrada .ac-casas span.cur{border:2px solid #ad5033}
+#entrada .ac-casas input{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color:transparent;caret-color:transparent;font-size:24px;padding:0;margin:0;outline:0}
+#entrada .ac-casas input::selection{background:transparent}
+#entrada .ac-espera{text-align:center;font-size:15px;color:#7b7365;margin-top:14px;min-height:24px}
+#entrada .ac-caixa{background:#f7f4ee;border-radius:10px;padding:12px;font-size:14.5px;line-height:1.4;color:#4d473f;margin-top:16px}
+#entrada ol{margin:6px 0 8px;padding-left:22px;font-size:15.5px;line-height:1.45;color:#4d473f}
+@media (max-width:520px){
+ #entrada{padding:0!important;align-items:stretch!important}
+ #entrada>div{max-width:none!important;border-radius:0!important;overflow:auto!important;min-height:100%}
+ #entrada.ac-sub .ac-marca{display:none}
+ #entrada.ac-sub>div>div:not(.ac-marca){padding-top:18px!important}
+}
+</style>
       <div id="entView">
-        <label style="display:block;font-size:14px;color:#5f584e;margin-bottom:6px">Entre com o CNPJ e a senha da sua loja</label>
-        <input id="entCnpj" type="text" inputmode="numeric" autocomplete="username" placeholder="CNPJ" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px">
-        <input id="entSenha" type="password" autocomplete="current-password" placeholder="Senha" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px;margin-top:8px">
-        <div id="entMsg" style="font-size:13px;min-height:1px;margin:8px 0;line-height:1.35"></div>
-        <button id="entBtn" style="width:100%;padding:14px;border:0;border-radius:12px;background:#ad5033;color:#fff;font-size:16px;font-weight:600;cursor:pointer">Entrar</button>
-        <div style="text-align:center;margin-top:10px"><button type="button" id="entEsqueci" style="background:none;border:0;color:#8a8073;font-size:13px;cursor:pointer;text-decoration:underline">Esqueci a senha</button></div>
-        <div style="text-align:center;margin-top:12px;font-size:13.5px;color:#5f584e">Ainda não é cliente?<br><button type="button" id="irCad" style="margin-top:4px;background:none;border:0;color:#ad5033;font-weight:700;font-size:14px;cursor:pointer;text-decoration:underline">Cadastrar minha loja</button></div>
+        <label class="ac-rot" for="entCnpj">CNPJ ou CPF</label><input id="entCnpj" class="ac-campo" type="text" inputmode="numeric" autocomplete="username" placeholder="Digite os números">
+        <label class="ac-rot" for="entSenha">Senha</label>
+        <input id="entSenha" class="ac-campo" type="password" autocomplete="current-password" placeholder="Sua senha">
+        <label class="ac-manter"><input type="checkbox" id="entManter" checked><span>Manter conectado neste aparelho<small>Por 30 dias. Desmarque se o aparelho for usado por outras pessoas.</small></span></label>
+        <div id="entMsg" style="font-size:14px;min-height:1px;margin:6px 0 0;line-height:1.35"></div>
+        <button type="button" id="entBtn" class="ac-bt">Entrar</button>
+        <div id="entWppBloco" style="display:none">
+          <div class="ac-ou"><span>ou, sem senha</span></div>
+          <button type="button" id="entWpp" class="ac-bt zap"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3L3 21z"/><path d="M9 9c0 3.5 2.5 6 6 6l1-1.6-2.2-1-.9 1c-1.2-.5-2-1.3-2.4-2.4l1-.9-1-2.1L9 9z"/></svg><span>Entrar pelo WhatsApp</span></button>
+        </div>
+        <div id="entWppFora" class="ac-caixa" style="display:none;margin-top:10px">A entrada pelo WhatsApp está indisponível agora. Entre com a sua senha ou fale com a Big Tricot.</div>
+        <button type="button" id="entEsqueci" class="ac-lk">Esqueci minha senha</button>
+        <div style="text-align:center;margin-top:10px;font-size:13.5px;color:#5f584e">Ainda não é cliente?<br><button type="button" id="irCad" style="margin-top:4px;background:none;border:0;color:#ad5033;font-weight:700;font-size:14px;cursor:pointer;text-decoration:underline">Cadastrar minha loja</button></div>
+      </div>
+      <div id="wppView" style="display:none">
+        <button type="button" class="ac-volta" data-ac="inicio">&#8592; Voltar</button>
+        <div class="ac-tit" id="wppTit">Entrar pelo WhatsApp</div>
+        <div class="ac-txt" id="wppTxt"></div>
+        <label class="ac-rot" for="wppCnpj">CNPJ ou CPF</label><input id="wppCnpj" class="ac-campo" type="text" inputmode="numeric" autocomplete="username" placeholder="Digite os números">
+        <div id="wppManterBloco"><label class="ac-manter"><input type="checkbox" id="wppManter" checked><span>Manter conectado neste aparelho<small>Por 30 dias. Desmarque se o aparelho for usado por outras pessoas.</small></span></label></div>
+        <div id="wppMsg" class="ac-msg"></div>
+        <button type="button" id="wppBtn" class="ac-bt zap"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3L3 21z"/><path d="M9 9c0 3.5 2.5 6 6 6l1-1.6-2.2-1-.9 1c-1.2-.5-2-1.3-2.4-2.4l1-.9-1-2.1L9 9z"/></svg><span>Receber código</span></button>
+      </div>
+      <div id="codView" style="display:none">
+        <button type="button" class="ac-volta" data-ac="inicio">&#8592; Voltar</button>
+        <div class="ac-tit">Digite o código</div>
+        <div class="ac-txt">Se este CNPJ tiver acesso, o código chegou no WhatsApp do cadastro. Ele vale por 5 minutos.</div>
+        <div class="ac-casas"><span></span><span></span><span></span><span></span><span></span><span></span><input id="codInp" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="Código de 6 números"></div>
+        <div id="codMsg" class="ac-msg"></div>
+        <button type="button" id="codColar" class="ac-bt claro">Colar código</button>
+        <button type="button" id="codBtn" class="ac-bt">Confirmar</button>
+        <div class="ac-espera"><span id="codEspera"></span><button type="button" id="codOutro" class="ac-lk" style="display:none;margin:0 auto">Pedir outro código</button></div>
+        <button type="button" id="codNao" class="ac-lk" style="margin-top:6px">Não recebi o código</button>
+      </div>
+      <div id="ajudaView" style="display:none">
+        <button type="button" class="ac-volta" data-ac="codigo">&#8592; Voltar</button>
+        <div class="ac-tit">Não chegou?</div>
+        <ol><li>Abra o WhatsApp do número da sua loja.</li><li>Confira se o CNPJ foi digitado certo.</li><li>Espere um minuto e peça outro código.</li></ol>
+        <button type="button" id="ajudaOutro" class="ac-bt">Pedir outro código</button>
+        <div id="ajudaMsg" class="ac-msg"></div>
+        <div class="ac-caixa">Trocou de número ou não tem WhatsApp no cadastro? A Big Tricot atualiza para você.</div>
+        <button type="button" id="ajudaFalar" class="ac-bt zapl"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l1.7-5A8.5 8.5 0 1 1 8 19.3L3 21z"/><path d="M9 9c0 3.5 2.5 6 6 6l1-1.6-2.2-1-.9 1c-1.2-.5-2-1.3-2.4-2.4l1-.9-1-2.1L9 9z"/></svg><span>Falar com a Big Tricot</span></button>
+        <button type="button" class="ac-lk" data-ac="inicio">Entrar com a senha</button>
       </div>
       <div id="repView" style="display:none">
         <div style="font-weight:700;font-size:17px;color:#2c2721;margin-bottom:2px">Área do Representante</div>
@@ -1223,13 +1295,14 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         <button type="button" id="repVoltar" style="width:100%;margin-top:8px;background:none;border:0;color:#8a8073;font-size:13px;cursor:pointer">← Voltar</button>
       </div>
       <div id="senhaView" style="display:none">
-        <div style="font-weight:700;font-size:17px;color:#2c2721;margin-bottom:2px">Crie sua senha</div>
-        <div id="senhaQuem" style="font-size:13px;color:#8a8073;margin-bottom:12px"></div>
-        <input id="snNova" type="password" autocomplete="new-password" placeholder="Nova senha (mín. 4)" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px">
+        <div style="font-weight:700;font-size:21px;color:#2c2721;margin-bottom:6px;padding-right:36px">Crie sua senha</div>
+        <div id="senhaQuem" style="font-size:15.5px;line-height:1.45;color:#4d463d;margin-bottom:14px"></div>
+        <input id="snNova" type="password" autocomplete="new-password" placeholder="Nova senha (mín. 8)" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px">
         <input id="snConf" type="password" autocomplete="new-password" placeholder="Repita a senha" style="display:block;width:100%;box-sizing:border-box;padding:13px;border:1px solid #d6d0c4;border-radius:12px;font-size:16px;margin-top:8px">
-        <div id="snMsg" style="font-size:13px;min-height:1px;margin:8px 0;line-height:1.35"></div>
+        <div id="snManterBloco" style="display:none"><label class="ac-manter"><input type="checkbox" id="snManter" checked><span>Manter conectado neste aparelho<small>Por 30 dias. Desmarque se o aparelho for usado por outras pessoas.</small></span></label></div>
+        <div id="snMsg" style="font-size:15px;min-height:1px;margin:8px 0;line-height:1.4"></div>
         <button id="snBtn" style="width:100%;padding:14px;border:0;border-radius:12px;background:#ad5033;color:#fff;font-size:16px;font-weight:600;cursor:pointer">Salvar e entrar</button>
-        <button type="button" id="snVoltar" style="width:100%;margin-top:8px;background:none;border:0;color:#8a8073;font-size:13px;cursor:pointer">← Voltar para o login</button>
+        <button type="button" id="snVoltar" style="width:100%;margin-top:8px;background:none;border:0;color:#5f574d;font-size:15px;padding:8px;cursor:pointer">← Voltar para o login</button>
       </div>
       <div id="cadView" style="display:none">
         <div style="font-weight:700;font-size:17px;color:#2c2721;margin-bottom:2px">Cadastrar minha loja</div>
@@ -1264,8 +1337,13 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // app ("Visualização") que NÃO guarda cookie, o fechamento caía em "sessão expirou" mesmo logado.
   // Solução: ao entrar, a loja guarda o "crachá" (token) no aparelho e o manda no cabeçalho
   // X-Loja-Sessao em TODA chamada /api/loja/*. O backend aceita cookie OU esse cabeçalho.
-  function lojaTok(){ try{ return localStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
-  function setLojaTok(t){ try{ if(t) localStorage.setItem("bt_loja_tok", t); else localStorage.removeItem("bt_loja_tok"); }catch(e){} }
+  function lojaTokCurto(){ try{ if(window.__SIM__||window.__CAT_INTERNO__||window.__REP_PORTAL__) return ""; return sessionStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
+  function lojaTok(){ var s=lojaTokCurto(); if(s) return s; try{ return localStorage.getItem("bt_loja_tok")||""; }catch(e){ return ""; } }
+  function setLojaTok(t, curto){
+    try{ sessionStorage.removeItem("bt_loja_tok"); }catch(e){}
+    if(t && curto && !window.__SIM__){ try{ sessionStorage.setItem("bt_loja_tok", t); localStorage.removeItem("bt_loja_tok"); return; }catch(e){} }
+    try{ if(t) localStorage.setItem("bt_loja_tok", t); else localStorage.removeItem("bt_loja_tok"); }catch(e){}
+  }
   (function(){
     if(window.__ftpLoja) return; window.__ftpLoja=1;
     // Liga o fetch nativo ao window (fetch exige isso; sem bind, chamada "fetch(...)" em modo
@@ -2606,6 +2684,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var fx=document.getElementById("entFechar"); if(fx) fx.style.display=ehPortalRep()?"none":"flex";
     var inp=document.getElementById("entCnpj"); if(inp && !inp.value) inp.value=cnpjSalvo();
     setTimeout(function(){ try{ inp.focus(); }catch(e){} },50);
+    try{ verWpp(); }catch(e){}
   }
   // Fecha o login e deixa o cliente navegar pelo catálogo (sem logar).
   function fecharEntrada(){ var ov=document.getElementById("entrada"); if(ov) ov.style.display="none"; document.body.style.overflow=""; var cs=cliSalvo(); mostrarSaudacao(cs&&cs.nome?cs.nome:""); }
@@ -2623,11 +2702,12 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(dig.length<11){ msg.style.color="#b91c1c"; msg.textContent="Digite o CNPJ (ou CPF) da sua loja."; return; }
     if(!senha){ msg.style.color="#b91c1c"; msg.textContent="Digite sua senha."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Entrando…";
-    fetch("/api/loja/entrar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:cnpj,senha:senha})})
+    var manter=MANTER;
+    fetch("/api/loja/entrar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:cnpj,senha:senha,manter:manter,aparelho:aparelho()})})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){
         btn.disabled=false; btn.textContent="Entrar";
-        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); }
+        if(res.ok && res.j.ok){ if(res.j.sessao) setLojaTok(res.j.sessao, !manter); esquecerPendente(); aplicarSessao(res.j.nome, res.j.regiao, res.j.liberado, res.j.cnpj||cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); }
         else if(res.j.erro==="credenciais_invalidas"){ msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"CNPJ ou senha incorretos. Se é sua primeira vez, cadastre sua loja abaixo 👇"; }
         else if(res.j.erro==="sem_senha"){ msg.style.color="#b91c1c"; msg.innerHTML="Seu acesso ainda não tem senha. Abra o <b>link que a Big Tricot te enviou</b> para criar sua senha."; }
         else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui entrar. Confira o CNPJ e a senha."; }
@@ -2641,6 +2721,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   var TOKEN_ACESSO="", TOKEN_REP="", TROCA_REP=false;
   function mostrarCriarSenha(nome, cnpjMascara){
     MODO_ESQUECI=false;   // fluxo por token/criação: não é redefinição self-service
+    AUTORIZACAO=""; esconderAcesso(); document.getElementById("snManterBloco").style.display="none";
     document.getElementById("entView").style.display="none";
     document.getElementById("cadView").style.display="none";
     document.getElementById("repView").style.display="none";
@@ -2658,6 +2739,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     msg.textContent=""; btn.disabled=true; btn.textContent="Salvando…";
     // Definir senha só pelo LINK (token) do 1º acesso, ou logado (sessão) trocando a própria senha.
     // Não existe mais o modo "redefinir só pelo CNPJ/e-mail sem token" (removido por segurança).
+    if(AUTORIZACAO){ salvarSenhaDoCodigo(nova); return; }
     var ehRep = !!TOKEN_REP || TROCA_REP;
     var url = ehRep ? "/api/loja/rep-definir-senha" : "/api/loja/definir-senha";
     var body = ehRep ? (TOKEN_REP ? {token:TOKEN_REP, nova:nova} : {nova:nova}) : (TOKEN_ACESSO ? {token:TOKEN_ACESSO, nova:nova} : {cnpj:cnpjSalvo(), nova:nova});
@@ -2702,7 +2784,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   // ── REPRESENTANTE (R1): login + carteira ──
   function repSalvo(){ try{ return JSON.parse(localStorage.getItem("bt_rep")||"null"); }catch(e){ return null; } }
-  function mostrarRepView(){ try{ document.documentElement.classList.add("portal-rep"); }catch(e){} var rb=document.getElementById("repBoot"); if(rb) rb.style.display=""; /* mantém a cobertura: o catálogo do lojista NÃO aparece atrás do login do rep */ ["entView","cadView","senhaView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); document.getElementById("repView").style.display="block"; document.getElementById("repMsg").textContent=""; var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden"; var i=document.getElementById("repEmail"); setTimeout(function(){ try{ i.focus(); }catch(e){} },50); }
+  function mostrarRepView(){ try{ document.documentElement.classList.add("portal-rep"); }catch(e){} var rb=document.getElementById("repBoot"); if(rb) rb.style.display=""; /* mantém a cobertura: o catálogo do lojista NÃO aparece atrás do login do rep */ ["entView","cadView","senhaView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); esconderAcesso(); document.getElementById("repView").style.display="block"; document.getElementById("repMsg").textContent=""; var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden"; var i=document.getElementById("repEmail"); setTimeout(function(){ try{ i.focus(); }catch(e){} },50); }
   function repEntrar(){
     var email=(document.getElementById("repEmail").value||"").trim(); var senha=(document.getElementById("repSenha").value||"");
     var msg=document.getElementById("repMsg"), btn=document.getElementById("repBtn");
@@ -3852,20 +3934,140 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   (function(){ var iso=document.getElementById("rnIsento"); if(iso) iso.addEventListener("change",function(){ var ie=document.getElementById("rnIe"); if(ie){ ie.disabled=iso.checked; ie.value=iso.checked?"":ie.value; ie.style.opacity=iso.checked?.5:1; } }); })();
 
   // Cadastro de loja nova (abre dentro do mesmo modal de entrada)
-  function mostrarCad(prefill){ document.getElementById("entView").style.display="none"; document.getElementById("cadView").style.display="block"; var cc=document.getElementById("cCnpj"); if(cc && prefill && !cc.value) cc.value=prefill; document.getElementById("cadMsg").textContent=""; }
-  function mostrarEnt(){ MODO_ESQUECI=false; ["cadView","senhaView","repView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); document.getElementById("entView").style.display="block"; }
+  function mostrarCad(prefill){ esconderAcesso(); document.getElementById("entView").style.display="none"; document.getElementById("cadView").style.display="block"; var cc=document.getElementById("cCnpj"); if(cc && prefill && !cc.value) cc.value=prefill; document.getElementById("cadMsg").textContent=""; }
+  function mostrarEnt(){ MODO_ESQUECI=false; AUTORIZACAO=""; esconderAcesso(); ["cadView","senhaView","repView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); document.getElementById("entView").style.display="block"; }
   document.getElementById("irCad").addEventListener("click",function(){ mostrarCad((document.getElementById("entCnpj").value||"").trim()); });
-  // "Esqueci a senha" do cliente: NÃO redefine pelo CNPJ na hora (seria perigoso — qualquer um
-  // que saiba o CNPJ entraria). Abre o WhatsApp da Big pedindo um novo LINK de acesso; o gestor
-  // reenvia o link (que é o caminho seguro pra criar nova senha).
-  (function(){ var be=document.getElementById("entEsqueci"); if(!be) return; be.addEventListener("click",function(){
-    var cnpj=(document.getElementById("entCnpj").value||"").trim(); var dig=cnpj.replace(/\D/g,"");
-    var box=document.getElementById("entMsg");
-    if(dig.length<11){ if(box){ box.style.color="#b91c1c"; box.textContent="Digite o CNPJ no campo acima e clique de novo em 'Esqueci a senha'."; } return; }
-    var wa=String((D&&D.whatsapp)||"").replace(/\D/g,""); if(wa && wa.length<=11) wa="55"+wa;
-    if(wa){ if(box){ box.style.color="#6b645a"; box.textContent="Abrindo o WhatsApp da Big para redefinir sua senha…"; } try{ window.open("https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! Esqueci minha senha do catálogo. Meu CNPJ é "+cnpj+". Pode me reenviar o link de acesso?"),"_blank"); }catch(e){} }
-    else if(box){ box.style.color="#b91c1c"; box.textContent="Fale com a Big Tricot para redefinir sua senha."; }
-  }); })();
+  // ===== ENTRADA PELO WHATSAPP (código de 6 números) =====
+  var WPP={ligado:false,disponivel:false}, MANTER=true, PEND=null, AUTORIZACAO="", RELOGIO=null, PEDINDO=false;
+  function $ac(id){ return document.getElementById(id); }
+  function aparelho(){ try{ var a=localStorage.getItem("bt_aparelho"); if(!a){ a=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2); localStorage.setItem("bt_aparelho",a); } return a; }catch(e){ return ""; } }
+  function marcarManter(v){ MANTER=!!v; ["entManter","wppManter","snManter"].forEach(function(id){ var e=$ac(id); if(e) e.checked=MANTER; }); }
+  ["entManter","wppManter","snManter"].forEach(function(id){ var e=$ac(id); if(e) e.addEventListener("change",function(){ marcarManter(e.checked); }); });
+  function guardarPendente(){ try{ if(PEND) sessionStorage.setItem("bt_acesso",JSON.stringify(PEND)); else sessionStorage.removeItem("bt_acesso"); }catch(e){} }
+  function esquecerPendente(){ PEND=null; guardarPendente(); }
+  function esconderAcesso(){ ["wppView","codView","ajudaView"].forEach(function(id){ var e=$ac(id); if(e) e.style.display="none"; }); var o=$ac("entrada"); if(o) o.classList.remove("ac-sub"); if(RELOGIO){ clearInterval(RELOGIO); RELOGIO=null; } }
+  function verTela(id){ ["entView","cadView","senhaView","repView"].forEach(function(i){ var e=$ac(i); if(e) e.style.display="none"; }); esconderAcesso(); $ac(id).style.display="block"; $ac("entrada").classList.add("ac-sub"); }
+  function pintarWpp(){ $ac("entWppBloco").style.display=WPP.disponivel?"block":"none"; $ac("entWppFora").style.display=(WPP.ligado&&!WPP.disponivel)?"block":"none"; $ac("entBtn").className=WPP.disponivel?"ac-bt linha":"ac-bt"; }
+  function verWpp(){ if(ehPortalRep()) return; fetch("/api/loja/acesso-wpp").then(function(r){ return r.json(); }).then(function(j){ WPP={ligado:!!(j&&j.ligado),disponivel:!!(j&&j.disponivel)}; pintarWpp(); }).catch(function(){}); }
+  function numeroBig(){ var wa=String((D&&D.whatsapp)||"").replace(/\D/g,""); if(wa && wa.length<=11) wa="55"+wa; return wa; }
+  // Falar com a empresa: abre o WhatsApp da Big com a mensagem pronta (e anota o aviso para conferir o cadastro).
+  function falarBig(cnpj, assunto, msgEl){
+    var d=String(cnpj||"").replace(/\D/g,"");
+    if(d.length>=11){ try{ fetch("/api/loja/acesso-ajuda",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:d,aparelho:aparelho()}),keepalive:true}); }catch(e){} }
+    var wa=numeroBig();
+    if(wa){ try{ window.open("https://wa.me/"+wa+"?text="+encodeURIComponent("Olá! "+assunto+(cnpj?" Meu CNPJ é "+cnpj+".":"")),"_blank"); }catch(e){} }
+    else if(msgEl){ msgEl.textContent="Fale com a Big Tricot para liberar seu acesso."; }
+  }
+  function abrirWpp(motivo){
+    verTela("wppView");
+    var s=motivo==="senha";
+    $ac("wppTit").textContent=s?"Esqueci minha senha":"Entrar pelo WhatsApp";
+    $ac("wppTxt").textContent=s?"Enviamos um código para o WhatsApp do cadastro. Depois você cria uma senha nova.":"Vamos enviar um código para o WhatsApp do cadastro da sua loja.";
+    $ac("wppManterBloco").style.display=s?"none":"block";
+    $ac("wppMsg").textContent=""; $ac("wppBtn").setAttribute("data-motivo",motivo);
+    var c=$ac("wppCnpj"); c.value=($ac("entCnpj").value||cnpjSalvo()||"").trim();
+    if(!c.value) setTimeout(function(){ try{ c.focus(); }catch(e){} },50);
+  }
+  // Um toque a menos: se o CNPJ já está digitado na entrada, o código é pedido na hora.
+  function comecarCodigo(motivo){
+    var cnpj=($ac("entCnpj").value||"").trim();
+    abrirWpp(motivo);
+    if(cnpj.replace(/\D/g,"").length>=11) pedirCodigo(cnpj,motivo,$ac("wppBtn"),$ac("wppMsg"));
+  }
+  function pedirCodigo(cnpj, motivo, btn, msgEl){
+    var d=String(cnpj||"").replace(/\D/g,"");
+    if(d.length<11){ msgEl.textContent="Digite o CNPJ (ou CPF) da sua loja."; return; }
+    if(PEDINDO) return; PEDINDO=true; msgEl.textContent=""; btn.disabled=true;
+    var solta=function(){ PEDINDO=false; btn.disabled=false; };
+    fetch("/api/loja/codigo-pedir",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:d,motivo:motivo,aparelho:aparelho()})})
+      .then(function(r){ return r.json().then(function(j){ return j||{}; }); })
+      .then(function(j){
+        solta();
+        var agora=Date.now(), mesmo=PEND && PEND.cnpj===d && PEND.motivo===motivo;
+        if(j.ok){ PEND={cnpj:d,motivo:motivo,reenvia:agora+(j.espera||60)*1000,vence:agora+(j.validade||5)*60000}; guardarPendente(); mostrarCodigo(); }
+        else if(j.erro==="aguarde"){ PEND={cnpj:d,motivo:motivo,reenvia:agora+(j.segundos||60)*1000,vence:mesmo?PEND.vence:agora+240000}; guardarPendente(); mostrarCodigo(); }
+        else {
+          if(j.erro==="wpp_indisponivel"){ WPP.disponivel=false; pintarWpp(); }
+          msgEl.innerHTML=esc(j.msg||"Não consegui pedir o código. Tente de novo.")+' <button type="button" class="ac-bt zapl" data-ac="falar">Falar com a Big Tricot</button>';
+          var f=msgEl.querySelector("[data-ac=falar]"); if(f) f.onclick=function(){ falarBig(cnpj,"Não consegui receber o código de acesso ao catálogo.",msgEl); };
+        }
+      })
+      .catch(function(){ solta(); msgEl.textContent="Sem conexão. Confira a internet e tente de novo."; });
+  }
+  function pintarCasas(){ var v=$ac("codInp").value, s=document.querySelectorAll("#codView .ac-casas span"); for(var i=0;i<6;i++){ s[i].textContent=v.charAt(i)||""; s[i].className=(i===Math.min(v.length,5)&&v.length<6)?"cur":""; } }
+  function relogio(){
+    if(!PEND) return;
+    var f=Math.ceil((PEND.reenvia-Date.now())/1000);
+    $ac("codEspera").textContent=f>0?"Pedir outro código em 0:"+(f<10?"0":"")+Math.min(f,60):"";
+    if(f>=60) $ac("codEspera").textContent="Pedir outro código em 1:00";
+    $ac("codOutro").style.display=f>0?"none":"block";
+  }
+  function mostrarCodigo(){ verTela("codView"); $ac("codInp").value=""; $ac("codMsg").textContent=""; pintarCasas(); relogio(); RELOGIO=setInterval(relogio,500); setTimeout(function(){ try{ $ac("codInp").focus(); }catch(e){} },60); }
+  function usarCodigo(txt){ var m=String(txt||"").match(/(^|\D)(\d{6})(\D|$)/); var v=m?m[2]:String(txt||"").replace(/\D/g,"").slice(0,6); $ac("codInp").value=v; pintarCasas(); if(v.length===6) confirmarCodigo(); return v.length===6; }
+  var CONFERINDO=false;
+  function confirmarCodigo(){
+    if(!PEND){ mostrarEnt(); return; }
+    var v=$ac("codInp").value, msg=$ac("codMsg"), btn=$ac("codBtn");
+    if(v.length<6){ msg.textContent="Digite os 6 números do código."; return; }
+    if(CONFERINDO) return; CONFERINDO=true; btn.disabled=true; btn.textContent="Conferindo…"; msg.textContent="";
+    var motivo=PEND.motivo, manter=MANTER;
+    var solta=function(){ CONFERINDO=false; btn.disabled=false; btn.textContent="Confirmar"; };
+    fetch("/api/loja/codigo-validar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:PEND.cnpj,codigo:v,motivo:motivo,manter:manter,aparelho:aparelho()})})
+      .then(function(r){ return r.json().then(function(j){ return j||{}; }); })
+      .then(function(j){
+        solta();
+        if(j.ok && j.criar_senha){ esquecerPendente(); mostrarSenhaNova(j.criar_senha); }
+        else if(j.ok){ esquecerPendente(); setLojaTok(j.sessao, !manter); esconderAcesso(); mostrarEnt(); aplicarSessao(j.nome,j.regiao,j.liberado,j.cnpj); }
+        else { $ac("codInp").value=""; pintarCasas(); msg.textContent=j.msg||"Código errado. Confira a mensagem e digite de novo."; }
+      })
+      .catch(function(){ solta(); msg.textContent="Sem conexão. Confira a internet e toque em Confirmar."; });
+  }
+  function mostrarSenhaNova(autorizacao){
+    mostrarCriarSenha("", "");
+    AUTORIZACAO=autorizacao; $ac("entrada").classList.add("ac-sub");
+    $ac("senhaQuem").textContent="Código confirmado. Escolha uma senha com pelo menos 8 letras ou números.";
+    $ac("snNova").value=""; $ac("snConf").value=""; $ac("snManterBloco").style.display="block"; marcarManter(MANTER);
+  }
+  function salvarSenhaDoCodigo(nova){
+    var msg=$ac("snMsg"), btn=$ac("snBtn"), manter=MANTER; btn.disabled=true; btn.textContent="Salvando…"; msg.textContent="";
+    fetch("/api/loja/senha-nova-codigo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({autorizacao:AUTORIZACAO,nova:nova,manter:manter,aparelho:aparelho()})})
+      .then(function(r){ return r.json().then(function(j){ return j||{}; }); })
+      .then(function(j){
+        btn.disabled=false; btn.textContent="Salvar e entrar";
+        if(j.ok){ AUTORIZACAO=""; setLojaTok(j.sessao, !manter); mostrarEnt(); aplicarSessao(j.nome,j.regiao,j.liberado,j.cnpj); }
+        else { msg.style.color="#b91c1c"; msg.textContent=j.msg||"Não consegui salvar a senha."; }
+      })
+      .catch(function(){ btn.disabled=false; btn.textContent="Salvar e entrar"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+  }
+  // O cliente costuma ir ao WhatsApp e voltar (o celular pode recarregar a página): reabre a tela do código.
+  function retomarCodigo(){
+    try{ var p=JSON.parse(sessionStorage.getItem("bt_acesso")||"null"); if(p && p.cnpj && Date.now()<p.vence){ PEND=p; abrirEntrada(); mostrarCodigo(); return true; } }catch(e){}
+    return false;
+  }
+  $ac("entWpp").addEventListener("click",function(){ comecarCodigo("entrar"); });
+  $ac("wppBtn").addEventListener("click",function(){ pedirCodigo($ac("wppCnpj").value,$ac("wppBtn").getAttribute("data-motivo")||"entrar",$ac("wppBtn"),$ac("wppMsg")); });
+  $ac("wppCnpj").addEventListener("keydown",function(e){ if(e.key==="Enter") $ac("wppBtn").click(); });
+  $ac("codInp").addEventListener("input",function(){ var e=$ac("codInp"); var v=e.value.replace(/\D/g,"").slice(0,6); e.value=v; pintarCasas(); if(v.length===6) confirmarCodigo(); });
+  $ac("codInp").addEventListener("paste",function(ev){ var t=ev.clipboardData&&ev.clipboardData.getData("text"); if(t){ ev.preventDefault(); usarCodigo(t); } });
+  $ac("codInp").addEventListener("keydown",function(e){ if(e.key==="Enter") confirmarCodigo(); });
+  $ac("codColar").addEventListener("click",function(){
+    var semColar=function(){ $ac("codMsg").textContent="Toque e segure nos quadrinhos e escolha Colar."; try{ $ac("codInp").focus(); }catch(e){} };
+    try{ if(!navigator.clipboard||!navigator.clipboard.readText){ semColar(); return; } navigator.clipboard.readText().then(function(t){ if(!usarCodigo(t)) $ac("codMsg").textContent="Não achei o código. Copie a mensagem do WhatsApp e toque em Colar código."; },semColar); }catch(e){ semColar(); }
+  });
+  $ac("codBtn").addEventListener("click",confirmarCodigo);
+  $ac("codOutro").addEventListener("click",function(){ if(PEND) pedirCodigo(PEND.cnpj,PEND.motivo,$ac("codOutro"),$ac("codMsg")); });
+  $ac("codNao").addEventListener("click",function(){ verTela("ajudaView"); $ac("ajudaMsg").textContent=""; });
+  $ac("ajudaOutro").addEventListener("click",function(){ if(!PEND){ mostrarEnt(); return; } var f=Math.ceil((PEND.reenvia-Date.now())/1000); if(f>0){ $ac("ajudaMsg").textContent="Aguarde "+f+" segundos para pedir outro código."; return; } pedirCodigo(PEND.cnpj,PEND.motivo,$ac("ajudaOutro"),$ac("ajudaMsg")); });
+  $ac("ajudaFalar").addEventListener("click",function(){ falarBig(PEND?PEND.cnpj:($ac("entCnpj").value||"").trim(),"Não recebi o código de acesso ao catálogo.",$ac("ajudaMsg")); });
+  Array.prototype.forEach.call(document.querySelectorAll("#entrada [data-ac]"),function(b){ b.addEventListener("click",function(){ if(b.getAttribute("data-ac")==="codigo" && PEND){ mostrarCodigo(); } else { esquecerPendente(); mostrarEnt(); } }); });
+  // "Esqueci minha senha": pelo código no WhatsApp; se o WhatsApp estiver desligado ou fora, fala com a Big.
+  $ac("entEsqueci").addEventListener("click",function(){
+    if(WPP.disponivel){ comecarCodigo("senha"); return; }
+    var cnpj=($ac("entCnpj").value||"").trim(), box=$ac("entMsg");
+    if(cnpj.replace(/\D/g,"").length<11){ box.style.color="#b91c1c"; box.textContent="Digite o CNPJ no campo acima e toque de novo em Esqueci minha senha."; return; }
+    box.style.color="#6b645a"; box.textContent="Abrindo o WhatsApp da Big Tricot…";
+    falarBig(cnpj,"Esqueci minha senha do catálogo. Pode me reenviar o link de acesso?",box);
+  });
   document.getElementById("voltarEnt").addEventListener("click",mostrarEnt);
   function enviarCadastro(){
     var g=function(id){ return (document.getElementById(id).value||"").trim(); };
@@ -3985,7 +4187,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     //    Logado → aplica (CNPJ vem do servidor); senão → login (limpa um cache velho, se houver).
     fetch("/api/loja/sessao")
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-      .then(function(res){ if(res.ok && res.j.ok){ aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } })
+      .then(function(res){ if(res.ok && res.j.ok){ esquecerPendente(); aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else { if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } retomarCodigo(); } })
       .catch(function(){ if(!cnpjSalvo()) abrirEntrada(); });
   })();
 })();
