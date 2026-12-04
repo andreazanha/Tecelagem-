@@ -1,4 +1,5 @@
 // GALERIA DO CATÁLOGO (tabela loja_midia): várias fotos e vídeos por produto, ligados ou não a uma cor.
+// Fotos: url = arquivo ORIGINAL como foi enviado (usado no zoom); media = cópia da tela do produto; mini = vitrine.
 // Regra: produto sem galeria publicada fica como antes. Com galeria, ela vale: a primeira foto geral visível é a capa,
 // o primeiro vídeo geral visível é o vídeo (sem vídeo na galeria = sem vídeo). Foto de uma cor nunca vira de outra.
 // As amostras de cor (bolinhas) continuam em loja_imagem. Nada aqui toca em código, preço ou estoque.
@@ -27,7 +28,7 @@ export async function aplicarMidias(env: Env, prods: Record<string, unknown>[]):
     const vis = lista.filter((m) => !m.oculta);
     p.midias = vis.map((m) => ({ c: m.cor, t: m.tipo === "video" ? "v" : "f", u: m.url, ...(m.media ? { m: m.media } : {}), ...(m.mini ? { s: m.mini } : {}) }));
     const capa = vis.find((m) => m.tipo === "foto" && !m.cor);
-    if (capa) p.foto = capa.media || capa.url;
+    if (capa) { p.foto = capa.media || capa.url; if (capa.mini) p.fotoMini = capa.mini; } // vitrine usa a cópia leve
     p.video = vis.find((m) => m.tipo === "video" && !m.cor)?.url || "";
   }
 }

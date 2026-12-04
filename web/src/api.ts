@@ -865,9 +865,10 @@ export interface LojaBanner {
 export interface CatalogoProdutoExtra {
   id: string; nome: string; pronta_entrega: boolean; kit: boolean;
   tem_video: boolean; extra_video: string; extra_texto: string;
+  categoria?: string; modelo?: string; textos?: [string, string][];
 }
 export interface LojaImagemCor { id_cor: string; nome: string; hex: string; foto: string }
-export interface LojaImagemProduto { id: string; nome: string; foto: string; categoria: string; cores: LojaImagemCor[]; kit?: boolean; modelo?: string }
+export interface LojaImagemProduto { id: string; nome: string; foto: string; categoria: string; cores: LojaImagemCor[]; kit?: boolean; modelo?: string; texto_catalogo?: boolean }
 export interface EstoqueResumoLinha { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number }
 export interface UnidadePE { tipo: "kit" | "avulso"; ref: string; modelo: string; cor: string; disponivel: number; saldo: number; reservado: number; minimo: number; ideal: number; falta: number; necessidade: number; limitante: string; status: "zerado_pedido" | "zerado" | "abaixo" | "ok"; op_aberta: boolean; op_numero: string; op_qtd: number; em_producao: number }
 export interface NecessidadeResumo { zerado_pedido: number; zerado: number; abaixo: number; em_producao: number; em_producao_erp: number; ok: number; kits: number; avulsos: number }

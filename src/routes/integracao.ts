@@ -3567,6 +3567,25 @@ integracao.get("/catalogo-site", async (c) => {
 });
 
 
+// KIT: é um anúncio à parte, com cores e fotos próprias, mas é o MESMO modelo das peças. O modelo sai dos códigos
+// das linhas (o que mais aparece). Kit de Edição Limitada não se mistura com o modelo comum.
+function modeloDoKit(agr: Awaited<ReturnType<typeof carregarAgrupa>>, p: unknown): string {
+  const n = new Map<string, number>();
+  for (const g of (p as { grupos?: { linhas?: { cod?: string }[] }[] }).grupos || []) for (const l of g.linhas || []) { const m = l.cod ? modeloCom(agr, String(l.cod)) : ""; if (m) n.set(m, (n.get(m) || 0) + 1); }
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+// Mesma divisão de categorias que o catálogo da loja usa (SECOES em loja.html).
+function categoriaDaLoja(p: unknown): string {
+  const x = p as { pronta_entrega?: boolean; linha?: string };
+  return x.pronta_entrega ? "Pronta Entrega" : x.linha === "polisoft" ? "Linha Polisoft" : x.linha === "soft" ? "Linha Soft" : x.linha === "natal" ? "Natal" : "Outros";
+}
+// Quadros de texto que o anúncio já mostra no catálogo: [título, texto].
+function textosDoCatalogo(p: unknown): [string, string][] {
+  const b = (p as { blocos?: unknown }).blocos;
+  if (!b || typeof b !== "object") return [];
+  return Object.entries(b as Record<string, unknown>).map(([t, v]) => [t, String(v ?? "").trim()] as [string, string]).filter(([, v]) => v);
+}
+
 // Lista os produtos do catálogo (id, nome, se já tem vídeo) + o EXTRA salvo pela dona,
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
@@ -3576,13 +3595,18 @@ integracao.get("/catalogo-produtos", async (c) => {
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
   const limitada = elDoc && Array.isArray(elDoc.produtos) ? (elDoc.produtos as Record<string, unknown>[]) : [];
   const todos = [...normais, ...limitada];
+  const agr = await carregarAgrupa(c.env);
+  const el = new Set<Record<string, unknown>>(limitada);
   const { results: ex } = await c.env.DB.prepare("SELECT ref, video, texto FROM loja_produto_extra").all<{ ref: string; video: string | null; texto: string | null }>().catch(() => ({ results: [] as { ref: string; video: string | null; texto: string | null }[] }));
   const exMap = new Map(ex.map((e) => [String(e.ref || "").trim(), e]));
   const lista = todos.map((p) => {
     const id = String(p.id || "");
     const e = exMap.get(id.trim());
+    const categoria = el.has(p) ? "Edição Limitada" : categoriaDaLoja(p);
     return {
       id, nome: String(p.nome || ""), pronta_entrega: !!p.pronta_entrega, kit: !!p._kit,
+      categoria, ...(p._kit && !el.has(p) ? { modelo: modeloDoKit(agr, p) } : {}),
+      textos: textosDoCatalogo(p).filter(([t]) => !(t === "Detalhes" && e?.texto)),
       tem_video: !!(p.video && String(p.video).trim()),
       extra_video: e?.video || "", extra_texto: e?.texto || "",
     };
@@ -3706,7 +3730,8 @@ integracao.post("/loja-imagem-upload", async (c) => {
   if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
   const file = entry as Blob & { name?: string };
   if (file.size === 0) return c.json({ error: "arquivo vazio" }, 400);
-  if (file.size > 12 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 12MB)" }, 400);
+  // foto de produto é guardada ORIGINAL (sem reduzir): limite alto
+  if (file.size > 60 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 60MB)" }, 400);
   const ct = file.type || "image/jpeg";
   if (!TIPOS_IMAGEM[ct]) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
   const ext = TIPOS_IMAGEM[ct];
@@ -3723,32 +3748,19 @@ integracao.get("/loja-imagens", async (c) => {
   type Cor = { id_cor?: string; foto?: string };
   type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string; _kit?: boolean; grupos?: { linhas?: { cod?: string }[] }[] };
   const agr = await carregarAgrupa(c.env);
-  // KIT: é um anúncio à parte, com cores e fotos próprias, mas é o MESMO modelo das peças. O modelo sai dos códigos
-  // das linhas (o que mais aparece). Kit de Edição Limitada não se mistura com o modelo comum.
-  const modeloDoKit = (p: P): string => {
-    const n = new Map<string, number>();
-    for (const g2 of p.grupos || []) for (const l of g2.linhas || []) { const m = l.cod ? modeloCom(agr, String(l.cod)) : ""; if (m) n.set(m, (n.get(m) || 0) + 1); }
-    return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
-  };
   const banco = Array.isArray((doc as { banco_cores?: unknown }).banco_cores) ? (doc as { banco_cores: { id?: string; nome?: string; hex?: string }[] }).banco_cores : [];
   const corInfo = new Map<string, { nome: string; hex: string }>();
   for (const c2 of banco) corInfo.set(String(c2.id || ""), { nome: String(c2.nome || ""), hex: String(c2.hex || "") });
   const normais = Array.isArray((doc as { produtos?: unknown }).produtos) ? (doc as { produtos: P[] }).produtos : [];
   const elDoc = (doc as { edicao_limitada?: { produtos?: P[] } }).edicao_limitada;
   const el = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
-  // Mesma divisão de categorias que o catálogo da loja usa (SECOES em loja.html).
-  const catOf = (p: P): string =>
-    p.pronta_entrega ? "Pronta Entrega"
-      : p.linha === "polisoft" ? "Linha Polisoft"
-        : p.linha === "soft" ? "Linha Soft"
-          : p.linha === "natal" ? "Natal"
-            : "Outros";
   const monta = (p: P, categoria: string) => ({
     id: String(p.id || ""), nome: String(p.nome || ""), foto: String(p.foto || ""), categoria,
-    ...(p._kit ? { kit: true, ...(categoria === "Edição Limitada" ? {} : { modelo: modeloDoKit(p) }) } : {}),
+    texto_catalogo: textosDoCatalogo(p).length > 0,
+    ...(p._kit ? { kit: true, ...(categoria === "Edição Limitada" ? {} : { modelo: modeloDoKit(agr, p) }) } : {}),
     cores: (Array.isArray(p.cores) ? p.cores : []).map((c2) => { const ci = corInfo.get(String(c2.id_cor || "")) || { nome: "", hex: "" }; return { id_cor: String(c2.id_cor || ""), nome: ci.nome, hex: ci.hex, foto: String(c2.foto || "") }; }),
   });
-  const produtos = [...normais.map((p) => monta(p, catOf(p))), ...el.map((p) => monta(p, "Edição Limitada"))];
+  const produtos = [...normais.map((p) => monta(p, categoriaDaLoja(p))), ...el.map((p) => monta(p, "Edição Limitada"))];
   return c.json({ produtos });
 });
 // Salva (ou remove, se foto vazia) a foto de um produto (tipo=produto) ou de uma cor de
