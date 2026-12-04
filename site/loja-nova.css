@@ -26,6 +26,7 @@ body.nv #banner{display:none !important}
 body.nv #nvBanner #banner{display:block !important; aspect-ratio:1920/600}
 .nv-fb{position:absolute; inset:-24px; background:center/cover no-repeat; filter:blur(20px) saturate(.9); opacity:.55; pointer-events:none}
 body.nv.nv-aberto .wa-float{display:none !important}
+body.nv:has(#cart.show) .wa-float, body.nv:has(#meus.show) .wa-float{display:none !important}
 body.nv .nv-sec{padding:34px max(20px,calc((100% - 1360px)/2)); margin:0}
 body.nv .nv-sec.bege{background:var(--bege)}
 .nv-th{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:18px}
@@ -60,6 +61,12 @@ body.nv .nv-sec.bege{background:var(--bege)}
 .nv-outras{display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:0 max(20px,calc((100% - 1360px)/2)) 40px; font-size:14px}
 .nv-outras a{background:#fff; border:1px solid var(--line); border-radius:4px; padding:10px 14px; color:var(--ink); text-decoration:none}
 body.nv footer{background:var(--preto); color:#cfc5b8; border:0} body.nv footer .nm{color:#fff}
+/* área do representante e Catálogo Interno */
+body.nv.rep-mode #nvBanner{display:none}
+.nv-h1 .bf-voltar{flex:0 0 auto}
+body.nv #nvConta .saud-rep{align-items:flex-end; text-align:right}
+/* enquanto o catálogo novo não é lançado, rep e equipe não copiam link (levaria o cliente ao catálogo escondido) */
+body.nv.nv-portal #nvShare, body.nv.nv-portal #nvCopiar{display:none}
 #nvGaveta{display:none; position:fixed; inset:0; z-index:910; background:rgba(23,18,15,.55)}
 #nvGaveta.show{display:block}
 .nv-gav{width:min(360px,86%); height:100%; overflow:auto; background:var(--bg); padding:16px 18px}
@@ -108,6 +115,7 @@ body.nv .nv-comprar .addcart{flex:1 1 auto; margin:0; width:auto; min-height:54p
 @media(max-width:760px){
   #nvMenuBt{display:block}
   .nv-h1{flex-wrap:wrap; gap:10px; padding:10px 14px} .nv-logo img{height:34px} .nv-busca{order:5; flex:1 1 100%; max-width:none}
+  .nv-h1 .bf-voltar{height:36px; padding:0 10px; font-size:13px} body.nv.rep-mode .nv-h1{gap:8px}
   .nv-acoes{gap:14px} .nv-conta>.nv-ic{display:none} #nvConta .saud{max-width:150px; font-size:11.5px}
   .nv-menu{justify-content:flex-start; gap:8px; padding:9px 14px} .nv-menu a{padding:9px 15px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px} .nv-menu a.on{background:var(--preto); border-color:var(--preto); color:#fff}
   body.nv #nvBanner #banner{aspect-ratio:4/3}
