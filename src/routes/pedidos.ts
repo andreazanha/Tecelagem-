@@ -22,7 +22,7 @@ import {
   type ItemBase,
   type Catalogo,
 } from "../classificar";
-import { carregarComposicoes } from "../composicao";
+import { carregarComposicoes, formatarComposicao } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
 import { fotosProdutoDoPedido } from "../catalogo-fotos";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
@@ -458,7 +458,8 @@ pedidos.post("/:id/codigo-terceiro", async (c) => {
 
 // Etiquetas de um ou mais pedidos (para impressão em A4): uma linha por item de
 // PRODUÇÃO (pronta-entrega/estoque fica de fora — kit=1). Cada item vale `qtd`
-// etiquetas (o front expande por peça). Composição vem do cadastro do modelo.
+// etiquetas (o front expande por peça). Composição: a do Syntech pelo CÓDIGO (mesma regra da ficha de
+// produção); só sem código no Syntech vale a do cadastro do modelo. Nunca se supõe um fio.
 pedidos.get("/etiquetas", async (c) => {
   const ids = (c.req.query("ids") || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!ids.length) return c.json([]);
@@ -472,8 +473,13 @@ pedidos.get("/etiquetas", async (c) => {
        LEFT JOIN modelos m ON m.nome = i.produto
       WHERE i.pedido_id IN (${ph}) AND i.qtd > 0
       ORDER BY COALESCE(i.kit,0), p.numero_erp, i.produto, i.tamanho, i.cor_grade`
-  ).bind(...ids).all();
-  return c.json(results);
+  ).bind(...ids).all<{ ref: string | null; composicao: string | null }>();
+  const doSyntech = new Map<string, string>();
+  for (const r of await carregarComposicoes(c.env)) if (r.composicao) doSyntech.set(String(r.ref || "").trim().toUpperCase(), r.composicao);
+  return c.json(results.map((r) => {
+    const syn = doSyntech.get(String(r.ref || "").trim().toUpperCase());
+    return { ...r, composicao: formatarComposicao(syn ?? r.composicao) || null };
+  }));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
