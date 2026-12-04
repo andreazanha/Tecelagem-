@@ -15,6 +15,7 @@
   function montarNovo(){
     var VT = D.vitrine || {inicio:[], categorias:[], nomes:[], de:{}};
     var $ = function(id){ return document.getElementById(id); };
+    var BANNER=document.getElementById("banner");   // guardado: um aviso de link inativo apaga a área onde ele está
     var LISTA=[], ORIGEM={hash:"#/", nome:"Início"}, BASE="#/", FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""}, CAT_ATUAL="", MIDIA=0, rolagem={};
     var SV={
       lupa:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', conta:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -135,7 +136,7 @@
         else if(s.key==="colecoes"){ (VT.nomes||[]).filter(function(c){return c.extra;}).forEach(function(c){ var l=produtosDa(c.key); if(l.length) html+=secao(c.nome, grade(l.slice(0,4)), "#/c/"+c.key); }); }
       });
       $("app").innerHTML=html;
-      var b=$("nvBanner"); if(b) b.appendChild($("banner"));
+      var b=$("nvBanner"); if(b&&BANNER) b.appendChild(BANNER);
     }
     function opcoes(rotulo, chave, lista){ return '<label class="nv-sel"><select data-f="'+chave+'"><option value="">'+rotulo+'</option>'+lista.map(function(o){ var v=Array.isArray(o)?o[0]:o, t=Array.isArray(o)?o[1]:o; return '<option value="'+esc(v)+'"'+(FILTRO[chave]===v?' selected':'')+'>'+esc(t)+'</option>'; }).join("")+'</select></label>'; }
     function paginaCategoria(k){
@@ -159,9 +160,17 @@
       var cp=$("nvCopiar"); if(cp) cp.onclick=function(){ copiarLink("#/c/"+k); };
       lista();
     }
+    // A loja roda DENTRO da página de pedidos.bigtricot.com.br (num endereço workers.dev): o link para mandar a
+    // alguém tem que ser o da página de fora, que repassa o ?... e o #... para a loja. Só vão o representante e o modo.
+    function linkPublico(hash){
+      var de=new URLSearchParams(location.search), qs=new URLSearchParams();
+      ["r","m"].forEach(function(n){ if(de.get(n)) qs.set(n, de.get(n)); });
+      qs.set("novo","1");   // enquanto o catálogo novo está escondido, o link precisa ligá-lo (tirar no lançamento)
+      var h=location.hostname, publico=/\.workers\.dev$/.test(h)||h==="pedidos.bigtricot.com.br";
+      return (publico?"https://pedidos.bigtricot.com.br/":location.origin+location.pathname)+"?"+qs.toString()+hash;
+    }
     function copiarLink(hash){
-      var qs=new URLSearchParams(location.search); ["acesso","rep_acesso","c","t"].forEach(function(n){ qs.delete(n); });
-      var s=qs.toString(); var u=location.origin+location.pathname+(s?"?"+s:"")+hash;
+      var u=linkPublico(hash);
       if(navigator.share && ehDispositivoToque()){ navigator.share({url:u}).catch(function(){}); return; }
       copiarTexto(u).then(function(){ toast("Link copiado."); }, function(){ btAlerta(u,"Copie o link"); });
     }
