@@ -1521,6 +1521,7 @@ export const api = {
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
   acessoWppRelatorio: () => fetch(`/api/acessos-loja/whatsapp`).then((r) => j<RelatorioWpp>(r)),
+  acessoWppTeste: (cnpj: string) => jsonPost("/api/acessos-loja/whatsapp/teste", { cnpj }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppLigar: (ligar: boolean) => jsonPost("/api/acessos-loja/whatsapp/ligar", { ligar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppNumero: (id: string, whatsapp: string) => jsonPost("/api/acessos-loja/whatsapp/numero", { id, whatsapp }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppResponsavel: (nucleo: string, liberar: boolean) => jsonPost("/api/acessos-loja/whatsapp/responsavel", { nucleo, liberar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
@@ -2554,7 +2555,7 @@ export interface BaixaPreview {
 
 export type DiagDoc = { whatsapp: string; cnpj: string; cnpj_original: string; tipo_doc: string; doc_situacao: "ok" | "ajustavel" | "invalido" | "sem"; repetido: boolean; tem_senha: boolean; codigo_erp: string; ultimo_acesso: string | null };
 export type LinhaWpp = { id: string; nome: string; cnpj: string; representante: string; whatsapp: string; nucleo: string; problemas: string[]; suspeitas: string[]; recebe: boolean; compartilhado_com: string[] };
-export type RelatorioWpp = { canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
+export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
 export type DiagAcessos = {
   resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
