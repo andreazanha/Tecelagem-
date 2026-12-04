@@ -81,7 +81,7 @@
     function cartao(p,selo){
       var f=p.fotoMini||p.foto;
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
-        '<div class="nv-foto"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<i class="nv-fb" style="background-image:'+esc(fundo(f))+'"></i><img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
+        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<i class="nv-fb" style="background-image:'+esc(fundo(f))+'"></i><img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
         '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }

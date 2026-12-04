@@ -311,13 +311,13 @@ async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => str
 // ── Limite de tentativas de login (loja/rep): 5 erros seguidos → 15 min de bloqueio ──────────
 const LOGIN_MAX_ERROS = 5, LOGIN_BLOQUEIO_MIN = 15;
 // Minutos restantes de bloqueio (>0 = bloqueado), senão 0.
-async function loginBloqueado(env: Env, chave: string): Promise<number> {
+export async function loginBloqueado(env: Env, chave: string): Promise<number> {
   const r = await env.DB.prepare(
     "SELECT CAST((julianday(bloqueado_ate) - julianday('now')) * 1440 AS INTEGER) + 1 AS faltam FROM login_tentativas WHERE chave=? AND bloqueado_ate > datetime('now')"
   ).bind(chave).first<{ faltam: number }>().catch(() => null);
   return r && r.faltam > 0 ? r.faltam : 0;
 }
-async function loginRegistrarFalha(env: Env, chave: string): Promise<void> {
+export async function loginRegistrarFalha(env: Env, chave: string): Promise<void> {
   await env.DB.prepare(
     "INSERT INTO login_tentativas (chave, erros, atualizado_em) VALUES (?, 1, datetime('now')) " +
     "ON CONFLICT(chave) DO UPDATE SET erros = erros + 1, atualizado_em = datetime('now')"
@@ -328,7 +328,7 @@ async function loginRegistrarFalha(env: Env, chave: string): Promise<void> {
       .bind(LOGIN_BLOQUEIO_MIN, chave).run().catch(() => {});
   }
 }
-async function loginLimpar(env: Env, chave: string): Promise<void> {
+export async function loginLimpar(env: Env, chave: string): Promise<void> {
   await env.DB.prepare("DELETE FROM login_tentativas WHERE chave=?").bind(chave).run().catch(() => {});
 }
 // O representante (id da sessão) pode montar pedido para ESTE cliente? (mesma regra da carteira:

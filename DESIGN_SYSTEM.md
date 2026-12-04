@@ -152,8 +152,11 @@ Painel fixo à direita que divide a tela com o sistema (hoje: Catálogo Interno,
 
 ## Galeria de fotos e vídeos (`.ds-gal*`)
 Três colunas: lista (geral e cores), grade de itens (`.ds-gal-item`, foto inteira, sem cortar; principal com borda verde-petróleo) e prévia do celular; rodapé fixo com Descartar e Publicar. Abaixo de 1250px a prévia some; no celular a lista vira faixa. Nada vale antes de publicar e sair com mudanças pede confirmação.
+Cada foto tem **Encaixar no quadrado** (`.ds-gal-enc` abre a janela `.ds-enc`: arrastar, barra de ampliar, aviso de perda de nitidez). Só as cópias de exibição são recortadas; o original fica inteiro.
 
 ## Lista ordenável com ajustes (`.ds-vt*`)
 Esquerda: itens com setas de ordem, resumo e chave liga/desliga (`.ds-vt-sw`); direita: ajustes do item escolhido; rodapé com Descartar e Salvar. Produtos escolhidos usam a lista `.ds-vt-prods`. Rodapés da Gestão de Catálogos reservam espaço para o balão de conversa.
 
 - **Quadro de anúncio** (`.ds-anuncio`, na descrição do modelo): nome do anúncio e categoria (com o símbolo do Syntech), textos que o catálogo já mostra (somente leitura) e o campo do texto a mais.
+
+**Janela de liberar pedido** (`ds/JanelaLiberar.tsx`, classes `.ds-pw*`): título com cadeado, escolha do usuário, senha e rodapé Cancelar/Liberar.
