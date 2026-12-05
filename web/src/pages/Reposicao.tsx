@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { getUser } from "../auth";
+import { codigoBarra, indiceBarras, normalizarLeitura, imprimirEtiquetasKit, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -24,6 +25,12 @@ const brData = (s: string | null) => {
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
 };
+// Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras do kit.
+const ROLOS = ["100x50", "80x40", "60x40", "50x30", "50x25", "40x25"];
+function rolosalvo(): Rolo {
+  try { const s = localStorage.getItem("etq-kit-termica") || localStorage.getItem("etq-termica"); if (s) { const r = { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; if (ROLOS.includes(`${r.w}x${r.h}`)) return r; } } catch { /* usa o padrão */ }
+  return { w: 60, h: 40, cols: 1 };
+}
 const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
 
 export function Reposicao() {
@@ -40,7 +47,14 @@ export function Reposicao() {
   const [itens, setItens] = useState<Record<string, ItemSel>>({});
   const [observacao, setObservacao] = useState("");
 
-  const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo; max: boolean }>(null);
+  const [win, setWin] = useState<null | { modoPronto: boolean; etiquetas?: boolean; passo: Passo; max: boolean }>(null);
+  // Bipagem (estoque pronto) e etiquetas de código de barras dos kits.
+  const [leitura, setLeitura] = useState("");
+  const [bip, setBip] = useState<null | { ok: boolean; msg: string }>(null);
+  const [bipadas, setBipadas] = useState<string[]>([]);
+  const [rolo, setRolo] = useState<Rolo>(rolosalvo);
+  const leitorRef = useRef<HTMLInputElement>(null);
+  const mudarRolo = (r: Rolo) => { setRolo(r); try { localStorage.setItem("etq-kit-termica", JSON.stringify(r)); } catch { /* só preferência */ } };
   const [salvando, setSalvando] = useState(false);
   const gradeRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
@@ -147,7 +161,44 @@ export function Reposicao() {
   };
   const qtdDe = (ref: string, sku: string, cor: string, codigo: string) => itens[keyDe(ref, sku, cor, codigo)]?.qtd || 0;
   const selDoModelo = (ref: string) => linhas.filter(([, it]) => it.ref === ref).reduce((s, [, it]) => s + it.qtd, 0);
-  const limpar = () => { setItens({}); setObservacao(""); };
+  const limpar = () => { setItens({}); setObservacao(""); setLeitura(""); setBip(null); setBipadas([]); };
+
+  const barras = useMemo(() => indiceBarras(produtos), [produtos]);
+  // Cada leitura soma 1 no item da etiqueta e mostra o modelo dele na grade.
+  function lerEtiqueta() {
+    const cod = normalizarLeitura(leitura); setLeitura("");
+    if (!cod) return;
+    const a = barras.get(cod);
+    if (!a) {
+      const semCor = produtos.some((p) => p.cores.some((c) => c.itens.some((i) => normalizarLeitura(i.sku) === cod)));
+      setBip({ ok: false, msg: semCor ? `${cod}: essa etiqueta não diz a cor. Use a etiqueta de kit (botão Etiquetas de kit).` : `Código não reconhecido: ${cod}. Nada foi somado.` });
+      return;
+    }
+    const { produto, cor, item } = a;
+    const k = keyDe(produto.ref, item.sku, cor.nome, item.codigo);
+    setItens((m) => ({ ...m, [k]: { ref: produto.ref, nome: produto.nome, sku: item.sku, cor: cor.nome, tam: item.codigo, label: item.label, tipo: item.tipo, qtd: (m[k]?.qtd || 0) + 1 } }));
+    setBipadas((l) => [...l, k]);
+    setCategoria(produto.categoria); setBusca(""); setModeloRef(produto.ref);
+    setBip({ ok: true, msg: `${produto.nome} · ${cor.nome} · ${item.label || item.codigo}: ${(itens[k]?.qtd || 0) + 1}` });
+  }
+  function desfazerLeitura() {
+    const k = bipadas[bipadas.length - 1]; if (!k) return;
+    setItens((m) => { const n = { ...m }; const it = n[k]; if (it) { if (it.qtd > 1) n[k] = { ...it, qtd: it.qtd - 1 }; else delete n[k]; } return n; });
+    setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: "Última leitura desfeita." });
+    leitorRef.current?.focus();
+  }
+  // Etiquetas: uma por unidade digitada na grade.
+  function imprimirEtiquetas(soTeste: boolean) {
+    const lista = linhas.flatMap(([, it]) => {
+      const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
+      const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
+      if (!p || !cor || !item) return [];
+      const e = { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome, barra: codigoBarra(cor, item) };
+      return Array.from({ length: it.qtd }, () => e);
+    });
+    imprimirEtiquetasKit(soTeste ? lista.slice(0, rolo.cols) : lista, rolo);
+  }
+  const totalEtq = linhas.reduce((s, [, it]) => s + it.qtd, 0);
 
   // Abrir/fechar a janela de lançamento.
   // Edição Limitada só entra como "estoque pronto" (nunca produção), então some do "Nova reposição".
@@ -158,8 +209,13 @@ export function Reposicao() {
     if (!cats.includes(categoria)) setCategoria(cats[0] || "");
     setWin({ modoPronto, passo: "selecao", max: false });
   };
+  const abrirEtiquetas = () => {
+    limpar(); setBusca("");
+    if (!categorias.includes(categoria)) setCategoria(categorias[0] || "");
+    setWin({ modoPronto: true, etiquetas: true, passo: "selecao", max: false });
+  };
   const fecharWin = async () => {
-    if (linhas.length && !(await dialog.confirmar({
+    if (linhas.length && !win?.etiquetas && !(await dialog.confirmar({
       titulo: "Descartar a reposição?",
       texto: "Há quantidades preenchidas que ainda não foram aprovadas. Se fechar agora, elas serão descartadas. Nada é criado e o estoque não é mexido.",
       okLabel: "Descartar",
@@ -250,6 +306,16 @@ export function Reposicao() {
 
   // ---- 3 PAINÉIS (dentro da janela, preenchendo a altura) ----
   const conteudoSelecao = () => (
+    <>
+    {win?.modoPronto && !win.etiquetas && (
+      <div className="rp-bip">
+        <label htmlFor="rp-leitor">Bipar etiqueta</label>
+        <input id="rp-leitor" ref={leitorRef} autoFocus autoComplete="off" value={leitura} placeholder="Passe o leitor aqui"
+          onChange={(e) => setLeitura(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); lerEtiqueta(); } }} />
+        <span className={"rp-bipmsg" + (bip ? (bip.ok ? " ok" : " erro") : "")} role="status">{bip ? bip.msg : "Cada leitura soma 1 na quantidade."}</span>
+        <button className="ds-btn ds-sm ds-sec" disabled={!bipadas.length} onClick={desfazerLeitura}>Desfazer última</button>
+      </div>
+    )}
     <div className="rp-op rp-fill">
       {/* ESQUERDA — modelos (categoria ACIMA da busca) */}
       <div className="rp-col">
@@ -271,7 +337,7 @@ export function Reposicao() {
 
       {/* CENTRO — grade cor × tamanho */}
       <div className="rp-col mid">
-        <div className="rp-ch">Reposição | {selModelo?.nome || "—"}</div>
+        <div className="rp-ch">{win?.etiquetas ? "Quantas etiquetas" : "Reposição"} | {selModelo?.nome || "—"}</div>
         <div className="rp-body" ref={gradeRef}>
           {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
@@ -299,7 +365,7 @@ export function Reposicao() {
 
       {/* DIREITA — resumo editável */}
       <div className="rp-col">
-        <div className="rp-ch">Resumo da reposição</div>
+        <div className="rp-ch">{win?.etiquetas ? "Etiquetas a imprimir" : "Resumo da reposição"}</div>
         <div className="rp-body rp-sum">
           {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
             : resumo.map((g) => (
@@ -317,6 +383,7 @@ export function Reposicao() {
         </div>
       </div>
     </div>
+    </>
   );
 
   const conteudoConferencia = () => (
@@ -345,6 +412,7 @@ export function Reposicao() {
         <span className="ds-sp" />
         <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>
         <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>
+        <button className="ds-btn ds-out" onClick={abrirEtiquetas}><IcoBarras />Etiquetas de kit</button>
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -418,22 +486,38 @@ export function Reposicao() {
             style={win.max
               ? { position: "relative", width: "100vw", height: "100vh", maxWidth: "none", borderRadius: 0 }
               : { position: "relative", width: "min(1320px,97vw)", height: "min(880px,94vh)" }}>
-            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
+            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.etiquetas ? "Etiquetas de kit" : win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
               <span className="ds-mw">
                 <button className="ds-wc" title={win.max ? "Restaurar" : "Maximizar"} onClick={() => setWin({ ...win, max: !win.max })}>{win.max ? <IcoRestore /> : <IcoMax />}</button>
                 <button className="ds-wc ds-cl" title="Fechar" onClick={fecharWin}><IcoClose /></button>
               </span>
             </div>
-            <div className="ds-steps">
+            {!win.etiquetas && <div className="ds-steps">
               <div className={"ds-step" + (win.passo === "selecao" ? " ds-on" : " ds-done")}><span className="ds-stepn">1</span>Seleção</div>
               <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : win.passo === "aprovacao" ? " ds-done" : "")}><span className="ds-stepn">2</span>Conferência</div>
               <div className={"ds-step" + (win.passo === "aprovacao" ? " ds-on" : "")}><span className="ds-stepn">3</span>Aprovação</div>
-            </div>
+            </div>}
 
             {win.passo === "selecao"
               ? <div className="ds-win-body" style={{ padding: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>{conteudoSelecao()}</div>
               : <div className="ds-win-body">{win.passo === "conferencia" ? conteudoConferencia() : conteudoAprovacao()}</div>}
 
+            {win.etiquetas ? (
+            <div className="ds-win-foot">
+              <span className="rp-tt">Etiquetas <b>{totalEtq}</b></span>
+              <select className="rp-rolo" aria-label="Tamanho da etiqueta" value={`${rolo.w}x${rolo.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); mudarRolo({ ...rolo, w, h }); }}>
+                {ROLOS.map((r) => <option key={r} value={r}>{r.replace("x", " × ")} mm</option>)}
+              </select>
+              <select className="rp-rolo" aria-label="Colunas do rolo" value={String(rolo.cols)} onChange={(e) => mudarRolo({ ...rolo, cols: Number(e.target.value) || 1 })}>
+                <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
+              </select>
+              <span className="ds-sp" />
+              <button className="ds-btn ds-sm ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
+              <button className="ds-btn ds-sm ds-out" onClick={fecharWin}>Fechar</button>
+              <button className="ds-btn ds-sm ds-out" disabled={!linhas.length} onClick={() => imprimirEtiquetas(true)}>Imprimir teste</button>
+              <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => imprimirEtiquetas(false)}>Imprimir etiquetas</button>
+            </div>
+            ) : (
             <div className="ds-win-foot">
               <span className="rp-tt">Kits <b>{tot.kits}</b></span>
               <span className="rp-tt">Capas avulsas <b>{tot.capas}</b></span>
@@ -447,6 +531,7 @@ export function Reposicao() {
                 ? <button className="ds-btn ds-sm ds-pri" disabled={salvando || !linhas.length} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>
                 : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
+            )}
           </div>
         </Backdrop>
       )}
@@ -534,4 +619,5 @@ const IcoDoc = () => <svg width={16} height={16} fill="none" stroke="#9fb0cc" st
 const IcoMax = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" /></svg>;
 const IcoRestore = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="13" rx="1.5" /><path d="M3 8v12a1 1 0 0 0 1 1h12" /></svg>;
 const IcoPlus = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>;
+const IcoBarras = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M3 5v14M7 5v14M10 5v14M14 5v14M17 5v14M21 5v14" /></svg>;
 const IcoBox = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M21 8 12 3 3 8l9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg>;
