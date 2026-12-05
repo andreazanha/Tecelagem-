@@ -60,6 +60,20 @@ type Prod = {
   cores: { nome: string; numero: number | null; itens: Item[] }[];
 };
 
+/** Código da cor quando ela está cadastrada em TODAS as peças do kit (o número da cor é o mesmo no Syntech inteiro). */
+async function corNasPecas(env: Env, kitRef: string, corNome: string): Promise<number | null> {
+  const { results } = await env.DB.prepare(
+    "SELECT p.cores AS cores FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE r.kit_ref=?"
+  ).bind(kitRef).all<{ cores: string | null }>();
+  let numero: number | null = null;
+  for (const r of results || []) {
+    const cor = parseJsonArr<CorErp>(r.cores).find((x) => norm(x.nome) === norm(corNome));
+    if (!cor || cor.numero == null) return null;
+    numero = Number(cor.numero);
+  }
+  return numero;
+}
+
 // ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
 reposicao.get("/catalogo", async (c) => {
   const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
@@ -149,22 +163,21 @@ reposicao.get("/catalogo", async (c) => {
     }
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
-  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (Queen/King/Manta).
-  const esc = (s: string) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const nomeVariacao = (nomeKit: string, modelo: string) =>
-    String(nomeKit || "").replace(/^KITS?\s+/i, "").replace(new RegExp("^" + esc(modelo) + "\\s*", "i"), "").trim();
+  // Variação do kit mostrada em NÚMEROS (regra do André: nada de "KING + 55X35"): medida da
+  // peseira/manta primeiro e depois a(s) da(s) capa(s). Vale para a grade e para a etiqueta.
+  const medidasKit = (pecas: { tipo: string; medida: string }[]) =>
+    [...pecas].sort((a, b) => Number(a.tipo === "Capa") - Number(b.tipo === "Capa")).map((p) => p.medida).join(" + ");
 
   // OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC) vira um KIT inteiro (queen/king/manta, com a
   // composição no "sub") + as CAPAS como peça AVULSA. Kit → guarda o ref do kit (vai DESMEMBRADO no
   // envio, igual ao catálogo). Capa avulsa → guarda a peça. Estoque pela CAPA; almofada fica de fora.
-  const itensDoModelo = (skus: string[], nomeModelo: string, cc: { nome: string; numero: number | null }): Item[] => {
+  const itensDoModelo = (skus: string[], cc: { nome: string; numero: number | null }): Item[] => {
     const kits: Item[] = [];
     const capas = new Map<string, Item>();
     for (const sku of skus) {
       const pecas = montarPecas([sku]);
       if (!pecas.length) continue;
-      const nomeK = prodByRef.get(up(sku))?.nome || sku;
-      const label = nomeVariacao(nomeK, nomeModelo) || nomeK;
+      const label = medidasKit(pecas);
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
@@ -192,12 +205,28 @@ reposicao.get("/catalogo", async (c) => {
     kitsPorModelo.set(mod, g2);
   }
 
+  // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece: o pedido
+  // vai ao Syntech peça por peça. O kit só é oferecido na cor se TODAS as peças dele tiverem a cor;
+  // a capa avulsa, se a própria capa tiver. Cores registradas no kit continuam como antes.
+  const corDaPeca = (ref: string, nome: string) => (prodByRef.get(up(ref))?.cores || []).find((x) => up(x.nome) === nome);
   for (const [, grp] of kitsPorModelo) {
     const nomeModelo = grp.nome || "";
-    if (!grp.cores.size) continue;
-    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, nomeModelo, cc) })).filter((c) => c.itens.length);
-    if (!cores.length) continue;
-    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
+    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, cc) }));
+    const novas = new Map<string, { nome: string; numero: number | null }>();
+    for (const sku of grp.skus) for (const comp of recPorKit.get(sku) || []) {
+      for (const x of prodByRef.get(up(comp.comp))?.cores || []) {
+        const n = String(x.nome || "").trim();
+        if (n && !grp.cores.has(up(n)) && !novas.has(up(n))) novas.set(up(n), { nome: n, numero: x.numero != null ? Number(x.numero) : null });
+      }
+    }
+    for (const [chave, cc] of novas) {
+      const kitsOk = grp.skus.filter((sku) => (recPorKit.get(sku) || []).every((comp) => corDaPeca(comp.comp, chave)));
+      const capasOk = itensDoModelo(grp.skus, cc).filter((i) => i.tipo === "avulso" && corDaPeca(i.sku, chave));
+      cores.push({ ...cc, itens: [...itensDoModelo(kitsOk, cc).filter((i) => i.tipo === "kit"), ...capasOk] });
+    }
+    const comItens = cores.filter((c) => c.itens.length);
+    if (!comItens.length) continue;
+    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores: comItens });
   }
 
   // ── EDIÇÃO LIMITADA (ED): entra na reposição SÓ como ENTRADA DE SOBRAS — NUNCA é tecida. Cada
@@ -370,6 +399,7 @@ reposicao.post("/criar", async (c) => {
     let cod_cor: number | null = null;
     const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
     if (cor && cor.numero != null) cod_cor = Number(cor.numero);
+    if (cod_cor == null && isKit) cod_cor = await corNasPecas(c.env, ref, corNome); // cor nova só nas peças do kit
     if (cod_cor == null) { erros.push(`Cor "${corNome || "(vazia)"}" do produto ${ref} não encontrada.`); continue; }
 
     if (isKit) {

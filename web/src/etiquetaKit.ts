@@ -7,6 +7,8 @@ export const normalizarLeitura = (s: unknown) => String(s ?? "").replace(/\s+/g,
 export const ehEtiquetaUnica = (c: string) => /^BT\d+$/.test(c);
 /** Código da etiqueta do "Imprimir teste": serve para conferir impressora e leitor, não soma nada. */
 export const CODIGO_TESTE = "TESTE";
+/** Código inteiro já lido (para leitor que não manda Enter no fim). */
+export const ehLeituraCompleta = (s: string) => /^(BT\d{6}|TESTE)$/.test(normalizarLeitura(s));
 
 export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: string };
 export type Rolo = { w: number; h: number; cols: number };
@@ -33,11 +35,11 @@ export function imprimirEtiquetasKit(lista: EtiquetaKit[], rolo: Rolo) {
         <div class="lin">Cor: <b>${esc(e.cor)}</b></div>
         <div class="bc">${svgBarcode(e.barra, { height: 50, fontSize: 13, width: 2 })}</div></div>`;
     }
-    body += `<div class="pg" style="width:${pageW}mm;height:${h}mm">${fileira}</div>`;
+    body += `<div class="pg" style="width:${pageW}mm;height:${h - 0.4}mm">${fileira}</div>`;
   }
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>
     @page { size: ${pageW}mm ${h}mm; margin: 0; } *{box-sizing:border-box} body{margin:0}
-    .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}
+    .pg{position:relative;overflow:hidden;page-break-after:always;break-inside:avoid} .pg:last-child{page-break-after:auto}
     .et{position:absolute;overflow:hidden;padding:${baixa ? "0.8mm 1.6mm" : "1.4mm 2.2mm"};display:flex;flex-direction:column;gap:${baixa ? "0.2mm" : "0.5mm"};font-family:Arial,Helvetica,sans-serif}
     .mod{font-size:${baixa ? 8 : 10.5}pt;font-weight:800;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .lin{font-size:${baixa ? 6.5 : 8}pt;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
