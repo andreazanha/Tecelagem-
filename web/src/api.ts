@@ -874,6 +874,7 @@ export interface UnidadePE { tipo: "kit" | "avulso"; ref: string; modelo: string
 export interface NecessidadeResumo { zerado_pedido: number; zerado: number; abaixo: number; em_producao: number; em_producao_erp: number; ok: number; kits: number; avulsos: number }
 export interface OpAberta { id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; criado_em: string; bloqueado: number }
 export interface ProdutoBusca { ref: string; nome: string; cores: string[]; tamanhos: { codigo: string; medida: string }[] }
+export interface LimpezaPedido { id: string; numero: string; cliente: string; obs: string; criado: string | null; situacao: string; grupo: "catalogo" | "reposicao" | "syntech" | "outros"; pecas: number; reservado: number }
 export interface InventarioItem { produto: string | null; ref: string; cor: string; tamanho: string; medida: string | null; sistema: number; contado: number | null; diferenca: number | null; reservado: number; motivo_provavel: string; motivo: string }
 export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number }
 export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[] }
@@ -972,6 +973,8 @@ export const api = {
   listarPedidos: () => fetch("/api/pedidos").then((r) => j<Pedido[]>(r)),
   proximoCodigoPai: () => fetch("/api/pedidos/proximo-codigo-pai").then((r) => j<{ codigo_pai: string }>(r)),
   obterPedido: (id: string) => fetch(`/api/pedidos/${id}`).then((r) => j<Pedido>(r)),
+  limpezaLista: () => fetch("/api/limpeza").then((r) => j<{ pedidos: LimpezaPedido[] }>(r)),
+  limpezaApagar: (ids: string[], confirmo: string) => jsonPost("/api/limpeza/apagar", { ids, confirmo }).then((r) => j<{ ok?: boolean; apagados?: number; msg?: string }>(r)),
   excluirPedido: (id: string) =>
     fetch(`/api/pedidos/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   criarPedido: (body: NovoPedidoBody) =>
