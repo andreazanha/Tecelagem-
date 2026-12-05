@@ -22,6 +22,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
+import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
@@ -229,6 +230,34 @@ reposicao.get("/catalogo", async (c) => {
   const ordem = ["Pronta Entrega", "Edição Limitada"];
   const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
   return c.json({ produtos, categorias, total: produtos.length });
+});
+
+// ── ETIQUETAS ÚNICAS: cria um número para cada etiqueta que vai ser impressa (na ordem pedida).
+reposicao.post("/etiquetas", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
+  const b = await c.req.json<{ itens?: It[] }>().catch(() => ({} as { itens?: It[] }));
+  const itens = (Array.isArray(b.itens) ? b.itens : []).map((i) => ({
+    sku: String(i.sku ?? "").trim(), cor: String(i.cor ?? "").trim().toLowerCase(), tamanho: String(i.tamanho ?? "").trim(),
+    tipo: i.tipo === "avulso" ? "avulso" : "kit", modelo: String(i.modelo ?? "").trim(), qtd: Math.max(0, Math.trunc(Number(i.qtd) || 0)),
+  })).filter((i) => i.sku && i.cor && i.qtd > 0);
+  const total = itens.reduce((s, i) => s + i.qtd, 0);
+  if (!total) return c.json({ error: "sem_itens", msg: "Escolha ao menos uma etiqueta." }, 400);
+  if (total > 500) return c.json({ error: "muitas", msg: "Imprima no máximo 500 etiquetas por vez." }, 400);
+  const stmts = itens.flatMap((i) => Array.from({ length: i.qtd }, () => c.env.DB.prepare(
+    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por) VALUES (?,?,?,?,?,?) RETURNING numero"
+  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id)));
+  const res = await c.env.DB.batch<{ numero: number }>(stmts);
+  return c.json({ ok: true, codigos: res.map((r) => codigoEtiqueta(Number(r.results[0].numero))) });
+});
+
+// Leitura de uma etiqueta: de que produto é e se já deu entrada.
+reposicao.get("/etiquetas/:codigo", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const n = numeroEtiqueta(c.req.param("codigo"));
+  const e = n == null ? null : (await lerEtiquetas(c.env, [n])).get(n);
+  if (!e) return c.json({ ok: false, error: "nao_encontrada", msg: "Etiqueta não encontrada." }); // 200: a tela mostra o aviso
+  return c.json({ ok: true, codigo: codigoEtiqueta(e.numero), sku: e.sku, cor: e.cor, tamanho: e.tamanho, usada_em: e.usada_em, usada_por: e.usada_por });
 });
 
 // ── DETALHE de um lote de lançamento — pra CONFERIR o que tem no Pedido de Compra ────────────

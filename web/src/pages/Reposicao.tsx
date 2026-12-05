@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { getUser } from "../auth";
-import { codigoBarra, indiceBarras, normalizarLeitura, imprimirEtiquetasKit, type Rolo } from "../etiquetaKit";
+import { normalizarLeitura, ehEtiquetaUnica, imprimirEtiquetasKit, CODIGO_TESTE, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -51,7 +51,12 @@ export function Reposicao() {
   // Bipagem (estoque pronto) e etiquetas de código de barras dos kits.
   const [leitura, setLeitura] = useState("");
   const [bip, setBip] = useState<null | { ok: boolean; msg: string }>(null);
-  const [bipadas, setBipadas] = useState<string[]>([]);
+  const [bipadas, setBipadas] = useState<{ k: string; cod: string }[]>([]);
+  const jaLidas = useRef(new Set<string>());                 // etiquetas já somadas nesta janela
+  const fila = useRef<Promise<void>>(Promise.resolve());      // leituras seguidas entram uma de cada vez
+  const [lendo, setLendo] = useState(0);
+  const [imprimindo, setImprimindo] = useState(false);
+  const bipsDe = (k: string) => bipadas.filter((b) => b.k === k);
   const [rolo, setRolo] = useState<Rolo>(rolosalvo);
   const leitorRef = useRef<HTMLInputElement>(null);
   const mudarRolo = (r: Rolo) => { setRolo(r); try { localStorage.setItem("etq-kit-termica", JSON.stringify(r)); } catch { /* só preferência */ } };
@@ -161,42 +166,67 @@ export function Reposicao() {
   };
   const qtdDe = (ref: string, sku: string, cor: string, codigo: string) => itens[keyDe(ref, sku, cor, codigo)]?.qtd || 0;
   const selDoModelo = (ref: string) => linhas.filter(([, it]) => it.ref === ref).reduce((s, [, it]) => s + it.qtd, 0);
-  const limpar = () => { setItens({}); setObservacao(""); setLeitura(""); setBip(null); setBipadas([]); };
+  const limpar = () => { setItens({}); setObservacao(""); setLeitura(""); setBip(null); setBipadas([]); jaLidas.current = new Set(); };
 
-  const barras = useMemo(() => indiceBarras(produtos), [produtos]);
-  // Cada leitura soma 1 no item da etiqueta e mostra o modelo dele na grade.
+  // Cada etiqueta é de UMA peça: soma 1 na primeira leitura e é recusada nas seguintes.
   function lerEtiqueta() {
     const cod = normalizarLeitura(leitura); setLeitura("");
     if (!cod) return;
-    const a = barras.get(cod);
-    if (!a) {
-      const semCor = produtos.some((p) => p.cores.some((c) => c.itens.some((i) => normalizarLeitura(i.sku) === cod)));
-      setBip({ ok: false, msg: semCor ? `${cod}: essa etiqueta não diz a cor. Use a etiqueta de kit (botão Etiquetas de kit).` : `Código não reconhecido: ${cod}. Nada foi somado.` });
-      return;
+    setLendo((n) => n + 1);
+    fila.current = fila.current.then(() => somarEtiqueta(cod)).catch(() => setBip({ ok: false, msg: `Não consegui conferir ${cod}. Bipe de novo.` })).finally(() => setLendo((n) => n - 1));
+  }
+  async function somarEtiqueta(cod: string) {
+    const nao = (msg: string) => setBip({ ok: false, msg });
+    if (cod === CODIGO_TESTE) return setBip({ ok: true, msg: "Leitor funcionando. A etiqueta de teste não soma." });
+    if (!ehEtiquetaUnica(cod)) return nao(`${cod}: essa etiqueta não tem número único. Imprima de novo em Etiquetas de kit.`);
+    if (jaLidas.current.has(cod)) return nao(`${cod} JÁ FOI BIPADA nesta lista. Não somou de novo.`);
+    const r = await api.reposicaoEtiquetaLer(cod);
+    if (!r.ok || !r.sku) return nao(`${cod}: ${r.msg || "etiqueta não encontrada."} Nada foi somado.`);
+    if (r.usada_em) return nao(`${cod} JÁ DEU ENTRADA no estoque em ${brData(r.usada_em)}${r.usada_por ? " por " + r.usada_por : ""}. Não somou.`);
+    let produto: ReposicaoProduto | undefined, cor: ReposicaoProduto["cores"][number] | undefined, item: ReposicaoProduto["cores"][number]["itens"][number] | undefined;
+    for (const p of produtos) {
+      for (const c of p.cores) {
+        if (c.nome.toLowerCase() !== r.cor) continue;
+        const i = c.itens.find((x) => x.sku === r.sku && x.codigo === r.tamanho);
+        if (i) { produto = p; cor = c; item = i; break; }
+      }
+      if (item) break;
     }
-    const { produto, cor, item } = a;
-    const k = keyDe(produto.ref, item.sku, cor.nome, item.codigo);
-    setItens((m) => ({ ...m, [k]: { ref: produto.ref, nome: produto.nome, sku: item.sku, cor: cor.nome, tam: item.codigo, label: item.label, tipo: item.tipo, qtd: (m[k]?.qtd || 0) + 1 } }));
-    setBipadas((l) => [...l, k]);
-    setCategoria(produto.categoria); setBusca(""); setModeloRef(produto.ref);
-    setBip({ ok: true, msg: `${produto.nome} · ${cor.nome} · ${item.label || item.codigo}: ${(itens[k]?.qtd || 0) + 1}` });
+    if (!produto || !cor || !item) return nao(`${cod}: o produto dessa etiqueta não está mais na lista. Nada foi somado.`);
+    const p = produto, c = cor, i = item, k = keyDe(p.ref, i.sku, c.nome, i.codigo);
+    jaLidas.current.add(cod);
+    let total = 1;
+    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: i.label, tipo: i.tipo, qtd: total } }; });
+    setBipadas((l) => [...l, { k, cod }]);
+    setCategoria(p.categoria); setBusca(""); setModeloRef(p.ref);
+    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${i.label || i.codigo}` });
   }
   function desfazerLeitura() {
-    const k = bipadas[bipadas.length - 1]; if (!k) return;
-    setItens((m) => { const n = { ...m }; const it = n[k]; if (it) { if (it.qtd > 1) n[k] = { ...it, qtd: it.qtd - 1 }; else delete n[k]; } return n; });
-    setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: "Última leitura desfeita." });
+    const u = bipadas[bipadas.length - 1]; if (!u) return;
+    setItens((m) => { const n = { ...m }; const it = n[u.k]; if (it) { if (it.qtd > 1) n[u.k] = { ...it, qtd: it.qtd - 1 }; else delete n[u.k]; } return n; });
+    jaLidas.current.delete(u.cod);
+    setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: `Leitura de ${u.cod} desfeita.` });
     leitorRef.current?.focus();
   }
-  // Etiquetas: uma por unidade digitada na grade.
-  function imprimirEtiquetas(soTeste: boolean) {
-    const lista = linhas.flatMap(([, it]) => {
+  // Etiquetas: uma por unidade digitada na grade, cada uma com número próprio. O teste não vale para entrada.
+  async function imprimirEtiquetas(soTeste: boolean) {
+    const escolhidos = linhas.flatMap(([, it]) => {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      const e = { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome, barra: codigoBarra(cor, item) };
-      return Array.from({ length: it.qtd }, () => e);
+      return [{ it, e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
     });
-    imprimirEtiquetasKit(soTeste ? lista.slice(0, rolo.cols) : lista, rolo);
+    if (!escolhidos.length) return;
+    if (soTeste) return imprimirEtiquetasKit(Array.from({ length: rolo.cols }, () => ({ ...escolhidos[0].e, linha: "TESTE · não colar", barra: CODIGO_TESTE })), rolo);
+    setImprimindo(true);
+    try {
+      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })));
+      if (!r.ok || !r.codigos) { dialog.erro("Não consegui criar as etiquetas.", r.msg); return; }
+      let n = 0;
+      imprimirEtiquetasKit(escolhidos.flatMap(({ it, e }) => Array.from({ length: it.qtd }, () => ({ ...e, barra: r.codigos![n++] }))), rolo);
+      limpar(); // evita imprimir de novo sem querer: cada impressão cria etiquetas novas
+    } catch (e) { dialog.erro("Não consegui criar as etiquetas.", e instanceof Error ? e.message : undefined); }
+    finally { setImprimindo(false); }
   }
   const totalEtq = linhas.reduce((s, [, it]) => s + it.qtd, 0);
 
@@ -271,7 +301,7 @@ export function Reposicao() {
     if (!linhas.length || !win) return;
     setSalvando(true);
     try {
-      const body = linhas.map(([, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd }));
+      const body = linhas.map(([k, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd, etiquetas: bipsDe(k).map((b) => b.cod) }));
       const r = await api.reposicaoProduzir(body, win.modoPronto ? "pronto" : "produzir");
       if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
       dialog.sucesso(win.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
@@ -312,7 +342,7 @@ export function Reposicao() {
         <label htmlFor="rp-leitor">Bipar etiqueta</label>
         <input id="rp-leitor" ref={leitorRef} autoFocus autoComplete="off" value={leitura} placeholder="Passe o leitor aqui"
           onChange={(e) => setLeitura(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); lerEtiqueta(); } }} />
-        <span className={"rp-bipmsg" + (bip ? (bip.ok ? " ok" : " erro") : "")} role="status">{bip ? bip.msg : "Cada leitura soma 1 na quantidade."}</span>
+        <span className={"rp-bipmsg" + (bip && !lendo ? (bip.ok ? " ok" : " erro") : "")} role="status">{lendo ? "Conferindo…" : bip ? bip.msg : "Cada etiqueta soma 1 e só vale uma vez."}</span>
         <button className="ds-btn ds-sm ds-sec" disabled={!bipadas.length} onClick={desfazerLeitura}>Desfazer última</button>
       </div>
     )}
@@ -351,7 +381,7 @@ export function Reposicao() {
                       if (!it) return <td key={c.sku + c.codigo} className="block" />;
                       const q = qtdDe(selModelo.ref, it.sku, cc.nome, it.codigo);
                       return (<td key={c.sku + c.codigo} className="cell">
-                        <input data-rpqi inputMode="numeric" className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
+                        <input data-rpqi inputMode="numeric" readOnly={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length > 0} title={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length ? "Quantidade da bipagem: use Desfazer última ou remova ao lado" : undefined} className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
                           onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
                           onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
                       </td>);
@@ -374,8 +404,8 @@ export function Reposicao() {
                 {g.itens.map((i) => (
                   <div key={i.k} className="rp-si">
                     <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
-                    <input inputMode="numeric" value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
-                    <button className="rx" title="remover" onClick={() => setQtyKey(i.k, i.meta, "0")}>✕</button>
+                    <input inputMode="numeric" readOnly={bipsDe(i.k).length > 0} value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
+                    <button className="rx" title="remover" onClick={() => { bipsDe(i.k).forEach((b) => jaLidas.current.delete(b.cod)); setBipadas((l) => l.filter((b) => b.k !== i.k)); setQtyKey(i.k, i.meta, "0"); }}>✕</button>
                   </div>
                 ))}
               </div>
@@ -515,7 +545,7 @@ export function Reposicao() {
               <button className="ds-btn ds-sm ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
               <button className="ds-btn ds-sm ds-out" onClick={fecharWin}>Fechar</button>
               <button className="ds-btn ds-sm ds-out" disabled={!linhas.length} onClick={() => imprimirEtiquetas(true)}>Imprimir teste</button>
-              <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => imprimirEtiquetas(false)}>Imprimir etiquetas</button>
+              <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length || imprimindo} onClick={() => imprimirEtiquetas(false)}>{imprimindo ? "Gerando…" : "Imprimir etiquetas"}</button>
             </div>
             ) : (
             <div className="ds-win-foot">
@@ -529,7 +559,7 @@ export function Reposicao() {
               {win.passo !== "selecao" && <button className="ds-btn ds-sm ds-out" disabled={salvando} onClick={() => setWin({ ...win, passo: win.passo === "aprovacao" ? "conferencia" : "selecao" })}>Voltar</button>}
               {win.passo === "aprovacao"
                 ? <button className="ds-btn ds-sm ds-pri" disabled={salvando || !linhas.length} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>
-                : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
+                : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length || lendo > 0} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
             )}
           </div>
