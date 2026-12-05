@@ -591,6 +591,16 @@
   .ctbl th.c-rm{width:34px} .ctbl td.c-rm{text-align:center}
   .ctbl td.c-rm button{border:0; background:transparent; color:#b23b30; cursor:pointer; font-size:13px; padding:2px; opacity:.7; line-height:1}
   .ctbl td.c-rm button:hover{opacity:1}
+  /* celular: cada item vira um bloco (nome, descrição inteira e embaixo quantidade e valor) */
+  @media(max-width:600px){
+    .ctbl,.ctbl tbody{display:block} .ctbl thead{display:none}
+    .ctbl tbody tr{display:grid; grid-template-columns:auto 1fr auto 34px; grid-template-areas:"prod prod prod rm" "desc desc desc desc" "qtd val val val"; align-items:center; column-gap:10px; padding:8px 12px; border-bottom:1px solid var(--line)}
+    .ctbl tbody td{display:block; border:0; padding:3px 0; min-width:0}
+    .ctbl .c-prod{grid-area:prod; width:auto} .ctbl .c-desc{grid-area:desc} .ctbl td.c-qtd{grid-area:qtd; text-align:left} .ctbl td.c-val{grid-area:val} .ctbl td.c-rm{grid-area:rm}
+    .ctbl.pedtbl tbody tr{grid-template-columns:auto 1fr auto; grid-template-areas:"prod prod prod" "desc desc desc" "qtd unit tot"}
+    .ctbl.pedtbl td.c-val{grid-area:unit} .ctbl.pedtbl td.c-val:last-child{grid-area:tot}
+    .ctbl.pedtbl td.c-qtd::before{content:"Qtde "; color:var(--muted); font-size:11px} .ctbl.pedtbl td.c-val::before{content:"Unit. "; color:var(--muted); font-size:11px; font-weight:400} .ctbl.pedtbl td.c-val:last-child::before{content:"Total "}
+  }
   .stepper.mini{display:inline-flex; border:1px solid var(--line); border-radius:7px}
   .stepper.mini button{width:24px; height:24px; font-size:14px}
   .stepper.mini input{width:28px; height:24px; font-size:12px}

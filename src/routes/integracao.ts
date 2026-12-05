@@ -30,7 +30,7 @@ import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avis
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
-import { refsOcultos, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
+import { refsOcultos, refsAguardandoNoCompleto, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -2680,7 +2680,7 @@ function slugId(s: string, usados: Set<string>): string {
   usados.add(id);
   return id;
 }
-export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
+export async function gerarCatalogoSite(env: Env, interno = false, gestao = false): Promise<{
   banco_cores: { id: string; nome: string; hex: string; categoria: string; foto: string }[];
   banco_tamanhos: { id: string; nome: string; medida: string }[];
   produtos: unknown[];
@@ -3374,8 +3374,9 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale
   // também para chamadas diretas à API. Tabela vazia = nenhum efeito.
   try {
-    // CATÁLOGO INTERNO (equipe): enxerga tudo, inclusive exclusivos, private label e produtos novos aguardando.
-    const ocultos = interno ? new Set<string>() : await refsOcultos(env);
+    // CATÁLOGO INTERNO (equipe): vê exclusivos e private label, mas não o que está aguardando liberação.
+    // gestao=true é só para as telas do Master (fotos, vídeos, textos), que precisam preparar o produto antes de liberar.
+    const ocultos = gestao ? new Set<string>() : interno ? await refsAguardandoNoCompleto(env) : await refsOcultos(env);
     if (ocultos.size) {
       type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
       for (let i = produtos.length - 1; i >= 0; i--) {
@@ -3405,8 +3406,8 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
 // casamos cada produto do ERP com a FOTO do catálogo atual pelo NOME do modelo
 // (as fotos continuam no Cloudinary; só o preço/estrutura vem do Syntech).
 const normNome = (s: string) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
-export async function gerarDocSite(env: Env, interno = false): Promise<Record<string, unknown>> {
-  const cat = await gerarCatalogoSite(env, interno);
+export async function gerarDocSite(env: Env, interno = false, gestao = false): Promise<Record<string, unknown>> {
+  const cat = await gerarCatalogoSite(env, interno, gestao);
   type Prod = { nome?: string; foto?: string; fotoDescricao?: string; blocos?: Record<string, unknown>; _edicao_limitada?: boolean;[k: string]: unknown };
   const prods = (cat.produtos as Prod[]) || [];
   let base: Record<string, unknown> = {};
@@ -3592,7 +3593,7 @@ function textosDoCatalogo(p: unknown): [string, string][] {
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
   const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando
   const normais = Array.isArray(doc.produtos) ? (doc.produtos as Record<string, unknown>[]) : [];
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
   const limitada = elDoc && Array.isArray(elDoc.produtos) ? (elDoc.produtos as Record<string, unknown>[]) : [];
@@ -3746,7 +3747,7 @@ integracao.post("/loja-imagem-upload", async (c) => {
 // overrides aplicados — pra a dona ver e trocar. Inclui a Edição Limitada.
 integracao.get("/loja-imagens", async (c) => {
   const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando (para pôr foto)
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
   type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string; _kit?: boolean; grupos?: { linhas?: { cod?: string }[] }[] };
   const agr = await carregarAgrupa(c.env);
@@ -3824,7 +3825,7 @@ export function limparPrecosEstoque(produtos: unknown[]): void {
     }
   }
 }
-// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno / aguardando) — para o representante autorizado
+// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno; aguardando NÃO) — para o representante autorizado
 // (representantes.ve_exclusivos=1) ver no portal. Só a diferença entre o catálogo completo e o público, sem preço nem estoque.
 export async function dadosExclusivosLoja(env: Env): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown }> {
   const lista = (d: Record<string, unknown>) => {

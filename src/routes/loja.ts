@@ -24,7 +24,7 @@ import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, repDoClienteParaLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
-import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
+import { refsAguardandoNoCompleto, refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
 import { exigirFuncao } from "../permissoes";
 import { pedirCodigo, validarCodigo, criarTicketSenha, usarTicketSenha, situacaoCanalRapida, origemDe, registrar, chaveDoc } from "../loja-acesso-codigo";
 
@@ -1239,6 +1239,8 @@ loja.post("/pedido", async (c) => {
   if (internoSess) { // CATÁLOGO INTERNO: exclusivo / private label só para cliente AUTORIZADO
     const bloq = await bloqueioExclusivoCliente(c.env, cli.id, resolvidos.map((r) => r.ref));
     if (bloq) return c.json({ erro: "produto_exclusivo_nao_autorizado", msg: bloq }, 403);
+    const espera = await refsAguardandoNoCompleto(c.env);
+    if (resolvidos.some((r) => refOculta(espera, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido está aguardando liberação. Remova-o e tente de novo." }, 422);
   } else { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
     const ocultos = await refsOcultos(c.env);
     if (resolvidos.some((r) => refOculta(ocultos, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido não está disponível no catálogo. Remova-o e tente de novo." }, 422);

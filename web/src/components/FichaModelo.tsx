@@ -60,7 +60,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
               <div className="ds-seclab">Publicação nos catálogos</div>
               {pend ? <div className="gc-rule">Este código está fora do padrão e não é ligado a nenhum modelo. O catálogo o ignora. Corrija ou desative no Syntech.</div> : (<>
                 <div className="gc-rule" style={aguarda ? undefined : { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>
-                  {parte ? <>Este modelo <b>já aparece</b> nos catálogos de Representante e Cliente com os códigos <b>{lista(codigos.filter((c) => c.aparece))}</b>.<br />Estão <b>aguardando</b> (não aparecem): <b>{lista(codigos.filter((c) => c.espera))}</b>.</> : aguarda ? <>Este modelo está <b>aguardando configuração</b>: <b>não aparece</b> nos catálogos de Representante e Cliente (só no Interno).</> : <>Situação atual: <b>{rotuloGrupo(g)}</b>. {sit === "publico" ? "O modelo aparece nos catálogos de Representante e Cliente." : "Há variações que aparecem só no catálogo Interno."}</>}
+                  {parte ? <>Este modelo <b>já aparece</b> nos catálogos com os códigos <b>{lista(codigos.filter((c) => c.aparece))}</b>.<br />Estão <b>aguardando</b> (não aparecem): <b>{lista(codigos.filter((c) => c.espera))}</b>.</> : aguarda ? <>Este modelo está <b>aguardando configuração</b>: <b>não aparece em nenhum catálogo</b> (nem no Interno).</> : <>Situação atual: <b>{rotuloGrupo(g)}</b>. {sit === "publico" ? "O modelo aparece nos catálogos de Representante e Cliente." : "Há variações que aparecem só no catálogo Interno."}</>}
                 </div>
                 <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, padding: "10px 16px", maxWidth: 640 }}>
                   {checks.map(([nm, ok]) => <div key={nm} style={{ padding: "4px 0", fontSize: 14 }}><b style={{ color: ok ? "#15803d" : "#c2410c" }}>{ok ? "☑" : "☐"}</b> {nm}</div>)}
@@ -121,7 +121,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                   return (
                     <tr key={x.base}>
                       <td title={x.refs.join(", ")}>{x.refs[0]}{x.refs.length > 1 ? "…" : ""}</td><td>{x.grupo || "—"}</td>
-                      <td style={{ textAlign: "center" }}>✓</td><td style={{ textAlign: "center" }}>{pub ? "✓" : "—"}</td><td style={{ textAlign: "center" }}>{pub ? "✓" : "—"}</td>
+                      <td style={{ textAlign: "center" }}>{x.visibilidade === "publico" && x.aguardando ? "—" : "✓"}</td><td style={{ textAlign: "center" }}>{pub ? "✓" : "—"}</td><td style={{ textAlign: "center" }}>{pub ? "✓" : "—"}</td>
                       <td><select value={x.visibilidade} disabled={v.busy === x.base} onChange={(e) => v.mudar(x, e.target.value as Vis, x.obs)} style={{ ...sel, height: 28, width: "100%", fontSize: 13, color: x.visibilidade === "publico" ? "inherit" : "var(--ds-red)", fontWeight: x.visibilidade === "publico" ? 400 : 700 }}>
                         {(Object.keys(ROTULO_VIS) as Vis[]).map((k) => <option key={k} value={k}>{ROTULO_VIS[k]}</option>)}</select></td>
                       <td title={x.obs}>{x.obs ? <span style={{ fontSize: 12.5 }}>{x.obs}</span> : "—"}</td>
