@@ -3275,19 +3275,29 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].cnpj||"").replace(/\D/g,"")===d){ WZ.sel=REP_CLIENTES[i].id; WZ.filtro="todos"; WZ.q=""; break; } }
     }
     repMostrarSub("repCompart"); wzRender();
-    if(!REP_LINKS) jget("/api/loja/rep-compartilhar").then(function(res){ if(res.ok&&res.j.ok){ REP_LINKS=res.j; } }).catch(function(){});
   }
   function carregarCompartilhar(){
     WZ_SALVO=null;
     if(WZ_PRESET){ WZ=wzNovo(); for(var k in WZ_PRESET){ WZ[k]=WZ_PRESET[k]; } WZ_PRESET=null; }
     else WZ=wzNovo();
     wzRender();
-    jget("/api/loja/rep-compartilhar").then(function(res){
-      if(res.ok&&res.j.ok){ REP_LINKS=res.j; if(WZ&&WZ.step===3) wzRender(); }
-      else WZ.erro=res.j.msg||"Não consegui gerar seus links agora. Tente de novo.", wzRender();
-    }).catch(function(){ WZ.erro="Sem conexão. Tente de novo."; wzRender(); });
+    if(!window.__CAT_INTERNO__) wzPedirLinks();
   }
-  function wzLink(){ if(!REP_LINKS) return ""; return WZ.modo==="consulta"?REP_LINKS.link_consulta:REP_LINKS.link_pedido; }
+  // Os links do representante são sempre os mesmos; os da EQUIPE dependem do cliente escolhido.
+  var WZ_PEDINDO=null, WZ_FALHA=null;
+  function wzChave(){ return window.__CAT_INTERNO__ ? "eq:"+String((WZ&&WZ.sel)||"") : "rep"; }
+  function wzPedirLinks(){
+    var chave=wzChave(); if(WZ_PEDINDO===chave) return;
+    WZ_PEDINDO=chave; WZ_FALHA=null;
+    function falhou(t){ if(WZ_PEDINDO===chave) WZ_PEDINDO=null; if(!WZ||wzChave()!==chave) return; WZ_FALHA={chave:chave,msg:t}; if(WZ.step===3) wzRender(); }
+    jget("/api/loja/rep-compartilhar"+(window.__CAT_INTERNO__?"?cliente="+encodeURIComponent((WZ&&WZ.sel)||""):"")).then(function(res){
+      if(!res.ok||!res.j.ok){ falhou((res.j&&res.j.msg)||"Não consegui gerar o link agora. Tente de novo."); return; }
+      if(WZ_PEDINDO===chave) WZ_PEDINDO=null;
+      if(wzChave()!==chave) return;
+      REP_LINKS=res.j; REP_LINKS.chave=chave; if(WZ&&WZ.step===3) wzRender();
+    }).catch(function(){ falhou("Sem conexão. Tente de novo."); });
+  }
+  function wzLink(){ if(!REP_LINKS||REP_LINKS.chave!==wzChave()) return ""; return WZ.modo==="consulta"?REP_LINKS.link_consulta:REP_LINKS.link_pedido; }
   function wzMsgPadrao(){
     var NL=String.fromCharCode(10), link=wzLink();
     if(WZ.modo==="consulta") return "Olá! Segue o catálogo da Big Tricot para você consultar produtos, cores e preços: "+link;
@@ -3320,24 +3330,28 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     } else {
       var cli=wzCli(), s=cli?sitCli(cli):null, link=wzLink();
       var needLib=(WZ.modo==="pedido" && cli && !cli.tem_senha);
-      if(!WZ.msgEdited && link) WZ.msg=wzMsgPadrao();
+      var falha=(!link && WZ_FALHA && WZ_FALHA.chave===wzChave()) ? WZ_FALHA.msg : "";
+      if(!link && !falha) wzPedirLinks();
+      if(!WZ.msgEdited) WZ.msg=link?wzMsgPadrao():"";
       var sitTxt = WZ.modo==="consulta" ? '<span style="color:#475569">Não precisa de login nem de senha</span>' : (s?'<span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+(WZ.senha?'Senha provisória gerada':s.txt)+'</span>':'—');
       corpo='<div class="wz-q">Confira e compartilhe</div>'+
         '<div class="wz-resumo">'+
           '<div><span class="wz-rk">Cliente</span><span class="wz-rv">'+(cli?esc(cli.fantasia||cli.nome||"")+(fmtDocCli(cli)?' · '+esc(fmtDocCli(cli)):''):'Link geral (sem cliente)')+'</span></div>'+
           '<div><span class="wz-rk">Tipo de catálogo</span><span class="wz-rv">'+(WZ.modo==="consulta"?"Somente consulta":"Com opção de pedido")+'</span></div>'+
           '<div><span class="wz-rk">Situação de acesso</span><span class="wz-rv">'+sitTxt+'</span></div>'+
+          (window.__CAT_INTERNO__&&link?'<div><span class="wz-rk">Enviado em nome de</span><span class="wz-rv">'+esc(REP_LINKS.em_nome||"Big Tricot")+'</span></div>':'')+
         '</div>'+
         (needLib?'<div class="rr-aviso"><b>Esse cliente ainda não tem senha.</b> Para enviar o acesso, gere a senha provisória. Ela aparece só uma vez e o cliente cria a própria senha no primeiro acesso.<div style="margin-top:8px"><button type="button" class="rp-btn pri" id="wzLiberar">Liberar acesso (gerar senha provisória)</button></div></div>':'')+
         (WZ.senha?'<div class="rr-info"><b>Acesso liberado.</b> A senha provisória está na mensagem abaixo e <b>não aparece de novo</b>. Envie agora.</div>':'')+
         '<div class="wz-lbl">Mensagem para o WhatsApp (você pode editar)</div>'+
         '<textarea id="wzMsg" class="wz-msg" rows="5">'+esc(WZ.msg||"")+'</textarea>'+
-        '<div class="wz-linkbox"><span class="wz-rk">Link</span><input class="rp-link" id="wzLinkIn" readonly value="'+esc(link||"Carregando…")+'"></div>';
+        '<div class="wz-linkbox"><span class="wz-rk">Link</span><input class="rp-link" id="wzLinkIn" readonly value="'+esc(link||(falha?"Sem link":"Carregando…"))+'"></div>'+
+        (falha?'<div class="rr-aviso">'+esc(falha)+' <button type="button" class="rp-btn" id="wzTentar">Tentar de novo</button></div>':'');
     }
     var rodape="";
     if(WZ.step===1) rodape='<button type="button" class="rp-btn" id="wzCancelar">Cancelar</button><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont" '+(WZ.modo?'':'disabled')+'>Continuar →</button>';
     else if(WZ.step===2) rodape='<button type="button" class="rp-btn" id="wzVoltar">← Voltar</button><span class="wz-div"></span><span id="wzSelInfo" class="wz-selinfo"></span><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont">Continuar →</button>';
-    else rodape='<button type="button" class="rp-btn" id="wzVoltar">Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn" id="wzCopiar">Copiar link</button><button type="button" class="rp-btn" id="wzAbrir">Abrir catálogo</button><button type="button" class="rp-btn pri" id="wzEnviar"'+((!REP_LINKS||(WZ.modo==="pedido"&&wzCli()&&!wzCli().tem_senha))?' disabled':'')+'>Enviar pelo WhatsApp</button>';
+    else rodape='<button type="button" class="rp-btn" id="wzVoltar">Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn" id="wzCopiar">Copiar link</button><button type="button" class="rp-btn" id="wzAbrir">Abrir catálogo</button><button type="button" class="rp-btn pri" id="wzEnviar"'+((!wzLink()||(WZ.modo==="pedido"&&wzCli()&&!wzCli().tem_senha))?' disabled':'')+'>Enviar pelo WhatsApp</button>';
     box.innerHTML='<div class="wz-win'+(WZ.step===2?' wz-s2':'')+'"><div class="wz-h">Compartilhar catálogo</div>'+wzStepper()+'<div class="wz-b">'+corpo+'<div id="wzMsgErr" class="rp-msg">'+esc(WZ.erro||"")+'</div></div><div class="wz-f">'+rodape+'</div></div>';
     wzLigar();
     if(WZ.step===2) wzTabela();
@@ -3347,6 +3361,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var q=function(id){ return document.getElementById(id); }, on=function(id,fn){ var e=q(id); if(e) e.addEventListener("click",fn); };
     var cards=document.querySelectorAll("#wzRoot .wz-card"); for(var i=0;i<cards.length;i++){ cards[i].addEventListener("click",function(){ WZ.modo=this.getAttribute("data-modo"); WZ.erro=""; wzRender(); }); }
     on("wzCancelar",function(){ __repHome(); });
+    on("wzTentar",function(){ WZ_FALHA=null; wzRender(); });
     on("wzVoltar",function(){ WZ.erro=""; WZ.step=Math.max(1,WZ.step-1); wzRender(); });
     on("wzNovo",function(){ WZ_SALVO=WZ; WZ_VOLTA={modo:WZ.modo}; __repSecao("novo"); });
     on("wzCont",function(){

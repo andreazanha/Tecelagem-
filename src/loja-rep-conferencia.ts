@@ -28,8 +28,21 @@ export async function repResponsavel(env: Env, cliRepCodigo: string, cliRepresen
   return { id: r.id, nome: r.nome, whatsapp: digits(r.whatsapp), codigo_erp: String(r.codigo_erp || "") };
 }
 
+// Link enviado pela EQUIPE (Catálogo Interno): sai no nome do representante do cliente. null = sai só como Big Tricot.
+export async function repDoClienteParaLink(env: Env, cliRepCodigo: string, cliRepresentante: string): Promise<RepResp | null> {
+  const cod = String(cliRepCodigo || "").trim(), nome = String(cliRepresentante || "").trim();
+  type R = { id: string; nome: string; whatsapp: string | null; codigo_erp: string | null; ativo: number; interno: number; bloq: number };
+  const sel = "SELECT id, nome, whatsapp, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(interno,0) AS interno, COALESCE(acesso_bloqueado,0) AS bloq FROM representantes ";
+  let r: R | null = null;
+  if (cod) r = await env.DB.prepare(sel + "WHERE codigo_erp=? LIMIT 1").bind(cod).first<R>().catch(() => null);
+  if (!r && nome) r = await env.DB.prepare(sel + "WHERE lower(trim(nome))=lower(trim(?)) LIMIT 1").bind(nome).first<R>().catch(() => null);
+  if (!r || Number(r.ativo) === 0 || Number(r.interno) === 1 || Number(r.bloq) === 1) return null;
+  return { id: r.id, nome: r.nome, whatsapp: digits(r.whatsapp), codigo_erp: String(r.codigo_erp || "") };
+}
+
 // Representante dono de um LINK de catálogo compartilhado (código curto público, sem dados pessoais).
-// Quem vê todos os clientes (ve_todos) também é representante e tem link; só o vendedor interno da equipe (interno) não tem.
+// Quem vê todos os clientes (ve_todos) também é representante e tem link. O vendedor interno da equipe (interno) nunca
+// "é representante" por link: não vincula cliente nem aprova cadastro (o link "Big Tricot" dele só serve para consulta).
 export async function repPorLink(env: Env, codigo: string): Promise<RepResp | null> {
   const c = String(codigo || "").trim();
   if (c.length < 6 || c.length > 40) return null;
@@ -40,9 +53,9 @@ export async function repPorLink(env: Env, codigo: string): Promise<RepResp | nu
 }
 
 // Código do link do rep (cria na 1ª vez). 10 caracteres sem ambíguos, igual ao link de acesso.
-export async function linkCodigoDoRep(env: Env, repId: string): Promise<string> {
+export async function linkCodigoDoRep(env: Env, repId: string, consultaDaEquipe = false): Promise<string> {
   const ex = await env.DB.prepare("SELECT link_codigo, COALESCE(interno,0) AS interno FROM representantes WHERE id=?").bind(repId).first<{ link_codigo: string | null; interno: number }>().catch(() => null);
-  if (Number(ex?.interno) === 1) return ""; // equipe (Catálogo Interno): não entrega link, porque ele não abriria
+  if (Number(ex?.interno) === 1 && !consultaDaEquipe) return ""; // o código da equipe só vale para o link de consulta "Big Tricot"
   if (ex?.link_codigo) return ex.link_codigo;
   const alf = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   for (let t = 0; t < 5; t++) {
