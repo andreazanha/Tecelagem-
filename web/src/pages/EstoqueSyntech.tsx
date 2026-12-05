@@ -5,10 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type EstoqueResumoLinha } from "../api";
 import { Syn } from "../ds/Syn";
 
-type Linha = { produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado?: number; disponivel?: number; producao?: number; pedido?: number };
+type Linha = { produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado?: number; disponivel?: number; producao?: number; pedido?: number; ped_compra?: number };
 type Resumo = { totais: { skus: number; refs: number; pecas: number; sem_disponivel: number; ruptura_com_demanda: number; baixos: number }; limiar_baixo: number; rupturas: EstoqueResumoLinha[]; baixos: EstoqueResumoLinha[] };
 type Alerta = { kit: string; cor: string; montaveis: number; faltando: string; sobrando: { peca: string; qtd: number }[] };
-type Soma = { saldo: number; disp: number; res: number; prod: number; neg: number; ped: number };
+type Soma = { saldo: number; disp: number; res: number; prod: number; neg: number; ped: number; comp: number };
 type Coluna = { k: string; peca: string; medida: string; codigos: Set<string> };
 type Ver = "saldo" | "disp";
 type Modelo = { chave: string; nome: string; codigos: string[]; colunas: Coluna[]; cores: { nome: string; cel: Map<string, Soma> }[]; total: Soma };
@@ -40,13 +40,13 @@ function cmpColuna(a: Coluna, b: Coluna): number {
   for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] ?? 1e9) - (y[i] ?? 1e9); if (d) return d; }
   return a.medida.localeCompare(b.medida);
 }
-const vazia = (): Soma => ({ saldo: 0, disp: 0, res: 0, prod: 0, neg: 0, ped: 0 });
+const vazia = (): Soma => ({ saldo: 0, disp: 0, res: 0, prod: 0, neg: 0, ped: 0, comp: 0 });
 function somar(s: Soma, l: Linha) {
   const saldo = Number(l.saldo) || 0;
-  s.saldo += saldo; s.disp += Number(l.disponivel ?? Math.max(0, saldo)) || 0; s.res += Number(l.reservado) || 0; s.prod += Number(l.producao) || 0; s.ped += Number(l.pedido) || 0;
+  s.saldo += saldo; s.disp += Number(l.disponivel ?? Math.max(0, saldo)) || 0; s.res += Number(l.reservado) || 0; s.prod += Number(l.producao) || 0; s.ped += Number(l.pedido) || 0; s.comp += Number(l.ped_compra) || 0;
   if (saldo < 0) s.neg += saldo;
 }
-function juntar(s: Soma, o: Soma) { s.saldo += o.saldo; s.disp += o.disp; s.res += o.res; s.prod += o.prod; s.neg += o.neg; s.ped += o.ped; }
+function juntar(s: Soma, o: Soma) { s.saldo += o.saldo; s.disp += o.disp; s.res += o.res; s.prod += o.prod; s.neg += o.neg; s.ped += o.ped; s.comp += o.comp; }
 const num = (n: number) => n.toLocaleString("pt-BR");
 
 function montar(linhas: Linha[]): Record<Categoria, Modelo[]> {
@@ -186,11 +186,12 @@ export function EstoqueSyntech() {
                         const s = cc.cel.get(c.k);
                         if (!s) return <td key={c.k} className="block" />;
                         return (
-                          <td key={c.k} className="cell" title={`Saldo ${s.saldo} · em pedido no Syntech ${s.ped} · reservado aqui ${s.res} · disponível ${s.disp}`}>
+                          <td key={c.k} className="cell" title={`Saldo ${s.saldo} · em pedido no Syntech ${s.ped} · em compra no Syntech ${s.comp} · reservado aqui ${s.res} · disponível ${s.disp}`}>
                             <span className={classe(val(s))}>{num(val(s))}</span>
                             {ver === "disp" && s.neg < 0 && <small className="neg">saldo {num(s.saldo)}</small>}
                             {ver === "disp" && s.res > 0 && <small>reservado {num(s.res)}</small>}
                             {s.ped !== 0 && <small className="ped">em pedido {num(s.ped)}</small>}
+                            {s.comp !== 0 && <small className="ped">em compra {num(s.comp)}</small>}
                             {s.prod > 0 && <small>produzindo {num(s.prod)}</small>}
                           </td>
                         );
@@ -215,6 +216,7 @@ export function EstoqueSyntech() {
                   <div className="rp-si"><span className="nm">Saldo no Syntech</span><b className={modelo.total.saldo < 0 ? "neg" : ""}>{num(modelo.total.saldo)}</b></div>
                   {modelo.total.neg < 0 && <div className="rp-si"><span className="nm">Saldos negativos</span><b className="neg">{num(modelo.total.neg)}</b></div>}
                   <div className="rp-si"><span className="nm">Em pedido no Syntech</span><b>{num(modelo.total.ped)}</b></div>
+                  <div className="rp-si"><span className="nm">Em compra no Syntech</span><b>{num(modelo.total.comp)}</b></div>
                   <div className="rp-si"><span className="nm">Reservado no nosso sistema</span><b>{num(modelo.total.res)}</b></div>
                   <div className="rp-si"><span className="nm">Em produção</span><b>{num(modelo.total.prod)}</b></div>
                 </div>
