@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { getUser } from "../auth";
-import { normalizarLeitura, ehEtiquetaUnica, imprimirEtiquetasKit, CODIGO_TESTE, type Rolo } from "../etiquetaKit";
+import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -28,7 +28,11 @@ const brData = (s: string | null) => {
 // Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras do kit.
 const ROLOS = ["100x50", "80x40", "60x40", "50x30", "50x25", "40x25"];
 function rolosalvo(): Rolo {
-  try { const s = localStorage.getItem("etq-kit-termica") || localStorage.getItem("etq-termica"); if (s) { const r = { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; if (ROLOS.includes(`${r.w}x${r.h}`)) return r; } } catch { /* usa o padrão */ }
+  try {
+    const proprio = localStorage.getItem("etq-kit-termica"), s = proprio || localStorage.getItem("etq-termica");
+    // Da outra tela só aproveita o TAMANHO: as colunas começam em 1 para sair exatamente a quantidade digitada.
+    if (s) { const r = { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; if (!proprio) r.cols = 1; if (ROLOS.includes(`${r.w}x${r.h}`)) return r; }
+  } catch { /* usa o padrão */ }
   return { w: 60, h: 40, cols: 1 };
 }
 const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
@@ -169,12 +173,36 @@ export function Reposicao() {
   const limpar = () => { setItens({}); setObservacao(""); setLeitura(""); setBip(null); setBipadas([]); jaLidas.current = new Set(); };
 
   // Cada etiqueta é de UMA peça: soma 1 na primeira leitura e é recusada nas seguintes.
-  function lerEtiqueta() {
-    const cod = normalizarLeitura(leitura); setLeitura("");
+  function lerEtiqueta(texto: string = leitura) {
+    const cod = normalizarLeitura(texto); setLeitura("");
     if (!cod) return;
     setLendo((n) => n + 1);
     fila.current = fila.current.then(() => somarEtiqueta(cod)).catch(() => setBip({ ok: false, msg: `Não consegui conferir ${cod}. Bipe de novo.` })).finally(() => setLendo((n) => n - 1));
   }
+  // O leitor "digita" onde estiver o cursor. No tablet, tocar num modelo tira o cursor do campo de bipagem,
+  // então a tela inteira de seleção escuta o leitor. Também vale para leitor que termina com Tab ou sem Enter.
+  const bipando = !!win?.modoPronto && !win.etiquetas && win.passo === "selecao";
+  const lerRef = useRef(lerEtiqueta); lerRef.current = lerEtiqueta;
+  useEffect(() => {
+    if (!bipando) return;
+    const ouvir = (e: globalThis.KeyboardEvent) => {
+      const leitor = leitorRef.current, alvo = e.target as HTMLInputElement;
+      if (!leitor || alvo === leitor || e.ctrlKey || e.altKey || e.metaKey) return;
+      const textoLivre = alvo.tagName === "TEXTAREA" || (alvo.tagName === "INPUT" && !alvo.readOnly && alvo.inputMode !== "numeric");
+      if (textoLivre) { // busca/observação: aceita letras; se o que entrou é uma etiqueta, vira leitura
+        if ((e.key === "Enter" || e.key === "Tab") && ehLeituraCompleta(alvo.value)) { e.preventDefault(); e.stopPropagation(); const v = alvo.value; setBusca(""); lerRef.current(v); }
+        return;
+      }
+      if (/^[a-z]$/i.test(e.key)) leitor.focus(); // a própria letra já cai no campo de bipagem
+    };
+    document.addEventListener("keydown", ouvir, true);
+    return () => document.removeEventListener("keydown", ouvir, true);
+  }, [bipando]);
+  useEffect(() => {
+    if (!bipando || !ehLeituraCompleta(leitura)) return;
+    const t = window.setTimeout(() => lerRef.current(leitura), 400);
+    return () => window.clearTimeout(t);
+  }, [leitura, bipando]);
   async function somarEtiqueta(cod: string) {
     const nao = (msg: string) => setBip({ ok: false, msg });
     if (cod === CODIGO_TESTE) return setBip({ ok: true, msg: "Leitor funcionando. A etiqueta de teste não soma." });
@@ -341,7 +369,7 @@ export function Reposicao() {
       <div className="rp-bip">
         <label htmlFor="rp-leitor">Bipar etiqueta</label>
         <input id="rp-leitor" ref={leitorRef} autoFocus autoComplete="off" value={leitura} placeholder="Passe o leitor aqui"
-          onChange={(e) => setLeitura(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); lerEtiqueta(); } }} />
+          onChange={(e) => setLeitura(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || (e.key === "Tab" && leitura.trim())) { e.preventDefault(); lerEtiqueta(); } }} />
         <span className={"rp-bipmsg" + (bip && !lendo ? (bip.ok ? " ok" : " erro") : "")} role="status">{lendo ? "Conferindo…" : bip ? bip.msg : "Cada etiqueta soma 1 e só vale uma vez."}</span>
         <button className="ds-btn ds-sm ds-sec" disabled={!bipadas.length} onClick={desfazerLeitura}>Desfazer última</button>
       </div>
@@ -534,7 +562,7 @@ export function Reposicao() {
 
             {win.etiquetas ? (
             <div className="ds-win-foot">
-              <span className="rp-tt">Etiquetas <b>{totalEtq}</b></span>
+              <span className="rp-tt">Etiquetas <b>{totalEtq}</b>{rolo.cols > 1 && totalEtq % rolo.cols ? <small> · sobra {rolo.cols - (totalEtq % rolo.cols)} em branco no rolo de {rolo.cols} colunas</small> : null}</span>
               <select className="rp-rolo" aria-label="Tamanho da etiqueta" value={`${rolo.w}x${rolo.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); mudarRolo({ ...rolo, w, h }); }}>
                 {ROLOS.map((r) => <option key={r} value={r}>{r.replace("x", " × ")} mm</option>)}
               </select>
