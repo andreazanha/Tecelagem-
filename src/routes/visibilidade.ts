@@ -30,7 +30,7 @@ async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
 // ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
 type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
 async function produtoDoCatalogo(env: Env, id: string) {
-  const doc = await gerarDocSite(env, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
+  const doc = await gerarDocSite(env, true, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
   const p = [...(doc.produtos || []), ...(doc.edicao_limitada?.produtos || [])].find((x) => String(x.id) === id);
   if (!p) return null;
   const banco = new Map((doc.banco_cores || []).map((x) => [String(x.id), x]));

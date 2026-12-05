@@ -115,6 +115,18 @@ async function refsNovosAguardando(env: Env): Promise<string[]> {
   } catch { return []; }
 }
 
+// CATÁLOGO COMPLETO (Equipe e representante autorizado a ver exclusivos): enxerga os restritos, mas NÃO o que está
+// AGUARDANDO liberação (regra do André: aguardando não aparece em catálogo nenhum). Código restrito não conta como
+// "aguardando": ele não tem botão de liberar e continua visível para quem pode ver exclusivos.
+export async function refsAguardandoNoCompleto(env: Env): Promise<Set<string>> {
+  const aguardando = await refsAguardando(env);
+  if (!aguardando.length) return new Set();
+  const marcas = (await env.DB.prepare("SELECT ref FROM produto_visibilidade WHERE visibilidade <> 'publico'").all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
+  const auto = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE " + SQL_EXCLUSIVO_AUTO).all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
+  const restritos = new Set([...marcas, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean));
+  return new Set(aguardando.filter((r) => !refOculta(restritos, r)));
+}
+
 export async function refsOcultos(env: Env): Promise<Set<string>> {
   const rows = (await env.DB.prepare("SELECT ref FROM produto_visibilidade WHERE visibilidade <> 'publico'")
     .all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];

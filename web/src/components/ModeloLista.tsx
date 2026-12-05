@@ -6,7 +6,7 @@ import type { VisItem } from "../api";
 import { situacaoGrupo, type GrupoModelo } from "./ModelosAgrupados";
 
 export const ehPendente = (g: GrupoModelo) => g.itens.some((i) => i.fora_padrao);
-// produto NOVO do Syntech ainda não liberado: fica fora dos catálogos de Representante e Cliente
+// produto NOVO do Syntech ainda não liberado: fica fora de TODOS os catálogos
 export const ehAguardando = (g: GrupoModelo) => !ehPendente(g) && g.itens.some((i) => i.aguardando);
 
 // CÓDIGO a código: quem aparece nos catálogos de Representante e Cliente e quem está esperando liberação.
@@ -59,13 +59,15 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, foto
           const rc: "ok" | "par" | "no" = parte ? "par" : pend || agu ? "no" : sit === "publico" ? "ok" : sit === "misto" ? "par" : "no";
           const dica = (cat: string) => parte ? `Aparece em parte no catálogo ${cat}: há códigos aguardando` : agu ? "Aguardando configuração: ainda não liberado" : pend ? "Ignorado pelo catálogo (código fora do padrão)" : rc === "ok" ? `Publicado no catálogo ${cat}` : rc === "par" ? "Parcial: só algumas variações aparecem" : `Oculto no catálogo ${cat}`;
           const ref = pend ? "—" : g.modelo;
+          const esperando = codigosDoModelo(g).filter((c) => c.espera).length; // aguardando não aparece nem no Interno
+          const ic: "ok" | "par" | "no" = pend ? "no" : !esperando ? "ok" : esperando === codigosDoModelo(g).length ? "no" : "par";
           const linhas: ReactNode[] = [
             <tr key={"m" + g.modelo} className={(gi % 2 ? "alt " : "") + "gm" + (aberta ? " open" : "")} onClick={() => alternar(g.modelo)}>
               <td className="gc-t"><Miniatura g={g} fotosBase={fotosBase} foto={fotoDe ? fotoDe(g) : ""} /></td>
               <td><span className={"gc-seta" + (aberta ? " o" : "")}><Seta /></span><span className="tnv-num">{ref}</span></td>
               <td title={g.nome}><b className="gc-nm">{g.nome}</b></td>
               <td className="c tnv-num">{g.itens.length}</td>
-              <td className="c"><Vi v={pend ? "no" : "ok"} dica={pend ? dica("Interno") : "Publicado no catálogo Interno"} /></td>
+              <td className="c"><Vi v={ic} dica={pend || ic !== "ok" ? dica("Interno") : "Publicado no catálogo Interno"} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Representante")} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Cliente")} /></td>
               <td>{pend ? <span className="gc-sit pe">Pendente</span> : parte ? <span className="gc-sit pe" title="Parte dos códigos já aparece na loja; os outros estão aguardando">Aparece em parte</span> : agu ? <span className="gc-sit pe" title="Produto novo: ainda não aparece nos catálogos">Aguardando</span> : sit === "publico" ? <span className="gc-sit ok" title="Aparece nos catálogos">Liberado</span> : sit === "misto" ? <span className="gc-sit pe">Parcial</span> : <span className="gc-sit re">Restrito</span>}</td>

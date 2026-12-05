@@ -1,16 +1,16 @@
   // ================= CATÁLOGO NOVO (visual) =================
   // Inserido por scripts/gen-site-template.mjs DENTRO do script da loja: usa os mesmos produtos, preços, estoque,
-  // carrinho, reserva e login. Só troca o desenho. LIGADO na área do representante e no Catálogo Interno (equipe);
-  // na loja do cliente continua desligado até o lançamento: liga com ?novo=1 (?novo=0 desliga).
+  // carrinho, reserva e login. Só troca o desenho. LIGADO em TODOS os catálogos (cliente, representante e equipe);
+  // ?novo=0 volta ao desenho antigo (saída de emergência) e ?novo=1 desfaz isso.
   var PORTAL = (function(){ try{ return window.__REP_PORTAL__===true || window.__CAT_INTERNO__===true || new URLSearchParams(location.search).get("rep")==="1"; }catch(e){ return false; } })();
   var NOVO = (function(){
     try{
-      if(PORTAL) return new URLSearchParams(location.search).get("novo")!=="0";
-      if(window.__NOVO__===true) return true;
       var v=new URLSearchParams(location.search).get("novo");
-      if(v==="1") sessionStorage.setItem("bt_novo","1"); else if(v==="0") sessionStorage.removeItem("bt_novo");
-      return sessionStorage.getItem("bt_novo")==="1";
-    }catch(e){ return false; }
+      if(PORTAL) return v!=="0";
+      if(window.__NOVO__===true) return true;
+      if(v==="0") sessionStorage.setItem("bt_novo","0"); else if(v==="1") sessionStorage.removeItem("bt_novo");
+      return sessionStorage.getItem("bt_novo")!=="0";
+    }catch(e){ return true; }
   })();
   if(NOVO) montarNovo();
 
@@ -169,7 +169,6 @@
     function linkPublico(hash){
       var de=new URLSearchParams(location.search), qs=new URLSearchParams();
       ["r","m"].forEach(function(n){ if(de.get(n)) qs.set(n, de.get(n)); });
-      qs.set("novo","1");   // enquanto o catálogo novo está escondido, o link precisa ligá-lo (tirar no lançamento)
       var h=location.hostname, publico=/\.workers\.dev$/.test(h)||h==="pedidos.bigtricot.com.br";
       return (publico?"https://pedidos.bigtricot.com.br/":location.origin+location.pathname)+"?"+qs.toString()+hash;
     }
