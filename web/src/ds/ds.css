@@ -149,6 +149,15 @@
 /* Dentro da janela interna: os 3 painéis PREENCHEM a altura disponível (sem altura fixa);
    cada painel rola sozinho. Cabeçalho/rodapé da janela ficam fixos. */
 .rp-op.rp-fill{ height:auto; flex:1 1 auto; min-height:0; border:0; border-radius:0; }
+/* Barra de bipagem (acima dos painéis) e seletores do rolo no rodapé da janela de etiquetas. */
+.rp-bip{ display:flex; align-items:center; gap:10px; padding:9px 13px; border-bottom:1px solid var(--ds-line); background:var(--ds-raised); flex:0 0 auto; flex-wrap:wrap; }
+.rp-bip label{ font-size:12.5px; font-weight:700; color:var(--ds-ink); }
+.rp-bip input{ width:260px; max-width:100%; height:34px; border:1px solid var(--ds-teal); border-radius:6px; padding:0 10px; font:inherit; font-size:14px; background:#fff; }
+.rp-bip input:focus{ outline:2px solid var(--ds-teal); outline-offset:1px; }
+.rp-bipmsg{ flex:1 1 220px; min-width:0; font-size:13px; color:var(--ds-muted); }
+.rp-bipmsg.ok{ color:var(--ds-teal-ink); font-weight:700; }
+.rp-bipmsg.erro{ color:var(--ds-red); font-weight:700; }
+.rp-rolo{ height:32px; border:1px solid var(--ds-line); border-radius:6px; padding:0 8px; font:inherit; font-size:13px; background:#fff; }
 /* Totais no rodapé da janela (mesma leitura do rp-foot, mas dentro do ds-win-foot). */
 .rp-tt{ font-size:13px; color:#334155; white-space:nowrap; } .rp-tt b{ font-size:15.5px; color:#17253F; margin-left:4px; }
 
