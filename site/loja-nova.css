@@ -86,9 +86,10 @@ body.nv .modal.pg .sheet{position:static; display:block; max-width:none; min-hei
 .nv-prod{display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:44px; padding:26px max(20px,calc((100% - 1360px)/2)) 50px; align-items:start}
 /* quadros QUADRADOS, o mesmo formato do encaixe feito no painel; --nv-lado = maior quadrado que cabe na tela */
 .nv-gal{--nv-lado:max(320px, calc(100vh - var(--nv-topo,110px) - 118px)); display:flex; justify-content:center; gap:14px; position:sticky; top:16px; min-width:0}
-.nv-thumbs{display:flex; flex-direction:column; gap:10px; max-height:var(--nv-lado); overflow:auto; scrollbar-width:none} .nv-thumbs:empty{display:none}
+.nv-thumbs{flex:0 0 auto; display:flex; flex-direction:column; gap:10px; max-height:var(--nv-lado); overflow:auto; scrollbar-width:none} .nv-thumbs:empty{display:none}
 .nv-thumbs button{width:84px; height:84px; flex:0 0 auto; padding:0; border:2px solid transparent; border-radius:4px; background:var(--t-fundo-alt); overflow:hidden; cursor:pointer}
-.nv-thumbs button.on{border-color:var(--accent)} .nv-thumbs img{width:100%; height:100%; object-fit:contain} .nv-thumbs span{font:700 12px inherit}
+.nv-thumbs button.on{border-color:var(--accent)} .nv-thumbs img{width:100%; height:100%; object-fit:contain} .nv-thumbs span{display:flex; flex-direction:column; align-items:center; gap:7px; font:700 12px inherit}
+.nv-thumbs span::before{content:""; border-left:16px solid var(--t-primaria); border-top:10px solid transparent; border-bottom:10px solid transparent}
 .nv-grande{position:relative; flex:0 1 var(--nv-lado); align-self:flex-start; min-width:0; aspect-ratio:1/1; background:var(--t-fundo-alt); border-radius:4px; overflow:hidden}
 .nv-grande>img, .nv-grande>video{z-index:1; position:absolute; inset:0; width:100%; height:100%; object-fit:contain} .nv-grande>img{cursor:zoom-in}
 .nv-seta{z-index:2; position:absolute; top:50%; margin-top:-22px; width:44px; height:44px; border-radius:50%; border:0; background:#fff; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.2)}
