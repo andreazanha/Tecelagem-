@@ -1870,6 +1870,8 @@ async function repLogado(c: Parameters<typeof sessaoLoja>[0]): Promise<{ id: str
 loja.get("/rep-compartilhar", async (c) => {
   const rep = await repLogado(c);
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const interno = await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE id=? AND interno=1").bind(rep.id).first().catch(() => null);
+  if (interno) return c.json({ erro: "sem_link_equipe", msg: "O Catálogo Interno não tem link para cliente. Para enviar, entre na área do representante." }, 403);
   const cod = await linkCodigoDoRep(c.env, rep.id);
   if (!cod) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar seu link agora. Tente de novo." }, 500);
   const base = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(cod);
