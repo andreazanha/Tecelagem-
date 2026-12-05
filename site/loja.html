@@ -2743,7 +2743,10 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   document.getElementById("meus").addEventListener("click",function(e){ if(e.target===this) __fecharMeus(); });
   document.getElementById("pedModal").addEventListener("click",function(e){ if(e.target===this) __fecharPed(); });
   (function(){ var mb=document.getElementById("abrirMeus"); if(mb) mb.addEventListener("click",abrirMeus); })();
-  document.getElementById("q").addEventListener("input",function(){ filtroTxt=this.value; render(); });
+  // Só vale o que a pessoa digita: texto que o navegador coloca sozinho (campo sem estar em uso) é descartado.
+  document.getElementById("q").addEventListener("input",function(){ if(document.activeElement!==this){ this.value=filtroTxt; return; } filtroTxt=this.value; render(); });
+  document.getElementById("q").addEventListener("blur",function(){ this.setAttribute("readonly",""); });
+  document.getElementById("q").addEventListener("change",function(){ if(document.activeElement!==this && this.value!==filtroTxt) this.value=filtroTxt; });
   // Rola até o INÍCIO da categoria descontando a altura das barras fixas (busca + categorias),
   // pra o título da seção não ficar escondido atrás delas (ex.: no celular).
   function irParaSecao(id){
