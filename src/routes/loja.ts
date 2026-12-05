@@ -23,7 +23,7 @@ import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja } from "./integrac
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
-import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
+import { repResponsavel, repPorLink, repDoClienteParaLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
 import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
 import { exigirFuncao } from "../permissoes";
 import { pedirCodigo, validarCodigo, criarTicketSenha, usarTicketSenha, situacaoCanalRapida, origemDe, registrar, chaveDoc } from "../loja-acesso-codigo";
@@ -1851,9 +1851,16 @@ async function precosDaRegiao(env: Env, regiao: "sul" | "norte"): Promise<Record
 // CATÁLOGO SÓ PARA CONSULTA (link do rep, SEM login): devolve preços da região do representante + contato dele.
 // Não cria sessão, carrinho nem pedido. Link desativado/inexistente → 404.
 loja.get("/consulta-info", async (c) => {
-  const rep = await repPorLink(c.env, String(c.req.query("r") || ""));
-  if (!rep) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
-  const row = await c.env.DB.prepare("SELECT ufs FROM representantes WHERE id=?").bind(rep.id).first<{ ufs: string | null }>().catch(() => null);
+  const cod = String(c.req.query("r") || "").trim();
+  const rep = await repPorLink(c.env, cod);
+  if (!rep) {
+    // Link de consulta enviado pela EQUIPE para cliente sem representante: é da Big Tricot (sem nome nem contato de ninguém).
+    const equipe = cod.length >= 6 ? await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE link_codigo=? AND interno=1 AND COALESCE(ativo,1)=1 LIMIT 1").bind(cod).first().catch(() => null) : null;
+    if (!equipe) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
+    const reg: "sul" | "norte" = c.req.query("reg") === "norte" ? "norte" : "sul";
+    return c.json({ ok: true, rep: { nome: "", whatsapp: "" }, regiao: reg, precos: await precosDaRegiao(c.env, reg) });
+  }
+  const row =await c.env.DB.prepare("SELECT ufs FROM representantes WHERE id=?").bind(rep.id).first<{ ufs: string | null }>().catch(() => null);
   const ufs = String(row?.ufs || "").split(/[,;\s]+/).map((u) => u.trim().toUpperCase()).filter((u) => /^[A-Z]{2}$/.test(u));
   const regiao: "sul" | "norte" = ufs.length > 0 && ufs.every((u) => UF_NORTE.has(u)) ? "norte" : "sul";
   return c.json({ ok: true, rep: { nome: rep.nome, whatsapp: rep.whatsapp }, regiao, precos: await precosDaRegiao(c.env, regiao) });
@@ -1871,7 +1878,24 @@ loja.get("/rep-compartilhar", async (c) => {
   const rep = await repLogado(c);
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const interno = await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE id=? AND interno=1").bind(rep.id).first().catch(() => null);
-  if (interno) return c.json({ erro: "sem_link_equipe", msg: "O Catálogo Interno não tem link para cliente. Para enviar, entre na área do representante." }, 403);
+  if (interno) {
+    // EQUIPE (Catálogo Interno): o link sai no nome do representante do cliente escolhido; sem cliente ou sem representante, só Big Tricot.
+    const cliId = String(c.req.query("cliente") || "").trim();
+    const cli = cliId ? await c.env.DB.prepare("SELECT COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, loja_regiao, uf FROM clientes WHERE id=? LIMIT 1")
+      .bind(cliId).first<{ rep_codigo: string; representante: string; loja_regiao: string | null; uf: string | null }>().catch(() => null) : null;
+    const dono = cli ? await repDoClienteParaLink(c.env, cli.rep_codigo, cli.representante) : null;
+    const codDono = dono ? await linkCodigoDoRep(c.env, dono.id) : "";
+    if (dono && codDono) {
+      const b = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(codDono);
+      return c.json({ ok: true, rep: dono.nome, em_nome: dono.nome, link_consulta: b + "&m=consulta", link_pedido: b + "&m=pedido" });
+    }
+    const codBig = await linkCodigoDoRep(c.env, rep.id, true);
+    if (!codBig) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar o link agora. Tente de novo." }, 500);
+    const norte = cli ? regiaoDoCliente(cli.loja_regiao, cli.uf) === "norte" : false;
+    return c.json({ ok: true, rep: "Big Tricot", em_nome: "Big Tricot",
+      link_consulta: "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(codBig) + "&m=consulta" + (norte ? "&reg=norte" : ""),
+      link_pedido: "https://pedidos.bigtricot.com.br/" });
+  }
   const cod = await linkCodigoDoRep(c.env, rep.id);
   if (!cod) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar seu link agora. Tente de novo." }, 500);
   const base = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(cod);
