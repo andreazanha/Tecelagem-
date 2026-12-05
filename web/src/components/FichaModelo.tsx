@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api, type VisItem } from "../api";
 import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, situacaoGrupo, rotuloGrupo, type GrupoModelo, type Vis } from "./ModelosAgrupados";
-import { ehAguardando, ehPendente } from "./ModeloLista";
+import { apareceEmParte, codigosDoModelo, ehAguardando, ehPendente } from "./ModeloLista";
 import { DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
 import GaleriaModelo from "./GaleriaModelo";
 import type { VisCtx } from "./useVisibilidade";
@@ -25,8 +25,11 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const sit = situacaoGrupo(g);
   const pend = ehPendente(g);
   const aguarda = ehAguardando(g);
+  const parte = aguarda && apareceEmParte(g);
+  const codigos = codigosDoModelo(g);
+  const lista = (l: { ref: string }[]) => l.map((c) => c.ref).join(", ");
   const f = v.fichas[g.modelo];
-  const status = pend ? "Pendente · código fora do padrão" : aguarda ? "Aguardando configuração · não aparece nos catálogos" : sit === "publico" ? "Liberado nos catálogos" : sit === "misto" ? "Visibilidade parcial" : "Restrito · só Interno";
+  const status = pend ? "Pendente · código fora do padrão" : parte ? "Aparece em parte nos catálogos" : aguarda ? "Aguardando configuração · não aparece nos catálogos" : sit === "publico" ? "Liberado nos catálogos" : sit === "misto" ? "Visibilidade parcial" : "Restrito · só Interno";
   const Item = ({ id, nome, ck }: { id: Sec; nome: string; ck?: "ok" | "pe" }) => (
     <button type="button" className={sec === id ? "on" : ""} onClick={() => { if (id !== sec) seguro(() => setSec(id)); }}>{nome}{ck ? <span className={"ck " + ck}>{ck === "ok" ? "✓" : "!"}</span> : null}</button>
   );
@@ -57,14 +60,15 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
               <div className="ds-seclab">Publicação nos catálogos</div>
               {pend ? <div className="gc-rule">Este código está fora do padrão e não é ligado a nenhum modelo. O catálogo o ignora. Corrija ou desative no Syntech.</div> : (<>
                 <div className="gc-rule" style={aguarda ? undefined : { background: "#ecfdf5", borderColor: "#a7f3d0", color: "#065f46" }}>
-                  {aguarda ? <>Este modelo está <b>aguardando configuração</b>: <b>não aparece</b> nos catálogos de Representante e Cliente (só no Interno).</> : <>Situação atual: <b>{rotuloGrupo(g)}</b>. {sit === "publico" ? "O modelo aparece nos catálogos de Representante e Cliente." : "Há variações que aparecem só no catálogo Interno."}</>}
+                  {parte ? <>Este modelo <b>já aparece</b> nos catálogos de Representante e Cliente com os códigos <b>{lista(codigos.filter((c) => c.aparece))}</b>.<br />Estão <b>aguardando</b> (não aparecem): <b>{lista(codigos.filter((c) => c.espera))}</b>.</> : aguarda ? <>Este modelo está <b>aguardando configuração</b>: <b>não aparece</b> nos catálogos de Representante e Cliente (só no Interno).</> : <>Situação atual: <b>{rotuloGrupo(g)}</b>. {sit === "publico" ? "O modelo aparece nos catálogos de Representante e Cliente." : "Há variações que aparecem só no catálogo Interno."}</>}
                 </div>
                 <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, padding: "10px 16px", maxWidth: 640 }}>
                   {checks.map(([nm, ok]) => <div key={nm} style={{ padding: "4px 0", fontSize: 14 }}><b style={{ color: ok ? "#15803d" : "#c2410c" }}>{ok ? "☑" : "☐"}</b> {nm}</div>)}
                   <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {aguarda
-                      ? <button type="button" className="ds-btn ds-pri" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g)}>Liberar para Representante e Cliente</button>
+                      ? <button type="button" className="ds-btn ds-pri" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g)}>{parte ? "Liberar os que faltam" : "Liberar para Representante e Cliente"}</button>
                       : sit === "publico" ? <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Voltar a aguardando</button> : null}
+                    {parte && <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Esconder o modelo inteiro</button>}
                   </div>
                   <div style={{ marginTop: 8, color: "var(--ds-muted)", fontSize: 13 }}>{aguarda ? (completa ? "Ficha completa." : "A ficha está incompleta; ao liberar, você será avisado do que falta.") : "Exclusivos e private label continuam bloqueados pela aba Visibilidade."}</div>
                 </div>
@@ -81,7 +85,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                 <thead><tr><th>Código</th><th>Produto</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>
                 <tbody>{g.itens.flatMap((x: VisItem) => (x.detalhe && x.detalhe.length ? x.detalhe : [{ ref: x.refs[0] || x.base, nome: x.nome, classe: x.classes.join(", "), tamanhos: x.tamanhos }]).map((d) => (
                   <tr key={x.base + "|" + d.ref}><td><b>{d.ref}</b></td><td title={d.nome}>{d.nome || "—"}</td><td>{x.grupo || "—"}</td><td>{d.classe || "—"}</td><td>{d.tamanhos.join(" · ") || "—"}</td>
-                    <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.visibilidade === "publico" ? (x.aguardando ? "Aguardando" : "Publicado") : ROTULO_VIS[x.visibilidade]}</td></tr>
+                    <td className={"gc-tag " + (x.visibilidade === "publico" ? "pub" : "res")}>{x.visibilidade === "publico" ? (("aguardando" in d ? d.aguardando : x.aguardando) ? "Aguardando" : "Publicado") : ROTULO_VIS[x.visibilidade]}</td></tr>
                 )))}</tbody>
               </table>
             </>)}
