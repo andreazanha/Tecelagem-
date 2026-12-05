@@ -1027,7 +1027,7 @@ integracao.get("/estoque", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const ref = (c.req.query("ref") || "").trim();
   const busca = (c.req.query("busca") || "").trim().toLowerCase();
-  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, atualizado_em FROM erp_estoque";
+  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, COALESCE(pedido,0) AS pedido, atualizado_em FROM erp_estoque";
   const cond: string[] = [], binds: unknown[] = [];
   if (ref) { cond.push("ref = ?"); binds.push(ref); }
   if (busca) { cond.push("(lower(produto) LIKE ? OR lower(ref) LIKE ?)"); binds.push(`%${busca}%`, `%${busca}%`); }
@@ -1084,7 +1084,7 @@ integracao.get("/estoque", async (c) => {
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
       if (!rref) continue;
-      const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
+      const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, pedido: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
       let pos = 0;
       for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
         const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
