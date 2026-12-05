@@ -24,6 +24,7 @@ import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
 import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
+import { corNasPecas } from "../loja-estoque";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
 
@@ -59,20 +60,6 @@ type Prod = {
   ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
   cores: { nome: string; numero: number | null; itens: Item[] }[];
 };
-
-/** Código da cor quando ela está cadastrada em TODAS as peças do kit (o número da cor é o mesmo no Syntech inteiro). */
-async function corNasPecas(env: Env, kitRef: string, corNome: string): Promise<number | null> {
-  const { results } = await env.DB.prepare(
-    "SELECT p.cores AS cores FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE r.kit_ref=?"
-  ).bind(kitRef).all<{ cores: string | null }>();
-  let numero: number | null = null;
-  for (const r of results || []) {
-    const cor = parseJsonArr<CorErp>(r.cores).find((x) => norm(x.nome) === norm(corNome));
-    if (!cor || cor.numero == null) return null;
-    numero = Number(cor.numero);
-  }
-  return numero;
-}
 
 // ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
 reposicao.get("/catalogo", async (c) => {

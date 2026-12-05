@@ -16,7 +16,7 @@ import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
 import { fotosProdutoDoPedido } from "../catalogo-fotos";
-import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
+import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja } from "./integracao";
@@ -1223,6 +1223,7 @@ loja.post("/pedido", async (c) => {
       }
       const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
       if (cor && cor.numero != null) cod_cor = Number(cor.numero);
+      if (cod_cor == null) cod_cor = await corNasPecas(c.env, ref, corNome); // kit em cor nova, ainda só nas peças
     } else {
       erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`);
     }
@@ -2039,8 +2040,9 @@ loja.post("/rep-recebido-salvar", async (c) => {
       if (tam && (tam.tamanho || tam.medida)) erpTam = String(tam.tamanho || tam.medida).trim();
       else if (tamanhos[0] && (tamanhos[0].tamanho || tamanhos[0].medida)) erpTam = String(tamanhos[0].tamanho || tamanhos[0].medida).trim();
       if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
-      const cor = cores.find((cc) => norm(cc.nome) === norm(corNome));
-      if (!cor || cor.numero == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
+      const doProduto = cores.find((cc) => norm(cc.nome) === norm(corNome))?.numero;
+      const codCor = doProduto != null ? Number(doProduto) : await corNasPecas(c.env, ref, corNome); // kit em cor nova, só nas peças
+      if (codCor == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
       const pr = precos.get(norm(ref) + "|" + normMed(medida));
       const preco = pr ? (regiao === "norte" ? pr.norte : pr.sul) : 0;
       if (!(preco > 0)) { erros.push(`Produto ${ref} (${medida}) está sem preço no catálogo.`); continue; }
@@ -2048,7 +2050,7 @@ loja.post("/rep-recebido-salvar", async (c) => {
       // mesmo produto/cor/tamanho já no pedido → soma na linha
       const ja = finais.find((f) => norm(f.ref) === norm(ref) && norm(f.cor) === norm(corNome) && normMed(f.tamanho) === normMed(medida));
       if (ja) { ja.qtd = (Number(ja.qtd) || 0) + qtd; continue; }
-      const novo: ItemConf = { id: uid(), produto: String(n.nome || ref).slice(0, 120), ref, cor: corNome, cod_cor: Number(cor.numero), tamanho: medida, erp_tam: erpTam, qtd, valor_unit: preco2 };
+      const novo: ItemConf = { id: uid(), produto: String(n.nome || ref).slice(0, 120), ref, cor: corNome, cod_cor: codCor, tamanho: medida, erp_tam: erpTam, qtd, valor_unit: preco2 };
       inseridos.push(novo); finais.push(novo);
     }
     if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Não consegui adicionar: " + [...new Set(erros)].join(" "), detalhe: [...new Set(erros)] }, 422);

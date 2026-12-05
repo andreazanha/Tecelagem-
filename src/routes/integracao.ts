@@ -1040,10 +1040,12 @@ integracao.get("/estoque", async (c) => {
   const rows = (results || []) as { produto?: string | null; ref?: string | null; cor?: string | null; tamanho?: string | null; saldo?: number; unidade?: string | null; producao?: number; atualizado_em?: string }[];
   const refs = [...new Set(rows.map((r) => String(r.ref || "").trim()).filter(Boolean))];
   const codToMed = new Map<string, string>(); // "ref|cod(lower)" -> medida
+  const nomeDaRef = new Map<string, string>(); // a coluna "produto" do espelho às vezes traz só o código
   for (let i = 0; i < refs.length; i += 100) {
     const lote = refs.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
-    const tr = ((await c.env.DB.prepare(`SELECT ref, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null }[] }))).results) || [];
+    const tr = ((await c.env.DB.prepare(`SELECT ref, nome, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; nome: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; tamanhos: string | null }[] }))).results) || [];
     for (const p of tr) {
+      if (p.nome) nomeDaRef.set(p.ref, String(p.nome).trim());
       try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) for (const t of a) {
         const cod = String((t && (t.tamanho ?? t.codigo)) || "").trim().toLowerCase();
         const med = String((t && (t.medida ?? t.tamanho)) || "").trim();
@@ -1066,21 +1068,31 @@ integracao.get("/estoque", async (c) => {
     const med = codToMed.get(String(r.ref || "") + "|" + cod.toLowerCase());
     const saldo = Number(r.saldo) || 0;
     const reservado = resMap.get(`${String(r.ref || "").toLowerCase()}|${String(r.cor || "").toLowerCase()}|${cod}`) || 0;
-    return { ...r, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
+    return { ...r, nome: nomeDaRef.get(String(r.ref || "").trim()) || null, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
   });
-  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS, mesmo sem saldo
-  // no espelho (aparecem com 0). Assim a tela mostra todos os cadastrados no Syntech, não só os que
-  // já tiveram entrada. Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
+  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS: cada cor × tamanho do cadastro
+  // que ainda não tem saldo no espelho aparece com 0 (assim cor nova lançada no Syntech já aparece na grade).
+  // Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
   if ((c.req.query("completo") || "") === "1" && !ref && !busca) {
+    const chave = (r: unknown, co: unknown, t: unknown) => [r, co, t].map((x) => String(x ?? "").trim().toLowerCase()).join("|");
     const presentes = new Set(out.map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean));
+    const celulas = new Set(out.map((r) => chave(r.ref, r.cor, r.tamanho)));
     const regs = ((await c.env.DB.prepare(
-      "SELECT ref, nome FROM erp_produtos WHERE UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*' ORDER BY nome"
-    ).all<{ ref: string; nome: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null }[] }))).results) || [];
+      "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*') ORDER BY nome"
+    ).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }))).results) || [];
+    const lista = (j: string | null): Record<string, unknown>[] => { try { const a = JSON.parse(j || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
-      if (!rref || presentes.has(rref.toLowerCase())) continue;
-      presentes.add(rref.toLowerCase());
-      out.push({ produto: p.nome || rref, ref: rref, cor: null, tamanho: null, saldo: 0, unidade: null, producao: 0, atualizado_em: "", codigo_tamanho: null, medida: null, reservado: 0, disponivel: 0 });
+      if (!rref) continue;
+      const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
+      let pos = 0;
+      for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
+        const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
+        if (!cor || !cod) continue;
+        pos++;
+        if (!celulas.has(chave(rref, cor, cod))) { celulas.add(chave(rref, cor, cod)); out.push({ ...base, cor, tamanho: cod, codigo_tamanho: cod, medida: med ? fmtMed(med) : null }); }
+      }
+      if (!pos && !presentes.has(rref.toLowerCase())) out.push({ ...base, cor: null, tamanho: null, codigo_tamanho: null, medida: null });
     }
   }
   return c.json(out);
@@ -3083,9 +3095,24 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
         if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao, { ref: capaIt.comp, tam: capaIt.tam });
       }
+      // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
+      // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
+      const comCoresDasPecas = (cores: { id_cor: string; oculta: boolean }[], itensR: { comp: string }[]) => {
+        const tem = new Set(cores.map((c) => c.id_cor));
+        const porPeca = itensR.map((it) => new Set((compInfo.get(it.comp)?.cores || []).map((c) => String(c.nome || "").trim().toLowerCase())));
+        const novas: { id_cor: string; oculta: boolean }[] = [];
+        for (const c of compInfo.get(itensR[0]?.comp)?.cores || []) {
+          const nome = String(c.nome || "").trim();
+          if (!nome || !porPeca.every((s) => s.has(nome.toLowerCase()))) continue;
+          const id = idCor(nome, c.hex || "", "");
+          if (!tem.has(id)) { tem.add(id); novas.push({ id_cor: id, oculta: false }); }
+        }
+        return novas.length ? [...cores, ...novas] : cores;
+      };
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
+        prod.cores = comCoresDasPecas(prod.cores, itensR);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO/i.test(prod.nome);
         let vivo = Infinity;
@@ -3370,6 +3397,14 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
           // compartilha=true: a loja divide o teto entre as duas opções (não vende além da capa).
           grupos.push({ id: `${prim.id}-av`, titulo: "Almofada avulsa 50×50", ref: "", estoque: estAv, linhas: avLinhas, compartilha: !!(capaRef && almoRef) });
           estTotal += estAv;
+        }
+
+        // Cor do anúncio que ESTE kit não tem (falta numa peça dele) = esgotada nesta linha. Sem o 0, a linha
+        // emprestava o saldo da opção ao lado e deixava montar um pedido que o servidor recusa.
+        for (const v of vars) {
+          if (!v.prod.cores.length) continue;
+          const doKit = itens[v.prod.id]?.[v.medida];
+          if (doKit) for (const cid of coresMap.keys()) if (doKit[cid] === undefined) doKit[cid] = 0;
         }
 
         // EDIÇÃO LIMITADA em formato de KIT: toda ref com sigla ED é Edição Limitada (regra da
