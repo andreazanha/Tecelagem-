@@ -1837,18 +1837,14 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var grupos=(p.grupos||[]).map(function(g){
       var rows=(g.linhas||[]).map(function(l){
         var k=qKey(l.cod,l.id_tamanho); var q=sel.qtd[k]||0;
-        // pronta entrega/kit: estoque 0 nesta cor = ESGOTADO. Mantém o tamanho na tela
-        // (mostra "estoque esgotado" embaixo) mas NÃO deixa comprar — sem stepper.
-        var sEsg = filtra ? estSaldo(l.cod,l.id_tamanho) : null;
-        var esgotado = (sEsg!=null && sEsg<=0);
-        // EDIÇÃO LIMITADA: é promoção — só mostra o tamanho/cor com estoque REAL > 0. Zerado OU
-        // sem estoque mapeado SOME de vez (não mostra "esgotado"), pra não confundir cliente/rep.
-        if(p && p._edicao_limitada && !(sEsg>0)) return "";
+        // KT/ED (estoque limitado): cor/tamanho ZERADO SOME da tela (regra do André): se a cor tem no
+        // King e não no Queen, o Queen não aparece nessa cor. Sem estoque lido ainda (visitante) mostra tudo.
+        // Edição Limitada segue mais rígida: sem estoque REAL > 0 nunca aparece.
+        var s = filtra ? estSaldo(l.cod,l.id_tamanho) : null;
+        if((filtra || (p && p._edicao_limitada)) && !(s>0)){ delete sel.qtd[k]; return ""; }
         var rot = l.rotulo ? medFmt(l.rotulo) : medFmt(medidaDe(l.id_tamanho));
-        var ctrl = esgotado
-          ? '<div class="pr" style="opacity:.5;font-size:11.5px">—</div>'
-          : (REP_SOVER ? '' : (LIBERADO ? '<div class="stepper" data-k="'+esc(k)+'" data-cod="'+esc(l.cod)+'" data-idt="'+esc(l.id_tamanho)+'"><button data-d="-1">−</button><input type="number" min="0" value="'+q+'"><button data-d="1">+</button></div>' : '<div class="pr" style="opacity:.6;font-size:11px">—</div>'));
-        return '<div class="tamrow"'+(esgotado?' style="opacity:.62"':'')+'><div class="medbox">'+rot+'<div style="font-size:10.5px;color:var(--t-texto2);margin-top:1px;letter-spacing:.2px">cód: '+esc(l.cod)+'</div>'+estTxtLinha(l.cod,l.id_tamanho)+'</div>'+
+        var ctrl = REP_SOVER ? '' : (LIBERADO ? '<div class="stepper" data-k="'+esc(k)+'" data-cod="'+esc(l.cod)+'" data-idt="'+esc(l.id_tamanho)+'"><button data-d="-1">−</button><input type="number" min="0" value="'+q+'"><button data-d="1">+</button></div>' : '<div class="pr" style="opacity:.6;font-size:11px">—</div>');
+        return '<div class="tamrow"><div class="medbox">'+rot+'<div style="font-size:10.5px;color:var(--t-texto2);margin-top:1px;letter-spacing:.2px">cód: '+esc(l.cod)+'</div>'+estTxtLinha(l.cod,l.id_tamanho)+'</div>'+
           '<div class="pr">'+precoVisL(l)+'</div>'+
           ctrl+'</div>';
       }).join("");
@@ -1922,6 +1918,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     ligarDetalhe();
   }
   function atualizarCorArea(){
+    var vis=coresVisiveis(sel.prod); // a cor aberta pode ter zerado (estoque relido ao vivo)
+    if(vis.length && !vis.some(function(c){ return String(c.id_cor)===String(sel.corId); })) sel.corId=vis[0].id_cor;
     document.getElementById("cores").innerHTML=coresHTML(sel.prod);
     document.getElementById("corfoto").innerHTML=corFotoHTML(sel.prod);
     document.getElementById("tamanhos").innerHTML=tamanhosHTML(sel.prod);
