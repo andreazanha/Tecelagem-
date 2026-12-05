@@ -100,7 +100,9 @@
     var antes=document.querySelector(".buscafaixa");
     antes.parentNode.insertBefore(topo, antes);
     topo.insertBefore($("consultaBar"), topo.firstChild);
-    var campo=$("q"); campo.placeholder="Buscar produto, referência ou cor"; campo.removeAttribute("readonly"); campo.removeAttribute("onfocus");
+    var campo=$("q"); campo.placeholder="Buscar produto, referência ou cor"; // busca fica somente-leitura quando não está em uso: o navegador não joga e-mail/login salvo nela
+    campo.removeAttribute("onfocus"); campo.setAttribute("readonly","");
+    ["pointerdown","touchstart","focus"].forEach(function(ev){ campo.addEventListener(ev,function(){ campo.removeAttribute("readonly"); },{passive:true}); });
     topo.querySelector(".nv-busca").appendChild(campo);
     $("nvConta").appendChild($("saudacao"));
     var voltarArea=$("repVoltarCat"); if(voltarArea) topo.querySelector(".nv-h1").insertBefore(voltarArea, topo.querySelector(".nv-h1").firstChild);   // aparece só no modo representante
