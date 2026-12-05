@@ -3556,6 +3556,17 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     }).catch(function(){ box.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
   }
 
+  // ---------- Link de PEDIDOS do representante: só a identificação dele (a loja segue normal, com login) ----------
+  function identificarRepDoLink(code){
+    jget("/api/loja/consulta-info?r="+encodeURIComponent(code)).then(function(res){
+      var nome=(res.ok&&res.j.ok&&res.j.rep&&res.j.rep.nome)||"", bar=document.getElementById("consultaBar");
+      if(!nome||!bar) return;
+      bar.querySelector("b").textContent="Catálogo de pedidos";
+      document.getElementById("cbRep").textContent="Representante: "+nome;
+      bar.style.display="block";
+    }).catch(function(){});
+  }
+
   // ---------- Catálogo SOMENTE PARA CONSULTA (link do rep, sem login) ----------
   function iniciarConsulta(code){
     CONSULTA_COD=code; REP_SOVER=true; LIBERADO=true;
@@ -4314,6 +4325,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(rLink){
       try{ localStorage.setItem("bt_rep_link", rLink); }catch(e){}          // modo pedido: o cliente fica vinculado ao rep ao comprar/cadastrar
       if(rModo==="consulta"){ iniciarConsulta(rLink); return; }              // consulta: sem login, sem carrinho
+      identificarRepDoLink(rLink);                                           // modo pedido: mostra quem mandou o link
     }
     // ---- daqui pra baixo é o CATÁLOGO DO CLIENTE (nunca abre a área do representante) ----
     var c=cliSalvo(); if(c && c.regiao){ regiao=(c.regiao==="norte")?"norte":"sul"; LIBERADO=!!c.liberado; mostrarSaudacao(c.nome); atualizarAvisoLib(); }

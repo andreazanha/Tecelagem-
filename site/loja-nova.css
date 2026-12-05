@@ -4,7 +4,9 @@ body.nv .serif{font-family:"Cormorant Garamond",Georgia,serif}
 body.nv .buscafaixa, body.nv .abas, body.nv .cats-bar{display:none !important}
 .nv-ic{width:20px; height:20px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
 #nvTopo{position:sticky; top:0; z-index:40}
-#nvTopo .consulta-bar{position:static}
+#nvTopo .consulta-bar{position:static; border-bottom:1px solid rgba(255,255,255,.14)}
+#nvTopo .cb-in{max-width:none; margin:0; padding:8px max(20px,calc((100% - 1360px)/2))}
+@media(max-width:760px){ #nvTopo .cb-in{padding:8px 14px} }
 .nv-h1{display:flex; align-items:center; gap:28px; padding:10px max(20px,calc((100% - 1360px)/2)); background:var(--t-cab); color:#fff}
 .nv-logo{flex:0 0 auto} .nv-logo img{height:40px; display:block}
 #nvMenuBt{display:none; background:none; border:0; color:#fff; padding:8px 4px; cursor:pointer}
