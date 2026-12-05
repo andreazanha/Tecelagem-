@@ -173,7 +173,30 @@
       return (publico?"https://pedidos.bigtricot.com.br/":location.origin+location.pathname)+"?"+qs.toString()+hash;
     }
     function copiarLink(hash){
-      var u=linkPublico(hash);
+      if(PORTAL) return linkDoPortal(hash);
+      mandarLink(linkPublico(hash));
+    }
+    // Representante e Equipe: o link sai com o código do representante (na Equipe, o do representante do cliente
+    // escolhido; sem cliente, só Big Tricot). Quem compartilha escolhe como a pessoa vai abrir.
+    function linkDoPortal(hash){
+      var cli=window.__CAT_INTERNO__ ? "?cliente="+encodeURIComponent((REP_CLIENTE&&REP_CLIENTE.id)||"") : "";
+      function falhou(t){ btAlerta(t||"Não consegui gerar o link agora. Tente de novo.","Compartilhar"); }
+      jget("/api/loja/rep-compartilhar"+cli).then(function(res){
+        if(!res.ok||!res.j.ok) return falhou(res.j&&res.j.msg);
+        function vai(l){
+          return function(c){
+            c.fechar();
+            var h=location.hostname, publico=/.workers.dev$/.test(h)||/.bigtricot.com.br$/.test(h);
+            if(!publico) l=String(l).replace("https://pedidos.bigtricot.com.br/", location.origin+location.pathname);
+            mandarLink(l+hash);
+          };
+        }
+        btJanela({titulo:"Compartilhar link",
+          corpo:btCorpo("Como a pessoa vai abrir este link?", window.__CAT_INTERNO__?[["Enviado em nome de",res.j.em_nome||"Big Tricot"]]:null),
+          botoes:[{txt:"Cancelar",fn:function(c){ c.fechar(); }}, {txt:"Só consulta",fn:vai(res.j.link_consulta)}, {txt:"Para fazer pedido",cls:"ok",fn:vai(res.j.link_pedido)}]});
+      }).catch(function(){ falhou("Sem conexão. Tente de novo."); });
+    }
+    function mandarLink(u){
       if(navigator.share && ehDispositivoToque()){ navigator.share({url:u}).catch(function(){}); return; }
       copiarTexto(u).then(function(){ toast("Link copiado."); }, function(){ btAlerta(u,"Copie o link"); });
     }

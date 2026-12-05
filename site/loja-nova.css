@@ -67,8 +67,6 @@ body.nv footer{background:var(--t-cab); color:var(--t-sobre-cab); border:0} body
 body.nv.rep-mode #nvBanner{display:none}
 .nv-h1 .bf-voltar{flex:0 0 auto}
 body.nv #nvConta .saud-rep{align-items:flex-end; text-align:right}
-/* no portal, o link sai pelo "Compartilhar catálogo" (que leva o código do representante); o copiar solto sairia sem ele */
-body.nv.nv-portal #nvShare, body.nv.nv-portal #nvCopiar{display:none}
 #nvGaveta{display:none; position:fixed; inset:0; z-index:910; background:rgba(15,23,42,.55)}
 #nvGaveta.show{display:block}
 .nv-gav{width:min(360px,86%); height:100%; overflow:auto; background:var(--bg); padding:16px 18px}
