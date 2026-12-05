@@ -1689,7 +1689,11 @@ export const api = {
       erro?: string; msg?: string;
     }>(r)),
   // R2b — cria as OPs do módulo novo. modo "produzir" = vai pra produção; "pronto" = nasce pronto (estoque pronto).
-  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], modo: "produzir" | "pronto") =>
+  reposicaoEtiquetasCriar: (itens: { sku: string; cor: string; tamanho: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[]) =>
+    jsonPost("/api/reposicao/etiquetas", { itens }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
+  reposicaoEtiquetaLer: (codigo: string) =>
+    fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
+  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto") =>
     jsonPost("/api/integracao/reposicao-produzir", { itens, modo }).then((r) => j<{ ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string }>(r)),
   // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
   avisarEntradaWpp: (id: string) =>

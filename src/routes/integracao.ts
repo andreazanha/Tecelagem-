@@ -27,6 +27,7 @@ import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
+import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
@@ -1974,7 +1975,7 @@ integracao.post("/reposicao-lote-recebido", async (c) => {
 integracao.post("/reposicao-produzir", async (c) => {
   const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
-  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string };
+  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string; etiquetas?: string[] };
   const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
   const modo = b.modo === "pronto" ? "pronto" : "produzir";
   const bruto = Array.isArray(b.itens) ? b.itens : [];
@@ -1982,19 +1983,41 @@ integracao.post("/reposicao-produzir", async (c) => {
     ref: String(it.ref ?? "").trim(), cor: String(it.cor ?? "").trim(), tamanho: String(it.tamanho ?? "").trim(),
     tipo: it.tipo === "avulso" ? "avulso" : "kit", modelo: String(it.modelo ?? it.ref ?? "").trim(),
     qtd: Math.max(1, Math.round(Number(it.qtd) || 0)),
+    etiquetas: modo === "pronto" && Array.isArray(it.etiquetas) ? it.etiquetas.map(String) : [],
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // ETIQUETAS BIPADAS: cada uma tem que existir, ser deste item, aparecer uma vez só e nunca ter dado entrada.
+  const numeros = itens.flatMap((it) => it.etiquetas.map((e) => numeroEtiqueta(e) ?? -1));
+  if (numeros.length) {
+    if (new Set(numeros).size !== numeros.length) return c.json({ error: "etiqueta_repetida", msg: "A mesma etiqueta foi bipada mais de uma vez." }, 409);
+    const lidas = await lerEtiquetas(c.env, numeros.filter((n) => n > 0));
+    for (const it of itens) {
+      if (it.etiquetas.length > it.qtd) return c.json({ error: "etiqueta_a_mais", msg: "Há mais etiquetas bipadas do que peças no item " + it.modelo + "." }, 400);
+      for (const cod of it.etiquetas) {
+        const e = lidas.get(numeroEtiqueta(cod) ?? -1);
+        if (!e) return c.json({ error: "etiqueta_desconhecida", msg: "Etiqueta não encontrada: " + cod }, 400);
+        if (e.usada_em) return c.json({ error: "etiqueta_usada", msg: "A etiqueta " + cod + " já deu entrada no estoque. Remova o item e bipe de novo as outras." }, 409);
+        if (e.sku !== it.ref || e.cor !== it.cor.toLowerCase() || e.tamanho !== it.tamanho) return c.json({ error: "etiqueta_de_outro", msg: "A etiqueta " + cod + " é de outro produto." }, 400);
+      }
+    }
+  }
   // Edição Limitada (ED…) NUNCA é tecida — só entra como estoque pronto. Trava de servidor
   // (a tela já esconde ED no "Produzir", isto é a rede de segurança).
   if (modo === "produzir" && itens.some((it) => /^ED\d/i.test(it.ref))) {
     return c.json({ error: "ed_nao_produz", msg: "Edição Limitada não passa pela tecelagem. Use “Lançar estoque pronto”." }, 400);
   }
   const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
+  // Etiquetas de ordem cancelada voltam a valer: tira o registro antigo antes de gravar o novo.
+  for (const n of numeros) stmts.push(c.env.DB.prepare(
+    "DELETE FROM reposicao_etiqueta_uso WHERE numero=? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id=reposicao_etiqueta_uso.pedido_id AND COALESCE(p.status,'')<>'excluido')"
+  ).bind(n));
   for (const it of itens) {
     const pedidoId = uid();
     const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
     const desc = `${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd}`;
-    const bloq = modo === "pronto" ? 0 : 1; // produzir nasce travado (PCP libera); pronto não
+    const bloq = modo === "pronto" ? 0 : 1;
+    // A chave da tabela é o número: se outra pessoa aprovar a mesma etiqueta ao mesmo tempo, o lote inteiro falha.
+    for (const cod of it.etiquetas) stmts.push(c.env.DB.prepare("INSERT INTO reposicao_etiqueta_uso (numero, pedido_id, usada_por) VALUES (?,?,?)").bind(numeroEtiqueta(cod), pedidoId, u?.id || null)); // produzir nasce travado (PCP libera); pronto não
     stmts.push(c.env.DB.prepare(
       `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
        VALUES (?, ?, 'PRODUÇÃO ESTOQUE', 'auto', 1, date('now'), ?, 'novo', ?)`
@@ -2015,7 +2038,11 @@ integracao.post("/reposicao-produzir", async (c) => {
       ).bind(pedidoId, it.qtd));
     }
   }
-  await c.env.DB.batch(stmts);
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (String(e).includes("reposicao_etiqueta_uso")) return c.json({ error: "etiqueta_usada", msg: "Uma dessas etiquetas acabou de dar entrada em outra aprovação. Nada foi criado." }, 409);
+    throw e;
+  }
   return c.json({ ok: true, criadas: itens.length, modo });
 });
 

@@ -1,28 +1,12 @@
-// Etiqueta de código de barras dos itens da REPOSIÇÃO (kit inteiro e peça avulsa) e a leitura dela.
-// O código identifica produto + cor (+ tamanho, na peça avulsa), para a bipagem somar sozinha no lugar certo.
-// Os códigos vêm do Syntech (nada é cadastrado de novo): <código do produto>.<número da cor>[.<tamanho>]
+// Etiqueta de código de barras dos itens da REPOSIÇÃO (kit inteiro e peça avulsa).
+// Cada etiqueta impressa tem um número ÚNICO criado no servidor (BT000123): a mesma etiqueta não soma duas vezes.
 import { svgBarcode } from "./barcode";
-import type { ReposicaoProduto, ReposicaoCor, ReposicaoItem } from "./api";
 
-const limpo = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
-
-export function codigoBarra(cor: ReposicaoCor, item: ReposicaoItem): string {
-  const c = cor.numero != null ? String(cor.numero) : limpo(cor.nome);
-  return [limpo(item.sku), c, limpo(item.codigo)].filter(Boolean).join(".");
-}
-
-export type AlvoBip = { produto: ReposicaoProduto; cor: ReposicaoCor; item: ReposicaoItem };
-
-/** Índice código lido → item da tela. */
-export function indiceBarras(produtos: ReposicaoProduto[]): Map<string, AlvoBip> {
-  const m = new Map<string, AlvoBip>();
-  for (const produto of produtos) for (const cor of produto.cores) for (const item of cor.itens) {
-    const k = codigoBarra(cor, item);
-    if (!m.has(k)) m.set(k, { produto, cor, item });
-  }
-  return m;
-}
-export const normalizarLeitura = limpo;
+/** Código lido, sem espaços e em maiúsculas (leitor com Caps Lock ligado não atrapalha). */
+export const normalizarLeitura = (s: unknown) => String(s ?? "").replace(/\s+/g, "").toUpperCase();
+export const ehEtiquetaUnica = (c: string) => /^BT\d+$/.test(c);
+/** Código da etiqueta do "Imprimir teste": serve para conferir impressora e leitor, não soma nada. */
+export const CODIGO_TESTE = "TESTE";
 
 export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: string };
 export type Rolo = { w: number; h: number; cols: number };
