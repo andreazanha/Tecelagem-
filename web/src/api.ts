@@ -1649,7 +1649,7 @@ export const api = {
     if (q?.completo) p.set("completo", "1");
     const qs = p.toString();
     return fetch("/api/integracao/estoque" + (qs ? `?${qs}` : "")).then((r) =>
-      j<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
+      j<{ produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
   },
   // Necessidade de produção (Pronta Entrega): kits montados + avulsos, com disponível/mínimo/status.
   producaoNecessidade: (todos?: boolean) =>

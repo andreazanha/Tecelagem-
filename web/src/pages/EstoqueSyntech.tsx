@@ -1,297 +1,254 @@
-// Estoque do Syntech (espelho) — visão por MODELO, COR e TAMANHO, igual à tela
-// "Estoque por Tamanho e Cor" do Syntech. Mostra o SALDO disponível (já com o
-// empenho descontado pelo ERP). Só leitura — a ponte alimenta a cada ~2 min.
+// Estoque do Syntech (espelho) na mesma grade da Reposição: modelos à esquerda, cor × peça/tamanho no meio e o
+// resumo do modelo à direita. Dois jeitos de ver: SALDO (o número que o Syntech entrega à ponte, para CONFERIR) e
+// DISPONÍVEL (saldo menos o reservado pelos pedidos em aberto). Só leitura — a ponte alimenta a cada ~2 min.
 import { useEffect, useMemo, useState } from "react";
 import { api, type EstoqueResumoLinha } from "../api";
+import { Syn } from "../ds/Syn";
 
-type Linha = { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado?: number; disponivel?: number; producao?: number; unidade: string | null; atualizado_em: string };
+type Linha = { produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado?: number; disponivel?: number; producao?: number };
 type Resumo = { totais: { skus: number; refs: number; pecas: number; sem_disponivel: number; ruptura_com_demanda: number; baixos: number }; limiar_baixo: number; rupturas: EstoqueResumoLinha[]; baixos: EstoqueResumoLinha[] };
+type Alerta = { kit: string; cor: string; montaveis: number; faltando: string; sobrando: { peca: string; qtd: number }[] };
+type Soma = { saldo: number; disp: number; res: number; prod: number; neg: number };
+type Coluna = { k: string; peca: string; medida: string; codigos: Set<string> };
+type Ver = "saldo" | "disp";
+type Modelo = { chave: string; nome: string; codigos: string[]; colunas: Coluna[]; cores: { nome: string; cel: Map<string, Soma> }[]; total: Soma };
 
-// Ordena texto com números "naturalmente" (ex.: ref2 < ref10; 50×50 antes de 55×35).
-const chaveMedida = (m: string): number[] => (String(m || "").match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(",", ".")));
-const cmpMedida = (a: string, b: string): number => {
-  const ka = chaveMedida(a), kb = chaveMedida(b);
-  for (let i = 0; i < Math.max(ka.length, kb.length); i++) { const d = (ka[i] ?? Infinity) - (kb[i] ?? Infinity); if (d) return d; }
-  return String(a || "").localeCompare(String(b || ""));
-};
+const CATEGORIAS = ["Pronta Entrega", "Edição Limitada", "Outros códigos"] as const;
+type Categoria = (typeof CATEGORIAS)[number];
+// Mesma regra do sistema: só KT (kit de pronta entrega) e ED (edição limitada) têm estoque limitado.
+const categoriaDe = (ref: string): Categoria => (/^ED\d/i.test(ref) ? "Edição Limitada" : /^KT/i.test(ref) ? "Pronta Entrega" : "Outros códigos");
+// Modelo = prefixo + número do código (KT1082-C e KT1082-P → KT1082; 1058A e 1058P → 1058).
+const modeloDe = (ref: string) => (ref.toUpperCase().match(/^[A-Z]*\d+/)?.[0] || ref.toUpperCase());
+const PECAS = ["Peseira", "Manta", "Capa", "Almofada"];
+function pecaDe(nome: string, ref: string): string {
+  const u = nome.toUpperCase();
+  const achada = ["MANTA", "PESEIRA", "ALMOFADA", "CAPA"].find((p) => u.includes(p));
+  if (achada) return achada.charAt(0) + achada.slice(1).toLowerCase();
+  const l = ref.toUpperCase().match(/\d-?([ACPM])$/)?.[1];
+  return l === "A" ? "Almofada" : l === "C" ? "Capa" : l === "P" ? "Peseira" : l === "M" ? "Manta" : "Peça";
+}
+// "CAPA CELINE" → "CELINE". Nome que sobra vazio, igual ao código ou só medida não serve como nome do modelo.
+function familiaDe(nome: string, ref: string): string {
+  const f = nome.replace(/^\s*(KITS?\s+)?(CAPAS?|PESEIRAS?|ALMOFADAS?|MANTAS?|PESEIRA E MANTA)\s+/i, "").trim();
+  return !f || f.toUpperCase() === ref.toUpperCase() || /^\d+\s*[x×]\s*\d+/i.test(f) ? "" : f;
+}
+const numeros = (m: string): number[] => (m.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(",", ".")));
+function cmpColuna(a: Coluna, b: Coluna): number {
+  const p = (x: string) => { const i = PECAS.indexOf(x); return i < 0 ? 9 : i; };
+  if (a.peca !== b.peca) return p(a.peca) - p(b.peca);
+  const x = numeros(a.medida), y = numeros(b.medida);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] ?? 1e9) - (y[i] ?? 1e9); if (d) return d; }
+  return a.medida.localeCompare(b.medida);
+}
+const vazia = (): Soma => ({ saldo: 0, disp: 0, res: 0, prod: 0, neg: 0 });
+function somar(s: Soma, l: Linha) {
+  const saldo = Number(l.saldo) || 0;
+  s.saldo += saldo; s.disp += Number(l.disponivel ?? Math.max(0, saldo)) || 0; s.res += Number(l.reservado) || 0; s.prod += Number(l.producao) || 0;
+  if (saldo < 0) s.neg += saldo;
+}
+function juntar(s: Soma, o: Soma) { s.saldo += o.saldo; s.disp += o.disp; s.res += o.res; s.prod += o.prod; s.neg += o.neg; }
+const num = (n: number) => n.toLocaleString("pt-BR");
 
-// Categoria do produto pela ref: Edição Limitada (ED + dígito) vs Pronta Entrega (resto, KT incluso).
-const ehEL = (ref?: string | null) => /^ED\d/i.test(String(ref || "").trim());
-const ehKT = (ref?: string | null) => /^KT/i.test(String(ref || "").trim());
-const categoriaDe = (ref?: string | null) => (ehEL(ref) ? "Edição Limitada" : "Pronta Entrega");
-const ORDEM_CAT = ["Edição Limitada", "Pronta Entrega"];
-const ICONE_CAT: Record<string, string> = { "Edição Limitada": "✨", "Pronta Entrega": "📦" };
-type Modelo = { nome: string; chave: string; refs: string[]; kit: boolean; linhas: Linha[]; totalSaldo: number; totalDisp: number };
-type Categoria = { nome: string; modelos: Modelo[]; totalDisp: number };
-
-// Medida pra exibir/ordenar. Família = nome sem a palavra do tipo (CAPA/PESEIRA/ALMOFADA/MANTA)
-// → "CAPA BALLS" vira "BALLS", juntando capa+peseira+almofada do mesmo modelo.
-const medDe = (l: Linha) => l.medida || l.codigo_tamanho || l.tamanho || "";
-const familiaDe = (nome: string) => String(nome || "").replace(/^\s*(CAPAS?|PESEIRAS?|ALMOFADAS?|MANTAS?|PESEIRA E MANTA)\s+/i, "").trim() || nome || "—";
-// Nome curto da peça (pra coluna dentro da cor): Capa / Peseira / Almofada / Manta.
-const pecaDe = (nome: string | null) => { const u = (nome || "").toUpperCase(); if (/MANTA/.test(u)) return "Manta"; if (/PESEIRA/.test(u)) return "Peseira"; if (/ALMOFADA/.test(u)) return "Almofada"; if (/CAPA/.test(u)) return "Capa"; return String(nome || "—"); };
+function montar(linhas: Linha[]): Record<Categoria, Modelo[]> {
+  type Tmp = { nomes: string[]; codigos: Set<string>; colunas: Map<string, Coluna>; cores: Map<string, { nome: string; cel: Map<string, Soma> }>; total: Soma };
+  const cats = new Map<Categoria, Map<string, Tmp>>(CATEGORIAS.map((c) => [c, new Map()]));
+  for (const l of linhas) {
+    const ref = String(l.ref || "").trim(); if (!ref) continue;
+    const mapa = cats.get(categoriaDe(ref))!;
+    const chave = modeloDe(ref);
+    let m = mapa.get(chave);
+    if (!m) { m = { nomes: [], codigos: new Set(), colunas: new Map(), cores: new Map(), total: vazia() }; mapa.set(chave, m); }
+    const nome = String(l.nome || l.produto || ref).trim();
+    const fam = familiaDe(nome, ref); if (fam) m.nomes.push(fam);
+    m.codigos.add(ref);
+    somar(m.total, l);
+    const cor = String(l.cor || "").trim(); if (!cor) continue;
+    const peca = pecaDe(nome, ref), medida = String(l.medida || l.codigo_tamanho || l.tamanho || "—").replace(/\s+/g, "");
+    const k = peca + "|" + medida.toUpperCase();
+    let col = m.colunas.get(k); if (!col) { col = { k, peca, medida, codigos: new Set() }; m.colunas.set(k, col); }
+    const tamCod = String(l.codigo_tamanho || l.tamanho || "").trim();
+    col.codigos.add(tamCod ? `${ref} · ${tamCod}` : ref); // como procurar no Syntech: código do produto · tamanho
+    let c = m.cores.get(cor.toUpperCase());
+    if (!c) { c = { nome: cor, cel: new Map() }; m.cores.set(cor.toUpperCase(), c); }
+    let s = c.cel.get(k); if (!s) { s = vazia(); c.cel.set(k, s); }
+    somar(s, l);
+  }
+  const out = {} as Record<Categoria, Modelo[]>;
+  for (const cat of CATEGORIAS) {
+    out[cat] = [...cats.get(cat)!].map(([chave, m]) => ({
+      chave, nome: m.nomes.sort((a, b) => a.length - b.length)[0] || chave, codigos: [...m.codigos].sort(),
+      colunas: [...m.colunas.values()].sort(cmpColuna), cores: [...m.cores.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")), total: m.total,
+    })).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR") || a.chave.localeCompare(b.chave));
+  }
+  return out;
+}
 
 function haQuanto(iso: string | null, agora: string): { txt: string; cor: string } {
-  if (!iso) return { txt: "sem dados", cor: "#b91c1c" };
+  if (!iso) return { txt: "sem dados", cor: "var(--ds-red)" };
   const ms = new Date(agora).getTime() - new Date(iso.replace(" ", "T") + (iso.includes("Z") ? "" : "Z")).getTime();
   const min = Math.max(0, Math.round(ms / 60000));
-  if (min <= 5) return { txt: `sincronizado há ${min} min`, cor: "#16a34a" };
-  if (min <= 30) return { txt: `sincronizado há ${min} min`, cor: "#b45309" };
-  const h = Math.round(min / 60);
-  return { txt: `sincronizado há ${h} h — a ponte pode estar parada`, cor: "#b91c1c" };
+  if (min <= 5) return { txt: `sincronizado há ${min} min`, cor: "var(--ds-teal)" };
+  if (min <= 30) return { txt: `sincronizado há ${min} min`, cor: "var(--ds-orange)" };
+  return { txt: `sincronizado há ${Math.round(min / 60)} h — a ponte pode estar parada`, cor: "var(--ds-red)" };
 }
 
 export function EstoqueSyntech() {
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
-  const [busca, setBusca] = useState("");
   const [erro, setErro] = useState("");
   const [sync, setSync] = useState<{ atualizado_em: string | null; agora: string; itens: number; ponteVersao?: string | null } | null>(null);
-  const [alertas, setAlertas] = useState<{ kit: string; cor: string; montaveis: number; faltando: string; sobrando: { peca: string; qtd: number }[] }[]>([]);
-  const [popup, setPopup] = useState(false);
+  const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [resumo, setResumo] = useState<Resumo | null>(null);
-  const [painel, setPainel] = useState<"" | "ruptura" | "baixo">(""); // qual lista de problemas está aberta
-  const [abertos, setAbertos] = useState<Set<string>>(() => new Set()); // modelos expandidos (lista fechada por padrão)
-  const [catsAbertas, setCatsAbertas] = useState<Set<string>>(() => new Set()); // categorias expandidas (fechadas por padrão)
+  const [janela, setJanela] = useState<"" | "kits" | "ruptura" | "baixo">("");
+  const [categoria, setCategoria] = useState<Categoria>("Pronta Entrega");
+  const [busca, setBusca] = useState("");
+  const [escolhido, setEscolhido] = useState("");
+  const [ver, setVer] = useState<Ver>(() => (localStorage.getItem("estoque_ver") === "disp" ? "disp" : "saldo"));
+  const trocarVer = (v: Ver) => { setVer(v); localStorage.setItem("estoque_ver", v); };
+  const val = (s: Soma) => (ver === "saldo" ? s.saldo : s.disp);
+  const classe = (n: number) => "q" + (n > 0 ? "" : n < 0 ? " neg" : " zero");
 
   function carregar() {
     setLinhas(null); setErro("");
-    api.erpEstoque({ completo: true }).then((r) => setLinhas(r as Linha[])).catch((e) => setErro((e as Error).message));
+    api.erpEstoque({ completo: true }).then((r) => setLinhas(r as Linha[])).catch((e) => { setLinhas([]); setErro((e as Error).message); });
     api.erpSyncStatus().then((s) => setSync({ atualizado_em: s.estoque.atualizado_em, agora: s.agora, itens: s.estoque.itens, ponteVersao: s.ponte_versao || null })).catch(() => {});
-    api.erpKitAlertas().then((r) => { setAlertas(r.alertas || []); if ((r.alertas || []).length) setPopup(true); }).catch(() => {});
+    api.erpKitAlertas().then((r) => setAlertas(r.alertas || [])).catch(() => {});
     api.erpEstoqueResumo().then((r) => setResumo(r as Resumo)).catch(() => {});
   }
   useEffect(() => { carregar(); }, []);
 
-  // Agrupa em CATEGORIAS (Edição Limitada / Pronta Entrega) → MODELOS (por nome) → linhas cor/tamanho.
-  const categorias = useMemo(() => {
-    const b = busca.trim().toLowerCase();
-    const filtradas = (linhas || []).filter((l) =>
-      !b || (l.produto || "").toLowerCase().includes(b) || (l.ref || "").toLowerCase().includes(b) || (l.cor || "").toLowerCase().includes(b));
-    // categoria → (FAMÍLIA minúscula) → grupo (todas as peças do modelo: capa+peseira+almofada)
-    const catMap = new Map<string, Map<string, Modelo>>();
-    for (const l of filtradas) {
-      const cat = categoriaDe(l.ref);
-      const fam = familiaDe(String(l.produto || l.ref || "—").trim());
-      const chave = fam.toLowerCase();
-      let modelos = catMap.get(cat); if (!modelos) { modelos = new Map(); catMap.set(cat, modelos); }
-      let g = modelos.get(chave); if (!g) { g = { nome: fam, chave, refs: [], kit: false, linhas: [], totalSaldo: 0, totalDisp: 0 }; modelos.set(chave, g); }
-      g.linhas.push(l);
-      if (l.ref && !g.refs.includes(l.ref)) g.refs.push(l.ref);
-      if (ehKT(l.ref)) g.kit = true;
-    }
-    const cats: Categoria[] = [];
-    for (const cn of ORDEM_CAT) {
-      const modelos = catMap.get(cn); if (!modelos) continue;
-      const arr = [...modelos.values()];
-      for (const g of arr) {
-        // ordena por COR (agrupa), depois peça, depois medida → "Areia: capas e peseiras juntas".
-        g.linhas.sort((a, b2) => (a.cor || "").localeCompare(b2.cor || "", "pt-BR") || (a.produto || "").localeCompare(b2.produto || "", "pt-BR") || cmpMedida(medDe(a), medDe(b2)));
-        g.totalSaldo = g.linhas.reduce((s, l) => s + (Number(l.saldo) || 0), 0);
-        g.totalDisp = g.linhas.reduce((s, l) => s + (Number(l.disponivel ?? l.saldo) || 0), 0);
-      }
-      arr.sort((a, b2) => a.nome.localeCompare(b2.nome, "pt-BR"));
-      cats.push({ nome: cn, modelos: arr, totalDisp: arr.reduce((s, g) => s + g.totalDisp, 0) });
-    }
-    return cats;
-  }, [linhas, busca]);
-
+  const cats = useMemo(() => montar(linhas || []), [linhas]);
+  const b = busca.trim().toLowerCase();
+  const casa = (m: Modelo) => !b || m.nome.toLowerCase().includes(b) || m.codigos.some((c) => c.toLowerCase().includes(b)) || m.cores.some((c) => c.nome.toLowerCase().includes(b));
+  const modelos = cats[categoria].filter(casa);
+  const modelo = modelos.find((m) => m.chave === escolhido) || modelos[0] || null;
+  // Busca por COR: a grade mostra só as cores que casam; busca por nome/código mostra o modelo inteiro.
+  const porNome = !!modelo && (!b || modelo.nome.toLowerCase().includes(b) || modelo.codigos.some((c) => c.toLowerCase().includes(b)));
+  const cores = modelo ? (porNome ? modelo.cores : modelo.cores.filter((c) => c.nome.toLowerCase().includes(b))) : [];
+  const totalColuna = (k: string) => { const s = vazia(); for (const c of cores) { const x = c.cel.get(k); if (x) juntar(s, x); } return s; };
+  const totalCor = (cel: Map<string, Soma>) => { const s = vazia(); for (const x of cel.values()) juntar(s, x); return s; };
   const hq = sync ? haQuanto(sync.atualizado_em, sync.agora) : null;
-  const buscando = busca.trim().length > 0;
-  const toggle = (k: string) => setAbertos((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const toggleCat = (k: string) => setCatsAbertas((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const lista = janela === "ruptura" ? resumo?.rupturas || [] : resumo?.baixos || [];
 
   return (
     <>
-      <div className="row-gap" style={{ alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0 }}>Estoque do Syntech</h2>
-        <span className="muted" style={{ fontSize: 12 }}>Saldo real do Syntech (empenho já descontado). <b>Disponível</b> = saldo − reservado pelos pedidos em aberto.</span>
-        <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={carregar}>↻ Atualizar</button>
+      <div className="ds-pagehd">
+        <div><div className="ds-crumb">Estoque</div><h1 className="ds-title">Estoque do Syntech <Syn /></h1></div>
+        <span className="ds-sp" />
+        <button className="ds-btn ds-out" onClick={carregar}>Atualizar</button>
       </div>
 
-      {alertas.length > 0 && (
-        <div className="card pad" style={{ marginBottom: 12, background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span style={{ fontSize: 20 }}>⚠️</span>
-          <strong>Peças de kit desbalanceadas:</strong>
-          <span>{alertas.length} {alertas.length === 1 ? "caso" : "casos"} — tem peça sobrando por falta de outra pra montar o kit.</span>
-          <button className="btn btn-soft" style={{ marginLeft: "auto", color: "#991b1b" }} onClick={() => setPopup(true)}>Ver detalhes</button>
-        </div>
-      )}
+      <div className="ds-syncbar">
+        <span className="ds-sdot" style={{ background: hq?.cor || "var(--ds-faint)" }} />
+        <span><b>{hq?.txt || "consultando…"}</b>{sync ? <span className="ds-sk"> · {num(sync.itens)} saldos{sync.ponteVersao ? ` · ponte v${sync.ponteVersao}` : ""}</span> : null}</span>
+        <span className="ds-sp" />
+        <span className="rp-ver" role="group" aria-label="O que mostrar na grade">
+          <button className={"ds-btn ds-sm " + (ver === "saldo" ? "ds-pri" : "ds-sec")} aria-pressed={ver === "saldo"} onClick={() => trocarVer("saldo")}>Saldo do Syntech</button>
+          <button className={"ds-btn ds-sm " + (ver === "disp" ? "ds-pri" : "ds-sec")} aria-pressed={ver === "disp"} onClick={() => trocarVer("disp")}>Disponível para vender</button>
+        </span>
+        {resumo && <button className="ds-btn ds-sm ds-sec" onClick={() => setJanela("ruptura")}>Ruptura com pedido: <b>{num(resumo.totais.ruptura_com_demanda)}</b></button>}
+        {resumo && <button className="ds-btn ds-sm ds-sec" onClick={() => setJanela("baixo")}>Estoque baixo: <b>{num(resumo.totais.baixos)}</b></button>}
+        {alertas.length > 0 && <button className="ds-btn ds-sm ds-sec" style={{ color: "var(--ds-red)" }} onClick={() => setJanela("kits")}>Kits com peça faltando: <b>{alertas.length}</b></button>}
+      </div>
 
-      {popup && alertas.length > 0 && (
-        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setPopup(false); }}>
-          <div className="card pad" style={{ maxWidth: 680, width: "95%", maxHeight: "85vh", overflow: "auto" }} onClick={(e) => e.stopPropagation()}>
-            <div className="row-gap" style={{ alignItems: "center", marginBottom: 6 }}>
-              <h2 style={{ margin: 0, color: "#991b1b" }}>⚠️ Faltam peças para montar kits</h2>
-              <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={() => setPopup(false)}>✕ Fechar</button>
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-              O kit é montado inteiro. Nestes casos tem peça parada por falta da outra — a equipe
-              precisa repor pra não faltar na hora de montar/vender.
-            </p>
-            <table className="table" style={{ fontSize: 13 }}>
-              <thead><tr><th>Kit</th><th>Cor</th><th className="num">Dá pra montar</th><th>Falta</th><th>Sobrando</th></tr></thead>
-              <tbody>
-                {alertas.map((a, i) => (
-                  <tr key={i}>
-                    <td className="strong">{a.kit}</td>
-                    <td>{a.cor}</td>
-                    <td className="num" style={{ fontWeight: 700, color: a.montaveis > 0 ? "#854d0e" : "#991b1b" }}>{a.montaveis}</td>
-                    <td style={{ color: "#991b1b", fontWeight: 600 }}>{a.faltando}</td>
-                    <td>{a.sobrando.map((s) => `${s.qtd} ${s.peca}`).join(" · ")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {erro && <div className="ds-syncbar" style={{ color: "var(--ds-red)" }}>{erro}</div>}
+
+      <div className="rp-op rp-est">
+        <div className="rp-col">
+          <div className="rp-ch">Modelos</div>
+          <div className="rp-lf">
+            <select aria-label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria)}>
+              {CATEGORIAS.map((c) => <option key={c} value={c}>{c} ({cats[c].filter(casa).length})</option>)}
+            </select>
+            <input aria-label="Buscar" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo, código ou cor" />
+          </div>
+          <div className="rp-body">
+            {linhas == null ? <div className="rp-empty">Carregando estoque…</div>
+              : modelos.length === 0 ? <div className="rp-empty">Nada encontrado nesta categoria.</div>
+              : modelos.map((m) => (
+                <button type="button" key={m.chave} className={"rp-mrow" + (modelo?.chave === m.chave ? " on" : "")} onClick={() => setEscolhido(m.chave)} title={m.codigos.join(" · ")}>
+                  {m.nome}{m.nome !== m.chave && <span className="cd">{m.chave}</span>}<span className="sp" /><span className={"rp-mb" + (val(m.total) > 0 ? " has" : "")}>{num(val(m.total))}</span>
+                </button>
+              ))}
           </div>
         </div>
-      )}
 
-      {hq && (
-        <div className="card pad" style={{ marginBottom: 12, fontSize: 13, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <span style={{ width: 9, height: 9, borderRadius: 999, background: hq.cor, display: "inline-block" }} />
-          <span style={{ color: hq.cor, fontWeight: 600 }}>{hq.txt}</span>
-          <span className="muted">· {sync?.itens ?? 0} saldos no espelho</span>
-          {sync?.ponteVersao && <span className="muted" title="Versão da ponte que está rodando no PC da fábrica">· ponte v{sync.ponteVersao}</span>}
-        </div>
-      )}
-
-      {resumo && (
-        <div className="row-gap" style={{ gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-          <div className="card pad" style={{ flex: "1 1 150px", minWidth: 140 }}>
-            <div className="muted" style={{ fontSize: 12 }}>Produtos · SKUs</div>
-            <div style={{ fontSize: 22, fontWeight: 800 }}>{resumo.totais.refs.toLocaleString("pt-BR")} <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>· {resumo.totais.skus.toLocaleString("pt-BR")}</span></div>
-            <div className="muted" style={{ fontSize: 12 }}>{resumo.totais.pecas.toLocaleString("pt-BR")} peças no total</div>
-          </div>
-          <button className="card pad" style={{ flex: "1 1 150px", minWidth: 140, textAlign: "left", cursor: "pointer", border: painel === "ruptura" ? "2px solid #dc2626" : undefined, background: resumo.totais.ruptura_com_demanda > 0 ? "#fef2f2" : undefined }}
-            onClick={() => setPainel(painel === "ruptura" ? "" : "ruptura")}>
-            <div style={{ fontSize: 12, color: "#991b1b", fontWeight: 600 }}>⛔ Ruptura com pedido</div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: "#dc2626" }}>{resumo.totais.ruptura_com_demanda.toLocaleString("pt-BR")}</div>
-            <div className="muted" style={{ fontSize: 12 }}>sem disponível e tem pedido esperando</div>
-          </button>
-          <button className="card pad" style={{ flex: "1 1 150px", minWidth: 140, textAlign: "left", cursor: "pointer", border: painel === "baixo" ? "2px solid #b45309" : undefined, background: resumo.totais.baixos > 0 ? "#fffbeb" : undefined }}
-            onClick={() => setPainel(painel === "baixo" ? "" : "baixo")}>
-            <div style={{ fontSize: 12, color: "#92400e", fontWeight: 600 }}>⚠️ Estoque baixo</div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: "#b45309" }}>{resumo.totais.baixos.toLocaleString("pt-BR")}</div>
-            <div className="muted" style={{ fontSize: 12 }}>até {resumo.limiar_baixo} disponíveis</div>
-          </button>
-          <div className="card pad" style={{ flex: "1 1 150px", minWidth: 140 }}>
-            <div className="muted" style={{ fontSize: 12 }}>Sem disponível</div>
-            <div style={{ fontSize: 22, fontWeight: 800, color: "#64748b" }}>{resumo.totais.sem_disponivel.toLocaleString("pt-BR")}</div>
-            <div className="muted" style={{ fontSize: 12 }}>SKUs zerados (com ou sem pedido)</div>
-          </div>
-        </div>
-      )}
-
-      {resumo && painel && (() => {
-        const lista = painel === "ruptura" ? resumo.rupturas : resumo.baixos;
-        const titulo = painel === "ruptura" ? "⛔ Rupturas com pedido esperando" : `⚠️ Estoque baixo (até ${resumo.limiar_baixo} disponíveis)`;
-        return (
-          <div className="card" style={{ marginBottom: 12, borderColor: painel === "ruptura" ? "#fecaca" : "#fde68a" }}>
-            <div className="pad" style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid var(--line)" }}>
-              <strong style={{ color: painel === "ruptura" ? "#991b1b" : "#92400e" }}>{titulo}</strong>
-              <span className="muted" style={{ fontSize: 12 }}>{lista.length}{lista.length >= 200 ? "+" : ""} item(ns)</span>
-              <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={() => setPainel("")}>✕ Fechar</button>
-            </div>
-            {lista.length === 0
-              ? <div className="pad muted">Nenhum item aqui. 👍</div>
+        <div className="rp-col mid">
+          <div className="rp-ch">{ver === "saldo" ? "Saldo do Syntech" : "Disponível"} | {modelo?.nome || "—"}</div>
+          <div className="rp-body">
+            {!modelo ? <div className="rp-empty">Escolha um modelo à esquerda.</div>
+              : cores.length === 0 ? <div className="rp-empty">Sem saldo registrado no Syntech para este modelo.</div>
               : (
-                <table className="table" style={{ fontSize: 13 }}>
-                  <thead><tr><th>Produto</th><th>Tamanho</th><th>Cor</th><th className="num">Saldo</th><th className="num">Reservado</th><th className="num">Disponível</th></tr></thead>
-                  <tbody>
-                    {lista.map((l, i) => (
-                      <tr key={i}>
-                        <td className="strong">{l.produto || l.ref || "—"} <span className="muted" style={{ fontSize: 11 }}>{l.ref}</span></td>
-                        <td>{l.medida || l.codigo_tamanho || l.tamanho || "—"}</td>
-                        <td>{l.cor || "—"}</td>
-                        <td className="num">{(Number(l.saldo) || 0).toLocaleString("pt-BR")}</td>
-                        <td className="num" style={{ color: "#b45309" }}>{(Number(l.reservado) || 0).toLocaleString("pt-BR")}</td>
-                        <td className="num" style={{ fontWeight: 700, color: (Number(l.disponivel) || 0) > 0 ? "#b45309" : "#dc2626" }}>{(Number(l.disponivel) || 0).toLocaleString("pt-BR")}</td>
-                      </tr>
-                    ))}
+                <table className="rp-grid">
+                  <thead><tr><th className="corh">Cor</th>{modelo.colunas.map((c) => <th key={c.k}>{c.peca}<br />{c.medida}{[...c.codigos].sort().map((x) => <span className="cod" key={x}>{x}</span>)}</th>)}<th>Total</th></tr></thead>
+                  <tbody>{cores.map((cc) => { const t = totalCor(cc.cel); return (
+                    <tr key={cc.nome}><td className="cor">{cc.nome}</td>
+                      {modelo.colunas.map((c) => {
+                        const s = cc.cel.get(c.k);
+                        if (!s) return <td key={c.k} className="block" />;
+                        return (
+                          <td key={c.k} className="cell" title={`Saldo ${s.saldo} · reservado ${s.res} · disponível ${s.disp}`}>
+                            <span className={classe(val(s))}>{num(val(s))}</span>
+                            {ver === "disp" && s.neg < 0 && <small className="neg">saldo {num(s.saldo)}</small>}
+                            {ver === "disp" && s.res > 0 && <small>reservado {num(s.res)}</small>}
+                            {s.prod > 0 && <small>produzindo {num(s.prod)}</small>}
+                          </td>
+                        );
+                      })}
+                      <td className="cell"><span className={classe(val(t))}>{num(val(t))}</span></td>
+                    </tr>); })}
                   </tbody>
+                  <tfoot><tr><td className="cor">Total</td>{modelo.colunas.map((c) => <td key={c.k}>{num(val(totalColuna(c.k)))}</td>)}<td>{num(cores.reduce((s, c) => s + val(totalCor(c.cel)), 0))}</td></tr></tfoot>
                 </table>
               )}
           </div>
-        );
-      })()}
+        </div>
 
-      <div className="card pad" style={{ marginBottom: 12, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <input value={busca} placeholder="Filtrar por modelo, código ou cor…" style={{ flex: "1 1 240px", padding: "8px 12px", fontSize: 14 }}
-          onChange={(e) => setBusca(e.target.value)} />
-        <button className="btn btn-soft" onClick={() => { setCatsAbertas(new Set(categorias.map((c) => c.nome))); setAbertos(new Set(categorias.flatMap((c) => c.modelos.map((g) => c.nome + "|" + g.chave)))); }}>Abrir tudo</button>
-        <button className="btn btn-soft" onClick={() => { setCatsAbertas(new Set()); setAbertos(new Set()); }}>Fechar tudo</button>
+        <div className="rp-col">
+          <div className="rp-ch">Resumo do modelo</div>
+          <div className="rp-body rp-sum">
+            {!modelo ? <div className="rp-empty">Nenhum modelo escolhido.</div> : (
+              <>
+                <div className="rp-sg">
+                  <div className="rp-sgh">{modelo.nome}</div>
+                  <div className="rp-si"><span className="nm">Disponível</span><b>{num(modelo.total.disp)}</b></div>
+                  <div className="rp-si"><span className="nm">Saldo no Syntech</span><b className={modelo.total.saldo < 0 ? "neg" : ""}>{num(modelo.total.saldo)}</b></div>
+                  {modelo.total.neg < 0 && <div className="rp-si"><span className="nm">Saldos negativos</span><b className="neg">{num(modelo.total.neg)}</b></div>}
+                  <div className="rp-si"><span className="nm">Reservado em pedidos</span><b>{num(modelo.total.res)}</b></div>
+                  <div className="rp-si"><span className="nm">Em produção</span><b>{num(modelo.total.prod)}</b></div>
+                </div>
+                <div className="rp-sg">
+                  <div className="rp-sgh">Códigos</div>
+                  <div className="ds-muted" style={{ fontSize: 12.5 }}>{modelo.codigos.join(" · ")}</div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </div>
 
-      {erro && <div className="card pad" style={{ color: "#b91c1c" }}>{erro}</div>}
-      {linhas == null && !erro && <div className="card pad muted">Carregando estoque…</div>}
-      {linhas != null && categorias.length === 0 && <div className="card pad muted">Nada encontrado{busca ? ` para "${busca}"` : " no espelho (a ponte ainda não trouxe o estoque por cor)"}.</div>}
-
-      {categorias.map((cat) => {
-        const catAberta = buscando || catsAbertas.has(cat.nome);
-        return (
-        <div key={cat.nome} style={{ marginBottom: 20 }}>
-          <button onClick={() => toggleCat(cat.nome)} style={{ width: "100%", background: "none", border: "none", cursor: "pointer", textAlign: "left", display: "flex", alignItems: "baseline", gap: 8, margin: "4px 0 8px", padding: "2px 0", flexWrap: "wrap" }}>
-            <span style={{ fontSize: 15, color: "var(--muted)", alignSelf: "center" }}>{catAberta ? "▾" : "▸"}</span>
-            <h3 style={{ margin: 0 }}>{ICONE_CAT[cat.nome] || "📦"} {cat.nome}</h3>
-            <span className="muted" style={{ fontSize: 12 }}>{cat.modelos.length} {cat.modelos.length === 1 ? "modelo" : "modelos"} · disponível {cat.totalDisp.toLocaleString("pt-BR")}</span>
-          </button>
-          {catAberta && cat.modelos.map((g) => {
-            const temReserva = g.linhas.some((l) => (Number(l.reservado) || 0) > 0);
-            const temProducao = g.linhas.some((l) => (Number(l.producao) || 0) > 0);
-            const k = cat.nome + "|" + g.chave;
-            const aberto = buscando || abertos.has(k);
-            return (
-              <div className="card" key={k} style={{ marginBottom: 8 }}>
-                <button onClick={() => toggle(k)} style={{ width: "100%", background: "none", border: "none", cursor: "pointer", textAlign: "left", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "10px 12px", borderBottom: aberto ? "1px solid var(--line)" : "none" }}>
-                  <span style={{ fontSize: 12, color: "var(--muted)", width: 12 }}>{aberto ? "▾" : "▸"}</span>
-                  <strong>{g.nome}</strong>
-                  {g.kit && <span style={{ fontSize: 11, background: "#eef2ff", color: "#3730a3", borderRadius: 6, padding: "1px 6px", fontWeight: 600 }}>🧩 kit</span>}
-                  {g.refs.length > 0 && <span className="muted" style={{ fontSize: 11 }}>{g.refs.join(" · ")}</span>}
-                  <span style={{ marginLeft: "auto", fontSize: 12, color: g.totalDisp > 0 ? "#166534" : "#b91c1c", fontWeight: 700 }}>
-                    Disponível: {g.totalDisp.toLocaleString("pt-BR")}
-                    {g.totalSaldo !== g.totalDisp ? <span className="muted" style={{ fontWeight: 500 }}> · saldo {g.totalSaldo.toLocaleString("pt-BR")}</span> : null}
-                  </span>
-                </button>
-                {aberto && (() => {
-                  const cols = 4 + (temReserva ? 1 : 0) + (temProducao ? 1 : 0);
-                  const rows: JSX.Element[] = [];
-                  let corAtual = "\u0000";
-                  g.linhas.forEach((l, i) => {
-                    const cor = (l.cor || "—").trim() || "—";
-                    if (cor !== corAtual) {
-                      corAtual = cor;
-                      rows.push(
-                        <tr key={"cor-" + i}><td colSpan={cols} style={{ background: "var(--surface-2, #f3f1ec)", fontWeight: 700, padding: "5px 10px", borderTop: "1px solid var(--line)" }}>🎨 {cor}</td></tr>
-                      );
-                    }
-                    const saldo = Number(l.saldo) || 0;
-                    const reservado = Number(l.reservado) || 0;
-                    const producao = Number(l.producao) || 0;
-                    const disp = Number(l.disponivel ?? saldo) || 0;
-                    rows.push(
-                      <tr key={i}>
-                        <td>{pecaDe(l.produto)}</td>
-                        <td>{l.medida || l.codigo_tamanho || l.tamanho || "—"}{(l.medida && (l.codigo_tamanho || l.tamanho)) ? <span className="muted" style={{ fontSize: 11, marginLeft: 6 }}>({l.codigo_tamanho || l.tamanho})</span> : null}</td>
-                        <td className="num" style={{ color: saldo > 0 ? "#334155" : "#b91c1c" }}>{saldo.toLocaleString("pt-BR")}</td>
-                        {temReserva && <td className="num" style={{ color: reservado > 0 ? "#b45309" : "var(--muted)" }}>{reservado ? reservado.toLocaleString("pt-BR") : "—"}</td>}
-                        {temProducao && <td className="num" style={{ color: producao > 0 ? "#4338ca" : "var(--muted)", fontWeight: producao > 0 ? 700 : 400 }}>{producao ? `🏭 ${producao.toLocaleString("pt-BR")}` : "—"}</td>}
-                        <td className="num" style={{ fontWeight: 700, color: disp > 0 ? "#166534" : "#b91c1c" }}>{disp.toLocaleString("pt-BR")}</td>
-                      </tr>
-                    );
-                  });
-                  return (
-                    <table className="table" style={{ fontSize: 13 }}>
-                      <thead><tr><th>Peça</th><th>Tamanho</th><th className="num">Saldo</th>{temReserva && <th className="num">Reservado</th>}{temProducao && <th className="num">Em prod.</th>}<th className="num">Disponível</th></tr></thead>
-                      <tbody>{rows}</tbody>
-                    </table>
-                  );
-                })()}
-              </div>
-            );
-          })}
+      {janela && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 16px", background: "rgba(23,37,63,.28)" }}
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setJanela(""); }}>
+          <div className="ds-win" style={{ position: "relative", width: "min(860px,96vw)", maxHeight: "90vh" }}>
+            <div className="ds-win-t"><span className="ds-tt">{janela === "kits" ? "Faltam peças para montar kits" : janela === "ruptura" ? "Ruptura com pedido esperando" : `Estoque baixo (até ${resumo?.limiar_baixo} disponíveis)`}</span>
+              <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={() => setJanela("")}>✕</button></span></div>
+            <div className="ds-win-body">
+              {janela === "kits" ? (
+                <table className="ds-itab">
+                  <thead><tr><th>Kit</th><th>Cor</th><th className="ds-r">Dá pra montar</th><th>Falta</th><th>Sobrando</th></tr></thead>
+                  <tbody>{alertas.map((a, i) => <tr key={i}><td className="ds-ref">{a.kit}</td><td>{a.cor}</td><td className="ds-r">{a.montaveis}</td><td style={{ color: "var(--ds-red)" }}>{a.faltando}</td><td>{a.sobrando.map((s) => `${s.qtd} ${s.peca}`).join(" · ")}</td></tr>)}</tbody>
+                </table>
+              ) : lista.length === 0 ? <div className="ds-muted" style={{ padding: 24, textAlign: "center" }}>Nenhum item aqui.</div> : (
+                <table className="ds-itab">
+                  <thead><tr><th>Produto</th><th>Tamanho</th><th>Cor</th><th className="ds-r">Saldo</th><th className="ds-r">Reservado</th><th className="ds-r">Disponível</th></tr></thead>
+                  <tbody>{lista.map((l, i) => <tr key={i}><td className="ds-ref">{l.produto || l.ref || "—"}{l.ref && l.ref !== l.produto ? <span className="ds-muted"> {l.ref}</span> : null}</td><td>{l.medida || l.codigo_tamanho || l.tamanho || "—"}</td><td>{l.cor || "—"}</td><td className="ds-r">{num(Number(l.saldo) || 0)}</td><td className="ds-r">{num(Number(l.reservado) || 0)}</td><td className="ds-r">{num(Number(l.disponivel) || 0)}</td></tr>)}</tbody>
+                </table>
+              )}
+            </div>
+            <div className="ds-win-foot"><span className="ds-sp" /><button className="ds-btn ds-sm ds-pri" onClick={() => setJanela("")}>Fechar</button></div>
+          </div>
         </div>
-        );
-      })}
+      )}
     </>
   );
 }
