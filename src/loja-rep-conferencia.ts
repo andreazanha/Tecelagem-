@@ -29,18 +29,20 @@ export async function repResponsavel(env: Env, cliRepCodigo: string, cliRepresen
 }
 
 // Representante dono de um LINK de catálogo compartilhado (código curto público, sem dados pessoais).
+// Quem vê todos os clientes (ve_todos) também é representante e tem link; só o vendedor interno da equipe (interno) não tem.
 export async function repPorLink(env: Env, codigo: string): Promise<RepResp | null> {
   const c = String(codigo || "").trim();
   if (c.length < 6 || c.length > 40) return null;
   const r = await env.DB.prepare(
-    "SELECT id, nome, whatsapp, codigo_erp FROM representantes WHERE link_codigo=? AND COALESCE(ativo,1)=1 AND COALESCE(acesso_bloqueado,0)=0 AND COALESCE(ve_todos,0)=0 LIMIT 1"
+    "SELECT id, nome, whatsapp, codigo_erp FROM representantes WHERE link_codigo=? AND COALESCE(ativo,1)=1 AND COALESCE(acesso_bloqueado,0)=0 AND COALESCE(interno,0)=0 LIMIT 1"
   ).bind(c).first<{ id: string; nome: string; whatsapp: string | null; codigo_erp: string | null }>().catch(() => null);
   return r ? { id: r.id, nome: r.nome, whatsapp: digits(r.whatsapp), codigo_erp: String(r.codigo_erp || "") } : null;
 }
 
 // Código do link do rep (cria na 1ª vez). 10 caracteres sem ambíguos, igual ao link de acesso.
 export async function linkCodigoDoRep(env: Env, repId: string): Promise<string> {
-  const ex = await env.DB.prepare("SELECT link_codigo FROM representantes WHERE id=?").bind(repId).first<{ link_codigo: string | null }>().catch(() => null);
+  const ex = await env.DB.prepare("SELECT link_codigo, COALESCE(interno,0) AS interno FROM representantes WHERE id=?").bind(repId).first<{ link_codigo: string | null; interno: number }>().catch(() => null);
+  if (Number(ex?.interno) === 1) return ""; // equipe (Catálogo Interno): não entrega link, porque ele não abriria
   if (ex?.link_codigo) return ex.link_codigo;
   const alf = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
   for (let t = 0; t < 5; t++) {
