@@ -5,6 +5,7 @@ import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
 import { coresNoSetorDoPedido } from "./producao";
+import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
@@ -152,9 +153,9 @@ async function dadosPedido(env: Env, id: string) {
   // só com essas cores (o que vai pra costureira), com o valor certo. Sem cor no Corte → inteiro.
   const coresCorte = await coresNoSetorDoPedido(env, id, "corte");
   const parcial = coresCorte.size > 0;
-  const itensRom = parcial ? itens.filter((it) => coresCorte.has(String((it as { cor_grade?: string }).cor_grade || "").trim())) : itens;
+  const itensRom = parcial ? itens.filter((it) => coresCorte.has(String(it.cor_grade || "").trim()) || coresCorte.has(chaveDoItem(it, cat))) : itens;
   const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  return { ped, rom, itens: itensRom, cat, parcial, coresParciais: [...coresCorte] };
+  return { ped, rom, itens: itensRom, cat, parcial, coresParciais: [...coresCorte].map(nomeDoRotulo) };
 }
 
 // Mapeamento por tipo (costura | tassel) para reuso nos endpoints de emitidos.
