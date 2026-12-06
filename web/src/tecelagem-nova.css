@@ -686,3 +686,19 @@ body:has(.et-app) .chatfab, body:has(.et-app) .chat-aviso, body:has(.et-app) .ch
 }
 /* conferência no celular: sem rolagem de lado (código, quantidade total e nome da fase ficam de fora) */
 @media (max-width:600px){ .tnv-cx .cx-fase, .tnv-cx .cx-tbl thead th:nth-child(2), .tnv-cx .cx-tbl tbody tr:not(.cx-det) td:nth-child(2), .tnv-cx .cx-tbl thead th:nth-child(6), .tnv-cx .cx-tbl tbody tr:not(.cx-det) td:nth-child(6){ display:none; } .tnv-cx .cx-tbl thead th{ width:auto !important; padding-left:5px; padding-right:5px; } .tnv-cx .cx-tbl tbody td{ padding-left:5px; padding-right:5px; } .tnv-cx .cx-pecas{ grid-template-columns:1fr; } .tnv-cx .cx-det .cx-pecas{ padding-left:0; margin-left:0; } }
+
+/* Envio parcial por COR E TAMANHO: cor no cabeçalho do bloco, uma linha por peça/tamanho */
+.tnv-parc-cor{ flex:0 0 auto; border:1px solid var(--line); border-radius:9px; margin-bottom:8px; overflow:hidden; }
+.tnv-parc-ch, .tnv-parc-ln{ display:flex; align-items:center; gap:10px; width:100%; border:0; font:inherit; text-align:left; cursor:pointer; background:#fff; }
+.tnv-parc-ch{ padding:9px 11px; background:#fafbfd; }
+.tnv-parc-ch:disabled{ cursor:default; }
+.tnv-parc-ch .nm{ font-weight:700; font-size:14px; color:var(--ink); }
+.tnv-parc-ch .pc, .tnv-parc-ln .pc{ margin-left:auto; font-size:13px; color:var(--muted); font-weight:600; white-space:nowrap; }
+.tnv-parc-ln{ padding:8px 11px 8px 30px; border-top:1px solid var(--line); }
+button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
+.tnv-parc-ln.done{ cursor:default; background:var(--ground); }
+.tnv-parc-ln .tx{ display:flex; flex-direction:column; min-width:0; }
+.tnv-parc-ln .pe{ font-size:13px; font-weight:600; color:var(--ink); }
+.tnv-parc-ln .mo{ font-size:11.5px; color:var(--muted); }
+.tnv-parc-ln.done .pe{ color:var(--muted); }
+.tnv-parc-ln .feito{ font-size:12px; font-weight:700; color:var(--teal-ink); white-space:nowrap; }

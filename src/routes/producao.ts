@@ -5,6 +5,7 @@ import { carregarComposicoes } from "../composicao";
 import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { necessidadeProducao } from "../loja-estoque";
+import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } from "../parcial-linha";
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 
@@ -543,6 +544,36 @@ producao.post("/avisos-corte/testar", async (c) => {
   return c.json(r);
 });
 
+// Blocos (modelo + cor, com a quebra por peça/tamanho) de uma parte do pedido. Usado pelo detalhe e
+// pelo envio parcial (que confere a linha escolhida).
+async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInfo: { numero_erp?: string | null; codigo_pai?: string | null }) {
+  // Card desmembrado: a parte vem como "<base>#<origem>" (ex.: "parte-1#3966"). Precisamos
+  // (a) usar a parte BASE p/ escolher os blocos e (b) filtrar SÓ os itens daquele pedido de
+  // origem — senão o popup mostra os itens/quantidades da OP inteira (bug de "confundir kit").
+  const hashIdx = parte.indexOf("#");
+  const baseParte = hashIdx >= 0 ? parte.slice(0, hashIdx) : parte;
+  const origem = hashIdx >= 0 ? parte.slice(hashIdx + 1).trim() : "";
+  const { results: todos } = await env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem FROM pedido_itens WHERE pedido_id = ?"
+  )
+    .bind(pedido_id)
+    .all<ItemBase & { origem?: string | null }>();
+  // Mesma regra do desmembrarCard: item sem origem cai no PRIMEIRO número da OP.
+  const primeiro = String(cardInfo.numero_erp || "").split(",")[0].trim();
+  const origemDe = (it: ItemBase & { origem?: string | null }) =>
+    (it.origem || "").trim() || primeiro || String(cardInfo.codigo_pai || "");
+  const itens = origem ? todos.filter((it) => origemDe(it) === origem) : todos;
+  const cl = classificar(itens, await catalogoDe(env));
+  const blocos =
+    baseParte === "parte-1" ? cl.parte1
+    : baseParte === "parte-2" ? cl.parte2
+    : baseParte === "parte-unica" ? cl.parteUnica
+    : baseParte.startsWith("pronta-entrega") ? cl.kits
+    : cl.kits;
+  // Tecelagem: junta capa + almofada (mesma peça na máquina) no documento de produção.
+  return juntarCapaAlmofadaBlocos(blocos || []);
+}
+
 // DETALHE de uma parte (para o popup): dados + os blocos (modelo/cor/tamanhos) daquela parte.
 producao.get("/:pedido_id/:parte", async (c) => {
   const pedido_id = c.req.param("pedido_id");
@@ -560,37 +591,13 @@ producao.get("/:pedido_id/:parte", async (c) => {
     .bind(pedido_id, parte)
     .first();
   if (!card) return c.json({ error: "não encontrado" }, 404);
-  // Card desmembrado: a parte vem como "<base>#<origem>" (ex.: "parte-1#3966"). Precisamos
-  // (a) usar a parte BASE p/ escolher os blocos e (b) filtrar SÓ os itens daquele pedido de
-  // origem — senão o popup mostra os itens/quantidades da OP inteira (bug de "confundir kit").
-  const hashIdx = parte.indexOf("#");
-  const baseParte = hashIdx >= 0 ? parte.slice(0, hashIdx) : parte;
-  const origem = hashIdx >= 0 ? parte.slice(hashIdx + 1).trim() : "";
-  const { results: todos } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem FROM pedido_itens WHERE pedido_id = ?"
-  )
-    .bind(pedido_id)
-    .all<ItemBase & { origem?: string | null }>();
-  // Mesma regra do desmembrarCard: item sem origem cai no PRIMEIRO número da OP.
-  const cardInfo = card as { numero_erp?: string | null; codigo_pai?: string | null };
-  const primeiro = String(cardInfo.numero_erp || "").split(",")[0].trim();
-  const origemDe = (it: ItemBase & { origem?: string | null }) =>
-    (it.origem || "").trim() || primeiro || String(cardInfo.codigo_pai || "");
-  const itens = origem ? todos.filter((it) => origemDe(it) === origem) : todos;
-  const cl = classificar(itens, await catalogoDe(c.env));
-  const blocos =
-    baseParte === "parte-1" ? cl.parte1
-    : baseParte === "parte-2" ? cl.parte2
-    : baseParte === "parte-unica" ? cl.parteUnica
-    : baseParte.startsWith("pronta-entrega") ? cl.kits
-    : cl.kits;
-  // Tecelagem: junta capa + almofada (mesma peça na máquina) no documento de produção.
-  let juntos = juntarCapaAlmofadaBlocos(blocos || []);
+  const juntos = await blocosDaParte(c.env, pedido_id, parte, card as { numero_erp?: string | null; codigo_pai?: string | null });
   // ENVIO PARCIAL POR COR: se o pedido já mandou cores pra frente, cada setor vê só as cores
   // que estão nele (a remessa na Passadoria mostra a cor enviada; a Tecelagem, o que falta).
   const ficha = await lerFicha(c.env, pedido_id, parte);
   const extra: Record<string, unknown> = {};
-  let blocosResp: unknown[] = juntos;
+  const comChaves = juntos.map((bl) => ({ ...bl, sizes: bl.sizes.map((s) => ({ ...s, chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel) })) }));
+  let blocosResp: unknown[] = comChaves;
   if (ficha.length) {
     const mestreSetor = String((card as { setor?: string }).setor || "tecelagem");
     const aqui = fatia || mestreSetor;
@@ -599,7 +606,12 @@ producao.get("/:pedido_id/:parte", async (c) => {
     // em todos os setores e anota em qual setor cada COR está agora (localDasCores). O front usa a
     // `localizacao` + o setor desta visão (`aqui`) pra colorir (atrás/aqui/à frente). O total não
     // duplica: cada cor aparece uma vez, com a sua localização.
-    blocosResp = juntos.map((bl) => ({ ...bl, localizacao: loc.get(String(bl.cor || "")) || mestreSetor }));
+    // Cada linha (peça + tamanho) tem a sua localização; a do bloco só vale quando todas estão juntas.
+    blocosResp = comChaves.map((bl) => {
+      const sizes = bl.sizes.map((s) => ({ ...s, localizacao: localDaLinha(loc, bl.cor, s.chave, mestreSetor) }));
+      const juntas = new Set(sizes.map((s) => s.localizacao));
+      return { ...bl, sizes, localizacao: juntas.size === 1 ? sizes[0].localizacao : mestreSetor };
+    });
     const linha = ficha.find((x) => x.setor === aqui);
     extra.pecas_total = ficha.reduce((s, x) => s + (Number(x.pecas) || 0), 0);
     extra.parcial = 1;
@@ -747,7 +759,8 @@ producao.post("/:pedido_id/:parte/retomar", async (c) => {
 });
 
 // ── ENVIO PARCIAL POR COR ──────────────────────────────────────────────────────
-// Ver docs/14-ENVIO-PARCIAL-POR-PECAS.md. Regra do André: o parcial é por COR COMPLETA, e em
+// Ver docs/14-ENVIO-PARCIAL-POR-PECAS.md. Regra do André: o parcial é por COR E TAMANHO (a linha
+// inteira: ex. só a almofada de uma cor, ou só a peseira; ver src/parcial-linha.ts), e em
 // cada setor o pedido aparece numa LINHA SÓ que vai somando (decisão de 28/11/2026).
 //
 // Como funciona (aditivo — pedido que nunca usou o parcial NÃO tem ficha e segue igual a hoje):
@@ -899,7 +912,7 @@ async function localDasCores(env: Env, pedido_id: string, parte: string, mestreS
   for (const [cor, s] of loc) if (CHAIN_PROD.indexOf(s) <= iM) loc.set(cor, mestreSetor);
   return loc;
 }
-// Cores (cor_grade) que estão AGORA num setor, somando todas as partes do pedido que usaram o
+// Cores (envio antigo) e linhas cor+tamanho que estão AGORA num setor, somando todas as partes do pedido que usaram o
 // parcial. Base do ROMANEIO PARCIAL (gerado no Corte): com isso o romaneio reflete só o que está
 // no setor, e o valor sai certo (calculado sobre as cores dessas peças). Pedido que nunca usou o
 // parcial → conjunto VAZIO (o romaneio segue inteiro, como hoje).
@@ -1167,8 +1180,8 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   if (sep.fatia) return c.json({ error: "fatia", msg: "Esta linha já é uma remessa parcial: envie ela inteira pelo botão Enviar." }, 409);
   const parte = sep.parte;
   const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
-  const rotulo = String(b.rotulo || "").trim().slice(0, 80) || null;
-  const qtd = Math.floor(Number(b.pecas) || 0);
+  const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
+  let qtd = Math.floor(Number(b.pecas) || 0);
   if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
@@ -1180,7 +1193,20 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   if (!destino) return c.json({ error: "sem_destino", msg: "Este setor não tem próximo setor para envio." }, 400);
   if (rotulo) {
     const ja = await c.env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo=? LIMIT 1").bind(pedido_id, parte, de, rotulo).first();
-    if (ja) return c.json({ error: "cor_ja_enviada", msg: `A cor ${rotulo} já foi enviada.` }, 409);
+    if (ja) return c.json({ error: "cor_ja_enviada", msg: `${nomeDoRotulo(rotulo)} já foi enviada.` }, 409);
+    const anteriores = (await c.env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, de).all<{ rotulo: string }>()).results || [];
+    if (ehRotuloDeLinha(rotulo)) {
+      if (anteriores.some((e) => e.rotulo === corDoRotulo(rotulo))) return c.json({ error: "cor_ja_enviada", msg: `A cor ${corDoRotulo(rotulo)} inteira já foi enviada.` }, 409);
+      // A quantidade da linha vem do pedido, nunca da tela.
+      const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+      const linha = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
+        .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 })))
+        .find((l) => l.chave === rotulo);
+      if (!linha) return c.json({ error: "linha_nao_existe", msg: "Esta peça não está mais no pedido. Feche e abra de novo." }, 409);
+      qtd = linha.qtd;
+    } else if (anteriores.some((e) => ehRotuloDeLinha(e.rotulo) && corDoRotulo(e.rotulo) === rotulo)) {
+      return c.json({ error: "cor_ja_enviada", msg: `Parte da cor ${rotulo} já foi enviada. Atualize a tela e escolha os tamanhos.` }, 409);
+    }
   }
   await garantirFichaPecas(c.env, pedido_id, parte);
   await espelharMestreNaFicha(c.env, pedido_id, parte);

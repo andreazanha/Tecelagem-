@@ -376,6 +376,7 @@ Frentes abertas / em evolução (atualizar conforme avança):
   `produto_visibilidade` (exclusivo/private_label/interno somem do catálogo, preços, estoque e do pedido — filtro em
   `gerarCatalogoSite`); tabela vazia = sem efeito; AINDA não há tela para cadastrar (só o servidor).
 
+- **Envio parcial por COR E TAMANHO (05/12/2026, regra do André):** na Tecelagem, Enviar parcial lista cada cor com as linhas (peça + tamanho); manda a cor inteira ou só a almofada/peseira etc. (linha inteira). Chave da linha em `src/parcial-linha.ts` (gravada em `producao_envios.rotulo`; envio antigo só com a cor continua valendo); localização é por linha em todos os setores e o romaneio parcial leva só as linhas do Corte. A quantidade da linha vem do pedido, nunca da tela. Detalhe em `docs/14`.
 - **Envio parcial POR COR (PUBLICADO em produção em 30/nov/2026 — v3.1700.0)** — regra e detalhes
   em `docs/14-ENVIO-PARCIAL-POR-PECAS.md` (fonte da verdade). Passos 2 e 3 **feitos em 29/nov, só no
   visual experimental**: a Tecelagem manda uma **cor pronta** pra frente e a **Passadoria recebe** a

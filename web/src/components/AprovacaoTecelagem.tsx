@@ -326,7 +326,7 @@ function JanelaPedido({ card, podeLiberar, onLiberar, onClose, onRecarregar }: {
     api.detalheProducao(card.pedido_id, card.parte)
       .then((d) => {
         if (!vivo) return;
-        const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: b.localizacao })));
+        const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
         setItens(flat);
         setLocData((d.localizacoes && d.localizacoes.length)
           ? { aqui: String(d.aqui || card.setor || "tecelagem"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }
