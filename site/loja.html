@@ -589,9 +589,11 @@
   .ctbl .c-desc{font-size:11px; color:var(--muted); white-space:normal; word-break:break-word; line-height:1.4}
   .ctbl th.c-qtd{width:104px; text-align:center} .ctbl td.c-qtd{text-align:center}
   .ctbl th.c-val{width:92px; text-align:right} .ctbl td.c-val{text-align:right; font-weight:700; font-family:'Montserrat',sans-serif; color:var(--ink); white-space:nowrap}
-  .ctbl th.c-rm{width:34px} .ctbl td.c-rm{text-align:center}
-  .ctbl td.c-rm button{border:0; background:transparent; color:#b23b30; cursor:pointer; font-size:13px; padding:2px; opacity:.7; line-height:1}
-  .ctbl td.c-rm button:hover{opacity:1}
+  .ctbl th.c-rm{width:52px} .ctbl td.c-rm{text-align:center; padding-left:6px; padding-right:12px}
+  .ctbl td.c-rm button{border:1px solid #ecc9c5; border-radius:6px; background:#fff; color:#b23b30; cursor:pointer; width:30px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center; line-height:1}
+  .ctbl td.c-rm button:hover{background:#fdf1f0}
+  .cexcluir{display:block; width:100%; margin-top:8px; padding:10px; border:1.5px solid #e2b3ae; border-radius:10px; background:#fff; color:#b23b30; font-size:13px; font-weight:700; cursor:pointer}
+  .cexcluir:hover{background:#fdf1f0}
   /* celular: cada item vira um bloco (nome, descrição inteira e embaixo quantidade e valor) */
   @media(max-width:600px){
     .ctbl,.ctbl tbody{display:block} .ctbl thead{display:none}
@@ -2437,7 +2439,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         '<td class="c-desc" title="'+esc(desc)+'">'+esc(desc)+'</td>'+
         '<td class="c-qtd"><div class="stepper mini" data-ix="'+ix+'"><button data-d="-1">−</button><input type="number" min="1" value="'+(Number(it.qtd)||0)+'"><button data-d="1">+</button></div></td>'+
         '<td class="c-val">'+brl(sub)+'</td>'+
-        '<td class="c-rm"><button data-rm="'+ix+'" title="Excluir" aria-label="Excluir">🗑</button></td>'+
+        '<td class="c-rm"><button data-rm="'+ix+'" title="Tirar este item" aria-label="Tirar este item"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button></td>'+
       '</tr>';
     }).join("");
     var itens = CART.length
@@ -2460,6 +2462,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
             '<button id="repContinuar" style="flex:1;min-height:44px;padding:8px 6px;border:1.5px solid var(--t-primaria);border-radius:10px;background:#fff;color:var(--t-primaria);font-size:12.5px;font-weight:600;cursor:pointer;line-height:1.2">🛍️ Continuar comprando</button>'+
             '<button id="repEnviarBig" style="flex:1;min-height:44px;padding:8px 6px;border:0;border-radius:10px;background:var(--t-primaria);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;line-height:1.2">✅ Enviar à Big</button>'+
           '</div>'+
+          '<button type="button" class="cexcluir" id="excluirCart">Excluir carrinho</button>'+
           '<div style="font-size:11px;color:#9aa3af;margin-top:7px;line-height:1.35">O pedido só vai pro Syntech depois que a Big Tricot aprovar.</div>'
         ):'')+'</div>';
     } else {
@@ -2468,7 +2471,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
           '<input id="cnpjInp" type="text" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" value="'+esc(cnpjSalvo())+'" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:12px;border:1px solid var(--t-borda-forte);border-radius:10px;font-size:16px"></label>'+
           '<div id="cmsg" style="font-size:13px;margin:0 0 8px;min-height:1px;line-height:1.35"></div>'):'')+
         '<button class="fin" id="finalizar"'+(CART.length?"":" disabled")+'>Finalizar pedido</button>'+
-        (CART.length?('<button id="novoPedido" type="button" style="display:block;width:100%;margin-top:8px;padding:10px;border:1.5px solid var(--t-borda-forte);border-radius:10px;background:#fff;color:var(--t-texto2);font-size:13px;font-weight:600;cursor:pointer">🆕 Começar um pedido novo (esvaziar este carrinho)</button>'):'')+
+        (CART.length?('<button id="novoPedido" type="button" style="display:block;width:100%;margin-top:8px;padding:10px;border:1.5px solid var(--t-borda-forte);border-radius:10px;background:#fff;color:var(--t-texto2);font-size:13px;font-weight:600;cursor:pointer">Começar um pedido novo (guardar este em Meus pedidos)</button><button type="button" class="cexcluir" id="excluirCart">Excluir carrinho</button>'):'')+
         '</div>';
     }
     var qtdTot=cartQtd();
@@ -2489,6 +2492,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     box.querySelectorAll("[data-rm]").forEach(function(b){ b.onclick=function(){ var prev=clonarCart(); CART.splice(Number(b.getAttribute("data-rm")),1); salvarCart(); atualizarCartN(); renderCarrinho(); reservarComDesfazer(prev, renderCarrinho); }; });
     var fin=document.getElementById("finalizar"); if(fin) fin.onclick=finalizarPedido;
     var bNovo=document.getElementById("novoPedido"); if(bNovo) bNovo.onclick=novoPedidoCliente;
+    var bExc=document.getElementById("excluirCart"); if(bExc) bExc.onclick=excluirCarrinho;
     var bPdf=document.getElementById("repPdf"); if(bPdf) bPdf.onclick=repGerarPdfEnviar;
     var bEsp=document.getElementById("repEspera"); if(bEsp) bEsp.onclick=repDeixarEspera;
     var bCont=document.getElementById("repContinuar"); if(bCont) bCont.onclick=repContinuarComprando;
@@ -2501,10 +2505,37 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // sem colar no anterior. Não apaga o rascunho no servidor nem solta a reserva dele.
   function novoPedidoCliente(){
     if(!CART.length) return;
-    if(!confirm("Começar um pedido novo?\n\nEste carrinho será esvaziado. O pedido anterior continua salvo em \"Meus pedidos\".")) return;
-    CART=[]; salvarCart(); setCartPid(""); atualizarCartN(); try{ pararTimer(); }catch(e){}
-    renderCarrinho();
-    toast("Pronto! Pode montar um novo pedido. 💛");
+    btConfirma({titulo:"Começar um pedido novo?", msg:"Este carrinho será esvaziado. O pedido anterior continua salvo em \"Meus pedidos\".", okTxt:"Começar novo"}, function(){
+      CART=[]; salvarCart(); setCartPid(""); atualizarCartN(); try{ pararTimer(); }catch(e){}
+      renderCarrinho();
+      toast("Pronto! Pode montar um novo pedido. 💛");
+    });
+  }
+  // "Excluir carrinho": apaga o carrinho aqui E no servidor, devolvendo as peças reservadas. Só some da tela se o servidor confirmar.
+  function excluirCarrinho(){
+    if(!CART.length) return;
+    btConfirma({titulo:"Excluir carrinho?", msg:"Todos os itens saem do carrinho e as peças reservadas voltam para o estoque.", okTxt:"Excluir carrinho", perigo:true, gerencia:true}, function(c){
+      c.ocupado("Excluindo…");
+      clearTimeout(_rsvTimer); _rsvPrev=null;
+      var pid=getCartPid();
+      function pronto(mantido){
+        c.fechar(); CART=[]; salvarCart(); setCartPid(""); atualizarCartN(); pararTimer(); _rsvStatus=null;
+        if(REP_CLIENTE){ REP_PEDIDO_FORMA=""; REP_PEDIDO_OBS=""; REP_PEDIDO_ENT=""; try{ carregarRepPedidos(); }catch(e){} }
+        renderCarrinho(); atualizarDisponibilidade();
+        toast(mantido ? "Carrinho esvaziado. O pedido devolvido continua em Meus pedidos." : "Carrinho excluído.");
+      }
+      function falhou(m){ c.livre(); c.erro(m); }
+      if(!pid) return pronto(false);
+      var body={cnpj:compradorCnpj(), pedido_id:pid};
+      if(REP_CLIENTE) body.vendedor=(REP&&REP.nome)||"";
+      fetch("/api/loja/carrinho-limpar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok, j:j||{}}; }); })
+        .then(function(res){
+          if(res.ok && res.j.ok) return pronto(!!res.j.mantido);
+          falhou("Não consegui excluir. Entre de novo na sua conta e tente outra vez.");
+        })
+        .catch(function(){ falhou("Sem conexão no momento. Tente de novo."); });
+    });
   }
   function finalizarPedido(){
     if(!CART.length) return;

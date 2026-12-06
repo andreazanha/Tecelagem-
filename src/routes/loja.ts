@@ -1525,7 +1525,7 @@ loja.post("/carrinho-limpar", async (c) => {
   ).bind(pid).first<{ id: string; sync: string; vend: string; cnpj: string }>();
   if (!ped) return c.json({ ok: true });               // pedido não existe mais
   if (ped.sync !== "rascunho") return c.json({ ok: true }); // já foi enviado → não mexe
-  if (await devolucaoAberta(c.env, pid)) return c.json({ ok: true }); // devolvido pelo PCP: o carrinho vazio não apaga
+  if (await devolucaoAberta(c.env, pid)) return c.json({ ok: true, mantido: true }); // devolvido pelo PCP: o carrinho vazio não apaga
   const donoOk = vendedor
     ? ped.vend.trim().toLowerCase() === vendedor.toLowerCase()
     : (cnpjDig.length >= 11 && soDigitos(ped.cnpj) === cnpjDig);
