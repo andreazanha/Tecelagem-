@@ -62,17 +62,18 @@ export function useVisibilidade() {
   }
 
   // LIBERAR um produto novo (aguardando configuração) para os catálogos de Representante e Cliente.
-  async function liberar(g: GrupoModelo, aguardar = false) {
+  async function liberar(g: GrupoModelo, aguardar = false, semKt = false) {
     const f = fichas[g.modelo];
     // categoria vem do Syntech e coleção é opcional: não entram no aviso
     const falta = [!f?.foto && "foto enviada aqui", !f?.texto && "texto a mais"].filter(Boolean) as string[];
     const ok = await dialog.confirmar(aguardar
       ? { titulo: `Voltar "${g.nome}" para aguardando?`, texto: "O modelo some de todos os catálogos, inclusive o Interno, até ser liberado de novo.", okLabel: "Voltar a aguardar" }
+      : semKt ? { titulo: `Liberar só os normais de "${g.nome}"?`, texto: "Os códigos normais passam a aparecer nos catálogos de Representante e Cliente. Os kits (KT) continuam aguardando e não aparecem.", okLabel: "Liberar os normais" }
       : { titulo: `Liberar "${g.nome}" nos catálogos?`, texto: (falta.length ? `A ficha ainda está incompleta (falta: ${falta.join(", ")}). ` : "") + "O modelo passa a aparecer nos catálogos de Representante e Cliente, conforme a visibilidade de cada variação.", okLabel: falta.length ? "Liberar mesmo assim" : "Liberar", perigo: falta.length > 0 });
     if (!ok) return;
     setBusy("lote:" + g.modelo);
     try {
-      const r = await api.visibilidadeLiberar(g.modelo, aguardar);
+      const r = await api.visibilidadeLiberar(g.modelo, aguardar, semKt);
       if (!r.ok) dialog.erro("Não consegui salvar.", r.msg || r.error || "");
     } catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); }
     finally { setBusy(""); carregar(); }

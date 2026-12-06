@@ -1522,7 +1522,7 @@ export const api = {
   visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
   visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
   visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
-  visibilidadeLiberar: (modelo: string, aguardar = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
   visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
