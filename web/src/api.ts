@@ -525,11 +525,15 @@ export interface PecaExpedicao {
   kit: number;
   nivel: "kit" | "peca";
   grupo: number | null;
+  etiqueta?: string | null;      // etiqueta de estoque (BT…) que saiu nesta unidade
+  estoque?: boolean;             // sai do estoque (precisa de etiqueta quando a exigência está ligada)
+  kit_separado?: boolean;
   bipado: boolean;
   bipado_em?: string | null;
   bipado_por?: string | null;
 }
 export interface ConferenciaExpedicao {
+  exige_etiqueta?: boolean;
   pedido_id: string;
   fase: FaseConf;
   numero_erp: string | null;
@@ -539,7 +543,7 @@ export interface ConferenciaExpedicao {
   pecas: PecaExpedicao[];
 }
 export interface BipagemResultado {
-  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio";
+  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada";
   codigo?: string;
   peca?: PecaExpedicao;
   dica?: string;
@@ -1692,8 +1696,8 @@ export const api = {
       erro?: string; msg?: string;
     }>(r)),
   // R2b — cria as OPs do módulo novo. modo "produzir" = vai pra produção; "pronto" = nasce pronto (estoque pronto).
-  reposicaoEtiquetasCriar: (itens: { sku: string; cor: string; tamanho: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[]) =>
-    jsonPost("/api/reposicao/etiquetas", { itens }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
+  reposicaoEtiquetasCriar: (itens: { sku: string; cor: string; tamanho: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], substituta = false) =>
+    jsonPost("/api/reposicao/etiquetas", { itens, substituta }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
   reposicaoEtiquetaLer: (codigo: string) =>
     fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
   reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto") =>
@@ -1827,7 +1831,10 @@ export const api = {
   biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase }).then((r) => j<BipagemResultado>(r)),
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
-    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; total: number; bipados: number; completo: boolean }>(r)),
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
+  exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),
+  substituirEtiqueta: (pedido_id: string, codigo: string) =>
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-substituir`, { codigo }).then((r) => j<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }>(r)),
   // Chat interno da equipe (isolado — não toca em pedido/estoque/Syntech).
   chatSetores: () => fetch("/api/chat/setores").then((r) => j<ChatSetor[]>(r)),
   chatConversas: (setor: string) => fetch(`/api/chat/conversas?setor=${encodeURIComponent(setor)}`).then((r) => j<ChatConversa[]>(r)),

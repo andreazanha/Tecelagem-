@@ -23,6 +23,8 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
 import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { saldoDoMonte } from "../estoque-etiqueta";
+import { consumoDosKits } from "../loja-estoque";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { corNasPecas } from "../loja-estoque";
 
@@ -252,7 +254,8 @@ reposicao.get("/catalogo", async (c) => {
 reposicao.post("/etiquetas", async (c) => {
   const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
   type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
-  const b = await c.req.json<{ itens?: It[] }>().catch(() => ({} as { itens?: It[] }));
+  const b = await c.req.json<{ itens?: It[]; substituta?: boolean }>().catch(() => ({} as { itens?: It[]; substituta?: boolean }));
+  const substituta = b.substituta ? 1 : 0; // etiqueta no lugar de uma perdida: não soma estoque
   const itens = (Array.isArray(b.itens) ? b.itens : []).map((i) => ({
     sku: String(i.sku ?? "").trim(), cor: String(i.cor ?? "").trim().toLowerCase(), tamanho: String(i.tamanho ?? "").trim(),
     tipo: i.tipo === "avulso" ? "avulso" : "kit", modelo: String(i.modelo ?? "").trim(), qtd: Math.max(0, Math.trunc(Number(i.qtd) || 0)),
@@ -260,9 +263,16 @@ reposicao.post("/etiquetas", async (c) => {
   const total = itens.reduce((s, i) => s + i.qtd, 0);
   if (!total) return c.json({ error: "sem_itens", msg: "Escolha ao menos uma etiqueta." }, 400);
   if (total > 500) return c.json({ error: "muitas", msg: "Imprima no máximo 500 etiquetas por vez." }, 400);
+  if (substituta) {
+    const kits = await consumoDosKits(c.env);
+    for (const i of itens) {
+      const s = await saldoDoMonte(c.env, kits, i);
+      if (i.qtd > s.entradas - s.saidas) return c.json({ error: "sem_estoque_para_substituir", msg: `${i.modelo || i.sku} · ${i.cor.toUpperCase()}: só há ${Math.max(0, s.entradas - s.saidas)} no estoque com entrada por etiqueta.` }, 400);
+    }
+  }
   const stmts = itens.flatMap((i) => Array.from({ length: i.qtd }, () => c.env.DB.prepare(
-    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por) VALUES (?,?,?,?,?,?) RETURNING numero"
-  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id)));
+    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta) VALUES (?,?,?,?,?,?,?) RETURNING numero"
+  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id, substituta)));
   const res = await c.env.DB.batch<{ numero: number }>(stmts);
   return c.json({ ok: true, codigos: res.map((r) => codigoEtiqueta(Number(r.results[0].numero))) });
 });

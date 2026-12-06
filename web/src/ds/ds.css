@@ -773,3 +773,4 @@ body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fa
 .rp-est .rp-grid .q.neg{ color:var(--ds-red); }
 .rp-est .rp-grid small.ped{ color:var(--ds-ink); font-weight:600; }
 .rp-est .rp-grid td.cell{ padding-top:4px; padding-bottom:4px; }
+.rp-opt{ display:inline-flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-weight:600; cursor:pointer; } .rp-opt input{ width:auto; margin:0; }
