@@ -137,3 +137,8 @@ body.nv .nv-comprar .addcart{flex:1 1 auto; margin:0; width:auto; min-height:54p
   body.nv .nv-comprar{margin:0 -14px; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow:0 -6px 16px rgba(0,0,0,.08)}
   body.nv.nv-aberto .wa-float{display:none !important}
 }
+/* produto KT/ED sem estoque (aberto por link direto) */
+body.nv .nv-info .nv-esg{display:none}
+body.nv .nv-info.nv-fora .montar>*{display:none}
+body.nv .nv-info.nv-fora .montar>.nv-esg{display:block}
+body.nv .nv-info.nv-fora .prazo{display:none}
