@@ -4,6 +4,8 @@
 //   3. o que volta do Syntech nunca vira produção de novo (o pedido já tem número de produção).
 // Nada aqui escreve no Syntech: quem envia continua sendo a ponte, só o pedido novo.
 import type { Env } from "./index";
+import { consumoDosKits } from "./loja-estoque";
+import { temReceita, exigeEtiqueta } from "./estoque-etiqueta";
 
 const uid = () => crypto.randomUUID();
 export const NUM_PRODUCAO = /^C\d+$/;
@@ -30,9 +32,10 @@ export async function stmtsProducaoDaLoja(env: Env, lojaId: string, numero: stri
     env.DB.prepare("INSERT INTO pedidos (id, numero_erp, cliente_nome, vendedor, tipo, data_pedido, data_entrega, observacao, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?,?, 'pedido', ?, ?, ?, 'aguardando_aprovacao', 1, 0, 0, datetime('now'))")
       .bind(id, numero, p.cliente_nome, p.vendedor, p.data_pedido, p.data_entrega, p.observacao),
   ];
+  const kits = await consumoDosKits(env); // código de KIT (QC/KC/MC…) tem receita: sai do estoque, nunca é tecido
   for (const it of itens) {
     const sigla = String(it.ref || "").trim().toUpperCase();
-    const separar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED");
+    const separar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED") || temReceita(kits, sigla);
     stmts.push(env.DB.prepare("INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'unico')")
       .bind(uid(), id, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, separar ? 1 : 0, it.cod_cor, Number(it.valor_unit) || 0));
   }
@@ -54,6 +57,7 @@ async function tudoBipado(env: Env, pedidoId: string): Promise<boolean> {
     "FROM peca_codigo WHERE pedido_id=?"
   ).bind(pedidoId).first<{ pecas: number; falta: number; sep: number; faltaSep: number }>();
   if (Number(r?.pecas) > 0 && Number(r?.falta) === 0) return true;
+  if (await exigeEtiqueta(env)) return false; // com a etiqueta obrigatória, só vai ao Syntech depois da Expedição
   // pedido só de estoque (kit/ED): a conferência dele é a da Separação
   const normal = await env.DB.prepare("SELECT 1 AS x FROM pedido_itens WHERE pedido_id=? AND COALESCE(kit,0)=0 LIMIT 1").bind(pedidoId).first();
   return !normal && Number(r?.sep) > 0 && Number(r?.faltaSep) === 0;

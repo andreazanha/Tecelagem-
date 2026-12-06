@@ -13,6 +13,17 @@ export const ehLeituraCompleta = (s: string) => /^(BT\d{6}|TESTE)$/.test(normali
 export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: string };
 export type Rolo = { w: number; h: number; cols: number };
 
+// Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras.
+export const ROLOS = ["100x50", "80x40", "60x40", "50x30", "50x25", "40x25"];
+export function rolosalvo(): Rolo {
+  try {
+    const proprio = localStorage.getItem("etq-kit-termica"), s = proprio || localStorage.getItem("etq-termica");
+    // Da outra tela só aproveita o TAMANHO: as colunas começam em 1 para sair exatamente a quantidade digitada.
+    if (s) { const r = { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; if (!proprio) r.cols = 1; if (ROLOS.includes(`${r.w}x${r.h}`)) return r; }
+  } catch { /* usa o padrão */ }
+  return { w: 60, h: 40, cols: 1 };
+}
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Imprime no rolo térmico (mesma montagem da tela Impressão de etiquetas): cada "página" é uma fileira. */

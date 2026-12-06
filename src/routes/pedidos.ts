@@ -1,4 +1,6 @@
 import { liberarNaExpedicao } from "../loja-producao";
+import { consumoDosKits, tipoPeca } from "../loja-estoque";
+import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
@@ -520,6 +522,22 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: pcFmt(mainSize) }];
 }
 
+// Peças de um kit pela receita do Syntech (capa, peseira, almofada…), com a medida de cada uma.
+async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string }[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
+  ).bind(kitRef).all<{ q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
+  const out: { tipo: string; tamanho: string }[] = [];
+  for (const r of results || []) {
+    const t = tipoPeca(r.nome || "");
+    const tipo = t === "outro" ? "Peça" : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
+    let medida = String(r.tam || "").trim();
+    try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
+    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
+  }
+  return out;
+}
+
 type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
 
 // Monta as unidades do pedido para a bipagem (gera uma vez, serve às duas fases):
@@ -538,14 +556,19 @@ async function unidadesEsperadas(env: Env, pedidoId: string) {
   ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>();
   const unidades: Unidade[] = [];
   let kitN = 0;
+  const kits = await consumoDosKits(env);
   for (const it of results) {
     const q = Math.max(0, Math.trunc(Number(it.qtd) || 0));
-    if (it.kit) {
+    const daReceita = temReceita(kits, it.ref) ? await pecasDaReceita(env, String(it.ref)) : [];
+    // kit = tem receita no Syntech; sem receita, KT/ED é peça avulsa do estoque (uma etiqueta do começo ao fim)
+    if (daReceita.length || (it.kit && !ehKtEd(it.ref))) {
       const nome = pcKitNome(it.produto);
+      const pecas = daReceita.length ? daReceita : pcKitPecas(it.produto, it.tamanho);
+      const medida = daReceita.length ? daReceita.map((x) => x.tamanho).filter((v, i, a) => a.indexOf(v) === i).join(" + ") : pcFmt((it.tamanho || "").trim());
       for (let k = 0; k < q; k++) {
         kitN++;
-        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo: "Kit" });
-        for (const pc of pcKitPecas(it.produto, it.tamanho))
+        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit" });
+        for (const pc of pecas)
           unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
       }
     } else {
@@ -619,12 +642,20 @@ pedidos.get("/:id/conferencia", async (c) => {
   if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
   const e = colEstado(fase);
   const { results: cods } = await c.env.DB.prepare(
-    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, ${e.em} AS marcado_em, ${e.por} AS marcado_por
+    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
        FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} ORDER BY seq`
   ).bind(id).all<Record<string, unknown>>();
   const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
-  const pecas = cods.map((r) => ({ ...r, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por }));
+  const kits = await consumoDosKits(c.env);
+  const separados = new Set(((await c.env.DB.prepare("SELECT grupo FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND separado_em IS NOT NULL").bind(id).all<{ grupo: number }>()).results || []).map((x) => x.grupo));
+  const pecas = cods.map((r) => {
+    const grupo = r.grupo as number | null;
+    const doKit = r.nivel === "peca" && grupo != null;
+    const estoque = doKit ? temReceita(kits, r.ref as string) : saiDoEstoque(kits, r as unknown as { nivel: string; grupo: number | null; ref: string | null }, ped?.numero_erp || null);
+    return { ...r, etiqueta: r.etiqueta ? "BT" + String(r.etiqueta).padStart(6, "0") : null, estoque, kit_separado: doKit ? separados.has(grupo as number) : true, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por };
+  });
   return c.json({
+    exige_etiqueta: await exigeEtiqueta(c.env),
     pedido_id: id, fase, numero_erp: ped?.numero_erp || null, cliente: ped?.cliente_nome || null,
     total: pecas.length, bipados: pecas.filter((p) => p.bipado).length, pecas,
   });
@@ -642,6 +673,27 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   if (!codigo) return c.json({ status: "vazio", ...(await progresso(c.env, id, fase)) }, 400);
   const u = await usuarioLogado(c.env, c);
   const e = colEstado(fase);
+  const etiqueta = numeroEtiqueta(codigo);
+  if (etiqueta != null) {
+    await garantirCodigos(c.env, id, false);
+    const r = await biparEtiqueta(c.env, id, etiqueta, fase, u?.nome || null);
+    if (r.status === "ok") await aoBipar(c.env, id);
+    return c.json({ status: r.status === "erro" ? "etiqueta_errada" : r.status, dica: r.dica, peca: r.peca, ...(await progresso(c.env, id, fase)) });
+  }
+  const exige = await exigeEtiqueta(c.env);
+  const kits = await consumoDosKits(c.env);
+  const numeroPed = (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null;
+  // Com a exigência ligada: o que sai do estoque só entra pela etiqueta; peça de kit só depois de o kit ser separado.
+  const barrado = async (x: { nivel: string; grupo: number | null; ref: string | null }, peloRef: boolean): Promise<string | null> => {
+    if (!exige) return null;
+    if (saiDoEstoque(kits, x, numeroPed)) return fase === "separacao" ? "Bipe a etiqueta do estoque (começa com BT) deste produto." : "Bipe a mesma etiqueta (BT) que foi separada.";
+    if (fase === "expedicao" && x.nivel === "peca" && x.grupo != null && temReceita(kits, x.ref)) {
+      if (peloRef) return "Para peça de kit, bipe a etiqueta individual da peça.";
+      const k = await c.env.DB.prepare("SELECT separado_em FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND grupo=?").bind(id, x.grupo).first<{ separado_em: string | null }>();
+      if (!k?.separado_em) return "Este kit ainda não foi separado. Separe com a etiqueta do estoque antes.";
+    }
+    return null;
+  };
   const row = await c.env.DB.prepare(
     `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
   ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; marcado_em: string | null }>();
@@ -656,6 +708,8 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
         ORDER BY seq LIMIT 1`
     ).bind(id, codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null }>();
     if (refRow) {
+      const porque = await barrado(refRow, true);
+      if (porque) return c.json({ status: "etiqueta_errada", dica: porque, codigo, ...(await progresso(c.env, id, fase)) });
       await c.env.DB.prepare(`UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`).bind(u?.nome || null, refRow.codigo).run();
       await aoBipar(c.env, id);
       return c.json({ status: "ok", peca: { ...refRow, marcado_em: null, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
@@ -680,6 +734,8 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     return c.json({ status: "nivel_errado", peca: row, dica, ...(await progresso(c.env, id, fase)) });
   }
   if (row.marcado_em) return c.json({ status: "ja_bipada", peca: row, ...(await progresso(c.env, id, fase)) });
+  const porque = await barrado(row, false);
+  if (porque) return c.json({ status: "etiqueta_errada", dica: porque, peca: row, ...(await progresso(c.env, id, fase)) });
   await c.env.DB.prepare(
     `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`
   ).bind(u?.nome || null, codigo).run();
@@ -695,10 +751,34 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
   const codigo = (b.codigo || "").trim();
   const fase = faseConf(b.fase);
   const e = colEstado(fase);
+  if (fase === "separacao") {
+    const x = await c.env.DB.prepare("SELECT nivel, grupo, etiqueta, bipado_em FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(codigo, id).first<{ nivel: string; grupo: number | null; etiqueta: number | null; bipado_em: string | null }>();
+    const saiu = x && x.etiqueta && (x.nivel === "kit"
+      ? await c.env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND grupo=? AND bipado_em IS NOT NULL LIMIT 1").bind(id, x.grupo).first()
+      : x.bipado_em);
+    if (saiu) return c.json({ ok: false, msg: "Já conferido na Expedição. Desfaça lá primeiro.", ...(await progresso(c.env, id, fase)) });
+  }
   await c.env.DB.prepare(
-    `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL WHERE codigo = ? AND pedido_id = ?`
+    `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL${fase === "separacao" ? ", etiqueta = NULL" : ""} WHERE codigo = ? AND pedido_id = ?`
   ).bind(codigo, id).run();
   return c.json({ ok: true, ...(await progresso(c.env, id, fase)) });
+});
+
+// Ligar/desligar "só sai do estoque com a etiqueta" (só administrador).
+pedidos.post("/exige-etiqueta", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode mudar isso." }, 403);
+  const b = await c.req.json<{ ligado?: boolean }>().catch(() => ({} as { ligado?: boolean }));
+  await gravarExigeEtiqueta(c.env, !!b.ligado);
+  return c.json({ ok: true, exige_etiqueta: !!b.ligado });
+});
+
+// A etiqueta de uma peça avulsa já separada descolou: gera outra (novo número) para a mesma peça.
+pedidos.post("/:id/conferencia-substituir", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ codigo?: string }>().catch(() => ({} as { codigo?: string }));
+  const r = await substituirNaUnidade(c.env, c.req.param("id"), String(b.codigo || ""), g.u.id);
+  return c.json(r);
 });
 
 // Prévia do número da OP (explosão): o menor número livre que a próxima explosão receberá.

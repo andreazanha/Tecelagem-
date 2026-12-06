@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { getUser } from "../auth";
-import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, type Rolo } from "../etiquetaKit";
+import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -25,16 +25,6 @@ const brData = (s: string | null) => {
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
 };
-// Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras do kit.
-const ROLOS = ["100x50", "80x40", "60x40", "50x30", "50x25", "40x25"];
-function rolosalvo(): Rolo {
-  try {
-    const proprio = localStorage.getItem("etq-kit-termica"), s = proprio || localStorage.getItem("etq-termica");
-    // Da outra tela só aproveita o TAMANHO: as colunas começam em 1 para sair exatamente a quantidade digitada.
-    if (s) { const r = { w: 60, h: 40, cols: 1, ...JSON.parse(s) }; if (!proprio) r.cols = 1; if (ROLOS.includes(`${r.w}x${r.h}`)) return r; }
-  } catch { /* usa o padrão */ }
-  return { w: 60, h: 40, cols: 1 };
-}
 const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
 
 export function Reposicao() {
@@ -60,6 +50,7 @@ export function Reposicao() {
   const fila = useRef<Promise<void>>(Promise.resolve());      // leituras seguidas entram uma de cada vez
   const [lendo, setLendo] = useState(0);
   const [imprimindo, setImprimindo] = useState(false);
+  const [substituta, setSubstituta] = useState(false); // etiquetas no lugar de perdidas: não somam estoque
   const bipsDe = (k: string) => bipadas.filter((b) => b.k === k);
   const [rolo, setRolo] = useState<Rolo>(rolosalvo);
   const leitorRef = useRef<HTMLInputElement>(null);
@@ -248,11 +239,11 @@ export function Reposicao() {
     if (soTeste) return imprimirEtiquetasKit(Array.from({ length: rolo.cols }, () => ({ ...escolhidos[0].e, linha: "TESTE · não colar", barra: CODIGO_TESTE })), rolo);
     setImprimindo(true);
     try {
-      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })));
+      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })), substituta);
       if (!r.ok || !r.codigos) { dialog.erro("Não consegui criar as etiquetas.", r.msg); return; }
       let n = 0;
       imprimirEtiquetasKit(escolhidos.flatMap(({ it, e }) => Array.from({ length: it.qtd }, () => ({ ...e, barra: r.codigos![n++] }))), rolo);
-      limpar(); // evita imprimir de novo sem querer: cada impressão cria etiquetas novas
+      limpar(); setSubstituta(false); // evita imprimir de novo sem querer: cada impressão cria etiquetas novas
     } catch (e) { dialog.erro("Não consegui criar as etiquetas.", e instanceof Error ? e.message : undefined); }
     finally { setImprimindo(false); }
   }
@@ -268,7 +259,7 @@ export function Reposicao() {
     setWin({ modoPronto, passo: "selecao", max: false });
   };
   const abrirEtiquetas = () => {
-    limpar(); setBusca("");
+    limpar(); setBusca(""); setSubstituta(false);
     if (!categorias.includes(categoria)) setCategoria(categorias[0] || "");
     setWin({ modoPronto: true, etiquetas: true, passo: "selecao", max: false });
   };
@@ -569,6 +560,9 @@ export function Reposicao() {
               <select className="rp-rolo" aria-label="Colunas do rolo" value={String(rolo.cols)} onChange={(e) => mudarRolo({ ...rolo, cols: Number(e.target.value) || 1 })}>
                 <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
               </select>
+              <label className="rp-tt rp-opt" title="Use quando uma etiqueta se perdeu: gera número novo e não soma estoque. Não bipe como entrada.">
+                <input type="checkbox" checked={substituta} onChange={(e) => setSubstituta(e.target.checked)} /> Repor etiqueta perdida
+              </label>
               <span className="ds-sp" />
               <button className="ds-btn ds-sm ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
               <button className="ds-btn ds-sm ds-out" onClick={fecharWin}>Fechar</button>
