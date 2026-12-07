@@ -22,6 +22,14 @@ const pad2 = (n: number) => String(Math.max(0, Math.trunc(Number(n) || 0))).padS
 
 export type Loc = { setor: string; pecas: number };
 
+// Nome do que foi enviado no parcial: "AREIA · Almofada 50X50" (envio antigo = só a cor).
+// Mesmo formato da chave de src/parcial-linha.ts.
+export function nomeEnvio(rotulo: string): string {
+  if (!rotulo.includes("¦")) return rotulo;
+  const [cor, , tipo, tamanho, tassel] = rotulo.split("¦");
+  return [cor, [tipo, tamanho].filter(Boolean).join(" ")].filter(Boolean).join(" · ") + (tassel === "1" ? " com tassel" : "");
+}
+
 // Relação de um setor com a visão atual (`aqui`), pra colorir:
 //  atras  = peça ainda nos setores anteriores  (laranja)
 //  aqui   = peça disponível no setor atual      (verde petróleo)

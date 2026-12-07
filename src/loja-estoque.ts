@@ -91,6 +91,24 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
   return out;
 }
 
+/** COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit): devolve o código dela quando
+ *  TODAS as peças do kit têm a cor (o número da cor é o mesmo no Syntech inteiro). Senão, null. */
+export async function corNasPecas(env: Env, kitRef: string, corNome: string): Promise<number | null> {
+  const { results } = await env.DB.prepare(
+    "SELECT p.cores AS cores FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE r.kit_ref=?"
+  ).bind(kitRef).all<{ cores: string | null }>();
+  const alvo = String(corNome ?? "").trim().toLowerCase();
+  let numero: number | null = null;
+  for (const r of results || []) {
+    let cores: { nome?: string; numero?: number }[] = [];
+    try { const a = JSON.parse(r.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* sem cores */ }
+    const cor = cores.find((x) => String(x.nome ?? "").trim().toLowerCase() === alvo);
+    if (!cor || cor.numero == null) return null;
+    numero = Number(cor.numero);
+  }
+  return numero;
+}
+
 export type ItemConsumo = { ref: string; cor: string; tam: string; qtd: number };
 
 // Explode os itens do pedido nas PEÇAS FÍSICAS (ref|cor|tam → qtd). Item que é kit vira as

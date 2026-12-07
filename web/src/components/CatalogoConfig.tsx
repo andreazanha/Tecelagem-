@@ -42,7 +42,7 @@ export default function CatalogoConfig({ inicial, onFechar, irAba }: { inicial: 
               <Linha t="Situação" d={externo ? "No ar. Alterações de visibilidade, fotos, descrições e banners valem na hora." : "Interno: visível só para a equipe."} tag={externo ? "Publicado" : undefined} />
             </>)}
             {sec === "exib" && (<><div className="ds-seclab">Exibição</div>
-              <Linha t="Quais produtos aparecem" d={externo ? "Os liberados e não restritos. Produto novo fica aguardando até ser liberado; exclusivo e private label ficam só no Interno." : "Todos os produtos, inclusive exclusivos, private label e aguardando."} />
+              <Linha t="Quais produtos aparecem" d={externo ? "Os liberados e não restritos. Produto novo fica aguardando até ser liberado; exclusivo e private label ficam só no Interno." : "Os liberados, inclusive exclusivos e private label. Produto aguardando não aparece em nenhum catálogo."} />
               <div style={{ marginTop: 10 }}><button type="button" className="ds-btn ds-sec" onClick={() => { onFechar(); irAba("visibilidade"); }}>Abrir Visibilidade</button></div>
               <Linha t="Preços e estoque" d="Seguem as regras comerciais atuais (preço regional, estoque só de kits e edição limitada)." />
               <div style={{ marginTop: 10 }}><button type="button" className="ds-btn ds-sec" onClick={() => { onFechar(); irAba("config"); }}>Abrir Loja B2B / Reserva</button></div></>)}

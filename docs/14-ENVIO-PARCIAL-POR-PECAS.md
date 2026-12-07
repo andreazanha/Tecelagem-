@@ -15,6 +15,12 @@ avançar. A fábrica quer **mandar uma parte pra frente** (passar, cortar, costu
 
 ## 2. As regras combinadas
 
+> **Atualização de 05/12/2026 (pedido do André):** o parcial é por **cor e tamanho**. Pode mandar a
+> cor inteira ou só uma linha dela (ex.: só a almofada 50×50 de uma cor, ou só a peseira). A linha
+> vai **inteira**. Capa e almofada do mesmo tamanho continuam sendo uma peça só na máquina. O rótulo
+> do envio guarda a linha (`src/parcial-linha.ts`); envios antigos, de cor inteira, continuam valendo.
+> O romaneio parcial do Corte leva só as linhas que estão lá.
+
 1. **O parcial é por COR COMPLETA** (corrigido pelo André em 28/nov, depois do 1º teste). Quando uma
    **cor termina**, manda-se **a cor inteira** pra frente — **nunca um pedaço da cor** (se tem 10 de
    uma cor, ou vão as 10 ou não vai nenhuma). Caso típico: **pedido grande, terminou uma cor → já

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } from "../api";
-import { getUser } from "../auth";
+import { getUser, podeFuncao } from "../auth";
+import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica } from "../etiquetaKit";
 import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
 import { LeitorCamera } from "./LeitorCamera";
+import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
 
 // Conferência por bipagem — serve às DUAS fases (a `fase` decide os textos):
@@ -72,6 +74,7 @@ export function ConferenciaBipagemModal({
   const [camera, setCamera] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const admin = !!getUser()?.admin;
+  const podeSubstituir = podeFuncao(getUser(), "estoque.criar_reposicao");
   const [abertos, setAbertos] = useState<Set<string>>(new Set()); // grupos com as peças individuais abertas
 
   function carregar(regerar?: boolean) {
@@ -100,7 +103,8 @@ export function ConferenciaBipagemModal({
   }
 
   async function bipar(bruto: string) {
-    const codigo = bruto.trim();
+    const lido = normalizarLeitura(bruto);
+    const codigo = ehEtiquetaUnica(lido) ? lido : bruto.trim(); // leitor com Caps Lock ou espaço não atrapalha a etiqueta
     setValor("");
     if (!codigo || ocupado) { foco(); return; }
     setOcupado(true);
@@ -111,8 +115,11 @@ export function ConferenciaBipagemModal({
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
         const p = r.peca;
         setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
+        if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
         setFeedback({ tipo: "aviso", msg: `Esse item já foi bipado (${codigo}). Não conta de novo.` });
+      } else if (r.status === "etiqueta_errada") {
+        setFeedback({ tipo: "erro", msg: r.dica || "Essa etiqueta não serve para este pedido." });
       } else if (r.status === "nivel_errado") {
         setFeedback({ tipo: "aviso", msg: `${r.dica || "Código do nível errado para esta tela."}` });
       } else if (r.status === "outro_pedido") {
@@ -134,7 +141,8 @@ export function ConferenciaBipagemModal({
     if (!p.bipado) return;
     try {
       const r = await api.desbiparConferencia(pedidoId, fase, p.codigo);
-      aplicar(p.codigo, false, r.total, r.bipados);
+      if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui desfazer." }); foco(); return; }
+      setConf((c) => c ? { ...c, total: r.total, bipados: r.bipados, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, bipado: false, etiqueta: fase === "separacao" ? null : x.etiqueta } : x)) } : c);
       setFeedback({ tipo: "aviso", msg: `Desfeito: ${p.tipo} ${p.tamanho} voltou para "falta bipar".` });
     } catch { /* ok */ }
     foco();
@@ -150,6 +158,39 @@ export function ConferenciaBipagemModal({
     return [...m.values()];
   }, [conf]);
 
+  const exige = !!conf?.exige_etiqueta;
+  // Quais etiquetas DESTE PEDIDO dá para imprimir: o que sai do estoque leva a etiqueta do estoque;
+  // peça de kit ganha a etiqueta individual (com a exigência ligada, só depois de o kit ser separado).
+  const imprimiveis = (conf?.pecas || []).filter((p) => {
+    if (!p.estoque) return true;
+    if (p.nivel === "peca" && p.grupo != null) return !exige || p.kit_separado !== false;
+    return !exige && !p.etiqueta;
+  });
+
+  async function substituir(p: PecaExpedicao) {
+    try {
+      const r = await api.substituirEtiqueta(pedidoId, p.codigo);
+      if (!r.ok || !r.etiqueta) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui gerar a substituta." }); return; }
+      const e = r.etiqueta;
+      imprimirEtiquetasKit([{ modelo: e.modelo, linha: p.tamanho, cor: e.cor, barra: e.codigo }], rolosalvo());
+      setConf((c) => c ? { ...c, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, etiqueta: e.codigo } : x)) } : c);
+      setFeedback({ tipo: "ok", msg: `Etiqueta nova ${e.codigo} gerada. Cole na peça e jogue a antiga fora.` });
+    } catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao gerar a substituta." }); }
+    foco();
+  }
+
+  async function mudarExigencia(ligado: boolean) {
+    if (!(await dialog.confirmar({
+      titulo: ligado ? "Exigir a etiqueta do estoque?" : "Parar de exigir a etiqueta?",
+      texto: ligado
+        ? "O que sai do estoque só poderá ser separado com a etiqueta do estoque (BT), e o pedido só vai ao Syntech depois da Expedição. Vale para todos os pedidos."
+        : "A Separação volta a aceitar os outros códigos. Vale para todos os pedidos.",
+      okLabel: ligado ? "Exigir etiqueta" : "Parar de exigir",
+    }))) return;
+    try { await api.exigirEtiqueta(ligado); setConf(await api.conferencia(pedidoId, fase)); }
+    catch { setFeedback({ tipo: "erro", msg: "Não consegui mudar essa opção." }); }
+  }
+
   const total = conf?.total ?? 0;
   const bipados = conf?.bipados ?? 0;
   const semItens = !carregando && !erro && total === 0;
@@ -159,8 +200,8 @@ export function ConferenciaBipagemModal({
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
   // USB) + QR (câmera do celular) — rolo térmico 50×30mm.
   function imprimirEtiquetas() {
-    const pecas = conf?.pecas || [];
-    if (!pecas.length) { alert("Nada para etiquetar neste pedido."); return; }
+    const pecas = imprimiveis;
+    if (!pecas.length) { setFeedback({ tipo: "aviso", msg: fase === "separacao" ? "O que sai do estoque usa a etiqueta que já está no produto." : "Separe o kit com a etiqueta do estoque para liberar as etiquetas das peças." }); return; }
     const W = 50, H = 30; // mm
     const et = (p: PecaExpedicao) => `
       <div class="et">
@@ -255,6 +296,7 @@ export function ConferenciaBipagemModal({
               </div>
             )}
             {feedback && <div className={"cx-fb " + feedback.tipo}>{feedback.msg}</div>}
+            {exige && !semItens && !completo && <div className="cx-dica"><b>{fase === "separacao" ? "Saída do estoque só com a etiqueta (BT) do mesmo produto, cor e tamanho." : "Peça de kit: bipe a etiqueta individual. Peça avulsa: a mesma etiqueta (BT) separada."}</b></div>}
             {!semItens && !completo && <div className="cx-dica">Leia pelo celular (câmera, QR) ou pelo leitor USB (código de barras). Cada código vale uma vez — bipar o mesmo de novo avisa "já bipado".</div>}
 
             {!semItens && (
@@ -287,9 +329,10 @@ export function ConferenciaBipagemModal({
                               {g.pecas.map((p, pi) => (
                                 <div key={p.codigo} className={"cx-peca " + (p.bipado ? "on" : "off")}>
                                   <span className="n">#{pi + 1}</span>
-                                  <span className="cod">{p.codigo}</span>
+                                  <span className="cod">{p.etiqueta || p.codigo}</span>
                                   <span className="st">{p.bipado ? "Conferida" : "Falta bipar"}</span>
                                   {p.bipado && <button className="und" onClick={(e) => { e.stopPropagation(); desbipar(p); }} title="Desfazer a conferência desta peça">Desfazer</button>}
+                                  {p.etiqueta && p.nivel === "peca" && p.grupo == null && podeSubstituir && <button className="und" onClick={(e) => { e.stopPropagation(); substituir(p); }} title="A etiqueta descolou ou se perdeu: gera e imprime outra para esta peça">Imprimir substituta</button>}
                                 </div>
                               ))}
                             </div>
@@ -308,6 +351,11 @@ export function ConferenciaBipagemModal({
       {/* rodapé fixo */}
       <div className="cx-ft">
         <button className="tnv-b sec" onClick={imprimirEtiquetas}>{t.etiqueta}</button>
+        {admin && !carregando && conf && fase === "separacao" && (
+          <label className="cx-opt" title="Só administrador. Vale para todos os pedidos.">
+            <input type="checkbox" checked={exige} onChange={(e) => mudarExigencia(e.target.checked)} /> Exigir etiqueta do estoque
+          </label>
+        )}
         {admin && !carregando && bipados === 0 && (
           <button className="tnv-b sec" onClick={() => carregar(true)} title="Refaz os códigos deste pedido (só enquanto nada foi bipado)">Refazer códigos</button>
         )}

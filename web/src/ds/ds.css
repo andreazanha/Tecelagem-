@@ -149,6 +149,15 @@
 /* Dentro da janela interna: os 3 painéis PREENCHEM a altura disponível (sem altura fixa);
    cada painel rola sozinho. Cabeçalho/rodapé da janela ficam fixos. */
 .rp-op.rp-fill{ height:auto; flex:1 1 auto; min-height:0; border:0; border-radius:0; }
+/* Barra de bipagem (acima dos painéis) e seletores do rolo no rodapé da janela de etiquetas. */
+.rp-bip{ display:flex; align-items:center; gap:10px; padding:9px 13px; border-bottom:1px solid var(--ds-line); background:var(--ds-raised); flex:0 0 auto; flex-wrap:wrap; }
+.rp-bip label{ font-size:12.5px; font-weight:700; color:var(--ds-ink); }
+.rp-bip input{ width:260px; max-width:100%; height:34px; border:1px solid var(--ds-teal); border-radius:6px; padding:0 10px; font:inherit; font-size:14px; background:#fff; }
+.rp-bip input:focus{ outline:2px solid var(--ds-teal); outline-offset:1px; }
+.rp-bipmsg{ flex:1 1 220px; min-width:0; font-size:13px; color:var(--ds-muted); }
+.rp-bipmsg.ok{ color:var(--ds-teal-ink); font-weight:700; }
+.rp-bipmsg.erro{ color:var(--ds-red); font-weight:700; }
+.rp-rolo{ height:32px; border:1px solid var(--ds-line); border-radius:6px; padding:0 8px; font:inherit; font-size:13px; background:#fff; }
 /* Totais no rodapé da janela (mesma leitura do rp-foot, mas dentro do ds-win-foot). */
 .rp-tt{ font-size:13px; color:#334155; white-space:nowrap; } .rp-tt b{ font-size:15.5px; color:#17253F; margin-left:4px; }
 
@@ -744,3 +753,24 @@ body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fa
 .ds-anuncio-textos p{ margin:0; font-size:13.5px; }
 .ds-anuncio-vazio{ margin-top:4px; font-size:13.5px; color:var(--ds-muted); }
 .ds-anuncio textarea{ display:block; width:100%; box-sizing:border-box; min-height:64px; margin-top:4px; border:1px solid var(--ds-line); border-radius:4px; padding:7px 10px; font:inherit; font-size:14px; font-weight:400; color:var(--ds-ink); resize:vertical; }
+
+/* Estoque do Syntech: a mesma área de 3 painéis da Reposição, só para consulta. */
+.rp-op.rp-est{ grid-template-columns:250px minmax(0,1fr) 270px; height:calc(100vh - 340px); min-height:440px; }
+.rp-est .rp-grid td.cell{ height:42px; line-height:1.15; font-variant-numeric:tabular-nums; }
+.rp-est .rp-grid td.cor{ height:42px; }
+.rp-est .rp-grid .q{ display:block; font-size:15px; font-weight:700; color:var(--ds-teal-ink); }
+.rp-est .rp-grid .q.zero{ color:var(--ds-faint); font-weight:500; }
+.rp-est .rp-grid small{ display:block; font-size:11px; color:var(--ds-muted); white-space:nowrap; }
+.rp-est .rp-grid small.neg{ color:var(--ds-red); font-weight:700; }
+.rp-est .rp-grid tfoot td{ position:sticky; bottom:0; background:var(--ds-colh); font-weight:700; text-align:center; padding:7px 8px; font-size:13px; }
+.rp-est .rp-grid tfoot td.cor{ text-align:left; }
+.rp-est .rp-mrow{ flex:0 0 auto; } .rp-est .rp-mrow .cd{ color:var(--ds-muted); font-size:11px; font-weight:500; }
+.rp-est .rp-si b{ font-variant-numeric:tabular-nums; } .rp-est .rp-si b.neg{ color:var(--ds-red); }
+@media(max-width:1000px){ .rp-op.rp-est{ grid-template-columns:210px minmax(0,1fr); } .rp-est > .rp-col:last-child{ display:none; } }
+@media(max-width:700px){ .rp-op.rp-est{ grid-template-columns:minmax(0,1fr); height:auto; } .rp-est > .rp-col{ min-width:0; } .rp-est > .rp-col:first-child .rp-body{ max-height:220px; } .rp-col.mid .rp-body{ max-height:70vh; } }
+.rp-ver{ display:inline-flex; flex-wrap:wrap; gap:6px; margin-right:12px; }
+.rp-est .rp-grid th .cod{ display:block; font-size:10.5px; font-weight:500; color:var(--ds-muted); text-transform:none; white-space:nowrap; }
+.rp-est .rp-grid .q.neg{ color:var(--ds-red); }
+.rp-est .rp-grid small.ped{ color:var(--ds-ink); font-weight:600; }
+.rp-est .rp-grid td.cell{ padding-top:4px; padding-bottom:4px; }
+.rp-opt{ display:inline-flex; align-items:center; gap:6px; margin:0; text-transform:none; letter-spacing:0; font-weight:600; cursor:pointer; } .rp-opt input{ width:auto; margin:0; }

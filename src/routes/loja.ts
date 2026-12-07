@@ -15,16 +15,16 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
-import { fotosProdutoDoPedido } from "../catalogo-fotos";
-import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
+import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
+import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
-import { repResponsavel, repPorLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
-import { refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
+import { repResponsavel, repPorLink, repDoClienteParaLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
+import { refsAguardandoNoCompleto, refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
 import { exigirFuncao } from "../permissoes";
 import { pedirCodigo, validarCodigo, criarTicketSenha, usarTicketSenha, situacaoCanalRapida, origemDe, registrar, chaveDoc } from "../loja-acesso-codigo";
 
@@ -161,6 +161,11 @@ export { hashSenha };
 const COOKIE_LOJA = "bt_loja";
 export const setCookieLoja = (t: string, manter = true) => `${COOKIE_LOJA}=${encodeURIComponent(t)}; Path=/;${manter ? " Max-Age=2592000;" : ""} HttpOnly; Secure; SameSite=Lax`;
 const apagarCookieLoja = () => `${COOKIE_LOJA}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+// Área do representante: cookie PRÓPRIO. Cliente e representante são logins separados; um nunca derruba o outro no mesmo navegador.
+const COOKIE_REP = "bt_loja_rep";
+const setCookieRep = (t: string) => `${COOKIE_REP}=${encodeURIComponent(t)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
+const apagarCookieRep = () => `${COOKIE_REP}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+const naAreaRep = (c: { req: { header: (n: string) => string | undefined } }) => c.req.header("x-loja-area") === "rep";
 
 // A EQUIPE (Catálogo Interno) e o REPRESENTANTE são logins SEPARADOS: a equipe usa cookie próprio (só na página dela) e o
 // cabeçalho X-Loja-Interno; nunca escreve no crachá da área do representante, e a área do representante não aceita o da equipe.
@@ -182,7 +187,7 @@ function tokenSessao(c: { req: { header: (n: string) => string | undefined } }):
   if (simulado !== undefined) return simulado.trim() === "-" ? "" : simulado.trim();
   const equipe = String(c.req.header("x-loja-interno") || "").trim();
   if (equipe) return equipe;
-  return lerCookie(c.req.header("cookie"), COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
+  return lerCookie(c.req.header("cookie"), naAreaRep(c) ? COOKIE_REP : COOKIE_LOJA) || String(c.req.header("x-loja-sessao") || "").trim();
 }
 type SessaoLoja = { tipo: "cliente" | "rep"; ref: string; nome: string | null; via?: string | null };
 async function sessaoLoja(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<SessaoLoja | null> {
@@ -305,7 +310,11 @@ export async function sessaoInternaAtual(c: { req: { header: (n: string) => stri
 
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
   const tok = tokenSessao(c);
-  if (tok) await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?").bind(tok).run().catch(() => {});
+  if (!tok) return;
+  // sair de uma área nunca apaga o login da outra (equipe e simulador têm o próprio crachá)
+  const proprio = c.req.header("x-loja-interno") || c.req.header("x-loja-sim") !== undefined;
+  const so = proprio ? "" : naAreaRep(c) ? " AND tipo='rep'" : " AND tipo<>'rep'";
+  await env.DB.prepare("DELETE FROM loja_sessoes WHERE token = ?" + so).bind(tok).run().catch(() => {});
 }
 
 // ── Limite de tentativas de login (loja/rep): 5 erros seguidos → 15 min de bloqueio ──────────
@@ -435,6 +444,13 @@ loja.get("/acesso-wpp", async (c) => {
   c.header("Cache-Control", "no-store");
   return c.json({ ligado: s.ligado, disponivel: s.disponivel });
 });
+// Com o CNPJ digitado: durante o teste, o botão só aparece para o cadastro em teste (CNPJ no corpo, fora do endereço).
+loja.post("/acesso-wpp", async (c) => {
+  const b = await c.req.json<{ cnpj?: string }>().catch(() => ({} as { cnpj?: string }));
+  const s = await situacaoCanalRapida(c.env, soDigitos(b.cnpj).length >= 11 ? chaveDoc(b.cnpj) : "");
+  c.header("Cache-Control", "no-store");
+  return c.json({ ligado: s.ligado, disponivel: s.disponivel });
+});
 loja.post("/codigo-pedir", async (c) => {
   const b = await c.req.json<{ cnpj?: string; motivo?: string; aparelho?: string }>().catch(() => ({} as { cnpj?: string; motivo?: string; aparelho?: string }));
   if (soDigitos(b.cnpj).length < 11 || soDigitos(b.cnpj).length > 14) return c.json({ erro: "cnpj_invalido", msg: "Digite o CNPJ (ou CPF) da sua loja." }, 400);
@@ -487,7 +503,7 @@ loja.post("/acesso-ajuda", async (c) => {
 loja.post("/sair", async (c) => {
   await apagarSessaoLoja(c.env, c);
   // sair do Catálogo Interno não derruba o login do representante neste aparelho (e vice-versa)
-  c.header("Set-Cookie", c.req.header("x-loja-interno") ? apagarCookieInterno() : apagarCookieLoja(), { append: true });
+  c.header("Set-Cookie", c.req.header("x-loja-interno") ? apagarCookieInterno() : naAreaRep(c) ? apagarCookieRep() : apagarCookieLoja(), { append: true });
   return c.json({ ok: true });
 });
 
@@ -621,7 +637,7 @@ loja.post("/rep-entrar", async (c) => {
   await loginLimpar(c.env, chaveLogin); // acertou → zera o contador de tentativas
   // Cria a SESSÃO do representante (crachá no servidor) e manda num cookie HttpOnly.
   const tokenRep = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
-  c.header("Set-Cookie", setCookieLoja(tokenRep), { append: true });
+  c.header("Set-Cookie", setCookieRep(tokenRep), { append: true });
   const tmpRep = okIndividual && !okPadrao ? await c.env.DB.prepare("SELECT COALESCE(senha_temporaria,0) AS t FROM representantes WHERE id=?").bind(rep.id).first<{ t: number }>().catch(() => null) : null;
   return c.json({ ok: true, sessao: tokenRep, rep: { id: rep.id, nome: rep.nome, email: rep.email || "", trocar_senha: Number(tmpRep?.t) === 1 }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
@@ -736,7 +752,7 @@ loja.post("/rep-definir-senha", async (c) => {
   if (token.length >= 10) await c.env.DB.prepare("UPDATE representantes SET acesso_token=NULL WHERE id=?").bind(rep.id).run().catch(() => {});
   // Cria a SESSÃO e devolve o token (igual ao login) — p/ funcionar no iframe do iPhone (sem cookie).
   const tokenSess = await criarSessaoLoja(c.env, "rep", rep.id, rep.nome);
-  c.header("Set-Cookie", setCookieLoja(tokenSess), { append: true });
+  c.header("Set-Cookie", setCookieRep(tokenSess), { append: true });
   return c.json({ ok: true, sessao: tokenSess, rep: { id: rep.id, nome: rep.nome, email: rep.email || "" }, clientes: await carteiraDoRep(c.env, rep.nome) });
 });
 
@@ -756,13 +772,13 @@ async function enviarEmailReset(env: Env, para: string, nome: string, link: stri
   const nm = escHtml((nome || "").split(" ")[0] || "");
   const lk = escHtml(link);
   const html =
-    `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#2c2721;line-height:1.5">` +
-    `<div style="font-size:20px;font-weight:bold;color:#ad5033;margin-bottom:4px">Big Tricot</div>` +
-    `<div style="font-size:13px;color:#8a8073;letter-spacing:1px;margin-bottom:18px">ÁREA DO REPRESENTANTE</div>` +
+    `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#16202F;line-height:1.5">` +
+    `<div style="font-size:20px;font-weight:bold;color:#254B80;margin-bottom:4px">Big Tricot</div>` +
+    `<div style="font-size:13px;color:#64748B;letter-spacing:1px;margin-bottom:18px">ÁREA DO REPRESENTANTE</div>` +
     `<p>Olá${nm ? " " + nm : ""},</p>` +
     `<p>Recebemos um pedido para redefinir a senha do seu acesso de representante.</p>` +
-    `<p style="margin:22px 0"><a href="${lk}" style="display:inline-block;background:#2c3e50;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:bold">Criar uma nova senha</a></p>` +
-    `<p style="font-size:13px;color:#777">Ou copie e cole este link no navegador:<br><span style="color:#2c3e50">${lk}</span></p>` +
+    `<p style="margin:22px 0"><a href="${lk}" style="display:inline-block;background:#254B80;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:bold">Criar uma nova senha</a></p>` +
+    `<p style="font-size:13px;color:#777">Ou copie e cole este link no navegador:<br><span style="color:#254B80">${lk}</span></p>` +
     `<p style="font-size:13px;color:#777;margin-top:22px">Se você não pediu isso, pode ignorar este e-mail — sua senha atual continua valendo.</p>` +
     `</div>`;
   const r = await fetch("https://api.resend.com/emails", {
@@ -1207,6 +1223,7 @@ loja.post("/pedido", async (c) => {
       }
       const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
       if (cor && cor.numero != null) cod_cor = Number(cor.numero);
+      if (cod_cor == null) cod_cor = await corNasPecas(c.env, ref, corNome); // kit em cor nova, ainda só nas peças
     } else {
       erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`);
     }
@@ -1223,6 +1240,8 @@ loja.post("/pedido", async (c) => {
   if (internoSess) { // CATÁLOGO INTERNO: exclusivo / private label só para cliente AUTORIZADO
     const bloq = await bloqueioExclusivoCliente(c.env, cli.id, resolvidos.map((r) => r.ref));
     if (bloq) return c.json({ erro: "produto_exclusivo_nao_autorizado", msg: bloq }, 403);
+    const espera = await refsAguardandoNoCompleto(c.env);
+    if (resolvidos.some((r) => refOculta(espera, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido está aguardando liberação. Remova-o e tente de novo." }, 422);
   } else { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
     const ocultos = await refsOcultos(c.env);
     if (resolvidos.some((r) => refOculta(ocultos, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido não está disponível no catálogo. Remova-o e tente de novo." }, 422);
@@ -1506,7 +1525,7 @@ loja.post("/carrinho-limpar", async (c) => {
   ).bind(pid).first<{ id: string; sync: string; vend: string; cnpj: string }>();
   if (!ped) return c.json({ ok: true });               // pedido não existe mais
   if (ped.sync !== "rascunho") return c.json({ ok: true }); // já foi enviado → não mexe
-  if (await devolucaoAberta(c.env, pid)) return c.json({ ok: true }); // devolvido pelo PCP: o carrinho vazio não apaga
+  if (await devolucaoAberta(c.env, pid)) return c.json({ ok: true, mantido: true }); // devolvido pelo PCP: o carrinho vazio não apaga
   const donoOk = vendedor
     ? ped.vend.trim().toLowerCase() === vendedor.toLowerCase()
     : (cnpjDig.length >= 11 && soDigitos(ped.cnpj) === cnpjDig);
@@ -1629,6 +1648,10 @@ loja.get("/pedido-pdf/:id", async (c) => {
     whatsapp,
   };
   const fotosProduto = await fotosProdutoDoPedido(c.env, blocos.map((b) => b.modelo));
+  // Foto que o Firestore antigo não tem: busca no catálogo atual da loja (fotos do painel, galeria e Syntech).
+  if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
+    await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
+  }
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   const nomeArq = "pedido-" + String(ped.id).slice(0, 8) + ".pdf";
   // dl=1 → força o DOWNLOAD direto (sem abrir o visualizador/impressora); senão abre inline.
@@ -1859,9 +1882,16 @@ loja.get("/consulta-disp", async (c) => {
   return c.json({ ok: true, itens: await dispSimNao(c.env) });
 });
 loja.get("/consulta-info", async (c) => {
-  const rep = await repPorLink(c.env, String(c.req.query("r") || ""));
-  if (!rep) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
-  const row = await c.env.DB.prepare("SELECT ufs FROM representantes WHERE id=?").bind(rep.id).first<{ ufs: string | null }>().catch(() => null);
+  const cod = String(c.req.query("r") || "").trim();
+  const rep = await repPorLink(c.env, cod);
+  if (!rep) {
+    // Link de consulta enviado pela EQUIPE para cliente sem representante: é da Big Tricot (sem nome nem contato de ninguém).
+    const equipe = cod.length >= 6 ? await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE link_codigo=? AND interno=1 AND COALESCE(ativo,1)=1 LIMIT 1").bind(cod).first().catch(() => null) : null;
+    if (!equipe) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
+    const reg: "sul" | "norte" = c.req.query("reg") === "norte" ? "norte" : "sul";
+    return c.json({ ok: true, rep: { nome: "", whatsapp: "" }, regiao: reg, precos: await precosDaRegiao(c.env, reg) });
+  }
+  const row =await c.env.DB.prepare("SELECT ufs FROM representantes WHERE id=?").bind(rep.id).first<{ ufs: string | null }>().catch(() => null);
   const ufs = String(row?.ufs || "").split(/[,;\s]+/).map((u) => u.trim().toUpperCase()).filter((u) => /^[A-Z]{2}$/.test(u));
   const regiao: "sul" | "norte" = ufs.length > 0 && ufs.every((u) => UF_NORTE.has(u)) ? "norte" : "sul";
   return c.json({ ok: true, rep: { nome: rep.nome, whatsapp: rep.whatsapp }, regiao, precos: await precosDaRegiao(c.env, regiao) });
@@ -1878,6 +1908,25 @@ async function repLogado(c: Parameters<typeof sessaoLoja>[0]): Promise<{ id: str
 loja.get("/rep-compartilhar", async (c) => {
   const rep = await repLogado(c);
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const interno = await c.env.DB.prepare("SELECT 1 AS x FROM representantes WHERE id=? AND interno=1").bind(rep.id).first().catch(() => null);
+  if (interno) {
+    // EQUIPE (Catálogo Interno): o link sai no nome do representante do cliente escolhido; sem cliente ou sem representante, só Big Tricot.
+    const cliId = String(c.req.query("cliente") || "").trim();
+    const cli = cliId ? await c.env.DB.prepare("SELECT COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante, loja_regiao, uf FROM clientes WHERE id=? LIMIT 1")
+      .bind(cliId).first<{ rep_codigo: string; representante: string; loja_regiao: string | null; uf: string | null }>().catch(() => null) : null;
+    const dono = cli ? await repDoClienteParaLink(c.env, cli.rep_codigo, cli.representante) : null;
+    const codDono = dono ? await linkCodigoDoRep(c.env, dono.id) : "";
+    if (dono && codDono) {
+      const b = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(codDono);
+      return c.json({ ok: true, rep: dono.nome, em_nome: dono.nome, link_consulta: b + "&m=consulta", link_pedido: b + "&m=pedido" });
+    }
+    const codBig = await linkCodigoDoRep(c.env, rep.id, true);
+    if (!codBig) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar o link agora. Tente de novo." }, 500);
+    const norte = cli ? regiaoDoCliente(cli.loja_regiao, cli.uf) === "norte" : false;
+    return c.json({ ok: true, rep: "Big Tricot", em_nome: "Big Tricot",
+      link_consulta: "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(codBig) + "&m=consulta" + (norte ? "&reg=norte" : ""),
+      link_pedido: "https://pedidos.bigtricot.com.br/" });
+  }
   const cod = await linkCodigoDoRep(c.env, rep.id);
   if (!cod) return c.json({ erro: "sem_codigo", msg: "Não consegui gerar seu link agora. Tente de novo." }, 500);
   const base = "https://pedidos.bigtricot.com.br/?r=" + encodeURIComponent(cod);
@@ -2019,8 +2068,9 @@ loja.post("/rep-recebido-salvar", async (c) => {
       if (tam && (tam.tamanho || tam.medida)) erpTam = String(tam.tamanho || tam.medida).trim();
       else if (tamanhos[0] && (tamanhos[0].tamanho || tamanhos[0].medida)) erpTam = String(tamanhos[0].tamanho || tamanhos[0].medida).trim();
       if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
-      const cor = cores.find((cc) => norm(cc.nome) === norm(corNome));
-      if (!cor || cor.numero == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
+      const doProduto = cores.find((cc) => norm(cc.nome) === norm(corNome))?.numero;
+      const codCor = doProduto != null ? Number(doProduto) : await corNasPecas(c.env, ref, corNome); // kit em cor nova, só nas peças
+      if (codCor == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
       const pr = precos.get(norm(ref) + "|" + normMed(medida));
       const preco = pr ? (regiao === "norte" ? pr.norte : pr.sul) : 0;
       if (!(preco > 0)) { erros.push(`Produto ${ref} (${medida}) está sem preço no catálogo.`); continue; }
@@ -2028,7 +2078,7 @@ loja.post("/rep-recebido-salvar", async (c) => {
       // mesmo produto/cor/tamanho já no pedido → soma na linha
       const ja = finais.find((f) => norm(f.ref) === norm(ref) && norm(f.cor) === norm(corNome) && normMed(f.tamanho) === normMed(medida));
       if (ja) { ja.qtd = (Number(ja.qtd) || 0) + qtd; continue; }
-      const novo: ItemConf = { id: uid(), produto: String(n.nome || ref).slice(0, 120), ref, cor: corNome, cod_cor: Number(cor.numero), tamanho: medida, erp_tam: erpTam, qtd, valor_unit: preco2 };
+      const novo: ItemConf = { id: uid(), produto: String(n.nome || ref).slice(0, 120), ref, cor: corNome, cod_cor: codCor, tamanho: medida, erp_tam: erpTam, qtd, valor_unit: preco2 };
       inseridos.push(novo); finais.push(novo);
     }
     if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Não consegui adicionar: " + [...new Set(erros)].join(" "), detalhe: [...new Set(erros)] }, 422);
