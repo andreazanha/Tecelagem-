@@ -653,8 +653,8 @@ operadores.get("/", async (c) => {
   // sem precisar ser cadastrado de novo em Operadores. O id vem como "u:<id>"; /validar confere a senha do login.
   if (setor) {
     const us = await c.env.DB.prepare(
-      `SELECT u.id, u.nome FROM usuarios u WHERE COALESCE(u.bloqueado,0)=0 AND COALESCE(u.ia,0)=0 AND u.usuario <> setup
-       AND (LOWER(COALESCE(u.setor_principal,))=LOWER(?) OR EXISTS (SELECT 1 FROM usuario_setores s WHERE s.usuario_id=u.id AND s.setor_id=? AND s.editar=1))`
+      `SELECT u.id, u.nome FROM usuarios u WHERE COALESCE(u.bloqueado,0)=0 AND COALESCE(u.ia,0)=0 AND u.usuario <> 'setup'
+       AND (LOWER(COALESCE(u.setor_principal,''))=LOWER(?) OR EXISTS (SELECT 1 FROM usuario_setores s WHERE s.usuario_id=u.id AND s.setor_id=? AND s.editar=1))`
     ).bind(setor, setor).all<{ id: string; nome: string }>().catch(() => ({ results: [] as { id: string; nome: string }[] }));
     const tem = new Set(results.map((o) => o.nome.trim().toLowerCase()));
     for (const u of us.results || []) if (!tem.has((u.nome || "").trim().toLowerCase())) results.push({ id: "u:" + u.id, nome: u.nome, setor });
