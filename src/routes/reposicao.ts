@@ -223,6 +223,11 @@ reposicao.get("/catalogo", async (c) => {
   //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
+  const medidaDoCodigo = new Map<string, string>(); // código do tamanho (2P, 1C…) → medida real vista em qualquer produto do Syntech
+  for (const pr of prodByRef.values()) for (const t of pr.tamanhos) {
+    const cod = norm(t.tamanho), med = String(t.medida || "").trim();
+    if (cod && med && norm(med) !== cod && !medidaDoCodigo.has(cod)) medidaDoCodigo.set(cod, med);
+  }
   const refComEstoque = new Set<string>((estRows.results || []).map((e) => up(e.ref)));
   const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && !/^KIT/i.test(String(p.nome || "").trim())); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
   // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
@@ -242,6 +247,8 @@ reposicao.get("/catalogo", async (c) => {
       const itens: Item[] = tams.map((t) => {
         const codigo = String(t.tamanho || t.medida || "").trim();
         let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
+        // Peça ED cujo cadastro só traz o CÓDIGO no lugar da medida (ex.: peseira "2P"): usa a medida real desse mesmo código nas outras peças do Syntech (2P = 70X220).
+        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
         return { sku: ref, tipo: "avulso" as const, label: tipoPeca ? tipoPeca + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
       }).filter((it) => it.codigo && (it.saldo !== null || !refComEstoque.has(up(ref)))); // SÓ o que o Syntech tem cadastrado (cor × tamanho com registro de estoque); produto recém-cadastrado, ainda sem nenhum registro de estoque, mostra o cadastro dele
