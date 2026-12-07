@@ -1503,7 +1503,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function render(){
     var app=document.getElementById("app"), abas=document.getElementById("abas"), cats=document.getElementById("cats"), catsBar=document.getElementById("catsBar");
     var q=filtroTxt.toLowerCase();
-    var lista=PRODUTOS.filter(function(p){ return !q || String(p.nome||"").toLowerCase().indexOf(q)>=0; });
+    var lista=PRODUTOS.filter(function(p){ return !semSaldoTotal(p) && (!q || String(p.nome||"").toLowerCase().indexOf(q)>=0); });
     var html="", tabs="", chips="", nsec=0;
     SECOES.forEach(function(s){
       var ps=lista.filter(s.test); if(!ps.length) return;
@@ -1781,7 +1781,13 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // Item do CARRINHO é limitado (KT/ED)? usa a marca gravada no add; fallback pelo prefixo do cód.
   function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED)/i.test(String(it.cod||"")))); }
   // só filtra se for KT/ED E houver dados de estoque (senão não esconde nada)
-  function filtraEstoque(p){ if(!temLimiteEstoque(p)) return false; var has=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ if(EST[l.cod]) has=true; });}); return has; }
+  // REGRA: KT/ED controlam estoque. Com o estoque carregado, o que não tem saldo > 0 NÃO aparece
+  // (código sem linha no estoque conta como zero). Sem estoque carregado ainda, não esconde nada.
+  function estCarregado(){ for(var k in EST){ return true; } return false; }
+  function filtraEstoque(p){ return temLimiteEstoque(p) && estCarregado(); }
+  // KT/ED sem NENHUM saldo → o produto inteiro some das listas.
+  function semSaldoTotal(p){ return filtraEstoque(p) && estoqueProduto(p)===0; }
+  function sigSemSaldo(){ var n=""; PRODUTOS.forEach(function(p){ if(semSaldoTotal(p)) n+=p.id+","; }); return n; }
   // a cor tem estoque em ALGUM tamanho?
   function corComEstoque(p,corId){ var ok=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ var s=estSaldoCor(l.cod,l.id_tamanho,corId); if(s!=null&&s>0) ok=true; });}); return ok; }
   // cores a mostrar: oculta as sem estoque (pronta entrega/kit); nunca deixa a lista vazia
@@ -1790,6 +1796,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function estTxtLinha(cod,idt){
     // SÓ KT/ED consultam estoque; produto sob encomenda não mostra estoque nenhum.
     if(!temLimiteEstoque(sel.prod)) return "";
+    if(CONSULTA_COD) return "";   // consulta: só sabe "tem / não tem", nunca mostra quantidade
     var s=estSaldo(cod,idt); if(s==null) return "";
     if(s<=0) return '<div class="estx off">estoque esgotado</div>';
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
@@ -1802,8 +1809,10 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         var k=qKey(l.cod,l.id_tamanho); var q=sel.qtd[k]||0;
         // pronta entrega/kit: estoque 0 nesta cor = ESGOTADO. Mantém o tamanho na tela
         // (mostra "estoque esgotado" embaixo) mas NÃO deixa comprar — sem stepper.
-        var sEsg = filtra ? estSaldo(l.cod,l.id_tamanho) : null;
+        var sEsg = filtra ? (estSaldo(l.cod,l.id_tamanho)||0) : null;
         var esgotado = (sEsg!=null && sEsg<=0);
+        // KT/ED: tamanho sem saldo nesta cor NÃO aparece (regra do André: zerado oculta).
+        if(filtra && !(sEsg>0)) return "";
         // EDIÇÃO LIMITADA: é promoção — só mostra o tamanho/cor com estoque REAL > 0. Zerado OU
         // sem estoque mapeado SOME de vez (não mostra "esgotado"), pra não confundir cliente/rep.
         if(p && p._edicao_limitada && !(sEsg>0)) return "";
@@ -2021,9 +2030,12 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function atualizarDisponibilidade(){
     if(_dispBusy) return Promise.resolve();
     _dispBusy=true;
-    return fetch("/api/loja/disponibilidade").then(function(r){return r.json();}).then(function(d){
-      if(d && d.itens && typeof d.itens==="object"){
+    var urlDisp = CONSULTA_COD ? "/api/loja/consulta-disp?r="+encodeURIComponent(CONSULTA_COD) : "/api/loja/disponibilidade";
+    return fetch(urlDisp).then(function(r){return r.json();}).then(function(d){
+      if(d && d.ok && d.itens && typeof d.itens==="object"){
+        var antes=sigSemSaldo();
         EST=d.itens;
+        if(antes!==sigSemSaldo()){ try{ render(); }catch(e){} }   // apareceu/sumiu produto sem saldo
         if(sel.prod && document.getElementById("modal").classList.contains("show")) atualizarCorArea();
       }
     }).catch(function(){}).then(function(){ _dispBusy=false; });
@@ -3521,6 +3533,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         bar.style.display="block";
       }
       try{ render(); }catch(e){}
+      try{ atualizarDisponibilidade(); }catch(e){}   // consulta: "tem / não tem" para esconder o que está zerado
     }).catch(function(){ var app=document.getElementById("app"); if(app) app.innerHTML='<div class="vazio">Sem conexão. Tente de novo.</div>'; });
   }
 

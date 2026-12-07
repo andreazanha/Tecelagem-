@@ -30,7 +30,7 @@
     function pagina(k){ return (VT.categorias||[]).filter(function(x){return x.key===k;})[0] || {key:k, visivel:true}; }
     function produtosDa(k){
       var s=SECOES.filter(function(x){return x.key===k;})[0], pg=pagina(k), inc=pg.incluir||[];
-      var l=PRODUTOS.filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; if(s) return s.test(p); return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
+      var l=PRODUTOS.filter(function(p){ if(semSaldoTotal(p)) return false; if(inc.indexOf(String(p.id))>=0) return true; if(s) return s.test(p); return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
       l.sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),"pt"); });
       if(pg.manual&&pg.ordem&&pg.ordem.length){ var o=pg.ordem; l.sort(function(a,b){ var i=o.indexOf(String(a.id)), j=o.indexOf(String(b.id)); return (i<0?9999:i)-(j<0?9999:j); }); }
       return l;
@@ -139,7 +139,7 @@
     }
     function opcoes(rotulo, chave, lista){ return '<label class="nv-sel"><select data-f="'+chave+'"><option value="">'+rotulo+'</option>'+lista.map(function(o){ var v=Array.isArray(o)?o[0]:o, t=Array.isArray(o)?o[1]:o; return '<option value="'+esc(v)+'"'+(FILTRO[chave]===v?' selected':'')+'>'+esc(t)+'</option>'; }).join("")+'</select></label>'; }
     function paginaCategoria(k){
-      var base=k?produtosDa(k):PRODUTOS.slice(), pg=k?pagina(k):{}, titulo=k?(pg.titulo||nomeCat(k)):"Resultado da busca";
+      var base=k?produtosDa(k):PRODUTOS.filter(function(p){return !semSaldoTotal(p);}), pg=k?pagina(k):{}, titulo=k?(pg.titulo||nomeCat(k)):"Resultado da busca";
       var cores=[], tams=[]; base.forEach(function(p){ nomesCores(p).forEach(function(c){ if(cores.indexOf(c)<0) cores.push(c); }); medidas(p).forEach(function(m){ if(tams.indexOf(m)<0) tams.push(m); }); });
       cores.sort(); tams.sort();
       var dest=pg.destino||{}, href=dest.tipo==="produto"?"#/p/"+encodeURIComponent(dest.valor):dest.tipo==="categoria"?"#/c/"+dest.valor:dest.tipo==="link"?dest.valor:"";

@@ -1834,6 +1834,30 @@ async function precosDaRegiao(env: Env, regiao: "sul" | "norte"): Promise<Record
 
 // CATÁLOGO SÓ PARA CONSULTA (link do rep, SEM login): devolve preços da região do representante + contato dele.
 // Não cria sessão, carrinho nem pedido. Link desativado/inexistente → 404.
+// Disponibilidade SÓ "tem / não tem" (1 ou 0) — o saldo real nunca sai pra quem não está logado. Serve para o catálogo de
+// consulta esconder o que está zerado (KT/ED), igual ao catálogo com login.
+async function dispSimNao(env: Parameters<typeof gerarCatalogoSite>[0]): Promise<Record<string, Record<string, Record<string, number>>>> {
+  try {
+    await expirarCarrinhosVencidos(env).catch(() => 0);
+    const cat = await gerarCatalogoSite(env, false);
+    const out: Record<string, Record<string, Record<string, number>>> = {};
+    for (const [ref, meds] of Object.entries(cat.estoque.itens || {})) {
+      out[ref] = {};
+      for (const [med, cores] of Object.entries(meds || {})) {
+        out[ref][med] = {};
+        for (const [cor, v] of Object.entries(cores || {})) out[ref][med][cor] = (Number(v) || 0) > 0 ? 1 : 0;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+loja.get("/consulta-disp", async (c) => {
+  const rep = await repPorLink(c.env, String(c.req.query("r") || ""));
+  if (!rep) return c.json({ ok: false, itens: {} }, 404);
+  return c.json({ ok: true, itens: await dispSimNao(c.env) });
+});
 loja.get("/consulta-info", async (c) => {
   const rep = await repPorLink(c.env, String(c.req.query("r") || ""));
   if (!rep) return c.json({ erro: "link_invalido", msg: "Esse link não está mais ativo. Peça um novo ao seu representante." }, 404);
