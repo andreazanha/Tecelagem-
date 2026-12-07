@@ -223,10 +223,17 @@ reposicao.get("/catalogo", async (c) => {
   //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
+  const refComEstoque = new Set<string>((estRows.results || []).map((e) => up(e.ref)));
   const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1);
+  // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
+  // (CAPA 45X45, ALMOFADA 50X50…) que existem no Syntech. Junta os códigos ED pelo nome sem a palavra do tipo.
+  const edModelos = new Map<string, Prod>();
   for (const p of edProds) {
     const ref = String(p.ref || "").trim();
     const nome = String(p.nome || ref).trim();
+    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)s+(.+)$/i);
+    const tipoPeca = mt ? mt[1].toUpperCase() : "";
+    const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
     const cores = parseJsonArr<CorErp>(p.cores);
     if (!tams.length || !cores.length) continue;
@@ -236,13 +243,20 @@ reposicao.get("/catalogo", async (c) => {
         const codigo = String(t.tamanho || t.medida || "").trim();
         let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        return { sku: ref, tipo: "avulso" as const, label: medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
-      }).filter((it) => it.codigo && it.saldo !== null); // SÓ o que o Syntech tem cadastrado (cor × tamanho com registro no estoque); senão o pedido de compra dá erro
+        return { sku: ref, tipo: "avulso" as const, label: tipoPeca ? tipoPeca + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+      }).filter((it) => it.codigo && (it.saldo !== null || !refComEstoque.has(up(ref)))); // SÓ o que o Syntech tem cadastrado (cor × tamanho com registro de estoque); produto recém-cadastrado, ainda sem nenhum registro de estoque, mostra o cadastro dele
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
     if (!coresItens.length) continue;
-    produtos.push({ ref: "ED-" + ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens });
+    const chaveModelo = nk(modeloNome);
+    const ja = edModelos.get(chaveModelo);
+    if (!ja) { edModelos.set(chaveModelo, { ref: "ED-" + chaveModelo.replace(/s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens }); continue; }
+    for (const cn of coresItens) {
+      const igual = ja.cores.find((x) => nk(x.nome) === nk(cn.nome));
+      if (igual) igual.itens.push(...cn.itens); else ja.cores.push(cn);
+    }
   }
+  for (const m of edModelos.values()) produtos.push(m);
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const ordem = ["Pronta Entrega", "Edição Limitada"];
