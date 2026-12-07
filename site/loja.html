@@ -233,7 +233,7 @@
   /* ===== Detalhe do Pedido v2 (layout Big Tricot) ===== */
   #pedModal.pd2mode .sheet{max-width:1120px; inset:3% 2%; background:#fff; border-radius:16px}
   /* ===== Detalhe do pedido — ÁREA DO REPRESENTANTE (padrão ERP, tabela agrupada por modelo/cor) ===== */
-  #pedModal.rdmode .sheet{max-width:1400px; inset:3% 2%; background:#EEF1F5; border-radius:4px; display:flex; flex-direction:column; overflow:hidden; color:#1F2A3C}
+  #pedModal.rdmode .sheet{max-width:1400px; inset:3% 2% max(3%,46px) 2%; background:#EEF1F5; border-radius:4px; display:flex; flex-direction:column; overflow:hidden; color:#1F2A3C}
   .rd-h{flex:0 0 auto; background:var(--t-cab); color:#fff; padding:10px 16px; display:flex; align-items:center; gap:16px; flex-wrap:wrap}
   .rd-h h1{margin:0; font-size:15px; font-weight:600}
   .rd-num{font-size:14px; font-weight:600; display:flex; align-items:center; gap:10px}
@@ -276,7 +276,7 @@
   .rd-zoom{position:fixed; inset:0; z-index:14000; background:rgba(15,25,45,.6); display:flex; align-items:center; justify-content:center; padding:20px; cursor:zoom-out}
   .rd-zoom img{max-width:92vw; max-height:90vh; border:1px solid #D9DFE7; background:#fff}
   @media(max-width:760px){
-    #pedModal.rdmode .sheet{inset:0; border-radius:0; max-width:none}
+    #pedModal.rdmode .sheet{inset:0 0 46px 0; border-radius:0; max-width:none}
     .rd-meta{margin-left:0; text-align:left; width:100%}
     .rd-tb .hm{display:none}
     .rd-tb{table-layout:auto}
@@ -2259,7 +2259,13 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // id_cor do produto pelo NOME da cor (casa com o cadastro; cai na cor global do catálogo).
   function __corIdDoNome(p,nome){ var n=__norm(nome); if(!n) return null; var cs=(p&&p.cores)||[]; for(var i=0;i<cs.length;i++){ var cc=CORES[cs[i].id_cor]||{}; if(__norm(cc.nome)===n) return cs[i].id_cor; } for(var k in CORES){ if(__norm(CORES[k].nome)===n) return k; } return null; }
   // FOTO principal do catálogo: foto específica da cor (se houver) senão a foto do modelo.
-  function __fotoPedido(p,corId){ if(!p) return ""; var cf=corId?corFotoDe(p,corId):""; return cf||p.foto||""; }
+  /* Foto do pedido: a PRINCIPAL do produto; só usa a da cor quando ela está LIGADA a essa cor na galeria (não a bolinha/textura). */
+  function __fotoPedido(p,corId){
+    if(!p) return "";
+    var ms=(p.midias||[]);
+    if(corId){ for(var i=0;i<ms.length;i++){ var m=ms[i]; if(m.t==="f" && m.c && String(m.c)===String(corId)) return m.m||m.u||""; } }
+    return p.foto||"";
+  }
   function __hexCor(corId){ var cc=CORES[corId]||{}; return cc.hex||"#cbd5e1"; }
   function __modeloNome(p,fallback){ var nm=(p&&p.nome)||fallback||""; return String(nm).replace(/^\s*kits?\s+/i,"").trim()||String(fallback||"—"); }
   function __ehKit(it,p){ var r=String(it.ref||"").toUpperCase(); if(/^KT/.test(r)) return true; if(p&&p._kit) return true; var t=String(it.tamanho||it.descricao||""); return /\+/.test(t)&&/(peseira|capa|almofada)/i.test(t); }
