@@ -755,6 +755,17 @@ usuarios.post("/", async (c) => {
   // existe, deixar em branco NÃO reseta o que já estava.
   const definiuSenha = !!(b.senha && b.senha.trim());
   const senhaDef = definiuSenha ? 1 : 0;
+  // Editando alguém que já existe (veio o id) e o LOGIN mudou: atualiza a MESMA conta pelo id.
+  // (Antes tentava criar outra linha com o mesmo id e dava Erro 500.)
+  const porId = b.id ? await c.env.DB.prepare("SELECT id, usuario, senha FROM usuarios WHERE id = ?").bind(b.id).first<{ id: string; usuario: string; senha: string }>() : null;
+  if (porId && porId.usuario !== usuario) {
+    if (ex && ex.id !== porId.id) return c.json({ error: "Esse login já é de outra pessoa. Escolha outro." }, 409);
+    const senhaN = definiuSenha ? senha : porId.senha;
+    await c.env.DB.prepare(
+      `UPDATE usuarios SET nome=?, usuario=?, senha=?, admin=?, paginas=?, email=?, senha_definida = CASE WHEN ?=1 THEN 1 ELSE senha_definida END WHERE id=?`
+    ).bind(nome, usuario, senhaN, admin, paginas, email, senhaDef, porId.id).run();
+    return c.json({ id: porId.id, nome, usuario, admin: !!admin, paginas: JSON.parse(paginas), email }, 201);
+  }
   await c.env.DB.prepare(
     `INSERT INTO usuarios (id, nome, usuario, senha, admin, paginas, email, senha_definida) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(usuario) DO UPDATE SET nome = excluded.nome, senha = excluded.senha, admin = excluded.admin,
