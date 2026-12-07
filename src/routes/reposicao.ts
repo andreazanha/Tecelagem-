@@ -231,7 +231,7 @@ reposicao.get("/catalogo", async (c) => {
   for (const p of edProds) {
     const ref = String(p.ref || "").trim();
     const nome = String(p.nome || ref).trim();
-    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)s+(.+)$/i);
+    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
     const tipoPeca = mt ? mt[1].toUpperCase() : "";
     const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
@@ -250,7 +250,7 @@ reposicao.get("/catalogo", async (c) => {
     if (!coresItens.length) continue;
     const chaveModelo = nk(modeloNome);
     const ja = edModelos.get(chaveModelo);
-    if (!ja) { edModelos.set(chaveModelo, { ref: "ED-" + chaveModelo.replace(/s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens }); continue; }
+    if (!ja) { edModelos.set(chaveModelo, { ref: "ED-" + chaveModelo.replace(/\s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens }); continue; }
     for (const cn of coresItens) {
       const igual = ja.cores.find((x) => nk(x.nome) === nk(cn.nome));
       if (igual) igual.itens.push(...cn.itens); else ja.cores.push(cn);
