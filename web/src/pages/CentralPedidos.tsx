@@ -1,27 +1,21 @@
-// CENTRAL DE PEDIDOS E PRODUÇÃO: uma tela só, com os pedidos do CATÁLOGO e a CONFERÊNCIA/PRODUÇÃO (antiga Conferência
-// Syntech). Cada aba mantém a permissão que já tinha: Catálogo = administrador ou função "loja.conferir"; Conferência =
-// tela "pedidos". As rotas antigas continuam valendo e caem aqui.
+// CENTRAL DE PEDIDOS E PRODUÇÃO: uma tela só. Os pedidos do CATÁLOGO, a conferência, o produzir/explodir e as folhas ficam
+// todos aqui (antes a "Conferência e produção" era outra aba). Acesso: administrador ou função "loja.conferir"; quem já tinha
+// só a tela "pedidos" continua entrando, mas as ações de aprovar/devolver seguem as permissões de sempre (servidor confere).
 import { Navigate, useSearchParams } from "react-router-dom";
 import { getUser, pode, podeConferirLoja } from "../auth";
 import { LojaPedidos } from "./LojaPedidos";
-import { PedidosErp } from "./PedidosErp";
 
 export function CentralPedidos() {
   const u = getUser();
-  const [sp, setSp] = useSearchParams();
-  const cat = podeConferirLoja(u), conf = pode(u, "pedidos");
+  const [sp] = useSearchParams();
   if (sp.get("t") === "todos") return <Navigate to="/todos-pedidos" replace />;
-  const pedida = sp.get("t") === "catalogo" || sp.get("t") === "loja" ? "catalogo" : sp.get("t") === "conferencia" ? "conferencia" : "";
-  const aba = pedida === "catalogo" && cat ? "catalogo" : pedida === "conferencia" && conf ? "conferencia" : cat ? "catalogo" : "conferencia";
-  const abas = ([["catalogo", "Pedidos do catálogo", cat], ["conferencia", "Conferência e produção", conf]] as const).filter((a) => a[2]);
+  if (!podeConferirLoja(u) && !pode(u, "pedidos")) return <Navigate to="/" replace />;
   return (
     <div className="ds-fx">
       <div className="ds-pagehd" style={{ alignItems: "flex-end" }}>
         <div><div className="ds-crumb">PCP › Central de Pedidos e Produção</div><h1 className="ds-title">Central de Pedidos e Produção</h1></div>
-        <span className="ds-sp" />
-        {abas.length > 1 && <div className="ds-tabs2" style={{ margin: 0 }}>{abas.map(([k, n]) => <button key={k} type="button" className={"ds-tab2" + (aba === k ? " ds-on" : "")} onClick={() => setSp({ t: k }, { replace: true })}>{n}</button>)}</div>}
       </div>
-      {aba === "catalogo" ? <LojaPedidos /> : <PedidosErp embutida />}
+      <LojaPedidos />
     </div>
   );
 }

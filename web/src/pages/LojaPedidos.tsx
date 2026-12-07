@@ -3,7 +3,7 @@
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
 import { api, type LojaPedido, type LojaPedidoItem, type ErpPendente } from "../api";
-import { JanelaPedido } from "./PedidosErp";
+import { JanelaPedido, JanelaProduzirExplodir, JanelaEstoqueSyntech } from "./PedidosErp";
 import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
 import { getUser, pode } from "../auth";
@@ -42,7 +42,9 @@ const COLS = "40px 142px minmax(170px,1.4fr) minmax(130px,1fr) 70px 120px minmax
 
 export function LojaPedidos() {
   const [pedidos, setPedidos] = useState<LojaPedido[] | null>(null);
-  const [sel, setSel] = useState<string>("");
+  const [marcados, setMarcados] = useState<string[]>([]); // pode marcar vários (explodir); com 1 marcado valem as ações de um pedido
+  const sel = marcados.length === 1 ? marcados[0] : "";
+  const setSel = (id: string) => setMarcados(id ? [id] : []);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"" | Grupo>("");
   const [rep, setRep] = useState("");
@@ -55,10 +57,23 @@ export function LojaPedidos() {
   const admin = !!getUser()?.admin; // quem só confere (PCP) vê: itens, devolver, trazer de volta e aprovar
   const produz = pode(getUser(), "pedidos"); // enviar para a produção usa a mesma permissão da conferência
   const [produzir, setProduzir] = useState<ErpPendente | null>(null);
+  const [explodir, setExplodir] = useState<ErpPendente[] | null>(null);
+  const [estoqueWin, setEstoqueWin] = useState(false);
   async function abrirProducao(idProducao: string) {
     setAgindo(true);
     try { const x = (await api.erpPendentes()).find((y) => y.id === idProducao); if (x) setProduzir(x); else { dialog.erro("Pedidos do catálogo", "Esse pedido já saiu da fila de conferência."); carregar(); } }
     catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui abrir."); }
+    finally { setAgindo(false); }
+  }
+
+  async function abrirExplosao() {
+    setAgindo(true);
+    try {
+      const fila = await api.erpPendentes();
+      const alvo = marcadosPed.map((x) => fila.find((y) => y.id === x.producao_id));
+      if (alvo.some((y) => !y)) { dialog.erro("Pedidos do catálogo", "Algum desses pedidos já saiu da fila de conferência. A lista foi atualizada."); carregar(); return; }
+      setExplodir(alvo as ErpPendente[]);
+    } catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui abrir."); }
     finally { setAgindo(false); }
   }
 
@@ -73,6 +88,8 @@ export function LojaPedidos() {
   const q = busca.trim().toLowerCase();
   const linhas = todos.filter((p) => (!filtro || grupoDe(p) === filtro) && (!rep || p.vendedor === rep) && (!q || String(p.cliente_nome || "").toLowerCase().includes(q) || String(p.cliente_cnpj || "").includes(q) || String(p.erp_numero || "").includes(q)));
   const p = linhas.find((x) => x.id === sel) || null;
+  const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
+  const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
   const conta = (g: Grupo) => todos.filter((x) => grupoDe(x) === g).length;
 
   function abrirItens(x: LojaPedido) { setVer(x); setItens(null); api.lojaPedidoDetalhe(x.id).then((d) => setItens(d.itens || [])).catch(() => setItens([])); }
@@ -94,7 +111,7 @@ export function LojaPedidos() {
     <div className="ds-fx">
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
         {(["aguardando", "devolvido", "producao", "syntech", "erro"] as Grupo[]).map((k) => (
-          <button key={k} type="button" className={"ds-kpi" + (filtro === k ? " ds-on" : "")} onClick={() => { setFiltro(filtro === k ? "" : k); setSel(""); }}>
+          <button key={k} type="button" className={"ds-kpi" + (filtro === k ? " ds-on" : "")} onClick={() => { setFiltro(filtro === k ? "" : k); setMarcados([]); }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">{ROTULO[k]}</span><span className="ds-kn" style={{ color: k === "erro" && conta(k) ? "var(--ds-red)" : "var(--ds-ink)" }}>{pedidos ? conta(k) : "…"}</span></span>
           </button>
         ))}
@@ -117,6 +134,7 @@ export function LojaPedidos() {
           <select value={rep} onChange={(e) => setRep(e.target.value)}><option value="">Todos</option>{reps.map((r) => <option key={r} value={r}>{r}</option>)}</select>
         </div>
         <span className="ds-sp" />
+        {(produz || admin) && <button className="ds-btn ds-sec" onClick={() => setEstoqueWin(true)}>Estoque Syntech</button>}
         <button className="ds-btn ds-sec" onClick={carregar}>Atualizar</button>
       </div>
 
@@ -127,11 +145,11 @@ export function LojaPedidos() {
               <span /><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Situação</span><span>Syntech</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
-              const gx = grupoDe(x), on = sel === x.id;
+              const gx = grupoDe(x), on = marcados.includes(x.id);
               const nota = x.devolvido_motivo ? "Ajustar: " + x.devolvido_motivo : x.erp_sync_status === "erro" ? x.erp_sync_erro || "" : x.ajuste_motivo ? `Ajustado pelo representante (antes: ${x.ajuste_pecas_antes ?? 0} peças, ${brl(x.ajuste_total_antes)})` : "";
               return (
                 <div key={x.id} data-id={x.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (on ? " ds-sel" : "") + (gx === "erro" ? " ds-late" : gx === "devolvido" ? " ds-paus" : gx === "aguardando" ? " ds-urg" : " ds-run")}
-                  style={{ gridTemplateColumns: COLS, cursor: "pointer" }} onClick={() => setSel(on ? "" : x.id)} onDoubleClick={() => abrirItens(x)}>
+                  style={{ gridTemplateColumns: COLS, cursor: "pointer" }} onClick={() => setMarcados((m) => (m.includes(x.id) ? m.filter((y) => y !== x.id) : [...m, x.id]))} onDoubleClick={() => abrirItens(x)}>
                   <span className="ds-c"><button type="button" className={"ds-chk" + (on ? " ds-on" : "")} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
                   <span className="ds-num">{dataHora(x.created_at || x.data_pedido)}</span>
                   <span className="ds-dt-cli"><span className="ds-cn">{x.teste ? "[TESTE] " : ""}{x.cliente_nome || "—"}</span><span className="ds-cs">{x.cliente_cnpj || "sem CNPJ"}</span></span>
@@ -146,7 +164,7 @@ export function LojaPedidos() {
           </div>
         </div>
         <div className="ds-actbar">
-          <span className="ds-ai">{p ? <><b>{p.cliente_nome}</b> · <span className="ds-num">{p.pecas} peças</span></> : "Selecione um pedido"}</span>
+          <span className="ds-ai">{p ? <><b>{p.cliente_nome}</b> · <span className="ds-num">{p.pecas} peças</span></> : marcadosPed.length > 1 ? <><b>{marcadosPed.length} pedidos</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span></> : "Selecione um pedido"}</span>
           <span className="ds-sp" />
           <button className="ds-btn ds-sec" disabled={!p} onClick={() => p && abrirItens(p)}>Ver itens</button>
           {p?.devolvido_motivo
@@ -157,11 +175,13 @@ export function LojaPedidos() {
           {admin && p?.erp_sync_status === "enviado" && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true)}>Reenviar</button>}
           {admin && <button className="ds-btn ds-danger" disabled={!p || vivoNoSyntech || agindo} onClick={() => p && confirmar("Cancelar este pedido?", "Apaga do nosso sistema e devolve o estoque reservado. Não mexe no Syntech.", "Cancelar pedido", () => api.lojaExcluir(p.id), true)}>Cancelar pedido</button>}
           {admin && p?.producao_numero && (p.erp_sync_status === "producao" || p.erp_sync_status === "erro") && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id))}>Enviar ao Syntech agora</button>}
-          {p && Number(p.reposicao) === 1
+          {marcadosPed.length > 1 ? (
+            <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={podeExplodir ? "" : "Só dá para explodir pedidos já aprovados (com “Aprovado · falta enviar”)"} onClick={abrirExplosao}>Explodir ({marcadosPed.length} pedidos)</button>
+          ) : p && Number(p.reposicao) === 1
             ? <button className="ds-btn ds-pri" disabled={g !== "aguardando" || agindo} onClick={() => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id))}>Liberar envio</button>
             : p?.producao_id && produz
             ? <button className="ds-btn ds-pri" disabled={agindo} onClick={() => abrirProducao(p.producao_id!)}>Enviar para produção</button>
-            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Entra em “Conferência e produção”. ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção”." : "Falta enviar para a produção (precisa do acesso a Conferência e produção)."}`); })}>Aprovar para produção</button>}
+            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Fica aqui como “Aprovado · falta enviar” até você enviar para a produção (1 pedido) ou explodir (vários). ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção” (ou marque vários e use Explodir)." : "Falta enviar para a produção (precisa da permissão de pedidos)."}`); })}>Aprovar para produção</button>}
         </div>
       </div>
 
@@ -182,6 +202,8 @@ export function LojaPedidos() {
         </div>
       )}
       {produzir ? <JanelaPedido p={produzir} onFechar={() => { setProduzir(null); carregar(); }} onConcluido={(msg) => { setProduzir(null); carregar(); if (msg) dialog.sucesso("Produção", msg); }} toast={(m) => dialog.avisar("Produção", m)} /> : null}
+      {explodir ? <JanelaProduzirExplodir pedidos={explodir} onFechar={() => { setExplodir(null); setMarcados([]); carregar(); }} onMudou={(_ids, msg) => { carregar(); if (msg) dialog.sucesso("Explosão", msg); }} /> : null}
+      {estoqueWin ? <JanelaEstoqueSyntech onFechar={() => setEstoqueWin(false)} /> : null}
       {devolvendo ? <DevolverPedido pedido={devolvendo} onFechar={() => setDevolvendo(null)} onFeito={() => { setDevolvendo(null); carregar(); }} /> : null}
       {trocando ? <MudarRepresentante pedido={trocando} onFechar={() => setTrocando(null)} onFeito={() => { setTrocando(null); carregar(); }} /> : null}
     </div>
