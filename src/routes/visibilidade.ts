@@ -30,7 +30,7 @@ async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
 // ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
 type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
 async function produtoDoCatalogo(env: Env, id: string) {
-  const doc = await gerarDocSite(env, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
+  const doc = await gerarDocSite(env, true, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
   const p = [...(doc.produtos || []), ...(doc.edicao_limitada?.produtos || [])].find((x) => String(x.id) === id);
   if (!p) return null;
   const banco = new Map((doc.banco_cores || []).map((x) => [String(x.id), x]));
@@ -119,7 +119,7 @@ visibilidade.get("/", async (c) => {
     const ag = agrupa.get(x.base);
     const m = marca.get(x.base);
     const vis = m ? m.visibilidade : (x.auto ? "exclusivo" : "publico");
-    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: ag ? ag.modelo : x.modelo, agrupado: !!ag, detalhe: x.det.sort((a, b) => a.ref.localeCompare(b.ref, "pt", { numeric: true })), classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (ag && ag.nome ? ag.nome : (x.plain || limpaNome(x.nome) || x.nome)), fora_padrao: !!x.fora, aguardando: vis === "publico" && x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
+    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: ag ? ag.modelo : x.modelo, agrupado: !!ag, detalhe: x.det.sort((a, b) => a.ref.localeCompare(b.ref, "pt", { numeric: true })).map((d) => ({ ...d, aguardando: aguard.has(d.ref.toLowerCase()) })), classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (ag && ag.nome ? ag.nome : (x.plain || limpaNome(x.nome) || x.nome)), fora_padrao: !!x.fora, aguardando: vis === "publico" && x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
   }).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   // Situação da ficha comercial por MODELO (foto, texto, categoria, coleção) + listas de categorias/coleções.
   const fichas: Record<string, { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null }> = {};
@@ -251,10 +251,12 @@ async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo
 }
 visibilidade.post("/liberar", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ modelo?: string; aguardar?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean }));
+  const b = await c.req.json<{ modelo?: string; aguardar?: boolean; sem_kt?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean; sem_kt?: boolean }));
   const modelo = String(b.modelo || "").trim().toLowerCase();
   if (!modelo || modelo.startsWith("fora:")) return c.json({ error: "modelo_invalido", msg: "Esse código está fora do padrão e não pode ser liberado." }, 400);
-  const refs = await refsDoModelo(c, modelo);
+  let refs = await refsDoModelo(c, modelo);
+  // "Só os normais": os códigos de kit (KT) ficam como estão (aguardando).
+  if (b.sem_kt) refs = refs.filter((r) => !/^KT/i.test(r.trim()));
   if (!refs.length) return c.json({ error: "modelo_sem_codigos" }, 404);
   const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
   const stmts = refs.map((r) => b.aguardar

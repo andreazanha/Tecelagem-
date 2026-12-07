@@ -1,20 +1,23 @@
   // ================= CATÁLOGO NOVO (visual) =================
   // Inserido por scripts/gen-site-template.mjs DENTRO do script da loja: usa os mesmos produtos, preços, estoque,
-  // carrinho, reserva e login. Só troca o desenho. Desligado para os clientes: liga com ?novo=1 (?novo=0 desliga).
+  // carrinho, reserva e login. Só troca o desenho. LIGADO em TODOS os catálogos (cliente, representante e equipe);
+  // ?novo=0 volta ao desenho antigo (saída de emergência) e ?novo=1 desfaz isso.
+  var PORTAL = (function(){ try{ return window.__REP_PORTAL__===true || window.__CAT_INTERNO__===true || new URLSearchParams(location.search).get("rep")==="1"; }catch(e){ return false; } })();
   var NOVO = (function(){
     try{
-      if(window.__REP_PORTAL__===true || window.__CAT_INTERNO__===true) return false;
-      if(window.__NOVO__===true) return true;
       var v=new URLSearchParams(location.search).get("novo");
-      if(v==="1") sessionStorage.setItem("bt_novo","1"); else if(v==="0") sessionStorage.removeItem("bt_novo");
-      return sessionStorage.getItem("bt_novo")==="1";
-    }catch(e){ return false; }
+      if(PORTAL) return v!=="0";
+      if(window.__NOVO__===true) return true;
+      if(v==="0") sessionStorage.setItem("bt_novo","0"); else if(v==="1") sessionStorage.removeItem("bt_novo");
+      return sessionStorage.getItem("bt_novo")!=="0";
+    }catch(e){ return true; }
   })();
   if(NOVO) montarNovo();
 
   function montarNovo(){
     var VT = D.vitrine || {inicio:[], categorias:[], nomes:[], de:{}};
     var $ = function(id){ return document.getElementById(id); };
+    var BANNER=document.getElementById("banner");   // guardado: um aviso de link inativo apaga a área onde ele está
     var LISTA=[], ORIGEM={hash:"#/", nome:"Início"}, BASE="#/", FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""}, CAT_ATUAL="", MIDIA=0, rolagem={};
     var SV={
       lupa:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>', conta:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -28,9 +31,17 @@
     // ---------- categorias ----------
     function nomeCat(k){ var c=(VT.nomes||[]).filter(function(x){return x.key===k;})[0]; if(c) return c.nome; var s=SECOES.filter(function(x){return x.key===k;})[0]; return s?s.titulo:k; }
     function pagina(k){ return (VT.categorias||[]).filter(function(x){return x.key===k;})[0] || {key:k, visivel:true}; }
+    // KT/ED zerado em TODAS as cores sai da vitrine (regra do André). Sem estoque lido ainda (visitante) nada some.
+    function esgotado(p){
+      if(temLimiteEstoque(p) && EST_AGUARDA) return true;   // estoque ainda carregando: não mostra pra não piscar
+      if(!temLimiteEstoque(p) || !Object.keys(EST).length) return false;
+      var cs=(p.cores||[]).filter(function(c){return !c.oculta;});
+      return cs.length>0 && !cs.some(function(c){ return corComEstoque(p,c.id_cor); });
+    }
+    function disponiveis(){ return PRODUTOS.filter(function(p){ return !esgotado(p); }); }
     function produtosDa(k){
       var s=SECOES.filter(function(x){return x.key===k;})[0], pg=pagina(k), inc=pg.incluir||[];
-      var l=PRODUTOS.filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; if(s) return s.test(p); return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
+      var l=disponiveis().filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; if(s) return s.test(p); return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
       l.sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),"pt"); });
       if(pg.manual&&pg.ordem&&pg.ordem.length){ var o=pg.ordem; l.sort(function(a,b){ var i=o.indexOf(String(a.id)), j=o.indexOf(String(b.id)); return (i<0?9999:i)-(j<0?9999:j); }); }
       return l;
@@ -48,7 +59,7 @@
 
     // ---------- busca / filtros ----------
     function limpo(s){ return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase(); }
-    function nomesCores(p){ return (p.cores||[]).filter(function(c){return !c.oculta;}).map(function(c){ return (CORES[c.id_cor]||{}).nome||""; }).filter(Boolean); }
+    function nomesCores(p){ return coresVisiveis(p).map(function(c){ return (CORES[c.id_cor]||{}).nome||""; }).filter(Boolean); }
     function codigos(p){ var l=[String(p.id)]; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(x){ l.push(x.cod); });}); return l; }
     function medidas(p){ var l=[]; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(x){ var m=medidaDe(x.id_tamanho); if(m&&l.indexOf(m)<0) l.push(m); });}); return l; }
     function casa(p,q){ if(!q) return true; var alvo=limpo([p.nome, rotuloProduto(p)].concat(codigos(p), nomesCores(p)).join(" | ")); return limpo(q).split(/\s+/).every(function(t){ return !t||alvo.indexOf(t)>=0; }); }
@@ -75,13 +86,13 @@
       return '<div class="nv-preco">a partir de '+(o>m?'<s>'+brl(o)+'</s> ':'')+'<b>'+brl(m)+'</b></div>';
     }
     function bolinhas(p){
-      var cs=(p.cores||[]).filter(function(c){return !c.oculta;});
+      var cs=coresVisiveis(p); // KT/ED: cor zerada também não aparece na vitrine
       return '<div class="nv-bolas">'+cs.slice(0,4).map(function(c){ var f=corFotoDe(p,c.id_cor); return '<i style="'+(f?"background-image:"+esc(fundo(f)):"background:"+esc((CORES[c.id_cor]||{}).hex||"#ddd"))+'"></i>'; }).join("")+(cs.length>4?'<span>+ '+(cs.length-4)+' cores</span>':'')+'</div>';
     }
     function cartao(p,selo){
       var f=p.fotoMini||p.foto;
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
-        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<i class="nv-fb" style="background-image:'+esc(fundo(f))+'"></i><img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
+        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
         '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }
@@ -89,6 +100,7 @@
     // ---------- cabeçalho ----------
     document.body.classList.add("nv");
     if(LINK_REP) document.body.classList.add("nv-rep");
+    if(PORTAL) document.body.classList.add("nv-portal");
     var topo=document.createElement("header"); topo.id="nvTopo";
     topo.innerHTML='<div class="nv-h1"><button type="button" id="nvMenuBt" aria-label="Categorias">'+ic("menu")+'</button><a class="nv-logo" href="#/"><img src="/logo-bt-mark.png" alt="Big Tricot Home Decor"></a><div class="nv-busca">'+ic("lupa")+'</div>'+
       '<div class="nv-acoes"><div class="nv-conta">'+ic("conta")+'<span id="nvConta"></span></div><button type="button" id="nvMeus">'+ic("caixa")+'<span>Meus pedidos</span></button><button type="button" id="nvCart">'+ic("sacola")+'<span>Carrinho</span><b id="nvCartN">0</b></button></div></div>'+
@@ -96,9 +108,12 @@
     var antes=document.querySelector(".buscafaixa");
     antes.parentNode.insertBefore(topo, antes);
     topo.insertBefore($("consultaBar"), topo.firstChild);
-    var campo=$("q"); campo.placeholder="Buscar produto, referência ou cor"; campo.removeAttribute("readonly"); campo.removeAttribute("onfocus");
+    var campo=$("q"); campo.placeholder="Buscar produto, referência ou cor"; // busca fica somente-leitura quando não está em uso: o navegador não joga e-mail/login salvo nela
+    campo.removeAttribute("onfocus"); campo.setAttribute("readonly","");
+    ["pointerdown","touchstart","focus"].forEach(function(ev){ campo.addEventListener(ev,function(){ campo.removeAttribute("readonly"); },{passive:true}); });
     topo.querySelector(".nv-busca").appendChild(campo);
     $("nvConta").appendChild($("saudacao"));
+    var voltarArea=$("repVoltarCat"); if(voltarArea) topo.querySelector(".nv-h1").insertBefore(voltarArea, topo.querySelector(".nv-h1").firstChild);   // aparece só no modo representante
     $("nvCart").onclick=function(){ $("abrirCart").click(); };
     $("nvMeus").onclick=function(){ $("abrirMeus").click(); };
     var gaveta=document.createElement("div"); gaveta.id="nvGaveta"; document.body.appendChild(gaveta);
@@ -118,8 +133,8 @@
     function aberto(){ return $("modal").classList.contains("show"); }
 
     // ---------- páginas ----------
-    function secao(titulo, corpo, link, bege){ return '<section class="nv-sec'+(bege?' bege':'')+'"><div class="nv-th"><h2 class="serif">'+esc(titulo)+'</h2>'+(link?'<a href="'+link+'">Ver todos</a>':'')+'</div>'+corpo+'</section>'; }
-    function porIds(ids){ return (ids||[]).map(findProd).filter(Boolean); }
+    function secao(titulo, corpo, link, alt){ return '<section class="nv-sec'+(alt?' alt':'')+'"><div class="nv-th"><h2 class="serif">'+esc(titulo)+'</h2>'+(link?'<a href="'+link+'">Ver todos</a>':'')+'</div>'+corpo+'</section>'; }
+    function porIds(ids){ return (ids||[]).map(findProd).filter(function(p){ return p && !esgotado(p); }); }
     function paginaInicio(){
       var ini=(VT.inicio&&VT.inicio.length)?VT.inicio:[{key:"banner",ligada:true},{key:"categorias",ligada:true},{key:"lancamentos",ligada:true},{key:"pronta",ligada:true},{key:"destaques",ligada:true}];
       var html="", vistos=[];
@@ -127,7 +142,7 @@
         if(!s.ligada) return;
         if(s.key==="banner") html+='<div id="nvBanner"></div>';
         else if(s.key==="categorias"){
-          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k); var livre=l.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||l[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:linear-gradient(180deg,rgba(20,15,11,.05) 30%,rgba(20,15,11,.72)),"+esc(fundo(f)):"")+'"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+l.length+(l.length===1?" produto":" produtos")+'</span></a>'; }).join("")+'</div>');
+          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k); var livre=l.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||l[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:"+esc(fundo(f)):"")+'"><i class="nv-ct"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+l.length+(l.length===1?" produto":" produtos")+'</span></i></a>'; }).join("")+'</div>');
         }
         else if(s.key==="lancamentos"){ var a=porIds(s.produtos); if(a.length) html+=secao("Lançamentos", grade(a,"Lançamento")); }
         else if(s.key==="destaques"){ var d=porIds(s.produtos); if(d.length) html+=secao("Destaques", grade(d)); }
@@ -135,11 +150,11 @@
         else if(s.key==="colecoes"){ (VT.nomes||[]).filter(function(c){return c.extra;}).forEach(function(c){ var l=produtosDa(c.key); if(l.length) html+=secao(c.nome, grade(l.slice(0,4)), "#/c/"+c.key); }); }
       });
       $("app").innerHTML=html;
-      var b=$("nvBanner"); if(b) b.appendChild($("banner"));
+      var b=$("nvBanner"); if(b&&BANNER) b.appendChild(BANNER);
     }
     function opcoes(rotulo, chave, lista){ return '<label class="nv-sel"><select data-f="'+chave+'"><option value="">'+rotulo+'</option>'+lista.map(function(o){ var v=Array.isArray(o)?o[0]:o, t=Array.isArray(o)?o[1]:o; return '<option value="'+esc(v)+'"'+(FILTRO[chave]===v?' selected':'')+'>'+esc(t)+'</option>'; }).join("")+'</select></label>'; }
     function paginaCategoria(k){
-      var base=k?produtosDa(k):PRODUTOS.slice(), pg=k?pagina(k):{}, titulo=k?(pg.titulo||nomeCat(k)):"Resultado da busca";
+      var base=k?produtosDa(k):disponiveis(), pg=k?pagina(k):{}, titulo=k?(pg.titulo||nomeCat(k)):"Resultado da busca";
       var cores=[], tams=[]; base.forEach(function(p){ nomesCores(p).forEach(function(c){ if(cores.indexOf(c)<0) cores.push(c); }); medidas(p).forEach(function(m){ if(tams.indexOf(m)<0) tams.push(m); }); });
       cores.sort(); tams.sort();
       var dest=pg.destino||{}, href=dest.tipo==="produto"?"#/p/"+encodeURIComponent(dest.valor):dest.tipo==="categoria"?"#/c/"+dest.valor:dest.tipo==="link"?dest.valor:"";
@@ -159,9 +174,39 @@
       var cp=$("nvCopiar"); if(cp) cp.onclick=function(){ copiarLink("#/c/"+k); };
       lista();
     }
+    // A loja roda DENTRO da página de pedidos.bigtricot.com.br (num endereço workers.dev): o link para mandar a
+    // alguém tem que ser o da página de fora, que repassa o ?... e o #... para a loja. Só vão o representante e o modo.
+    function linkPublico(hash){
+      var de=new URLSearchParams(location.search), qs=new URLSearchParams();
+      ["r","m"].forEach(function(n){ if(de.get(n)) qs.set(n, de.get(n)); });
+      var h=location.hostname, publico=/\.workers\.dev$/.test(h)||h==="pedidos.bigtricot.com.br";
+      return (publico?"https://pedidos.bigtricot.com.br/":location.origin+location.pathname)+"?"+qs.toString()+hash;
+    }
     function copiarLink(hash){
-      var qs=new URLSearchParams(location.search); ["acesso","rep_acesso","c","t"].forEach(function(n){ qs.delete(n); });
-      var s=qs.toString(); var u=location.origin+location.pathname+(s?"?"+s:"")+hash;
+      if(PORTAL) return linkDoPortal(hash);
+      mandarLink(linkPublico(hash));
+    }
+    // Representante e Equipe: o link sai com o código do representante (na Equipe, o do representante do cliente
+    // escolhido; sem cliente, só Big Tricot). Quem compartilha escolhe como a pessoa vai abrir.
+    function linkDoPortal(hash){
+      var cli=window.__CAT_INTERNO__ ? "?cliente="+encodeURIComponent((REP_CLIENTE&&REP_CLIENTE.id)||"") : "";
+      function falhou(t){ btAlerta(t||"Não consegui gerar o link agora. Tente de novo.","Compartilhar"); }
+      jget("/api/loja/rep-compartilhar"+cli).then(function(res){
+        if(!res.ok||!res.j.ok) return falhou(res.j&&res.j.msg);
+        function vai(l){
+          return function(c){
+            c.fechar();
+            var h=location.hostname, publico=/.workers.dev$/.test(h)||/.bigtricot.com.br$/.test(h);
+            if(!publico) l=String(l).replace("https://pedidos.bigtricot.com.br/", location.origin+location.pathname);
+            mandarLink(l+hash);
+          };
+        }
+        btJanela({titulo:"Compartilhar link",
+          corpo:btCorpo("Como a pessoa vai abrir este link?", window.__CAT_INTERNO__?[["Enviado em nome de",res.j.em_nome||"Big Tricot"]]:null),
+          botoes:[{txt:"Cancelar",fn:function(c){ c.fechar(); }}, {txt:"Só consulta",fn:vai(res.j.link_consulta)}, {txt:"Para fazer pedido",cls:"ok",fn:vai(res.j.link_pedido)}]});
+      }).catch(function(){ falhou("Sem conexão. Tente de novo."); });
+    }
+    function mandarLink(u){
       if(navigator.share && ehDispositivoToque()){ navigator.share({url:u}).catch(function(){}); return; }
       copiarTexto(u).then(function(){ toast("Link copiado."); }, function(){ btAlerta(u,"Copie o link"); });
     }
@@ -198,9 +243,8 @@
       var p=sel.prod, box=$("nvGal"); if(!p||!box) return;
       var g=galeria(p), l=g.itens; if(MIDIA>=l.length) MIDIA=0; var at=l[MIDIA];
       var meio=!at?'<span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>' : at.video?'<video controls playsinline preload="metadata" src="'+esc(at.video)+'"></video>' : '<img src="'+esc(at.tela)+'" alt="'+esc(p.nome)+'">';
-      var atras=at&&!at.video?'<i class="nv-fb" style="background-image:'+esc(fundo(at.mini||at.tela))+'"></i>':'';
       box.innerHTML='<div class="nv-thumbs">'+(l.length>1?l.map(function(x,i){ return '<button type="button" data-i="'+i+'"'+(i===MIDIA?' class="on"':'')+'>'+(x.video?'<span>Vídeo</span>':'<img loading="lazy" src="'+esc(x.mini)+'" alt="">')+'</button>'; }).join(""):'')+'</div>'+
-        '<div class="nv-grande">'+atras+meio+(l.length>1?'<button type="button" class="nv-seta e" data-p="-1" aria-label="Foto anterior">'+ic("esq")+'</button><button type="button" class="nv-seta d" data-p="1" aria-label="Próxima foto">'+ic("dir")+'</button>':'')+
+        '<div class="nv-grande">'+meio+(l.length>1?'<button type="button" class="nv-seta e" data-p="-1" aria-label="Foto anterior">'+ic("esq")+'</button><button type="button" class="nv-seta d" data-p="1" aria-label="Próxima foto">'+ic("dir")+'</button>':'')+
         ((l.length>1||g.aviso)?'<span class="nv-cont">'+(l.length>1?(MIDIA+1)+" de "+l.length:"")+(l.length>1&&g.aviso?" · ":"")+esc(g.aviso)+'</span>':'')+
         (at&&!at.video?'<button type="button" class="nv-amp">'+ic("zoom")+'Ampliar</button>':'')+'</div>';
       function abrirZoom(){ var f=l.filter(function(x){return !x.video;}); ampliar(f, Math.max(0,f.indexOf(at)), p.nome||""); }
@@ -217,7 +261,7 @@
     function itensDoTexto(v){ return '<ul>'+String(v||"").split("\n").map(function(x){return x.trim();}).filter(Boolean).map(function(x){return "<li>"+esc(x)+"</li>";}).join("")+'</ul>'; }
     function vizinhos(p){
       var l=LISTA.indexOf(String(p.id))>=0?LISTA:null;
-      if(!l){ var k=categorias().filter(function(c){ return produtosDa(c).indexOf(p)>=0; })[0]; l=(k?produtosDa(k):PRODUTOS).map(function(x){return String(x.id);}); if(k){ ORIGEM={hash:"#/c/"+k,nome:nomeCat(k)}; LISTA=l; } }
+      if(!l){ var k=categorias().filter(function(c){ return produtosDa(c).indexOf(p)>=0; })[0]; l=(k?produtosDa(k):disponiveis()).map(function(x){return String(x.id);}); if(k){ ORIGEM={hash:"#/c/"+k,nome:nomeCat(k)}; LISTA=l; } }
       var i=l.indexOf(String(p.id));
       return {i:i,total:l.length,ant:l.length>1?findProd(l[(i-1+l.length)%l.length]):null,prox:l.length>1?findProd(l[(i+1)%l.length]):null};
     }
@@ -228,20 +272,23 @@
         '<div class="nv-prod"><div class="nv-gal" id="nvGal"></div><div class="nv-info">'+
           '<div class="nv-ph"><div class="nv-linha">'+esc(rotuloProduto(p))+'</div><button type="button" class="nv-bt2" id="nvShare">'+ic("link")+'Compartilhar</button></div>'+
           '<h1 class="serif">'+esc(p.nome)+'</h1>'+(p.composicao?'<div class="nv-comp">'+esc(p.composicao)+'</div>':'')+prazoHTML(p).replace(/📦 |🧶 /g,"")+
-          '<div class="montar"><div class="lbl">'+(REP_SOVER?'Cores':'Escolha a cor')+'</div><div class="cores" id="cores">'+coresHTML(p)+'</div><div id="corfoto">'+corFotoHTML(p)+'</div><div id="tamanhos">'+tamanhosHTML(p)+'</div>'+
+          '<div class="montar"><div class="nv-aviso nv-esg">Produto sem estoque no momento.</div><div class="lbl">'+(REP_SOVER?'Cores':'Escolha a cor')+'</div><div class="cores" id="cores">'+coresHTML(p)+'</div><div id="corfoto">'+corFotoHTML(p)+'</div><div id="tamanhos">'+tamanhosHTML(p)+'</div>'+
           (REP_SOVER?'<div class="nv-aviso">'+(CONSULTA_COD?'Catálogo para consulta. Para comprar, fale com o seu representante.':'Só visualização. Para montar o pedido, volte e escolha um cliente.')+'</div>':
             LIBERADO?'<div class="nv-comprar"><div class="resumo" id="resumo">'+resumoHTML(p)+'</div><button class="addcart" id="addcart">Adicionar ao carrinho</button></div>':
             '<div class="nv-comprar"><button type="button" class="addcart" id="nvEntrar">Entrar para ver preços e comprar</button></div>')+'</div>'+
           Object.keys(blocos).map(function(k,i){ var t=String(blocos[k]||"").trim(); return t?dobra(k, itensDoTexto(t), i===0):""; }).join("")+
         '</div></div>';
-      ligarDetalhe(); pintarGaleria();
+      ligarDetalhe(); pintarGaleria(); marcarEsgotado();
+      if(v.i<0){ var pb=$("sheet").querySelector(".nv-pbar"); [].forEach.call(pb.querySelectorAll(":scope>span,.nv-viz"),function(x){ x.remove(); }); }
       var e=$("nvEntrar"); if(e) e.onclick=function(){ mostrarEnt(); abrirEntrada(); };
       $("nvShare").onclick=function(){ copiarLink("#/p/"+encodeURIComponent(p.id)); };
       $("sheet").querySelector(".nv-volta").onclick=function(){ window.__fechar(); };
       [].forEach.call($("sheet").querySelectorAll("[data-ir]"),function(b){ b.onclick=function(){ semPerder(function(){ ir("#/p/"+encodeURIComponent(b.getAttribute("data-ir")), true); }); }; });
     }
+    // aberto por link direto ou zerou com a tela aberta: só o aviso, sem cor, tamanho nem compra
+    function marcarEsgotado(){ var i=$("sheet").querySelector(".nv-info"); if(i&&sel.prod) i.classList.toggle("nv-fora", esgotado(sel.prod)); }
     renderDetalhe=telaProduto;
-    var corArea=atualizarCorArea; atualizarCorArea=function(){ corArea(); if(atualizarCorArea.cor!==sel.corId){ atualizarCorArea.cor=sel.corId; MIDIA=0; } pintarGaleria(); };
+    var corArea=atualizarCorArea; atualizarCorArea=function(){ corArea(); if(atualizarCorArea.cor!==sel.corId){ atualizarCorArea.cor=sel.corId; MIDIA=0; } pintarGaleria(); marcarEsgotado(); };
     function pendentes(){ return Object.keys(sel.qtd).reduce(function(s,k){ return s+(Number(sel.qtd[k])||0); },0); }
     function semPerder(seguir){
       var n=pendentes(); if(!n){ seguir(); return; }
@@ -270,7 +317,22 @@
       rotaAtual=h;
     }
     window.addEventListener("hashchange",rota);
+    // o estoque chega depois da vitrine desenhada: quando muda, redesenha para a cor zerada sair das bolinhas e do filtro
+    var estVisto=JSON.stringify(EST), lerEstoque=atualizarDisponibilidade;
+    atualizarDisponibilidade=function(){ return Promise.resolve(lerEstoque()).then(function(){ var a=JSON.stringify(EST); if(a===estVisto) return; estVisto=a; if(!aberto()) desenhar(); }); };
     campo.addEventListener("input",function(){ if($("modal").classList.contains("show")){ fecharProduto(); history.replaceState(null,"",location.pathname+location.search+"#/"); rotaAtual="#/"; desenhar(); } window.scrollTo(0,0); });
+
+    // ---------- representante / equipe: entrar e sair do catálogo ----------
+    // cada vez que escolhe um cliente (ou só ver produtos) o catálogo começa na página inicial, sem nada do anterior
+    function aoInicio(){
+      if(aberto()) fecharProduto();
+      filtroTxt=""; campo.value=""; BASE="#/"; rotaAtual="#/"; rolagem={}; LISTA=[]; desenhar.ultima=""; FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""};
+      if(location.hash&&location.hash!=="#/") history.replaceState(null,"",location.pathname+location.search+"#/");
+    }
+    var pedidoRep=iniciarPedidoRep; iniciarPedidoRep=function(cli){ aoInicio(); pedidoRep(cli); atualizarDisponibilidade(); };
+    var verRep=iniciarRepVerProdutos; iniciarRepVerProdutos=function(){ aoInicio(); verRep(); atualizarDisponibilidade(); };
+    var sairCat=window.__repVoltarArea;
+    window.__repVoltarArea=function(){ if(!aberto()){ sairCat(); return; } semPerder(function(){ fecharProduto(); aoInicio(); desenhar(); sairCat(); }); };
 
     // primeira exibição: depois que o resto da loja terminou de iniciar
     setTimeout(function(){ rotaAtual=location.hash||"#/"; if(/^#\/p\//.test(location.hash)){ rotaAtual=""; rota(); } },0);

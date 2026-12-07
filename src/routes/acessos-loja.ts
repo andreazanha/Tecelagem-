@@ -76,7 +76,7 @@ acessosLoja.get("/diagnostico", async (c) => {
 // ───────────────────────── AÇÕES (só Master) ─────────────────────────
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { enviarWhatsapp } from "./atendimento";
-import { relatorioNumeros, situacaoCanal, esquecerCanal, conferirResponsavel, registrar, lerNumero, chaveDoc, CHAVE_LIGADO } from "../loja-acesso-codigo";
+import { relatorioNumeros, situacaoCanal, esquecerCanal, conferirResponsavel, registrar, lerNumero, chaveDoc, clientesDoDoc, cadastroEmTeste, CHAVE_LIGADO, CHAVE_TESTE } from "../loja-acesso-codigo";
 
 async function masterOuErro(c: import("hono").Context<{ Bindings: Env }>) {
   const u = await usuarioLogado(c.env, c);
@@ -182,20 +182,37 @@ acessosLoja.post("/corrigir-documento", async (c) => {
 // ───────── ACESSO PELO WHATSAPP: ligar/desligar, relatório dos números e registro ─────────
 acessosLoja.get("/whatsapp", async (c) => {
   const g = await masterOuErro(c); if ("erro" in g) return g.erro;
-  const [canal, rel] = await Promise.all([situacaoCanal(c.env), relatorioNumeros(c.env)]);
+  const [canal, rel, teste] = await Promise.all([situacaoCanal(c.env), relatorioNumeros(c.env), cadastroEmTeste(c.env)]);
   const { results } = await c.env.DB.prepare(
     "SELECT l.id, l.quando, l.evento, l.cnpj, l.detalhe, (SELECT nome FROM clientes WHERE id=l.cliente_id) AS cliente FROM loja_acesso_registro l ORDER BY l.id DESC LIMIT 200").all();
   const hoje = await c.env.DB.prepare("SELECT SUM(evento='codigo_enviado') AS enviados, SUM(evento='codigo_ok') AS entradas, SUM(evento IN ('falha_envio','sem_whatsapp')) AS falhas, SUM(evento IN ('codigo_errado','senha_erro')) AS erros FROM loja_acesso_registro WHERE quando > datetime('now','-1 day')").first();
-  return c.json({ canal, ...rel, registros: results || [], dia: hoje || {} });
+  return c.json({ canal, teste, ...rel, registros: results || [], dia: hoje || {} });
 });
 acessosLoja.post("/whatsapp/ligar", async (c) => {
   const g = await masterOuErro(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const v = b.ligar ? "1" : "0";
   await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_LIGADO, v).run();
+  await c.env.DB.prepare("DELETE FROM config WHERE chave=?").bind(CHAVE_TESTE).run(); // ligar para todos ou desligar encerra o teste
   esquecerCanal();
   await registrar(c.env, b.ligar ? "acesso_ligado" : "acesso_desligado", { detalhe: String((g.u as { usuario?: string }).usuario || "") });
   return c.json({ ok: true, canal: await situacaoCanal(c.env) });
+});
+// TESTE com um cadastro só: com o acesso desligado para os outros. CNPJ vazio encerra o teste.
+acessosLoja.post("/whatsapp/teste", async (c) => {
+  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ cnpj?: string }>().catch(() => ({} as { cnpj?: string }));
+  const quem = String((g.u as { usuario?: string }).usuario || "");
+  if (!dig(b.cnpj)) {
+    await c.env.DB.prepare("DELETE FROM config WHERE chave=?").bind(CHAVE_TESTE).run();
+    esquecerCanal(); await registrar(c.env, "teste_encerrado", { detalhe: quem });
+    return c.json({ ok: true });
+  }
+  const doc = chaveDoc(b.cnpj), lista = await clientesDoDoc(c.env, doc);
+  if (!lista.length) return c.json({ error: "nao_encontrado", msg: "Não achei cliente com esse CNPJ/CPF." }, 404);
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_TESTE, doc).run();
+  esquecerCanal(); await registrar(c.env, "teste_ligado", { cnpj: doc, clienteId: lista[0].id, detalhe: quem });
+  return c.json({ ok: true });
 });
 // Correção do número pelo Master (único caminho desta tela). O cliente não troca o próprio número pela loja.
 acessosLoja.post("/whatsapp/numero", async (c) => {

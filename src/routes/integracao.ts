@@ -27,10 +27,11 @@ import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
+import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
-import { refsOcultos, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
+import { refsOcultos, refsAguardandoNoCompleto, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -779,9 +780,23 @@ integracao.post("/pendentes/:id/aprovar", async (c) => {
 // Junta vários pedidos do ERP numa OP só (código pai), pra render mais na tecelagem.
 // Cada item guarda a ORIGEM (pedido + loja/cliente), então depois o sistema desmembra
 // por pedido/loja (inclusive mesma empresa com CNPJs diferentes). Igual aos PDFs.
+// PRÉVIA (não grava nada): confere se os pedidos ainda podem ser explodidos e diz o código-pai que a explosão vai ter,
+// para as folhas já saírem com ele. A explosão só é CRIADA no "Finalizar" (aprovar-lote).
+integracao.post("/aprovar-lote/previa", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
+  if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
+  const ph = ids.map(() => "?").join(",");
+  const { results: peds } = await c.env.DB.prepare(
+    `SELECT id FROM pedidos WHERE id IN (${ph}) AND COALESCE(erp_integracao,0) = 1 AND status IN ('aguardando_aprovacao','aguardando_explosao')`
+  ).bind(...ids).all<{ id: string }>();
+  if (peds.length < 2) return c.json({ error: "pedidos_nao_encontrados" }, 400);
+  return c.json({ ok: true, codigo_pai: await proximoCodigoPai(c.env) });
+});
 integracao.post("/aprovar-lote", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string> }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string> }));
+  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }));
   const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
   if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
   const entregasEscolha = b.entregas && typeof b.entregas === "object" ? b.entregas : {};
@@ -806,7 +821,14 @@ integracao.post("/aprovar-lote", async (c) => {
   const clienteOP = clientesDistintos.length === 1 ? clientesDistintos[0] : "VÁRIOS CLIENTES";
   const dataPedido = peds.map((p) => p.data_pedido).filter(Boolean).sort()[0] || null;
   const dataEntrega = peds.map((p) => p.data_entrega).filter(Boolean).sort()[0] || null;
-  const codigoPai = await proximoCodigoPai(c.env);
+  // Usa o código que já saiu nas folhas impressas; se alguém já tomou esse número no meio tempo, pega o próximo.
+  const livre = await proximoCodigoPai(c.env);
+  const pedido = String(b.codigo_pai || "").replace(/\D/g, "").padStart(3, "0");
+  let codigoPai = livre;
+  if (/^\d{3}$/.test(pedido) && pedido !== "000") {
+    const usado = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE codigo_pai = ? OR codigo_pai = ? LIMIT 1").bind(pedido, "OP-" + pedido).first().catch(() => null);
+    if (!usado) codigoPai = pedido;
+  }
 
   // Envio da pronta entrega POR PEDIDO DE ORIGEM (tela de configuração do "Explodir"):
   // mapeia a escolha de cada pedido (por id) pro número de origem e guarda como JSON.
@@ -1026,7 +1048,7 @@ integracao.get("/estoque", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const ref = (c.req.query("ref") || "").trim();
   const busca = (c.req.query("busca") || "").trim().toLowerCase();
-  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, atualizado_em FROM erp_estoque";
+  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, COALESCE(pedido,0) AS pedido, COALESCE(ped_compra,0) AS ped_compra, atualizado_em FROM erp_estoque";
   const cond: string[] = [], binds: unknown[] = [];
   if (ref) { cond.push("ref = ?"); binds.push(ref); }
   if (busca) { cond.push("(lower(produto) LIKE ? OR lower(ref) LIKE ?)"); binds.push(`%${busca}%`, `%${busca}%`); }
@@ -1039,10 +1061,12 @@ integracao.get("/estoque", async (c) => {
   const rows = (results || []) as { produto?: string | null; ref?: string | null; cor?: string | null; tamanho?: string | null; saldo?: number; unidade?: string | null; producao?: number; atualizado_em?: string }[];
   const refs = [...new Set(rows.map((r) => String(r.ref || "").trim()).filter(Boolean))];
   const codToMed = new Map<string, string>(); // "ref|cod(lower)" -> medida
+  const nomeDaRef = new Map<string, string>(); // a coluna "produto" do espelho às vezes traz só o código
   for (let i = 0; i < refs.length; i += 100) {
     const lote = refs.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
-    const tr = ((await c.env.DB.prepare(`SELECT ref, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null }[] }))).results) || [];
+    const tr = ((await c.env.DB.prepare(`SELECT ref, nome, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; nome: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; tamanhos: string | null }[] }))).results) || [];
     for (const p of tr) {
+      if (p.nome) nomeDaRef.set(p.ref, String(p.nome).trim());
       try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) for (const t of a) {
         const cod = String((t && (t.tamanho ?? t.codigo)) || "").trim().toLowerCase();
         const med = String((t && (t.medida ?? t.tamanho)) || "").trim();
@@ -1065,21 +1089,31 @@ integracao.get("/estoque", async (c) => {
     const med = codToMed.get(String(r.ref || "") + "|" + cod.toLowerCase());
     const saldo = Number(r.saldo) || 0;
     const reservado = resMap.get(`${String(r.ref || "").toLowerCase()}|${String(r.cor || "").toLowerCase()}|${cod}`) || 0;
-    return { ...r, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
+    return { ...r, nome: nomeDaRef.get(String(r.ref || "").trim()) || null, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
   });
-  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS, mesmo sem saldo
-  // no espelho (aparecem com 0). Assim a tela mostra todos os cadastrados no Syntech, não só os que
-  // já tiveram entrada. Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
+  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS: cada cor × tamanho do cadastro
+  // que ainda não tem saldo no espelho aparece com 0 (assim cor nova lançada no Syntech já aparece na grade).
+  // Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
   if ((c.req.query("completo") || "") === "1" && !ref && !busca) {
+    const chave = (r: unknown, co: unknown, t: unknown) => [r, co, t].map((x) => String(x ?? "").trim().toLowerCase()).join("|");
     const presentes = new Set(out.map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean));
+    const celulas = new Set(out.map((r) => chave(r.ref, r.cor, r.tamanho)));
     const regs = ((await c.env.DB.prepare(
-      "SELECT ref, nome FROM erp_produtos WHERE UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*' ORDER BY nome"
-    ).all<{ ref: string; nome: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null }[] }))).results) || [];
+      "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*') ORDER BY nome"
+    ).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }))).results) || [];
+    const lista = (j: string | null): Record<string, unknown>[] => { try { const a = JSON.parse(j || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
-      if (!rref || presentes.has(rref.toLowerCase())) continue;
-      presentes.add(rref.toLowerCase());
-      out.push({ produto: p.nome || rref, ref: rref, cor: null, tamanho: null, saldo: 0, unidade: null, producao: 0, atualizado_em: "", codigo_tamanho: null, medida: null, reservado: 0, disponivel: 0 });
+      if (!rref) continue;
+      const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, pedido: 0, ped_compra: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
+      let pos = 0;
+      for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
+        const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
+        if (!cor || !cod) continue;
+        pos++;
+        if (!celulas.has(chave(rref, cor, cod))) { celulas.add(chave(rref, cor, cod)); out.push({ ...base, cor, tamanho: cod, codigo_tamanho: cod, medida: med ? fmtMed(med) : null }); }
+      }
+      if (!pos && !presentes.has(rref.toLowerCase())) out.push({ ...base, cor: null, tamanho: null, codigo_tamanho: null, medida: null });
     }
   }
   return c.json(out);
@@ -1974,7 +2008,7 @@ integracao.post("/reposicao-lote-recebido", async (c) => {
 integracao.post("/reposicao-produzir", async (c) => {
   const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
-  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string };
+  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string; etiquetas?: string[] };
   const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
   const modo = b.modo === "pronto" ? "pronto" : "produzir";
   const bruto = Array.isArray(b.itens) ? b.itens : [];
@@ -1982,19 +2016,41 @@ integracao.post("/reposicao-produzir", async (c) => {
     ref: String(it.ref ?? "").trim(), cor: String(it.cor ?? "").trim(), tamanho: String(it.tamanho ?? "").trim(),
     tipo: it.tipo === "avulso" ? "avulso" : "kit", modelo: String(it.modelo ?? it.ref ?? "").trim(),
     qtd: Math.max(1, Math.round(Number(it.qtd) || 0)),
+    etiquetas: modo === "pronto" && Array.isArray(it.etiquetas) ? it.etiquetas.map(String) : [],
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // ETIQUETAS BIPADAS: cada uma tem que existir, ser deste item, aparecer uma vez só e nunca ter dado entrada.
+  const numeros = itens.flatMap((it) => it.etiquetas.map((e) => numeroEtiqueta(e) ?? -1));
+  if (numeros.length) {
+    if (new Set(numeros).size !== numeros.length) return c.json({ error: "etiqueta_repetida", msg: "A mesma etiqueta foi bipada mais de uma vez." }, 409);
+    const lidas = await lerEtiquetas(c.env, numeros.filter((n) => n > 0));
+    for (const it of itens) {
+      if (it.etiquetas.length > it.qtd) return c.json({ error: "etiqueta_a_mais", msg: "Há mais etiquetas bipadas do que peças no item " + it.modelo + "." }, 400);
+      for (const cod of it.etiquetas) {
+        const e = lidas.get(numeroEtiqueta(cod) ?? -1);
+        if (!e) return c.json({ error: "etiqueta_desconhecida", msg: "Etiqueta não encontrada: " + cod }, 400);
+        if (e.usada_em) return c.json({ error: "etiqueta_usada", msg: "A etiqueta " + cod + " já deu entrada no estoque. Remova o item e bipe de novo as outras." }, 409);
+        if (e.sku !== it.ref || e.cor !== it.cor.toLowerCase() || e.tamanho !== it.tamanho) return c.json({ error: "etiqueta_de_outro", msg: "A etiqueta " + cod + " é de outro produto." }, 400);
+      }
+    }
+  }
   // Edição Limitada (ED…) NUNCA é tecida — só entra como estoque pronto. Trava de servidor
   // (a tela já esconde ED no "Produzir", isto é a rede de segurança).
   if (modo === "produzir" && itens.some((it) => /^ED\d/i.test(it.ref))) {
     return c.json({ error: "ed_nao_produz", msg: "Edição Limitada não passa pela tecelagem. Use “Lançar estoque pronto”." }, 400);
   }
   const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
+  // Etiquetas de ordem cancelada voltam a valer: tira o registro antigo antes de gravar o novo.
+  for (const n of numeros) stmts.push(c.env.DB.prepare(
+    "DELETE FROM reposicao_etiqueta_uso WHERE numero=? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id=reposicao_etiqueta_uso.pedido_id AND COALESCE(p.status,'')<>'excluido')"
+  ).bind(n));
   for (const it of itens) {
     const pedidoId = uid();
     const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
     const desc = `${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd}`;
-    const bloq = modo === "pronto" ? 0 : 1; // produzir nasce travado (PCP libera); pronto não
+    const bloq = modo === "pronto" ? 0 : 1;
+    // A chave da tabela é o número: se outra pessoa aprovar a mesma etiqueta ao mesmo tempo, o lote inteiro falha.
+    for (const cod of it.etiquetas) stmts.push(c.env.DB.prepare("INSERT INTO reposicao_etiqueta_uso (numero, pedido_id, usada_por) VALUES (?,?,?)").bind(numeroEtiqueta(cod), pedidoId, u?.id || null)); // produzir nasce travado (PCP libera); pronto não
     stmts.push(c.env.DB.prepare(
       `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
        VALUES (?, ?, 'PRODUÇÃO ESTOQUE', 'auto', 1, date('now'), ?, 'novo', ?)`
@@ -2015,7 +2071,11 @@ integracao.post("/reposicao-produzir", async (c) => {
       ).bind(pedidoId, it.qtd));
     }
   }
-  await c.env.DB.batch(stmts);
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (String(e).includes("reposicao_etiqueta_uso")) return c.json({ error: "etiqueta_usada", msg: "Uma dessas etiquetas acabou de dar entrada em outra aprovação. Nada foi criado." }, 409);
+    throw e;
+  }
   return c.json({ ok: true, criadas: itens.length, modo });
 });
 
@@ -2680,7 +2740,7 @@ function slugId(s: string, usados: Set<string>): string {
   usados.add(id);
   return id;
 }
-export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
+export async function gerarCatalogoSite(env: Env, interno = false, gestao = false): Promise<{
   banco_cores: { id: string; nome: string; hex: string; categoria: string; foto: string }[];
   banco_tamanhos: { id: string; nome: string; medida: string }[];
   produtos: unknown[];
@@ -3056,9 +3116,24 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
         if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao, { ref: capaIt.comp, tam: capaIt.tam });
       }
+      // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
+      // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
+      const comCoresDasPecas = (cores: { id_cor: string; oculta: boolean }[], itensR: { comp: string }[]) => {
+        const tem = new Set(cores.map((c) => c.id_cor));
+        const porPeca = itensR.map((it) => new Set((compInfo.get(it.comp)?.cores || []).map((c) => String(c.nome || "").trim().toLowerCase())));
+        const novas: { id_cor: string; oculta: boolean }[] = [];
+        for (const c of compInfo.get(itensR[0]?.comp)?.cores || []) {
+          const nome = String(c.nome || "").trim();
+          if (!nome || !porPeca.every((s) => s.has(nome.toLowerCase()))) continue;
+          const id = idCor(nome, c.hex || "", "");
+          if (!tem.has(id)) { tem.add(id); novas.push({ id_cor: id, oculta: false }); }
+        }
+        return novas.length ? [...cores, ...novas] : cores;
+      };
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
+        prod.cores = comCoresDasPecas(prod.cores, itensR);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO/i.test(prod.nome);
         let vivo = Infinity;
@@ -3345,6 +3420,14 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
           estTotal += estAv;
         }
 
+        // Cor do anúncio que ESTE kit não tem (falta numa peça dele) = esgotada nesta linha. Sem o 0, a linha
+        // emprestava o saldo da opção ao lado e deixava montar um pedido que o servidor recusa.
+        for (const v of vars) {
+          if (!v.prod.cores.length) continue;
+          const doKit = itens[v.prod.id]?.[v.medida];
+          if (doKit) for (const cid of coresMap.keys()) if (doKit[cid] === undefined) doKit[cid] = 0;
+        }
+
         // EDIÇÃO LIMITADA em formato de KIT: toda ref com sigla ED é Edição Limitada (regra da
         // dona — vale pra almofada/capa/peseira/kit). Se as peças do kit (ou o ref do kit) forem
         // ED…, o kit é EL → vai pra Edição Limitada e NÃO é forçado pra Pronta Entrega (antes,
@@ -3374,8 +3457,9 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
   // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale
   // também para chamadas diretas à API. Tabela vazia = nenhum efeito.
   try {
-    // CATÁLOGO INTERNO (equipe): enxerga tudo, inclusive exclusivos, private label e produtos novos aguardando.
-    const ocultos = interno ? new Set<string>() : await refsOcultos(env);
+    // CATÁLOGO INTERNO (equipe): vê exclusivos e private label, mas não o que está aguardando liberação.
+    // gestao=true é só para as telas do Master (fotos, vídeos, textos), que precisam preparar o produto antes de liberar.
+    const ocultos = gestao ? new Set<string>() : interno ? await refsAguardandoNoCompleto(env) : await refsOcultos(env);
     if (ocultos.size) {
       type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
       for (let i = produtos.length - 1; i >= 0; i--) {
@@ -3405,8 +3489,8 @@ export async function gerarCatalogoSite(env: Env, interno = false): Promise<{
 // casamos cada produto do ERP com a FOTO do catálogo atual pelo NOME do modelo
 // (as fotos continuam no Cloudinary; só o preço/estrutura vem do Syntech).
 const normNome = (s: string) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
-export async function gerarDocSite(env: Env, interno = false): Promise<Record<string, unknown>> {
-  const cat = await gerarCatalogoSite(env, interno);
+export async function gerarDocSite(env: Env, interno = false, gestao = false): Promise<Record<string, unknown>> {
+  const cat = await gerarCatalogoSite(env, interno, gestao);
   type Prod = { nome?: string; foto?: string; fotoDescricao?: string; blocos?: Record<string, unknown>; _edicao_limitada?: boolean;[k: string]: unknown };
   const prods = (cat.produtos as Prod[]) || [];
   let base: Record<string, unknown> = {};
@@ -3592,7 +3676,7 @@ function textosDoCatalogo(p: unknown): [string, string][] {
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
   const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando
   const normais = Array.isArray(doc.produtos) ? (doc.produtos as Record<string, unknown>[]) : [];
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
   const limitada = elDoc && Array.isArray(elDoc.produtos) ? (elDoc.produtos as Record<string, unknown>[]) : [];
@@ -3746,7 +3830,7 @@ integracao.post("/loja-imagem-upload", async (c) => {
 // overrides aplicados — pra a dona ver e trocar. Inclui a Edição Limitada.
 integracao.get("/loja-imagens", async (c) => {
   const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env, true); // equipe: vê também exclusivos e produtos aguardando (para pôr foto)
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
   type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string; _kit?: boolean; grupos?: { linhas?: { cod?: string }[] }[] };
   const agr = await carregarAgrupa(c.env);
@@ -3824,7 +3908,7 @@ export function limparPrecosEstoque(produtos: unknown[]): void {
     }
   }
 }
-// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno / aguardando) — para o representante autorizado
+// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno; aguardando NÃO) — para o representante autorizado
 // (representantes.ve_exclusivos=1) ver no portal. Só a diferença entre o catálogo completo e o público, sem preço nem estoque.
 export async function dadosExclusivosLoja(env: Env): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown }> {
   const lista = (d: Record<string, unknown>) => {

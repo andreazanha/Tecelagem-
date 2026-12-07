@@ -236,6 +236,16 @@ export function resolverModelo(it: ItemBase, cat: Catalogo): ModeloInfo | undefi
       if (!best || n.length > norm(best.nome).length) best = info;
     }
   }
+  if (best) return best;
+  // Nome do modelo digitado com 1 letra a menos no Syntech (ex.: "DAYTON" em vez de "DAYTONA"): sem isto a peça cai
+  // num modelo "Tricot" avulso, vai pra Parte 2 e some da folha do modelo. Só vale p/ palavras com 5+ letras.
+  const palavras = alvo.trim().split(/\s+/).filter((w) => w.length >= 5);
+  for (const info of cat.lista) {
+    const n = norm(info.nome);
+    if (n.length >= 6 && palavras.some((w) => w.length === n.length - 1 && n.startsWith(w))) {
+      if (!best || n.length > norm(best.nome).length) best = info;
+    }
+  }
   return best;
 }
 

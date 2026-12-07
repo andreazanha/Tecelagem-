@@ -525,11 +525,15 @@ export interface PecaExpedicao {
   kit: number;
   nivel: "kit" | "peca";
   grupo: number | null;
+  etiqueta?: string | null;      // etiqueta de estoque (BT…) que saiu nesta unidade
+  estoque?: boolean;             // sai do estoque (precisa de etiqueta quando a exigência está ligada)
+  kit_separado?: boolean;
   bipado: boolean;
   bipado_em?: string | null;
   bipado_por?: string | null;
 }
 export interface ConferenciaExpedicao {
+  exige_etiqueta?: boolean;
   pedido_id: string;
   fase: FaseConf;
   numero_erp: string | null;
@@ -539,7 +543,7 @@ export interface ConferenciaExpedicao {
   pecas: PecaExpedicao[];
 }
 export interface BipagemResultado {
-  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio";
+  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada";
   codigo?: string;
   peca?: PecaExpedicao;
   dica?: string;
@@ -874,6 +878,7 @@ export interface UnidadePE { tipo: "kit" | "avulso"; ref: string; modelo: string
 export interface NecessidadeResumo { zerado_pedido: number; zerado: number; abaixo: number; em_producao: number; em_producao_erp: number; ok: number; kits: number; avulsos: number }
 export interface OpAberta { id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; criado_em: string; bloqueado: number }
 export interface ProdutoBusca { ref: string; nome: string; cores: string[]; tamanhos: { codigo: string; medida: string }[] }
+export interface LimpezaPedido { id: string; numero: string; cliente: string; obs: string; criado: string | null; situacao: string; grupo: "catalogo" | "reposicao" | "syntech" | "outros"; pecas: number; reservado: number }
 export interface InventarioItem { produto: string | null; ref: string; cor: string; tamanho: string; medida: string | null; sistema: number; contado: number | null; diferenca: number | null; reservado: number; motivo_provavel: string; motivo: string }
 export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number }
 export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[] }
@@ -914,6 +919,8 @@ export interface FichaPrograma extends FichaProgramaResumo {
   velocidade?: FichaVelocidade[];
 }
 
+// Parâmetros dos PDFs: separar (1 folha por pedido de origem) e a PRÉVIA da explosão ("ids=a,b&pai=007", nada gravado).
+const qsPdf = (separar?: boolean, previa?: string) => { const q: string[] = []; if (separar) q.push("separar=1"); if (previa) q.push(previa); return q.length ? "?" + q.join("&") : ""; };
 export const api = {
   // ── Usuário IA (só administrador) ──
   iaPoliticas: () => fetch('/api/ia/politicas', { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; padrao: string; modo: string; nota: string | null }[]>(r)),
@@ -972,6 +979,8 @@ export const api = {
   listarPedidos: () => fetch("/api/pedidos").then((r) => j<Pedido[]>(r)),
   proximoCodigoPai: () => fetch("/api/pedidos/proximo-codigo-pai").then((r) => j<{ codigo_pai: string }>(r)),
   obterPedido: (id: string) => fetch(`/api/pedidos/${id}`).then((r) => j<Pedido>(r)),
+  limpezaLista: () => fetch("/api/limpeza").then((r) => j<{ pedidos: LimpezaPedido[] }>(r)),
+  limpezaApagar: (ids: string[], confirmo: string) => jsonPost("/api/limpeza/apagar", { ids, confirmo }).then((r) => j<{ ok?: boolean; apagados?: number; msg?: string }>(r)),
   excluirPedido: (id: string) =>
     fetch(`/api/pedidos/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   criarPedido: (body: NovoPedidoBody) =>
@@ -1459,7 +1468,7 @@ export const api = {
           codigo_terceiro?: string | null;
           aqui?: string; // setor desta visão (pra colorir a localização)
           localizacoes?: { setor: string; pecas: number }[]; // resumo: quantas peças em cada setor
-          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number }[] }[];
+          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; chave?: string; localizacao?: string; tassel?: boolean }[] }[];
         }
       >(r)
     ),
@@ -1515,12 +1524,13 @@ export const api = {
   visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
   visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
   visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
-  visibilidadeLiberar: (modelo: string, aguardar = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
   visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
   acessoWppRelatorio: () => fetch(`/api/acessos-loja/whatsapp`).then((r) => j<RelatorioWpp>(r)),
+  acessoWppTeste: (cnpj: string) => jsonPost("/api/acessos-loja/whatsapp/teste", { cnpj }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppLigar: (ligar: boolean) => jsonPost("/api/acessos-loja/whatsapp/ligar", { ligar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppNumero: (id: string, whatsapp: string) => jsonPost("/api/acessos-loja/whatsapp/numero", { id, whatsapp }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessoWppResponsavel: (nucleo: string, liberar: boolean) => jsonPost("/api/acessos-loja/whatsapp/responsavel", { nucleo, liberar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
@@ -1564,7 +1574,8 @@ export const api = {
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpExcluir: (ids: string[]) => jsonPost("/api/integracao/pendentes/excluir", { ids }).then((r) => j<{ ok: boolean; excluidos: string[]; bloqueados: { id: string; numero: string | null; motivo: string }[] }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
-  erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
+  erpPreverExplosao: (ids: string[]) => jsonPost("/api/integracao/aprovar-lote/previa", { ids }).then((r) => j<{ ok: boolean; codigo_pai: string }>(r)),
+  erpAprovarLote: (ids: string[], entregas?: Record<string, string>, codigo_pai?: string) => jsonPost("/api/integracao/aprovar-lote", { ids, ...(entregas ? { entregas } : {}), ...(codigo_pai ? { codigo_pai } : {}) }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
   // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
   erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),
   // ETAPA 5 — pop-up do PCP (pedidos recém-chegados em "Para conferir", ainda não tratados).
@@ -1648,7 +1659,7 @@ export const api = {
     if (q?.completo) p.set("completo", "1");
     const qs = p.toString();
     return fetch("/api/integracao/estoque" + (qs ? `?${qs}` : "")).then((r) =>
-      j<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
+      j<{ produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; pedido?: number; ped_compra?: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
   },
   // Necessidade de produção (Pronta Entrega): kits montados + avulsos, com disponível/mínimo/status.
   producaoNecessidade: (todos?: boolean) =>
@@ -1688,7 +1699,11 @@ export const api = {
       erro?: string; msg?: string;
     }>(r)),
   // R2b — cria as OPs do módulo novo. modo "produzir" = vai pra produção; "pronto" = nasce pronto (estoque pronto).
-  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], modo: "produzir" | "pronto") =>
+  reposicaoEtiquetasCriar: (itens: { sku: string; cor: string; tamanho: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], substituta = false) =>
+    jsonPost("/api/reposicao/etiquetas", { itens, substituta }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
+  reposicaoEtiquetaLer: (codigo: string) =>
+    fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
+  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto") =>
     jsonPost("/api/integracao/reposicao-produzir", { itens, modo }).then((r) => j<{ ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string }>(r)),
   // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
   avisarEntradaWpp: (id: string) =>
@@ -1819,7 +1834,10 @@ export const api = {
   biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase }).then((r) => j<BipagemResultado>(r)),
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
-    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; total: number; bipados: number; completo: boolean }>(r)),
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
+  exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),
+  substituirEtiqueta: (pedido_id: string, codigo: string) =>
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-substituir`, { codigo }).then((r) => j<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }>(r)),
   // Chat interno da equipe (isolado — não toca em pedido/estoque/Syntech).
   chatSetores: () => fetch("/api/chat/setores").then((r) => j<ChatSetor[]>(r)),
   chatConversas: (setor: string) => fetch(`/api/chat/conversas?setor=${encodeURIComponent(setor)}`).then((r) => j<ChatConversa[]>(r)),
@@ -2103,19 +2121,19 @@ export const api = {
     return res.blob();
   },
   // PDF padrão Big Tricot (com campos de ticar). separar=true -> explosão sai 1 folha por pedido.
-  pdfProducao: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${separar ? "?separar=1" : ""}`);
+  pdfProducao: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${qsPdf(separar, previa)}`);
     if (!res.ok) { let m = `Erro ${res.status}`; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
-  pdfCliente: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${separar ? "?separar=1" : ""}`);
+  pdfCliente: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${qsPdf(separar, previa)}`);
     if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
-  pdfProntaEntrega: async (id: string) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega`);
+  pdfProntaEntrega: async (id: string, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);
     if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
@@ -2554,7 +2572,7 @@ export interface BaixaPreview {
 
 export type DiagDoc = { whatsapp: string; cnpj: string; cnpj_original: string; tipo_doc: string; doc_situacao: "ok" | "ajustavel" | "invalido" | "sem"; repetido: boolean; tem_senha: boolean; codigo_erp: string; ultimo_acesso: string | null };
 export type LinhaWpp = { id: string; nome: string; cnpj: string; representante: string; whatsapp: string; nucleo: string; problemas: string[]; suspeitas: string[]; recebe: boolean; compartilhado_com: string[] };
-export type RelatorioWpp = { canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
+export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
 export type DiagAcessos = {
   resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
@@ -2574,7 +2592,7 @@ export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | n
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
 export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
 export type ModeloED = { modelo: string; nome: string; refs: string[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
-export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
 
 export type CentralFichaLinha = { insumo_id: string | null; nome: string; tipo: string; qtd_por_unidade: number; unidade: string; observacao: string };
 export type CentralFichaTamanho = { tamanho: string; variacoes: { id: string; codigo: string; cor: string }[]; linhas: CentralFichaLinha[]; divergentes: string[] };

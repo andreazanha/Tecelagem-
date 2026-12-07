@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { getUser } from "../auth";
+import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -40,7 +41,20 @@ export function Reposicao() {
   const [itens, setItens] = useState<Record<string, ItemSel>>({});
   const [observacao, setObservacao] = useState("");
 
-  const [win, setWin] = useState<null | { modoPronto: boolean; passo: Passo; max: boolean }>(null);
+  const [win, setWin] = useState<null | { modoPronto: boolean; etiquetas?: boolean; passo: Passo; max: boolean }>(null);
+  // Bipagem (estoque pronto) e etiquetas de código de barras dos kits.
+  const [leitura, setLeitura] = useState("");
+  const [bip, setBip] = useState<null | { ok: boolean; msg: string }>(null);
+  const [bipadas, setBipadas] = useState<{ k: string; cod: string }[]>([]);
+  const jaLidas = useRef(new Set<string>());                 // etiquetas já somadas nesta janela
+  const fila = useRef<Promise<void>>(Promise.resolve());      // leituras seguidas entram uma de cada vez
+  const [lendo, setLendo] = useState(0);
+  const [imprimindo, setImprimindo] = useState(false);
+  const [substituta, setSubstituta] = useState(false); // etiquetas no lugar de perdidas: não somam estoque
+  const bipsDe = (k: string) => bipadas.filter((b) => b.k === k);
+  const [rolo, setRolo] = useState<Rolo>(rolosalvo);
+  const leitorRef = useRef<HTMLInputElement>(null);
+  const mudarRolo = (r: Rolo) => { setRolo(r); try { localStorage.setItem("etq-kit-termica", JSON.stringify(r)); } catch { /* só preferência */ } };
   const [salvando, setSalvando] = useState(false);
   const gradeRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
@@ -147,7 +161,93 @@ export function Reposicao() {
   };
   const qtdDe = (ref: string, sku: string, cor: string, codigo: string) => itens[keyDe(ref, sku, cor, codigo)]?.qtd || 0;
   const selDoModelo = (ref: string) => linhas.filter(([, it]) => it.ref === ref).reduce((s, [, it]) => s + it.qtd, 0);
-  const limpar = () => { setItens({}); setObservacao(""); };
+  const limpar = () => { setItens({}); setObservacao(""); setLeitura(""); setBip(null); setBipadas([]); jaLidas.current = new Set(); };
+
+  // Cada etiqueta é de UMA peça: soma 1 na primeira leitura e é recusada nas seguintes.
+  function lerEtiqueta(texto: string = leitura) {
+    const cod = normalizarLeitura(texto); setLeitura("");
+    if (!cod) return;
+    setLendo((n) => n + 1);
+    fila.current = fila.current.then(() => somarEtiqueta(cod)).catch(() => setBip({ ok: false, msg: `Não consegui conferir ${cod}. Bipe de novo.` })).finally(() => setLendo((n) => n - 1));
+  }
+  // O leitor "digita" onde estiver o cursor. No tablet, tocar num modelo tira o cursor do campo de bipagem,
+  // então a tela inteira de seleção escuta o leitor. Também vale para leitor que termina com Tab ou sem Enter.
+  const bipando = !!win?.modoPronto && !win.etiquetas && win.passo === "selecao";
+  const lerRef = useRef(lerEtiqueta); lerRef.current = lerEtiqueta;
+  useEffect(() => {
+    if (!bipando) return;
+    const ouvir = (e: globalThis.KeyboardEvent) => {
+      const leitor = leitorRef.current, alvo = e.target as HTMLInputElement;
+      if (!leitor || alvo === leitor || e.ctrlKey || e.altKey || e.metaKey) return;
+      const textoLivre = alvo.tagName === "TEXTAREA" || (alvo.tagName === "INPUT" && !alvo.readOnly && alvo.inputMode !== "numeric");
+      if (textoLivre) { // busca/observação: aceita letras; se o que entrou é uma etiqueta, vira leitura
+        if ((e.key === "Enter" || e.key === "Tab") && ehLeituraCompleta(alvo.value)) { e.preventDefault(); e.stopPropagation(); const v = alvo.value; setBusca(""); lerRef.current(v); }
+        return;
+      }
+      if (/^[a-z]$/i.test(e.key)) leitor.focus(); // a própria letra já cai no campo de bipagem
+    };
+    document.addEventListener("keydown", ouvir, true);
+    return () => document.removeEventListener("keydown", ouvir, true);
+  }, [bipando]);
+  useEffect(() => {
+    if (!bipando || !ehLeituraCompleta(leitura)) return;
+    const t = window.setTimeout(() => lerRef.current(leitura), 400);
+    return () => window.clearTimeout(t);
+  }, [leitura, bipando]);
+  async function somarEtiqueta(cod: string) {
+    const nao = (msg: string) => setBip({ ok: false, msg });
+    if (cod === CODIGO_TESTE) return setBip({ ok: true, msg: "Leitor funcionando. A etiqueta de teste não soma." });
+    if (!ehEtiquetaUnica(cod)) return nao(`${cod}: essa etiqueta não tem número único. Imprima de novo em Etiquetas de kit.`);
+    if (jaLidas.current.has(cod)) return nao(`${cod} JÁ FOI BIPADA nesta lista. Não somou de novo.`);
+    const r = await api.reposicaoEtiquetaLer(cod);
+    if (!r.ok || !r.sku) return nao(`${cod}: ${r.msg || "etiqueta não encontrada."} Nada foi somado.`);
+    if (r.usada_em) return nao(`${cod} JÁ DEU ENTRADA no estoque em ${brData(r.usada_em)}${r.usada_por ? " por " + r.usada_por : ""}. Não somou.`);
+    let produto: ReposicaoProduto | undefined, cor: ReposicaoProduto["cores"][number] | undefined, item: ReposicaoProduto["cores"][number]["itens"][number] | undefined;
+    for (const p of produtos) {
+      for (const c of p.cores) {
+        if (c.nome.toLowerCase() !== r.cor) continue;
+        const i = c.itens.find((x) => x.sku === r.sku && x.codigo === r.tamanho);
+        if (i) { produto = p; cor = c; item = i; break; }
+      }
+      if (item) break;
+    }
+    if (!produto || !cor || !item) return nao(`${cod}: o produto dessa etiqueta não está mais na lista. Nada foi somado.`);
+    const p = produto, c = cor, i = item, k = keyDe(p.ref, i.sku, c.nome, i.codigo);
+    jaLidas.current.add(cod);
+    let total = 1;
+    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: i.label, tipo: i.tipo, qtd: total } }; });
+    setBipadas((l) => [...l, { k, cod }]);
+    setCategoria(p.categoria); setBusca(""); setModeloRef(p.ref);
+    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${i.label || i.codigo}` });
+  }
+  function desfazerLeitura() {
+    const u = bipadas[bipadas.length - 1]; if (!u) return;
+    setItens((m) => { const n = { ...m }; const it = n[u.k]; if (it) { if (it.qtd > 1) n[u.k] = { ...it, qtd: it.qtd - 1 }; else delete n[u.k]; } return n; });
+    jaLidas.current.delete(u.cod);
+    setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: `Leitura de ${u.cod} desfeita.` });
+    leitorRef.current?.focus();
+  }
+  // Etiquetas: uma por unidade digitada na grade, cada uma com número próprio. O teste não vale para entrada.
+  async function imprimirEtiquetas(soTeste: boolean) {
+    const escolhidos = linhas.flatMap(([, it]) => {
+      const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
+      const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
+      if (!p || !cor || !item) return [];
+      return [{ it, e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
+    });
+    if (!escolhidos.length) return;
+    if (soTeste) return imprimirEtiquetasKit(Array.from({ length: rolo.cols }, () => ({ ...escolhidos[0].e, linha: "TESTE · não colar", barra: CODIGO_TESTE })), rolo);
+    setImprimindo(true);
+    try {
+      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })), substituta);
+      if (!r.ok || !r.codigos) { dialog.erro("Não consegui criar as etiquetas.", r.msg); return; }
+      let n = 0;
+      imprimirEtiquetasKit(escolhidos.flatMap(({ it, e }) => Array.from({ length: it.qtd }, () => ({ ...e, barra: r.codigos![n++] }))), rolo);
+      limpar(); setSubstituta(false); // evita imprimir de novo sem querer: cada impressão cria etiquetas novas
+    } catch (e) { dialog.erro("Não consegui criar as etiquetas.", e instanceof Error ? e.message : undefined); }
+    finally { setImprimindo(false); }
+  }
+  const totalEtq = linhas.reduce((s, [, it]) => s + it.qtd, 0);
 
   // Abrir/fechar a janela de lançamento.
   // Edição Limitada só entra como "estoque pronto" (nunca produção), então some do "Nova reposição".
@@ -158,8 +258,13 @@ export function Reposicao() {
     if (!cats.includes(categoria)) setCategoria(cats[0] || "");
     setWin({ modoPronto, passo: "selecao", max: false });
   };
+  const abrirEtiquetas = () => {
+    limpar(); setBusca(""); setSubstituta(false);
+    if (!categorias.includes(categoria)) setCategoria(categorias[0] || "");
+    setWin({ modoPronto: true, etiquetas: true, passo: "selecao", max: false });
+  };
   const fecharWin = async () => {
-    if (linhas.length && !(await dialog.confirmar({
+    if (linhas.length && !win?.etiquetas && !(await dialog.confirmar({
       titulo: "Descartar a reposição?",
       texto: "Há quantidades preenchidas que ainda não foram aprovadas. Se fechar agora, elas serão descartadas. Nada é criado e o estoque não é mexido.",
       okLabel: "Descartar",
@@ -215,7 +320,7 @@ export function Reposicao() {
     if (!linhas.length || !win) return;
     setSalvando(true);
     try {
-      const body = linhas.map(([, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd }));
+      const body = linhas.map(([k, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd, etiquetas: bipsDe(k).map((b) => b.cod) }));
       const r = await api.reposicaoProduzir(body, win.modoPronto ? "pronto" : "produzir");
       if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
       dialog.sucesso(win.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
@@ -250,6 +355,16 @@ export function Reposicao() {
 
   // ---- 3 PAINÉIS (dentro da janela, preenchendo a altura) ----
   const conteudoSelecao = () => (
+    <>
+    {win?.modoPronto && !win.etiquetas && (
+      <div className="rp-bip">
+        <label htmlFor="rp-leitor">Bipar etiqueta</label>
+        <input id="rp-leitor" ref={leitorRef} autoFocus autoComplete="off" value={leitura} placeholder="Passe o leitor aqui"
+          onChange={(e) => setLeitura(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" || (e.key === "Tab" && leitura.trim())) { e.preventDefault(); lerEtiqueta(); } }} />
+        <span className={"rp-bipmsg" + (bip && !lendo ? (bip.ok ? " ok" : " erro") : "")} role="status">{lendo ? "Conferindo…" : bip ? bip.msg : "Cada etiqueta soma 1 e só vale uma vez."}</span>
+        <button className="ds-btn ds-sm ds-sec" disabled={!bipadas.length} onClick={desfazerLeitura}>Desfazer última</button>
+      </div>
+    )}
     <div className="rp-op rp-fill">
       {/* ESQUERDA — modelos (categoria ACIMA da busca) */}
       <div className="rp-col">
@@ -271,7 +386,7 @@ export function Reposicao() {
 
       {/* CENTRO — grade cor × tamanho */}
       <div className="rp-col mid">
-        <div className="rp-ch">Reposição | {selModelo?.nome || "—"}</div>
+        <div className="rp-ch">{win?.etiquetas ? "Quantas etiquetas" : "Reposição"} | {selModelo?.nome || "—"}</div>
         <div className="rp-body" ref={gradeRef}>
           {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
@@ -285,7 +400,7 @@ export function Reposicao() {
                       if (!it) return <td key={c.sku + c.codigo} className="block" />;
                       const q = qtdDe(selModelo.ref, it.sku, cc.nome, it.codigo);
                       return (<td key={c.sku + c.codigo} className="cell">
-                        <input data-rpqi inputMode="numeric" className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
+                        <input data-rpqi inputMode="numeric" readOnly={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length > 0} title={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length ? "Quantidade da bipagem: use Desfazer última ou remova ao lado" : undefined} className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
                           onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
                           onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
                       </td>);
@@ -299,7 +414,7 @@ export function Reposicao() {
 
       {/* DIREITA — resumo editável */}
       <div className="rp-col">
-        <div className="rp-ch">Resumo da reposição</div>
+        <div className="rp-ch">{win?.etiquetas ? "Etiquetas a imprimir" : "Resumo da reposição"}</div>
         <div className="rp-body rp-sum">
           {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
             : resumo.map((g) => (
@@ -308,8 +423,8 @@ export function Reposicao() {
                 {g.itens.map((i) => (
                   <div key={i.k} className="rp-si">
                     <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
-                    <input inputMode="numeric" value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
-                    <button className="rx" title="remover" onClick={() => setQtyKey(i.k, i.meta, "0")}>✕</button>
+                    <input inputMode="numeric" readOnly={bipsDe(i.k).length > 0} value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
+                    <button className="rx" title="remover" onClick={() => { bipsDe(i.k).forEach((b) => jaLidas.current.delete(b.cod)); setBipadas((l) => l.filter((b) => b.k !== i.k)); setQtyKey(i.k, i.meta, "0"); }}>✕</button>
                   </div>
                 ))}
               </div>
@@ -317,6 +432,7 @@ export function Reposicao() {
         </div>
       </div>
     </div>
+    </>
   );
 
   const conteudoConferencia = () => (
@@ -345,6 +461,7 @@ export function Reposicao() {
         <span className="ds-sp" />
         <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>
         <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>
+        <button className="ds-btn ds-out" onClick={abrirEtiquetas}><IcoBarras />Etiquetas de kit</button>
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -418,22 +535,41 @@ export function Reposicao() {
             style={win.max
               ? { position: "relative", width: "100vw", height: "100vh", maxWidth: "none", borderRadius: 0 }
               : { position: "relative", width: "min(1320px,97vw)", height: "min(880px,94vh)" }}>
-            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
+            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.etiquetas ? "Etiquetas de kit" : win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
               <span className="ds-mw">
                 <button className="ds-wc" title={win.max ? "Restaurar" : "Maximizar"} onClick={() => setWin({ ...win, max: !win.max })}>{win.max ? <IcoRestore /> : <IcoMax />}</button>
                 <button className="ds-wc ds-cl" title="Fechar" onClick={fecharWin}><IcoClose /></button>
               </span>
             </div>
-            <div className="ds-steps">
+            {!win.etiquetas && <div className="ds-steps">
               <div className={"ds-step" + (win.passo === "selecao" ? " ds-on" : " ds-done")}><span className="ds-stepn">1</span>Seleção</div>
               <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : win.passo === "aprovacao" ? " ds-done" : "")}><span className="ds-stepn">2</span>Conferência</div>
               <div className={"ds-step" + (win.passo === "aprovacao" ? " ds-on" : "")}><span className="ds-stepn">3</span>Aprovação</div>
-            </div>
+            </div>}
 
             {win.passo === "selecao"
               ? <div className="ds-win-body" style={{ padding: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>{conteudoSelecao()}</div>
               : <div className="ds-win-body">{win.passo === "conferencia" ? conteudoConferencia() : conteudoAprovacao()}</div>}
 
+            {win.etiquetas ? (
+            <div className="ds-win-foot">
+              <span className="rp-tt">Etiquetas <b>{totalEtq}</b>{rolo.cols > 1 && totalEtq % rolo.cols ? <small> · sobra {rolo.cols - (totalEtq % rolo.cols)} em branco no rolo de {rolo.cols} colunas</small> : null}</span>
+              <select className="rp-rolo" aria-label="Tamanho da etiqueta" value={`${rolo.w}x${rolo.h}`} onChange={(e) => { const [w, h] = e.target.value.split("x").map(Number); mudarRolo({ ...rolo, w, h }); }}>
+                {ROLOS.map((r) => <option key={r} value={r}>{r.replace("x", " × ")} mm</option>)}
+              </select>
+              <select className="rp-rolo" aria-label="Colunas do rolo" value={String(rolo.cols)} onChange={(e) => mudarRolo({ ...rolo, cols: Number(e.target.value) || 1 })}>
+                <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
+              </select>
+              <label className="rp-tt rp-opt" title="Use quando uma etiqueta se perdeu: gera número novo e não soma estoque. Não bipe como entrada.">
+                <input type="checkbox" checked={substituta} onChange={(e) => setSubstituta(e.target.checked)} /> Repor etiqueta perdida
+              </label>
+              <span className="ds-sp" />
+              <button className="ds-btn ds-sm ds-sec" disabled={!linhas.length} onClick={limpar}>Limpar seleção</button>
+              <button className="ds-btn ds-sm ds-out" onClick={fecharWin}>Fechar</button>
+              <button className="ds-btn ds-sm ds-out" disabled={!linhas.length} onClick={() => imprimirEtiquetas(true)}>Imprimir teste</button>
+              <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length || imprimindo} onClick={() => imprimirEtiquetas(false)}>{imprimindo ? "Gerando…" : "Imprimir etiquetas"}</button>
+            </div>
+            ) : (
             <div className="ds-win-foot">
               <span className="rp-tt">Kits <b>{tot.kits}</b></span>
               <span className="rp-tt">Capas avulsas <b>{tot.capas}</b></span>
@@ -445,8 +581,9 @@ export function Reposicao() {
               {win.passo !== "selecao" && <button className="ds-btn ds-sm ds-out" disabled={salvando} onClick={() => setWin({ ...win, passo: win.passo === "aprovacao" ? "conferencia" : "selecao" })}>Voltar</button>}
               {win.passo === "aprovacao"
                 ? <button className="ds-btn ds-sm ds-pri" disabled={salvando || !linhas.length} onClick={aprovar}><IcoCheck />{win.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</button>
-                : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
+                : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length || lendo > 0} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
+            )}
           </div>
         </Backdrop>
       )}
@@ -534,4 +671,5 @@ const IcoDoc = () => <svg width={16} height={16} fill="none" stroke="#9fb0cc" st
 const IcoMax = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" /></svg>;
 const IcoRestore = () => <svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="13" rx="1.5" /><path d="M3 8v12a1 1 0 0 0 1 1h12" /></svg>;
 const IcoPlus = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.9} viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>;
+const IcoBarras = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M3 5v14M7 5v14M10 5v14M14 5v14M17 5v14M21 5v14" /></svg>;
 const IcoBox = () => <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M21 8 12 3 3 8l9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8" /></svg>;

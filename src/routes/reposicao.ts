@@ -22,7 +22,11 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
+import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { saldoDoMonte } from "../estoque-etiqueta";
+import { consumoDosKits } from "../loja-estoque";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
+import { corNasPecas } from "../loja-estoque";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
 
@@ -148,22 +152,21 @@ reposicao.get("/catalogo", async (c) => {
     }
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
-  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (Queen/King/Manta).
-  const esc = (s: string) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const nomeVariacao = (nomeKit: string, modelo: string) =>
-    String(nomeKit || "").replace(/^KITS?\s+/i, "").replace(new RegExp("^" + esc(modelo) + "\\s*", "i"), "").trim();
+  // Variação do kit mostrada em NÚMEROS (regra do André: nada de "KING + 55X35"): medida da
+  // peseira/manta primeiro e depois a(s) da(s) capa(s). Vale para a grade e para a etiqueta.
+  const medidasKit = (pecas: { tipo: string; medida: string }[]) =>
+    [...pecas].sort((a, b) => Number(a.tipo === "Capa") - Number(b.tipo === "Capa")).map((p) => p.medida).join(" + ");
 
   // OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC) vira um KIT inteiro (queen/king/manta, com a
   // composição no "sub") + as CAPAS como peça AVULSA. Kit → guarda o ref do kit (vai DESMEMBRADO no
   // envio, igual ao catálogo). Capa avulsa → guarda a peça. Estoque pela CAPA; almofada fica de fora.
-  const itensDoModelo = (skus: string[], nomeModelo: string, cc: { nome: string; numero: number | null }): Item[] => {
+  const itensDoModelo = (skus: string[], cc: { nome: string; numero: number | null }): Item[] => {
     const kits: Item[] = [];
     const capas = new Map<string, Item>();
     for (const sku of skus) {
       const pecas = montarPecas([sku]);
       if (!pecas.length) continue;
-      const nomeK = prodByRef.get(up(sku))?.nome || sku;
-      const label = nomeVariacao(nomeK, nomeModelo) || nomeK;
+      const label = medidasKit(pecas);
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
@@ -191,12 +194,28 @@ reposicao.get("/catalogo", async (c) => {
     kitsPorModelo.set(mod, g2);
   }
 
+  // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece: o pedido
+  // vai ao Syntech peça por peça. O kit só é oferecido na cor se TODAS as peças dele tiverem a cor;
+  // a capa avulsa, se a própria capa tiver. Cores registradas no kit continuam como antes.
+  const corDaPeca = (ref: string, nome: string) => (prodByRef.get(up(ref))?.cores || []).find((x) => up(x.nome) === nome);
   for (const [, grp] of kitsPorModelo) {
     const nomeModelo = grp.nome || "";
-    if (!grp.cores.size) continue;
-    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, nomeModelo, cc) })).filter((c) => c.itens.length);
-    if (!cores.length) continue;
-    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
+    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, cc) }));
+    const novas = new Map<string, { nome: string; numero: number | null }>();
+    for (const sku of grp.skus) for (const comp of recPorKit.get(sku) || []) {
+      for (const x of prodByRef.get(up(comp.comp))?.cores || []) {
+        const n = String(x.nome || "").trim();
+        if (n && !grp.cores.has(up(n)) && !novas.has(up(n))) novas.set(up(n), { nome: n, numero: x.numero != null ? Number(x.numero) : null });
+      }
+    }
+    for (const [chave, cc] of novas) {
+      const kitsOk = grp.skus.filter((sku) => (recPorKit.get(sku) || []).every((comp) => corDaPeca(comp.comp, chave)));
+      const capasOk = itensDoModelo(grp.skus, cc).filter((i) => i.tipo === "avulso" && corDaPeca(i.sku, chave));
+      cores.push({ ...cc, itens: [...itensDoModelo(kitsOk, cc).filter((i) => i.tipo === "kit"), ...capasOk] });
+    }
+    const comItens = cores.filter((c) => c.itens.length);
+    if (!comItens.length) continue;
+    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores: comItens });
   }
 
   // ── EDIÇÃO LIMITADA (ED): entra na reposição SÓ como ENTRADA DE SOBRAS — NUNCA é tecida. Cada
@@ -229,6 +248,42 @@ reposicao.get("/catalogo", async (c) => {
   const ordem = ["Pronta Entrega", "Edição Limitada"];
   const categorias = ordem.filter((cat) => produtos.some((p) => p.categoria === cat));
   return c.json({ produtos, categorias, total: produtos.length });
+});
+
+// ── ETIQUETAS ÚNICAS: cria um número para cada etiqueta que vai ser impressa (na ordem pedida).
+reposicao.post("/etiquetas", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
+  const b = await c.req.json<{ itens?: It[]; substituta?: boolean }>().catch(() => ({} as { itens?: It[]; substituta?: boolean }));
+  const substituta = b.substituta ? 1 : 0; // etiqueta no lugar de uma perdida: não soma estoque
+  const itens = (Array.isArray(b.itens) ? b.itens : []).map((i) => ({
+    sku: String(i.sku ?? "").trim(), cor: String(i.cor ?? "").trim().toLowerCase(), tamanho: String(i.tamanho ?? "").trim(),
+    tipo: i.tipo === "avulso" ? "avulso" : "kit", modelo: String(i.modelo ?? "").trim(), qtd: Math.max(0, Math.trunc(Number(i.qtd) || 0)),
+  })).filter((i) => i.sku && i.cor && i.qtd > 0);
+  const total = itens.reduce((s, i) => s + i.qtd, 0);
+  if (!total) return c.json({ error: "sem_itens", msg: "Escolha ao menos uma etiqueta." }, 400);
+  if (total > 500) return c.json({ error: "muitas", msg: "Imprima no máximo 500 etiquetas por vez." }, 400);
+  if (substituta) {
+    const kits = await consumoDosKits(c.env);
+    for (const i of itens) {
+      const s = await saldoDoMonte(c.env, kits, i);
+      if (i.qtd > s.entradas - s.saidas) return c.json({ error: "sem_estoque_para_substituir", msg: `${i.modelo || i.sku} · ${i.cor.toUpperCase()}: só há ${Math.max(0, s.entradas - s.saidas)} no estoque com entrada por etiqueta.` }, 400);
+    }
+  }
+  const stmts = itens.flatMap((i) => Array.from({ length: i.qtd }, () => c.env.DB.prepare(
+    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta) VALUES (?,?,?,?,?,?,?) RETURNING numero"
+  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id, substituta)));
+  const res = await c.env.DB.batch<{ numero: number }>(stmts);
+  return c.json({ ok: true, codigos: res.map((r) => codigoEtiqueta(Number(r.results[0].numero))) });
+});
+
+// Leitura de uma etiqueta: de que produto é e se já deu entrada.
+reposicao.get("/etiquetas/:codigo", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const n = numeroEtiqueta(c.req.param("codigo"));
+  const e = n == null ? null : (await lerEtiquetas(c.env, [n])).get(n);
+  if (!e) return c.json({ ok: false, error: "nao_encontrada", msg: "Etiqueta não encontrada." }); // 200: a tela mostra o aviso
+  return c.json({ ok: true, codigo: codigoEtiqueta(e.numero), sku: e.sku, cor: e.cor, tamanho: e.tamanho, usada_em: e.usada_em, usada_por: e.usada_por });
 });
 
 // ── DETALHE de um lote de lançamento — pra CONFERIR o que tem no Pedido de Compra ────────────
@@ -341,6 +396,7 @@ reposicao.post("/criar", async (c) => {
     let cod_cor: number | null = null;
     const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
     if (cor && cor.numero != null) cod_cor = Number(cor.numero);
+    if (cod_cor == null && isKit) cod_cor = await corNasPecas(c.env, ref, corNome); // cor nova só nas peças do kit
     if (cod_cor == null) { erros.push(`Cor "${corNome || "(vazia)"}" do produto ${ref} não encontrada.`); continue; }
 
     if (isKit) {
