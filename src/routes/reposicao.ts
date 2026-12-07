@@ -229,17 +229,20 @@ reposicao.get("/catalogo", async (c) => {
     if (cod && med && norm(med) !== cod && !medidaDoCodigo.has(cod)) medidaDoCodigo.set(cod, med);
   }
   const refComEstoque = new Set<string>((estRows.results || []).map((e) => up(e.ref)));
-  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && !/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
+  const ehKitEdCapa = (r: unknown) => /^ED\d+-KC\d+$/i.test(String(r || "").trim()); // KIT de CAPAS da Edição Limitada (ex.: ED9901-KC01): dá entrada com a medida do kit; o kit com enchimento (-KA) nunca
+  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && (ehKitEdCapa(p.ref) || (!/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())))); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
   // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
   // (CAPA 45X45, ALMOFADA 50X50…) que existem no Syntech. Junta os códigos ED pelo nome sem a palavra do tipo.
   const edModelos = new Map<string, Prod>();
   for (const p of edProds) {
     const ref = String(p.ref || "").trim();
     const nome = String(p.nome || ref).trim();
-    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
-    const tipoPeca = mt ? mt[1].toUpperCase() : "";
+    const kitEd = ehKitEdCapa(ref);
+    const mk = kitEd ? nome.match(/^KITS?\s+(\S+)\s*(.*)$/i) : null; // kit: 1ª palavra = modelo, o resto = medida do kit
+    const mt = kitEd ? null : nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
+    const tipoPeca = kitEd ? "KIT" : (mt ? mt[1].toUpperCase() : "");
     if (tipoPeca === "ALMOFADA" || /-A$/i.test(ref)) continue; // almofada NUNCA dá entrada (igual à Pronta Entrega): repõe só capa e peseira
-    const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
+    const modeloNome = (mk ? mk[1] : (mt ? mt[2] : nome)).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
     const cores = parseJsonArr<CorErp>(p.cores);
     if (!tams.length || !cores.length) continue;
@@ -251,7 +254,7 @@ reposicao.get("/catalogo", async (c) => {
         // Peça ED cujo cadastro só traz o CÓDIGO no lugar da medida (ex.: peseira "2P"): usa a medida real desse mesmo código nas outras peças do Syntech (2P = 70X220).
         if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        return { sku: ref, tipo: "avulso" as const, label: tipoPeca ? tipoPeca + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+        return { sku: ref, tipo: "avulso" as const, label: kitEd ? ("KIT " + ((mk && mk[2]) || medida)).trim() : (tipoPeca ? tipoPeca + " " + medida : medida), sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
       }).filter((it) => it.codigo && (it.saldo !== null || !refComEstoque.has(up(ref)))); // SÓ o que o Syntech tem cadastrado (cor × tamanho com registro de estoque); produto recém-cadastrado, ainda sem nenhum registro de estoque, mostra o cadastro dele
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
