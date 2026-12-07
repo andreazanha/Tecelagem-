@@ -1,21 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Prestador, type SetorRow } from "../api";
 import type { Usuario } from "../auth";
-import { CATEGORIAS_FUNCAO, TODAS_FUNCOES, TELAS_GERAIS, SETOR_PAGINAS } from "../permissoes";
+import { dialog } from "../ds/dialog";
+import { CATEGORIAS_FUNCAO, TODAS_FUNCOES, TELAS_GERAIS, TELAS_POR_MENU, FUNCOES_SENSIVEIS, SETOR_PAGINAS } from "../permissoes";
 
-// ── Tela ACESSOS (Gestão) ─────────────────────────────────────────────────────
-// Navegação progressiva: nav interna (Usuários / Prestadores / Setores) → lista limpa → clique
-// abre um painel lateral com os detalhes/edição. Reaproveita 100% os endpoints existentes
-// (/api/usuarios, /api/setores + /acesso, /api/prestadores) e o catálogo real de permissões.
+// ── Tela USUÁRIOS E ACESSOS (Gestão) — visual do Design System ────────────────────────────────
+// Abas horizontais (Usuários / Prestadores / Setores) + janela interna de configuração com abas.
+// Só aparência e organização: reaproveita os MESMOS endpoints (/api/usuarios, /api/setores + /acesso,
+// /api/prestadores) e o catálogo real de permissões. Nenhuma regra de acesso foi alterada.
 
 type Sec = "usuarios" | "prestadores" | "setores";
 
-// Toggle no padrão do sistema (classe .sw já existe).
-function Sw({ on, onClick, titulo }: { on: boolean; onClick: () => void; titulo?: string }) {
-  return <button type="button" className={"sw" + (on ? " on" : " off")} onClick={onClick} title={titulo} aria-pressed={on} />;
-}
+const Ico = {
+  search: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg>,
+  x: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>,
+  more: <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" /></svg>,
+  plus: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
+  chev: (open: boolean) => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" style={{ transform: open ? "rotate(90deg)" : "none", transition: "transform .1s" }}><path d="m9 6 6 6-6 6" /></svg>,
+};
 
-// UTC do banco → "dd/mm HH:MM" (Brasília, UTC-3).
+// UTC do banco → "dd/mm/aaaa HH:MM" (Brasília, UTC-3).
 function fmtAcesso(s?: string | null): string {
   if (!s) return "—";
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -24,13 +28,24 @@ function fmtAcesso(s?: string | null): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const hoje = new Date();
   const mesmoDia = d.getDate() === hoje.getDate() && d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear();
-  const dia = mesmoDia ? "Hoje" : `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
-  return `${dia} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${mesmoDia ? "Hoje" : `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function Chk({ on, onClick, disabled, titulo }: { on: boolean; onClick?: () => void; disabled?: boolean; titulo?: string }) {
+  return <button type="button" className={"ds-chk" + (on ? " ds-on" : "")} onClick={onClick} disabled={disabled} title={titulo} aria-pressed={on} />;
+}
+
+// Janela interna ampla (~90%), cabeçalho e rodapé fixos, rolagem só no conteúdo.
+function Janela({ children, onFechar }: { children: React.ReactNode; onFechar: () => void }) {
+  return (
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="ds-win acx-win" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>{children}</div>
+    </div>
+  );
 }
 
 export function Acessos() {
   const [sec, setSec] = useState<Sec>(() => (localStorage.getItem("acessos-sec") as Sec) || "usuarios");
-  const [full, setFull] = useState(false); // edição em tela cheia (esconde nav + lista)
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [prestadores, setPrestadores] = useState<Prestador[]>([]);
   const [setores, setSetores] = useState<SetorRow[]>([]);
@@ -41,122 +56,132 @@ export function Acessos() {
   useEffect(() => { carregarUsuarios(); carregarPrestadores(); carregarSetores(); }, []);
   useEffect(() => { localStorage.setItem("acessos-sec", sec); }, [sec]);
 
-  const NAV: { id: Sec; icon: string; label: string; count: number }[] = [
-    { id: "usuarios", icon: "👥", label: "Usuários", count: usuarios.length },
-    { id: "prestadores", icon: "🧵", label: "Prestadores", count: prestadores.length },
-    { id: "setores", icon: "🏢", label: "Setores", count: setores.filter((s) => s.ativo).length },
+  const ABAS: { id: Sec; label: string; n: number }[] = [
+    { id: "usuarios", label: "Usuários", n: usuarios.length },
+    { id: "prestadores", label: "Prestadores", n: prestadores.length },
+    { id: "setores", label: "Setores", n: setores.filter((s) => s.ativo).length },
   ];
 
   return (
-    <>
-      <div className="page-head">
+    <div className="acx">
+      <div className="ds-pagehd">
         <div>
-          <h1>Acessos</h1>
-          <div className="breadcrumb">Gestão › Usuários e acessos</div>
+          <h1 className="ds-title">Usuários e acessos</h1>
+          <div className="ds-crumb">Gestão › Usuários e acessos</div>
         </div>
       </div>
-
-      <div className={"acs-wrap" + (full ? " full" : "")}>
-        {!full && (
-          <aside className="acs-side">
-            {NAV.map((n) => (
-              <button key={n.id} className={"acs-si" + (sec === n.id ? " on" : "")} onClick={() => setSec(n.id)}>
-                <span className="acs-si-ic">{n.icon}</span>
-                <span className="acs-si-lb">{n.label}</span>
-                <span className="acs-si-cnt">{n.count}</span>
-              </button>
-            ))}
-          </aside>
-        )}
-
-        {sec === "usuarios" && <SecUsuarios usuarios={usuarios} setores={setores} onReload={carregarUsuarios} onFull={setFull} />}
-        {sec === "prestadores" && <SecPrestadores prestadores={prestadores} setores={setores} onReload={carregarPrestadores} />}
-        {sec === "setores" && <SecSetores setores={setores} onReload={() => { carregarSetores(); carregarPrestadores(); }} />}
+      <div className="acx-abas">
+        {ABAS.map((a) => (
+          <button key={a.id} className={"acx-aba" + (sec === a.id ? " ds-on" : "")} onClick={() => setSec(a.id)}>{a.label}<span className="acx-n">{a.n}</span></button>
+        ))}
       </div>
-    </>
+      {sec === "usuarios" && <SecUsuarios usuarios={usuarios} setores={setores} onReload={carregarUsuarios} />}
+      {sec === "prestadores" && <SecPrestadores prestadores={prestadores} setores={setores} onReload={carregarPrestadores} />}
+      {sec === "setores" && <SecSetores setores={setores} onReload={() => { carregarSetores(); carregarPrestadores(); }} />}
+    </div>
   );
 }
 
 // ── USUÁRIOS ───────────────────────────────────────────────────────────────────
 type AcessoMap = Record<string, { ver: boolean; editar: boolean }>;
+type Aba = "dados" | "setores" | "telas" | "funcoes" | "seguranca" | "historico";
 
-function SecUsuarios({ usuarios, setores, onReload, onFull }: { usuarios: Usuario[]; setores: SetorRow[]; onReload: () => void; onFull: (v: boolean) => void }) {
+function tipoAcesso(u: Usuario): string {
+  if (u.admin) return "Administrador";
+  if (!u.perm_configurado) return "Não configurado (acesso antigo)";
+  return "Por setor, telas e funções";
+}
+
+function SecUsuarios({ usuarios, setores, onReload }: { usuarios: Usuario[]; setores: SetorRow[]; onReload: () => void }) {
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<"todos" | "ativos" | "inativos">("todos");
-  const [sel, setSel] = useState<Usuario | null>(null);   // usuário aberto em tela cheia (null = lista)
-  const [novo, setNovo] = useState(false);
+  const [fSetor, setFSetor] = useState("");
+  const [fSit, setFSit] = useState<"" | "ativos" | "inativos" | "admin">("");
+  const [aberto, setAberto] = useState<{ u: Usuario; novo: boolean; aba: Aba; copiar?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
 
   const setoresAtivos = useMemo(() => setores.filter((s) => s.ativo), [setores]);
   const nomeSetor = (id?: string | null) => setores.find((s) => s.id === id)?.nome || (id || "—");
 
+  useEffect(() => {
+    if (!menu) return;
+    const f = () => setMenu(null);
+    window.addEventListener("mousedown", f); window.addEventListener("scroll", f, true);
+    return () => { window.removeEventListener("mousedown", f); window.removeEventListener("scroll", f, true); };
+  }, [menu]);
+
+  const total = usuarios.length;
+  const ativos = usuarios.filter((u) => !u.bloqueado).length;
+  const admins = usuarios.filter((u) => u.admin).length;
+
   const lista = usuarios
-    .filter((u) => (filtro === "todos" ? true : filtro === "ativos" ? !u.bloqueado : !!u.bloqueado))
+    .filter((u) => (fSit === "" ? true : fSit === "ativos" ? !u.bloqueado : fSit === "inativos" ? !!u.bloqueado : !!u.admin))
+    .filter((u) => !fSetor || u.setor_principal === fSetor)
     .filter((u) => {
       const q = busca.trim().toLowerCase();
       return !q || u.nome.toLowerCase().includes(q) || u.usuario.toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q);
     });
 
-  function abrir(u: Usuario) { setNovo(false); setSel(u); onFull(true); }
-  function abrirNovo() { setNovo(true); setSel({ id: "", nome: "", usuario: "", admin: false, paginas: [] } as Usuario); onFull(true); }
-  function fechar() { setSel(null); setNovo(false); onFull(false); }
+  const abrir = (u: Usuario, aba: Aba = "dados", copiar = false) => setAberto({ u, novo: false, aba, copiar });
+  const abrirNovo = () => setAberto({ u: { id: "", nome: "", usuario: "", admin: false, paginas: [] } as Usuario, novo: true, aba: "dados" });
 
   async function inativar(u: Usuario) {
     const vai = !u.bloqueado;
-    if (vai && !confirm(`Inativar ${u.nome}? A pessoa é deslogada na hora e não entra mais (o cadastro e o histórico ficam salvos).`)) return;
-    try { await api.bloquearUsuario(u.id, vai); onReload(); } catch (e) { alert((e as Error).message); }
+    if (vai && !(await dialog.confirmar({ titulo: `Inativar ${u.nome}?`, texto: "A pessoa é deslogada na hora e não entra mais. O cadastro e o histórico ficam salvos.", okLabel: "Inativar", perigo: true }))) return;
+    try { await api.bloquearUsuario(u.id, vai); onReload(); } catch (e) { dialog.erro("Não consegui alterar o acesso.", (e as Error).message); }
   }
   async function remover(u: Usuario) {
-    if (!confirm(`Remover ${u.nome} de vez? (o histórico de ações permanece)`)) return;
-    try { await api.removerUsuario(u.id); onReload(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmar({ titulo: `Remover ${u.nome}?`, texto: "A conta é apagada de vez (o histórico de ações permanece). Se só quer impedir o acesso, use Inativar.", okLabel: "Remover", perigo: true }))) return;
+    try { await api.removerUsuario(u.id); onReload(); } catch (e) { dialog.erro("Não consegui remover.", (e as Error).message); }
+  }
+  async function resetar(u: Usuario) {
+    if (!(await dialog.confirmar({ titulo: `Redefinir a senha de ${u.nome}?`, texto: "No próximo login a pessoa digita só o usuário e o sistema pede para criar uma senha nova. As sessões abertas caem.", okLabel: "Redefinir" }))) return;
+    try { await api.resetarSenhaUsuario(u.id); dialog.sucesso("Senha redefinida.", `Peça para ${u.nome} entrar com o usuário dele para criar a nova senha.`); } catch (e) { dialog.erro("Não consegui redefinir.", (e as Error).message); }
   }
 
-  // Tela cheia: só o editor do usuário escolhido (lista e menu escondidos).
-  if (sel) {
-    return (
-      <PainelUsuario
-        key={sel.id || "novo"}
-        usuario={sel}
-        novo={novo}
-        setoresAtivos={setoresAtivos}
-        onFechar={fechar}
-        onSalvo={() => { fechar(); onReload(); }}
-      />
-    );
-  }
+  const menuU = menu ? usuarios.find((u) => u.id === menu.id) : null;
 
   return (
-    <main className="acs-main">
-      <div className="acs-bar">
-        <h2 className="acs-h2">Usuários</h2>
-        <div className="acs-search"><span>🔎</span><input placeholder="Buscar por nome, login ou e-mail…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
-        <div className="acs-seg">
-          {(["todos", "ativos", "inativos"] as const).map((f) => (
-            <button key={f} className={filtro === f ? "on" : ""} onClick={() => setFiltro(f)}>{f === "todos" ? "Todos" : f === "ativos" ? "Ativos" : "Inativos"}</button>
-          ))}
-        </div>
-        <button className="acs-new" onClick={abrirNovo}>＋ Novo usuário</button>
+    <>
+      <div className="ds-kpis acx-kpis">
+        {([
+          ["", "Total de usuários", total],
+          ["ativos", "Ativos", ativos],
+          ["inativos", "Inativos", total - ativos],
+          ["admin", "Administradores", admins],
+        ] as const).map(([k, rot, n]) => (
+          <button key={rot} className={"ds-kpi" + (fSit === k ? " ds-on" : "")} onClick={() => setFSit(k)}>
+            <div><div className="ds-kn">{n}</div><div className="ds-kl">{rot}</div></div>
+          </button>
+        ))}
       </div>
-      <div className="card">
-        <table className="table">
-          <thead><tr><th>Nome</th><th>Login</th><th>Setor principal</th><th>Status</th><th>Último acesso</th><th></th></tr></thead>
+
+      <div className="ds-toolbar">
+        <div className="ds-grow ds-search" style={{ alignSelf: "flex-end" }}>{Ico.search}<input style={{ width: "100%" }} placeholder="Buscar por nome, login ou e-mail" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="ds-field"><label>Setor</label>
+          <select value={fSetor} onChange={(e) => setFSetor(e.target.value)}><option value="">Todos os setores</option>{setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>
+        <div className="ds-field"><label>Situação</label>
+          <select value={fSit} onChange={(e) => setFSit(e.target.value as typeof fSit)}><option value="">Todas</option><option value="ativos">Ativos</option><option value="inativos">Inativos</option><option value="admin">Administradores</option></select></div>
+        <span className="ds-sp" />
+        <button className="ds-btn ds-pri" onClick={abrirNovo}>{Ico.plus} Novo usuário</button>
+      </div>
+
+      <div className="acx-tab">
+        <table>
+          <thead><tr><th>Nome</th><th>Login</th><th>Setor principal</th><th>Tipo de acesso</th><th>Status</th><th>Último acesso</th><th style={{ width: 150 }}>Ações</th></tr></thead>
           <tbody>
-            {lista.length === 0 && <tr><td colSpan={6} className="empty pad">Nenhum usuário.</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={7} className="ds-muted" style={{ padding: 18 }}>Nenhum usuário.</td></tr>}
             {lista.map((u) => (
-              <tr key={u.id} style={{ cursor: "pointer" }} onClick={() => abrir(u)}>
-                <td data-label="Nome"><div className="acs-nm">{u.nome}</div>{u.email && <div className="acs-sub">{u.email}</div>}</td>
-                <td data-label="Login">{u.usuario}</td>
-                <td data-label="Setor principal">{u.admin ? <span className="acs-sub">👑 Admin (tudo)</span> : u.setor_principal ? <span className="perm-tag">{nomeSetor(u.setor_principal)}</span> : <span className="acs-sub">—</span>}</td>
-                <td data-label="Status">{u.bloqueado ? <span className="st-off">🔒 inativo</span> : <span className="st-ok">● ativo</span>}</td>
-                <td data-label="Último acesso">{fmtAcesso(u.ultimo_acesso)}</td>
+              <tr key={u.id} className={u.bloqueado ? "acx-off" : ""} onDoubleClick={() => abrir(u)}>
+                <td><b>{u.nome}</b>{u.email && <div className="ds-muted acx-sm">{u.email}</div>}</td>
+                <td>{u.usuario}</td>
+                <td>{u.admin ? "—" : u.setor_principal ? nomeSetor(u.setor_principal) : "—"}</td>
+                <td>{u.admin ? <span className="acx-pill acx-am">Administrador</span> : tipoAcesso(u)}</td>
+                <td>{u.bloqueado ? <span className="acx-pill acx-rd">Inativo</span> : <span className="acx-pill acx-gr">Ativo</span>}</td>
+                <td>{fmtAcesso(u.ultimo_acesso)}</td>
                 <td>
-                  <div className="acs-rowacts">
-                    <button className="acs-rowbtn" onClick={(e) => { e.stopPropagation(); abrir(u); }}>✎ Configurar</button>
-                    {u.usuario !== "admin" && (
-                      <>
-                        <button className="acs-rowbtn warn" title={u.bloqueado ? "Reativar acesso" : "Inativar acesso"} onClick={(e) => { e.stopPropagation(); inativar(u); }}>{u.bloqueado ? "🔓 Reativar" : "🔒 Inativar"}</button>
-                        <button className="acs-rowbtn danger" title="Remover usuário" onClick={(e) => { e.stopPropagation(); remover(u); }}>✕</button>
-                      </>
-                    )}
+                  <div className="acx-acts">
+                    <button className="ds-btn ds-sm ds-sec" onClick={() => abrir(u)}>Configurar</button>
+                    <button className="ds-btn ds-sm ds-sec acx-ico" title="Mais ações" onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ id: u.id, x: Math.max(8, r.right - 250), y: Math.min(r.bottom + 4, window.innerHeight - 250) }); }}>{Ico.more}</button>
                   </div>
                 </td>
               </tr>
@@ -164,29 +189,64 @@ function SecUsuarios({ usuarios, setores, onReload, onFull }: { usuarios: Usuari
           </tbody>
         </table>
       </div>
-    </main>
+
+      {menu && menuU && (
+        <div className="acx-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
+          <button onClick={() => { setMenu(null); abrir(menuU); }}>Configurar usuário</button>
+          {!menuU.admin && <button onClick={() => { setMenu(null); abrir(menuU, "dados", true); }}>Copiar permissões de outro usuário…</button>}
+          {menuU.usuario !== "admin" && <button onClick={() => { setMenu(null); resetar(menuU); }}>Redefinir senha</button>}
+          {menuU.usuario !== "admin" && <button onClick={() => { setMenu(null); inativar(menuU); }}>{menuU.bloqueado ? "Reativar acesso" : "Inativar acesso"}</button>}
+          {menuU.usuario !== "admin" && <button className="acx-perigo" onClick={() => { setMenu(null); remover(menuU); }}>Remover usuário</button>}
+        </div>
+      )}
+
+      {aberto && (
+        <JanelaUsuario
+          key={aberto.u.id || "novo"}
+          usuario={aberto.u}
+          novo={aberto.novo}
+          abaInicial={aberto.aba}
+          abrirCopia={!!aberto.copiar}
+          usuarios={usuarios}
+          setores={setores}
+          setoresAtivos={setoresAtivos}
+          onFechar={() => setAberto(null)}
+          onSalvo={() => { setAberto(null); onReload(); }}
+        />
+      )}
+    </>
   );
 }
 
-function PainelUsuario({ usuario, novo, setoresAtivos, onFechar, onSalvo }: {
-  usuario: Usuario; novo: boolean; setoresAtivos: SetorRow[]; onFechar: () => void; onSalvo: () => void;
+// ── JANELA DE CONFIGURAÇÃO DO USUÁRIO ────────────────────────────────────────────────────────
+function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setores, setoresAtivos, onFechar, onSalvo }: {
+  usuario: Usuario; novo: boolean; abaInicial: Aba; abrirCopia: boolean; usuarios: Usuario[]; setores: SetorRow[]; setoresAtivos: SetorRow[]; onFechar: () => void; onSalvo: () => void;
 }) {
+  const [aba, setAba] = useState<Aba>(abaInicial);
   const [nome, setNome] = useState(usuario.nome || "");
   const [login, setLogin] = useState(usuario.usuario || "");
   const [email, setEmail] = useState(usuario.email || "");
-  const [senha, setSenha] = useState(usuario.senha || "");
   const [admin, setAdmin] = useState(!!usuario.admin);
   const [principal, setPrincipal] = useState(usuario.setor_principal || "");
   const [acesso, setAcesso] = useState<AcessoMap>({});
   const [gerais, setGerais] = useState<Set<string>>(new Set());
   const [funcoes, setFuncoes] = useState<Set<string>>(new Set());
-  const [catAberta, setCatAberta] = useState<Record<string, boolean>>({ pedidos: true });
   const [salvando, setSalvando] = useState(false);
-  const ehAdminFixo = usuario.usuario === "admin"; // não pode remover/bloquear
+  const [carregado, setCarregado] = useState(false);
+  const snap = useRef<string>("");
+  const ehAdminFixo = usuario.usuario === "admin";
+  const nomeSetor = (id?: string | null) => setores.find((s) => s.id === id)?.nome || (id || "—");
 
-  // Carrega o acesso salvo (ou pré-preenche legado, sem tirar acesso de ninguém).
+  const estadoAtual = () => JSON.stringify({ nome, login, email, admin, principal, acesso, g: [...gerais].sort(), f: [...funcoes].sort() });
+  const sujo = carregado && snap.current !== "" && snap.current !== estadoAtual();
+
+  // Carrega o acesso salvo (ou pré-preenche usuário antigo, sem tirar acesso de ninguém) — mesma regra de antes.
   useEffect(() => {
-    if (novo || !usuario.id) return;
+    if (novo || !usuario.id) {
+      snap.current = JSON.stringify({ nome: "", login: "", email: "", admin: false, principal: "", acesso: {}, g: [], f: [] });
+      setCarregado(true);
+      return;
+    }
     let vivo = true;
     (async () => {
       let a: { configurado: boolean; setor_principal: string | null; setores: { setor_id: string; ver: boolean; editar: boolean }[]; funcoes: string[] } | null = null;
@@ -195,11 +255,12 @@ function PainelUsuario({ usuario, novo, setoresAtivos, onFechar, onSalvo }: {
       const mapa: AcessoMap = {};
       const ger = new Set<string>();
       let fns = new Set<string>();
+      let princ = usuario.setor_principal || "";
       if (a && a.configurado) {
         for (const s of a.setores) mapa[s.setor_id] = { ver: s.ver, editar: s.editar };
         fns = new Set(a.funcoes);
         for (const k of usuario.paginas || []) if (TELAS_GERAIS.some((t) => t.key === k)) ger.add(k);
-        setPrincipal(a.setor_principal || "");
+        princ = a.setor_principal || "";
       } else {
         const pgs = new Set(usuario.paginas || []);
         for (const s of setoresAtivos) {
@@ -209,170 +270,324 @@ function PainelUsuario({ usuario, novo, setoresAtivos, onFechar, onSalvo }: {
         for (const k of pgs) if (TELAS_GERAIS.some((t) => t.key === k)) ger.add(k);
         fns = new Set(TODAS_FUNCOES);
       }
-      setAcesso(mapa); setGerais(ger); setFuncoes(fns);
+      setAcesso(mapa); setGerais(ger); setFuncoes(fns); setPrincipal(princ);
+      snap.current = JSON.stringify({ nome: usuario.nome || "", login: usuario.usuario || "", email: usuario.email || "", admin: !!usuario.admin, principal: princ, acesso: mapa, g: [...ger].sort(), f: [...fns].sort() });
+      setCarregado(true);
     })();
     return () => { vivo = false; };
   }, [usuario.id, novo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function setSetor(id: string, campo: "ver" | "editar", val: boolean) {
-    setAcesso((m) => {
-      const cur = m[id] || { ver: false, editar: false };
-      const next = { ...cur, [campo]: val };
-      if (campo === "ver" && !val) next.editar = false;
-      if (campo === "editar" && val) next.ver = true;
-      return { ...m, [id]: next };
-    });
+  async function fechar() {
+    if (sujo && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "Há alterações que ainda não foram salvas.", okLabel: "Sair sem salvar", perigo: true }))) return;
+    onFechar();
   }
-  const toggleGeral = (k: string) => setGerais((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  const toggleFuncao = (k: string) => setFuncoes((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  const marcarCategoria = (keys: string[], on: boolean) => setFuncoes((s) => { const n = new Set(s); keys.forEach((k) => (on ? n.add(k) : n.delete(k))); return n; });
+
+  async function marcarAdmin(v: boolean) {
+    if (v && !(await dialog.confirmar({ titulo: "Conceder acesso total de administrador?", texto: `${nome || "Esta pessoa"} poderá ver e fazer tudo no sistema, inclusive gerenciar usuários e acessos.`, okLabel: "Conceder", perigo: true }))) return;
+    setAdmin(v);
+  }
 
   async function salvar() {
-    if (!nome.trim() || !login.trim()) return alert("Informe nome e login.");
-    // Senha em branco é ok: a pessoa cria no 1º acesso.
+    if (!nome.trim() || !login.trim()) { setAba("dados"); return dialog.avisar("Informe nome e login."); }
     setSalvando(true);
     try {
-      const saved = await api.salvarUsuario({ id: usuario.id || undefined, nome: nome.trim(), usuario: login.trim(), senha: senha.trim() || undefined, admin, paginas: [], email: email.trim() || null });
+      // Senha nunca é tratada aqui: usuário novo cria a senha no primeiro acesso.
+      const saved = await api.salvarUsuario({ id: usuario.id || undefined, nome: nome.trim(), usuario: login.trim(), admin, paginas: [], email: email.trim() || null });
       const uid = saved.id || usuario.id;
       if (uid) {
         const setoresArr = Object.entries(acesso).filter(([, v]) => v.ver || v.editar).map(([setor_id, v]) => ({ setor_id, ver: v.ver, editar: v.editar }));
         await api.salvarAcessoUsuario(uid, { setor_principal: principal || null, setores: setoresArr, funcoes: [...funcoes], telas_gerais: [...gerais] });
       }
       onSalvo();
-    } catch (e) { alert((e as Error).message); } finally { setSalvando(false); }
+    } catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); } finally { setSalvando(false); }
   }
-  async function bloquear() {
-    if (ehAdminFixo) return alert("O usuário admin não pode ser bloqueado.");
-    const vai = !usuario.bloqueado;
-    if (vai && !confirm(`Inativar o acesso de ${usuario.nome}? Ele é deslogado na hora (o cadastro e o histórico continuam salvos).`)) return;
-    try { await api.bloquearUsuario(usuario.id, vai); onSalvo(); } catch (e) { alert((e as Error).message); }
+
+  async function acaoSeguranca(qual: "inativar" | "resetar" | "remover") {
+    if (!usuario.id) return;
+    try {
+      if (qual === "inativar") {
+        const vai = !usuario.bloqueado;
+        if (vai && !(await dialog.confirmar({ titulo: `Inativar ${usuario.nome}?`, texto: "A pessoa é deslogada na hora e não entra mais. O cadastro e o histórico ficam salvos.", okLabel: "Inativar", perigo: true }))) return;
+        await api.bloquearUsuario(usuario.id, vai); onSalvo();
+      } else if (qual === "resetar") {
+        if (!(await dialog.confirmar({ titulo: `Redefinir a senha de ${usuario.nome}?`, texto: "No próximo login a pessoa digita só o usuário e o sistema pede para criar uma senha nova. As sessões abertas caem.", okLabel: "Redefinir" }))) return;
+        await api.resetarSenhaUsuario(usuario.id);
+        await dialog.sucesso("Senha redefinida.", `Peça para ${usuario.nome} entrar com o usuário dele para criar a nova senha.`);
+      } else {
+        if (!(await dialog.confirmar({ titulo: `Remover ${usuario.nome}?`, texto: "A conta é apagada de vez (o histórico de ações permanece). Se só quer impedir o acesso, use Inativar.", okLabel: "Remover", perigo: true }))) return;
+        await api.removerUsuario(usuario.id); onSalvo();
+      }
+    } catch (e) { dialog.erro("Não consegui concluir.", (e as Error).message); }
   }
-  async function remover() {
-    if (ehAdminFixo) return alert("O usuário admin não pode ser removido.");
-    if (!confirm(`Remover ${usuario.nome}? (o histórico de ações permanece)`)) return;
-    try { await api.removerUsuario(usuario.id); onSalvo(); } catch (e) { alert((e as Error).message); }
-  }
-  async function resetarSenha() {
-    if (ehAdminFixo) return alert("O usuário admin não pode ser resetado.");
-    if (!usuario.id) return alert("Salve o usuário primeiro.");
-    if (!confirm(`Resetar a senha de ${usuario.nome}?\n\nNo próximo login ele digita só o USUÁRIO e o sistema pede pra CRIAR uma senha nova. As sessões abertas dele caem.`)) return;
-    try { await api.resetarSenhaUsuario(usuario.id); alert(`✅ Senha resetada. Peça pra ${usuario.nome} entrar com o usuário dele — o sistema vai pedir pra criar a nova senha.`); onSalvo(); } catch (e) { alert((e as Error).message); }
-  }
+
+  const ABAS: [Aba, string][] = [["dados", "Dados do usuário"], ["setores", "Acesso aos setores"], ["telas", "Acesso às telas"], ["funcoes", "Permissões por função"], ["seguranca", "Segurança"], ["historico", "Histórico"]];
+  const nSetores = Object.values(acesso).filter((v) => v.ver || v.editar).length;
 
   return (
-    <section className="acs-editor">
-      <div className="acs-eh">
-        <button className="acs-back" onClick={onFechar}>← Voltar</button>
-        <div className="acs-eh-tit"><span className="acs-eh-nome">{novo ? "Novo usuário" : nome || "—"}</span><span className="acs-eh-meta">{login || "login"}{!novo && (usuario.bloqueado ? " · Inativo" : " · Ativo")}</span></div>
-      </div>
-      <div className="acs-pb acs-eb">
-        <div className="acs-fld"><div className="acs-lb">Dados</div>
-          <div className="acs-two">
-            <input className="acs-inp" placeholder="Nome" value={nome} onChange={(e) => setNome(e.target.value)} />
-            <input className="acs-inp" placeholder="Login" value={login} onChange={(e) => setLogin(e.target.value)} />
-          </div>
-          <div className="acs-two" style={{ marginTop: 10 }}>
-            <input className="acs-inp" placeholder="E-mail (opcional)" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="acs-inp" placeholder={novo ? "Senha (em branco = a pessoa cria no 1º acesso)" : "Nova senha (em branco = manter)"} value={senha} onChange={(e) => setSenha(e.target.value)} />
-          </div>
-          <label className="acs-adm"><input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} /> 👑 Administrador (acesso total)</label>
+    <Janela onFechar={fechar}>
+      <div className="ds-win-t acx-t">
+        <div className="acx-tt">
+          <span className="ds-tt">{novo ? "Novo usuário" : nome || "—"}</span>
+          <span className="acx-sub">{novo ? "preencha os dados e as permissões" : `${login} · ${admin ? "Administrador" : principal ? nomeSetor(principal) : "sem setor principal"} · ${usuario.bloqueado ? "Inativo" : "Ativo"} · Último acesso ${fmtAcesso(usuario.ultimo_acesso)}`}</span>
         </div>
-
-        {admin ? (
-          <p className="muted" style={{ fontSize: 13 }}>👑 O administrador enxerga e executa <strong>tudo</strong> — setores, telas e funções. As permissões abaixo não se aplicam.</p>
-        ) : (
+        <span className="ds-mw"><button className="ds-wc ds-cl" onClick={fechar} title="Fechar">{Ico.x}</button></span>
+      </div>
+      <div className="ds-win-tabs">
+        {ABAS.map(([k, l]) => <button key={k} className={"ds-tab" + (aba === k ? " ds-on" : "")} onClick={() => setAba(k)}>{l}{k === "setores" && !admin ? ` (${nSetores})` : ""}</button>)}
+      </div>
+      <div className="ds-win-body acx-body">
+        {!carregado ? <div className="ds-muted">Carregando…</div> : (
           <>
-            <div className="acs-fld"><div className="acs-lb">Setor principal</div>
-              <select className="acs-inp" value={principal} onChange={(e) => setPrincipal(e.target.value)}>
-                <option value="">—</option>
-                {setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
-              </select>
-            </div>
-
-            <div className="acs-fld"><div className="acs-lb">Acesso aos setores</div>
-              <div className="perm-box">
-                <div className="perm-srow perm-srow-head"><span>Setor</span><span>Ver</span><span>Editar</span></div>
-                {setoresAtivos.map((s) => {
-                  const a = acesso[s.id] || { ver: false, editar: false };
-                  const ehPrinc = principal === s.id;
-                  return (
-                    <div key={s.id} className={"perm-srow" + (ehPrinc ? " princ" : "")}>
-                      <span className="perm-sname">{s.nome}{ehPrinc && <span className="perm-badge">PRINCIPAL</span>}</span>
-                      <span className="perm-tog"><Sw on={a.ver} onClick={() => setSetor(s.id, "ver", !a.ver)} titulo="Visualizar" /></span>
-                      <span className="perm-tog"><Sw on={a.editar} onClick={() => setSetor(s.id, "editar", !a.editar)} titulo="Editar" /></span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="acs-fld"><div className="acs-lb">Outras telas (fora de um setor)</div>
-              <div className="perm-chips">
-                {TELAS_GERAIS.map((t) => (
-                  <label key={t.key} className={"perm-chip" + (gerais.has(t.key) ? " on" : "")}>
-                    <input type="checkbox" checked={gerais.has(t.key)} onChange={() => toggleGeral(t.key)} />
-                    {t.tv ? "📺 " : ""}{t.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="acs-fld">
-              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <div className="acs-lb" style={{ margin: 0 }}>Funções permitidas</div>
-                <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                  <button type="button" className="btn btn-soft" style={{ padding: "3px 9px", fontSize: 11 }} onClick={() => setFuncoes(new Set(TODAS_FUNCOES))}>Marcar tudo</button>
-                  <button type="button" className="btn btn-soft" style={{ padding: "3px 9px", fontSize: 11 }} onClick={() => setFuncoes(new Set())}>Limpar</button>
-                </div>
-              </div>
-              <div className="acs-fngrid">
-                {CATEGORIAS_FUNCAO.map((cat) => {
-                  const keys = cat.funcoes.map((f) => f.key);
-                  const marc = keys.filter((k) => funcoes.has(k)).length;
-                  const todos = marc === keys.length;
-                  const open = !!catAberta[cat.id];
-                  return (
-                    <div key={cat.id} className="perm-acc">
-                      <button type="button" className="perm-acc-head" onClick={() => setCatAberta((c) => ({ ...c, [cat.id]: !c[cat.id] }))}>
-                        <span className="perm-acc-ic">{cat.icon}</span>
-                        <span className="perm-acc-tt">{cat.titulo}</span>
-                        <span className={"perm-acc-count" + (marc ? " has" : "")}>{marc} / {keys.length}</span>
-                        <span className="perm-acc-arrow">{open ? "▲" : "▼"}</span>
-                      </button>
-                      {open && (
-                        <div className="perm-acc-body">
-                          <label className="perm-marcar"><input type="checkbox" checked={todos} onChange={() => marcarCategoria(keys, !todos)} /><strong>Marcar todos de {cat.titulo}</strong></label>
-                          <div className="perm-fgrid">
-                            {cat.funcoes.map((f) => (
-                              <div key={f.key} className="perm-fn">
-                                <Sw on={funcoes.has(f.key)} onClick={() => toggleFuncao(f.key)} titulo={f.label} />
-                                <span><span className="perm-fn-nome">{f.label}</span>{f.desc && <span className="perm-fn-desc"> — {f.desc}</span>}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            {aba === "dados" && <AbaDados {...{ nome, setNome, login, setLogin, email, setEmail, admin, marcarAdmin, principal, setPrincipal, setoresAtivos, usuario, novo, ehAdminFixo }}
+              usuarios={usuarios} abrirCopia={abrirCopia}
+              onCopiar={(c) => { setAcesso(c.acesso); setGerais(c.gerais); setFuncoes(c.funcoes); setPrincipal(c.principal || principal); }} />}
+            {aba === "setores" && <AbaSetores admin={admin} setoresAtivos={setoresAtivos} acesso={acesso} setAcesso={setAcesso} principal={principal} />}
+            {aba === "telas" && <AbaTelas admin={admin} setoresAtivos={setoresAtivos} acesso={acesso} gerais={gerais} setGerais={setGerais} />}
+            {aba === "funcoes" && <AbaFuncoes admin={admin} funcoes={funcoes} setFuncoes={setFuncoes} />}
+            {aba === "seguranca" && <AbaSeguranca usuario={usuario} novo={novo} ehAdminFixo={ehAdminFixo} onAcao={acaoSeguranca} />}
+            {aba === "historico" && <div className="acx-vazio"><b>Histórico de alterações de acesso</b><p className="ds-muted">Chega na próxima etapa: vai registrar quem mudou o quê, e quando, sem nunca guardar senha. Enquanto isso, nada deixa de funcionar.</p></div>}
           </>
         )}
+      </div>
+      <div className="ds-win-foot acx-foot">
+        <span className="ds-muted acx-sm">{sujo ? "Há alterações não salvas (ficam guardadas ao trocar de aba)." : "Sem alterações pendentes."}</span>
+        <span className="ds-sp" />
+        <button className="ds-btn ds-sec" onClick={fechar} disabled={salvando}>Cancelar</button>
+        <button className="ds-btn ds-pri" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar alterações"}</button>
+      </div>
+    </Janela>
+  );
+}
 
-        {!novo && !ehAdminFixo && (
-          <div className="acs-fld" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn" onClick={bloquear}>{usuario.bloqueado ? "🔓 Reativar acesso" : "🔒 Inativar acesso"}</button>
-            <button className="btn" onClick={resetarSenha} title="A pessoa cria uma senha nova no próximo login">🔑 Resetar senha</button>
-            <button className="btn danger-btn" onClick={remover}>✕ Remover</button>
+function AbaDados(p: {
+  nome: string; setNome: (v: string) => void; login: string; setLogin: (v: string) => void; email: string; setEmail: (v: string) => void;
+  admin: boolean; marcarAdmin: (v: boolean) => void; principal: string; setPrincipal: (v: string) => void; setoresAtivos: SetorRow[];
+  usuario: Usuario; novo: boolean; ehAdminFixo: boolean; usuarios: Usuario[]; abrirCopia: boolean;
+  onCopiar: (c: { acesso: AcessoMap; gerais: Set<string>; funcoes: Set<string>; principal: string }) => void;
+}) {
+  const [origem, setOrigem] = useState("");
+  const [previa, setPrevia] = useState<{ nome: string; acesso: AcessoMap; gerais: Set<string>; funcoes: Set<string>; principal: string; configurado: boolean } | null>(null);
+  const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(false);
+  const candidatos = p.usuarios.filter((u) => u.id !== p.usuario.id && !u.admin && u.usuario !== "admin");
+
+  async function verPrevia() {
+    const u = p.usuarios.find((x) => x.id === origem);
+    if (!u) return;
+    setErro(""); setCarregando(true);
+    try {
+      const a = await api.obterAcessoUsuario(u.id);
+      const acesso: AcessoMap = {}; for (const s of a.setores) acesso[s.setor_id] = { ver: s.ver, editar: s.editar };
+      const gerais = new Set<string>((u.paginas || []).filter((k) => TELAS_GERAIS.some((t) => t.key === k)));
+      setPrevia({ nome: u.nome, acesso, gerais, funcoes: new Set(a.funcoes), principal: a.setor_principal || "", configurado: a.configurado });
+    } catch (e) { setErro((e as Error).message); } finally { setCarregando(false); }
+  }
+  const nSet = previa ? Object.values(previa.acesso).filter((v) => v.ver || v.editar).length : 0;
+
+  return (
+    <div className="acx-form">
+      <div className="acx-secl">Cadastro</div>
+      <div className="ds-fgrid ds-c3">
+        <div className="ds-field"><label>Nome completo</label><input value={p.nome} onChange={(e) => p.setNome(e.target.value)} /></div>
+        <div className="ds-field"><label>Login</label><input value={p.login} onChange={(e) => p.setLogin(e.target.value)} disabled={p.ehAdminFixo} /></div>
+        <div className="ds-field"><label>E-mail (opcional)</label><input value={p.email} onChange={(e) => p.setEmail(e.target.value)} /></div>
+        <div className="ds-field"><label>Setor principal</label>
+          <select value={p.principal} onChange={(e) => p.setPrincipal(e.target.value)} disabled={p.admin}><option value="">—</option>{p.setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>
+        <div className="ds-field"><label>Situação</label><input value={p.novo ? "Ativo (ao salvar)" : p.usuario.bloqueado ? "Inativo" : "Ativo"} disabled /></div>
+        <div className="ds-field"><label>Tipo de acesso</label><input value={p.admin ? "Administrador" : tipoAcesso(p.usuario)} disabled /></div>
+      </div>
+      <p className="ds-muted acx-sm">A situação e a senha são alteradas na aba Segurança. {p.novo && "Usuário novo cria a própria senha no primeiro acesso."}</p>
+
+      <div className="acx-secl">Administrador</div>
+      <label className="acx-lin"><Chk on={p.admin} onClick={() => !p.ehAdminFixo && p.marcarAdmin(!p.admin)} disabled={p.ehAdminFixo} /> <span><b>Administrador (acesso total)</b><span className="ds-muted"> — vê e faz tudo; as abas de setores, telas e funções não se aplicam. Pede confirmação ao conceder.</span></span></label>
+
+      {!p.admin && (
+        <>
+          <div className="acx-secl">Copiar permissões de outro usuário</div>
+          <div className="acx-lin" style={{ gap: 10, flexWrap: "wrap" }}>
+            <div className="ds-field" style={{ minWidth: 280 }}><select value={origem} onChange={(e) => { setOrigem(e.target.value); setPrevia(null); }} autoFocus={p.abrirCopia}><option value="">Escolher o usuário de origem…</option>{candidatos.map((u) => <option key={u.id} value={u.id}>{u.nome} ({u.usuario})</option>)}</select></div>
+            <button className="ds-btn ds-sec" disabled={!origem || carregando} onClick={verPrevia}>{carregando ? "Carregando…" : "Ver prévia"}</button>
           </div>
-        )}
+          {erro && <p className="acx-erro">{erro}</p>}
+          {previa && (
+            <div className="acx-previa">
+              {!previa.configurado ? <p>{previa.nome} ainda não tem permissões configuradas; não há o que copiar.</p> : (
+                <>
+                  <p><b>Prévia — o que será copiado de {previa.nome}:</b></p>
+                  <ul>
+                    <li>Setor principal: {previa.principal ? (p.setoresAtivos.find((s) => s.id === previa.principal)?.nome || previa.principal) : "nenhum"}</li>
+                    <li>Setores: {nSet} {nSet ? "— " + Object.entries(previa.acesso).filter(([, v]) => v.ver || v.editar).map(([id, v]) => `${p.setoresAtivos.find((s) => s.id === id)?.nome || id} (${v.editar ? "editar" : "ver"})`).join(", ") : ""}</li>
+                    <li>Telas avulsas: {previa.gerais.size}</li>
+                    <li>Funções: {previa.funcoes.size} de {TODAS_FUNCOES.length}</li>
+                  </ul>
+                  <p className="ds-muted acx-sm">Só permissões. Senha, login, e-mail e privilégio de administrador nunca são copiados. Isto só preenche o formulário; nada é gravado até você clicar em Salvar alterações.</p>
+                  <button className="ds-btn ds-pri ds-sm" onClick={() => { p.onCopiar({ acesso: previa.acesso, gerais: previa.gerais, funcoes: previa.funcoes, principal: previa.principal }); setPrevia(null); setOrigem(""); dialog.sucesso("Permissões aplicadas ao formulário.", "Revise as abas e clique em Salvar alterações."); }}>Aplicar ao formulário</button>
+                </>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function AbaSetores({ admin, setoresAtivos, acesso, setAcesso, principal }: { admin: boolean; setoresAtivos: SetorRow[]; acesso: AcessoMap; setAcesso: (f: (m: AcessoMap) => AcessoMap) => void; principal: string }) {
+  const [busca, setBusca] = useState("");
+  if (admin) return <div className="acx-vazio">O administrador tem acesso a todos os setores. Esta aba não se aplica.</div>;
+  const set = (id: string, campo: "ver" | "editar", val: boolean) => setAcesso((m) => {
+    const cur = m[id] || { ver: false, editar: false };
+    const next = { ...cur, [campo]: val };
+    if (campo === "ver" && !val) next.editar = false;     // sem ver não edita
+    if (campo === "editar" && val) next.ver = true;       // editar exige ver (mostrado na nota abaixo)
+    return { ...m, [id]: next };
+  });
+  const todos = (campo: "ver" | "editar", val: boolean) => setAcesso((m) => {
+    const n = { ...m };
+    for (const s of setoresAtivos) { const cur = n[s.id] || { ver: false, editar: false }; const nx = { ...cur, [campo]: val }; if (campo === "ver" && !val) nx.editar = false; if (campo === "editar" && val) nx.ver = true; n[s.id] = nx; }
+    return n;
+  });
+  const lista = setoresAtivos.filter((s) => !busca.trim() || s.nome.toLowerCase().includes(busca.trim().toLowerCase()));
+  const aut = Object.values(acesso).filter((v) => v.ver || v.editar).length;
+  return (
+    <div>
+      <div className="acx-barra">
+        <div className="ds-search">{Ico.search}<input placeholder="Buscar setor" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => todos("ver", true)}>Visualizar: todos</button>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => todos("editar", true)}>Editar: todos</button>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => setAcesso(() => ({}))}>Limpar seleção</button>
+        <span className="ds-sp" /><b>{aut} de {setoresAtivos.length} setores autorizados</b>
       </div>
-      <div className="acs-foot">
-        <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-        <button className="btn btn-primary" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar alterações"}</button>
+      <div className="acx-tab" style={{ maxWidth: 760 }}>
+        <table>
+          <thead><tr><th>Setor</th><th style={{ width: 120, textAlign: "center" }}>Visualizar</th><th style={{ width: 120, textAlign: "center" }}>Editar</th></tr></thead>
+          <tbody>{lista.map((s) => { const a = acesso[s.id] || { ver: false, editar: false }; return (
+            <tr key={s.id}><td>{s.nome}{principal === s.id && <span className="ds-tag">Principal</span>}</td>
+              <td style={{ textAlign: "center" }}><Chk on={a.ver} onClick={() => set(s.id, "ver", !a.ver)} titulo="Visualizar" /></td>
+              <td style={{ textAlign: "center" }}><Chk on={a.editar} onClick={() => set(s.id, "editar", !a.editar)} titulo="Editar" /></td></tr>); })}</tbody>
+        </table>
       </div>
-    </section>
+      <p className="ds-muted acx-sm">Marcar Editar marca Visualizar junto (editar exige poder ver). Desmarcar Visualizar desmarca Editar. Nada além disso é concedido.</p>
+    </div>
+  );
+}
+
+function AbaTelas({ admin, setoresAtivos, acesso, gerais, setGerais }: { admin: boolean; setoresAtivos: SetorRow[]; acesso: AcessoMap; gerais: Set<string>; setGerais: (f: (s: Set<string>) => Set<string>) => void }) {
+  const [busca, setBusca] = useState("");
+  const [so, setSo] = useState(false);
+  const [aberto, setAberto] = useState<Record<string, boolean>>({ producao: true });
+  if (admin) return <div className="acx-vazio">O administrador enxerga todas as telas. Esta aba não se aplica.</div>;
+  const setorNome = (id: string) => setoresAtivos.find((s) => s.id === id)?.nome || id;
+  // Tela que vem do setor: marcada quando o acesso ao setor tem "Visualizar".
+  const marcada = (t: { key: string; setor?: string }) => t.setor ? !!acesso[t.setor]?.ver : gerais.has(t.key);
+  const alterna = (k: string) => setGerais((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const q = busca.trim().toLowerCase();
+  const grupos = TELAS_POR_MENU.map((g) => ({
+    ...g,
+    vis: g.telas.filter((t) => (!q || (t.label + " " + (t.abre || "") + " " + g.titulo).toLowerCase().includes(q)) && (!so || marcada(t))),
+  })).filter((g) => g.vis.length > 0);
+  const totalMarc = TELAS_POR_MENU.flatMap((g) => g.telas).filter(marcada).length;
+  const totalTelas = TELAS_POR_MENU.reduce((n, g) => n + g.telas.length, 0);
+  const marcarGrupo = (g: typeof TELAS_POR_MENU[number], on: boolean) => setGerais((s) => { const n = new Set(s); g.telas.filter((t) => !t.setor).forEach((t) => (on ? n.add(t.key) : n.delete(t.key))); return n; });
+  return (
+    <div>
+      <div className="acx-barra">
+        <div className="ds-search">{Ico.search}<input placeholder="Buscar tela" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => setAberto(Object.fromEntries(TELAS_POR_MENU.map((g) => [g.id, true])))}>Expandir todos</button>
+        <button className="ds-btn ds-sm ds-sec" onClick={() => setAberto({})}>Recolher todos</button>
+        <label className="acx-lin"><Chk on={so} onClick={() => setSo(!so)} /> Só autorizadas</label>
+        <span className="ds-sp" /><b>{totalMarc} de {totalTelas} telas autorizadas</b>
+      </div>
+      <div className="acx-grid2">
+        {grupos.map((g) => {
+          const marc = g.telas.filter(marcada).length;
+          const open = !!aberto[g.id] || !!q;
+          return (
+            <div key={g.id} className="acx-grp">
+              <div className="acx-gh" onClick={() => setAberto((a) => ({ ...a, [g.id]: !a[g.id] }))}>
+                <span>{Ico.chev(open)} <b>{g.titulo}</b> <span className="acx-cnt">{marc} de {g.telas.length}</span></span>
+                <span className="acx-gac" onClick={(e) => e.stopPropagation()}>
+                  <button className="acx-link" onClick={() => marcarGrupo(g, true)}>Marcar todas</button>
+                  <button className="acx-link" onClick={() => marcarGrupo(g, false)}>Desmarcar</button>
+                </span>
+              </div>
+              {open && <div className="acx-gb">{g.vis.map((t) => (
+                <label key={t.key} className="acx-tl">
+                  <Chk on={marcada(t)} onClick={t.setor ? undefined : () => alterna(t.key)} disabled={!!t.setor} />
+                  <span><b>{t.label}</b>{t.setor && <span className="ds-tag">via setor {setorNome(t.setor)}</span>}{t.abre && <div className="ds-muted acx-sm">{t.abre}</div>}</span>
+                </label>))}</div>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="ds-muted acx-sm">Mesma ordem do menu do sistema. Telas marcadas "via setor" seguem o Visualizar da aba Acesso aos setores. Gestão e Configurações são exclusivas do administrador.</p>
+    </div>
+  );
+}
+
+function AbaFuncoes({ admin, funcoes, setFuncoes }: { admin: boolean; funcoes: Set<string>; setFuncoes: (f: (s: Set<string>) => Set<string>) => void }) {
+  const [cat, setCat] = useState(CATEGORIAS_FUNCAO[0].id);
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<"todas" | "sim" | "nao">("todas");
+  if (admin) return <div className="acx-vazio">O administrador executa todas as funções. Esta aba não se aplica.</div>;
+  const q = busca.trim().toLowerCase();
+  const c = CATEGORIAS_FUNCAO.find((x) => x.id === cat) || CATEGORIAS_FUNCAO[0];
+  const passa = (f: { key: string; label: string; desc?: string }) => (!q || (f.label + " " + (f.desc || "")).toLowerCase().includes(q)) && (filtro === "todas" || (filtro === "sim") === funcoes.has(f.key));
+  // Com busca, procura em todos os grupos.
+  const blocos = q ? CATEGORIAS_FUNCAO.map((g) => ({ g, fs: g.funcoes.filter(passa) })).filter((b) => b.fs.length) : [{ g: c, fs: c.funcoes.filter(passa) }];
+  const alterna = (k: string) => setFuncoes((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  async function marcarGrupo(keys: string[], on: boolean) {
+    if (on && keys.some((k) => FUNCOES_SENSIVEIS.has(k) && !funcoes.has(k))) {
+      const sens = keys.filter((k) => FUNCOES_SENSIVEIS.has(k));
+      if (!(await dialog.confirmar({ titulo: "Conceder funções sensíveis?", texto: `Marcar todas inclui ${sens.length} função(ões) sensível(is) (ex.: excluir pedido, ajustar estoque, administrar usuários). Confirme para continuar.`, okLabel: "Conceder todas", perigo: true }))) return;
+    }
+    setFuncoes((s) => { const n = new Set(s); keys.forEach((k) => (on ? n.add(k) : n.delete(k))); return n; });
+  }
+  const keysC = c.funcoes.map((f) => f.key);
+  return (
+    <div className="acx-split">
+      <div>
+        <div className="ds-search" style={{ marginBottom: 8 }}>{Ico.search}<input style={{ width: "100%" }} placeholder="Buscar função" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="acx-lst">{CATEGORIAS_FUNCAO.map((g) => { const m = g.funcoes.filter((f) => funcoes.has(f.key)).length; return (
+          <button key={g.id} className={cat === g.id && !q ? "ds-on" : ""} onClick={() => { setCat(g.id); setBusca(""); }}><span>{g.titulo}</span><span className="acx-cnt">{m}/{g.funcoes.length}</span></button>); })}</div>
+      </div>
+      <div>
+        <div className="acx-barra">
+          {!q && <><b style={{ fontSize: 14 }}>{c.titulo}</b><span className="acx-cnt">{keysC.filter((k) => funcoes.has(k)).length} de {keysC.length} concedidas</span></>}
+          {q && <b>Resultado da busca</b>}
+          <span className="ds-sp" />
+          {!q && <><button className="ds-btn ds-sm ds-sec" onClick={() => marcarGrupo(keysC, true)}>Marcar todas</button><button className="ds-btn ds-sm ds-sec" onClick={() => marcarGrupo(keysC, false)}>Desmarcar todas</button></>}
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value as typeof filtro)} style={{ height: 30 }}><option value="todas">Todas</option><option value="sim">Só concedidas</option><option value="nao">Só não concedidas</option></select>
+        </div>
+        {blocos.length === 0 && <p className="ds-muted">Nenhuma função encontrada.</p>}
+        {blocos.map(({ g, fs }) => (
+          <div key={g.id} className="acx-tab" style={{ marginBottom: 10 }}>
+            <table>
+              <thead><tr><th style={{ width: 44 }}></th><th>{q ? g.titulo + " — função" : "Função"}</th><th>O que permite</th></tr></thead>
+              <tbody>{fs.length === 0 && <tr><td colSpan={3} className="ds-muted">Nenhuma função neste filtro.</td></tr>}
+                {fs.map((f) => (
+                  <tr key={f.key}><td><Chk on={funcoes.has(f.key)} onClick={() => alterna(f.key)} /></td>
+                    <td>{f.label}{FUNCOES_SENSIVEIS.has(f.key) && <span className="acx-sens">sensível</span>}</td>
+                    <td className="ds-muted">{f.desc || ""}</td></tr>))}</tbody>
+            </table>
+          </div>
+        ))}
+        <p className="ds-muted acx-sm">Acesso à tela e permissão para agir dentro dela são coisas separadas. Estas funções são as que já existem no sistema; nada foi criado nem alterado.</p>
+      </div>
+    </div>
+  );
+}
+
+function AbaSeguranca({ usuario, novo, ehAdminFixo, onAcao }: { usuario: Usuario; novo: boolean; ehAdminFixo: boolean; onAcao: (q: "inativar" | "resetar" | "remover") => void }) {
+  if (novo) return <div className="acx-vazio">Salve o usuário primeiro. Depois ele terá as opções de segurança aqui.</div>;
+  if (ehAdminFixo) return <div className="acx-vazio">O usuário "admin" é a conta raiz: não pode ser inativado, removido nem ter a senha redefinida por aqui.</div>;
+  return (
+    <div className="ds-fgrid ds-c2" style={{ maxWidth: 940 }}>
+      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Senha</div><p>A senha nunca é exibida. O administrador só pode <b>redefinir</b>: a pessoa digita o usuário no próximo login e cria uma senha nova.</p><button className="ds-btn ds-sec" onClick={() => onAcao("resetar")}>Redefinir senha</button></div>
+      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Situação do acesso</div><p>{usuario.bloqueado ? "Acesso inativo: a pessoa não entra." : "Inativar impede novos acessos e derruba as sessões abertas. O cadastro e o histórico de produção ficam preservados."}</p><button className="ds-btn ds-sec" onClick={() => onAcao("inativar")}>{usuario.bloqueado ? "Reativar acesso" : "Inativar acesso"}</button></div>
+      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Sessões ativas</div><p className="ds-muted">Encerrar sessões à parte chega na próxima etapa. Hoje, inativar ou redefinir a senha já derruba as sessões.</p></div>
+      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Remoção</div><p>Apaga a conta de vez. Para quem já trabalhou no sistema, prefira Inativar.</p><button className="ds-btn ds-danger" onClick={() => onAcao("remover")}>Remover usuário</button></div>
+    </div>
   );
 }
 
@@ -381,60 +596,52 @@ const TIPOS_PRESTADOR = ["Costureira", "Tassel", "Terceirizado", "Prestador", "O
 
 function SecPrestadores({ prestadores, setores, onReload }: { prestadores: Prestador[]; setores: SetorRow[]; onReload: () => void }) {
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<"todos" | "ativos" | "inativos">("todos");
-  const [sel, setSel] = useState<Prestador | null>(null);
-  const [novo, setNovo] = useState(false);
+  const [fSit, setFSit] = useState<"" | "ativos" | "inativos">("");
+  const [fTipo, setFTipo] = useState("");
+  const [sel, setSel] = useState<{ p: Prestador; novo: boolean } | null>(null);
   const nomeSetor = (id?: string | null) => setores.find((s) => s.id === id)?.nome || (id || "—");
+  const ativos = prestadores.filter((p) => p.ativo !== false).length;
 
   const lista = prestadores
-    .filter((p) => (filtro === "todos" ? true : filtro === "ativos" ? p.ativo !== false : p.ativo === false))
-    .filter((p) => { const q = busca.trim().toLowerCase(); return !q || p.nome.toLowerCase().includes(q) || (p.tipo || "").toLowerCase().includes(q); });
-
-  function abrirNovo() { setNovo(true); setSel({ nome: "", tipo: "Costureira", ativo: true }); }
+    .filter((p) => (fSit === "" ? true : fSit === "ativos" ? p.ativo !== false : p.ativo === false))
+    .filter((p) => !fTipo || p.tipo === fTipo)
+    .filter((p) => { const q = busca.trim().toLowerCase(); return !q || p.nome.toLowerCase().includes(q) || (p.tipo || "").toLowerCase().includes(q) || (p.telefone || "").includes(q); });
 
   return (
     <>
-      <main className="acs-main">
-        <div className="acs-bar">
-          <h2 className="acs-h2">Prestadores de serviço</h2>
-          <div className="acs-search"><span>🔎</span><input placeholder="Buscar por nome ou tipo…" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
-          <div className="acs-seg">
-            {(["todos", "ativos", "inativos"] as const).map((f) => (
-              <button key={f} className={filtro === f ? "on" : ""} onClick={() => setFiltro(f)}>{f === "todos" ? "Todos" : f === "ativos" ? "Ativos" : "Inativos"}</button>
+      <div className="ds-kpis acx-kpis">
+        {([["", "Total de prestadores", prestadores.length], ["ativos", "Ativos", ativos], ["inativos", "Inativos", prestadores.length - ativos]] as const).map(([k, rot, n]) => (
+          <button key={rot} className={"ds-kpi" + (fSit === k ? " ds-on" : "")} onClick={() => setFSit(k)}><div><div className="ds-kn">{n}</div><div className="ds-kl">{rot}</div></div></button>
+        ))}
+      </div>
+      <div className="ds-toolbar">
+        <div className="ds-grow ds-search" style={{ alignSelf: "flex-end" }}>{Ico.search}<input style={{ width: "100%" }} placeholder="Buscar por nome, tipo ou telefone" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="ds-field"><label>Tipo</label><select value={fTipo} onChange={(e) => setFTipo(e.target.value)}><option value="">Todos</option>{TIPOS_PRESTADOR.map((t) => <option key={t}>{t}</option>)}</select></div>
+        <span className="ds-sp" />
+        <button className="ds-btn ds-pri" onClick={() => setSel({ p: { nome: "", tipo: "Costureira", ativo: true }, novo: true })}>{Ico.plus} Novo prestador</button>
+      </div>
+      <div className="acx-tab">
+        <table>
+          <thead><tr><th>Nome</th><th>Tipo</th><th>Setor</th><th>Telefone</th><th>Status</th><th style={{ width: 110 }}>Ações</th></tr></thead>
+          <tbody>
+            {lista.length === 0 && <tr><td colSpan={6} className="ds-muted" style={{ padding: 18 }}>Nenhum prestador.</td></tr>}
+            {lista.map((p) => (
+              <tr key={p.id || p.nome} className={p.ativo === false ? "acx-off" : ""} onDoubleClick={() => setSel({ p, novo: false })}>
+                <td><b>{p.nome}</b>{p.email && <div className="ds-muted acx-sm">{p.email}</div>}</td>
+                <td>{p.tipo || "—"}</td><td>{p.setor ? nomeSetor(p.setor) : "—"}</td><td>{p.telefone || "—"}</td>
+                <td>{p.ativo === false ? <span className="acx-pill acx-rd">Inativo</span> : <span className="acx-pill acx-gr">Ativo</span>}</td>
+                <td><button className="ds-btn ds-sm ds-sec" onClick={() => setSel({ p, novo: false })}>Editar</button></td>
+              </tr>
             ))}
-          </div>
-          <button className="acs-new" onClick={abrirNovo}>＋ Novo prestador</button>
-        </div>
-        <div className="card">
-          <table className="table">
-            <thead><tr><th>Nome</th><th>Tipo</th><th>Setor</th><th>Telefone</th><th>Status</th><th></th></tr></thead>
-            <tbody>
-              {lista.length === 0 && <tr><td colSpan={6} className="empty pad">Nenhum prestador.</td></tr>}
-              {lista.map((p) => (
-                <tr key={p.id || p.nome} className={sel?.id === p.id && !novo ? "acs-selrow" : ""} style={{ cursor: "pointer" }} onClick={() => { setNovo(false); setSel(p); }}>
-                  <td data-label="Nome"><div className="acs-nm">{p.nome}</div>{p.email && <div className="acs-sub">{p.email}</div>}</td>
-                  <td data-label="Tipo">{p.tipo ? <span className="perm-tag">{p.tipo}</span> : <span className="acs-sub">—</span>}</td>
-                  <td data-label="Setor">{p.setor ? nomeSetor(p.setor) : <span className="acs-sub">—</span>}</td>
-                  <td data-label="Telefone">{p.telefone || <span className="acs-sub">—</span>}</td>
-                  <td data-label="Status">{p.ativo === false ? <span className="st-off">🔒 inativo</span> : <span className="st-ok">● ativo</span>}</td>
-                  <td><button className="acs-rowbtn" onClick={(e) => { e.stopPropagation(); setNovo(false); setSel(p); }}>✎ Editar</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </main>
-
-      {sel && (
-        <PainelPrestador key={(sel.id || "novo") + (novo ? "-n" : "")} prestador={sel} novo={novo} setoresAtivos={setores.filter((s) => s.ativo)} onFechar={() => { setSel(null); setNovo(false); }} onSalvo={() => { setSel(null); setNovo(false); onReload(); }} />
-      )}
+          </tbody>
+        </table>
+      </div>
+      {sel && <JanelaPrestador key={(sel.p.id || "novo") + (sel.novo ? "n" : "")} prestador={sel.p} novo={sel.novo} setoresAtivos={setores.filter((s) => s.ativo)} onFechar={() => setSel(null)} onSalvo={() => { setSel(null); onReload(); }} />}
     </>
   );
 }
 
-function PainelPrestador({ prestador, novo, setoresAtivos, onFechar, onSalvo }: {
-  prestador: Prestador; novo: boolean; setoresAtivos: SetorRow[]; onFechar: () => void; onSalvo: () => void;
-}) {
+function JanelaPrestador({ prestador, novo, setoresAtivos, onFechar, onSalvo }: { prestador: Prestador; novo: boolean; setoresAtivos: SetorRow[]; onFechar: () => void; onSalvo: () => void }) {
   const [nome, setNome] = useState(prestador.nome || "");
   const [tipo, setTipo] = useState(prestador.tipo || "Costureira");
   const [telefone, setTelefone] = useState(prestador.telefone || "");
@@ -443,138 +650,121 @@ function PainelPrestador({ prestador, novo, setoresAtivos, onFechar, onSalvo }: 
   const [obs, setObs] = useState(prestador.obs || "");
   const [ativo, setAtivo] = useState(prestador.ativo !== false);
   const [salvando, setSalvando] = useState(false);
+  const ini = useRef(JSON.stringify([nome, tipo, telefone, email, setor, obs, ativo]));
+  const sujo = ini.current !== JSON.stringify([nome, tipo, telefone, email, setor, obs, ativo]);
 
+  async function fechar() {
+    if (sujo && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "Há alterações que ainda não foram salvas.", okLabel: "Sair sem salvar", perigo: true }))) return;
+    onFechar();
+  }
   async function salvar() {
-    if (!nome.trim()) return alert("Informe o nome.");
+    if (!nome.trim()) return dialog.avisar("Informe o nome.");
     setSalvando(true);
     try {
       await api.salvarPrestador({ id: prestador.id, nome: nome.trim(), tipo, telefone: telefone.trim() || null, email: email.trim() || null, setor: setor || null, obs: obs.trim() || null, ativo, pix: prestador.pix ?? null, cidade: prestador.cidade ?? null });
       onSalvo();
-    } catch (e) { alert((e as Error).message); } finally { setSalvando(false); }
+    } catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); } finally { setSalvando(false); }
   }
-  async function alternarAtivo() {
-    if (!prestador.id) return;
-    try { await api.ativarPrestador(prestador.id, !(prestador.ativo !== false)); onSalvo(); } catch (e) { alert((e as Error).message); }
-  }
-
   return (
-    <aside className="acs-panel">
-      <div className="acs-ph">
-        <div className="acs-ph-top">
-          <div><div className="acs-ph-nome">{novo ? "Novo prestador" : nome || "—"}</div><div className="acs-ph-meta">{tipo}{!novo && (prestador.ativo === false ? " · Inativo" : " · Ativo")}</div></div>
-          <button className="acs-x" onClick={onFechar}>✕</button>
+    <Janela onFechar={fechar}>
+      <div className="ds-win-t acx-t"><div className="acx-tt"><span className="ds-tt">{novo ? "Novo prestador" : nome || "—"}</span><span className="acx-sub">{tipo}{!novo && (prestador.ativo === false ? " · Inativo" : " · Ativo")}</span></div><span className="ds-mw"><button className="ds-wc ds-cl" onClick={fechar}>{Ico.x}</button></span></div>
+      <div className="ds-win-body acx-body">
+        <div className="ds-fgrid ds-c3" style={{ maxWidth: 1000 }}>
+          <div className="ds-field"><label>Nome</label><input value={nome} onChange={(e) => setNome(e.target.value)} /></div>
+          <div className="ds-field"><label>Tipo</label><select value={tipo} onChange={(e) => setTipo(e.target.value)}>{TIPOS_PRESTADOR.map((t) => <option key={t}>{t}</option>)}</select></div>
+          <div className="ds-field"><label>Setor relacionado</label><select value={setor} onChange={(e) => setSetor(e.target.value)}><option value="">—</option>{setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>
+          <div className="ds-field"><label>Telefone</label><input value={telefone} onChange={(e) => setTelefone(e.target.value)} /></div>
+          <div className="ds-field"><label>E-mail (opcional)</label><input value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <div className="ds-field"><label>Situação</label><select value={ativo ? "1" : "0"} onChange={(e) => setAtivo(e.target.value === "1")}><option value="1">Ativo (aparece nas operações)</option><option value="0">Inativo</option></select></div>
         </div>
+        <div className="ds-field" style={{ maxWidth: 1000, marginTop: 13 }}><label>Observações</label><textarea rows={3} value={obs} onChange={(e) => setObs(e.target.value)} /></div>
+        <p className="ds-muted acx-sm">"Costureira" e "Tassel" entram automaticamente nos romaneios e pagamentos correspondentes. Prestador inativo não some: só deixa de aparecer nas novas operações; o histórico fica.</p>
       </div>
-      <div className="acs-pb">
-        <div className="acs-fld"><div className="acs-lb">Dados</div>
-          <input className="acs-inp" placeholder="Nome" value={nome} onChange={(e) => setNome(e.target.value)} />
-          <div className="acs-two" style={{ marginTop: 10 }}>
-            <select className="acs-inp" value={tipo} onChange={(e) => setTipo(e.target.value)}>
-              {TIPOS_PRESTADOR.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <select className="acs-inp" value={setor} onChange={(e) => setSetor(e.target.value)}>
-              <option value="">Setor relacionado…</option>
-              {setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
-            </select>
-          </div>
-          <div className="acs-two" style={{ marginTop: 10 }}>
-            <input className="acs-inp" placeholder="Telefone" value={telefone} onChange={(e) => setTelefone(e.target.value)} />
-            <input className="acs-inp" placeholder="E-mail (opcional)" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <textarea className="acs-inp" placeholder="Observações" value={obs} onChange={(e) => setObs(e.target.value)} rows={3} style={{ marginTop: 10, resize: "vertical" }} />
-          <label className="acs-adm"><input type="checkbox" checked={ativo} onChange={(e) => setAtivo(e.target.checked)} /> Ativo (aparece nas operações)</label>
-          <p className="muted" style={{ fontSize: 12 }}>💡 "Costureira" e "Tassel" entram automaticamente nos romaneios e pagamentos correspondentes. Prestador inativo não some — só deixa de aparecer nas novas operações; o histórico fica.</p>
-        </div>
-        {!novo && prestador.id && (
-          <div className="acs-fld"><button className="btn" onClick={alternarAtivo}>{prestador.ativo === false ? "🔓 Reativar" : "🔒 Inativar"}</button></div>
-        )}
-      </div>
-      <div className="acs-foot">
-        <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-        <button className="btn btn-primary" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</button>
-      </div>
-    </aside>
+      <div className="ds-win-foot acx-foot"><span className="ds-muted acx-sm">{sujo ? "Há alterações não salvas." : "Sem alterações pendentes."}</span><span className="ds-sp" /><button className="ds-btn ds-sec" onClick={fechar} disabled={salvando}>Cancelar</button><button className="ds-btn ds-pri" onClick={salvar} disabled={salvando}>{salvando ? "Salvando…" : "Salvar alterações"}</button></div>
+    </Janela>
   );
 }
 
 // ── SETORES ────────────────────────────────────────────────────────────────────
 function SecSetores({ setores, onReload }: { setores: SetorRow[]; onReload: () => void }) {
-  const [sel, setSel] = useState<SetorRow | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
   const [novoNome, setNovoNome] = useState("");
-
-  // Mantém o painel em sincronia com os dados recém-carregados.
-  const selAtual = sel ? setores.find((s) => s.id === sel.id) || sel : null;
+  const [busca, setBusca] = useState("");
+  const [fSit, setFSit] = useState<"" | "ativos" | "inativos">("");
+  const selAtual = sel ? setores.find((s) => s.id === sel) || null : null;
+  const ativos = setores.filter((s) => s.ativo).length;
 
   async function criar() {
     const nome = novoNome.trim();
     if (!nome) return;
-    try { await api.salvarSetor({ nome }); setNovoNome(""); onReload(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarSetor({ nome }); setNovoNome(""); onReload(); } catch (e) { dialog.erro("Não consegui criar o setor.", (e as Error).message); }
   }
   async function ativar(s: SetorRow) {
-    try { await api.ativarSetor(s.id, !s.ativo); onReload(); } catch (e) { alert((e as Error).message); }
+    try { await api.ativarSetor(s.id, !s.ativo); onReload(); } catch (e) { dialog.erro("Não consegui alterar o setor.", (e as Error).message); }
   }
   async function excluir(s: SetorRow) {
-    if (s.usuarios > 0) return alert(`"${s.nome}" tem usuários vinculados. Setor com histórico não pode ser apagado — apenas desativado.`);
-    if (!confirm(`Excluir o setor "${s.nome}"?`)) return;
+    if (s.usuarios > 0) return dialog.avisar(`"${s.nome}" tem usuários vinculados.`, "Setor com histórico não pode ser apagado — apenas desativado.");
+    if (!(await dialog.confirmar({ titulo: `Excluir o setor "${s.nome}"?`, okLabel: "Excluir", perigo: true }))) return;
     try {
       const r = await api.excluirSetor(s.id);
-      if (r.error) return alert(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s). Desative em vez de apagar.` : r.error);
+      if (r.error) return dialog.erro(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s).` : r.error, r.desativar ? "Desative em vez de apagar." : undefined);
       setSel(null); onReload();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.erro("Não consegui excluir.", (e as Error).message); }
   }
+
+  const lista = setores
+    .filter((s) => (fSit === "" ? true : fSit === "ativos" ? s.ativo : !s.ativo))
+    .filter((s) => !busca.trim() || s.nome.toLowerCase().includes(busca.trim().toLowerCase()));
 
   return (
     <>
-      <main className="acs-main">
-        <div className="acs-bar">
-          <h2 className="acs-h2">Setores</h2>
-          <input className="acs-inp" style={{ maxWidth: 220 }} placeholder="Nome do novo setor" value={novoNome} onChange={(e) => setNovoNome(e.target.value)} onKeyDown={(e) => e.key === "Enter" && criar()} />
-          <button className="acs-new" onClick={criar}>＋ Novo setor</button>
-        </div>
-        <div className="acs-setgrid">
-          {setores.map((s) => (
-            <button key={s.id} className={"acs-setcard" + (selAtual?.id === s.id ? " on" : "") + (s.ativo ? "" : " off")} onClick={() => setSel(s)}>
-              <div className="acs-setname">{s.nome}{!s.ativo && <span className="st-off" style={{ marginLeft: 8 }}>inativo</span>}</div>
-              <div className="acs-setmeta">
-                <span>👥 {s.usuarios} usuário{s.usuarios === 1 ? "" : "s"}</span>
-                <span>🧵 {s.prestadores ?? 0} prestador{(s.prestadores ?? 0) === 1 ? "" : "es"}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      </main>
-
+      <div className="ds-kpis acx-kpis">
+        {([["", "Total de setores", setores.length], ["ativos", "Ativos", ativos], ["inativos", "Inativos", setores.length - ativos]] as const).map(([k, rot, n]) => (
+          <button key={rot} className={"ds-kpi" + (fSit === k ? " ds-on" : "")} onClick={() => setFSit(k)}><div><div className="ds-kn">{n}</div><div className="ds-kl">{rot}</div></div></button>
+        ))}
+      </div>
+      <div className="ds-toolbar">
+        <div className="ds-grow ds-search" style={{ alignSelf: "flex-end" }}>{Ico.search}<input style={{ width: "100%" }} placeholder="Buscar setor" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="ds-field"><label>Novo setor</label><input placeholder="Nome do novo setor" value={novoNome} onChange={(e) => setNovoNome(e.target.value)} onKeyDown={(e) => e.key === "Enter" && criar()} /></div>
+        <button className="ds-btn ds-pri" onClick={criar}>{Ico.plus} Criar setor</button>
+      </div>
+      <div className="acx-tab">
+        <table>
+          <thead><tr><th>Setor</th><th>Situação</th><th>Tela própria</th><th>Usuários</th><th>Prestadores</th><th style={{ width: 110 }}>Ações</th></tr></thead>
+          <tbody>
+            {lista.length === 0 && <tr><td colSpan={6} className="ds-muted" style={{ padding: 18 }}>Nenhum setor.</td></tr>}
+            {lista.map((s) => (
+              <tr key={s.id} className={s.ativo ? "" : "acx-off"} onDoubleClick={() => setSel(s.id)}>
+                <td><b>{s.nome}</b></td>
+                <td>{s.ativo ? <span className="acx-pill acx-gr">Ativo</span> : <span className="acx-pill acx-rd">Inativo</span>}</td>
+                <td>{s.temTela ? "Sim" : "Não"}</td><td>{s.usuarios}</td><td>{s.prestadores ?? 0}</td>
+                <td><button className="ds-btn ds-sm ds-sec" onClick={() => setSel(s.id)}>Configurar</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {selAtual && (
-        <aside className="acs-panel">
-          <div className="acs-ph">
-            <div className="acs-ph-top">
-              <div><div className="acs-ph-nome">{selAtual.nome}</div><div className="acs-ph-meta">{selAtual.ativo ? "Ativo" : "Inativo"}{selAtual.temTela ? " · com tela" : " · sem tela"}</div></div>
-              <button className="acs-x" onClick={() => setSel(null)}>✕</button>
+        <Janela onFechar={() => setSel(null)}>
+          <div className="ds-win-t acx-t"><div className="acx-tt"><span className="ds-tt">{selAtual.nome}</span><span className="acx-sub">{selAtual.ativo ? "Ativo" : "Inativo"}{selAtual.temTela ? " · com tela própria" : " · sem tela própria"}</span></div><span className="ds-mw"><button className="ds-wc ds-cl" onClick={() => setSel(null)}>{Ico.x}</button></span></div>
+          <div className="ds-win-body acx-body">
+            <div className="ds-fgrid ds-c3">
+              <PessoasBox titulo="Usuários do setor (principal)" nomes={selAtual.usuarios_principal_nomes || selAtual.usuarios_nomes || []} vazio="Ninguém tem este setor como principal." />
+              <PessoasBox titulo="Usuários com acesso (não é o principal)" nomes={selAtual.usuarios_acesso_nomes || []} vazio="Ninguém de fora com acesso." />
+              <PessoasBox titulo="Prestadores vinculados" nomes={selAtual.prestadores_nomes || []} vazio="Nenhum prestador vinculado." />
             </div>
           </div>
-          <div className="acs-pb">
-            <div className="acs-fld"><div className="acs-lb">Usuários do setor (principal)</div>
-              {(selAtual.usuarios_principal_nomes || selAtual.usuarios_nomes || []).length ? (
-                <div className="acs-people">{(selAtual.usuarios_principal_nomes || selAtual.usuarios_nomes || []).map((n) => <span key={n} className="acs-person">{n}</span>)}</div>
-              ) : <p className="muted" style={{ fontSize: 13 }}>Ninguém tem este setor como principal.</p>}
-            </div>
-            <div className="acs-fld"><div className="acs-lb">Usuários com acesso (não é o principal)</div>
-              {(selAtual.usuarios_acesso_nomes || []).length ? (
-                <div className="acs-people">{(selAtual.usuarios_acesso_nomes || []).map((n) => <span key={n} className="acs-person alt">{n}</span>)}</div>
-              ) : <p className="muted" style={{ fontSize: 13 }}>Ninguém de fora com acesso.</p>}
-            </div>
-            <div className="acs-fld"><div className="acs-lb">Prestadores vinculados</div>
-              {(selAtual.prestadores_nomes || []).length ? (
-                <div className="acs-people">{(selAtual.prestadores_nomes || []).map((n) => <span key={n} className="acs-person">{n}</span>)}</div>
-              ) : <p className="muted" style={{ fontSize: 13 }}>Nenhum prestador vinculado.</p>}
-            </div>
-          </div>
-          <div className="acs-foot">
-            <button className="btn danger-btn" onClick={() => excluir(selAtual)}>Excluir</button>
-            <button className="btn" onClick={() => ativar(selAtual)}>{selAtual.ativo ? "Desativar" : "Ativar"}</button>
-          </div>
-        </aside>
+          <div className="ds-win-foot acx-foot"><button className="ds-btn ds-danger" onClick={() => excluir(selAtual)}>Excluir</button><span className="ds-sp" /><button className="ds-btn ds-sec" onClick={() => setSel(null)}>Fechar</button><button className="ds-btn ds-pri" onClick={() => ativar(selAtual)}>{selAtual.ativo ? "Desativar setor" : "Ativar setor"}</button></div>
+        </Janela>
       )}
     </>
+  );
+}
+
+function PessoasBox({ titulo, nomes, vazio }: { titulo: string; nomes: string[]; vazio: string }) {
+  return (
+    <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>{titulo}</div>
+      {nomes.length ? <div className="acx-chips">{nomes.map((n) => <span key={n} className="acx-chip">{n}</span>)}</div> : <p className="ds-muted acx-sm">{vazio}</p>}
+    </div>
   );
 }
