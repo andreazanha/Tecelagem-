@@ -28,6 +28,10 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
   const parte = aguarda && apareceEmParte(g);
   const codigos = codigosDoModelo(g);
   const lista = (l: { ref: string }[]) => l.map((c) => c.ref).join(", ");
+  // Modelo com kit (KT) e código normal aguardando: dá para liberar só os normais.
+  const esperaKt = codigos.filter((c) => c.espera && /^KT/i.test(c.ref.trim())).length;
+  const esperaNormal = codigos.filter((c) => c.espera && !/^KT/i.test(c.ref.trim())).length;
+  const podeSoNormais = aguarda && esperaKt > 0 && esperaNormal > 0;
   const f = v.fichas[g.modelo];
   const status = pend ? "Pendente · código fora do padrão" : parte ? "Aparece em parte nos catálogos" : aguarda ? "Aguardando configuração · não aparece nos catálogos" : sit === "publico" ? "Liberado nos catálogos" : sit === "misto" ? "Visibilidade parcial" : "Restrito · só Interno";
   const Item = ({ id, nome, ck }: { id: Sec; nome: string; ck?: "ok" | "pe" }) => (
@@ -68,6 +72,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
                     {aguarda
                       ? <button type="button" className="ds-btn ds-pri" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g)}>{parte ? "Liberar os que faltam" : "Liberar para Representante e Cliente"}</button>
                       : sit === "publico" ? <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Voltar a aguardando</button> : null}
+                    {podeSoNormais && <button type="button" className="ds-btn ds-pri" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, false, true)} title="Libera os códigos normais; os kits (KT) continuam aguardando">Liberar só os normais (KT continua aguardando)</button>}
                     {parte && <button type="button" className="ds-btn ds-sec" disabled={v.busy === "lote:" + g.modelo} onClick={() => v.liberar(g, true)}>Esconder o modelo inteiro</button>}
                   </div>
                   <div style={{ marginTop: 8, color: "var(--ds-muted)", fontSize: 13 }}>{aguarda ? (completa ? "Ficha completa." : "A ficha está incompleta; ao liberar, você será avisado do que falta.") : "Exclusivos e private label continuam bloqueados pela aba Visibilidade."}</div>

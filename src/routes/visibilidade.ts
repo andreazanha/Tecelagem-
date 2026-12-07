@@ -251,10 +251,12 @@ async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo
 }
 visibilidade.post("/liberar", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ modelo?: string; aguardar?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean }));
+  const b = await c.req.json<{ modelo?: string; aguardar?: boolean; sem_kt?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean; sem_kt?: boolean }));
   const modelo = String(b.modelo || "").trim().toLowerCase();
   if (!modelo || modelo.startsWith("fora:")) return c.json({ error: "modelo_invalido", msg: "Esse código está fora do padrão e não pode ser liberado." }, 400);
-  const refs = await refsDoModelo(c, modelo);
+  let refs = await refsDoModelo(c, modelo);
+  // "Só os normais": os códigos de kit (KT) ficam como estão (aguardando).
+  if (b.sem_kt) refs = refs.filter((r) => !/^KT/i.test(r.trim()));
   if (!refs.length) return c.json({ error: "modelo_sem_codigos" }, 404);
   const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
   const stmts = refs.map((r) => b.aguardar
