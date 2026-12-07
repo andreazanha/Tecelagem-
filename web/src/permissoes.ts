@@ -137,3 +137,54 @@ export const TELAS_GERAIS: { key: string; label: string; tv?: boolean }[] = [
   { key: "tv-revisao", label: "TV Revisão", tv: true },
   { key: "tv-novo-pedido", label: "TV Novo Pedido", tv: true },
 ];
+
+// ── TELAS organizadas na MESMA ORDEM do menu do sistema (tela Usuários e acessos › Acesso às telas) ──
+// Cada chave aparece UMA vez (uma tela com vários atalhos no menu vale uma permissão só); "abre" lista o que ela abre.
+// `setor`: a tela vem do ACESSO AO SETOR (Visualizar) e não de um marcador avulso — mesma regra de src/permissoes.ts.
+export interface TelaDef { key: string; label: string; abre?: string; setor?: string }
+export interface GrupoTelas { id: string; titulo: string; telas: TelaDef[] }
+export const TELAS_POR_MENU: GrupoTelas[] = [
+  { id: "crm", titulo: "CRM", telas: [
+    { key: "atendimento", label: "Atendimento (CRM)", abre: "CRM Funil + WhatsApp, Navegador CRM", setor: "crm" },
+    { key: "atendimento-gestor", label: "Atendimento — Gestor", abre: "Painel do Gestor, Setores do Atendimento" },
+    { key: "treinar-ia", label: "Treinar a Big (IA)" },
+    { key: "vendas-dashboard", label: "Vendas (Dashboard)" },
+  ] },
+  { id: "comercial", titulo: "Comercial", telas: [
+    { key: "comercial", label: "Comercial", abre: "Clientes, Lojas Parceiras, Cadastros da Loja, Representantes", setor: "crm" },
+    { key: "representantes", label: "Representantes", abre: "Representantes, Cadastros da Loja, Área do representante" },
+  ] },
+  { id: "producao", titulo: "Produção", telas: [
+    { key: "producao", label: "Tecelagem", abre: "Tecelagem, Ficha Técnica de Programa", setor: "tecelagem" },
+    { key: "passadoria", label: "Passadoria", setor: "passadoria" },
+    { key: "corte", label: "Corte", setor: "corte" },
+    { key: "costura", label: "Costura", setor: "costura" },
+    { key: "revisao", label: "Revisão", setor: "revisao" },
+    { key: "expedicao", label: "Expedição", abre: "Expedição, Impressão de etiquetas", setor: "expedicao" },
+    { key: "fiscal", label: "Fiscal", setor: "fiscal" },
+    { key: "transporte", label: "Transporte" },
+    { key: "estoque", label: "Estoque / Separação Pronta Entrega", abre: "Separação, Matéria-prima, Entrada e saída", setor: "estoque" },
+    { key: "todos-pedidos", label: "Todos os Pedidos", abre: "Todos os Pedidos, Relatório de vendas" },
+  ] },
+  { id: "pcp", titulo: "PCP e Estoque", telas: [
+    { key: "pedidos", label: "Pedidos", abre: "Central de Pedidos e Produção, Aprovação Tecelagem, Criar pedido, Visão de estoque, Estoque Syntech, Inventário, Reposição, Catálogo Interno" },
+    { key: "romaneios", label: "Romaneios" },
+  ] },
+  { id: "produtos", titulo: "Produtos e Cadastros", telas: [
+    { key: "cadastros", label: "Cadastros", abre: "Cadastro de produtos e tamanhos, Fios, Materiais, Fornecedores, Central de Produtos, Matéria-prima" },
+    { key: "produtos", label: "Produtos", abre: "Central de Produtos, Ficha Técnica, Histórico" },
+    { key: "catalogo", label: "Catálogo de produtos", abre: "Usado só pelo servidor (catálogo)" },
+  ] },
+  { id: "tv", titulo: "Painéis de TV", telas: [
+    { key: "tv-dashboard", label: "Painel TV (Dashboard)" },
+    { key: "tv-tecelagem", label: "TV Tecelagem" },
+    { key: "tv-costura", label: "TV Costura" },
+    { key: "tv-revisao", label: "TV Revisão" },
+    { key: "tv-novo-pedido", label: "TV Novo Pedido" },
+  ] },
+];
+
+// Funções que merecem confirmação extra quando concedidas em massa.
+export const FUNCOES_SENSIVEIS = new Set<string>([
+  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar",
+]);
