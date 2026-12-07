@@ -1371,18 +1371,51 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
 
 // PDF do CLIENTE (espelho do pedido): documento ÚNICO, sem Parte 1/2, com os
 // valores de venda por item e o total — para enviar ao cliente. Gerado na hora.
+// PRÉVIA DA EXPLOSÃO (nada é gravado): monta, só na memória, o pedido consolidado que a explosão vai criar,
+// a partir dos pedidos ainda em "A conferir/Aceito". Serve para imprimir as folhas ANTES de finalizar.
+// Chamada com /api/pedidos/previa/pdf-...?ids=a,b&pai=007.
+async function previaExplosao(env: Env, idsTxt: string, pai: string) {
+  const ids = idsTxt.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 60);
+  if (ids.length < 2) return null;
+  const ph = ids.map(() => "?").join(",");
+  const { results: peds } = await env.DB.prepare(
+    `SELECT id, numero_erp, cliente_nome, data_pedido, data_entrega FROM pedidos WHERE id IN (${ph}) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')`
+  ).bind(...ids).all<{ id: string; numero_erp: string; cliente_nome: string; data_pedido: string | null; data_entrega: string | null }>();
+  if (peds.length < 2) return null;
+  const { results: raw } = await env.DB.prepare(
+    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd, COALESCE(kit,0) AS kit, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id IN (${ph}) ORDER BY produto, tamanho`
+  ).bind(...ids).all<Record<string, unknown>>();
+  const porId = new Map(peds.map((p) => [p.id, p]));
+  const clientes = [...new Set(peds.map((p) => p.cliente_nome))];
+  const ped: Record<string, string> = {
+    id: "previa",
+    numero_erp: peds.map((p) => p.numero_erp).join(", "),
+    cliente_nome: clientes.length === 1 ? clientes[0] : "VÁRIOS CLIENTES",
+    codigo_pai: pai || "",
+    data_pedido: peds.map((p) => p.data_pedido).filter(Boolean).sort()[0] || "",
+    data_entrega: peds.map((p) => p.data_entrega).filter(Boolean).sort()[0] || "",
+  };
+  const itens = raw.map((r) => {
+    const o = porId.get(String(r.pedido_id));
+    return { ...r, parte: "unico", origem: o?.numero_erp || null, origem_cliente: o?.cliente_nome || null };
+  });
+  return { ped, itens };
+}
+
 pedidos.get("/:id/pdf-cliente", async (c) => {
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  if (id === "previa" && !previa) return c.json({ error: "pedido não encontrado" }, 404);
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
+  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?"
   )
     .bind(id)
-    .all<ItemBase & { origem_cliente?: string | null }>();
+    .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
   const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
@@ -1447,11 +1480,12 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
 pedidos.get("/:id/pdf-producao", async (c) => {
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1";
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
+  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?"
-  ).bind(id).all<ItemBase & { origem_cliente?: string | null }>();
+  ).bind(id).all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
   const modelos = await catalogos(c.env);
   const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
@@ -1491,11 +1525,12 @@ pedidos.get("/:id/pdf-producao", async (c) => {
 // separar. No pedido misto, sai só a parte que vai antes. Avisa se o pedido não tiver pronta entrega.
 pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
+  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?"
-  ).bind(id).all<ItemBase>();
+  ).bind(id).all<ItemBase>()).results) as ItemBase[];
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
   if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);

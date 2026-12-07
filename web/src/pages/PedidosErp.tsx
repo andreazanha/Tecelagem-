@@ -110,8 +110,9 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   const [config, setConfig] = useState<ConfigTela | null>(null);
   // Depois de explodir/produzir, a janela vira a tela de IMPRIMIR (o PCP imprime tudo ali).
   // comitado=false: a tela de impressão abriu mas o pedido AINDA está em "A conferir" (pedido único).
-  // Só "Finalizar" comita. comitado=true: explosão (já foi criada ao explodir).
-  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean; comitado: boolean; escolha?: "junto" | "separado" } | null>(null);
+  // Só "Finalizar" comita (pedido único E explosão). Na explosão, id="previa": as folhas saem de uma PRÉVIA (nada gravado);
+  // os pedidos só viram explosão no Finalizar. comitado=true: já foi criada/enviada.
+  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean; comitado: boolean; escolha?: "junto" | "separado"; ids?: string[]; pai?: string; entregas?: Record<string, string> } | null>(null);
   const [imprimiu, setImprimiu] = useState(false);
   const fecharConfig = () => { setConfig(null); setFeito(null); setImprimiu(false); };
   // Fechar com confirmação: se explodiu/produziu e NÃO imprimiu nada, pergunta antes (na explosão,
@@ -255,9 +256,11 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
       const ids = cfg.pedidos.map((p) => p.id);
       const entregas: Record<string, string> = {};
       for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
+      // NÃO cria a explosão ainda: só reserva o código-pai pras folhas e abre a tela de impressão. Os pedidos continuam em
+      // "A conferir"; a explosão só nasce no "Finalizar".
       setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE, comitado: true }); }
-      catch { dialog.erro("Não consegui explodir juntos."); }
+      try { const r = await api.erpPreverExplosao(ids); setFeito({ id: "previa", numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE, comitado: false, ids, pai: r.codigo_pai, entregas }); }
+      catch { dialog.erro("Não consegui preparar a explosão. Confira se os pedidos ainda estão em “A conferir”."); }
       finally { setExplodindo(false); }
     }
   }
@@ -267,6 +270,16 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   async function finalizarProduzir() {
     if (!feito || feito.comitado) return;
     setOcupado(feito.id);
+    if (feito.expl && feito.ids) {
+      try {
+        const r = await api.erpAprovarLote(feito.ids, feito.entregas, feito.pai);
+        const s = new Set(feito.ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set());
+        setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: feito.temProd, temPE: feito.temPE, comitado: true });
+        toast(`Explosão ${r.codigo_pai} criada.`);
+      } catch { dialog.erro("Não consegui criar a explosão. Os pedidos continuam em “A conferir”."); }
+      finally { setOcupado(null); }
+      return;
+    }
     try {
       await api.erpAprovar(feito.id, feito.escolha);
       setLista((xs) => xs.filter((x) => x.id !== feito.id));
@@ -281,10 +294,11 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
   // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
   async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
     setImprimiu(true);
+    const previa = id === "previa" && feito?.ids ? `ids=${feito.ids.map(encodeURIComponent).join(",")}&pai=${encodeURIComponent(feito.pai || "")}` : undefined;
     try {
-      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(id)
-        : tipo === "producao" ? await api.pdfProducao(id, separar)
-        : await api.pdfCliente(id, separar);
+      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(id, previa)
+        : tipo === "producao" ? await api.pdfProducao(id, separar, previa)
+        : await api.pdfCliente(id, separar, previa);
       verPdf(blob, `${tipo}-${numero}.pdf`);
     } catch (e) { const titulo = tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
   }
@@ -436,13 +450,13 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
               {feito ? (
                 <>
                   <div className="ds-seclab">{feito.comitado ? "Pronto! O que você quer imprimir?" : "Imprima as folhas"}</div>
-                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
+                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : feito.expl ? "Imprima as folhas desta explosão. Os pedidos continuam em “A conferir” — a explosão só é criada quando você clicar em Finalizar." : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
                   <div style={{ display: "grid", gap: 10 }}>
                     {feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>}
                     {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
                     {feito.temPE && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta")}><IcoPrinter />Pronta entrega — separação no estoque</button>}
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
-                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { setImprimiu(true); setTassel({ id: feito.id, numero: String(feito.numero), cliente: feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome, entrega: null }); }}><IcoPrinter />Romaneio de tassel</button>
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { if (feito.id === "previa") { dialog.avisar("Romaneio de tassel", "Clique em Finalizar para criar a explosão; o romaneio de tassel sai na tela seguinte."); return; } setImprimiu(true); setTassel({ id: feito.id, numero: String(feito.numero), cliente: feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome, entrega: null }); }}><IcoPrinter />Romaneio de tassel</button>
                   </div>
                 </>
               ) : (<>
@@ -475,7 +489,7 @@ export function PedidosErp({ embutida }: { embutida?: boolean } = {}) {
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-pri" onClick={tentarFechar}>Fechar</button>
               </>) : (<>
-                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima as folhas e clique em <b>Finalizar</b> pra enviar{feito.temProd ? " pra produção" : " pra separação"}.</span>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima as folhas e clique em <b>Finalizar</b> {feito.expl ? "pra criar a explosão." : <>pra enviar{feito.temProd ? " pra produção" : " pra separação"}.</>}</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-sec" onClick={tentarFechar}>Cancelar</button>
                 <button className="ds-btn ds-sm ds-pri" disabled={!!ocupado} onClick={finalizarProduzir}><IcoCheck />Finalizar</button>

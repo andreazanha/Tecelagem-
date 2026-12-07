@@ -919,6 +919,8 @@ export interface FichaPrograma extends FichaProgramaResumo {
   velocidade?: FichaVelocidade[];
 }
 
+// Parâmetros dos PDFs: separar (1 folha por pedido de origem) e a PRÉVIA da explosão ("ids=a,b&pai=007", nada gravado).
+const qsPdf = (separar?: boolean, previa?: string) => { const q: string[] = []; if (separar) q.push("separar=1"); if (previa) q.push(previa); return q.length ? "?" + q.join("&") : ""; };
 export const api = {
   // ── Usuário IA (só administrador) ──
   iaPoliticas: () => fetch('/api/ia/politicas', { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; padrao: string; modo: string; nota: string | null }[]>(r)),
@@ -1572,7 +1574,8 @@ export const api = {
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpExcluir: (ids: string[]) => jsonPost("/api/integracao/pendentes/excluir", { ids }).then((r) => j<{ ok: boolean; excluidos: string[]; bloqueados: { id: string; numero: string | null; motivo: string }[] }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
-  erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
+  erpPreverExplosao: (ids: string[]) => jsonPost("/api/integracao/aprovar-lote/previa", { ids }).then((r) => j<{ ok: boolean; codigo_pai: string }>(r)),
+  erpAprovarLote: (ids: string[], entregas?: Record<string, string>, codigo_pai?: string) => jsonPost("/api/integracao/aprovar-lote", { ids, ...(entregas ? { entregas } : {}), ...(codigo_pai ? { codigo_pai } : {}) }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
   // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
   erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),
   // ETAPA 5 — pop-up do PCP (pedidos recém-chegados em "Para conferir", ainda não tratados).
@@ -2118,19 +2121,19 @@ export const api = {
     return res.blob();
   },
   // PDF padrão Big Tricot (com campos de ticar). separar=true -> explosão sai 1 folha por pedido.
-  pdfProducao: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${separar ? "?separar=1" : ""}`);
+  pdfProducao: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${qsPdf(separar, previa)}`);
     if (!res.ok) { let m = `Erro ${res.status}`; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
-  pdfCliente: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${separar ? "?separar=1" : ""}`);
+  pdfCliente: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${qsPdf(separar, previa)}`);
     if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
-  pdfProntaEntrega: async (id: string) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega`);
+  pdfProntaEntrega: async (id: string, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);
     if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
