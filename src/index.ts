@@ -36,6 +36,7 @@ import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSi
 import { reposicao } from "./routes/reposicao";
 import { limpeza } from "./routes/limpeza";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
+import { permissoesDoUsuario } from "./permissoes";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { chat } from "./routes/chat";
@@ -145,12 +146,33 @@ function rotaPublica(path: string): boolean {
   if (path === "/api/parceiros/publico" || path === "/api/parceiros/autocadastro") return true;
   return false;
 }
+// Rotas /api cujos dados pertencem a TELAS específicas (qualquer uma das listadas libera). Admin sempre passa.
+const PAGINAS_DA_API: { prefixo: string; paginas: string[]; soEscrita?: boolean }[] = [
+  { prefixo: "/api/tecelagem", paginas: [] },   // Controle da Tecelagem: só admin
+  { prefixo: "/api/funil", paginas: ["comercial"] },
+  { prefixo: "/api/parceiros", paginas: ["comercial"] },
+  { prefixo: "/api/relatorios", paginas: ["todos-pedidos"] },
+  { prefixo: "/api/romaneios", paginas: ["romaneios", "costura", "corte", "expedicao", "pedidos"] },
+  { prefixo: "/api/etiquetas", paginas: ["cadastros", "expedicao", "pedidos", "estoque"] },
+  { prefixo: "/api/colecoes", paginas: ["cadastros", "produtos", "comercial"] },
+  { prefixo: "/api/dashboard", paginas: ["tv-dashboard", "tv-novo-pedido"], soEscrita: true },   // leitura segue aberta (protetor de tela)
+];
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();           // preflight do CORS
   const url = new URL(c.req.url);
   if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  // TELA × API: quem NÃO tem a tela liberada em Acessos não puxa os dados dela pelo servidor (antes só o navegador escondia).
+  // Vale só para usuário configurado (o legado segue como era até o gestor configurar) e só para estas rotas.
+  if (!u.admin && !u.ia) {
+    const regra = PAGINAS_DA_API.find((r) => url.pathname === r.prefixo || url.pathname.startsWith(r.prefixo + "/"));
+    if (regra && !(regra.soEscrita && c.req.method === "GET")) {
+      const p = await permissoesDoUsuario(c.env, u.id);
+      if (p.configurado && !regra.paginas.some((k) => u.paginas.includes(k)))
+        return c.json({ error: "sem_permissao", tela: regra.paginas }, 403);
+    }
+  }
   // Usuário IA: política + aprovação + duplicidade + auditoria ANTES de qualquer rota (src/ia.ts).
   if (u.ia) return guardaIA(c, u.id, next);
   await next();
