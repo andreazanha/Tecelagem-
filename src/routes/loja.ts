@@ -15,7 +15,7 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
-import { fotosProdutoDoPedido } from "../catalogo-fotos";
+import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
 import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
@@ -1648,6 +1648,10 @@ loja.get("/pedido-pdf/:id", async (c) => {
     whatsapp,
   };
   const fotosProduto = await fotosProdutoDoPedido(c.env, blocos.map((b) => b.modelo));
+  // Foto que o Firestore antigo não tem: busca no catálogo atual da loja (fotos do painel, galeria e Syntech).
+  if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
+    await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
+  }
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   const nomeArq = "pedido-" + String(ped.id).slice(0, 8) + ".pdf";
   // dl=1 → força o DOWNLOAD direto (sem abrir o visualizador/impressora); senão abre inline.

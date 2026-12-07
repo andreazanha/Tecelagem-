@@ -77,3 +77,49 @@ export async function fotosProdutoDoPedido(
   }
   return out;
 }
+
+// FOTO DO PRODUTO PELO CATÁLOGO ATUAL (o mesmo que a loja mostra: já com as fotos do painel, galeria e Syntech).
+// Casa o bloco do pedido com o produto do catálogo pelo CÓDIGO (ref do pedido = começo do código das linhas)
+// e, na falta, pelo NOME do modelo. Só preenche o que ainda não tem foto; falha sempre em silêncio.
+type ProdDoc = { id?: string; nome?: string; foto?: string; grupos?: { linhas?: { cod?: string }[] }[] };
+export async function completarFotosPeloCatalogo(
+  env: { BUCKET?: R2Bucket },
+  doc: Record<string, unknown> | null,
+  blocos: { modelo: string; ref?: string }[],
+  out: Record<string, Uint8Array>
+): Promise<Record<string, Uint8Array>> {
+  try {
+    if (!doc) return out;
+    const el = doc.edicao_limitada && typeof doc.edicao_limitada === "object" ? (doc.edicao_limitada as { produtos?: ProdDoc[] }) : {};
+    const prods: ProdDoc[] = [...(Array.isArray(doc.produtos) ? (doc.produtos as ProdDoc[]) : []), ...(Array.isArray(el.produtos) ? el.produtos! : [])];
+    const cache = new Map<string, Uint8Array | null>();
+    const baixar = async (url: string): Promise<Uint8Array | null> => {
+      if (cache.has(url)) return cache.get(url)!;
+      let bytes: Uint8Array | null = null;
+      try {
+        const m = /\/api\/integracao\/loja-arquivo\/([a-zA-Z0-9._-]+)/.exec(url);
+        if (m && env.BUCKET) {
+          const o = await env.BUCKET.get("loja/" + m[1]);
+          if (o) bytes = new Uint8Array(await o.arrayBuffer());
+        } else if (/^https?:\/\//i.test(url)) {
+          const r = await fetch(url, { signal: AbortSignal.timeout(5000) });
+          if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
+        }
+      } catch { bytes = null; }
+      if (bytes && !fotoValida(bytes)) bytes = null;
+      cache.set(url, bytes);
+      return bytes;
+    };
+    for (const b of blocos) {
+      const chave = (b.modelo || "").toUpperCase().trim();
+      if (!chave || out[chave]) continue;
+      const ref = String(b.ref || "").toUpperCase().replace(/[\s-]+$/g, "").trim();
+      const porCodigo = ref ? prods.find((p) => p.foto && (p.grupos || []).some((g) => (g.linhas || []).some((l) => String(l.cod || "").toUpperCase().startsWith(ref)))) : undefined;
+      const p = porCodigo || prods.find((x) => x.foto && norm(x.nome || "") === norm(b.modelo));
+      if (!p?.foto) continue;
+      const bytes = await baixar(String(p.foto));
+      if (bytes) out[chave] = bytes;
+    }
+  } catch { /* sem foto: o card segue compacto */ }
+  return out;
+}
