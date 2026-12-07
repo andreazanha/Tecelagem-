@@ -2024,6 +2024,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function hashStr(s){ var h=5381,i=s.length; while(i){ h=(h*33)^s.charCodeAt(--i); } return (h>>>0).toString(36); }
   function carregarCart(){ try{ return JSON.parse(localStorage.getItem("bt_carrinho")||"[]")||[]; }catch(e){ return []; } }
   function salvarCart(){ try{ localStorage.setItem("bt_carrinho", JSON.stringify(CART)); if(REP_CLIENTE) localStorage.setItem("bt_cart_cli", String(REP_CLIENTE.id)); else if(!CART.length) localStorage.removeItem("bt_cart_cli"); }catch(e){} }
+  // Várias abas abertas: se outra aba mudou o carrinho (ex.: enviou o pedido), esta aba acompanha — nunca regrava um carrinho velho.
+  try{ window.addEventListener("storage",function(e){ if(e.key==="bt_carrinho"){ try{ CART=carregarCart(); atualizarCartN(); }catch(x){} } }); }catch(e){}
   function cartQtd(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0);},0); }
   function cartTotal(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*(Number(i.preco)||0);},0); }
   function atualizarCartN(){ document.getElementById("cartN").textContent=cartQtd(); }
@@ -3971,7 +3973,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       var tagCli=localStorage.getItem("bt_cart_cli")||"";
       if(CART.length && String(tagCli)!==String(cli.id)){
         var antigo=null; for(var q=0;q<REP_CLIENTES.length;q++){ if(String(REP_CLIENTES[q].id)===String(tagCli)){ antigo=REP_CLIENTES[q]; break; } }
-        if(antigo){ var atual=REP_CLIENTE; REP_CLIENTE=antigo; REP_PEDIDO_ID=""; try{ fetch("/api/loja/pedido",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(repColetarPedido("espera"))}).catch(function(){}); }catch(e){} REP_CLIENTE=atual; }
+        var qtdSobra=cartQtd(); setTimeout(function(){ try{ btAlerta("Havia um carrinho antigo"+(antigo?(" de "+(antigo.nome||antigo.fantasia||"outro cliente")):"")+" ("+qtdSobra+" peças) que não foi enviado. Ele não foi misturado: este pedido começou vazio."); }catch(e){} },300);
         CART=[]; localStorage.removeItem("bt_cart_cli"); salvarCart(); atualizarCartN(); try{ pararTimer(); }catch(e){}
       }
     }catch(e){}
