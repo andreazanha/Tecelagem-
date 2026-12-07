@@ -202,11 +202,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <SalvarRota />
       <TituloRota />
       <Routes>
-        <Route path="/dashboard" element={<TVFrame><Dashboard /></TVFrame>} />
-        <Route path="/tv/tecelagem" element={<TVFrame><TvTecelagem /></TVFrame>} />
-        <Route path="/tv/costura" element={<TVFrame><TvCostura /></TVFrame>} />
-        <Route path="/tv/revisao" element={<TVFrame><TvRevisao /></TVFrame>} />
-        <Route path="/tv/novo-pedido" element={<TVFrame><NovoPedidoTV /></TVFrame>} />
+        <Route path="/dashboard" element={<Protegido page="tv-dashboard"><TVFrame><Dashboard /></TVFrame></Protegido>} />
+        <Route path="/tv/tecelagem" element={<Protegido page="tv-tecelagem"><TVFrame><TvTecelagem /></TVFrame></Protegido>} />
+        <Route path="/tv/costura" element={<Protegido page="tv-costura"><TVFrame><TvCostura /></TVFrame></Protegido>} />
+        <Route path="/tv/revisao" element={<Protegido page="tv-revisao"><TVFrame><TvRevisao /></TVFrame></Protegido>} />
+        <Route path="/tv/novo-pedido" element={<Protegido page="tv-novo-pedido"><TVFrame><NovoPedidoTV /></TVFrame></Protegido>} />
         <Route path="/login" element={<Login />} />
         <Route element={<Layout />}>
           <Route path="/" element={<Navigate to={rotaInicial()} replace />} />
