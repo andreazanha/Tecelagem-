@@ -780,9 +780,23 @@ integracao.post("/pendentes/:id/aprovar", async (c) => {
 // Junta vários pedidos do ERP numa OP só (código pai), pra render mais na tecelagem.
 // Cada item guarda a ORIGEM (pedido + loja/cliente), então depois o sistema desmembra
 // por pedido/loja (inclusive mesma empresa com CNPJs diferentes). Igual aos PDFs.
+// PRÉVIA (não grava nada): confere se os pedidos ainda podem ser explodidos e diz o código-pai que a explosão vai ter,
+// para as folhas já saírem com ele. A explosão só é CRIADA no "Finalizar" (aprovar-lote).
+integracao.post("/aprovar-lote/previa", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
+  if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
+  const ph = ids.map(() => "?").join(",");
+  const { results: peds } = await c.env.DB.prepare(
+    `SELECT id FROM pedidos WHERE id IN (${ph}) AND COALESCE(erp_integracao,0) = 1 AND status IN ('aguardando_aprovacao','aguardando_explosao')`
+  ).bind(...ids).all<{ id: string }>();
+  if (peds.length < 2) return c.json({ error: "pedidos_nao_encontrados" }, 400);
+  return c.json({ ok: true, codigo_pai: await proximoCodigoPai(c.env) });
+});
 integracao.post("/aprovar-lote", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string> }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string> }));
+  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }));
   const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
   if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
   const entregasEscolha = b.entregas && typeof b.entregas === "object" ? b.entregas : {};
@@ -807,7 +821,14 @@ integracao.post("/aprovar-lote", async (c) => {
   const clienteOP = clientesDistintos.length === 1 ? clientesDistintos[0] : "VÁRIOS CLIENTES";
   const dataPedido = peds.map((p) => p.data_pedido).filter(Boolean).sort()[0] || null;
   const dataEntrega = peds.map((p) => p.data_entrega).filter(Boolean).sort()[0] || null;
-  const codigoPai = await proximoCodigoPai(c.env);
+  // Usa o código que já saiu nas folhas impressas; se alguém já tomou esse número no meio tempo, pega o próximo.
+  const livre = await proximoCodigoPai(c.env);
+  const pedido = String(b.codigo_pai || "").replace(/\D/g, "").padStart(3, "0");
+  let codigoPai = livre;
+  if (/^\d{3}$/.test(pedido) && pedido !== "000") {
+    const usado = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE codigo_pai = ? OR codigo_pai = ? LIMIT 1").bind(pedido, "OP-" + pedido).first().catch(() => null);
+    if (!usado) codigoPai = pedido;
+  }
 
   // Envio da pronta entrega POR PEDIDO DE ORIGEM (tela de configuração do "Explodir"):
   // mapeia a escolha de cada pedido (por id) pro número de origem e guarda como JSON.
