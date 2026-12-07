@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-02.2";
+const PONTE_VERSAO = "2026-12-07.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -620,10 +620,25 @@ async function conferirProdutos(db, estado) {
   for (let i = 0; i < faltando.length; i += 40) await rodadaProdutos(db, estado, { codigos: faltando.slice(i, i + 40) });
 }
 
+// EDIÇÃO LIMITADA (ED): relê SEMPRE os tamanhos/cores de todos os produtos ED, a cada rodada. Motivo: quando só se
+// ACRESCENTA um tamanho a um produto já existente, a data de alteração do produto pode não mudar e o tamanho novo
+// não chegava. São poucos produtos (barato) e o reenvio por código é idempotente. Só LÊ do Syntech.
+async function rodadaProdutosED(db, estado) {
+  if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  let rows;
+  try { rows = await query(db, "SELECT CODIGO FROM PRODUTOS WHERE UPPER(TRIM(CODIGO)) LIKE 'ED%'"); }
+  catch (e) { log("! produtos ED: consulta falhou —", e.message); return; }
+  const codigos = [...new Set(rows.map((r) => String(r.CODIGO || "").trim()).filter(Boolean))];
+  if (!codigos.length) return;
+  log("produtos ED: relendo tamanhos de " + codigos.length + " produto(s)");
+  for (let i = 0; i < codigos.length; i += 40) await rodadaProdutos(db, estado, { codigos: codigos.slice(i, i + 40) });
+}
+
 // Produtos NUNCA podem ser bloqueados por outra etapa da rodada: cada passo tem a sua proteção.
 async function produtosSeguro(db, estado) {
   try { await rodadaProdutos(db, estado); } catch (e) { log("! produtos:", e.message); }
   try { await conferirProdutos(db, estado); } catch (e) { log("! conferência de produtos:", e.message); }
+  try { await rodadaProdutosED(db, estado); } catch (e) { log("! produtos ED:", e.message); }
 }
 
 // ── DIAGNÓSTICO (uma vez): descobre a estrutura do banco do Syntech ───────────
