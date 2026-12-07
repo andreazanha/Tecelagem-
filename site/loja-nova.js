@@ -33,6 +33,7 @@
     function pagina(k){ return (VT.categorias||[]).filter(function(x){return x.key===k;})[0] || {key:k, visivel:true}; }
     // KT/ED zerado em TODAS as cores sai da vitrine (regra do André). Sem estoque lido ainda (visitante) nada some.
     function esgotado(p){
+      if(temLimiteEstoque(p) && EST_AGUARDA) return true;   // estoque ainda carregando: não mostra pra não piscar
       if(!temLimiteEstoque(p) || !Object.keys(EST).length) return false;
       var cs=(p.cores||[]).filter(function(c){return !c.oculta;});
       return cs.length>0 && !cs.some(function(c){ return corComEstoque(p,c.id_cor); });

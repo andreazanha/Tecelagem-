@@ -2044,6 +2044,10 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   // Relê a disponibilidade ao vivo (saldo − TODAS as reservas ativas) e redesenha o produto aberto.
   var _dispBusy=false;
+  // Enquanto o estoque ainda não chegou, KT/ED ficam escondidos (senão aparecem todos e somem em seguida = tela piscando).
+  var EST_AGUARDA=false;
+  function estAguardar(){ EST_AGUARDA=true; setTimeout(function(){ if(EST_AGUARDA){ EST_AGUARDA=false; try{ render(); }catch(e){} } },8000); }
+  function estChegou(){ if(!EST_AGUARDA) return; EST_AGUARDA=false; try{ render(); }catch(e){} }
   // Busca o preço da região do cliente (só com sessão) e re-renderiza. Sem sessão/em análise,
   // o servidor devolve {precos:{}} e tudo segue com 🔒. Nunca derruba a loja em erro.
   var _precosBusy=false;
@@ -2067,7 +2071,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         if(CONSULTA_COD && antes!==JSON.stringify(EST)){ try{ render(); }catch(e){} }   // consulta: esconde o que está zerado
         if(sel.prod && document.getElementById("modal").classList.contains("show")) atualizarCorArea();
       }
-    }).catch(function(){}).then(function(){ _dispBusy=false; });
+    }).catch(function(){}).then(function(){ _dispBusy=false; estChegou(); });
   }
 
   function avisoSemEstoque(j){
@@ -2846,6 +2850,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     document.getElementById("entrada").style.display="none";
     document.body.style.overflow="";
     atualizarAvisoLib();
+    if(LIBERADO) estAguardar();
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
     if(LIBERADO){
       try{ carregarPrecos(); }catch(e){}        // preço agora vem do servidor (só a região do cliente)
@@ -3645,6 +3650,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         document.getElementById("cbRep").textContent=CONSULTA_REP.nome?("Representante: "+CONSULTA_REP.nome):"";
         bar.style.display="block";
       }
+      estAguardar();
       try{ render(); }catch(e){}
       try{ atualizarDisponibilidade(); }catch(e){}
     }).catch(function(){ var app=document.getElementById("app"); if(app) app.innerHTML='<div class="vazio">Sem conexão. Tente de novo.</div>'; });
@@ -4324,6 +4330,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   window.__abrirProd=function(id){ try{ abrir(id); window.scrollTo({top:0,behavior:"smooth"}); }catch(e){} };
   atualizarCartN();
   renderBanner();
+  // Quem provavelmente está logado/consulta: espera o estoque antes de mostrar KT/ED (evita aparecer e sumir).
+  try{ var _h=null; try{_h=JSON.parse(localStorage.getItem("bt_cli")||"null");}catch(e){} if((_h&&_h.liberado)||/[?&](r|rep)=/.test(location.search)||ehPortalRep()) estAguardar(); }catch(e){}
   render();
   ligarWhatsApp();
 
