@@ -1829,6 +1829,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function estTxtLinha(cod,idt){
     // SÓ KT/ED consultam estoque; produto sob encomenda não mostra estoque nenhum.
     if(!temLimiteEstoque(sel.prod)) return "";
+    if(CONSULTA_COD) return "";   // consulta: só "tem / não tem", nunca quantidade
     var s=estSaldo(cod,idt); if(s==null) return "";
     if(s<=0) return '<div class="estx off">estoque esgotado</div>';
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
@@ -2058,9 +2059,12 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function atualizarDisponibilidade(){
     if(_dispBusy) return Promise.resolve();
     _dispBusy=true;
-    return fetch("/api/loja/disponibilidade").then(function(r){return r.json();}).then(function(d){
-      if(d && d.itens && typeof d.itens==="object"){
+    var urlDisp = CONSULTA_COD ? "/api/loja/consulta-disp?r="+encodeURIComponent(CONSULTA_COD) : "/api/loja/disponibilidade";
+    return fetch(urlDisp).then(function(r){return r.json();}).then(function(d){
+      if(d && d.ok && d.itens && typeof d.itens==="object"){
+        var antes=CONSULTA_COD?JSON.stringify(EST):"";
         EST=d.itens;
+        if(CONSULTA_COD && antes!==JSON.stringify(EST)){ try{ render(); }catch(e){} }   // consulta: esconde o que está zerado
         if(sel.prod && document.getElementById("modal").classList.contains("show")) atualizarCorArea();
       }
     }).catch(function(){}).then(function(){ _dispBusy=false; });
@@ -3642,6 +3646,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         bar.style.display="block";
       }
       try{ render(); }catch(e){}
+      try{ atualizarDisponibilidade(); }catch(e){}
     }).catch(function(){ var app=document.getElementById("app"); if(app) app.innerHTML='<div class="vazio">Sem conexão. Tente de novo.</div>'; });
   }
 
