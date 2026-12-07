@@ -238,6 +238,7 @@ reposicao.get("/catalogo", async (c) => {
     const nome = String(p.nome || ref).trim();
     const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
     const tipoPeca = mt ? mt[1].toUpperCase() : "";
+    if (tipoPeca === "ALMOFADA" || /-A$/i.test(ref)) continue; // almofada NUNCA dá entrada (igual à Pronta Entrega): repõe só capa e peseira
     const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
     const cores = parseJsonArr<CorErp>(p.cores);
