@@ -99,6 +99,18 @@ export async function exigirFuncao(c: Context, chave: string): Promise<{ u: Usua
   return { erro: c.json({ error: "sem_permissao", chave }, 403) };
 }
 
+// Guard RÍGIDO para mexer em contas e acessos: admin passa; os demais só com a função marcada E já configurados
+// (o usuário "legado" NÃO ganha poder de administrar usuários por ainda não ter sido configurado).
+export async function exigirFuncaoRigida(c: Context, chave: string): Promise<{ u: UsuarioAuth } | { erro: Response }> {
+  const env = c.env as Env;
+  const u = await usuarioLogado(env, c);
+  if (!u) return { erro: c.json({ error: "sessao_invalida", relogar: true }, 401) };
+  if (u.admin) return { u };
+  const p = await permissoesDoUsuario(env, u.id);
+  if (p.configurado && p.funcoes.has(chave)) return { u };
+  return { erro: c.json({ error: "sem_permissao", chave }, 403) };
+}
+
 // Guard que libera se o usuário tiver PELO MENOS UMA das funções (ações com mais de um botão que
 // batem no mesmo endpoint — ex.: enviar/voltar/devolver na produção).
 export async function exigirAlgumaFuncao(c: Context, chaves: string[]): Promise<{ u: UsuarioAuth } | { erro: Response }> {

@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
-import { permissoesDoUsuario, exigirFuncao } from "../permissoes";
+import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
@@ -747,6 +747,7 @@ usuarios.get("/", async (c) => {
 });
 
 usuarios.post("/", async (c) => {
+  const gU = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gU) return gU.erro;
   const b = await c.req.json<{ id?: string; nome?: string; usuario?: string; senha?: string; admin?: boolean; paginas?: string[]; email?: string }>();
   const nome = (b.nome || "").trim();
   const usuario = (b.usuario || "").trim().toLowerCase();
@@ -761,6 +762,11 @@ usuarios.post("/", async (c) => {
   const id = ex?.id || b.id || crypto.randomUUID();
   const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
   const admin = b.admin ? 1 : 0;
+  // Só administrador concede admin ou mexe em conta de administrador (quem só tem a função não vira nem rebaixa admin).
+  if (!gU.u.admin) {
+    const alvo = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ admin: number }>();
+    if (admin || alvo?.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
+  }
   const email = (b.email || "").trim() || null;
   // Se o admin digitou uma senha aqui, ela já vale (senha_definida=1). Se deixou em branco num
   // usuário novo, senha_definida=0 → a própria pessoa cria a senha no 1º acesso. Em usuário que já
@@ -790,6 +796,9 @@ usuarios.post("/", async (c) => {
 });
 
 usuarios.delete("/:id", async (c) => {
+  const gD = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gD) return gD.erro;
+  const alvoD = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(c.req.param("id")).first<{ admin: number }>();
+  if (alvoD?.admin && !gD.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
   await c.env.DB.prepare("DELETE FROM usuarios WHERE id = ? AND usuario <> 'admin'").bind(c.req.param("id")).run();
   return c.json({ ok: true });
 });
@@ -797,6 +806,9 @@ usuarios.delete("/:id", async (c) => {
 // Bloquear / desbloquear acesso (ex-funcionário). Bloquear também APAGA as sessões dele — assim ele
 // é deslogado NA HORA, não só no próximo login. O usuário 'admin' nunca pode ser bloqueado.
 usuarios.post("/:id/bloquear", async (c) => {
+  const gB = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gB) return gB.erro;
+  const alvoB = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(c.req.param("id")).first<{ admin: number }>();
+  if (alvoB?.admin && !gB.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ bloqueado?: boolean }>().catch(() => ({}) as { bloqueado?: boolean });
   const bloq = b.bloqueado ? 1 : 0;
@@ -809,7 +821,7 @@ usuarios.post("/:id/bloquear", async (c) => {
 // login ela digita só o usuário e o sistema pede pra CRIAR uma senha nova. Derruba as sessões ativas.
 // O usuário 'admin' fixo não pode ser resetado (não se tranca fora o acesso raiz).
 usuarios.post("/:id/resetar-senha", async (c) => {
-  const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
