@@ -2023,7 +2023,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function cnpjSalvo(){ if(CLI_CNPJ) return CLI_CNPJ; try{ return localStorage.getItem("bt_cnpj")||""; }catch(e){ return ""; } }
   function hashStr(s){ var h=5381,i=s.length; while(i){ h=(h*33)^s.charCodeAt(--i); } return (h>>>0).toString(36); }
   function carregarCart(){ try{ return JSON.parse(localStorage.getItem("bt_carrinho")||"[]")||[]; }catch(e){ return []; } }
-  function salvarCart(){ try{ localStorage.setItem("bt_carrinho", JSON.stringify(CART)); }catch(e){} }
+  function salvarCart(){ try{ localStorage.setItem("bt_carrinho", JSON.stringify(CART)); if(REP_CLIENTE) localStorage.setItem("bt_cart_cli", String(REP_CLIENTE.id)); else if(!CART.length) localStorage.removeItem("bt_cart_cli"); }catch(e){} }
   function cartQtd(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0);},0); }
   function cartTotal(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*(Number(i.preco)||0);},0); }
   function atualizarCartN(){ document.getElementById("cartN").textContent=cartQtd(); }
@@ -3966,6 +3966,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     return '<span class="saud-rep"><span class="saud-quem">'+(window.__CAT_INTERNO__?"":"Representante: ")+esc(quem)+'</span>'+linha+'</span>';
   }
   function iniciarPedidoRep(cli){
+    // Carrinho que sobrou de OUTRO cliente nunca se mistura com o pedido novo: guarda o antigo em Meus pedidos (em espera) e começa limpo.
+    try{
+      var tagCli=localStorage.getItem("bt_cart_cli")||"";
+      if(CART.length && String(tagCli)!==String(cli.id)){
+        var antigo=null; for(var q=0;q<REP_CLIENTES.length;q++){ if(String(REP_CLIENTES[q].id)===String(tagCli)){ antigo=REP_CLIENTES[q]; break; } }
+        if(antigo){ var atual=REP_CLIENTE; REP_CLIENTE=antigo; REP_PEDIDO_ID=""; try{ fetch("/api/loja/pedido",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(repColetarPedido("espera"))}).catch(function(){}); }catch(e){} REP_CLIENTE=atual; }
+        CART=[]; localStorage.removeItem("bt_cart_cli"); salvarCart(); atualizarCartN(); try{ pararTimer(); }catch(e){}
+      }
+    }catch(e){}
     REP_CLIENTE=cli;
     REP_PEDIDO_ID=""; REP_PEDIDO_FORMA=""; REP_PEDIDO_OBS=""; REP_PEDIDO_ENT="";  // novo pedido pra esse cliente
     regiao=(cli.regiao==="norte")?"norte":"sul";
