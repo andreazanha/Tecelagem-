@@ -224,7 +224,7 @@ reposicao.get("/catalogo", async (c) => {
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
   const refComEstoque = new Set<string>((estRows.results || []).map((e) => up(e.ref)));
-  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1);
+  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && !/^KIT/i.test(String(p.nome || "").trim())); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
   // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
   // (CAPA 45X45, ALMOFADA 50X50…) que existem no Syntech. Junta os códigos ED pelo nome sem a palavra do tipo.
   const edModelos = new Map<string, Prod>();
