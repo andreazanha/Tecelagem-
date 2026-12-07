@@ -647,7 +647,19 @@ operadores.get("/", async (c) => {
     binds.push(setor);
   }
   sql += " ORDER BY nome";
-  const { results } = await c.env.DB.prepare(sql).bind(...binds).all<{ id: string; nome: string; setor: string | null }>();
+  const { results: ops } = await c.env.DB.prepare(sql).bind(...binds).all<{ id: string; nome: string; setor: string | null }>();
+  const results = [...(ops || [])];
+  // Quem já foi criado em Acessos (usuário ativo do setor) também pode operar, com a PRÓPRIA senha de login —
+  // sem precisar ser cadastrado de novo em Operadores. O id vem como "u:<id>"; /validar confere a senha do login.
+  if (setor) {
+    const us = await c.env.DB.prepare(
+      `SELECT u.id, u.nome FROM usuarios u WHERE COALESCE(u.bloqueado,0)=0 AND COALESCE(u.ia,0)=0 AND u.usuario <> setup
+       AND (LOWER(COALESCE(u.setor_principal,))=LOWER(?) OR EXISTS (SELECT 1 FROM usuario_setores s WHERE s.usuario_id=u.id AND s.setor_id=? AND s.editar=1))`
+    ).bind(setor, setor).all<{ id: string; nome: string }>().catch(() => ({ results: [] as { id: string; nome: string }[] }));
+    const tem = new Set(results.map((o) => o.nome.trim().toLowerCase()));
+    for (const u of us.results || []) if (!tem.has((u.nome || "").trim().toLowerCase())) results.push({ id: "u:" + u.id, nome: u.nome, setor });
+    results.sort((x, y) => x.nome.localeCompare(y.nome));
+  }
   // equipe=1: quem é DO setor só aparece se estiver cadastrado e ativo em Usuários (Acessos). Sobra de cadastro
   // antigo (sem usuário, ou usuário bloqueado) não aparece em lugar nenhum. Operador de "todos os setores" passa.
   if (setor && c.req.query("equipe") === "1") {
@@ -964,6 +976,12 @@ usuarios.post("/atalhos-setor", async (c) => {
 // Valida a senha do operador selecionado (usado ao iniciar produção).
 operadores.post("/validar", async (c) => {
   const b = await c.req.json<{ id?: string; senha?: string }>();
+  if ((b.id || "").startsWith("u:")) {   // usuário do Acessos: vale a senha do login (mesmo hash do /login)
+    const ur = await c.env.DB.prepare("SELECT nome, senha FROM usuarios WHERE id = ? AND COALESCE(bloqueado,0)=0").bind((b.id || "").slice(2)).first<{ nome: string; senha: string }>();
+    const g = String(ur?.senha || ""), inf = String(b.senha || "").trim();
+    if (!ur || !g || !inf || !(ehHash(g) ? await conferirSenha(inf, g) : g === inf)) return c.json({ ok: false }, 401);
+    return c.json({ ok: true, nome: ur.nome });
+  }
   const row = await c.env.DB.prepare("SELECT nome, senha FROM operadores WHERE id = ?")
     .bind(b.id || "")
     .first<{ nome: string; senha: string }>();
