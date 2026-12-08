@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-07.1";
+const PONTE_VERSAO = "2026-12-08.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1677,6 +1677,138 @@ async function historicoSeguro(db) {
   try { await rodadaHistoricoVendas(db); } catch (e) { log("! histórico de vendas:", e.message); }
 }
 
+// ── DIAG FINANCEIRO (uma vez) — SÓ LEITURA ────────────────────────────────────────────
+// Mapeia o que o Syntech guarda de FINANCEIRO e FISCAL (nota fiscal de saída, contas a receber,
+// contas a pagar) para planejar o módulo financeiro. Só faz SELECT (a função `qfin` RECUSA
+// qualquer outro comando). Não grava nada no Syntech. Manda um resumo ao servidor
+// (POST /api/integracao/diag-financeiro): colunas, chaves, contagens, algumas linhas de
+// exemplo e o "caminho" real de pedidos faturados (pedido → nota → NF-e → títulos → baixas).
+// Tabelas com dado de cartão/senha/cheque/conta bancária NÃO entram, e colunas sensíveis são
+// descartadas. Roda UMA vez (flag no state.json) e nunca trava a rodada normal.
+const DIAG_FIN_FLAG = "diagFinV1";
+const FIN_TABELAS = [
+  // nota fiscal de saída
+  ["NOTA_PUBL", "NUMERO"], ["NOTA_SAIDA", "NUMERO"], ["NFE", "NUMERO"], ["NFE_ITENS", "NUMERO"],
+  ["NFE_NUM_PED_DEMAIS", "NUMERO"], ["NFE_STATUS", "CODIGO"], ["ITENS_NF_SAIDA", "NUMERO"], ["ITENS_SAIDA_COR", "NUMERO"],
+  ["DEVOLUCAO", "NUMERO"], ["CFOP", "CODIGO"],
+  // contas a receber
+  ["VENC_VENDAS", "ID"], ["RECEBIMENTOS", "ID_BAIXA"], ["TIT_RECEB", "ID_BAIXA"], ["RECEB_FORMAS", "ID_BAIXA"],
+  ["RECEB_DESCONTOS", "ID_BAIXA"], ["CUSTODIA_BOLETO", "NUMERO"], ["CUSTODIA_BOLETO_ITENS", "ID_CUSTODIA"],
+  ["BORDERO", "NUMERO"], ["BORDERO_TITULOS", "AUTOINC"], ["CONVERSAO_TITULO", "NUMERO"], ["CONVERSAO_TITULO_ITENS", "AUTOINC"],
+  ["AJUSTE_CREDITO", "AUTOINC"],
+  // contas a pagar
+  ["VENC_FATURAS", "ID"], ["PAGAMENTOS_FORN", "ID_PAG"], ["TITULOS_PAGOS", "AUTOINC"], ["ENTRADA", "NUMERO"],
+  ["NOTA_ENTR", "ID"], ["ITENS_NF_ENTR", null], ["FORNECEDORES", "CODIGO"], ["TIPO_CTA_PAGAR", "CODIGO"],
+  ["CENTRO_CUSTO", null], ["CLASSIF_CUSTO", null], ["PED_COMPRA", "NUMERO"],
+  // cadastros de apoio
+  ["FORMA_PAGTO", "CODIGO"], ["PRAZO", "CODIGO"], ["DIAS_PRAZO", "NUMERO"], ["TIPO_TITULO", "CODIGO"], ["COMISSAO", null],
+];
+const FIN_COL_SECRETA = /SENHA|TOKEN|SECRET|SEGURANCA|NUMERO_CARTAO|CERTIFICADO|CHAVE_PRIV|MERCHANT|CMC7|NUM_CONTA|AGENCIA/i;
+function soSelect(sql) {
+  if (!/^\s*SELECT\b/i.test(sql) || /;\s*\S/.test(sql)) throw new Error("diag-financeiro: só SELECT é permitido");
+  return sql;
+}
+async function rodadaDiagFinanceiro(db, estado) {
+  if (estado[DIAG_FIN_FLAG]) return;
+  log("diag-financeiro: mapeando financeiro/fiscal do Syntech (só leitura, uma vez só)…");
+  const out = { versao: PONTE_VERSAO, quando: new Date().toISOString(), tabelas: {}, chaves: {}, estatisticas: {}, casos: [], erros: [] };
+  const qfin = async (sql, params = [], rotulo = "") => {
+    try { return await query(db, soSelect(sql), params); }
+    catch (e) { out.erros.push(`${rotulo || sql.slice(0, 60)}: ${e.message}`); return []; }
+  };
+  const limpar = (r) => {
+    const o = limparLinha(r);
+    for (const k of Object.keys(o)) if (FIN_COL_SECRETA.test(k)) delete o[k];
+    return o;
+  };
+  const existentes = new Set((await qfin("SELECT TRIM(RDB$RELATION_NAME) AS N FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0", [], "tabelas")).map((r) => String(r.N).trim()));
+
+  // 1) Por tabela: colunas (com tipo), contagem, faixa de datas, chaves/índices e 3 linhas recentes.
+  for (const [nome, ordem] of FIN_TABELAS) {
+    if (!existentes.has(nome)) { out.tabelas[nome] = { existe: false }; continue; }
+    const t = { existe: true, colunas: [], total: null, amostra: [] };
+    const cols = await qfin(
+      "SELECT TRIM(RF.RDB$FIELD_NAME) AS CAMPO, F.RDB$FIELD_TYPE AS TIPO, F.RDB$FIELD_LENGTH AS TAM FROM RDB$RELATION_FIELDS RF " +
+      "JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE WHERE RF.RDB$RELATION_NAME = ? ORDER BY RF.RDB$FIELD_POSITION", [nome], `colunas ${nome}`);
+    t.colunas = cols.map((c) => `${String(c.CAMPO).trim()}:${c.TIPO}/${c.TAM}`);
+    const nomesCol = cols.map((c) => String(c.CAMPO).trim());
+    const c1 = await qfin(`SELECT COUNT(*) AS N FROM ${nome}`, [], `contagem ${nome}`);
+    t.total = c1[0] ? Number(c1[0].N) : null;
+    const colData = ["DATA", "DATA_EMISSAO", "DATA_VENC", "DATA_PG", "DATA_LANC"].find((x) => nomesCol.includes(x));
+    if (colData && t.total) {
+      const mm = await qfin(`SELECT MIN(${colData}) AS MIN_, MAX(${colData}) AS MAX_ FROM ${nome}`, [], `faixa ${nome}`);
+      if (mm[0]) t.faixa = { coluna: colData, de: limparValor(mm[0].MIN_), ate: limparValor(mm[0].MAX_) };
+    }
+    const ord = ordem && nomesCol.includes(ordem) ? ` ORDER BY ${ordem} DESC` : "";
+    const am = await qfin(`SELECT FIRST 3 * FROM ${nome}${ord}`, [], `amostra ${nome}`);
+    t.amostra = am.map(limpar);
+    // chaves e índices
+    const idx = await qfin(
+      "SELECT TRIM(I.RDB$INDEX_NAME) AS IDX, I.RDB$UNIQUE_FLAG AS UNICO, TRIM(S.RDB$FIELD_NAME) AS CAMPO, TRIM(RC.RDB$CONSTRAINT_TYPE) AS TIPO_REST " +
+      "FROM RDB$INDICES I JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME = I.RDB$INDEX_NAME " +
+      "LEFT JOIN RDB$RELATION_CONSTRAINTS RC ON RC.RDB$INDEX_NAME = I.RDB$INDEX_NAME WHERE I.RDB$RELATION_NAME = ? ORDER BY I.RDB$INDEX_NAME, S.RDB$FIELD_POSITION",
+      [nome], `índices ${nome}`);
+    const porIdx = {};
+    for (const r of idx) { const k = String(r.IDX).trim(); if (!porIdx[k]) porIdx[k] = { unico: !!r.UNICO, tipo: r.TIPO_REST ? String(r.TIPO_REST).trim() : null, campos: [] }; porIdx[k].campos.push(String(r.CAMPO).trim()); }
+    out.chaves[nome] = porIdx;
+    out.tabelas[nome] = t;
+  }
+
+  // 2) Estatísticas de situação (sem dados pessoais).
+  const grupo = async (rotulo, sql) => { out.estatisticas[rotulo] = (await qfin(sql, [], rotulo)).map(limparLinha); };
+  await grupo("NFE_por_STATUS_CANC", "SELECT STATUS, CANC, COUNT(*) AS N FROM NFE GROUP BY STATUS, CANC");
+  await grupo("NOTA_PUBL_por_TIPO_CANC", "SELECT TIPO, CANC, COUNT(*) AS N FROM NOTA_PUBL GROUP BY TIPO, CANC");
+  await grupo("NOTA_PUBL_por_FORMA_PAGTO", "SELECT FORMA_PAGTO, COUNT(*) AS N FROM NOTA_PUBL GROUP BY FORMA_PAGTO");
+  await grupo("VENC_VENDAS_por_PG_TIPO", "SELECT PG, TIPO, COUNT(*) AS N, SUM(VALOR) AS VALOR, SUM(VALOR_PG) AS VALOR_PG FROM VENC_VENDAS GROUP BY PG, TIPO");
+  await grupo("VENC_FATURAS_por_PG", "SELECT PG, COUNT(*) AS N, SUM(VALOR) AS VALOR, SUM(VALOR_PG) AS VALOR_PG FROM VENC_FATURAS GROUP BY PG");
+  await grupo("PEDIDO_por_STATUS", "SELECT STATUS, COUNT(*) AS N FROM PEDIDO GROUP BY STATUS");
+  await grupo("pedidos_com_mais_de_uma_nota", "SELECT FIRST 10 PEDIDO, COUNT(*) AS NOTAS FROM NOTA_PUBL WHERE PEDIDO IS NOT NULL AND PEDIDO > 0 GROUP BY PEDIDO HAVING COUNT(*) > 1 ORDER BY PEDIDO DESC");
+  await grupo("NFE_STATUS_codigos", "SELECT * FROM NFE_STATUS");
+  await grupo("FORMA_PAGTO_codigos", "SELECT * FROM FORMA_PAGTO");
+  await grupo("PRAZO_codigos", "SELECT FIRST 60 CODIGO, DESCRICAO, TIPO, JUROS FROM PRAZO ORDER BY CODIGO");
+
+  // 3) Caminho real: pedidos faturados (status 30) → nota → NF-e → itens → títulos → baixas.
+  const peds = await qfin("SELECT FIRST 4 NUMERO FROM PEDIDO WHERE STATUS = 30 ORDER BY NUMERO DESC", [], "pedidos faturados");
+  const multi = out.estatisticas.pedidos_com_mais_de_uma_nota || [];
+  const numeros = [...new Set([...peds.map((p) => p.NUMERO), ...multi.slice(0, 2).map((m) => m.PEDIDO)])];
+  for (const num of numeros) {
+    const caso = { pedido: num };
+    caso.pedido_linha = (await qfin("SELECT NUMERO, DATA, VALOR, DESCONTO, FRETE, VALOR_FRETE, COD_PRAZO, FORMA_PAGTO, STATUS, CANC, CONTA_FAT, COD_CLI FROM PEDIDO WHERE NUMERO = ?", [num], "caso pedido")).map(limpar)[0] || null;
+    caso.pedido_itens = (await qfin("SELECT FIRST 6 COD_PROD, TAMANHO, QUANT_PED, QUANT_ENTR, PRECO, BAIXADO FROM ITENS_PEDIDO WHERE NUMERO = ?", [num], "caso itens")).map(limpar);
+    caso.rastro = (await qfin("SELECT FIRST 8 * FROM PEDIDO_RASTR WHERE NUMERO = ? ORDER BY 1", [num], "caso rastro")).map(limpar);
+    const notas = (await qfin("SELECT FIRST 5 * FROM NOTA_PUBL WHERE PEDIDO = ?", [num], "caso notas")).map((r) => r);
+    caso.notas = [];
+    for (const n of notas) {
+      const item = { nota: limpar(n) };
+      item.itens = (await qfin("SELECT FIRST 6 * FROM ITENS_NF_SAIDA WHERE NUMERO = ?", [n.NUMERO], "caso itens nota")).map(limpar);
+      item.nfe = (await qfin("SELECT FIRST 3 NUMERO, SERIE, DATA_EMISSAO, CHAVE, PROTOCOLO, STATUS, CANC, TOTAL_PRODUTOS, TOTAL_FRETE, TOTAL_DESCONTO, TOTAL_NOTA, TOTAL_ICMS, COD_PRAZO, MOTIVO_CANC, ORC FROM NFE WHERE NUMERO = ? OR ORC = ?", [n.NRO_DOC || n.NUMERO, n.NUMERO], "caso nfe")).map(limpar);
+      item.titulos = (await qfin("SELECT FIRST 12 * FROM VENC_VENDAS WHERE NUMERO = ?", [n.NUMERO], "caso títulos")).map(limpar);
+      const ids = item.titulos.map((t) => t.ID).filter((x) => x != null);
+      item.baixas = [];
+      for (const id of ids.slice(0, 6)) {
+        const tr = await qfin("SELECT FIRST 5 * FROM TIT_RECEB WHERE ID_TITULO = ?", [id], "caso baixa");
+        for (const b of tr) {
+          const rec = await qfin("SELECT FIRST 1 ID_BAIXA, DATA, VALOR_TITULO, VALOR_PAGO, TAXA_JUROS, COBRAR_JUROS, DATA_CAD FROM RECEBIMENTOS WHERE ID_BAIXA = ?", [b.ID_BAIXA], "caso recebimento");
+          item.baixas.push({ tit_receb: limpar(b), recebimento: rec.map(limpar)[0] || null });
+        }
+      }
+      caso.notas.push(item);
+    }
+    out.casos.push(caso);
+  }
+
+  let ok = false;
+  try {
+    const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/diag-financeiro", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: JSON.stringify(out),
+    });
+    ok = r.ok;
+  } catch (e) { log("! diag-financeiro: falhou ao enviar —", e.message); }
+  if (ok) { salvarEstado({ ...lerEstado(), [DIAG_FIN_FLAG]: true }); log(`diag-financeiro: enviado (${Object.keys(out.tabelas).length} tabelas, ${out.casos.length} caso(s)). Não roda de novo.`); }
+  else log("diag-financeiro: não enviou — tenta na próxima rodada.");
+}
+
 async function rodada() {
   const estado = lerEstado();
   const desde = estado.ultimaAlt || (CONFIG.desde ? `${CONFIG.desde} 00:00:00` : "1900-01-01 00:00:00");
@@ -1697,6 +1829,8 @@ async function rodada() {
     try { await rodadaDiagKit(db, estado); } catch (e) { log("! diag-kit:", e.message); }
     // Descobre a Ordem de Produção (OP) — roda até achar a OP recém-criada no Syntech.
     try { await rodadaDiagProducao(db, estado); } catch (e) { log("! diag-producao:", e.message); }
+    // Mapa do financeiro/fiscal do Syntech (SÓ LEITURA; roda só uma vez).
+    try { await rodadaDiagFinanceiro(db, estado); } catch (e) { log("! diag-financeiro:", e.message); }
     // Envia pros Syntech os pedidos da loja B2B liberados (Fase 4).
     try { await rodadaGravarPedidos(db); } catch (e) { log("! loja→ERP:", e.message); }
     // R3: cria o Pedido de Compra no Syntech pros lotes de reposição (DESLIGADO por padrão no servidor).
