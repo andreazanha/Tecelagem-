@@ -47,7 +47,19 @@ function faixaDe(p: LojaPedido): Faixa {
   return "aguard";
 }
 const FAIXA_CLASSE: Record<Faixa, string> = { erro: " ds-late", aguard: " ds-urg", inicio: " ds-st-azul", pausada: " ds-paus", iniciada: " ds-st-verde", cinza: " ds-st-cinza" };
-const FAIXA_ORDEM: Record<Faixa, number> = { erro: 0, aguard: 1, inicio: 2, pausada: 3, iniciada: 4, cinza: 5 };
+// Ordem da lista (o que pede ação do PCP fica no topo): erro · aguardando aprovação · aprovado, falta enviar · aguardando início · produção (pausada/iniciada) · no Syntech · faturado · cancelado.
+function ordemDe(p: LojaPedido): number {
+  const g = grupoDe(p);
+  if (g === "erro") return 0;
+  if (g === "cancelado") return 7;
+  if (g === "faturado") return 6;
+  if (g === "syntech") return 5;
+  if (p.producao_id) return 2;
+  const f = faixaDe(p);
+  if (f === "inicio") return 3;
+  if (f === "pausada" || f === "iniciada") return 4;
+  return 1;
+}
 // Texto e cor do selo da situação (sem repetir o código do pedido)
 function situacaoDe(p: LojaPedido): { txt: string; cls: string } {
   if (p.producao_id) return { txt: "Aprovado · falta enviar", cls: "ds-paus" };
@@ -67,7 +79,7 @@ function noSyntech(p: LojaPedido): string {
   const n = String(p.erp_canc || "").toUpperCase() === "S" ? 5 : Number(p.erp_status);
   return "nº " + p.erp_numero + (p.erp_status == null && n !== 5 ? "" : " · " + (NOMES[n] || "status " + n));
 }
-const COLS = "40px 118px 128px minmax(170px,1.4fr) minmax(120px,1fr) 64px 112px 100px minmax(190px,1.4fr) 140px 62px 52px";
+const COLS = "36px 100px 112px minmax(140px,1.5fr) minmax(96px,1fr) 48px 96px 88px minmax(150px,1.4fr) 116px 52px";
 const codigoDe = (p: LojaPedido) => p.producao_numero || "ref. " + String(p.id).slice(0, 8).toUpperCase(); // sem código definitivo: mostra o identificador original, nunca inventa
 // Data de entrega pedida (AAAA-MM-DD) → DD/MM/AAAA; sem data fica "—".
 const dataBr = (d?: string | null) => { const m = String(d || "").match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
@@ -131,7 +143,7 @@ export function LojaPedidos() {
     && (!entDe || dia(p.data_entrega) >= entDe) && (!entAte || (!!dia(p.data_entrega) && dia(p.data_entrega) <= entAte))
     && (!q || [p.cliente_nome, p.cliente_cnpj, p.erp_numero, p.producao_numero, String(p.id).slice(0, 8), p.vendedor].some((v) => String(v || "").toLowerCase().includes(q))))
     // Pendentes no topo; quando a produção começa o pedido desce sozinho. Dentro de cada grupo, mais novo primeiro.
-    .sort((a, b) => FAIXA_ORDEM[faixaDe(a)] - FAIXA_ORDEM[faixaDe(b)] || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    .sort((a, b) => ordemDe(a) - ordemDe(b) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
   const p = ver ? (todos.find((x) => x.id === ver.id) || ver) : null; // o pedido aberto na janela (sempre a versão mais nova da lista)
   const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
   const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
@@ -164,6 +176,14 @@ export function LojaPedidos() {
 
   const sync = p?.erp_sync_status || "";
   const semPerm = "Você não tem permissão para esta ação.";
+  // Ação principal quando não há o que aprovar/enviar: só ABRE a aba certa da janela (não muda nada no pedido).
+  const acompanhar: AcaoJanela = { id: "apr", grupo: "main", ativo: true, onClick: () => {}, ...(
+    g === "cancelado" ? { label: "Consultar histórico", aba: "historico" as const }
+    : g === "faturado" ? { label: "Consultar nota fiscal", aba: "documentos" as const }
+    : g === "syntech" ? { label: "Consultar integração", aba: (cap?.financeiro ? "financeiro" : "historico") as "financeiro" | "historico" }
+    : g === "producao" && /xpedi/i.test(String(p?.prod_setor || "")) ? { label: "Acompanhar expedição", aba: "producao" as const }
+    : g === "producao" ? { label: "Acompanhar produção", aba: "producao" as const }
+    : { label: "Consultar histórico", aba: "historico" as const }) };
   const acoes: AcaoJanela[] = !p ? [] : [
     { id: "pdfp", label: "PDF produção", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "producao") },
     { id: "pdfc", label: "PDF cliente", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "cliente") },
@@ -177,13 +197,13 @@ export function LojaPedidos() {
     { id: "reenv", label: "Reenviar ao Syntech", grupo: "op", ativo: !!cap?.reenviar && ((sync === "erro" && !p.producao_numero) || sync === "enviado") && !agindo, motivo: cap?.reenviar ? "Só aparece para pedido com erro de envio ou já enviado." : semPerm,
       onClick: () => sync === "erro" ? agir(() => api.lojaReenviar(p.id)) : confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true) },
     ...(admin && p.producao_numero && (sync === "producao" || sync === "erro") ? [{ id: "agora", label: "Enviar ao Syntech agora", grupo: "op" as const, ativo: !agindo, onClick: () => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id)) }] : []),
-    { id: "canc", label: "Cancelar pedido", grupo: "main", perigo: true, ativo: !!cap?.cancelar && !vivoNoSyntech && sync !== "cancelado" && !agindo, motivo: !cap?.cancelar ? semPerm : sync === "cancelado" ? "O pedido já está cancelado." : "Pedido já no Syntech/produção: cancele por lá ou fale com o administrador.",
+    { id: "canc", label: "Cancelar pedido", grupo: "op", perigo: true, ativo: !!cap?.cancelar && !vivoNoSyntech && sync !== "cancelado" && !agindo, motivo: !cap?.cancelar ? semPerm : sync === "cancelado" ? "O pedido já está cancelado." : "Pedido já no Syntech/produção: cancele por lá ou fale com o administrador.",
       onClick: () => setPedir({ titulo: "Cancelar este pedido?", rotulo: "Motivo do cancelamento (o pedido continua visível como cancelado e a reserva de estoque é solta; o Syntech não é alterado)", tipo: "text", obrigatorio: true, textoOk: "Cancelar pedido", perigo: true, ok: async (v) => { await api.lojaExcluir(p.id, v); carregar(); } }) },
     Number(p.reposicao) === 1
       ? { id: "apr", label: "Liberar envio", grupo: "main", ativo: g === "aguardando" && !agindo && !!cap?.aprovar, motivo: semPerm, onClick: () => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id)) }
       : p.producao_id && produz
       ? { id: "apr", label: "Enviar para produção", grupo: "main", ativo: !agindo, onClick: () => abrirProducao(p.producao_id!) }
-      : { id: "apr", label: "Aprovar para produção", grupo: "main", ativo: podeAprovar && !agindo && !!cap?.aprovar, motivo: cap?.aprovar ? "Esse pedido não está numa situação que possa ser aprovada." : semPerm, onClick: () => confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Fica aqui como “Aprovado · falta enviar” até você enviar para a produção (1 pedido) ou explodir (vários). ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção” (ou marque vários e use Explodir)." : "Falta enviar para a produção (precisa da permissão de pedidos)."}`); }) },
+      : !podeAprovar ? acompanhar : { id: "apr", label: "Aprovar para produção", grupo: "main", ativo: podeAprovar && !agindo && !!cap?.aprovar, motivo: cap?.aprovar ? "Esse pedido não está numa situação que possa ser aprovada." : semPerm, onClick: () => confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Fica aqui como “Aprovado · falta enviar” até você enviar para a produção (1 pedido) ou explodir (vários). ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção” (ou marque vários e use Explodir)." : "Falta enviar para a produção (precisa da permissão de pedidos)."}`); }) },
   ];
 
   return (
@@ -224,9 +244,9 @@ export function LojaPedidos() {
 
       <div className="ds-table ds-fx-tab">
         <div className="ds-fx-scroll">
-          <div style={{ minWidth: 1440 }}>
+          <div style={{ minWidth: 1060 }}>
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
-              <span /><span>Código</span><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span><span className="ds-c">Lemb.</span><span className="ds-c">Ver</span>
+              <span /><span>Código</span><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span><span className="ds-c">Lemb.</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
               const gx = grupoDe(x), on = marcados.includes(x.id);
@@ -245,7 +265,6 @@ export function LojaPedidos() {
                   <span className="ds-dt-cli"><span className={"ds-badge " + situacaoDe(x).cls}>{situacaoDe(x).txt}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
                   <span className="ds-c">{Number(x.lemb_pend) > 0 ? <button type="button" className="ds-lemb" style={{ color: Number(x.lemb_atras) > 0 ? "var(--ds-red)" : undefined }} title={Number(x.lemb_atras) > 0 ? "Lembretes atrasados" : "Lembretes pendentes"} onClick={(e) => { e.stopPropagation(); abrirItens(x, "lembretes"); }}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>{x.lemb_pend}</button> : null}</span>
-                  <span className="ds-c"><button type="button" className="ds-eye" title="Visualizar o pedido" onClick={(e) => { e.stopPropagation(); abrirItens(x); }}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg></button></span>
                 </div>
               );
             })}
@@ -254,8 +273,10 @@ export function LojaPedidos() {
         <div className="ds-actbar">
           <span className="ds-ai">{marcadosPed.length ? <><b>{marcadosPed.length} {marcadosPed.length === 1 ? "pedido selecionado" : "pedidos selecionados"}</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span> · <span className="ds-num">{cap && !cap.valores ? "—" : brl(marcadosPed.reduce((t, x) => t + (Number(x.valor_total) || 0), 0))}</span></> : "Nenhum pedido selecionado"}</span>
           <span className="ds-sp" />
-          {motivoExplodir ? <span className="ds-muted" style={{ fontSize: 12, marginRight: 10 }}>{motivoExplodir}</span> : null}
-          <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={motivoExplodir} onClick={abrirExplosao}>Explodir{marcadosPed.length > 1 ? ` (${marcadosPed.length} pedidos)` : ""}</button>
+          {motivoExplodir && marcadosPed.length ? <span className="ds-muted" style={{ fontSize: 12, marginRight: 6 }}>{motivoExplodir}</span> : null}
+          <button className="ds-btn ds-sec" disabled={!marcadosPed.length} onClick={() => setMarcados([])}>Limpar seleção</button>
+          <button className="ds-btn ds-azul" disabled={marcadosPed.length !== 1} title={marcadosPed.length === 1 ? "" : "Selecione exatamente um pedido para abrir"} onClick={() => marcadosPed[0] && abrirItens(marcadosPed[0])}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>Abrir pedido</button>
+          <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={motivoExplodir || (podeExplodir ? "" : "Selecione pelo menos dois pedidos aptos para explodir")} onClick={abrirExplosao}>Explodir pedidos</button>
         </div>
       </div>
 

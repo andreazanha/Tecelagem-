@@ -1,7 +1,7 @@
 // JANELA DO PEDIDO — Central de Pedidos e Produção. Abre em QUALQUER situação e é SÓ CONSULTA: não aprova, não libera produção, não move
 // estoque. Reaproveita o que já existe (cliente, pedido, produção por setor, expedição) via GET /api/integracao/loja-pedidos/:id/completo.
 // Abas desta etapa: Resumo · Produtos · Produção · Documentos. (Financeiro, Lembretes e Histórico entram nas próximas etapas.)
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type LojaPedido, type LojaPedidoCompleto, type LembretePedido } from "../api";
 import { dialog } from "../ds/dialog";
 
@@ -9,7 +9,9 @@ const brl = (v: unknown) => v == null ? "—" : "R$ " + (Number(v) || 0).toLocal
 // datetime-local (horário de Brasília) ⇄ UTC do banco ("AAAA-MM-DD HH:MM:SS")
 const paraUtc = (local: string) => { const d = new Date(local + ":00-03:00"); return isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 19).replace("T", " "); };
 const deUtc = (utc: string) => { const d = new Date(utc.replace(" ", "T") + "Z"); if (isNaN(d.getTime())) return ""; return new Date(d.getTime() - 3 * 3600 * 1000).toISOString().slice(0, 16); };
-export interface AcaoJanela { id: string; label: string; grupo: "doc" | "op" | "main"; perigo?: boolean; ativo: boolean; motivo?: string; onClick: () => void }
+export type AbaPedido = "resumo" | "produtos" | "producao" | "documentos" | "financeiro" | "lembretes" | "historico";
+// grupo: doc = menu Imprimir · op = menu Ações · main = ação principal do rodapé. "aba" = a ação só abre aquela aba da própria janela (acompanhar/consultar; não muda o pedido).
+export interface AcaoJanela { id: string; label: string; grupo: "doc" | "op" | "main"; perigo?: boolean; ativo: boolean; motivo?: string; aba?: AbaPedido; onClick: () => void }
 const dataHora = (em: unknown) => {
   const s = String(em || "").trim();
   if (!s) return "—";
@@ -36,14 +38,22 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
   pedido: LojaPedido; codigo: string; rotulo: string; syntech: string; tick: number; acoes: AcaoJanela[]; abaInicial?: "resumo" | "lembretes";
   onPdf: (tipo: "producao" | "cliente") => void; onFechar: () => void;
 }) {
-  const [aba, setAba] = useState<"resumo" | "produtos" | "producao" | "documentos" | "financeiro" | "lembretes" | "historico">(abaInicial || "resumo");
+  const [aba, setAba] = useState<AbaPedido>(abaInicial || "resumo");
+  const [menu, setMenu] = useState<"" | "imp" | "acoes">("");
+  const [sujo, setSujo] = useState(false); // formulário de lembrete aberto = alteração não salva
+  const fecharRef = useRef<() => void>(() => {});
+  const fechar = async () => {
+    if (sujo && !(await dialog.confirmar({ titulo: "Fechar sem salvar?", texto: "Há um lembrete sendo editado que ainda não foi salvo. Se fechar agora, ele se perde.", perigo: true, okLabel: "Fechar mesmo assim" }))) return;
+    onFechar();
+  };
+  fecharRef.current = fechar;
   const [recarga, setRecarga] = useState(0);
   const [d, setD] = useState<LojaPedidoCompleto | null>(null);
   const [erro, setErro] = useState("");
   useEffect(() => {
     let vivo = true;
     api.lojaPedidoCompleto(pedido.id).then((x) => { if (vivo) setD(x); }).catch((e) => { if (vivo) setErro((e as Error).message || "Não consegui carregar o pedido."); });
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onFechar(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") fecharRef.current(); };
     window.addEventListener("keydown", esc);
     return () => { vivo = false; window.removeEventListener("keydown", esc); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -70,19 +80,32 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
     return { cls: "", sub: "" };
   };
 
+  const itensImp = acoes.filter((a) => a.grupo === "doc" && a.ativo);
+  const itensAcoes = acoes.filter((a) => a.grupo === "op" && a.ativo);
+  const principal = acoes.find((a) => a.grupo === "main");
+  const menuBtn = (k: "imp" | "acoes", nome: string, ico: ReactNode, lista: AcaoJanela[]) => !lista.length ? null : (
+    <span className="ds-pj-menu">
+      <button type="button" className="ds-btn ds-azul" aria-haspopup="menu" aria-expanded={menu === k} onClick={() => setMenu(menu === k ? "" : k)}>{ico}{nome}<svg width={12} height={12} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></svg></button>
+      {menu === k ? <><span className="ds-pj-menu-bg" onMouseDown={() => setMenu("")} /><div className="ds-pj-menu-l" role="menu">{lista.map((a) => (
+        <button key={a.id} type="button" role="menuitem" className={a.perigo ? "ds-pj-perigo" : ""} onClick={() => { setMenu(""); a.onClick(); }}>{a.label}</button>))}</div></> : null}
+    </span>
+  );
+  const editar = (id: string, titulo: string) => { const a = acoes.find((x) => x.id === id); return a && a.ativo ? <button type="button" className="ds-eye" title={titulo} onClick={a.onClick}><svg width={13} height={13} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg></button> : null; };
+
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(23,37,63,.20)" }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <div className="ds-win ds-pj" role="dialog" aria-label="Pedido" onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-win-t" style={{ cursor: "default" }}>
           <span className="ds-tt">Pedido {codigo} · {pedido.cliente_nome || "—"}</span>
-          <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={onFechar}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg></button></span>
+          <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={fechar}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg></button></span>
         </div>
         <div className="ds-pj-head">
           <div><span className="ds-label">Código</span><span className="ds-v">{codigo}</span></div>
           <div><span className="ds-label">Nº Syntech</span><span className="ds-v">{pedido.erp_numero ? String(pedido.erp_numero) : "—"}</span></div>
           <div style={{ gridColumn: "span 2" }}><span className="ds-label">Cliente</span><span className="ds-v">{pedido.cliente_nome || "—"}</span></div>
           <div><span className="ds-label">Situação</span><span className="ds-v">{rotulo}</span></div>
+          <div><span className="ds-label">Setor atual</span><span className="ds-v">{pedido.prod_setor ? String(pedido.prod_setor) : "—"}</span></div>
           <div><span className="ds-label">Recebido em</span><span className="ds-v">{dataHora(pedido.created_at || pedido.data_pedido)}</span></div>
           <div><span className="ds-label">Previsão de entrega</span><span className="ds-v">{dataBr(pedido.data_entrega)}</span></div>
           <div><span className="ds-label">Valor total</span><span className="ds-v">{brl(pedido.valor_total)}</span></div>
@@ -96,26 +119,39 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
         </div>
         <div className="ds-win-body">
           {erro ? <div className="ds-muted" style={{ padding: 18, color: "var(--ds-red)" }}>{erro}</div> : !d ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : aba === "resumo" ? (
-            <div className="ds-pj-g">
+            <>
+            <div className="ds-pj-g3">
               <Bloco titulo="Dados do cliente"><Lista itens={[
                 ["Razão social", txt(cli?.razao_social || pedido.cliente_nome)], ["Nome fantasia", txt(cli?.fantasia || cli?.nome)], ["CNPJ", txt(cli?.cnpj || pedido.cliente_cnpj)],
                 ["Inscrição estadual", txt(cli?.inscricao_estadual)], ["Endereço", txt(endereco)], ["Cidade / UF", txt([cli?.cidade, cli?.uf].filter(Boolean).join(" - "))], ["CEP", txt(cli?.cep)],
                 ["Telefone", txt(cli?.telefone || ped.cliente_fone)], ["WhatsApp", txt(cli?.whatsapp)], ["E-mail", txt(cli?.email)], ["Contato", txt(cli?.contato)],
               ]} /></Bloco>
               <Bloco titulo="Dados comerciais"><Lista itens={[
-                ["Representante", txt(pedido.vendedor || "Cliente direto")], ["Recebido em", dataHora(pedido.created_at || pedido.data_pedido)], ["Previsão de entrega", dataBr(pedido.data_entrega)],
+                ["Representante", <span className="ds-pj-ed">{txt(pedido.vendedor || "Cliente direto")}{editar("rep", "Mudar representante")}</span>],
+                ["Recebido em", dataHora(pedido.created_at || pedido.data_pedido)],
+                ["Previsão de entrega", <span className="ds-pj-ed">{dataBr(pedido.data_entrega)}{editar("prev", "Alterar previsão de entrega")}</span>],
                 ["Condição de pagamento", txt(ped.loja_forma_desc || ped.loja_cod_prazo)], ["Código Big Tricot", codigo], ["Nº Syntech", syntech],
                 ["Aprovado para produção", dataHora(ped.producao_aprovada_em)],
               ]} /></Bloco>
               <Bloco titulo="Resumo de valores"><Lista itens={[
-                ["Itens", String(itens.length)], ["Peças", String(pecas)], ["Soma dos itens", brl(totalItens)], ["Valor total do pedido", brl(pedido.valor_total)],
-              ]} /></Bloco>
-              <Bloco titulo="Observações">
-                <div className="ds-pj-txt">{txt(ped.observacao)}</div>
-                {pedido.devolvido_motivo ? <div className="ds-pj-txt" style={{ borderTop: "1px solid var(--ds-line)" }}>Devolvido ao representante em {dataHora(pedido.devolvido_em)}{pedido.devolvido_por ? " por " + pedido.devolvido_por : ""}: <b>{pedido.devolvido_motivo}</b></div> : null}
-                {pedido.erp_sync_status === "erro" && pedido.erp_sync_erro ? <div className="ds-pj-txt" style={{ borderTop: "1px solid var(--ds-line)", color: "var(--ds-red)" }}>Erro ao enviar ao Syntech: {pedido.erp_sync_erro}</div> : null}
+                ["Itens", String(itens.length)], ["Peças", String(pecas)], ["Valor dos produtos", brl(totalItens)],
+                ["Valor faturado", <span className="ds-muted">aguardando integração com o Syntech</span>],
+              ]} />
+                <div className="ds-pj-total"><span>Valor total do pedido</span><b>{brl(pedido.valor_total)}</b></div>
               </Bloco>
             </div>
+            <div style={{ marginTop: 14 }}><Bloco titulo="Observações do pedido">
+              <div className="ds-pj-txt">{txt(ped.observacao)}</div>
+              {pedido.devolvido_motivo ? <div className="ds-pj-txt" style={{ borderTop: "1px solid var(--ds-line)" }}>Devolvido ao representante em {dataHora(pedido.devolvido_em)}{pedido.devolvido_por ? " por " + pedido.devolvido_por : ""}: <b>{pedido.devolvido_motivo}</b></div> : null}
+              {pedido.erp_sync_status === "erro" && pedido.erp_sync_erro ? <div className="ds-pj-txt" style={{ borderTop: "1px solid var(--ds-line)", color: "var(--ds-red)" }}>Erro ao enviar ao Syntech: {pedido.erp_sync_erro}</div> : null}
+            </Bloco></div>
+            <div style={{ marginTop: 14 }}><Bloco titulo="Acompanhamento do pedido">
+              <div className="ds-pj-fluxo" style={{ margin: 0, border: 0, borderRadius: 0 }}>
+                <button type="button" className="ds-pj-et ds-feito" onClick={() => setAba("producao")}><b>Recebido</b>{dataBr(String(pedido.created_at || pedido.data_pedido || "").slice(0, 10))}</button>
+                {FLUXO.map(([k, n], i) => { const e = etapa(k, i); return <button type="button" key={k} className={"ds-pj-et " + e.cls} title="Ver na aba Produção" onClick={() => setAba("producao")}><b>{n}</b>{e.sub || "—"}</button>; })}
+              </div>
+            </Bloco></div>
+            </>
           ) : aba === "produtos" ? (
             <div className="ds-pj-bl">
               <table className="ds-itab">
@@ -160,7 +196,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
               <Bloco titulo="Ainda não disponível"><div className="ds-pj-txt" style={{ color: "var(--ds-muted)" }}>Valor faturado, diferença entre pedido e nota, descontos e acréscimos, parcelas, vencimentos, recebimentos, juros e saldo: indisponível. O Syntech ainda não entrega esses dados (o pedido só é considerado faturado quando o Syntech confirma o status Faturado).</div></Bloco>
             </div>
           ) : aba === "lembretes" ? (
-            <Lembretes pedidoId={pedido.id} lista={d.lembretes} pode={d.cap.lembretes} onMudou={() => setRecarga((x) => x + 1)} />
+            <Lembretes pedidoId={pedido.id} lista={d.lembretes} pode={d.cap.lembretes} onMudou={() => setRecarga((x) => x + 1)} onAberto={setSujo} />
           ) : aba === "historico" ? (
             !d.historico ? <div className="ds-muted" style={{ padding: 18 }}>Você não tem permissão para consultar o histórico.</div> : (
               <div className="ds-pj-bl"><table className="ds-itab">
@@ -171,8 +207,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
             <div className="ds-pj-g">
               <Bloco titulo="Documentos do pedido">
                 <div style={{ padding: "12px", display: "flex", gap: 9, flexWrap: "wrap" }}>
-                  <button className="ds-btn ds-sec" onClick={() => onPdf("producao")}>PDF produção</button>
-                  <button className="ds-btn ds-sec" onClick={() => onPdf("cliente")}>PDF cliente</button>
+                  {itensImp.length ? itensImp.map((x) => <button key={x.id} className="ds-btn ds-azul" onClick={x.onClick}>{x.label}</button>) : <span className="ds-muted">Você não tem permissão para imprimir documentos.</span>}
                 </div>
                 <div className="ds-pj-txt" style={{ color: "var(--ds-muted)" }}>Os PDFs são gerados na hora com os dados atuais do pedido. Abrir não altera nada.</div>
               </Bloco>
@@ -185,12 +220,12 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
           )}
         </div>
         <div className="ds-win-foot ds-pj-foot">
-          {(["doc", "op", "main"] as const).map((g) => {
-            const lista = acoes.filter((a) => a.grupo === g);
-            return lista.length ? <div key={g} className="ds-pj-grp">{lista.map((a) => (
-              <button key={a.id} type="button" className={"ds-btn " + (a.perigo ? "ds-danger" : g === "main" ? "ds-pri" : "ds-sec")} disabled={!a.ativo} title={a.ativo ? "" : a.motivo || ""} onClick={a.onClick}>{a.label}</button>
-            ))}</div> : null;
-          })}
+          <span className="ds-pj-fl"><b>{codigo}</b><span className="ds-muted">{rotulo}</span></span>
+          <span className="ds-sp" />
+          {menuBtn("imp", "Imprimir", <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M6 14h12v7H6Z" /></svg>, itensImp)}
+          {menuBtn("acoes", "Ações", <svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" /></svg>, itensAcoes)}
+          {principal ? <button type="button" className="ds-btn ds-pri" disabled={!principal.ativo} title={principal.ativo ? "" : principal.motivo || ""} onClick={() => (principal.aba ? setAba(principal.aba) : principal.onClick())}>{principal.label}</button> : null}
+          <button type="button" className="ds-btn ds-navy" onClick={fechar}>Fechar pedido</button>
         </div>
       </div>
     </div>
@@ -198,11 +233,12 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
 }
 
 // ───────────── LEMBRETES do pedido (nunca bloqueiam produção, expedição nem nenhuma ação) ─────────────
-function Lembretes({ pedidoId, lista, pode, onMudou }: { pedidoId: string; lista: LembretePedido[]; pode: boolean; onMudou: () => void }) {
+function Lembretes({ pedidoId, lista, pode, onMudou, onAberto }: { pedidoId: string; lista: LembretePedido[]; pode: boolean; onMudou: () => void; onAberto: (b: boolean) => void }) {
   const [form, setForm] = useState<{ id?: string; titulo: string; descricao: string; quando: string; resp: string; prior: string } | null>(null);
   const [usuarios, setUsuarios] = useState<string[]>([]);
   const [eu, setEu] = useState("");
   const [salvando, setSalvando] = useState(false);
+  useEffect(() => { onAberto(!!form); return () => onAberto(false); /* eslint-disable-next-line */ }, [!!form]);
   useEffect(() => { if (pode) api.lojaLembreteUsuarios().then((x) => { setUsuarios(x.usuarios); setEu(x.eu); }).catch(() => {}); }, [pode]);
   const novo = () => setForm({ titulo: "", descricao: "", quando: "", resp: eu, prior: "normal" });
   async function salvar() {
