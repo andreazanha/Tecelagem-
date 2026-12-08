@@ -2088,7 +2088,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   // Espelha o carrinho atual no servidor (rascunho + reserva). Resolve {ok:true} ou
   // {ok:false, j} quando o servidor recusa (ex.: 409 sem estoque).
+  // FILA: um salvamento por vez. Dois ao mesmo tempo criavam DOIS rascunhos do mesmo carrinho e um
+  // reservava as peças do outro ("restam 0" em tudo). O corpo é montado só quando chega a vez.
+  var _rsvFila=Promise.resolve();
   function reservarCarrinho(){
+    var p=_rsvFila.then(reservarCarrinhoAgora, reservarCarrinhoAgora);
+    _rsvFila=p.then(function(){}, function(){});
+    return p;
+  }
+  function reservarCarrinhoAgora(){
     if(!podeReservar()) return Promise.resolve({ok:true, skip:true});
     if(!CART.length) return limparCarrinhoServidor();
     var body={cnpj:compradorCnpj(), itens:cartParaItens(), acao:"espera", pedido_id:getCartPid()};
@@ -2097,7 +2105,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       .then(function(r){ return r.json().then(function(j){ return {status:r.status, ok:r.ok, j:j||{}}; }); })
       .then(function(res){
         if(res.ok && res.j.ok){ setCartPid(res.j.pedido_id); atualizarDisponibilidade(); atualizarStatusReserva(); return {ok:true}; }
-        if(res.j && res.j.erro==="pedido_nao_encontrado"){ setCartPid(""); return reservarCarrinho(); } // rascunho sumiu → recria
+        if(res.j && res.j.erro==="pedido_nao_encontrado"){ setCartPid(""); return reservarCarrinhoAgora(); } // rascunho sumiu → recria
         if(res.j && res.j.erro==="pedido_travado"){        // já foi enviado à Big → não libera peças, só limpa o carrinho local
           CART=[]; try{ salvarCart(); }catch(e){} setCartPid(""); atualizarCartN(); pararTimer();
           if(document.getElementById("cart").classList.contains("show")) renderCarrinho();
