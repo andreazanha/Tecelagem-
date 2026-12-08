@@ -486,6 +486,8 @@ integracao.post("/carteira-codigos", async (c) => {
 //   • se NÃO existe: CRIA o cliente marcado origem='syntech' (é o selo "veio do Syntech").
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
 type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string };
+// Se a sincronização de clientes quebrar, devolve o MOTIVO (a ponte grava no log) em vez de um "Internal Server Error" mudo.
+integracao.use("/clientes-sync", async (c, next) => { await next(); if (c.error) return c.json({ error: "falha_clientes_sync", msg: String(c.error.message || c.error).slice(0, 300) }, 500); });
 integracao.post("/clientes-sync", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
