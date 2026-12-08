@@ -1984,14 +1984,18 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     // desfaz a adição e avisa. Sem comprador identificado, segue otimista (reconcilia no envio).
     if(!podeReservar()){ perguntarContinuar(add); return; }
     var ac=document.getElementById("addcart"); if(ac) ac.disabled=true;
+    // A pergunta "continuar neste modelo?" abre NA HORA (a reserva no servidor demora e o representante ficava esperando);
+    // o servidor confirma por baixo e, se recusar por falta de estoque (KT/ED), desfaz a adição e avisa.
+    perguntarContinuar(add);
     reservarCarrinho().then(function(res){
       if(ac) ac.disabled=false;
-      if(res.ok){ perguntarContinuar(add); return; }
+      if(res.ok) return;
       // SOB ENCOMENDA (sem KT/ED): nunca bloqueia por estoque. A recusa do servidor é sempre de
       // item KT/ED — então NÃO desfaz o item sob encomenda recém-adicionado nem mostra "sem estoque".
       // Mantém no carrinho e só re-sincroniza a reserva (das peças KT/ED) por baixo.
-      if(!temLimiteEstoque(p)){ perguntarContinuar(add); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
-      // KT/ED: respeita o estoque — desfaz a adição e avisa.
+      if(!temLimiteEstoque(p)){ reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
+      // KT/ED: respeita o estoque — fecha a pergunta, desfaz a adição e avisa.
+      try{ var pop=document.querySelector(".popconf"); if(pop&&pop.parentNode) pop.parentNode.removeChild(pop); }catch(e){}
       CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); });
     });
   }
