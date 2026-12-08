@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
+import { conferirAntesDeEnviar } from "../ds/conferirAntes";
 import { getUser } from "../auth";
 import { RomaneioModal } from "./Romaneios";
 
@@ -166,6 +167,7 @@ export function JanelaProduzirExplodir({ pedidos, onFechar, onMudou }: { pedidos
   // da tela de impressão. Antes disso o pedido fica em "A conferir" na lista.
   async function finalizarProduzir() {
     if (!feito || feito.comitado) return;
+    if (!(await conferirAntesDeEnviar(feito.expl && feito.ids ? feito.ids : [feito.id]))) return;
     setOcupado(feito.id);
     if (feito.expl && feito.ids) {
       try {
@@ -352,6 +354,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
     try { await api.erpRecusar(p.id); onConcluido(`Pedido ${p.numero_erp} recusado.`); } catch { dialog.erro("Não consegui recusar."); setOcupado(false); }
   }
   async function aprovar() {
+    if (!(await conferirAntesDeEnviar([p.id]))) return;
     setOcupado(true);
     try { await api.erpAprovar(p.id, temBoth ? escolha : undefined); onConcluido(temProd ? `Pedido ${p.numero_erp} aprovado — foi para a produção.` : `Pedido ${p.numero_erp} aprovado — foi para a separação.`); }
     catch { dialog.erro("Não consegui aprovar o pedido."); setOcupado(false); }

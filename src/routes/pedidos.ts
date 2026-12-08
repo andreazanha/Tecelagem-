@@ -19,6 +19,7 @@ import {
   ehKit,
   agrupar,
   juntarCapaAlmofadaBlocos,
+  conferirItens,
   romaneioTassel, tabelaDeTasseis,
   norm,
   type ItemBase,
@@ -1050,6 +1051,25 @@ pedidos.post("/:id/liberar", async (c) => {
 });
 
 // UPLOAD dos PDFs originais (um ou vários — preserva todos no R2 sob orig/)
+// Conferência automática dos itens ANTES de mandar para a produção (só avisa; não grava nada).
+pedidos.post("/conferir-itens", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const body = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 60);
+  if (!ids.length) return c.json({ avisos: [] });
+  const modelos = await catalogos(c.env);
+  const avisos: { pedido: string; item: string; texto: string }[] = [];
+  for (const id of ids) {
+    const ped = await c.env.DB.prepare("SELECT numero_erp, producao_numero FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; producao_numero: string | null }>();
+    const itens = (await c.env.DB.prepare(
+      "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit FROM pedido_itens WHERE pedido_id = ?"
+    ).bind(id).all<ItemBase>()).results;
+    const rotulo = String(ped?.producao_numero || ped?.numero_erp || id.slice(0, 8));
+    for (const a of conferirItens(itens, modelos)) avisos.push({ pedido: rotulo, ...a });
+  }
+  return c.json({ avisos });
+});
+
 pedidos.post("/:id/pdf", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?")
