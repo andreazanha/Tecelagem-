@@ -847,8 +847,10 @@ export interface LojaPedido {
   producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
   ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
-  prod_estado?: "" | "aguardando_inicio" | "iniciada" | "pausada"; prod_setor?: string;
+  prod_estado?: "" | "aguardando_inicio" | "iniciada" | "pausada"; prod_setor?: string; lemb_pend?: number; lemb_atras?: number; cancelado_em?: string | null;
 }
+export interface CapCentral { valores: boolean; financeiro: boolean; historico: boolean; lembretes: boolean; imprimir: boolean; cancelar: boolean; reenviar: boolean; alterar_rep: boolean; previsao: boolean; aprovar: boolean }
+export interface LembretePedido { id: string; titulo: string; descricao: string | null; vence_em: string; responsavel: string | null; prioridade: string; criado_por: string | null; criado_em: string; situacao: string; concluido_em: string | null; concluido_por: string | null; atrasado: number }
 export interface LojaPedidoCompleto {
   pedido: Record<string, unknown>; cliente: Record<string, unknown> | null;
   itens: { produto: string | null; nome_loja: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number; valor_unit: number | null; kit: number }[];
@@ -861,6 +863,10 @@ export interface LojaPedidoCompleto {
     pecas: { total: number; bipadas: number } | null;
     resumo: { estado: string; setor: string } | null;
   };
+  lembretes: LembretePedido[];
+  historico: { em: string; tipo: string; descricao: string; usuario: string | null; antes?: string | null; depois?: string | null }[] | null;
+  financeiro: { valor_original: number | null; valor_atual: number | null; condicao: string | null; erp_numero: number | string | null; erp_status: number | null; faturado: boolean; faturado_em: string | null; nf: string | null; frete: string | null } | null;
+  cap: CapCentral;
 }
 export interface LojaPedidoItem {
   produto: string | null; ref: string | null; cor_grade: string | null; cod_cor: number | null;
@@ -1605,7 +1611,11 @@ export const api = {
   reservaLiberar: (pedido_id: string, motivo: string) => jsonPost("/api/integracao/reserva-liberar", { pedido_id, motivo }).then((r) => j<{ ok?: boolean; liberadas?: number; error?: string; msg?: string }>(r)),
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
   lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
-  lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
+  lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[]; cap: CapCentral | null }>(r)),
+  lojaPrevisao: (id: string, data: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/previsao`, { data }).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteNovo: (id: string, b: { titulo: string; descricao?: string; vence_em: string; responsavel?: string; prioridade?: string }) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/lembretes`, b).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteAcao: (lid: string, b: { acao?: string; titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }) => fetch(`/api/integracao/loja-lembretes/${encodeURIComponent(lid)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteUsuarios: () => fetch("/api/integracao/loja-lembretes-usuarios").then((r) => j<{ usuarios: string[]; eu: string }>(r)),
   lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
   lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),
   simuladorAbrir: (como: string, id: string) => jsonPost("/api/loja/simulador-lancar", { como, id }).then((r) => j<{ url: string }>(r)),
@@ -1617,7 +1627,7 @@ export const api = {
   lojaLiberar: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/liberar`, {}).then((r) => j<{ ok: boolean }>(r)),
   lojaReenviar: (id: string, forcar?: boolean) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/reenviar`, forcar ? { forcar: true } : {}).then((r) => j<{ ok: boolean }>(r)),
   lojaConfig: (modo: string) => jsonPost("/api/integracao/loja-config", { modo }).then((r) => j<{ ok: boolean; modo: string }>(r)),
-  lojaExcluir: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  lojaExcluir: (id: string, motivo?: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo: motivo || "" }) }).then((r) => j<{ ok: boolean }>(r)),
   lojaAprovarManual: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/aprovar-manual`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   lojaLimparTodos: () => jsonPost("/api/integracao/loja-pedidos/limpar-todos", {}).then((r) => j<{ ok: boolean }>(r)),
   // Fase S — fila de aprovação de cadastros de clientes vindos da loja.

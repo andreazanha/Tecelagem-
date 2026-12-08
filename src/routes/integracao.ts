@@ -12,6 +12,8 @@ import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuar
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
 import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
+import { capacidades } from "../central-perm";
+import { registrar } from "../pedido-historico";
 import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
@@ -4437,6 +4439,8 @@ integracao.get("/loja-pedidos", async (c) => {
             (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes,
             CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste,
             p.producao_numero, p.producao_aprovada_em, COALESCE(p.reposicao,0) AS reposicao,
+            (SELECT COUNT(*) FROM pedido_lembretes l WHERE l.pedido_id=p.id AND l.situacao='pendente') AS lemb_pend,
+            (SELECT COUNT(*) FROM pedido_lembretes l WHERE l.pedido_id=p.id AND l.situacao='pendente' AND l.vence_em < datetime('now')) AS lemb_atras,
             (SELECT x.id FROM pedidos x WHERE p.producao_numero IS NOT NULL AND COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=p.producao_numero AND x.status IN ('aguardando_aprovacao','aguardando_explosao') LIMIT 1) AS producao_id
        FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
@@ -4444,23 +4448,26 @@ integracao.get("/loja-pedidos", async (c) => {
   // Situação REAL da produção (só leitura): aguardando início / iniciada / pausada + setor atual. A lista usa para cor e ordem.
   const lista = (results || []) as Record<string, unknown>[];
   const prodMap = await resumoProducaoLote(c.env, lista.map((r) => ({ id: String(r.id), producao_numero: (r.producao_numero as string) || null }))).catch(() => new Map());
-  const pedidos = lista.map((r) => { const x = prodMap.get(String(r.id)); return x ? { ...r, prod_estado: x.estado, prod_setor: x.setor ? nomeSetor(x.setor) : "" } : r; });
-  return c.json({ modo, pedidos });
+  const k = await capacidades(c);
+  const veValores = !k || k.cap.valores;
+  const pedidos = lista.map((r) => { const x = prodMap.get(String(r.id)); const b = x ? { ...r, prod_estado: x.estado, prod_setor: x.setor ? nomeSetor(x.setor) : "" } : r; return veValores ? b : { ...b, valor_total: null }; });
+  return c.json({ modo, pedidos, cap: k?.cap || null });
 });
 // MUDAR O REPRESENTANTE de um pedido do catálogo (só administrador). Se o pedido JÁ está no Syntech, a troca vale só no
 // nosso sistema (o GUIA/comissão enviado não muda). Se AINDA NÃO foi, ele irá ao Syntech com o novo representante (a tela avisa).
 // Pedido do cliente em conferência do representante e cancelado ficam de fora. Fica registrado quem trocou.
 integracao.get("/loja-representantes", async (c) => {
-  const u = await usuarioLogado(c.env, c);
-  if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
-  if (!u.admin) return c.json({ error: "so_admin", msg: "Só o administrador muda o representante." }, 403);
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.alterar_rep) return c.json({ error: "so_admin", msg: "Você não tem permissão para mudar o representante." }, 403);
   const { results } = await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(ativo,1)=1 ORDER BY nome").all<{ id: string; nome: string }>();
   return c.json({ representantes: results || [] });
 });
 integracao.post("/loja-pedidos/:id/representante", async (c) => {
-  const u = await usuarioLogado(c.env, c);
-  if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
-  if (!u.admin) return c.json({ error: "so_admin", msg: "Só o administrador muda o representante." }, 403);
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.alterar_rep) return c.json({ error: "so_admin", msg: "Você não tem permissão para mudar o representante." }, 403);
+  const u = kr.u;
   const id = c.req.param("id");
   const b = await c.req.json<{ rep_id?: string }>().catch(() => ({} as { rep_id?: string }));
   const rep = b.rep_id ? await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(ativo,1)=1").bind(String(b.rep_id)).first<{ id: string; nome: string }>() : null;
@@ -4480,7 +4487,8 @@ integracao.post("/loja-pedidos/:id/representante", async (c) => {
 });
 // APROVAR: o pedido do catálogo entra em "Conferência e produção" com número próprio, SEM ir ao Syntech agora.
 integracao.post("/loja-pedidos/:id/aprovar-producao", async (c) => {
-  if (!(await usuarioQueConfere(c))) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para aprovar pedidos do catálogo." }, 403); // administrador ou função marcada
+  const quem = await usuarioQueConfere(c);
+  if (!quem) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para aprovar pedidos do catálogo." }, 403); // administrador ou função marcada
   const id = c.req.param("id");
   const p = await c.env.DB.prepare("SELECT COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(idem,'') AS idem, cliente_cnpj, producao_numero, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(reposicao,0) AS reposicao FROM pedidos WHERE id=? AND canal='loja_b2b'")
     .bind(id).first<{ sync: string; idem: string; cliente_cnpj: string | null; producao_numero: string | null; aprovado: string; reposicao: number }>();
@@ -4500,6 +4508,7 @@ integracao.post("/loja-pedidos/:id/aprovar-producao", async (c) => {
   ).bind(numero, id).run();
   if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ error: "situacao", msg: "Esse pedido mudou. Atualize a tela." }, 409);
   await c.env.DB.batch(stmts);
+  await registrar(c.env, id, "aprovado_producao", "Aprovado para produção (" + numero + ")", quem.nome);
   return c.json({ ok: true, numero });
 });
 // DEVOLVER AO REPRESENTANTE: só pedido com representante que ainda NÃO foi (nem está indo) ao Syntech.
@@ -4542,7 +4551,9 @@ integracao.post("/loja-pedidos/:id/desfazer-devolucao", async (c) => {
 // DETALHE COMPLETO do pedido (janela da Central): abre em QUALQUER situação, só consulta — não muda nada.
 integracao.get("/loja-pedidos/:id/completo", async (c) => {
   const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
-  const d = await detalheCompleto(c.env, c.req.param("id"));
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  const d = await detalheCompleto(c.env, c.req.param("id"), k.cap);
   if (!d) return c.json({ error: "nao_encontrado" }, 404);
   return c.json(d);
 });
@@ -4572,10 +4583,13 @@ integracao.post("/loja-pedidos/:id/liberar", async (c) => {
   if (emProd && !eu?.admin) return c.json({ error: "so_admin", msg: "Esse pedido vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 403);
   if (emProd) await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status IN ('producao','erro')").bind(id).run();
   await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  await registrar(c.env, id, "liberado", "Envio ao Syntech liberado", eu?.nome || null);
   return c.json({ ok: true });
 });
 integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.reenviar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para reenviar ao Syntech." }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ forcar?: boolean }>().catch(() => ({} as { forcar?: boolean }));
   if (b.forcar) {
@@ -4587,24 +4601,93 @@ integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
     // volta pra 'pendente' (com liberado) pra ponte tentar de novo — só se deu erro.
     await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status='erro'").bind(id).run();
   }
+  await registrar(c.env, id, "reenviado", b.forcar ? "Reenvio forçado ao Syntech" : "Novo envio ao Syntech solicitado", kr.u.nome);
   return c.json({ ok: true });
 });
-// Excluir UM pedido da loja (limpeza de testes). Apaga do NOSSO sistema — NÃO apaga do
-// Syntech (lá, se já entrou como orçamento, exclua por lá).
+// CANCELAR um pedido do catálogo. O pedido FICA no sistema como "Cancelado" (com quem, quando e o motivo) para poder ser aberto e consultado;
+// a reserva de estoque é solta. NÃO mexe no Syntech (lá, se já entrou como orçamento, exclua por lá). Pedido já na produção não cancela por aqui.
 integracao.delete("/loja-pedidos/:id", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.cancelar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para cancelar pedidos." }, 403);
   const id = c.req.param("id");
+  const b = await c.req.json<{ motivo?: string }>().catch(() => ({} as { motivo?: string }));
+  const motivo = String(b.motivo || "").trim().slice(0, 300);
   const naFila = "SELECT id FROM pedidos WHERE COALESCE(erp_integracao,0)=1 AND numero_erp=(SELECT producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b')";
-  const prod = await c.env.DB.prepare("SELECT producao_numero AS n, (SELECT status FROM pedidos x WHERE COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=pedidos.producao_numero LIMIT 1) AS st FROM pedidos WHERE id=? AND canal='loja_b2b'")
-    .bind(id).first<{ n: string | null; st: string | null }>().catch(() => null);
-  if (prod?.n && !["aguardando_aprovacao", "aguardando_explosao"].includes(String(prod.st || ""))) return c.json({ error: "em_producao", msg: "Esse pedido já entrou na produção (" + prod.n + ") e não pode ser cancelado por aqui." }, 409);
+  const prod = await c.env.DB.prepare("SELECT producao_numero AS n, COALESCE(erp_sync_status,'') AS sync, (SELECT status FROM pedidos x WHERE COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=pedidos.producao_numero LIMIT 1) AS st FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ n: string | null; sync: string; st: string | null }>().catch(() => null);
+  if (!prod) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (prod.sync === "cancelado") return c.json({ ok: true });
+  if (prod.sync === "faturado") return c.json({ error: "faturado", msg: "Pedido faturado não pode ser cancelado por aqui." }, 409);
+  if (prod.n && !["aguardando_aprovacao", "aguardando_explosao"].includes(String(prod.st || ""))) return c.json({ error: "em_producao", msg: "Esse pedido já entrou na produção (" + prod.n + ") e não pode ser cancelado por aqui." }, 409);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (" + naFila + ")").bind(id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id IN (" + naFila + ")").bind(id),
     c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id), // solta a reserva de estoque
-    c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=? AND (SELECT canal FROM pedidos WHERE id=?)='loja_b2b'").bind(id, id),
-    c.env.DB.prepare("DELETE FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id),
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado', erp_liberado=0, cancelado_em=datetime('now'), cancelado_por=?, cancelado_motivo=? WHERE id=? AND canal='loja_b2b'").bind(k.u.nome, motivo || null, id),
   ]);
+  await registrar(c.env, id, "cancelado", "Pedido cancelado" + (motivo ? ": " + motivo : ""), k.u.nome);
+  return c.json({ ok: true });
+});
+// ALTERAR A PREVISÃO DE ENTREGA do pedido do catálogo (e da cópia que está na conferência/produção). Fica no histórico (antes → depois).
+integracao.post("/loja-pedidos/:id/previsao", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.previsao) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para alterar a previsão de entrega." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ data?: string }>().catch(() => ({} as { data?: string }));
+  const data = String(b.data || "").trim();
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data)) return c.json({ error: "data", msg: "Informe a data de entrega." }, 400);
+  const ped = await c.env.DB.prepare("SELECT data_entrega, producao_numero, COALESCE(erp_sync_status,'') AS sync FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ data_entrega: string | null; producao_numero: string | null; sync: string }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.sync === "cancelado" || ped.sync === "faturado") return c.json({ error: "situacao", msg: "Nessa situação a previsão não pode ser alterada." }, 409);
+  const st = [c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(data, id)];
+  if (ped.producao_numero) st.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE COALESCE(erp_integracao,0)=1 AND numero_erp=?").bind(data, ped.producao_numero));
+  await c.env.DB.batch(st);
+  await registrar(c.env, id, "previsao", "Previsão de entrega alterada", k.u.nome, ped.data_entrega || "—", data);
+  return c.json({ ok: true });
+});
+// LEMBRETES do pedido (nunca bloqueiam nada). Quem tem a função "gerenciar lembretes" cria, edita, conclui, reabre e cancela.
+const LEMB_PRIOR = ["baixa", "normal", "alta"];
+integracao.get("/loja-lembretes-usuarios", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  const { results } = await c.env.DB.prepare("SELECT nome FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 AND usuario <> 'setup' ORDER BY nome").all<{ nome: string }>();
+  return c.json({ usuarios: (results || []).map((r) => r.nome), eu: k.u.nome });
+});
+integracao.post("/loja-pedidos/:id/lembretes", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.lembretes) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para gerenciar lembretes." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }>().catch(() => ({} as Record<string, string>));
+  const titulo = String(b.titulo || "").trim().slice(0, 120);
+  const venceEm = String(b.vence_em || "").trim();
+  if (titulo.length < 2) return c.json({ error: "titulo", msg: "Escreva o título do lembrete." }, 400);
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$/.test(venceEm)) return c.json({ error: "data", msg: "Informe a data e a hora do lembrete." }, 400);
+  if (!(await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first())) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  const lid = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO pedido_lembretes (id, pedido_id, titulo, descricao, vence_em, responsavel, prioridade, criado_por) VALUES (?,?,?,?,?,?,?,?)")
+    .bind(lid, id, titulo, String(b.descricao || "").trim().slice(0, 500) || null, venceEm.length === 16 ? venceEm + ":00" : venceEm, String(b.responsavel || k.u.nome).trim(), LEMB_PRIOR.includes(String(b.prioridade)) ? String(b.prioridade) : "normal", k.u.nome).run();
+  return c.json({ ok: true, id: lid });
+});
+integracao.patch("/loja-lembretes/:lid", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.lembretes) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para gerenciar lembretes." }, 403);
+  const lid = c.req.param("lid");
+  const b = await c.req.json<{ acao?: string; titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }>().catch(() => ({} as Record<string, string>));
+  const l = await c.env.DB.prepare("SELECT id, situacao FROM pedido_lembretes WHERE id=?").bind(lid).first<{ id: string; situacao: string }>();
+  if (!l) return c.json({ error: "nao_encontrado", msg: "Lembrete não encontrado." }, 404);
+  if (b.acao === "concluir") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='concluido', concluido_em=datetime('now'), concluido_por=? WHERE id=?").bind(k.u.nome, lid).run();
+  else if (b.acao === "cancelar") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='cancelado', concluido_em=datetime('now'), concluido_por=? WHERE id=?").bind(k.u.nome, lid).run();
+  else if (b.acao === "reabrir") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='pendente', concluido_em=NULL, concluido_por=NULL, avisado_em=NULL WHERE id=?").bind(lid).run();
+  else {
+    const venceEm = String(b.vence_em || "").trim();
+    if (venceEm && !/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$/.test(venceEm)) return c.json({ error: "data", msg: "Data ou hora inválida." }, 400);
+    await c.env.DB.prepare("UPDATE pedido_lembretes SET titulo=COALESCE(NULLIF(?,''),titulo), descricao=COALESCE(?,descricao), vence_em=COALESCE(NULLIF(?,''),vence_em), responsavel=COALESCE(NULLIF(?,''),responsavel), prioridade=COALESCE(NULLIF(?,''),prioridade), avisado_em=CASE WHEN ? <> '' THEN NULL ELSE avisado_em END WHERE id=?")
+      .bind(String(b.titulo || "").trim().slice(0, 120), b.descricao == null ? null : String(b.descricao).slice(0, 500), venceEm.length === 16 ? venceEm + ":00" : venceEm, String(b.responsavel || "").trim(), LEMB_PRIOR.includes(String(b.prioridade)) ? String(b.prioridade) : "", venceEm, lid).run();
+  }
   return c.json({ ok: true });
 });
 // APROVAR manualmente um pedido da loja que ficou travado (ex.: o Syntech não devolveu a
