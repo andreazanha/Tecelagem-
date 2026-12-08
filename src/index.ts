@@ -34,6 +34,7 @@ import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-a
 import { enviarWhatsapp } from "./routes/atendimento";
 import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSimulador } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
+import { reservas } from "./routes/reservas";
 import { limpeza } from "./routes/limpeza";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import { permissoesDoUsuario } from "./permissoes";
@@ -231,6 +232,7 @@ app.route("/api/tecelagem", tecelagem);
 app.route("/api/integracao", integracao);
 app.route("/api/loja", loja);
 app.route("/api/reposicao", reposicao);
+app.route("/api/reservas", reservas);
 app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)
 // ⛔ /api/catalogo (catálogo seguro de TESTE) DESLIGADO: a tela de identificação com a marca
 // "Big Tricot" pedindo WhatsApp foi marcada pelo Google como "página enganosa". Projeto pausado;

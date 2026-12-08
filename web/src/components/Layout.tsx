@@ -246,6 +246,8 @@ const GRUPOS: MenuGrupo[] = [
       // MATÉRIA-PRIMA UNIFICADA: uma entrada só, com abas (Estoque de fios · Entrada/Saída · Materiais e compras).
       // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram deste menu).
       { to: "/materia-prima", icon: "🧱", label: "Matéria-prima", pages: ["estoque", "cadastros"] },
+      // RESERVAS DE ESTOQUE: consulta (só leitura) de quem segura cada peça — só Master.
+      { to: "/reservas-estoque", icon: "🔒", label: "Reservas de estoque", admin: true },
     ],
   },
   {

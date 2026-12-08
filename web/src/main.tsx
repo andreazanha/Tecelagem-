@@ -41,6 +41,7 @@ import { CadastrosLoja } from "./pages/CadastrosLoja";
 import { CentralPedidos } from "./pages/CentralPedidos";
 import SimuladorLoja from "./pages/SimuladorLoja";
 import { ReservasProtegidas } from "./pages/ReservasProtegidas";
+import { ReservasEstoque } from "./pages/ReservasEstoque";
 import { EstoqueSyntech } from "./pages/EstoqueSyntech";
 import { EstoqueReposicao } from "./pages/EstoqueReposicao";
 import { CriarReposicao } from "./pages/CriarReposicao";
@@ -166,7 +167,7 @@ const NOMES_ROTA: Record<string, string> = {
   produtos: "Produtos", comercial: "Comercial", clientes: "Clientes", funil: "Funil",
   atendimento: "Atendimento", "navegador-crm": "Navegador CRM", "lojas-parceiras": "Lojas Parceiras",
   "treinar-bia": "Treinar Bia", "setores-atendimento": "Setores", "painel-atendimento": "Painel",
-  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Central de Pedidos e Produção", "reservas-protegidas": "Reservas",
+  romaneios: "Romaneios", pcp: "PCP", "pedidos-erp": "Central de Pedidos e Produção", "reservas-protegidas": "Reservas", "reservas-estoque": "Reservas de estoque",
   "estoque-syntech": "Estoque Syntech", catalogo: "Catálogo", "config-loja": "Configurar Catálogo",
   "config-pausas": "Motivos de pausa",
   "acessos-loja": "Acessos das lojas",
@@ -235,6 +236,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/pcp" element={<Protegido page="pedidos"><Pcp /></Protegido>} />
           <Route path="/central-pedidos" element={<Navigate to="/pedidos-erp" replace />} />
           <Route path="/pedidos-erp" element={<Protegido page="pedidos" ouConferir><CentralPedidos /></Protegido>} />
+          <Route path="/reservas-estoque" element={<Protegido admin><ReservasEstoque /></Protegido>} />
           <Route path="/reservas-protegidas" element={<Protegido admin><ReservasProtegidas /></Protegido>} />
           <Route path="/estoque-visao" element={<Protegido page="pedidos"><EstoqueVisao /></Protegido>} />
           <Route path="/estoque-inventario" element={<Protegido page="pedidos"><Inventario /></Protegido>} />
