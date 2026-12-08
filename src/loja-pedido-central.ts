@@ -5,6 +5,8 @@
 //  - pedido de produção individual: pedidos.erp_integracao=1 e numero_erp = catálogo.producao_numero (ex.: C1009);
 //  - pedido explodido: pedido_itens.origem = producao_numero → o pedido "pai" da explosão (codigo_pai).
 import type { Env } from "./index";
+import type { Capacidades } from "./central-perm";
+import { linhaDoTempo } from "./pedido-historico";
 
 const ORDEM_SETOR = ["tecelagem", "passadoria", "corte", "costura", "revisao", "separacao", "estoque", "expedicao", "fiscal", "transporte"];
 const NOME_SETOR: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão", separacao: "Separação", estoque: "Estoque", expedicao: "Expedição", fiscal: "Fiscal", transporte: "Transporte" };
@@ -62,11 +64,12 @@ export async function resumoProducaoLote(env: Env, linhas: { id: string; produca
 }
 
 // DETALHE COMPLETO (aba Resumo / Produtos / Produção / Documentos da janela do pedido).
-export async function detalheCompleto(env: Env, id: string) {
+export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
   const ped = await env.DB.prepare(
     `SELECT id, cliente_id, cliente_nome, cliente_cnpj, vendedor, valor_total, data_pedido, data_entrega, created_at, observacao,
             loja_cod_prazo, loja_forma_desc, COALESCE(erp_sync_status,'pendente') AS erp_sync_status, COALESCE(erp_liberado,0) AS erp_liberado,
             erp_numero, erp_status, erp_canc, erp_status_em, erp_sync_erro, producao_numero, producao_aprovada_em, COALESCE(reposicao,0) AS reposicao,
+            cancelado_em, cancelado_por, cancelado_motivo,
             CASE WHEN COALESCE(idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste
        FROM pedidos WHERE id=? AND canal='loja_b2b'`
   ).bind(id).first<Record<string, unknown>>();
@@ -99,5 +102,30 @@ export async function detalheCompleto(env: Env, id: string) {
   const bipadas = ids.length ? await env.DB.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN bipado_em IS NOT NULL THEN 1 ELSE 0 END) AS bipadas FROM peca_codigo WHERE pedido_id IN (${marcas(ids.length)})`).bind(...ids).first<{ total: number; bipadas: number }>().catch(() => null) : null;
 
   const resumo = (await resumoProducaoLote(env, [{ id, producao_numero: num || null }])).get(id) || null;
-  return { pedido: ped, cliente: cli, itens, producao: { numero: num || null, pedidos: pedidosProducao, partes: prod, envios, pausas, expedicao: exped, pecas: bipadas, resumo } };
+
+  // lembretes do pedido (atrasado = pendente e já passou da hora)
+  const lembretes = (await env.DB.prepare("SELECT id, titulo, descricao, vence_em, responsavel, prioridade, criado_por, criado_em, situacao, concluido_em, concluido_por, CASE WHEN situacao='pendente' AND vence_em < datetime('now') THEN 1 ELSE 0 END AS atrasado FROM pedido_lembretes WHERE pedido_id=? ORDER BY CASE situacao WHEN 'pendente' THEN 0 ELSE 1 END, vence_em").bind(id).all()).results || [];
+  const historico = cap.historico ? await linhaDoTempo(env, ped) : null;
+
+  // financeiro: SÓ o que o sistema já confirma (nada estimado). O que o Syntech ainda não entrega fica marcado como indisponível.
+  let financeiro: Record<string, unknown> | null = null;
+  if (cap.financeiro) {
+    const dev = await env.DB.prepare("SELECT total_antes FROM loja_pedido_devolucao WHERE pedido_id=? ORDER BY id LIMIT 1").bind(id).first<{ total_antes: number | null }>().catch(() => null);
+    const faturado = ped.erp_sync_status === "faturado" || Number(ped.erp_status) === 30;
+    const nfs = exped.map((x) => String(x.nf_numero || "").trim()).filter(Boolean);
+    financeiro = {
+      valor_original: dev?.total_antes != null ? dev.total_antes : ped.valor_total, valor_atual: ped.valor_total,
+      condicao: ped.loja_forma_desc || ped.loja_cod_prazo || null, erp_numero: ped.erp_numero ?? null, erp_status: ped.erp_status ?? null,
+      faturado, faturado_em: faturado ? ped.erp_status_em || null : null, nf: nfs.join(", ") || null,
+      frete: exped.map((x) => String(x.frete || "").trim()).filter(Boolean).join(", ") || null,
+    };
+  }
+
+  // sem permissão de valores: nenhum valor sai do servidor
+  if (!cap.valores) {
+    ped.valor_total = null;
+    for (const it of itens as Record<string, unknown>[]) it.valor_unit = null;
+    if (financeiro) { financeiro.valor_original = null; financeiro.valor_atual = null; }
+  }
+  return { pedido: ped, cliente: cli, itens, producao: { numero: num || null, pedidos: pedidosProducao, partes: prod, envios, pausas, expedicao: exped, pecas: bipadas, resumo }, lembretes, historico, financeiro, cap };
 }

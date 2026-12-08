@@ -58,6 +58,9 @@ export const CHAVES_FUNCAO = new Set<string>([
   "vendedor.interno",
   // Pedidos do catálogo: conferir, devolver ao representante e liberar o envio (PCP)
   "loja.conferir",
+  // Central de Pedidos e Produção (janela do pedido)
+  "central.valores", "central.financeiro", "central.historico", "central.lembretes", "central.imprimir",
+  "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao",
 ]);
 
 export interface PermsUsuario {

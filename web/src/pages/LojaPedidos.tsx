@@ -2,16 +2,18 @@
 // representante, confirmar, reenviar, cancelar), no padrão do Design System. O controle do envio automático e o "excluir
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
-import { api, type LojaPedido, type ErpPendente } from "../api";
+import { useNavigate } from "react-router-dom";
+import { api, type LojaPedido, type ErpPendente, type CapCentral } from "../api";
+import PedirValor from "../components/PedirValor";
 import { JanelaPedido, JanelaProduzirExplodir, JanelaEstoqueSyntech } from "./PedidosErp";
 import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
 import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
-import { JanelaPedidoCentral } from "../components/JanelaPedidoCentral";
+import { JanelaPedidoCentral, type AcaoJanela } from "../components/JanelaPedidoCentral";
 
-const brl = (v: number | null | undefined) => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const brl = (v: number | null | undefined) => v == null ? "—" : "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // O banco guarda os horários em UTC ("YYYY-MM-DD HH:MM:SS"). Aqui vira horário de Brasília.
 const dataHora = (em: string | null | undefined) => {
   const s = String(em || "").trim();
@@ -65,7 +67,7 @@ function noSyntech(p: LojaPedido): string {
   const n = String(p.erp_canc || "").toUpperCase() === "S" ? 5 : Number(p.erp_status);
   return "nº " + p.erp_numero + (p.erp_status == null && n !== 5 ? "" : " · " + (NOMES[n] || "status " + n));
 }
-const COLS = "40px 118px 128px minmax(170px,1.4fr) minmax(120px,1fr) 64px 112px 100px minmax(190px,1.4fr) 140px 52px";
+const COLS = "40px 118px 128px minmax(170px,1.4fr) minmax(120px,1fr) 64px 112px 100px minmax(190px,1.4fr) 140px 62px 52px";
 const codigoDe = (p: LojaPedido) => p.producao_numero || "ref. " + String(p.id).slice(0, 8).toUpperCase(); // sem código definitivo: mostra o identificador original, nunca inventa
 // Data de entrega pedida (AAAA-MM-DD) → DD/MM/AAAA; sem data fica "—".
 const dataBr = (d?: string | null) => { const m = String(d || "").match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
@@ -81,6 +83,11 @@ export function LojaPedidos() {
   const [recDe, setRecDe] = useState(""); const [recAte, setRecAte] = useState(""); const [entDe, setEntDe] = useState(""); const [entAte, setEntAte] = useState("");
   const [agindo, setAgindo] = useState(false);
   const [ver, setVer] = useState<LojaPedido | null>(null);
+  const [tick, setTick] = useState(0);
+  const [cap, setCap] = useState<CapCentral | null>(null);
+  const [abaIni, setAbaIni] = useState<"resumo" | "lembretes">("resumo");
+  const [pedir, setPedir] = useState<{ titulo: string; rotulo: string; tipo: "date" | "text"; obrigatorio?: boolean; textoOk: string; perigo?: boolean; inicial?: string; ok: (v: string) => Promise<void> } | null>(null);
+  const navigate = useNavigate();
   const [trocando, setTrocando] = useState<LojaPedido | null>(null);
   const [devolvendo, setDevolvendo] = useState<LojaPedido | null>(null);
   const [ponte, setPonte] = useState<{ status: string; ha_segundos: number | null } | null>(null);
@@ -108,7 +115,7 @@ export function LojaPedidos() {
   }
 
   const carregar = () => {
-    api.lojaPedidos().then((d) => setPedidos(d.pedidos || [])).catch(() => setPedidos((x) => x || []));
+    api.lojaPedidos().then((d) => { setPedidos(d.pedidos || []); setCap(d.cap || null); setTick((x) => x + 1); }).catch(() => setPedidos((x) => x || []));
     fetch("/api/integracao/ponte-status", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setPonte(j); }).catch(() => { /* mantém */ });
   };
   useEffect(() => { carregar(); const t = setInterval(carregar, 15000); return () => clearInterval(t); /* eslint-disable-next-line */ }, []);
@@ -125,12 +132,12 @@ export function LojaPedidos() {
     && (!q || [p.cliente_nome, p.cliente_cnpj, p.erp_numero, p.producao_numero, String(p.id).slice(0, 8), p.vendedor].some((v) => String(v || "").toLowerCase().includes(q))))
     // Pendentes no topo; quando a produção começa o pedido desce sozinho. Dentro de cada grupo, mais novo primeiro.
     .sort((a, b) => FAIXA_ORDEM[faixaDe(a)] - FAIXA_ORDEM[faixaDe(b)] || String(b.created_at || "").localeCompare(String(a.created_at || "")));
-  const p = linhas.find((x) => x.id === sel) || null;
+  const p = ver ? (todos.find((x) => x.id === ver.id) || ver) : null; // o pedido aberto na janela (sempre a versão mais nova da lista)
   const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
   const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
   const conta = (g: Grupo) => todos.filter((x) => grupoDe(x) === g).length;
 
-  const abrirItens = (x: LojaPedido) => setVer(x); // abre a janela do pedido (só consulta) em qualquer situação
+  const abrirItens = (x: LojaPedido, aba: "resumo" | "lembretes" = "resumo") => { setAbaIni(aba); setVer(x); }; // abre a janela do pedido (só consulta) em qualquer situação
   async function agir(fn: () => Promise<unknown>) {
     setAgindo(true);
     try { await fn(); carregar(); } catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui concluir."); }
@@ -150,6 +157,30 @@ export function LojaPedidos() {
   const stSyn = p && p.erp_status != null ? Number(p.erp_status) : null;
   const vivoNoSyntech = !!p && ((stSyn != null && stSyn >= 10) || p.erp_sync_status === "faturado");
 
+  const sync = p?.erp_sync_status || "";
+  const semPerm = "Você não tem permissão para esta ação.";
+  const acoes: AcaoJanela[] = !p ? [] : [
+    { id: "pdfp", label: "PDF produção", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "producao") },
+    { id: "pdfc", label: "PDF cliente", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "cliente") },
+    { id: "etq", label: "Imprimir etiquetas", grupo: "doc", ativo: !!p.producao_numero && !!(produz || admin), motivo: p.producao_numero ? semPerm : "As etiquetas aparecem depois que o pedido vai para a produção.", onClick: () => navigate("/impressao-etiquetas") },
+    p.devolvido_motivo
+      ? { id: "dev", label: "Trazer de volta", grupo: "op", ativo: !!cap?.aprovar && !agindo, motivo: semPerm, onClick: () => confirmar("Trazer o pedido de volta?", `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, "Trazer de volta", () => api.lojaDesfazerDevolucao(p.id)) }
+      : { id: "dev", label: "Devolver ao representante", grupo: "op", ativo: !!cap?.aprovar && podeDevolver && !agindo, motivo: cap?.aprovar ? "Só dá para devolver pedido com representante que ainda não foi ao Syntech." : semPerm, onClick: () => setDevolvendo(p) },
+    { id: "rep", label: "Mudar representante", grupo: "op", ativo: !!cap?.alterar_rep && ["pendente", "erro", "producao", "enviado", "faturado"].includes(sync), motivo: cap?.alterar_rep ? "Nessa situação não dá para mudar o representante." : semPerm, onClick: () => setTrocando(p) },
+    { id: "prev", label: "Alterar previsão de entrega", grupo: "op", ativo: !!cap?.previsao && sync !== "cancelado" && sync !== "faturado", motivo: cap?.previsao ? "Nessa situação a previsão não pode ser alterada." : semPerm,
+      onClick: () => setPedir({ titulo: "Alterar previsão de entrega", rotulo: "Nova data de entrega", tipo: "date", obrigatorio: true, textoOk: "Salvar data", inicial: String(p.data_entrega || "").slice(0, 10), ok: async (v) => { await api.lojaPrevisao(p.id, v); carregar(); } }) },
+    { id: "reenv", label: "Reenviar ao Syntech", grupo: "op", ativo: !!cap?.reenviar && ((sync === "erro" && !p.producao_numero) || sync === "enviado") && !agindo, motivo: cap?.reenviar ? "Só aparece para pedido com erro de envio ou já enviado." : semPerm,
+      onClick: () => sync === "erro" ? agir(() => api.lojaReenviar(p.id)) : confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true) },
+    ...(admin && p.producao_numero && (sync === "producao" || sync === "erro") ? [{ id: "agora", label: "Enviar ao Syntech agora", grupo: "op" as const, ativo: !agindo, onClick: () => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id)) }] : []),
+    { id: "canc", label: "Cancelar pedido", grupo: "main", perigo: true, ativo: !!cap?.cancelar && !vivoNoSyntech && sync !== "cancelado" && !agindo, motivo: !cap?.cancelar ? semPerm : sync === "cancelado" ? "O pedido já está cancelado." : "Pedido já no Syntech/produção: cancele por lá ou fale com o administrador.",
+      onClick: () => setPedir({ titulo: "Cancelar este pedido?", rotulo: "Motivo do cancelamento (o pedido continua visível como cancelado e a reserva de estoque é solta; o Syntech não é alterado)", tipo: "text", obrigatorio: true, textoOk: "Cancelar pedido", perigo: true, ok: async (v) => { await api.lojaExcluir(p.id, v); carregar(); } }) },
+    Number(p.reposicao) === 1
+      ? { id: "apr", label: "Liberar envio", grupo: "main", ativo: g === "aguardando" && !agindo && !!cap?.aprovar, motivo: semPerm, onClick: () => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id)) }
+      : p.producao_id && produz
+      ? { id: "apr", label: "Enviar para produção", grupo: "main", ativo: !agindo, onClick: () => abrirProducao(p.producao_id!) }
+      : { id: "apr", label: "Aprovar para produção", grupo: "main", ativo: podeAprovar && !agindo && !!cap?.aprovar, motivo: cap?.aprovar ? "Esse pedido não está numa situação que possa ser aprovada." : semPerm, onClick: () => confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Fica aqui como “Aprovado · falta enviar” até você enviar para a produção (1 pedido) ou explodir (vários). ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção” (ou marque vários e use Explodir)." : "Falta enviar para a produção (precisa da permissão de pedidos)."}`); }) },
+  ];
+
   return (
     <div className="ds-fx">
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(7,1fr)" }}>
@@ -167,19 +198,19 @@ export function LojaPedidos() {
       )}
 
       <div className="ds-toolbar">
-        <div className="ds-field ds-grow" style={{ minWidth: 170 }}><label>Pesquisar</label>
+        <div className="ds-field ds-grow" style={{ minWidth: 150 }}><label>Pesquisar</label>
           <div className="ds-search"><svg width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Código, nº Syntech, cliente, CNPJ ou representante" /></div>
         </div>
-        <div className="ds-field" style={{ width: 140 }}><label>Situação</label>
+        <div className="ds-field" style={{ width: 130 }}><label>Situação</label>
           <select value={filtro} onChange={(e) => setFiltro(e.target.value as "" | Grupo)}><option value="">Todas</option>{(Object.keys(ROTULO) as Grupo[]).map((k) => <option key={k} value={k}>{ROTULO[k]}</option>)}</select>
         </div>
-        <div className="ds-field" style={{ width: 130 }}><label>Representante</label>
+        <div className="ds-field" style={{ width: 120 }}><label>Representante</label>
           <select value={rep} onChange={(e) => setRep(e.target.value)}><option value="">Todos</option>{reps.map((r) => <option key={r} value={r}>{r}</option>)}</select>
         </div>
-        <div className="ds-field" style={{ width: 112 }}><label>Recebido de</label><input type="date" value={recDe} onChange={(e) => setRecDe(e.target.value)} /></div>
-        <div className="ds-field" style={{ width: 112 }}><label>até</label><input type="date" value={recAte} onChange={(e) => setRecAte(e.target.value)} /></div>
-        <div className="ds-field" style={{ width: 112 }}><label>Entrega de</label><input type="date" value={entDe} onChange={(e) => setEntDe(e.target.value)} /></div>
-        <div className="ds-field" style={{ width: 112 }}><label>até</label><input type="date" value={entAte} onChange={(e) => setEntAte(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 104 }}><label>Recebido de</label><input type="date" value={recDe} onChange={(e) => setRecDe(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 104 }}><label>até</label><input type="date" value={recAte} onChange={(e) => setRecAte(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 104 }}><label>Entrega de</label><input type="date" value={entDe} onChange={(e) => setEntDe(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 104 }}><label>até</label><input type="date" value={entAte} onChange={(e) => setEntAte(e.target.value)} /></div>
         {temFiltro && <button className="ds-btn ds-sec" onClick={limpar}>Limpar filtros</button>}
         <span className="ds-sp" />
         {(produz || admin) && <button className="ds-btn ds-sec" onClick={() => setEstoqueWin(true)}>Estoque Syntech</button>}
@@ -188,9 +219,9 @@ export function LojaPedidos() {
 
       <div className="ds-table ds-fx-tab">
         <div className="ds-fx-scroll">
-          <div style={{ minWidth: 1380 }}>
+          <div style={{ minWidth: 1440 }}>
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
-              <span /><span>Código</span><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span><span className="ds-c">Ver</span>
+              <span /><span>Código</span><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span><span className="ds-c">Lemb.</span><span className="ds-c">Ver</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
               const gx = grupoDe(x), on = marcados.includes(x.id);
@@ -208,6 +239,7 @@ export function LojaPedidos() {
                   <span className="ds-num">{dataBr(x.data_entrega)}</span>
                   <span className="ds-dt-cli"><span className={"ds-badge " + situacaoDe(x).cls}>{situacaoDe(x).txt}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
+                  <span className="ds-c">{Number(x.lemb_pend) > 0 ? <button type="button" className="ds-lemb" style={{ color: Number(x.lemb_atras) > 0 ? "var(--ds-red)" : undefined }} title={Number(x.lemb_atras) > 0 ? "Lembretes atrasados" : "Lembretes pendentes"} onClick={(e) => { e.stopPropagation(); abrirItens(x, "lembretes"); }}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>{x.lemb_pend}</button> : null}</span>
                   <span className="ds-c"><button type="button" className="ds-eye" title="Visualizar o pedido" onClick={(e) => { e.stopPropagation(); abrirItens(x); }}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg></button></span>
                 </div>
               );
@@ -215,30 +247,14 @@ export function LojaPedidos() {
           </div>
         </div>
         <div className="ds-actbar">
-          <span className="ds-ai">{p ? <><b>{p.cliente_nome}</b> · <span className="ds-num">{p.pecas} peças</span></> : marcadosPed.length > 1 ? <><b>{marcadosPed.length} pedidos</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span></> : "Selecione um pedido"}</span>
+          <span className="ds-ai">{marcadosPed.length ? <><b>{marcadosPed.length} {marcadosPed.length === 1 ? "pedido selecionado" : "pedidos selecionados"}</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span> · <span className="ds-num">{cap && !cap.valores ? "—" : brl(marcadosPed.reduce((t, x) => t + (Number(x.valor_total) || 0), 0))}</span></> : "Nenhum pedido selecionado"}</span>
           <span className="ds-sp" />
-          <button className="ds-btn ds-sec" disabled={!p} onClick={() => p && abrirItens(p)}>Visualizar</button>
-          <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da ficha de produção para imprimir ou salvar" onClick={() => p && abrirPdf(p, "producao")}>PDF produção</button>
-          <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da cópia do cliente para imprimir ou salvar" onClick={() => p && abrirPdf(p, "cliente")}>PDF cliente</button>
-          {p?.devolvido_motivo
-            ? <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Trazer o pedido de volta?", `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, "Trazer de volta", () => api.lojaDesfazerDevolucao(p.id))}>Trazer de volta</button>
-            : <button className="ds-btn ds-out" disabled={!podeDevolver || agindo} onClick={() => p && setDevolvendo(p)}>Devolver ao representante</button>}
-          {admin && <button className="ds-btn ds-sec" disabled={!p || !["pendente", "erro", "producao", "enviado", "faturado"].includes(p.erp_sync_status)} onClick={() => p && setTrocando(p)}>Mudar representante</button>}
-          {admin && p?.erp_sync_status === "erro" && !p.producao_numero && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => agir(() => api.lojaReenviar(p.id))}>Tentar de novo</button>}
-          {admin && p?.erp_sync_status === "enviado" && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true)}>Reenviar</button>}
-          {admin && <button className="ds-btn ds-danger" disabled={!p || vivoNoSyntech || agindo} onClick={() => p && confirmar("Cancelar este pedido?", "Apaga do nosso sistema e devolve o estoque reservado. Não mexe no Syntech.", "Cancelar pedido", () => api.lojaExcluir(p.id), true)}>Cancelar pedido</button>}
-          {admin && p?.producao_numero && (p.erp_sync_status === "producao" || p.erp_sync_status === "erro") && <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Enviar ao Syntech agora?", "O normal é ir sozinho quando todas as peças forem bipadas na Expedição. Envie agora só se tiver certeza das quantidades.", "Enviar agora", () => api.lojaLiberar(p.id))}>Enviar ao Syntech agora</button>}
-          {marcadosPed.length > 1 ? (
-            <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={podeExplodir ? "" : "Só dá para explodir pedidos já aprovados (com “Aprovado · falta enviar”)"} onClick={abrirExplosao}>Explodir ({marcadosPed.length} pedidos)</button>
-          ) : p && Number(p.reposicao) === 1
-            ? <button className="ds-btn ds-pri" disabled={g !== "aguardando" || agindo} onClick={() => confirmar("Liberar a baixa de estoque?", "Vai ao Syntech sem título.", "Liberar envio", () => api.lojaLiberar(p.id))}>Liberar envio</button>
-            : p?.producao_id && produz
-            ? <button className="ds-btn ds-pri" disabled={agindo} onClick={() => abrirProducao(p.producao_id!)}>Enviar para produção</button>
-            : <button className="ds-btn ds-pri" disabled={!podeAprovar || agindo} onClick={() => p && confirmar("Aprovar e mandar para a produção?", `${p.cliente_nome} · ${p.pecas} peças · ${brl(p.valor_total)}. Fica aqui como “Aprovado · falta enviar” até você enviar para a produção (1 pedido) ou explodir (vários). ${p.erp_numero ? "Já está no Syntech (nº " + p.erp_numero + ") e não será enviado de novo." : "Vai ao Syntech só quando todas as peças forem bipadas na Expedição."}`, "Aprovar", async () => { const r = await api.lojaAprovarProducao(p.id); dialog.sucesso("Pedido aprovado", `Número ${r.numero}. ${produz ? "Agora clique em “Enviar para produção” (ou marque vários e use Explodir)." : "Falta enviar para a produção (precisa da permissão de pedidos)."}`); })}>Aprovar para produção</button>}
+          <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={podeExplodir ? "" : "Marque 2 ou mais pedidos já aprovados (“Aprovado · falta enviar”) para explodir juntos"} onClick={abrirExplosao}>Explodir{marcadosPed.length > 1 ? ` (${marcadosPed.length} pedidos)` : ""}</button>
         </div>
       </div>
 
-      {ver ? <JanelaPedidoCentral pedido={ver} codigo={codigoDe(ver)} rotulo={situacaoDe(ver).txt} syntech={noSyntech(ver)} onPdf={(t) => abrirPdf(ver, t)} onFechar={() => setVer(null)} /> : null}
+      {p ? <JanelaPedidoCentral key={p.id} pedido={p} codigo={codigoDe(p)} rotulo={situacaoDe(p).txt} syntech={noSyntech(p)} tick={tick} acoes={acoes} abaInicial={abaIni} onPdf={(t) => abrirPdf(p, t)} onFechar={() => setVer(null)} /> : null}
+      {pedir ? <PedirValor {...pedir} onOk={async (v) => { try { await pedir.ok(v); setPedir(null); } catch (e) { dialog.erro(pedir.titulo, (e as Error).message || "Não consegui concluir."); } }} onFechar={() => setPedir(null)} /> : null}
       {produzir ? <JanelaPedido p={produzir} onFechar={() => { setProduzir(null); carregar(); }} onConcluido={(msg) => { setProduzir(null); carregar(); if (msg) dialog.sucesso("Produção", msg); }} toast={(m) => dialog.avisar("Produção", m)} /> : null}
       {explodir ? <JanelaProduzirExplodir pedidos={explodir} onFechar={() => { setExplodir(null); setMarcados([]); carregar(); }} onMudou={(_ids, msg) => { carregar(); if (msg) dialog.sucesso("Explosão", msg); }} /> : null}
       {estoqueWin ? <JanelaEstoqueSyntech onFechar={() => setEstoqueWin(false)} /> : null}

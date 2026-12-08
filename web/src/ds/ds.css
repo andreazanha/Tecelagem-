@@ -856,3 +856,10 @@ body.ds-com-lado:has(.at-modal) .chatfab, body.ds-com-lado:has(.at-modal) .ia-fa
 .ds-eye{ width:28px; height:26px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--ds-line); border-radius:var(--ds-radius-xs); background:#fff; color:var(--ds-ink-2); cursor:pointer; }
 .ds-eye:hover{ background:var(--ds-teal-soft); color:var(--ds-teal-ink); border-color:var(--ds-teal-line); }
 
+.ds-pj-foot{ gap:14px; flex-wrap:wrap; }
+.ds-pj-grp{ display:flex; gap:6px; padding-right:14px; border-right:1px solid var(--ds-line); }
+.ds-pj-grp:last-of-type{ border-right:0; }
+.ds-pj-foot .ds-btn{ height:34px; padding:0 11px; font-size:12.5px; }
+.ds-pj-foot .ds-pj-grp:last-of-type{ margin-left:auto; padding-right:0; }
+.ds-lemb{ display:inline-flex; align-items:center; gap:3px; border:0; background:transparent; font:inherit; font-size:12.5px; font-weight:700; color:var(--ds-ink-2); cursor:pointer; padding:2px 4px; border-radius:var(--ds-radius-xs); }
+.ds-lemb:hover{ background:var(--ds-hover); }

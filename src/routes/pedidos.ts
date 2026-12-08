@@ -28,6 +28,7 @@ import {
 import { carregarComposicoes, formatarComposicao } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
 import { fotosProdutoDoPedido } from "../catalogo-fotos";
+import { capacidades } from "../central-perm";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
 import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
@@ -1428,6 +1429,7 @@ const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal 
   ? "COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto"
   : "produto";
 pedidos.get("/:id/pdf-cliente", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
@@ -1503,6 +1505,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
 // (pra saber de quem são as peças); padrão = tudo JUNTO (modelos em ordem alfabética, que o
 // agrupar já garante). Reaproveita a MESMA geração da prévia (gerarPdfParte), só lendo do banco.
 pedidos.get("/:id/pdf-producao", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1";
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
@@ -1549,6 +1552,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
 // PDF da PRONTA ENTREGA (separação): SÓ os itens de pronta entrega (kits), pro pessoal do estoque
 // separar. No pedido misto, sai só a parte que vai antes. Avisa se o pedido não tiver pronta entrega.
 pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();

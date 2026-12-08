@@ -9,7 +9,7 @@ import { estornarPedido } from "../estoque-baixa";
 export const limpeza = new Hono<{ Bindings: Env }>();
 
 // tabelas que pertencem ao pedido (históricos de estoque/CRM ficam)
-const FILHAS = ["pedido_itens", "producao", "producao_eventos", "producao_pausas", "producao_pecas", "producao_envios", "producao_espera", "producao_tecidas",
+const FILHAS = ["pedido_itens", "pedido_historico", "pedido_lembretes", "producao", "producao_eventos", "producao_pausas", "producao_pecas", "producao_envios", "producao_espera", "producao_tecidas",
   "expedicao", "romaneios_costura", "romaneios_tassel", "erp_reserva", "peca_codigo", "pedido_avisos", "loja_pedido_devolucao", "loja_pedido_rep_troca",
   "reposicao_etiqueta_uso", "producao_op_estoque"];
 
