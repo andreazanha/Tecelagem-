@@ -29,7 +29,8 @@ import { vitrineDaLoja } from "../loja-vitrine";
 import { modeloDe as modeloDoRef } from "../produto-visibilidade";
 import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
-import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
+import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
+import { temReceita as kitTemReceita } from "../estoque-etiqueta";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
 import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
@@ -205,9 +206,10 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
       "INSERT INTO pedidos (id, numero_erp, cliente_nome, vendedor, tipo, data_pedido, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?,?, 'pedido', ?, 'aguardando_aprovacao', 1, 0, 0, datetime('now'))"
     ).bind(confId, num, ped.cliente_nome, ped.vendedor, ped.data_pedido),
   ];
+  const kitsRec = await consumoDosKits(env); // código de kit (MA/MC/QC/KC…) tem receita: é pronta entrega
   for (const it of itensRaw) {
     const sigla = String(it.ref || "").trim().toUpperCase();
-    const vaiSeparar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED");
+    const vaiSeparar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED") || kitTemReceita(kitsRec, sigla);
     stmts.push(env.DB.prepare(
       "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'unico')"
     ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, vaiSeparar ? 1 : 0, it.cod_cor, Number(it.valor_unit) || 0));
@@ -768,7 +770,7 @@ integracao.get("/pendentes/:id", async (c) => {
   ).bind(id).first();
   if (!ped) return c.json({ error: "nao_encontrado" }, 404);
   const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id = ? ORDER BY produto, tamanho"
+    "SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id = ? ORDER BY produto, tamanho"
   ).bind(id).all();
   return c.json({ pedido: ped, itens });
 });
@@ -973,9 +975,10 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
         "INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?, 'pedido', 'aguardando_aprovacao', 1, 0, 0, datetime('now'))"
       ).bind(confId, org, info.cliente),
     ];
+    const kitsRec = await consumoDosKits(c.env);
     for (const it of info.itens) {
       const sigla = String(it.ref || "").trim().toUpperCase();
-      const kit = sigla.startsWith("KT") || sigla.startsWith("ED") ? 1 : 0;
+      const kit = sigla.startsWith("KT") || sigla.startsWith("ED") || kitTemReceita(kitsRec, sigla) ? 1 : 0;
       rec.push(c.env.DB.prepare(
         "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, kit, parte) VALUES (?,?,?,?,?,?,?,?, 'unico')"
       ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, kit));

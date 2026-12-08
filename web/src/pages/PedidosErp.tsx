@@ -81,12 +81,21 @@ function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
   return out.map(({ _n, ...r }) => ({ ...r, _junta: _n > 1 }));
 }
 // KT/ED = pronta entrega (separação); demais = produção (tecelagem). Regra do CLAUDE.md §3.2.
-function classificaItens(itens: { ref: string | null }[]): { prod: boolean; pe: boolean; both: boolean } {
+function classificaItens(itens: { ref: string | null; kit?: number | null }[]): { prod: boolean; pe: boolean; both: boolean } {
   let prod = false, pe = false;
-  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
+  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (Number(it.kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
   return { prod, pe, both: prod && pe };
 }
-function destinoRef(ref: string | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
+// Código de kit do Syntech (MA1076-2, QC…, KC…) = pronta entrega, como o servidor já marca (item.kit=1). KT/ED continua valendo.
+function destinoRef(ref: string | null, kit?: number | boolean | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (Number(kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
+// Tamanho como aparece no catálogo (ex.: 50x50 cm). Se vier só o código do Syntech (UN, 2, P…), tira a medida do nome do produto.
+function tamanhoCatalogo(tam: string | null, produto: string | null): string {
+  const t = limparEnch(tam);
+  if (/\d\s*[xX]\s*\d/.test(t)) return t;
+  const m = String(produto || "").match(/(\d+(?:[.,]\d+)?\s*[xX]\s*\d+(?:[.,]\d+)?(?:\s*cm)?)/i);
+  if (m) return m[1].replace(/\s+/g, "").toLowerCase();
+  return /^[A-Za-z]{1,2}$|^\d{1,2}$/.test(t) ? "" : t;
+}
 
 // JANELA PRODUZIR / EXPLODIR (uma só, usada na Central de Pedidos e Produção): 1 pedido = produzir; 2 ou mais = explodir juntos.
 // Escolhe junto/separado (quando tem produção e pronta entrega), mostra as folhas pra imprimir e SÓ no "Finalizar" envia/cria.
@@ -325,9 +334,9 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   useEffect(carregar, [p.id]);
 
   const held = p.status === "aguardando_explosao";
-  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0 })) : [];
+  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, kit: it.kit })) : [];
   const total = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
-  const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
+  const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref, it.kit) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nProd = total - nPe;
   const temProd = nProd > 0, temPE = nPe > 0, temBoth = temProd && temPE;
   const pronto = !!det && !carregando && !erro;
@@ -386,9 +395,9 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             <table className="ds-itab">
               <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
               <tbody>{itens.map((it, i) => (
-                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{it.tamanho ? ` · ${limparEnch(it.tamanho)}` : ""}</td><td>{it.cor || "—"}</td>
+                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}</td><td>{it.cor || "—"}</td>
                   <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
-                  <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
+                  <td>{destinoRef(it.ref, it.kit) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
               ))}</tbody>
             </table>
           </>) : passo === "configuracao" ? (<>
