@@ -124,15 +124,16 @@ function tipoPrincipal(tamanho: string): string {
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
 // marcado com "CAPA" ou "S/ ENCHIMENTO" (sem enchimento) → "Capa"; kit CHEIO
 // (c/ enchimento) → "Almofada". Mesma leitura da produção (classificar.ts).
-function kitPecas(produto: string, tamanho: string | null): { tipo: string; tamanho: string }[] {
+function kitPecas(produto: string, tamanho: string | null, ref?: string | null): { tipo: string; tamanho: string }[] {
   const nome = (produto || "").toUpperCase();
   const pecas: { tipo: string; tamanho: string }[] = [];
   const mainSize = (tamanho || "").trim();
   if (mainSize) pecas.push({ tipo: tipoPrincipal(mainSize), tamanho: fmtMedida(mainSize) });
-  const count = parseInt(nome.match(/\+\s*(\d+)/)?.[1] || "0", 10);
-  const almSize = (nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
-  // Vazio = "CAPA" no nome, ou "S/ ENCHIMENTO"/"SEM ENCHIMENTO". Senão, cheio (Almofada).
-  const vazio = /\bCAPA\b/.test(nome) || /S\/\s*ENCH/.test(nome) || /\bSEM\s+ENCH/.test(nome);
+  // "+2- 55X35" = 2 peças. "+ 55X35" / "+ 50X50" (sem hífen) é só a MEDIDA: o kit da Big leva sempre 2.
+  const almSize = (nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
+  const count = parseInt(nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1] || (almSize ? "2" : "0"), 10);
+  // Vazio = "CAPA" no nome, ref de kit de capas (KC/QC/MC…) ou "S/ ENCHIMENTO"/"SEM ENCHIMENTO". Senão, cheio (Almofada).
+  const vazio = /\bCAPA\b/.test(nome) || /^[A-Z]C\d/i.test((ref || "").trim()) || /S\/\s*ENCH/.test(nome) || /\bSEM\s+ENCH/.test(nome);
   const almTipo = vazio ? "Capa" : "Almofada";
   if (almSize && count) for (let i = 0; i < count; i++) pecas.push({ tipo: almTipo, tamanho: fmtMedida(almSize) });
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: fmtMedida(mainSize) }];
@@ -377,7 +378,7 @@ export function ImpressaoEtiquetas() {
               out.push({ cliente: r.cliente, modelo: nome, tamanho: ki.comp, cor: r.cor, composicao, ref: r.ref, kit: true, pid });
           } else {
             // Cada kit vira as peças: 1 peseira/manta + as almofadas.
-            const pecas = kitPecas(r.modelo, r.tamanho);
+            const pecas = kitPecas(r.modelo, r.tamanho, r.ref);
             for (let n = 0; n < qtd; n++)
               for (const pc of pecas)
                 out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid });
@@ -616,7 +617,7 @@ export function ImpressaoEtiquetas() {
   for (const r of rowsTodos || []) {
     if (r.kit && !incluirKits && !ehOT(r.ref)) continue;
     const q = Math.max(0, Math.trunc(r.qtd));
-    etqsPadrao[r.pedido_id] = (etqsPadrao[r.pedido_id] || 0) + (r.kit && !kitInteiro ? q * kitPecas(r.modelo, r.tamanho).length : q);
+    etqsPadrao[r.pedido_id] = (etqsPadrao[r.pedido_id] || 0) + (r.kit && !kitInteiro ? q * kitPecas(r.modelo, r.tamanho, r.ref).length : q);
   }
   const etqsDe = (id: string): number | string => (sel.includes(id) && rowsDb.some((r) => r.pedido_id === id)) ? (etqsMarcado[id] || 0) : rowsTodos ? (etqsPadrao[id] || 0) : "…";
   const pecasPdf = (id: string) => rowsPdf.filter((r) => r.pedido_id === id).reduce((s, r) => s + Math.max(0, Math.trunc(r.qtd)), 0);
