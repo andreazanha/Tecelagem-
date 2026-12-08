@@ -1556,22 +1556,29 @@ loja.get("/prazos", async (c) => {
 const donoDoPdf = (s: { tipo: string; ref: string; nome: string | null }, p: { cliente_cnpj: string | null; vendedor: string | null }) =>
   s.tipo === "cliente" ? soDigitos(p.cliente_cnpj) === s.ref : String(p.vendedor || "").trim().toLowerCase() === String(s.nome || "").trim().toLowerCase();
 
+// Nome do arquivo do PDF: "Pedido #NÚMERO - Cliente.pdf" (sem caracteres proibidos em nome de arquivo).
+const nomeArquivoPedido = (p: { id: string; cliente_nome?: string | null; erp_numero?: number | null }) => {
+  const num = p.erp_numero ? String(p.erp_numero) : String(p.id).slice(0, 8).toUpperCase();
+  const cli = String(p.cliente_nome || "").replace(/[\/:*?"<>|# -]/g, " ").replace(/s+/g, " ").trim().slice(0, 60);
+  return "Pedido #" + num + (cli ? " - " + cli : "") + ".pdf";
+};
+
 // LINK TEMPORÁRIO DO PDF: abrir o PDF numa janela nova (ex.: "Visualização" do app de Windows) não leva o login da loja.
 // Aqui, com a sessão, o dono pede um link que vale 10 minutos e abre SOMENTE aquele pedido. Não serve como sessão (tipo 'pdf').
 loja.post("/pedido-pdf/:id/link", async (c) => {
   const id = c.req.param("id");
   const s = await sessaoLoja(c);
   if (!s) return c.json({ erro: "nao_autorizado", relogar: true, msg: "Sua sessão expirou. Entre de novo para abrir o PDF." }, 401);
-  const ped = await c.env.DB.prepare("SELECT cliente_cnpj, vendedor FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ cliente_cnpj: string | null; vendedor: string | null }>();
+  const ped = await c.env.DB.prepare("SELECT id, cliente_nome, erp_numero, cliente_cnpj, vendedor FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ id: string; cliente_nome: string | null; erp_numero: number | null; cliente_cnpj: string | null; vendedor: string | null }>();
   if (!ped) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
   if (!donoDoPdf(s, ped)) return c.json({ erro: "nao_autorizado", msg: "Esse pedido não é seu." }, 403);
   const chave = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   await c.env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, 'pdf', ?, NULL, datetime('now','+10 minutes'))").bind(chave, id).run();
-  return c.json({ ok: true, url: "/api/loja/pedido-pdf/" + encodeURIComponent(id) + "?k=" + chave });
+  return c.json({ ok: true, url: "/api/loja/pedido-pdf/" + encodeURIComponent(id) + "/" + encodeURIComponent(nomeArquivoPedido(ped)) + "?k=" + chave, arquivo: nomeArquivoPedido(ped) });
 });
 
 // PDF do pedido (pro rep enviar ao cliente / cliente baixar). Escopado por CNPJ (dígitos).
-loja.get("/pedido-pdf/:id", async (c) => {
+loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
   const id = c.req.param("id");
   const chave = String(c.req.query("k") || "");
   const porLink = chave ? !!(await c.env.DB.prepare("SELECT 1 AS x FROM loja_sessoes WHERE token=? AND tipo='pdf' AND ref=? AND expira_em > datetime('now')").bind(chave, id).first().catch(() => null)) : false;
@@ -1658,12 +1665,13 @@ loja.get("/pedido-pdf/:id", async (c) => {
     await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
   }
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
-  const nomeArq = "pedido-" + String(ped.id).slice(0, 8) + ".pdf";
+  const nomeArq = nomeArquivoPedido(ped);
+  const nomeAscii = nomeArq.replace(/[^ -~]/g, "_").replace(/"/g, "");
   // dl=1 → força o DOWNLOAD direto (sem abrir o visualizador/impressora); senão abre inline.
   const baixar = !!c.req.query("dl");
   return new Response(bytes, { headers: {
     "Content-Type": "application/pdf",
-    "Content-Disposition": `${baixar ? "attachment" : "inline"}; filename="${nomeArq}"`,
+    "Content-Disposition": `${baixar ? "attachment" : "inline"}; filename="${nomeAscii}"; filename*=UTF-8''${encodeURIComponent(nomeArq)}`,
     "Cache-Control": "no-store",
   } });
 });
