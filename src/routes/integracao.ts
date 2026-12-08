@@ -528,6 +528,8 @@ integracao.post("/clientes-sync", async (c) => {
       if (ganhouRep) { sets.push("rep_codigo=?"); binds.push(guia); }
       if (!soDig(alvo.whatsapp) && wpp) { sets.push("whatsapp=?"); binds.push(wpp); }
       if (!soDig(alvo.telefone) && fone) { sets.push("telefone=?"); binds.push(fone); }
+      // CNPJ/CPF vazio no sistema → preenche com o do Syntech (o pedido da loja exige CNPJ). Nunca troca um que já existe.
+      if (soDig(alvo.cnpj).length < 11 && cnpjD.length >= 11 && !porCnpj.has(cnpjD)) { sets.push("cnpj=?"); binds.push(cnpjD); porCnpj.set(cnpjD, alvo); }
       // Ao ganhar código do Syntech ou representante, o cliente é real → APROVA (menos se recusado).
       if (ganhouCodigo || ganhouRep) sets.push("loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END");
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
@@ -540,9 +542,20 @@ integracao.post("/clientes-sync", async (c) => {
     }
   }
   let aplicados = 0;
-  for (let i = 0; i < stmts.length; i += 50) { const res = await c.env.DB.batch(stmts.slice(i, i + 50)); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+  const falhas: string[] = [];
+  for (let i = 0; i < stmts.length; i += 50) {
+    const parte = stmts.slice(i, i + 50);
+    try { const res = await c.env.DB.batch(parte); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+    catch {
+      // um registro ruim derrubava o lote todo (500) e ninguém mais era atualizado: tenta um a um e pula só o que falha
+      for (const st of parte) {
+        try { const x = await st.run(); aplicados += (x.meta?.changes ?? 0); }
+        catch (e) { if (falhas.length < 5) falhas.push(String((e as Error)?.message || e).slice(0, 120)); }
+      }
+    }
+  }
   const totSyntech = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE origem='syntech'").first<{ n: number }>().catch(() => null);
-  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0 });
+  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0, ...(falhas.length ? { falhas } : {}) });
 });
 
 // ── HISTÓRICO DE VENDAS FATURADAS (a ponte só LÊ no Syntech e manda o espelho pra cá) ──
