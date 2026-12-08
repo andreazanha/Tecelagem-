@@ -1111,7 +1111,7 @@ integracao.get("/estoque", async (c) => {
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
       WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
   ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [];
-  for (const r of resRows) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of resRows) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const out = rows.map((r) => {
     const cod = String(r.tamanho || "").trim();
     const med = codToMed.get(String(r.ref || "") + "|" + cod.toLowerCase());
@@ -1460,7 +1460,7 @@ integracao.get("/estoque-baixa-lista", async (c) => {
   for (const r of (((await c.env.DB.prepare(
     `SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, COALESCE(rv.tamanho,'') AS tam, COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
-  ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const est = (((await c.env.DB.prepare(
     `SELECT e.ref, COALESCE(p.nome, e.produto, e.ref) AS nome, e.cor, e.tamanho, COALESCE(e.saldo,0) AS saldo, p.tamanhos
        FROM erp_estoque e LEFT JOIN erp_produtos p ON p.ref = e.ref
@@ -1706,7 +1706,7 @@ integracao.get("/inventario/:id", async (c) => {
   for (const it of itens) cont.set(`${String(it.ref).toLowerCase()}|${String(it.cor).toLowerCase()}|${String(it.tamanho).toLowerCase()}`, { contado: it.contado, motivo: it.motivo });
   // reservado por peça
   const resMap = new Map<string, number>();
-  for (const r of (((await c.env.DB.prepare(`SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of (((await c.env.DB.prepare(`SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const medMap = await medidasDeRefs(c.env, est.map((e) => String(e.ref || "")));
   let contados = 0, divergentes = 0, pecasMais = 0, pecasMenos = 0;
   const out = est.map((e) => {

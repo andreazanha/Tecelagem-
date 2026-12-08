@@ -225,7 +225,7 @@ export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemCons
   const got = new Map<string, number>();
   const rows = (await env.DB.prepare("SELECT lower(ref) AS ref, lower(COALESCE(cor,'')) AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3")
     .bind(pedidoId).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results || [];
-  for (const r of rows) got.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of rows) got.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0); // lower() do SQLite NÃO baixa acento (Ê); o JS baixa — igualar aqui
   const faltas: { ref: string; cor: string; tam: string; pede: number; tem: number }[] = [];
   for (const c of alvo) {
     const key = `${c.ref.toLowerCase()}|${(c.cor || "").toLowerCase()}|${c.tam || ""}`;
@@ -365,7 +365,7 @@ export async function necessidadeProducao(env: Env): Promise<UnidadePE[]> {
     `SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
   ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results || [];
-  for (const r of resRows) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of resRows) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   // 4) nomes + grupo dos produtos (pra nome do modelo e achar os avulsos de pronta entrega)
   const nomes = new Map<string, string>(); const grupos = new Map<string, string>();
   const prod = (await env.DB.prepare("SELECT ref, nome, grupo FROM erp_produtos WHERE COALESCE(inativo,0)=0").all<{ ref: string; nome: string | null; grupo: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; grupo: string | null }[] }))).results || [];
