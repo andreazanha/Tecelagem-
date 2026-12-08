@@ -19,7 +19,7 @@ import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fo
 import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
-import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja } from "./integracao";
+import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja, LOJA_BUILD } from "./integracao";
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
@@ -1417,6 +1417,9 @@ loja.post("/pedido", async (c) => {
 // chama isto de tempos em tempos (e ao focar a aba) pra refletir na hora as reservas de
 // outros clientes: a última unidade some das opções assim que alguém a coloca no carrinho.
 // Só LÊ — não reserva nada. Nunca derruba a loja (em erro, devolve vazio).
+// Versão atual da página da loja (público, sem dados): a página aberta compara com a dela e se atualiza.
+loja.get("/versao", (c) => { c.header("Cache-Control", "no-store"); return c.json({ build: LOJA_BUILD }); });
+
 loja.get("/disponibilidade", async (c) => {
   // SÓ com sessão: o estoque NÃO vai mais no HTML público — quem não está logado não vê saldo.
   const sess = await sessaoLoja(c);
