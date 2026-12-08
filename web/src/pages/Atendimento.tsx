@@ -149,6 +149,22 @@ function IcoAt({ n, size = 18 }: { n: string; size?: number }) {
     robo: (<><rect x="3" y="11" width="18" height="10" rx="2" /><circle cx="12" cy="5" r="2" /><path d="M12 7v4" /><path d="M8 16h.01" /><path d="M16 16h.01" /></>),
     relogio: (<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
     sino: (<><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>),
+    engrenagem: (<><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>),
+    busca: (<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>),
+    baixo: (<path d="m6 9 6 6 6-6" />),
+    fechar: (<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>),
+    ok: (<path d="M20 6 9 17l-5-5" />),
+    loja: (<><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" /><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><path d="M2 7h20" /><path d="M10 22v-5h4v5" /></>),
+    mover: (<><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></>),
+    olho: (<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>),
+    olho_off: (<><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><path d="m2 2 20 20" /></>),
+    mic: (<><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><path d="M12 19v3" /></>),
+    imagem: (<><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>),
+    arquivo: (<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></>),
+    prancheta: (<><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="M12 11h4" /><path d="M12 16h4" /><path d="M8 11h.01" /><path d="M8 16h.01" /></>),
+    msg: (<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />),
+    juntar: (<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>),
+    elo: (<><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>),
     etapa: (<><path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></>),
   };
   return (
@@ -157,6 +173,9 @@ function IcoAt({ n, size = 18 }: { n: string; size?: number }) {
     </svg>
   );
 }
+
+// Nome da etapa sem o emoji decorativo que vem no cadastro das colunas ("🤖 IA atende" → "IA atende").
+const semEmoji = (t: string) => String(t || "").replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "").trim() || String(t || "");
 
 // ── Página do robô de atendimento ────────────────────────────────────────────────
 // CELULAR: a conversa acompanha a área realmente visível (barras do navegador e teclado), para o cabeçalho e o campo
@@ -199,6 +218,8 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   const [reservasOpen, setReservasOpen] = useState(false);
   const [conectado, setConectado] = useState<boolean | null>(null);
   const [filtroAtend, setFiltroAtend] = useState<string>("todos"); // gestor: filtra por vendedor
+  const [operadores, setOperadores] = useState<string[]>([]); // usuários reais do setor (alimentam o seletor de atendentes)
+  useEffect(() => { if (!ehGestorAtend()) return; api.listarOperadores("atendimento", true).then((l) => setOperadores(l.map((x) => x.nome).filter(Boolean))).catch(() => { /* sem lista: usa quem tem conversa */ }); }, []);
   const [busca, setBusca] = useState<string>(""); // busca de conversa no quadro (nome/loja/telefone/cidade)
   const [buscaServ, setBuscaServ] = useState<{ id: string; telefone: string; nome: string | null; contato_nome: string | null; cidade: string | null; uf: string | null; coluna: string; ultima_msg: string | null }[] | null>(null);
   const [buscandoServ, setBuscandoServ] = useState(false);
@@ -689,7 +710,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   ) : null;
 
   return (
-    <div className="quadro-page at-central-wa" style={{ maxWidth: "none" }}>
+    <div className="quadro-page at-central-wa ds-at" style={{ maxWidth: "none" }}>
       {!wide && !abrir && avisoCel}
       {wide && alerta && alerta.id !== abrir && (
         <div onClick={() => { setAbrir(alerta.id); setAlerta(null); }} style={{ position: "fixed", top: 16, right: 16, zIndex: 200, background: "#dc2626", color: "#fff", borderRadius: 12, padding: "12px 16px", boxShadow: "0 10px 30px #0006", cursor: "pointer", maxWidth: 320, animation: "atpulse 1s ease-in-out infinite" }}>
@@ -718,88 +739,98 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
           <span onClick={(e) => { e.stopPropagation(); setToastMsg(null); }} style={{ marginLeft: 6, fontSize: 18, opacity: .85, padding: "0 4px" }}>✕</span>
         </div>
       )}
-      {/* Linha do topo: alternar Conversas/Funil + acompanhar por atendente (gestor), lado a lado. */}
-      <div className="at-toptabs">
-        {onCrmTab && (
-          <div className="crm-tabs crm-tabs-seg">
-            <button className={"crm-tab" + (crmTab !== "funil" ? " on" : "")} onClick={() => onCrmTab("inbox")}>💬 Conversas</button>
-            <button className={"crm-tab" + (crmTab === "funil" ? " on" : "")} onClick={() => onCrmTab("funil")}>🎯 Funil de Vendas</button>
+      {/* CABEÇALHO em 3 linhas compactas (padrão DS): título + conexão · abas + nova conversa · busca + atendentes + ações. */}
+      <div className="ds-at-hd">
+        <div className="ds-at-l1">
+          <div className="ds-at-tt"><h1>Atendimento</h1><span className="ds-crumb">Comercial › Atendimento</span></div>
+          <div className="ds-at-r">
+            <span className={"ds-at-st" + (conectado ? " ok" : conectado === false ? " off" : "")} title={conectado == null ? "" : conectado ? "WhatsApp conectado (Z-API)" : "Z-API desligada (simulação)"}>
+              <i />{conectado == null ? "Verificando…" : conectado ? (wide ? "WhatsApp conectado" : "Conectado") : (wide ? "Z-API desligada (simulação)" : "Simulação")}
+            </span>
+            <button className="ds-btn ds-sec ds-sm ds-at-ic" title={mudo ? "Som desligado — clique para ligar (toca um teste)" : "Som ligado: toca quando chega mensagem nova. Clique para desligar."} aria-label="Som"
+              onClick={() => setMudo((m) => { const n = !m; localStorage.setItem("atend-mudo", n ? "1" : "0"); if (!n) { try { if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); } catch { /* ok */ } audioRef.current?.resume?.(); setTimeout(() => tocarDing(), 60); } return n; })}>
+              <IcoAt n={mudo ? "mudo" : "som"} />
+            </button>
+            {wide && ehGestorAtend() && <button className="ds-btn ds-sec ds-sm ds-at-ic" title="Configurações da conexão (Z-API)" aria-label="Configurações" onClick={() => setCfgOpen(true)}><IcoAt n="engrenagem" /></button>}
           </div>
-        )}
-        {wide && board && ehGestorAtend() && (() => {
-          const atendentes = [...new Set(board.conversas.map((c) => c.responsavel).filter(Boolean) as string[])].sort();
-          if (atendentes.length === 0) return null;
-          return (
-            <div className="fx-filtros">
-              <span style={{ fontSize: 12, color: "var(--muted)", alignSelf: "center" }}>👀 Acompanhar:</span>
-              <span className={"fx-pill" + (filtroAtend === "todos" ? " on" : "")} onClick={() => setFiltroAtend("todos")}>Todos</span>
-              {atendentes.map((a) => (
-                <span key={a} className={"fx-pill" + (filtroAtend === a ? " on" : "")} onClick={() => setFiltroAtend(a)}>{a}</span>
-              ))}
-              <span className={"fx-pill" + (filtroAtend === "__robo" ? " on" : "")} onClick={() => setFiltroAtend("__robo")}>🤖 Só robô</span>
+        </div>
+        <div className="ds-at-l2">
+          {onCrmTab ? (
+            <div className="ds-at-tabs" role="tablist">
+              <button role="tab" aria-selected={crmTab !== "funil"} className={"ds-at-tab" + (crmTab !== "funil" ? " on" : "")} onClick={() => onCrmTab("inbox")}>Conversas</button>
+              <button role="tab" aria-selected={crmTab === "funil"} className={"ds-at-tab" + (crmTab === "funil" ? " on" : "")} onClick={() => onCrmTab("funil")}>Funil de vendas</button>
             </div>
-          );
-        })()}
-      </div>
-
-      <div className="page-head at-head">
-        <div><h1>Atendimento</h1><div className="breadcrumb">Comercial › Atendimento (robô do WhatsApp)</div></div>
-        <div className="row-gap at-actions at-actions-v2" style={{ display: "flex", gap: 9, alignItems: "center" }}>
-          <span className="at-status" title={conectado == null ? "" : conectado ? "WhatsApp conectado (Z-API)" : "Z-API desligada (simulação)"}>{conectado == null ? "…" : conectado ? (wide ? "🟢 WhatsApp conectado (Z-API)" : "🟢 Conectado") : (wide ? "🟡 Z-API desligada (simulação)" : "🟡 Simulação")}</span>
-          <button className="btn at-btn" onClick={() => setMudo((m) => { const n = !m; localStorage.setItem("atend-mudo", n ? "1" : "0"); if (!n) { try { if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); } catch { /* ok */ } audioRef.current?.resume?.(); setTimeout(() => tocarDing(), 60); } return n; })} title={mudo ? "Som desligado — clique para ligar (toca um teste)" : "Toca um som quando chega mensagem nova. Clique para desligar."}><IcoAt n={mudo ? "mudo" : "som"} />{mudo ? "Som off" : "Som on"}</button>
-          {podeFuncao(getUser(), "crm.nova") && <button className="btn btn-primary at-btn" onClick={() => setNovaConv(true)}><IcoAt n="nova" />Nova conversa</button>}
-          {wide && colGrupos && <button className="btn at-btn" onClick={() => setGruposColOpen(true)} title="Conversas de grupo"><IcoAt n="grupos" />Grupos{cardsGrupos.length ? ` (${cardsGrupos.length})` : ""}</button>}
-          {wide && ehGestorAtend() && <button className="btn at-btn" onClick={() => setEquipeOpen(true)}><IcoAt n="equipe" />Equipe</button>}
-          {wide && ehGestorAtend() && podeFuncao(getUser(), "crm.campanha") && <button className="btn at-btn" onClick={() => setCampanhaOpen(true)}><IcoAt n="campanha" />Campanha</button>}
-          {wide && ehGestorAtend() && (
-            <div ref={maisRef} style={{ position: "relative" }}>
-              <button ref={maisBtnRef} className={"btn at-btn" + (maisOpen ? " at-btn-on" : "")} onClick={abrirMais} title="Mais ações"><IcoAt n="mais" />Mais ações</button>
+          ) : <span />}
+          {podeFuncao(getUser(), "crm.nova") && <button className="ds-btn ds-pri" onClick={() => setNovaConv(true)}><IcoAt n="nova" />Nova conversa</button>}
+        </div>
+        <div className="ds-at-l3">
+          {/* Busca de conversa no quadro: filtra os cards por nome, loja, telefone ou cidade. */}
+          {board && (() => {
+            const q = busca.trim().toLowerCase();
+            const total = q ? board.conversas.filter((c) => casaBusca(c)).length : 0;
+            return (
+              <div className="ds-at-busca">
+                <IcoAt n="busca" size={16} />
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conversa por nome, loja, telefone ou cidade" aria-label="Buscar conversa" />
+                {busca && <button className="ds-at-x" onClick={() => setBusca("")} title="Limpar a busca" aria-label="Limpar"><IcoAt n="fechar" size={15} /></button>}
+                {q && (
+                  <div className="ds-at-busca-n">{total} no quadro ·{" "}
+                    <button onClick={buscarNoServidor} disabled={buscandoServ || busca.trim().length < 2}>{buscandoServ ? "buscando…" : "buscar em todas as conversas"}</button>
+                  </div>
+                )}
+                {buscaServ && (
+                  <div className="ds-at-res">
+                    <div className="ds-at-res-hd"><b>{buscaServ.length} resultado(s) no servidor</b>
+                      <button onClick={() => setBuscaServ(null)} title="Fechar" aria-label="Fechar"><IcoAt n="fechar" size={15} /></button>
+                    </div>
+                    {buscaServ.length === 0 && <div className="ds-at-res-vz">Nada encontrado. Confere o nome ou o número.</div>}
+                    {buscaServ.map((r) => {
+                      const lbl = semEmoji(board.colunas.find((x) => x.id === r.coluna)?.label || r.coluna);
+                      return (
+                        <button key={r.id} className="ds-at-res-it" onClick={() => { setAbrir(r.id); setBuscaServ(null); }}>
+                          <div className="nm">{r.contato_nome || r.nome || telBonito(r.telefone)} <span>· {telBonito(r.telefone)}</span></div>
+                          <div className="sb">{lbl}{r.ultima_msg ? " · " + r.ultima_msg : ""}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {/* Acompanhar por atendente: UM seletor (lista dinâmica: quem tem conversa + usuários reais do setor). */}
+          {wide && board && ehGestorAtend() && (() => {
+            const nomes = [...new Set([...board.conversas.map((c) => c.responsavel).filter(Boolean) as string[], ...operadores])].sort((x, y) => x.localeCompare(y, "pt"));
+            return (
+              <label className="ds-at-sel" title="Mostrar só as conversas de um atendente">
+                <select value={filtroAtend} onChange={(e) => setFiltroAtend(e.target.value)} aria-label="Atendentes">
+                  <option value="todos">Todos os atendentes</option>
+                  {nomes.map((a) => <option key={a} value={a}>{a}</option>)}
+                  <option value="__robo">Somente robô</option>
+                </select>
+                <IcoAt n="baixo" size={16} />
+              </label>
+            );
+          })()}
+          {/* Ações: todas as funções secundárias num só botão (sem duplicar). */}
+          {wide && (colGrupos || ehGestorAtend()) && (
+            <div ref={maisRef} className="ds-at-acoes">
+              <button ref={maisBtnRef} className={"ds-btn ds-sec" + (maisOpen ? " ds-at-on" : "")} onClick={abrirMais} title="Ações da central de atendimento" aria-haspopup="menu" aria-expanded={maisOpen}>Ações<IcoAt n="baixo" size={16} /></button>
               {maisOpen && maisRect && createPortal(
-                <div ref={maisPopRef} className="at-mais-pop" style={{ position: "fixed", top: maisRect.top, right: maisRect.right, left: "auto", minWidth: 230, zIndex: 1000 }}>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setReservasOpen(true); }}>📋 Reservas</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setCfgOpen(true); }}>⚙️ Conexão</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setSim(true); }}>💬 Simular cliente</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); juntarDuplicados(); }} title="Junta cards repetidos do mesmo contato (número com/sem o 9º dígito) num só, preservando o histórico">🧹 Juntar duplicados</button>
-                  <button className="at-mais-item" disabled={cruzando} onClick={() => { setMaisOpen(false); cruzarBase(); }} title="Liga os contatos à base de clientes E puxa os nomes salvos na sua agenda do WhatsApp (preenche nome/CNPJ/cidade/UF sozinho). O sistema também faz isso automático 3x/dia.">{cruzando ? "🔗 Cruzando…" : "🔗 Cruzar com a base"}</button>
+                <div ref={maisPopRef} className="ds-at-menu" role="menu" style={{ position: "fixed", top: maisRect.top, right: maisRect.right, left: "auto", zIndex: 1000 }}>
+                  {colGrupos && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setGruposColOpen(true); }} title="Conversas de grupo"><IcoAt n="grupos" size={16} />Grupos{cardsGrupos.length ? <em>{cardsGrupos.length}</em> : null}</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setEquipeOpen(true); }}><IcoAt n="equipe" size={16} />Equipe</button>}
+                  {ehGestorAtend() && podeFuncao(getUser(), "crm.campanha") && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setCampanhaOpen(true); }}><IcoAt n="campanha" size={16} />Campanhas</button>}
+                  {ehGestorAtend() && <div className="ds-at-sep" />}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setReservasOpen(true); }}><IcoAt n="prancheta" size={16} />Reservas</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setSim(true); }}><IcoAt n="msg" size={16} />Simular cliente</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); juntarDuplicados(); }} title="Junta cards repetidos do mesmo contato (número com/sem o 9º dígito) num só, preservando o histórico"><IcoAt n="juntar" size={16} />Juntar duplicados</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" disabled={cruzando} onClick={() => { setMaisOpen(false); cruzarBase(); }} title="Liga os contatos à base de clientes E puxa os nomes salvos na sua agenda do WhatsApp (preenche nome/CNPJ/cidade/UF sozinho). O sistema também faz isso automático 3x/dia."><IcoAt n="elo" size={16} />{cruzando ? "Cruzando…" : "Cruzar com a base"}</button>}
                 </div>, document.body)}
             </div>
           )}
         </div>
       </div>
-
-      {/* Busca de conversa no quadro: filtra os cards por nome, loja, telefone ou cidade. */}
-      {board && (() => {
-        const q = busca.trim().toLowerCase();
-        const dig = q.replace(/\D/g, "");
-        const total = q ? board.conversas.filter((c) => casaBusca(c)).length : 0;
-        return (
-          <div style={{ position: "relative", marginBottom: 10, maxWidth: 460 }}>
-            <span style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", fontSize: 14, opacity: 0.6, pointerEvents: "none" }}>🔎</span>
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conversa por nome, loja, telefone ou cidade…"
-              style={{ width: "100%", padding: "9px 34px 9px 32px", borderRadius: 10, border: "1px solid var(--line)", fontSize: 13.5 }} />
-            {busca && <button onClick={() => setBusca("")} title="Limpar" style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "transparent", border: 0, cursor: "pointer", fontSize: 15, opacity: 0.6, lineHeight: 1 }}>✕</button>}
-            {q && <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{total} conversa(s) no quadro{dig.length >= 3 ? "" : ""} — <button onClick={buscarNoServidor} disabled={buscandoServ || busca.trim().length < 2} style={{ background: "transparent", border: 0, color: "var(--accent,#2563eb)", fontWeight: 700, cursor: "pointer", fontSize: 11.5, padding: 0, textDecoration: "underline" }}>{buscandoServ ? "procurando…" : "🔎 procurar em TODAS as conversas"}</button></div>}
-            {buscaServ && (
-              <div style={{ position: "absolute", left: 0, right: 0, top: "100%", marginTop: 6, background: "var(--card,#fff)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 12px 32px #0003", zIndex: 30, maxHeight: 380, overflowY: "auto" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderBottom: "1px solid var(--line)", fontSize: 12 }}>
-                  <b>{buscaServ.length} resultado(s) no servidor</b>
-                  <button onClick={() => setBuscaServ(null)} style={{ background: "transparent", border: 0, cursor: "pointer", fontSize: 15, opacity: 0.6 }}>✕</button>
-                </div>
-                {buscaServ.length === 0 && <div className="muted2" style={{ padding: 12, fontSize: 12.5 }}>Nada encontrado. Confere o nome ou o número.</div>}
-                {buscaServ.map((r) => {
-                  const lbl = board.colunas.find((x) => x.id === r.coluna)?.label || r.coluna;
-                  return (
-                    <button key={r.id} onClick={() => { setAbrir(r.id); setBuscaServ(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: 0, borderTop: "1px solid var(--line)", background: "transparent", cursor: "pointer" }}>
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{r.contato_nome || r.nome || telBonito(r.telefone)} <span className="muted" style={{ fontWeight: 400 }}>· {telBonito(r.telefone)}</span></div>
-                      <div className="muted2" style={{ fontSize: 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>📍 {lbl}{r.ultima_msg ? " · " + r.ultima_msg : ""}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })()}
 
       {!board ? (
         <div className="card pad muted">Carregando…</div>
@@ -813,12 +844,14 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         const mostrarPag = wide && totalPags > 1;
         return (
         <>
-        {mostrarPag && (
-          <div className="at-pagbar">
-            <button className="at-pag-seta" disabled={pagAtual <= 0} onClick={() => setPag(Math.max(0, pagAtual - 1))} title="Etapas anteriores"><IcoAt n="seta_e" /></button>
-            <span className="at-pag-ind">Página {pagAtual + 1} de {totalPags}</span>
-            <button className="at-pag-seta" disabled={pagAtual >= totalPags - 1} onClick={() => setPag(Math.min(totalPags - 1, pagAtual + 1))} title="Próximas etapas"><IcoAt n="seta_d" /></button>
-            <span className="at-pag-dica">4 etapas por página · {colsTodas.length} no total</span>
+        {wide && (
+          <div className="ds-at-etapas">
+            <span className="ds-at-et-t">Etapas de atendimento <em>{colsTodas.length} etapas</em></span>
+            <div className="ds-at-pag">
+              <button className="ds-btn ds-sec ds-sm ds-at-ic" disabled={pagAtual <= 0} onClick={() => setPag(Math.max(0, pagAtual - 1))} title="Etapas anteriores" aria-label="Etapas anteriores"><IcoAt n="seta_e" /></button>
+              <span className="ds-at-pg">Página {pagAtual + 1} de {totalPags}</span>
+              <button className="ds-btn ds-sec ds-sm ds-at-ic" disabled={pagAtual >= totalPags - 1} onClick={() => setPag(Math.min(totalPags - 1, pagAtual + 1))} title="Próximas etapas" aria-label="Próximas etapas"><IcoAt n="seta_d" /></button>
+            </div>
           </div>
         )}
         {/* Atalho de colunas (só no celular): toque num chip pra pular direto pra coluna. */}
@@ -828,7 +861,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
             const ativa = colVisivel ? col.id === colVisivel : col.id === colsTodas[0]?.id;
             return (
               <button key={col.id} className={"fx-colnav-chip" + (ativa ? " on" : "")} onClick={() => { setColVisivel(col.id); colRefs.current[col.id]?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" }); }}>
-                <span className="fx-dot" style={{ background: col.cor }} />{col.label}{n > 0 && <b>{n}</b>}
+                <span className="fx-dot" style={{ background: col.cor }} />{semEmoji(col.label)}{n > 0 && <b>{n}</b>}
               </button>
             );
           })}
@@ -838,15 +871,14 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
             const cs = gruposPorColuna.get(col.id) || [];
             return (
               <div className={"fx-col" + (sobre === col.id ? " drag-over" : "")} key={col.id} data-coluna={col.id} ref={(el) => { colRefs.current[col.id] = el; }}>
-                <div className="fx-hd fx-hd-cor" style={{ background: col.cor }}>
-                  <span className="fx-hd-ic"><IcoAt n="etapa" size={18} /></span>
-                  <span className="fx-hd-nm">{col.label}</span>
+                <div className="fx-hd fx-hd-cor ds-at-colhd">
+                  <span className="fx-hd-nm" title={semEmoji(col.label)}>{semEmoji(col.label)}</span>
                   <span className="ct">{cs.length}</span>
                   <span className="fx-hd-act">
                     {ehGestorAtend() && cs.length > 0 && (
-                      <button title="Reativar a IA nesses leads: manda uma saudação e a Big recomeça o atendimento (triagem + catálogo de varejo). Use com leads parados."
+                      <button title="Automação da etapa: reativar a IA nesses leads (manda uma saudação e a Big recomeça o atendimento: triagem + catálogo de varejo). Use com leads parados." aria-label="Automação da etapa"
                         onClick={(e) => { e.stopPropagation(); reativarIaColuna(col.label, cs.map((x) => x.id)); }}
-                        className="fx-hd-robo"><IcoAt n="robo" size={18} /></button>
+                        className="fx-hd-robo"><IcoAt n="robo" size={17} /></button>
                     )}
                   </span>
                 </div>
@@ -869,7 +901,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </>
         );
       })()}
-      {ehGestorAtend() && board && <div style={{ marginTop: 10 }}><button className="btn btn-soft" onClick={() => setGerColunas(true)}>➕ Criar / organizar colunas</button></div>}
+      {ehGestorAtend() && board && <div style={{ marginTop: 10 }}><button className="ds-btn ds-sec ds-sm" onClick={() => setGerColunas(true)}><IcoAt n="nova" size={15} />Criar / organizar colunas</button></div>}
       {gerColunas && <ColunasModal onFechar={() => setGerColunas(false)} onSalvo={() => { setGerColunas(false); recarregar(); }} />}
 
       {sim && <Simulador onFechar={() => setSim(false)} onMudou={recarregar} />}
@@ -1409,29 +1441,25 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
   // piscando/lembrete, que já têm cor própria de destaque).
   const corColuna = colunas?.find((col) => col.id === c.coluna)?.cor;
   const cidadeUf = [c.cidade, c.uf].filter(Boolean).join("/");
-  const linhaLoja = [loja ? `🏬 ${loja}` : "", cidadeUf].filter(Boolean).join(" · ");
+  const linhaLoja = [loja, cidadeUf].filter(Boolean).join(" · ");
+  // Prévia da última mensagem: reconhece áudio, imagem e documento pelo marcador que o sistema grava no texto.
+  const pv = extrairIaNota(c.ultima_msg || "");
+  const brutoPv = (pv.visivel || "").trim();
+  const tipoPv: "audio" | "imagem" | "arquivo" | "" = /^🎤/.test(brutoPv) ? "audio" : /^📷/.test(brutoPv) || (!brutoPv && pv.iaNota) ? "imagem" : /^(📄|📎|📒)/.test(brutoPv) ? "arquivo" : "";
+  const textoPv = tipoPv === "audio" ? (brutoPv.replace(/^🎤\s*/, "").replace(/^\(áudio\)$/i, "") || "Áudio")
+    : tipoPv === "imagem" ? (brutoPv.replace(/^📷\s*/, "").replace(/^\(foto\)$/i, "") || "Foto")
+    : tipoPv === "arquivo" ? (brutoPv.replace(/^(📄|📎|📒)\s*/, "") || "Documento") : brutoPv;
+  const naIa = c.coluna === "ia-atende";
+  const ultimoEm = [c.ultima_in_em, c.ultima_out_em].filter(Boolean).map(String).sort().pop() || c.atualizado_em;
   return (
-    <div className={"fx-card" + (pulsando || lembrete ? " pulsando" : "") + (lembrete ? " lembrete" : "") + (selecionado ? " sel" : "")}
-      style={{ ...(arrastando ? { opacity: 0.5 } : {}), ...(corColuna ? { "--cor-etapa": corColuna } as any : {}), ...(selecionado && corColuna ? { outline: `2px solid ${corColuna}`, outlineOffset: 2 } : {}) }}
+    <div className={"fx-card ds-at-card" + (pulsando || lembrete ? " pulsando" : "") + (lembrete ? " lembrete" : "") + (selecionado ? " sel" : "")}
+      style={arrastando ? { opacity: 0.5 } : undefined}
       onClick={onAbrir} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+      <div className="ds-at-c1">
         <div className="conv-av" style={foto ? { backgroundImage: `url(${foto})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{foto ? "" : iniciais(pessoa)}</div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="fx-nm">{pessoa}</div>
-          {linhaLoja && <div className="fx-sub">{linhaLoja}</div>}
-          <div className="fx-tel"><IcoAt n="tel" size={14} /> {telBonito(c.telefone)}</div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "row", gap: 5, flex: "0 0 auto" }}>
-          {onAgendar && (
-            <button onClick={(e) => { e.stopPropagation(); const base = c.agendado_ia || (Date.now() + 3600e3); setAgDia(dataLocalStr(base)); setAgHora(c.agendado_ia ? horaLocalStr(base) : "09:00"); setAgMsg(c.agendado_msg || ""); setAgOpen((v) => !v); }} onPointerDown={(e) => e.stopPropagation()}
-              title={c.agendado_ia ? (c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`) : "Chamar IA — agendar uma saudação (bom dia/boa tarde) pra um dia e horário"}
-              className="card-ic-btn" style={{ background: c.agendado_ia ? "#dbeafe" : "transparent", borderColor: c.agendado_ia ? "#60a5fa" : "#e5eaf2", color: c.agendado_ia ? "#1d4ed8" : "var(--muted)" }}><IcoAt n="relogio" size={18} /></button>
-          )}
-          {onLembrete && (
-            <button onClick={(e) => { e.stopPropagation(); onLembrete(); }} onPointerDown={(e) => e.stopPropagation()}
-              title={lembrete ? "Lembrete ativo — clique pra tirar (o card para de pulsar)" : "Lembrar de falar com esse lead (deixa o card pulsando)"}
-              className="card-ic-btn" style={{ background: lembrete ? "#fef3c7" : "transparent", borderColor: lembrete ? "#eab308" : "#e5eaf2", color: lembrete ? "#713f12" : "var(--muted)" }}><IcoAt n="sino" size={18} /></button>
-          )}
+        <div className="ds-at-id">
+          <div className="fx-nm" title={telBonito(c.telefone)}>{pessoa}</div>
+          {linhaLoja && <div className="fx-sub" title={linhaLoja}>{loja ? <IcoAt n="loja" size={12} /> : null}{linhaLoja}</div>}
         </div>
       </div>
       {onAgendar && agOpen && (() => {
@@ -1446,7 +1474,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
             <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
               style={{ width: "100%", maxWidth: 340, padding: 14, border: "1px solid var(--line)", borderRadius: 12, background: "var(--card, #fff)", color: "var(--ink)", display: "grid", gap: 10, boxShadow: "0 12px 32px rgba(0,0,0,.3)" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>⏰ Quando a IA deve chamar {pessoa}?</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Quando a IA deve chamar {pessoa}?</div>
                 <button onClick={() => setAgOpen(false)} title="Fechar"
                   style={{ background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 2 }}>✕</button>
               </div>
@@ -1467,7 +1495,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
               {agRespostas.length > 0 && (
                 <select defaultValue="" onChange={(e) => { const r = agRespostas[Number(e.target.value)]; if (r) setAgMsg(r.texto); e.currentTarget.selectedIndex = 0; }}
                   style={{ width: "100%", fontSize: 13, padding: "7px 9px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg-soft,#fff)", color: "var(--ink)", fontFamily: "inherit", boxSizing: "border-box" }}>
-                  <option value="">📋 Usar uma resposta pronta…</option>
+                  <option value="">Usar uma resposta pronta…</option>
                   {agRespostas.map((r, i) => <option key={i} value={i}>{r.titulo || r.texto.slice(0, 40)}</option>)}
                 </select>
               )}
@@ -1478,7 +1506,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button disabled={!valido} onClick={() => { if (!valido) return; onAgendar(ms, agMsg.trim() || undefined); setAgOpen(false); }}
                   style={{ flex: 1, background: valido ? "#2563eb" : "#93c5fd", color: "#fff", border: "none", borderRadius: 8, padding: "9px", cursor: valido ? "pointer" : "default", fontSize: 13, fontWeight: 700 }}>
-                  {valido ? `📅 Chamar IA — ${agendadoLabel(ms)}` : "Escolha dia e horário"}</button>
+                  {valido ? `Chamar IA — ${agendadoLabel(ms)}` : "Escolha dia e horário"}</button>
                 {c.agendado_ia && (
                   <button onClick={() => { onAgendar(null); setAgOpen(false); }}
                     style={{ background: "transparent", color: "#b91c1c", border: "1px solid #fca5a5", borderRadius: 8, padding: "9px 12px", cursor: "pointer", fontSize: 13 }}>Cancelar</button>
@@ -1488,39 +1516,51 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
           </div>
         ), document.body);
       })()}
-      {c.ultima_msg && (() => { const p = extrairIaNota(c.ultima_msg); const t = MSG_PLACEHOLDER.test((p.visivel || "").trim()) ? "" : p.visivel; return <div className="at-prev">{t || (p.iaNota ? "📷 foto" : c.ultima_msg)}</div>; })()}
-      <div className="fx-div" />
-      <div className="fx-foot">
-        {/* Card LIMPO (a pedido): sem tags/selos. Fica só a hora da última mensagem + o mover coluna. */}
-        <span className="fx-sub" style={{ marginLeft: "auto" }}>{horaData([c.ultima_in_em, c.ultima_out_em].filter(Boolean).map(String).sort().pop() || c.atualizado_em)}</span>
-        {/* Botão de LIGAR A IA (Big) nesta conversa — ao lado da data. */}
-        {onReativarIa && (
-          <button className="card-fx-btn" title="Ligar a Big (IA) nesta conversa: manda uma saudação e recomeça o atendimento automático." onClick={(e) => { e.stopPropagation(); onReativarIa(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ background: "#e8f0ff", color: "#1a56db", border: "1px solid #bcd3ff", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 7px", lineHeight: 1.4, letterSpacing: 0.3 }}>IA</button>
-        )}
-        {/* Botão PISCAR: para de piscar (silenciar) — clica de novo pra voltar a piscar.
-            Mesma altura do IA/Fim, só mais largo, com o quadrado de "parar" (opção 1 do mockup).
-            Silenciado = cinza/apagado; piscando = amarelo de destaque. */}
-        {onSilenciar && (
-          <button className="card-fx-btn" title={c.silenciado ? "Voltar a piscar este card" : "Parar de piscar este card (silenciar)"} onClick={(e) => { e.stopPropagation(); onSilenciar(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: c.silenciado ? "transparent" : "#fef3c7", border: c.silenciado ? "1px solid #e2e8f0" : "1px solid #fcd34d", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, padding: "1px 8px", lineHeight: 1.4, color: c.silenciado ? "#94a3b8" : "#b45309", opacity: c.silenciado ? 0.75 : 1 }}>
-            <svg width="11" height="11" viewBox="0 0 24 24" style={{ display: "block" }}><rect x="5" y="5" width="14" height="14" rx="3" fill={c.silenciado ? "#94a3b8" : "#b45309"} /></svg>PISCAR</button>
-        )}
-        {/* Botão FIM: se a IA estiver atendendo (varejo) só para de piscar (IA continua); se for
-            lojista/fila humana, encerra a conversa (vai pra "Atendimento finalizado"). */}
-        {onFim && (
-          <button className="card-fx-btn" title="Encerrar: manda a conversa para 'Atendimento finalizado'." onClick={(e) => { e.stopPropagation(); onFim(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ background: "#fee2e2", color: "#b91c1c", border: "1px solid #fecaca", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 7px", lineHeight: 1.4, letterSpacing: 0.3 }}>Fim</button>
-        )}
-        {/* Mover pra outra coluna sem arrastar: clica e escolhe o nome da coluna */}
-        {colunas && onMover && (
-          <select className="fx-mover-sel" title="Mover para outra coluna" value=""
-            onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => { if (e.target.value) onMover(e.target.value); e.currentTarget.value = ""; }}>
-            <option value="">↔️</option>
-            {colunas.filter((col) => col.id !== c.coluna).map((col) => <option key={col.id} value={col.id}>{col.label}</option>)}
-          </select>
-        )}
+      {(textoPv || tipoPv) && (
+        <div className="ds-at-c2" title={textoPv}>
+          {tipoPv && <IcoAt n={tipoPv === "audio" ? "mic" : tipoPv === "imagem" ? "imagem" : "arquivo"} size={14} />}
+          <span>{textoPv}</span>
+        </div>
+      )}
+      <div className="ds-at-c3">
+        <span className="ds-at-hr" title="Data e hora da última mensagem">{horaData(ultimoEm)}</span>
+        {naIa && <span className="ds-at-tag" title="A IA (Big) está atendendo esta conversa">IA</span>}
+        {c.agendado_ia ? <span className="ds-at-tag az" title={c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`}>Agendada</span> : null}
+        {c.silenciado ? <span className="ds-at-tag mudo" title="Este card não pisca (silenciado)">Sem piscar</span> : null}
+        <span className="sp" />
+        <div className="ds-at-acs" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          {onAgendar && (
+            <button className={"ds-at-ab" + (c.agendado_ia ? " on" : "")} aria-label="Chamar IA"
+              title={c.agendado_ia ? (c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`) : "Chamar IA: agendar uma saudação (bom dia/boa tarde) para um dia e horário"}
+              onClick={(e) => { e.stopPropagation(); const base = c.agendado_ia || (Date.now() + 3600e3); setAgDia(dataLocalStr(base)); setAgHora(c.agendado_ia ? horaLocalStr(base) : "09:00"); setAgMsg(c.agendado_msg || ""); setAgOpen((v) => !v); }}><IcoAt n="relogio" size={16} /></button>
+          )}
+          {onLembrete && (
+            <button className={"ds-at-ab" + (lembrete ? " alerta" : "")} aria-label="Lembrete"
+              title={lembrete ? "Lembrete ativo — clique para tirar (o card para de pulsar)" : "Lembrar de falar com esse lead (deixa o card pulsando)"}
+              onClick={(e) => { e.stopPropagation(); onLembrete(); }}><IcoAt n="sino" size={16} /></button>
+          )}
+          {onReativarIa && (
+            <button className="ds-at-ab" aria-label="Ligar a IA" title="Ligar a Big (IA) nesta conversa: manda uma saudação e recomeça o atendimento automático."
+              onClick={(e) => { e.stopPropagation(); onReativarIa(); }}><IcoAt n="robo" size={16} /></button>
+          )}
+          {onSilenciar && (
+            <button className={"ds-at-ab" + (c.silenciado ? " mudo" : "")} aria-label="Piscar" title={c.silenciado ? "Voltar a piscar este card" : "Parar de piscar este card (silenciar)"}
+              onClick={(e) => { e.stopPropagation(); onSilenciar(); }}><IcoAt n={c.silenciado ? "olho_off" : "olho"} size={16} /></button>
+          )}
+          {onFim && (
+            <button className="ds-at-ab" aria-label="Finalizar atendimento" title="Finalizar: manda a conversa para 'Atendimento finalizado'."
+              onClick={(e) => { e.stopPropagation(); onFim(); }}><IcoAt n="ok" size={16} /></button>
+          )}
+          {colunas && onMover && (
+            <label className="ds-at-ab ds-at-mv" title="Mover para outra etapa">
+              <IcoAt n="mover" size={16} />
+              <select className="fx-mover-sel" aria-label="Mover para outra etapa" value="" onChange={(e) => { if (e.target.value) onMover(e.target.value); e.currentTarget.value = ""; }}>
+                <option value="">Mover para…</option>
+                {colunas.filter((col) => col.id !== c.coluna).map((col) => <option key={col.id} value={col.id}>{semEmoji(col.label)}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
     </div>
   );
