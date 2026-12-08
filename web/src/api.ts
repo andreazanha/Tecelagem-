@@ -842,7 +842,7 @@ export interface LojaPedido {
   valor_total: number | null; data_pedido: string | null; created_at: string | null;
   erp_sync_status: string; erp_liberado: number; erp_numero: number | null; erp_sync_erro: string | null;
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
-  vendedor?: string | null;
+  vendedor?: string | null; data_entrega?: string | null;
   itens?: number; pecas?: number; teste?: number;
   producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
