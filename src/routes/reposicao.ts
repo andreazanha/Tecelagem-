@@ -177,6 +177,24 @@ reposicao.get("/catalogo", async (c) => {
         if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
       }
     }
+    // GRADE CHEIA (igual à Edição Limitada): além do que as receitas dos kits citam, oferece TODOS os tamanhos cadastrados
+    // no Syntech das PEÇAS do modelo (capa, peseira, manta), com ou sem estoque. Kit sem receita no Syntech não consegue ser
+    // explodido, então ele segue fora — mas dá pra repor as peças dele (capa 50X50, peseira King…) direto. Almofada NUNCA.
+    const refsPeca = new Set<string>();
+    for (const sku of skus) for (const comp of recPorKit.get(sku) || []) if (tipoPeca(comp.comp)) refsPeca.add(up(comp.comp));
+    for (const sku of skus) { const num = modeloNum(sku); for (const l of ["C", "P", "M"]) { const r = "KT" + num + "-" + l; if (prodByRef.has(r)) refsPeca.add(r); } }
+    for (const compRef of refsPeca) {
+      const tp = tipoPeca(compRef); const pr = prodByRef.get(compRef); if (!tp || !pr) continue;
+      if (pr.cores.length && !pr.cores.some((x) => up(x.nome) === up(cc.nome))) continue; // a peça não existe nessa cor
+      for (const t of pr.tamanhos) {
+        const cod = String(t.tamanho || "").trim(); let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = cod;
+        if (!cod) continue;
+        if (tp === "Capa" && capaAvulsaOff.has(soDig(medida))) continue;
+        const k = compRef + "|" + up(cod); if (capas.has(k)) continue;
+        const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
+        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}`, sub: tp.toLowerCase() + " avulsa", codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
+      }
+    }
     return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];
   };
 
