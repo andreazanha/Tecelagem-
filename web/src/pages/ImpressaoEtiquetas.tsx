@@ -127,6 +127,19 @@ function tipoPrincipal(tamanho: string): string {
 function kitPecas(produto: string, tamanho: string | null, ref?: string | null): { tipo: string; tamanho: string }[] {
   const nome = (produto || "").toUpperCase();
   const pecas: { tipo: string; tamanho: string }[] = [];
+  // Kit do catálogo novo: o campo tamanho traz a composição escrita ("1- Peseira 90×2,00 + 2- Almofadas 50×50 (com enchimento)").
+  // Cada parte vira uma etiqueta avulsa, igual ao Romaneio de separação.
+  const comp = (tamanho || "").trim();
+  if (/[A-Za-z]/.test(comp) && /d+s*-s*[A-Za-zÀ-ú]/.test(comp)) {
+    const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return String(n < 10 ? Math.round(n * 100) : Math.round(n)); };
+    const re = /(d+)s*-s*(Peseiras?|Mantas?|Capas?|Almofadas?)s+(d[d.,]*)s*[xX×]s*(d[d.,]*)/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(comp))) {
+      const tipo = /^pes/i.test(m[2]) ? "Peseira" : /^man/i.test(m[2]) ? "Manta" : /^cap/i.test(m[2]) ? "Capa" : "Almofada";
+      for (let i = 0; i < (parseInt(m[1], 10) || 1); i++) pecas.push({ tipo, tamanho: cm(m[3]) + "×" + cm(m[4]) });
+    }
+    if (pecas.length) return pecas;
+  }
   const mainSize = (tamanho || "").trim();
   if (mainSize) pecas.push({ tipo: tipoPrincipal(mainSize), tamanho: fmtMedida(mainSize) });
   // "+2- 55X35" = 2 peças. "+ 55X35" / "+ 50X50" (sem hífen) é só a MEDIDA: o kit da Big leva sempre 2.
