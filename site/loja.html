@@ -1831,7 +1831,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(!temLimiteEstoque(sel.prod)) return "";
     if(CONSULTA_COD) return "";   // consulta: só "tem / não tem", nunca quantidade
     var s=estSaldo(cod,idt); if(s==null) return "";
-    if(s<=0) return '<div class="estx off">estoque esgotado</div>';
+    if(s<=0){ var noCart=(typeof CART!=="undefined")&&CART.some(function(it){ return it.cod===cod&&(Number(it.qtd)||0)>0; }); if(noCart) return '<div class="estx low">no seu carrinho</div>'; return '<div class="estx off">estoque esgotado</div>'; }
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
     return '<div class="estx">'+s+' em estoque</div>';
   }
@@ -2083,7 +2083,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function avisoSemEstoque(j){
     var faltas=(j&&j.faltas)||[];
     var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": restam "+(Number(f.tem)||0); }).join("\n")) : "";
-    btAlerta("Esse item acabou de ser reservado por outra loja — não há estoque suficiente agora."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
+    btAlerta("Não há estoque suficiente para essa quantidade. Pode ser que a última unidade já esteja no seu carrinho ou tenha sido reservada por outra loja."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
   }
 
   // Espelha o carrinho atual no servidor (rascunho + reserva). Resolve {ok:true} ou
