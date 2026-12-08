@@ -65,12 +65,16 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
     for (const r of rows) nome.set(r.ref, String(r.nome || r.ref));
   }
   // capa de cada (família|variação), tirada dos kits VAZIOS (que têm a capa na receita)
+  // A chave leva também a MEDIDA do kit ("+ 55X35" × "+ 50X50"): a mesma variação (KING) tem kits com capas de
+  // tamanhos diferentes, e sem a medida um kit de 55X35 passava a consumir a capa 50X50 (e vice-versa).
+  const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
+  const chaveVar = (kitRef: string) => { const n = nome.get(kitRef) || kitRef; const pk = parseKit(n); return pk.familia + "|" + pk.variacao + "|" + medidaDoKit(n); };
   const capaDaVar = new Map<string, Fisico>();
   for (const [kitRef, comps] of recPorKit) {
     const pk = parseKit(nome.get(kitRef) || kitRef);
     if (pk.temEnch) continue;
     const capa = comps.find((c) => tipoPeca(nome.get(c.ref) || "") === "capa");
-    if (capa) capaDaVar.set(pk.familia + "|" + pk.variacao, capa);
+    if (capa) capaDaVar.set(chaveVar(kitRef), capa);
   }
   // monta o consumo físico de cada kit (almofada → capa da mesma variação)
   for (const [kitRef, comps] of recPorKit) {
@@ -79,7 +83,7 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
     for (const c of comps) {
       const tp = tipoPeca(nome.get(c.ref) || "");
       if (tp === "almofada") {
-        const capa = capaDaVar.get(pk.familia + "|" + pk.variacao);
+        const capa = capaDaVar.get(chaveVar(kitRef));
         if (capa) fis.push({ ref: capa.ref, tam: capa.tam, qtd: c.qtd });
         else fis.push({ ref: c.ref, tam: c.tam, qtd: c.qtd }); // sem capa correspondente → peça original
       } else {
