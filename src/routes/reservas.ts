@@ -32,7 +32,9 @@ reservas.get("/", async (c) => {
   if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
   if (!u.admin) return c.json({ error: "so_master", msg: "Só o Master consulta as reservas." }, 403);
 
-  const { results } = await c.env.DB.prepare(
+  let results: Linha[] = [];
+  try {
+  const rs = await c.env.DB.prepare(
     `SELECT rv.id AS rid, rv.pedido_id, rv.ref, rv.cor, rv.tamanho, rv.qtd,
             p.canal, p.erp_sync_status AS sync, p.loja_fase AS fase, p.vendedor, p.cliente_nome, p.cliente_cnpj, p.erp_numero,
             p.reserva_iniciada_em AS iniciada_em, p.reserva_expira_em AS expira_em, p.created_at AS criado_em,
@@ -40,8 +42,12 @@ reservas.get("/", async (c) => {
             CASE WHEN EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=rv.pedido_id AND dv.encerrada_em IS NULL) THEN 1 ELSE 0 END AS devolvido
        FROM erp_reserva rv LEFT JOIN pedidos p ON p.id = rv.pedido_id
       ORDER BY rv.ref, rv.cor, rv.tamanho, p.created_at DESC LIMIT 3000`
-  ).all<Linha>().catch(() => ({ results: [] as Linha[] }));
-  const linhas = results || [];
+  ).all<Linha>();
+  results = rs.results || [];
+  } catch (e) {
+    return c.json({ error: "consulta_falhou", msg: "A consulta de reservas falhou: " + String((e as Error)?.message || e).slice(0, 300) }, 500);
+  }
+  const linhas = results;
 
   // Saldo oficial (Syntech) por peça. Chave com minúsculas feitas no JS nos DOIS lados (o lower() do SQLite não baixa acento).
   const chave = (ref: string, cor: string | null, tam: string | null) => `${String(ref).toLowerCase()}|${String(cor || "").toLowerCase()}|${String(tam || "").toLowerCase()}`;
