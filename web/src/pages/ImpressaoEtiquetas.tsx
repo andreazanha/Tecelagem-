@@ -207,7 +207,7 @@ export function ImpressaoEtiquetas() {
   const [inicio, setInicio] = useState(1);
   const [modalSalvar, setModalSalvar] = useState(false); // diálogo "salvar modelo"
   const [novoNome, setNovoNome] = useState("");
-  const [incluirKits, setIncluirKits] = useState(false); // por padrão os kits ficam de fora
+  const [incluirKits, setIncluirKits] = useState(true); // pronta entrega (kits) TAMBÉM tem etiqueta: cada peça vai em embalagem própria
   // MODO de impressão: "folha" (A4/Carta, Pimaco) ou "termica" (rolo). A folha continua igual.
   const [modoImp, setModoImp] = useState<"folha" | "termica">(() => { try { return localStorage.getItem("etq-modo") === "termica" ? "termica" : "folha"; } catch { return "folha"; } });
   // Tipo da etiqueta térmica: "expedicao" (com código de barras, só pedido real do Syntech) ou
@@ -769,7 +769,7 @@ export function ImpressaoEtiquetas() {
                   {(listaAberta || procurando) && !achados.length && <p className="et-vazio-l">{procurando ? "Nenhum pedido encontrado. " : "Nenhum pedido para listar. "}O pedido só aparece aqui depois de ir para produção.</p>}
                   {!listaAberta && !procurando && !visiveis.length && !pdfsAbertos.length && <p className="et-vazio-l">Pesquise pelo número ou cliente, ou clique em <b>Mostrar lista</b>.</p>}
                 </div>
-                <div className="et-pan-n">Pronta entrega fica de fora das etiquetas.</div>
+                <div className="et-pan-n">Pronta entrega também sai: cada peça do kit ganha a sua etiqueta.</div>
               </>
             ) : (
               <>
