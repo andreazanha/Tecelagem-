@@ -1402,6 +1402,11 @@ async function previaExplosao(env: Env, idsTxt: string, pai: string) {
   return { ped, itens };
 }
 
+// Pedido do CATÁLOGO guarda o nome do cartão da loja ("Casale"); o PDF precisa do nome do código no Syntech (tem PESEIRA/ALM e a
+// medida), igual ao que a produção (C…) recebe. Sem isto peseira e almofada saem numa linha só, com tamanho UN.
+const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal === "loja_b2b"
+  ? "COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto"
+  : "produto";
 pedidos.get("/:id/pdf-cliente", async (c) => {
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
@@ -1412,7 +1417,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
   const itens = (previa ? previa.itens : (await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?"
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?`
   )
     .bind(id)
     .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
@@ -1484,7 +1489,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
   const itens = (previa ? previa.itens : (await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?"
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?`
   ).bind(id).all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
   const modelos = await catalogos(c.env);
@@ -1529,7 +1534,7 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
   const itens = (previa ? previa.itens : (await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?"
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?`
   ).bind(id).all<ItemBase>()).results) as ItemBase[];
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
