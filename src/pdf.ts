@@ -326,7 +326,7 @@ export async function gerarPdfParte(
     // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
     const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
-    if (b.comp) T("Composição: " + b.comp, tx, y + 17, 8.5, bld, REDC);
+    if (b.comp) T(b.comp, tx, y + 17, 8.5, bld, REDC);
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);
     if (foto) {
