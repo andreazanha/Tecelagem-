@@ -130,7 +130,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
                 ["Representante", <span className="ds-pj-ed">{txt(pedido.vendedor || "Cliente direto")}{editar("rep", "Mudar representante")}</span>],
                 ["Recebido em", dataHora(pedido.created_at || pedido.data_pedido)],
                 ["Previsão de entrega", <span className="ds-pj-ed">{dataBr(pedido.data_entrega)}{editar("prev", "Alterar previsão de entrega")}</span>],
-                ["Condição de pagamento", txt(ped.loja_forma_desc || ped.loja_cod_prazo)], ["Código Big Tricot", codigo], ["Nº Syntech", syntech],
+                ["Condição de pagamento", <span className="ds-pj-ed">{txt(ped.loja_forma_desc || ped.loja_cod_prazo)}{editar("cond", "Informar condição de pagamento")}</span>], ["Código Big Tricot", codigo], ["Nº Syntech", syntech],
                 ["Aprovado para produção", dataHora(ped.producao_aprovada_em)],
               ]} /></Bloco>
               <Bloco titulo="Resumo de valores"><Lista itens={[
@@ -158,7 +158,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
                 <thead><tr><th>Referência</th><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd.</th><th className="ds-r">Valor unit.</th><th className="ds-r">Total</th><th>Origem</th></tr></thead>
                 <tbody>{itens.map((it, i) => {
                   const ref = String(it.ref || "").toUpperCase();
-                  const estoque = Number(it.kit) === 1 || ref.startsWith("KT") || ref.startsWith("ED");
+                  const estoque = Number(it.kit) === 1 || ref.startsWith("KT") || ref.startsWith("ED") || /^(KC|KA|MC|MA|QC|QA)d+-d/.test(ref); // kit (QC/KC/MC/MA…) é pronta entrega
                   return <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{it.produto || "—"}</td><td>{it.cor_grade || "—"}</td><td>{[tipoNome(it.produto), medida(it.tamanho || it.erp_tamanho, it.produto)].filter(Boolean).join(" ")}</td><td className="ds-r ds-num">{it.qtd}</td><td className="ds-r ds-num">{brl(it.valor_unit)}</td><td className="ds-r ds-num">{brl((Number(it.qtd) || 0) * (Number(it.valor_unit) || 0))}</td><td>{estoque ? "Estoque" : "Produção"}</td></tr>;
                 })}</tbody>
               </table>
