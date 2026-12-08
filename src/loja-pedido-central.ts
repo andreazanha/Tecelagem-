@@ -77,7 +77,7 @@ export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
 
   let cli: Record<string, unknown> | null = null;
   if (ped.cliente_id) cli = await env.DB.prepare("SELECT razao_social, nome, fantasia, cnpj, inscricao_estadual, endereco, numero, complemento, bairro, cep, cidade, uf, telefone, whatsapp, email, contato, representante FROM clientes WHERE id=?").bind(ped.cliente_id).first<Record<string, unknown>>();
-  if (!cli && ped.cliente_cnpj) cli = await env.DB.prepare("SELECT razao_social, nome, fantasia, cnpj, inscricao_estadual, endereco, numero, complemento, bairro, cep, cidade, uf, telefone, whatsapp, email, contato, representante FROM clientes WHERE cnpj=? LIMIT 1").bind(ped.cliente_cnpj).first<Record<string, unknown>>();
+  if (!cli && ped.cliente_cnpj) cli = await env.DB.prepare("SELECT razao_social, nome, fantasia, cnpj, inscricao_estadual, endereco, numero, complemento, bairro, cep, cidade, uf, telefone, whatsapp, email, contato, representante FROM clientes WHERE REPLACE(REPLACE(REPLACE(cnpj,'.',''),'/',''),'-','')=? LIMIT 1").bind(String(ped.cliente_cnpj).replace(/D/g, "")).first<Record<string, unknown>>();
 
   const itens = (await env.DB.prepare("SELECT COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, produto AS nome_loja, ref, cor_grade, tamanho, erp_tamanho, qtd, valor_unit, COALESCE(kit,0) AS kit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid").bind(id).all()).results || [];
 
