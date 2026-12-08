@@ -11,6 +11,7 @@ import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
+import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
 import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
@@ -4437,7 +4438,11 @@ integracao.get("/loja-pedidos", async (c) => {
        FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();
-  return c.json({ modo, pedidos: results });
+  // Situação REAL da produção (só leitura): aguardando início / iniciada / pausada + setor atual. A lista usa para cor e ordem.
+  const lista = (results || []) as Record<string, unknown>[];
+  const prodMap = await resumoProducaoLote(c.env, lista.map((r) => ({ id: String(r.id), producao_numero: (r.producao_numero as string) || null }))).catch(() => new Map());
+  const pedidos = lista.map((r) => { const x = prodMap.get(String(r.id)); return x ? { ...r, prod_estado: x.estado, prod_setor: x.setor ? nomeSetor(x.setor) : "" } : r; });
+  return c.json({ modo, pedidos });
 });
 // MUDAR O REPRESENTANTE de um pedido do catálogo (só administrador). Se o pedido JÁ está no Syntech, a troca vale só no
 // nosso sistema (o GUIA/comissão enviado não muda). Se AINDA NÃO foi, ele irá ao Syntech com o novo representante (a tela avisa).
@@ -4530,6 +4535,13 @@ integracao.post("/loja-pedidos/:id/desfazer-devolucao", async (c) => {
     encerrarDevolucao(c.env, id, "desfeita"),
   ]);
   return c.json({ ok: true });
+});
+// DETALHE COMPLETO do pedido (janela da Central): abre em QUALQUER situação, só consulta — não muda nada.
+integracao.get("/loja-pedidos/:id/completo", async (c) => {
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
+  const d = await detalheCompleto(c.env, c.req.param("id"));
+  if (!d) return c.json({ error: "nao_encontrado" }, 404);
+  return c.json(d);
 });
 integracao.get("/loja-pedidos/:id", async (c) => {
   const g = await podeVerLoja(c); if ("erro" in g) return g.erro;

@@ -847,6 +847,20 @@ export interface LojaPedido {
   producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
   ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
+  prod_estado?: "" | "aguardando_inicio" | "iniciada" | "pausada"; prod_setor?: string;
+}
+export interface LojaPedidoCompleto {
+  pedido: Record<string, unknown>; cliente: Record<string, unknown> | null;
+  itens: { produto: string | null; nome_loja: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number; valor_unit: number | null; kit: number }[];
+  producao: {
+    numero: string | null; pedidos: { id: string; numero_erp: string | null; codigo_pai: string | null; status: string }[];
+    partes: { pedido_id: string; parte: string; setor: string; status: string; pecas: number; maquina: string | null; operador: string | null; prioridade: number; bloqueado: number; iniciado_em: string | null; finalizado_em: string | null; pausado_em: string | null; pausa_seg: number }[];
+    envios: { parte: string; de_setor: string; para_setor: string; pecas: number; parcial: number; por: string | null; em: string }[];
+    pausas: { parte: string; setor: string; motivo_nome: string; observacao: string | null; iniciada_em: string; retomada_em: string | null; duracao_seg: number | null }[];
+    expedicao: { fase: string; status: string; nf_numero: string | null; frete: string | null; transportadora: string | null; entrou_em: string }[];
+    pecas: { total: number; bipadas: number } | null;
+    resumo: { estado: string; setor: string } | null;
+  };
 }
 export interface LojaPedidoItem {
   produto: string | null; ref: string | null; cor_grade: string | null; cod_cor: number | null;
@@ -1589,6 +1603,7 @@ export const api = {
   reservasProtegidas: () => fetch("/api/integracao/reservas-protegidas").then((r) => j<{ agora: string; reservas: ReservaProtegida[] }>(r)),
   reservaLiberar: (pedido_id: string, motivo: string) => jsonPost("/api/integracao/reserva-liberar", { pedido_id, motivo }).then((r) => j<{ ok?: boolean; liberadas?: number; error?: string; msg?: string }>(r)),
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
+  lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
   lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
   lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),

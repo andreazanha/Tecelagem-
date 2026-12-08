@@ -2,13 +2,14 @@
 // representante, confirmar, reenviar, cancelar), no padrão do Design System. O controle do envio automático e o "excluir
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
-import { api, type LojaPedido, type LojaPedidoItem, type ErpPendente } from "../api";
+import { api, type LojaPedido, type ErpPendente } from "../api";
 import { JanelaPedido, JanelaProduzirExplodir, JanelaEstoqueSyntech } from "./PedidosErp";
 import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
 import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
+import { JanelaPedidoCentral } from "../components/JanelaPedidoCentral";
 
 const brl = (v: number | null | undefined) => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // O banco guarda os horários em UTC ("YYYY-MM-DD HH:MM:SS"). Aqui vira horário de Brasília.
@@ -21,16 +22,41 @@ const dataHora = (em: string | null | undefined) => {
   return d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 };
 
-type Grupo = "aguardando" | "devolvido" | "producao" | "enviando" | "syntech" | "erro" | "cancelado";
-const ROTULO: Record<Grupo, string> = { aguardando: "Aguardando aprovação", devolvido: "Com o representante", producao: "Em produção", enviando: "Enviando ao Syntech", syntech: "No Syntech", erro: "Erro ao enviar", cancelado: "Cancelado" };
-const BADGE: Record<Grupo, string> = { aguardando: "ds-lib", devolvido: "ds-paus", producao: "ds-tec", enviando: "ds-tec", syntech: "ds-prod", erro: "ds-paus", cancelado: "ds-lock" };
+type Grupo = "aguardando" | "devolvido" | "producao" | "enviando" | "syntech" | "faturado" | "erro" | "cancelado";
+const ROTULO: Record<Grupo, string> = { aguardando: "Aguardando aprovação", devolvido: "Com o representante", producao: "Em produção", enviando: "Enviando ao Syntech", syntech: "No Syntech", faturado: "Faturado", erro: "Erro ao enviar", cancelado: "Cancelado" };
+const BADGE: Record<Grupo, string> = { aguardando: "ds-lib", devolvido: "ds-paus", producao: "ds-tec", enviando: "ds-tec", syntech: "ds-prod", faturado: "ds-prod", erro: "ds-paus", cancelado: "ds-lock" };
 function grupoDe(p: LojaPedido): Grupo {
   if (p.devolvido_motivo) return "devolvido";
   if (p.erp_sync_status === "cancelado" || String(p.erp_canc || "").toUpperCase() === "S" || Number(p.erp_status) === 5) return "cancelado";
-  if (p.erp_sync_status === "enviado" || p.erp_sync_status === "faturado") return "syntech";
+  if (p.erp_sync_status === "faturado" || Number(p.erp_status) === 30) return "faturado";
+  if (p.erp_sync_status === "enviado") return "syntech";
   if (p.erp_sync_status === "erro") return "erro";
   if (p.erp_sync_status === "producao") return "producao";
   return Number(p.erp_liberado) === 1 ? "enviando" : "aguardando";
+}
+// Faixa lateral da linha (cores do padrão): amarela aguardando aprovação · azul aguardando início · verde produção iniciada (fundo bem suave)
+// · laranja pausada · vermelha erro · cinza no Syntech/cancelado. Vem dos registros reais da produção (prod_estado), nada é adivinhado.
+type Faixa = "erro" | "aguard" | "inicio" | "pausada" | "iniciada" | "cinza";
+function faixaDe(p: LojaPedido): Faixa {
+  const g = grupoDe(p);
+  if (g === "erro") return "erro";
+  if (g === "syntech" || g === "faturado" || g === "cancelado") return "cinza";
+  if (g === "producao" && !p.producao_id) return p.prod_estado === "pausada" ? "pausada" : p.prod_estado === "iniciada" ? "iniciada" : "inicio";
+  return "aguard";
+}
+const FAIXA_CLASSE: Record<Faixa, string> = { erro: " ds-late", aguard: " ds-urg", inicio: " ds-st-azul", pausada: " ds-paus", iniciada: " ds-st-verde", cinza: " ds-st-cinza" };
+const FAIXA_ORDEM: Record<Faixa, number> = { erro: 0, aguard: 1, inicio: 2, pausada: 3, iniciada: 4, cinza: 5 };
+// Texto e cor do selo da situação (sem repetir o código do pedido)
+function situacaoDe(p: LojaPedido): { txt: string; cls: string } {
+  if (p.producao_id) return { txt: "Aprovado · falta enviar", cls: "ds-paus" };
+  const f = faixaDe(p), g = grupoDe(p);
+  if (g === "producao") {
+    const setor = p.prod_setor ? " · " + p.prod_setor : "";
+    if (f === "pausada") return { txt: "Produção pausada" + setor, cls: "ds-paus" };
+    if (f === "iniciada") return { txt: "Produção iniciada" + setor, cls: "ds-tec" };
+    return { txt: "Aguardando início", cls: "ds-lib" };
+  }
+  return { txt: ROTULO[g], cls: BADGE[g] };
 }
 // STATUS lido no Syntech (códigos oficiais): 1=Registrado · 5=Cancelado · 10=Aprovado · 20=Separado · 30=Faturado.
 const NOMES: Record<number, string> = { 1: "Registrado", 5: "Cancelado", 10: "Aprovado", 20: "Separado", 30: "Faturado" };
@@ -39,7 +65,8 @@ function noSyntech(p: LojaPedido): string {
   const n = String(p.erp_canc || "").toUpperCase() === "S" ? 5 : Number(p.erp_status);
   return "nº " + p.erp_numero + (p.erp_status == null && n !== 5 ? "" : " · " + (NOMES[n] || "status " + n));
 }
-const COLS = "40px 142px minmax(170px,1.4fr) minmax(130px,1fr) 70px 120px 104px minmax(190px,1.5fr) 150px";
+const COLS = "40px 118px 128px minmax(170px,1.4fr) minmax(120px,1fr) 64px 112px 100px minmax(190px,1.4fr) 140px 52px";
+const codigoDe = (p: LojaPedido) => p.producao_numero || "ref. " + String(p.id).slice(0, 8).toUpperCase(); // sem código definitivo: mostra o identificador original, nunca inventa
 // Data de entrega pedida (AAAA-MM-DD) → DD/MM/AAAA; sem data fica "—".
 const dataBr = (d?: string | null) => { const m = String(d || "").match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
 
@@ -51,9 +78,9 @@ export function LojaPedidos() {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"" | Grupo>("");
   const [rep, setRep] = useState("");
+  const [recDe, setRecDe] = useState(""); const [recAte, setRecAte] = useState(""); const [entDe, setEntDe] = useState(""); const [entAte, setEntAte] = useState("");
   const [agindo, setAgindo] = useState(false);
   const [ver, setVer] = useState<LojaPedido | null>(null);
-  const [itens, setItens] = useState<LojaPedidoItem[] | null>(null);
   const [trocando, setTrocando] = useState<LojaPedido | null>(null);
   const [devolvendo, setDevolvendo] = useState<LojaPedido | null>(null);
   const [ponte, setPonte] = useState<{ status: string; ha_segundos: number | null } | null>(null);
@@ -89,13 +116,21 @@ export function LojaPedidos() {
   const todos = pedidos || [];
   const reps = useMemo(() => [...new Set(todos.map((p) => String(p.vendedor || "").trim()).filter(Boolean))].sort(), [todos]);
   const q = busca.trim().toLowerCase();
-  const linhas = todos.filter((p) => (!filtro || grupoDe(p) === filtro) && (!rep || p.vendedor === rep) && (!q || String(p.cliente_nome || "").toLowerCase().includes(q) || String(p.cliente_cnpj || "").includes(q) || String(p.erp_numero || "").includes(q)));
+  const dia = (v: string | null | undefined) => String(v || "").slice(0, 10);
+  const temFiltro = !!(busca || filtro || rep || recDe || recAte || entDe || entAte);
+  const limpar = () => { setBusca(""); setFiltro(""); setRep(""); setRecDe(""); setRecAte(""); setEntDe(""); setEntAte(""); setMarcados([]); };
+  const linhas = todos.filter((p) => (!filtro || grupoDe(p) === filtro) && (!rep || p.vendedor === rep)
+    && (!recDe || dia(p.created_at || p.data_pedido) >= recDe) && (!recAte || dia(p.created_at || p.data_pedido) <= recAte)
+    && (!entDe || dia(p.data_entrega) >= entDe) && (!entAte || (!!dia(p.data_entrega) && dia(p.data_entrega) <= entAte))
+    && (!q || [p.cliente_nome, p.cliente_cnpj, p.erp_numero, p.producao_numero, String(p.id).slice(0, 8), p.vendedor].some((v) => String(v || "").toLowerCase().includes(q))))
+    // Pendentes no topo; quando a produção começa o pedido desce sozinho. Dentro de cada grupo, mais novo primeiro.
+    .sort((a, b) => FAIXA_ORDEM[faixaDe(a)] - FAIXA_ORDEM[faixaDe(b)] || String(b.created_at || "").localeCompare(String(a.created_at || "")));
   const p = linhas.find((x) => x.id === sel) || null;
   const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
   const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
   const conta = (g: Grupo) => todos.filter((x) => grupoDe(x) === g).length;
 
-  function abrirItens(x: LojaPedido) { setVer(x); setItens(null); api.lojaPedidoDetalhe(x.id).then((d) => setItens(d.itens || [])).catch(() => setItens([])); }
+  const abrirItens = (x: LojaPedido) => setVer(x); // abre a janela do pedido (só consulta) em qualquer situação
   async function agir(fn: () => Promise<unknown>) {
     setAgindo(true);
     try { await fn(); carregar(); } catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui concluir."); }
@@ -117,8 +152,8 @@ export function LojaPedidos() {
 
   return (
     <div className="ds-fx">
-      <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(5,1fr)" }}>
-        {(["aguardando", "devolvido", "producao", "syntech", "erro"] as Grupo[]).map((k) => (
+      <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(7,1fr)" }}>
+        {(["aguardando", "devolvido", "producao", "syntech", "faturado", "cancelado", "erro"] as Grupo[]).map((k) => (
           <button key={k} type="button" className={"ds-kpi" + (filtro === k ? " ds-on" : "")} onClick={() => { setFiltro(filtro === k ? "" : k); setMarcados([]); }}>
             <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">{ROTULO[k]}</span><span className="ds-kn" style={{ color: k === "erro" && conta(k) ? "var(--ds-red)" : "var(--ds-ink)" }}>{pedidos ? conta(k) : "…"}</span></span>
           </button>
@@ -132,15 +167,20 @@ export function LojaPedidos() {
       )}
 
       <div className="ds-toolbar">
-        <div className="ds-field ds-grow"><label>Pesquisar por cliente, CNPJ ou número</label>
-          <div className="ds-search"><svg width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Ex.: Casa Bella" /></div>
+        <div className="ds-field ds-grow" style={{ minWidth: 170 }}><label>Pesquisar</label>
+          <div className="ds-search"><svg width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Código, nº Syntech, cliente, CNPJ ou representante" /></div>
         </div>
-        <div className="ds-field" style={{ width: 200 }}><label>Situação</label>
+        <div className="ds-field" style={{ width: 140 }}><label>Situação</label>
           <select value={filtro} onChange={(e) => setFiltro(e.target.value as "" | Grupo)}><option value="">Todas</option>{(Object.keys(ROTULO) as Grupo[]).map((k) => <option key={k} value={k}>{ROTULO[k]}</option>)}</select>
         </div>
-        <div className="ds-field" style={{ width: 200 }}><label>Representante</label>
+        <div className="ds-field" style={{ width: 130 }}><label>Representante</label>
           <select value={rep} onChange={(e) => setRep(e.target.value)}><option value="">Todos</option>{reps.map((r) => <option key={r} value={r}>{r}</option>)}</select>
         </div>
+        <div className="ds-field" style={{ width: 112 }}><label>Recebido de</label><input type="date" value={recDe} onChange={(e) => setRecDe(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 112 }}><label>até</label><input type="date" value={recAte} onChange={(e) => setRecAte(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 112 }}><label>Entrega de</label><input type="date" value={entDe} onChange={(e) => setEntDe(e.target.value)} /></div>
+        <div className="ds-field" style={{ width: 112 }}><label>até</label><input type="date" value={entAte} onChange={(e) => setEntAte(e.target.value)} /></div>
+        {temFiltro && <button className="ds-btn ds-sec" onClick={limpar}>Limpar filtros</button>}
         <span className="ds-sp" />
         {(produz || admin) && <button className="ds-btn ds-sec" onClick={() => setEstoqueWin(true)}>Estoque Syntech</button>}
         <button className="ds-btn ds-sec" onClick={carregar}>Atualizar</button>
@@ -148,25 +188,27 @@ export function LojaPedidos() {
 
       <div className="ds-table ds-fx-tab">
         <div className="ds-fx-scroll">
-          <div style={{ minWidth: 1190 }}>
+          <div style={{ minWidth: 1380 }}>
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
-              <span /><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span>
+              <span /><span>Código</span><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span><span className="ds-c">Ver</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
               const gx = grupoDe(x), on = marcados.includes(x.id);
               const nota = x.devolvido_motivo ? "Ajustar: " + x.devolvido_motivo : x.erp_sync_status === "erro" ? x.erp_sync_erro || "" : x.ajuste_motivo ? `Ajustado pelo representante (antes: ${x.ajuste_pecas_antes ?? 0} peças, ${brl(x.ajuste_total_antes)})` : "";
               return (
-                <div key={x.id} data-id={x.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (on ? " ds-sel" : "") + (gx === "erro" ? " ds-late" : gx === "devolvido" ? " ds-paus" : gx === "aguardando" ? " ds-urg" : " ds-run")}
+                <div key={x.id} data-id={x.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (on ? " ds-sel" : "") + FAIXA_CLASSE[faixaDe(x)]}
                   style={{ gridTemplateColumns: COLS, cursor: "pointer" }} onClick={() => setMarcados((m) => (m.includes(x.id) ? m.filter((y) => y !== x.id) : [...m, x.id]))} onDoubleClick={() => abrirItens(x)}>
                   <span className="ds-c"><button type="button" className={"ds-chk" + (on ? " ds-on" : "")} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
+                  <span><button type="button" className={"ds-cod" + (x.producao_numero ? "" : " ds-semcod")} title="Abrir o pedido" onClick={(e) => { e.stopPropagation(); abrirItens(x); }}>{codigoDe(x)}</button></span>
                   <span className="ds-num">{dataHora(x.created_at || x.data_pedido)}</span>
                   <span className="ds-dt-cli"><span className="ds-cn">{x.teste ? "[TESTE] " : ""}{x.cliente_nome || "—"}</span><span className="ds-cs">{x.cliente_cnpj || "sem CNPJ"}</span></span>
                   <span>{x.vendedor || "Cliente direto"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{x.pecas ?? "—"}</span>
                   <span className="ds-r ds-num">{brl(x.valor_total)}</span>
                   <span className="ds-num">{dataBr(x.data_entrega)}</span>
-                  <span className="ds-dt-cli"><span className={"ds-badge " + (x.producao_id ? "ds-paus" : BADGE[gx])}>{x.producao_id ? "Aprovado · falta enviar" : ROTULO[gx]}{x.producao_numero ? " · " + x.producao_numero : ""}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
+                  <span className="ds-dt-cli"><span className={"ds-badge " + situacaoDe(x).cls}>{situacaoDe(x).txt}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
+                  <span className="ds-c"><button type="button" className="ds-eye" title="Visualizar o pedido" onClick={(e) => { e.stopPropagation(); abrirItens(x); }}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg></button></span>
                 </div>
               );
             })}
@@ -175,7 +217,7 @@ export function LojaPedidos() {
         <div className="ds-actbar">
           <span className="ds-ai">{p ? <><b>{p.cliente_nome}</b> · <span className="ds-num">{p.pecas} peças</span></> : marcadosPed.length > 1 ? <><b>{marcadosPed.length} pedidos</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span></> : "Selecione um pedido"}</span>
           <span className="ds-sp" />
-          <button className="ds-btn ds-sec" disabled={!p} onClick={() => p && abrirItens(p)}>Ver itens</button>
+          <button className="ds-btn ds-sec" disabled={!p} onClick={() => p && abrirItens(p)}>Visualizar</button>
           <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da ficha de produção para imprimir ou salvar" onClick={() => p && abrirPdf(p, "producao")}>PDF produção</button>
           <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da cópia do cliente para imprimir ou salvar" onClick={() => p && abrirPdf(p, "cliente")}>PDF cliente</button>
           {p?.devolvido_motivo
@@ -196,22 +238,7 @@ export function LojaPedidos() {
         </div>
       </div>
 
-      {ver && (
-        <div className="rj-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setVer(null); }}>
-          <div className="rj" role="dialog" aria-label="Itens do pedido" style={{ width: "min(900px,96vw)", height: "auto", maxHeight: "90vh" }}>
-            <div className="rj-h"><b>{ver.cliente_nome} · {ver.pecas} peças · {brl(ver.valor_total)}</b><button type="button" onClick={() => setVer(null)}>Fechar</button></div>
-            <div className="rj-b" style={{ overflow: "auto" }}>
-              {(ver.devolvido_motivo || ver.ajuste_motivo) && <p className="rj-nota" style={{ marginTop: 0 }}>{ver.devolvido_motivo ? <>Devolvido em {dataHora(ver.devolvido_em)}{ver.devolvido_por ? " por " + ver.devolvido_por : ""}: <b>{ver.devolvido_motivo}</b></> : <>Ajustado pelo representante. Pedido de ajuste: <b>{ver.ajuste_motivo}</b></>}</p>}
-              {!itens ? <p className="rj-nota">Carregando itens…</p> : (
-                <table className="rj-tb">
-                  <thead><tr><th>Produto</th><th>Ref.</th><th>Cor</th><th>Tamanho</th><th className="r">Qtd.</th><th className="r">Preço</th></tr></thead>
-                  <tbody>{itens.map((it, i) => <tr key={i}><td>{it.produto || "—"}</td><td>{it.ref || "—"}</td><td>{it.cor_grade || "—"}</td><td>{it.tamanho || it.erp_tamanho || "—"}</td><td className="r">{it.qtd}</td><td className="r">{brl(it.valor_unit)}</td></tr>)}</tbody>
-                </table>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {ver ? <JanelaPedidoCentral pedido={ver} codigo={codigoDe(ver)} rotulo={situacaoDe(ver).txt} syntech={noSyntech(ver)} onPdf={(t) => abrirPdf(ver, t)} onFechar={() => setVer(null)} /> : null}
       {produzir ? <JanelaPedido p={produzir} onFechar={() => { setProduzir(null); carregar(); }} onConcluido={(msg) => { setProduzir(null); carregar(); if (msg) dialog.sucesso("Produção", msg); }} toast={(m) => dialog.avisar("Produção", m)} /> : null}
       {explodir ? <JanelaProduzirExplodir pedidos={explodir} onFechar={() => { setExplodir(null); setMarcados([]); carregar(); }} onMudou={(_ids, msg) => { carregar(); if (msg) dialog.sucesso("Explosão", msg); }} /> : null}
       {estoqueWin ? <JanelaEstoqueSyntech onFechar={() => setEstoqueWin(false)} /> : null}
