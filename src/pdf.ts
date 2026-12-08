@@ -326,7 +326,7 @@ export async function gerarPdfParte(
     // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
     const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
-    if (b.comp) T("Composição: " + b.comp, tx, y + 17, 8.5, bld, REDC);
+    if (b.comp) T(b.comp, tx, y + 17, 8.5, bld, REDC);
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);
     if (foto) {
@@ -654,7 +654,8 @@ export async function gerarPdfCliente(
     T(b.modelo, tx, linhaModelo, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
     T("Ref:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
     T(b.ref || "—", tx, linhaModelo, 10, bld); tx += bld.widthOfTextAtSize(b.ref || "—", 10) + 10;
-    if (b.comp) T("· " + b.comp, tx, linhaModelo, 8.5, bld, REDC);
+    // Composição do fio NÃO aparece na via do cliente (pedido do André).
+    // if (b.comp) T("· " + b.comp, tx, linhaModelo, 8.5, bld, REDC);
     // Cor: bolinha com a FOTO + nome. Quando tem foto do produto, vai na 2ª linha do card.
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);

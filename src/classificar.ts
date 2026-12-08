@@ -156,17 +156,19 @@ function tipoPorMedida(tamanho: string): string {
 
 // Composição do kit lida do NOME do ERP: "KIT ASPEN +2- 55X35 C/ ENCHIMENTO" + tamanho da peça
 // principal (ex.: 70X2.50) → "Peseira 70X2.50 + 2 Almofada 55X35 c/ ench.".
-function composicaoKit(produto: string, tamanho: string): string {
+function composicaoKit(produto: string, tamanho: string, ref = ""): string {
   const nome = (produto || "").toUpperCase();
   const main = tipoPorMedida(tamanho) || "Peça";
   let label = `${main} ${tamanho}`.trim();
-  const count = nome.match(/\+\s*(\d+)/)?.[1];
+  // "+2- 55X35" → 2 peças; "+ 55X35" (sem hífen) NÃO é quantidade, é a medida.
+  const count = nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1];
   const almSize = (
-    nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
+    nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
     nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1]
   )?.replace(/\s+/g, "");
-  const almTipo = /\bCAPA\b/.test(nome) ? "Capa" : "Almofada";
-  if (almSize) label += ` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
+  const almTipo = /\bCAPA\b/.test(nome) || /^[A-Z]C\d/i.test((ref || "").trim()) ? "Capa" : "Almofada"; // KC/QC/MC… = kit de CAPAS (receita)
+  // Se o tamanho do item já traz a composição ("Peça 1- Peseira 90×200 + 2- Almofadas 50×50"), não repete a medida.
+  if (almSize && !/\+/.test(tamanho || "")) label +=` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
   if (/ENCH/.test(nome)) label += " c/ ench.";
   return label;
 }
@@ -297,7 +299,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       ordem.push(key);
     }
     const tamanho = kit
-      ? composicaoKit(it.produto, (it.tamanho || "").trim())
+      ? composicaoKit(it.produto, (it.tamanho || "").trim(), String(it.ref || ""))
       : medidaDaFicha(it.tamanho, it.produto);
     const sk = `${tipo}|${tamanho}|${tassel}`;
     const idxMap = sizeIdx.get(key)!;

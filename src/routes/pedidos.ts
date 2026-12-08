@@ -1559,7 +1559,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   } else {
     partes = await partesDe(itens, baseNum, ped.cliente_nome);
   }
-  if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use a folha de “Pronta entrega (separação)”." }, 400);
+  if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use o “Romaneio de separação”." }, 400);
   const pdf = await mergePdfs(partes);
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
@@ -1578,7 +1578,7 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   itens = await marcarEstoqueVenda(c.env, ped, itens);
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
-  if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
+  if (!kitItens.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
   const temProd = itens.some((it) => !ehKit(it, modelos)); // misto? (tem item de produção além do kit)
@@ -1591,7 +1591,7 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
     const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
     partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
   }
-  if (!partes.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
+  if (!partes.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
   const pdf = await mergePdfs(partes);
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="pronta-entrega-${baseNum}.pdf"` } });
 });

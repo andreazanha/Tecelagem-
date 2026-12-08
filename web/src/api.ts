@@ -842,7 +842,7 @@ export interface LojaPedido {
   valor_total: number | null; data_pedido: string | null; created_at: string | null;
   erp_sync_status: string; erp_liberado: number; erp_numero: number | null; erp_sync_erro: string | null;
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
-  vendedor?: string | null; data_entrega?: string | null;
+  vendedor?: string | null; loja_forma_desc?: string | null; data_entrega?: string | null;
   itens?: number; pecas?: number; teste?: number;
   producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
   devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
@@ -2163,7 +2163,7 @@ export const api = {
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
   pdfProntaEntrega: async (id: string, previa?: string) => {
     const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);
-    if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
+    if (!res.ok) { let m = "Este pedido não tem itens para separar no estoque."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
   importarPdf: (file: File) => {
