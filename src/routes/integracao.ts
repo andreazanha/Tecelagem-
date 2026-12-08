@@ -2835,7 +2835,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
   // Produtos com código começando em "KT" são PEÇAS/COMPONENTES de kit — não entram
   // no catálogo (o kit "pai" aparece inteiro, com a composição no próprio nome).
   const { results: prodsRaw } = await env.DB.prepare(
-    "SELECT ref, nome, classe, grupo, preco_varejo, preco_atacado, preco_varejo_promo, preco_atacado_promo, COALESCE(desconto_pct,0) AS desconto_pct, estoque_geral, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND UPPER(COALESCE(ref,'')) NOT LIKE 'KT%' ORDER BY nome"
+    "SELECT ref, nome, classe, grupo, preco_varejo, preco_atacado, preco_varejo_promo, preco_atacado_promo, COALESCE(desconto_pct,0) AS desconto_pct, estoque_geral, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) NOT LIKE 'KT%' OR (UPPER(ref) GLOB 'KT[0-9]*' AND UPPER(ref) NOT LIKE '%-A' AND UPPER(COALESCE(grupo,'')) LIKE '%PRONTA%' AND ref NOT IN (SELECT componente_ref FROM erp_kit_receita WHERE componente_ref IS NOT NULL))) ORDER BY nome"
   ).all<{ ref: string; nome: string | null; classe: string | null; grupo: string | null; preco_varejo: number | null; preco_atacado: number | null; preco_varejo_promo: number | null; preco_atacado_promo: number | null; desconto_pct: number | null; estoque_geral: number | null; cores: string | null; tamanhos: string | null }>();
   // Ignora códigos bichados (com espaço/TAB no ref) — ex.: um duplicado "\tQC107855X35"
   // que o ERP gerou com um TAB grudado no código e polui o catálogo.
@@ -3030,6 +3030,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       linha: isEL ? "padrao" : sec.linha,
       pronta_entrega: isEL ? false : sec.pronta_entrega,
       _edicao_limitada: isEL,
+      _estoque_limitado: vars.some((v) => /^KT\d/i.test((v.ref || "").trim())), // peça KT avulsa de Pronta Entrega (ex.: Manta Lumi): estoque físico limitado, sem ser kit
       _desc_pct: descPct,
       _kit: false,
       _kitTitulo: "",
@@ -3514,7 +3515,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         );
         unificados.push({
           id: "kit-" + grp.fam.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""),
-          nome: grp.fam, linha: isELkit ? "padrao" : prim.linha, pronta_entrega: isELkit ? false : true, _edicao_limitada: isELkit,
+          nome: grp.fam, linha: isELkit ? "padrao" : prim.linha, pronta_entrega: isELkit ? false : true, _edicao_limitada: isELkit, _estoque_limitado: false,
           _desc_pct: 0, // desconto por enquanto só nos avulsos EL; kits ficam sem riscado
           _kit: true, _kitTitulo: grp.fam, composicao: "", tipo: "avulso", lancamento: false,
           foto: prim.foto, video: "", blocos: {}, estoque_geral: estTotal,
