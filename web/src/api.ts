@@ -2163,7 +2163,7 @@ export const api = {
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
   pdfProntaEntrega: async (id: string, previa?: string) => {
     const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);
-    if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
+    if (!res.ok) { let m = "Este pedido não tem itens para separar no estoque."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
   importarPdf: (file: File) => {

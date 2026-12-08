@@ -163,7 +163,7 @@ export function LojaPedidos() {
   // Reabre o PDF do pedido (a qualquer momento) para imprimir ou salvar: ficha de produção ou cópia do cliente.
   const abrirPdf = async (x: LojaPedido, tipo: "producao" | "cliente" | "pronta") => {
     try { verPdf(tipo === "producao" ? await api.pdfProducao(x.id) : tipo === "pronta" ? await api.pdfProntaEntrega(x.id) : await api.pdfCliente(x.id), `${tipo}-${x.producao_numero || x.erp_numero || x.id.slice(0, 8)}.pdf`); }
-    catch (e) { dialog.erro(tipo === "producao" ? "Ficha de produção" : tipo === "pronta" ? "Pronta entrega (separação)" : "Cópia do cliente", (e as Error).message || "Não consegui gerar o PDF."); }
+    catch (e) { dialog.erro(tipo === "producao" ? "Ficha de produção" : tipo === "pronta" ? "Romaneio de separação" : "Cópia do cliente", (e as Error).message || "Não consegui gerar o PDF."); }
   };
   const confirmar = async (titulo: string, texto: string, okLabel: string, fn: () => Promise<unknown>, perigo = false) => { if (await dialog.confirmar({ titulo, texto, okLabel, perigo })) await agir(fn); };
 
@@ -186,7 +186,7 @@ export function LojaPedidos() {
     : { label: "Consultar histórico", aba: "historico" as const }) };
   const acoes: AcaoJanela[] = !p ? [] : [
     { id: "pdfp", label: "PDF produção", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "producao") },
-    { id: "pdfpe", label: "PDF pronta entrega (separação)", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "pronta") },
+    { id: "pdfpe", label: "Romaneio de separação", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "pronta") },
     { id: "pdfc", label: "PDF cliente", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "cliente") },
     { id: "etq", label: "Imprimir etiquetas", grupo: "doc", ativo: !!p.producao_numero && !!(produz || admin), motivo: p.producao_numero ? semPerm : "As etiquetas aparecem depois que o pedido vai para a produção.", onClick: () => navigate("/impressao-etiquetas") },
     p.devolvido_motivo
