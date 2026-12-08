@@ -4033,6 +4033,29 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     document.getElementById("repPedBar").style.display="none";
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
     try{ window.scrollTo({top:0}); }catch(e){}
+    retomarRascunhoDoCliente(cli);
+  }
+  // Ao abrir um cliente que JÁ tem pedido em espera (rascunho guardado ao sair), continua ESSE rascunho.
+  // Antes abria um pedido novo vazio: o rascunho antigo seguia reservando as mesmas peças e o carrinho
+  // novo via "restam 0" (reserva do rascunho velho contada como de OUTRO pedido).
+  function retomarRascunhoDoCliente(cli){
+    if(REP_SOVER || CART.length || REP_PEDIDO_ID) return;
+    var dig=function(x){ return String(x||"").replace(/D+/g,""); };
+    var alvoDoc=dig(cli&&cli.cnpj); if(!alvoDoc) return;
+    fetch("/api/loja/rep-pedidos").then(function(r){ return r.json(); }).then(function(j){
+      if(REP_CLIENTE!==cli || CART.length || REP_PEDIDO_ID) return;      // trocou de cliente ou já começou a montar
+      var ped=(j&&j.pedidos)||[], achou=null;
+      for(var i=0;i<ped.length;i++){ var q=ped[i]; if(q.status==="espera" && q.editavel && !q.devolvido && (Number(q.pecas)||0)>0 && dig(q.cnpj)===alvoDoc){ achou=q; break; } }   // lista vem do mais novo pro mais antigo
+      if(!achou) return;
+      return fetch("/api/loja/rep-pedido-itens?id="+encodeURIComponent(achou.id)).then(function(r){ return r.json().then(function(k){ return {ok:r.ok,j:k||{}}; }); }).then(function(res){
+        if(!(res.ok && res.j.ok) || REP_CLIENTE!==cli || CART.length || REP_PEDIDO_ID) return;
+        REP_PEDIDO_ID=achou.id;
+        REP_PEDIDO_FORMA=res.j.cod_prazo||""; REP_PEDIDO_OBS=res.j.observacao||""; REP_PEDIDO_ENT=res.j.data_entrega||"";
+        CART=(res.j.itens||[]).map(reconstruirItemCart);
+        salvarCart(); atualizarCartN();
+        try{ toast("Retomei o pedido em espera deste cliente. 💛"); }catch(e){}
+      });
+    }).catch(function(){});
   }
   window.__repVoltarArea=function(){
     // Saiu do catálogo com itens no carrinho: guarda como pedido EM ESPERA (aparece em Meus pedidos, é só reabrir e finalizar).
