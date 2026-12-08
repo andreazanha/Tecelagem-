@@ -28,6 +28,7 @@ import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
 import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { exigeEtiqueta } from "../estoque-etiqueta";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
@@ -2019,6 +2020,11 @@ integracao.post("/reposicao-produzir", async (c) => {
     etiquetas: modo === "pronto" && Array.isArray(it.etiquetas) ? it.etiquetas.map(String) : [],
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // Com "Exigir etiqueta do estoque" ligada, estoque PRONTO só entra bipando: uma etiqueta (BT) por peça, nada digitado na mão.
+  if (modo === "pronto" && (await exigeEtiqueta(c.env))) {
+    const falta = itens.find((it) => it.etiquetas.length < it.qtd);
+    if (falta) return c.json({ error: "entrada_sem_etiqueta", msg: `Entrada só com a etiqueta bipada: ${falta.modelo} ${falta.cor} tem ${falta.etiquetas.length} de ${falta.qtd} etiquetas lidas. Bipe a etiqueta de cada peça.` }, 400);
+  }
   // ETIQUETAS BIPADAS: cada uma tem que existir, ser deste item, aparecer uma vez só e nunca ter dado entrada.
   const numeros = itens.flatMap((it) => it.etiquetas.map((e) => numeroEtiqueta(e) ?? -1));
   if (numeros.length) {
