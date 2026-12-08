@@ -135,6 +135,11 @@ export function LojaPedidos() {
   const p = ver ? (todos.find((x) => x.id === ver.id) || ver) : null; // o pedido aberto na janela (sempre a versão mais nova da lista)
   const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
   const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
+  // Por que o Explodir está desligado (aparece ao passar o mouse e no rodapé).
+  const motivoExplodir = podeExplodir ? "" : !produz ? "Você não tem permissão para explodir pedidos."
+    : marcadosPed.length === 0 ? "Selecione pelo menos dois pedidos aptos para explodir."
+    : marcadosPed.length === 1 ? (marcadosPed[0].producao_id ? "Com um só pedido não há o que juntar: abra o pedido e use “Enviar para produção”. Para explodir, marque mais um pedido apto." : `Esse pedido não está apto (${situacaoDe(marcadosPed[0]).txt}). Só entram pedidos “Aprovado · falta enviar”.`)
+    : `Fora da explosão: ${marcadosPed.filter((x) => !x.producao_id).map((x) => `${codigoDe(x)} (${situacaoDe(x).txt})`).join(", ")}. Só entram pedidos “Aprovado · falta enviar”.`;
   const conta = (g: Grupo) => todos.filter((x) => grupoDe(x) === g).length;
 
   const abrirItens = (x: LojaPedido, aba: "resumo" | "lembretes" = "resumo") => { setAbaIni(aba); setVer(x); }; // abre a janela do pedido (só consulta) em qualquer situação
@@ -249,7 +254,8 @@ export function LojaPedidos() {
         <div className="ds-actbar">
           <span className="ds-ai">{marcadosPed.length ? <><b>{marcadosPed.length} {marcadosPed.length === 1 ? "pedido selecionado" : "pedidos selecionados"}</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span> · <span className="ds-num">{cap && !cap.valores ? "—" : brl(marcadosPed.reduce((t, x) => t + (Number(x.valor_total) || 0), 0))}</span></> : "Nenhum pedido selecionado"}</span>
           <span className="ds-sp" />
-          <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={podeExplodir ? "" : "Marque 2 ou mais pedidos já aprovados (“Aprovado · falta enviar”) para explodir juntos"} onClick={abrirExplosao}>Explodir{marcadosPed.length > 1 ? ` (${marcadosPed.length} pedidos)` : ""}</button>
+          {motivoExplodir ? <span className="ds-muted" style={{ fontSize: 12, marginRight: 10 }}>{motivoExplodir}</span> : null}
+          <button className="ds-btn ds-pri" disabled={!podeExplodir || agindo} title={motivoExplodir} onClick={abrirExplosao}>Explodir{marcadosPed.length > 1 ? ` (${marcadosPed.length} pedidos)` : ""}</button>
         </div>
       </div>
 
