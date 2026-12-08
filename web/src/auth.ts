@@ -90,6 +90,10 @@ export function podeFuncao(u: Usuario | null, chave: string): boolean {
   if (!u.perm_configurado) return true;      // legado: não esconde nada até o gestor configurar
   return (u.funcoes || []).includes(chave);
 }
+// Função MARCADA de verdade no Acessos (sem a regra do legado, que libera tudo): só amplia acesso a quem foi marcado.
+export function funcaoMarcada(u: Usuario | null, chave: string): boolean {
+  return !!u && !!u.perm_configurado && (u.funcoes || []).includes(chave);
+}
 // Pode EDITAR dentro de um setor? (ver vs editar). Mesma regra de legado.
 export function podeEditarSetor(u: Usuario | null, setorId: string): boolean {
   if (!u) return false;
