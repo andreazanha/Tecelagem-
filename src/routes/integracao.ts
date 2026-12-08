@@ -3184,7 +3184,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         if (/ENCHIMENTO/i.test(prod.nome)) continue;           // só o kit VAZIO carrega a capa
         const pk = parseKit(prod.nome);
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
-        if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao, { ref: capaIt.comp, tam: capaIt.tam });
+        if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao + "|" + pk.almofada, { ref: capaIt.comp, tam: capaIt.tam });
       }
       // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
       // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
@@ -3274,7 +3274,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
             // ALMOFADA (com enchimento) → lê o estoque DA CAPA da mesma variação (controle pela capa).
             let cRef = it.comp, cTam = it.tam, cInfo = compInfo.get(it.comp);
             if (tipoPeca(cInfo?.nome || "") === "almofada") {
-              const capa = capaDaVarKit.get(pk.familia + "|" + pk.variacao);
+              const capa = capaDaVarKit.get(pk.familia + "|" + pk.variacao + "|" + pk.almofada);
               if (capa) { cRef = capa.ref; cTam = capa.tam; cInfo = compInfo.get(capa.ref) || cInfo; }
             }
             return { qtd: Number(it.qtd) || 1, cs: corTamStock(cRef, cTam), info: cInfo };
