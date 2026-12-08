@@ -188,7 +188,7 @@ export function LojaPedidos() {
     { id: "pdfp", label: "PDF produção", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "producao") },
     { id: "pdfpe", label: "Romaneio de separação", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "pronta") },
     { id: "pdfc", label: "PDF cliente", grupo: "doc", ativo: !cap || cap.imprimir, motivo: semPerm, onClick: () => abrirPdf(p, "cliente") },
-    { id: "etq", label: "Imprimir etiquetas", grupo: "doc", ativo: !!p.producao_numero && !!(produz || admin), motivo: p.producao_numero ? semPerm : "As etiquetas aparecem depois que o pedido vai para a produção.", onClick: () => navigate("/impressao-etiquetas") },
+    { id: "etq", label: "Imprimir etiquetas", grupo: "doc", ativo: !!p.producao_numero && !!(produz || admin), motivo: p.producao_numero ? semPerm : "As etiquetas aparecem depois que o pedido vai para a produção.", onClick: () => navigate("/impressao-etiquetas?pedido=" + encodeURIComponent(String(p.producao_numero || ""))) },
     p.devolvido_motivo
       ? { id: "dev", label: "Trazer de volta", grupo: "op", ativo: !!cap?.aprovar && !agindo, motivo: semPerm, onClick: () => confirmar("Trazer o pedido de volta?", `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, "Trazer de volta", () => api.lojaDesfazerDevolucao(p.id)) }
       : { id: "dev", label: "Devolver ao representante", grupo: "op", ativo: !!cap?.aprovar && podeDevolver && !agindo, motivo: cap?.aprovar ? "Só dá para devolver pedido com representante que ainda não foi ao Syntech." : semPerm, onClick: () => setDevolvendo(p) },
