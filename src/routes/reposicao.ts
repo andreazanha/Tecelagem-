@@ -67,9 +67,9 @@ type Prod = {
 reposicao.get("/catalogo", async (c) => {
   const g = await exigirAlgumaFuncao(c, ["estoque.criar_reposicao", "reposicao.nova", "reposicao.lancar_pronto", "reposicao.etiquetas"]); if ("erro" in g) return g.erro;
   const { results } = await c.env.DB.prepare(
-    "SELECT ref, nome, COALESCE(inativo,0) AS inativo, cores, tamanhos FROM erp_produtos ORDER BY nome"
-  ).all<{ ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
-    .catch(() => ({ results: [] as { ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }[] }));
+    "SELECT ref, nome, grupo, COALESCE(inativo,0) AS inativo, cores, tamanhos FROM erp_produtos ORDER BY nome"
+  ).all<{ ref: string; nome: string | null; grupo: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
+    .catch(() => ({ results: [] as { ref: string; nome: string | null; grupo: string | null; inativo: number; cores: string | null; tamanhos: string | null }[] }));
 
   // SALDO do Syntech por SKU: por (ref|cor|tamanho) E o total por (ref|cor) — o kit (QC/QA) é
   // um SKU próprio no Syntech, então o saldo dele sai direto, somando os tamanhos dele na cor.
@@ -286,6 +286,42 @@ reposicao.get("/catalogo", async (c) => {
     }
   }
   for (const m of edModelos.values()) produtos.push(m);
+
+  // ── PRONTA ENTREGA AVULSA: peça KT cadastrada no Syntech no grupo PRONTA ENTREGA que NÃO é peça de nenhum kit
+  //    listado acima (ex.: MANTA LUMI = KT1107-P, sem kit). Entra como modelo avulso, grade cor × tamanho do cadastro
+  //    (igual à Edição Limitada). Almofada nunca; capa/peseira de kit já aparecem dentro do kit (não duplica).
+  const pecasDeKit = new Set<string>();
+  for (const arr of recPorKit.values()) for (const x of arr) pecasDeKit.add(up(x.comp));
+  const peAvulsos = new Map<string, Prod>();
+  for (const p of results || []) {
+    const ref = String(p.ref || "").trim();
+    if (!/^KT\d/i.test(ref) || Number(p.inativo) === 1 || !/PRONTA/i.test(String(p.grupo || ""))) continue;
+    if (pecasDeKit.has(up(ref)) || /-A$/i.test(ref) || ehKitPE(ref)) continue;   // peça de kit já listada; almofada nunca
+    const nome = String(p.nome || ref).trim();
+    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
+    const tipoP = mt ? mt[1].toUpperCase() : "";
+    if (tipoP === "ALMOFADA") continue;
+    const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
+    const tams = parseJsonArr<TamErp>(p.tamanhos), cores = parseJsonArr<CorErp>(p.cores);
+    if (!tams.length || !cores.length) continue;
+    const coresItens = cores.map((cc) => {
+      const corNome = String(cc.nome || "").trim();
+      const itens: Item[] = tams.map((t) => {
+        const codigo = String(t.tamanho || t.medida || "").trim();
+        let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
+        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;   // 9EP = 120X180
+        const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
+        return { sku: ref, tipo: "avulso" as const, label: tipoP ? tipoP.charAt(0) + tipoP.slice(1).toLowerCase() + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+      }).filter((it) => it.codigo);
+      return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
+    }).filter((c) => c.nome && c.itens.length);
+    if (!coresItens.length) continue;
+    const chave = nk(modeloNome);
+    const ja = peAvulsos.get(chave);
+    if (!ja) { peAvulsos.set(chave, { ref: "PEA-" + chave.replace(/\s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Pronta Entrega", cores: coresItens }); continue; }
+    for (const cn of coresItens) { const igual = ja.cores.find((x) => nk(x.nome) === nk(cn.nome)); if (igual) igual.itens.push(...cn.itens); else ja.cores.push(cn); }
+  }
+  for (const m of peAvulsos.values()) produtos.push(m);
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const ordem = ["Pronta Entrega", "Edição Limitada"];
