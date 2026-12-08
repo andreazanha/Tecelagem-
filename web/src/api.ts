@@ -1575,6 +1575,7 @@ export const api = {
   erpExcluir: (ids: string[]) => jsonPost("/api/integracao/pendentes/excluir", { ids }).then((r) => j<{ ok: boolean; excluidos: string[]; bloqueados: { id: string; numero: string | null; motivo: string }[] }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
   erpPreverExplosao: (ids: string[]) => jsonPost("/api/integracao/aprovar-lote/previa", { ids }).then((r) => j<{ ok: boolean; codigo_pai: string }>(r)),
+  erpConferirItens: (ids: string[]) => jsonPost("/api/pedidos/conferir-itens", { ids }).then((r) => j<{ avisos: { pedido: string; item: string; texto: string }[] }>(r)),
   erpAprovarLote: (ids: string[], entregas?: Record<string, string>, codigo_pai?: string) => jsonPost("/api/integracao/aprovar-lote", { ids, ...(entregas ? { entregas } : {}), ...(codigo_pai ? { codigo_pai } : {}) }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
   // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
   erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),

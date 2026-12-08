@@ -493,3 +493,37 @@ export function romaneioTassel(itens: ItemBase[], cat: Catalogo, valores: Tabela
   const totalValor = linhas.reduce((s, l) => s + l.total, 0);
   return { linhas, totalTasseis, totalValor };
 }
+
+// ── CONFERÊNCIA AUTOMÁTICA antes de mandar para a produção ───────────────────────────────
+// Aponta itens que podem sair errados na ficha (sem tipo, sem medida, sem cor, quantidade estranha
+// ou peças diferentes que seriam SOMADAS na mesma linha). Só avisa — quem decide é o PCP.
+export interface AvisoConferencia { item: string; texto: string }
+export function conferirItens(itens: ItemBase[], cat: Catalogo): AvisoConferencia[] {
+  const out: AvisoConferencia[] = [];
+  const vistos = new Set<string>();
+  const add = (item: string, texto: string) => { const k = item + "|" + texto; if (!vistos.has(k)) { vistos.add(k); out.push({ item, texto }); } };
+  const grupos = new Map<string, { refs: Set<string>; nomes: Set<string> }>();
+  for (const it of itens) {
+    const nome = (it.produto || "").trim() || "(sem nome)";
+    const cor = (it.cor_grade || "").trim();
+    const rot = cor ? `${nome} · ${cor}` : nome;
+    const q = Number(it.qtd);
+    if (!(q > 0)) add(rot, "quantidade zerada ou inválida");
+    else if (Math.floor(q) !== q) add(rot, "quantidade com vírgula (peça não pode ser fracionada)");
+    if (ehKit(it, cat)) continue; // kit sai na separação, não na ficha da tecelagem
+    const tipo = tipoDe(it.produto, it.tamanho) || tipoDoNome(it.produto);
+    const medida = medidaDaFicha(it.tamanho, it.produto);
+    if (!cor) add(rot, "sem cor");
+    if (!tipo) add(rot, "o sistema não reconheceu se é manta, peseira, almofada ou capa");
+    if (!/[0-9]/.test(medida)) add(rot, "sem medida/tamanho na ficha");
+    const info = resolverModelo(it, cat);
+    const chave = `${info?.nome || modeloDe(it.produto)}|${cor}|${tipo}|${medida}`;
+    const g = grupos.get(chave) || { refs: new Set<string>(), nomes: new Set<string>() };
+    g.refs.add(String(it.ref || "").trim().toUpperCase()); g.nomes.add(nome);
+    grupos.set(chave, g);
+  }
+  for (const g of grupos.values()) {
+    if (g.refs.size > 1) add([...g.nomes].join(" + "), "peças de códigos diferentes (" + [...g.refs].join(", ") + ") ficariam SOMADAS na mesma linha da ficha");
+  }
+  return out;
+}
