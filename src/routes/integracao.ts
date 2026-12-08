@@ -495,10 +495,21 @@ integracao.post("/clientes-sync", async (c) => {
   const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
   const txt = (v: unknown) => String(v ?? "").trim();
   // índice dos clientes atuais (por código e por CNPJ) — pra casar sem varrer a tabela por linha
-  type CliRow = { id: string; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
-  const todos = (await c.env.DB.prepare("SELECT id, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
+  type CliRow = { id: string; nome?: string | null; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
+  const todos = (await c.env.DB.prepare("SELECT id, nome, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
   const porCnpj = new Map<string, CliRow>(), porCod = new Map<string, CliRow>();
   for (const cli of todos) { const d = soDig(cli.cnpj); if (d.length >= 11) porCnpj.set(d, cli); if (cli.codigo_erp) porCod.set(cli.codigo_erp.trim(), cli); }
+  // Cadastro antigo (planilha) SEM CNPJ e SEM código: só dá para ligar ao Syntech pelo NOME exato, e só quando é o único com esse nome
+  // (senão cria um duplicado). Nome normalizado (sem acento/caixa/pontuação).
+  const nomeChave = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+  const porNomeSemDoc = new Map<string, CliRow | null>();
+  for (const cli of todos) {
+    if (soDig(cli.cnpj).length >= 11 || cli.codigo_erp) continue;
+    const k = nomeChave(cli.nome); if (!k) continue;
+    porNomeSemDoc.set(k, porNomeSemDoc.has(k) ? null : cli);   // null = nome repetido → ambíguo, não liga
+  }
+  const nomesNoSyntech = new Map<string, number>();
+  for (const r of lista) { const k = nomeChave(txt(r.nome) || txt(r.razao)); if (k) nomesNoSyntech.set(k, (nomesNoSyntech.get(k) || 0) + 1); }
   // Documentos dos REPRESENTANTES: quem é rep NÃO entra como cliente (mesmo que exista no Syntech).
   const repDocs = new Set<string>();
   try {
@@ -517,7 +528,9 @@ integracao.post("/clientes-sync", async (c) => {
     const guia = txt(r.guia);
     const fone = soDig(r.fone) || soDig(r.telefone);
     const wpp = soDig(r.celular) || soDig(r.whatsapp) || fone;      // WhatsApp preferido = celular
-    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined);
+    const kNome = nomeChave(nome);
+    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined)
+      || ((cod || cnpjD.length >= 11) && nomesNoSyntech.get(kNome) === 1 ? (porNomeSemDoc.get(kNome) || undefined) : undefined);
     if (alvo) {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
