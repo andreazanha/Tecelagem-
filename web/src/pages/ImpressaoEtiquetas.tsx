@@ -256,6 +256,12 @@ export function ImpressaoEtiquetas() {
     api.listarPedidos().then((lista) => {
       const ps = [...lista].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))); // mais novos primeiro
       setPedidos(ps);
+      // Veio da janela do pedido ("Imprimir etiquetas"): já deixa esse pedido marcado, sem procurar na lista.
+      try {
+        const num = (new URLSearchParams(window.location.search).get("pedido") || "").trim().toLowerCase();
+        const achou = num ? ps.find((p) => String(p.numero_erp || "").toLowerCase() === num || String(p.codigo_pai || "").toLowerCase() === num || p.id === num) : null;
+        if (achou) setSel([achou.id]);
+      } catch { /* sem parâmetro */ }
       buscarEtiquetas(ps.map((p) => p.id)).then(setRowsTodos).catch(() => setRowsTodos([]));
     }).catch(() => {});
   }, []);
