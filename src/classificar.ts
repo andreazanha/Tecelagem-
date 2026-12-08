@@ -160,13 +160,15 @@ function composicaoKit(produto: string, tamanho: string): string {
   const nome = (produto || "").toUpperCase();
   const main = tipoPorMedida(tamanho) || "Peça";
   let label = `${main} ${tamanho}`.trim();
-  const count = nome.match(/\+\s*(\d+)/)?.[1];
+  // "+2- 55X35" → 2 peças; "+ 55X35" (sem hífen) NÃO é quantidade, é a medida.
+  const count = nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1];
   const almSize = (
-    nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
+    nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
     nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1]
   )?.replace(/\s+/g, "");
   const almTipo = /\bCAPA\b/.test(nome) ? "Capa" : "Almofada";
-  if (almSize) label += ` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
+  // Se o tamanho do item já traz a composição ("Peça 1- Peseira 90×200 + 2- Almofadas 50×50"), não repete a medida.
+  if (almSize && !/\+/.test(tamanho || "")) label +=` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
   if (/ENCH/.test(nome)) label += " c/ ench.";
   return label;
 }
