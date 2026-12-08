@@ -130,9 +130,9 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
   // Kit do catálogo novo: o campo tamanho traz a composição escrita ("1- Peseira 90×2,00 + 2- Almofadas 50×50 (com enchimento)").
   // Cada parte vira uma etiqueta avulsa, igual ao Romaneio de separação.
   const comp = (tamanho || "").trim();
-  if (/[A-Za-z]/.test(comp) && /d+s*-s*[A-Za-zÀ-ú]/.test(comp)) {
+  if (/[A-Za-z]/.test(comp) && /\d+\s*-\s*[A-Za-zÀ-ú]/.test(comp)) {
     const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return String(n < 10 ? Math.round(n * 100) : Math.round(n)); };
-    const re = /(d+)s*-s*(Peseiras?|Mantas?|Capas?|Almofadas?)s+(d[d.,]*)s*[xX×]s*(d[d.,]*)/gi;
+    const re = /(\d+)\s*-\s*(Peseiras?|Mantas?|Capas?|Almofadas?)\s+(\d[\d.,]*)\s*[xX×]\s*(\d[\d.,]*)/gi;
     let m: RegExpExecArray | null;
     while ((m = re.exec(comp))) {
       const tipo = /^pes/i.test(m[2]) ? "Peseira" : /^man/i.test(m[2]) ? "Manta" : /^cap/i.test(m[2]) ? "Capa" : "Almofada";
