@@ -21,7 +21,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { saldoDoMonte } from "../estoque-etiqueta";
 import { consumoDosKits } from "../loja-estoque";
@@ -65,7 +65,7 @@ type Prod = {
 
 // ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
 reposicao.get("/catalogo", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["estoque.criar_reposicao", "reposicao.nova", "reposicao.lancar_pronto", "reposicao.etiquetas"]); if ("erro" in g) return g.erro;
   const { results } = await c.env.DB.prepare(
     "SELECT ref, nome, COALESCE(inativo,0) AS inativo, cores, tamanhos FROM erp_produtos ORDER BY nome"
   ).all<{ ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
@@ -294,7 +294,7 @@ reposicao.get("/catalogo", async (c) => {
 
 // ── ETIQUETAS ÚNICAS: cria um número para cada etiqueta que vai ser impressa (na ordem pedida).
 reposicao.post("/etiquetas", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.etiquetas"); if ("erro" in g) return g.erro;
   type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
   const b = await c.req.json<{ itens?: It[]; substituta?: boolean }>().catch(() => ({} as { itens?: It[]; substituta?: boolean }));
   const substituta = b.substituta ? 1 : 0; // etiqueta no lugar de uma perdida: não soma estoque
@@ -321,7 +321,7 @@ reposicao.post("/etiquetas", async (c) => {
 
 // Leitura de uma etiqueta: de que produto é e se já deu entrada.
 reposicao.get("/etiquetas/:codigo", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.etiquetas", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
   const n = numeroEtiqueta(c.req.param("codigo"));
   const e = n == null ? null : (await lerEtiquetas(c.env, [n])).get(n);
   if (!e) return c.json({ ok: false, error: "nao_encontrada", msg: "Etiqueta não encontrada." }); // 200: a tela mostra o aviso
@@ -332,7 +332,7 @@ reposicao.get("/etiquetas/:codigo", async (c) => {
 // Explode os kits nas peças (igual a ponte manda pro Syntech) e resolve o preço por tamanho.
 // Só leitura.
 reposicao.get("/lancamento/:id", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.historico", "reposicao.acompanhar"]); if ("erro" in g) return g.erro;
   const loteId = String(c.req.param("id") || "").trim();
   if (!loteId) return c.json({ erro: "id_invalido" }, 400);
   const lote = await c.env.DB.prepare(
@@ -492,7 +492,7 @@ reposicao.post("/criar", async (c) => {
 
 // ── LISTA das reposições (pra conferir) ──────────────────────────────────────
 reposicao.get("/lista", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.acompanhar"); if ("erro" in g) return g.erro;
   const { results: peds } = await c.env.DB.prepare(
     `SELECT id, COALESCE(erp_sync_status,'pendente') AS sync, erp_numero, valor_total, observacao,
             created_at, erp_sync_erro
@@ -562,7 +562,7 @@ reposicao.post("/cancelar", async (c) => {
 // reposições PENDENTES no Syntech (prazo 9 / forma 5, cliente Big Tricot) na próxima rodada (~2 min).
 // Só o admin (👑) controla. Guardado na tabela config (liga só quando valor == "1").
 reposicao.post("/syntech-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
   if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar o envio ao Syntech." }, 403);
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";
@@ -577,11 +577,11 @@ reposicao.post("/syntech-flag", async (c) => {
 // rodada (~2 min), pega os lotes em "Aguardando integração" e cria um Pedido de Compra pra cada
 // no Syntech. Só o admin (👑) liga/desliga. GET devolve o estado atual (pro botão da tela).
 reposicao.get("/compra-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.syntech"]); if ("erro" in g) return g.erro;
   return c.json({ ligado: await flagLigado(c.env, FLAG_REPOSICAO_COMPRA) });
 });
 reposicao.post("/compra-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
   if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar a criação do Pedido de Compra no Syntech." }, 403);
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";

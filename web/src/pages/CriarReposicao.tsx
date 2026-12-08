@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
-import { getUser } from "../auth";
+import { getUser, podeFuncao } from "../auth";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — tela estilo ERP (3 painéis de altura fixa, sem rolagem de
@@ -23,7 +23,7 @@ export function CriarReposicao() {
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string; detalhe?: string[] } | null>(null);
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
   const [syntechLigado, setSyntechLigado] = useState(false);
-  const admin = !!getUser()?.admin;                 // só o admin (👑) liga/desliga o envio ao Syntech
+  const admin = podeFuncao(getUser(), "reposicao.syntech"); // liga/desliga o envio ao Syntech: função "Administrar a integração com o Syntech"
   const [togglingSyntech, setTogglingSyntech] = useState(false);
 
   const [aba, setAba] = useState<"nova" | "hist">("nova");

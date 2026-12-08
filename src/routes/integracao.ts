@@ -1206,7 +1206,7 @@ integracao.get("/estoque-resumo", async (c) => {
 // NECESSIDADE DE PRODUÇÃO (Pronta Entrega): kits montados + avulsos, por cor, com disponível,
 // mínimo e status (zerado/abaixo). Ordenado do mais crítico pro menos (fila automática).
 integracao.get("/producao-necessidade", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   const todos = c.req.query("todos") === "1"; // ?todos=1 traz também os que estão OK
   const [unidades, ops] = await Promise.all([necessidadeProducao(c.env), listarOpsAbertas(c.env)]);
   // "precisa produzir" = falta algo, ainda não tem OP aberta (nossa) E não está em produção no Syntech.
@@ -1235,7 +1235,7 @@ type UnidadePEl = { status: string; op_aberta: boolean; tipo: string; ref: strin
 // cor) com saldo/reservado/disponível/em-produção/mínimo/ideal/necessidade — pra a página agrupar
 // por modelo. Inclui a data da última sincronização do Syntech e se está desatualizada.
 integracao.get("/estoque-reposicao", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   const unidades = await necessidadeProducao(c.env);
   const syncRow = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='estoque_sync_em'").first<{ valor: string }>().catch(() => null);
   const syncEm = syncRow?.valor || null;
@@ -1252,7 +1252,7 @@ integracao.get("/estoque-reposicao", async (c) => {
 
 // Salva o LIMITE de peças por ordem de reposição (pra ordens pequenas). 0 = sem limite.
 integracao.post("/reposicao-limite", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.sugestao"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ limite?: number | string }>().catch(() => ({} as { limite?: number | string }));
   const limite = Math.max(0, Math.round(Number(b.limite) || 0));
   await c.env.DB.prepare(
@@ -1320,7 +1320,7 @@ integracao.post("/reposicao-aprovar", async (c) => {
 // que entra na esteira Tecelagem→Corte→Revisão, igual às reposições que a fábrica já produz.
 // NÃO grava no Syntech (isso é a Etapa 4). Recusa se já houver OP aberta pra o mesmo modelo+cor.
 integracao.post("/producao-op", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string }>().catch(() => ({} as { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string }));
   const ref = String(b.ref ?? "").trim();
   const cor = String(b.cor ?? "").trim();
@@ -1361,7 +1361,7 @@ integracao.post("/producao-op", async (c) => {
 
 // CANCELA uma OP de estoque ainda não iniciada (apaga o pedido de reposição + cards intocados).
 integracao.post("/producao-op-cancelar", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
@@ -1386,7 +1386,7 @@ integracao.post("/producao-op-cancelar", async (c) => {
 // EXCLUIR de vez uma OP de estoque (inclusive se já tiver começado) — pra limpar OPs de TESTE.
 // Diferente do cancelar: não checa se a produção começou. Apaga pedido + itens + cards + a OP.
 integracao.post("/producao-op-excluir", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
@@ -1404,7 +1404,7 @@ integracao.post("/producao-op-excluir", async (c) => {
 // Define/atualiza o ESTOQUE MÍNIMO de um modelo+cor (gatilho do "precisa produzir").
 // minimo <= 0 remove o mínimo (volta a só alertar quando zerar).
 integracao.post("/estoque-min", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.minimos"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; minimo?: number | string; ideal?: number | string }>().catch(() => ({} as { ref?: string; cor?: string; minimo?: number | string; ideal?: number | string }));
   const ref = String(b.ref ?? "").trim();
   const cor = String(b.cor ?? "").trim().toLowerCase();
@@ -1837,7 +1837,7 @@ integracao.post("/preparar-entrada/:id/feita", async (c) => {
 // reposicao_lancamentos pra, na R3, virar um Pedido de Compra no Syntech. NÃO mexe em estoque.
 // Só lote COMPLETO (a OP inteira). Idempotente: ignora OP já concluída/lançada.
 integracao.post("/reposicao-lancar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.lancar_pronto"); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
   const b = await c.req.json<{ op_ids?: string[] }>().catch(() => ({} as { op_ids?: string[] }));
   const ids = Array.isArray(b.op_ids) ? [...new Set(b.op_ids.filter(Boolean))] : [];
@@ -1873,7 +1873,7 @@ integracao.post("/reposicao-lancar", async (c) => {
 // HISTÓRICO dos lotes de lançamento, com os estados (aguardando integração / recebimento / entrada
 // confirmada / erro). Só leitura.
 integracao.get("/reposicao-lancamentos", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.historico"); if ("erro" in g) return g.erro;
   type LoteRow = { id: string; criado_em: string; criado_por: string | null; total_pecas: number; ops: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null };
   const { results } = await c.env.DB.prepare(
     `SELECT id, criado_em, criado_por, total_pecas, ops, status, syntech_pc_numero, integrado_em, erro
@@ -2043,11 +2043,12 @@ integracao.post("/reposicao-lote-recebido", async (c) => {
 //    passar pela produção → já cai em "Aguardando lançamento".
 // NÃO mexe em estoque e NÃO vai pro Syntech.
 integracao.post("/reposicao-produzir", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.nova", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
   type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string; etiquetas?: string[] };
   const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
   const modo = b.modo === "pronto" ? "pronto" : "produzir";
+  { const gm = await exigirFuncao(c, modo === "pronto" ? "reposicao.lancar_pronto" : "reposicao.nova"); if ("erro" in gm) return gm.erro; }
   const bruto = Array.isArray(b.itens) ? b.itens : [];
   const itens = bruto.map((it) => ({
     ref: String(it.ref ?? "").trim(), cor: String(it.cor ?? "").trim(), tamanho: String(it.tamanho ?? "").trim(),
@@ -2175,7 +2176,7 @@ integracao.post("/preparar-entrada/:id/avisar-wpp", async (c) => {
 // sozinho quando o saldo sobe (entrada feita) — ou quando marcam "entrada feita" na Separação.
 // Carimba pronta_em/saldo_base na 1ª vez que vê cada OP pronta (base do relógio do aviso).
 integracao.get("/reposicao-aviso", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   type OpAviso = { id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; pronta_em: string | null; saldo_base: number | null; numero: string; em_estoque: number };
   const ops = ((await c.env.DB.prepare(
     `SELECT o.id, o.ref, LOWER(COALESCE(o.cor,'')) AS cor, COALESCE(o.tamanho,'') AS tamanho,
