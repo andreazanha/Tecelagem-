@@ -2082,8 +2082,14 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   function avisoSemEstoque(j){
     var faltas=(j&&j.faltas)||[];
-    var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": pede "+(Number(f.pede)||0)+", restam "+(Number(f.tem)||0); }).join("\n")) : "";
-    btAlerta("Não há estoque suficiente para essa quantidade. Pode ser que a última unidade já esteja no seu carrinho ou tenha sido reservada por outra loja."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
+    function titulo(s){ s=String(s||"").toLowerCase(); return s.replace(/(^|\s)\S/g,function(m){ return m.toUpperCase(); }); }
+    var det = faltas.length ? ("\n"+faltas.map(function(f){
+      var nome=f.nome?titulo(f.nome):(f.ref||"");
+      var desc="• "+nome+(f.medida?(" "+f.medida):(f.tam?(" "+f.tam):""))+(f.cor?(", cor "+titulo(f.cor)):"");
+      var tem=Number(f.tem)||0;
+      return desc+": "+(tem>0?("só "+(tem===1?"resta 1 unidade":"restam "+tem+" unidades")):"sem unidades disponíveis")+" (você pediu "+(Number(f.pede)||0)+").";
+    }).join("\n")) : "";
+    btAlerta("Algumas peças não têm mais a quantidade escolhida. Pode ser que a última unidade já esteja no seu carrinho ou tenha sido reservada por outra loja."+det+"\n\nRevise o carrinho para continuar. 💛");
   }
 
   // Espelha o carrinho atual no servidor (rascunho + reserva). Resolve {ok:true} ou
