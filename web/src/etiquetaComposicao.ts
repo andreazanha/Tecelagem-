@@ -1,0 +1,164 @@
+// ETIQUETA DE COMPOSIÇÃO (costurar na peça, dobrada em duas faces). Tudo aqui é só DESENHO da etiqueta: o texto vem do
+// Syntech (composição) e do modelo salvo pelo administrador; nada é inventado. Símbolos de conservação NM ISO 3758
+// desenhados em SVG próprio (traço preto, sem biblioteca externa) para sair nítido em impressora térmica de 1 bit.
+
+export type ItemKey = "marca" | "fornecedor" | "origem" | "composicao" | "simbolos" | "cuidados" | "modelo";
+export type GrupoSimbolo = "lavagem" | "alvejamento" | "secagem" | "secagem2" | "passadoria" | "profissional";
+export type ModeloComp = {
+  linhas: Record<ItemKey, boolean>;
+  faces: Record<ItemKey, "externa" | "interna">;
+  simbolos: Record<GrupoSimbolo, string>;
+  cuidados: string; origem: string; fornecedor: { razao: string; cnpj: string }; produzidoPor: string; espelhar: boolean; modeloTexto: "tamanho" | "modelo_tamanho";
+  medida: { w: number; l: number; modo: "face" | "fita" }; orientacao: 0 | 90; dobra: number; costura: number; guia: boolean; limiar: number;
+};
+export type MarcaEtq = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; cliente_nome: string | null; logo: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null };
+
+export const ITENS_ROTULO: Record<ItemKey, string> = {
+  marca: "Marca (logotipo)", fornecedor: "Fornecedor (razão social e CNPJ)", origem: "Origem (Indústria Brasileira)",
+  composicao: "Composição do fio", simbolos: "Símbolos de conservação", cuidados: "Texto de cuidados", modelo: "Modelo e tamanho",
+};
+export const ORIGENS = ["Indústria Brasileira", "Fabricado no Brasil", "Feito no Brasil"];
+export const GRUPOS: { id: GrupoSimbolo; nome: string; opcoes: { id: string; nome: string }[] }[] = [
+  { id: "lavagem", nome: "Lavagem", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não lavar" }, { id: "mao", nome: "Lavar à mão" }, { id: "m30", nome: "Máquina até 30 °C" }, { id: "m40", nome: "Máquina até 40 °C" }, { id: "m60", nome: "Máquina até 60 °C" }, { id: "d30", nome: "Delicado até 30 °C" }, { id: "dd30", nome: "Muito delicado até 30 °C" }] },
+  { id: "alvejamento", nome: "Alvejamento", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não alvejar" }, { id: "sim", nome: "Alvejar permitido" }, { id: "nao_cloro", nome: "Só sem cloro" }] },
+  { id: "secagem", nome: "Secagem", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não secar" }, { id: "nao_tambor", nome: "Não secar em máquina" }, { id: "tambor_baixa", nome: "Tambor, temperatura baixa" }, { id: "tambor", nome: "Tambor, temperatura normal" }, { id: "varal", nome: "Secar no varal" }, { id: "plano", nome: "Secar na horizontal" }] },
+  { id: "secagem2", nome: "Secagem (2º símbolo)", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não secar" }, { id: "nao_tambor", nome: "Não secar em máquina" }, { id: "tambor_baixa", nome: "Tambor, temperatura baixa" }, { id: "tambor", nome: "Tambor, temperatura normal" }, { id: "varal", nome: "Secar no varal" }, { id: "plano", nome: "Secar na horizontal" }] },
+  { id: "passadoria", nome: "Passadoria", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não passar" }, { id: "baixa", nome: "Baixa (110 °C)" }, { id: "media", nome: "Média (150 °C)" }, { id: "alta", nome: "Alta (200 °C)" }] },
+  { id: "profissional", nome: "Limpeza profissional", opcoes: [{ id: "", nome: "Nenhum" }, { id: "nao", nome: "Não limpar a seco" }, { id: "P", nome: "Limpeza a seco (P)" }, { id: "F", nome: "Limpeza a seco (F)" }] },
+];
+
+// ── Símbolos (viewBox 24×24, traço preto) ───────────────────────────────────────────────────────────────
+const X = '<path d="M3 3L21 21M21 3L3 21"/>';
+const TUB = '<path d="M3 8h18l-2.4 11.5a1 1 0 0 1-1 .8H6.4a1 1 0 0 1-1-.8z"/><path d="M5.5 11.6q1.6-1.4 3.2 0t3.2 0t3.2 0t3.2 0"/>';
+const num = (n: string) => `<text x="12" y="17.3" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="6.2" font-weight="700" fill="#000" stroke="none">${n}</text>`;
+const barras = (n: number) => Array.from({ length: n }, (_, i) => `<path d="M5 ${22.2 + i * 1.7}h14"/>`).join("");
+const IRON = '<path d="M3 16.5h17.5c.4-5-3-9-8-9H7.6L3 16.5z"/>';
+const pontos = (n: number, cx = 12, cy = 12) => Array.from({ length: n }, (_, i) => `<circle cx="${cx + (i - (n - 1) / 2) * 3}" cy="${cy}" r="0.95" fill="#000" stroke="none"/>`).join("");
+const SIMB: Record<string, string> = {
+  "lavagem:nao": TUB + X,
+  "lavagem:mao": TUB + '<path d="M9.2 17.2v-3.6M11 17.2v-4.6M12.8 17.2v-4.6M14.6 17.2v-3.6"/>',
+  "lavagem:m30": TUB + num("30"), "lavagem:m40": TUB + num("40"), "lavagem:m60": TUB + num("60"),
+  "lavagem:d30": TUB + num("30") + barras(1), "lavagem:dd30": TUB + num("30") + barras(2),
+  "alvejamento:sim": '<path d="M12 3.5L21.5 20.5h-19z"/>',
+  "alvejamento:nao": '<path d="M12 3.5L21.5 20.5h-19z"/>' + X,
+  "alvejamento:nao_cloro": '<path d="M12 3.5L21.5 20.5h-19z"/><path d="M8 18l8-8M12 18l4-5"/>',
+  "secagem:nao": '<rect x="3" y="3" width="18" height="18"/>' + X,
+  "secagem:nao_tambor": '<rect x="3" y="3" width="18" height="18"/><circle cx="12" cy="12" r="6.6"/>' + X,
+  "secagem:tambor_baixa": '<rect x="3" y="3" width="18" height="18"/><circle cx="12" cy="12" r="6.6"/>' + pontos(1),
+  "secagem:tambor": '<rect x="3" y="3" width="18" height="18"/><circle cx="12" cy="12" r="6.6"/>' + pontos(2),
+  "secagem:varal": '<rect x="3" y="3" width="18" height="18"/><path d="M12 3v18"/>',
+  "secagem:plano": '<rect x="3" y="3" width="18" height="18"/><path d="M5 12h14"/>',
+  "passadoria:nao": IRON + X, "passadoria:baixa": IRON + pontos(1, 12, 12.6), "passadoria:media": IRON + pontos(2, 12, 12.6), "passadoria:alta": IRON + pontos(3, 12, 12.6),
+  "profissional:nao": '<circle cx="12" cy="12" r="8.6"/>' + X,
+  "profissional:P": '<circle cx="12" cy="12" r="8.6"/><text x="12" y="16" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700" fill="#000" stroke="none">P</text>',
+  "profissional:F": '<circle cx="12" cy="12" r="8.6"/><text x="12" y="16" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700" fill="#000" stroke="none">F</text>',
+};
+/** SVG de um símbolo (grupo + opção). Vazio se não há símbolo escolhido. `px` = lado em pixels (ou "Xmm"). */
+export function svgSimbolo(grupo: string, opcao: string, lado: string | number = 24): string {
+  const d = SIMB[`${grupo === "secagem2" ? "secagem" : grupo}:${opcao}`];
+  if (!d) return "";
+  const l = typeof lado === "number" ? `${lado}px` : lado;
+  return `<svg class="sm" width="${l}" height="${l}" viewBox="0 0 24 25.5" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">${d}</svg>`;
+}
+export const GRUPOS_ORDEM: GrupoSimbolo[] = ["lavagem", "alvejamento", "secagem", "secagem2", "passadoria", "profissional"];
+
+// ── Logo em PRETO E BRANCO (1 bit) para a térmica ────────────────────────────────────────────────────────
+/** Carrega a imagem do logo e devolve um PNG de 1 bit (preto/branco) pelo limiar (0–255), sem distorcer a proporção.
+ *  Transparente vira branco. `larguraMm` define a resolução (≈ 12 pontos por mm = 300 dpi). */
+export async function logoPretoBranco(src: string | Blob, limiar: number, larguraMm = 30): Promise<{ url: string; w: number; h: number } | null> {
+  try {
+    const url = typeof src === "string" ? src : URL.createObjectURL(src);
+    const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const alvoW = Math.max(40, Math.min(img.naturalWidth, Math.round(larguraMm * 11.81)));
+    const k = alvoW / img.naturalWidth;
+    const w = alvoW, h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const cx = cv.getContext("2d"); if (!cx) return null;
+        cx.drawImage(img, 0, 0, w, h);
+    const px = cx.getImageData(0, 0, w, h); const d = px.data;
+    // Logo claro sobre fundo transparente (caso do logo da Big): a FORMA (transparência) é que vira preto.
+    let op = 0, somaLum = 0, transp = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 200) { op++; somaLum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; } else if (d[i + 3] < 40) transp++; }
+    const pelaForma = op > 0 && transp / (d.length / 4) > 0.1 && somaLum / op > 200;
+    if (pelaForma) { for (let i = 0; i < d.length; i += 4) { const v = d[i + 3] > 255 - limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } cx.putImageData(px, 0, 0); if (typeof src !== "string") URL.revokeObjectURL(url); return { url: cv.toDataURL("image/png"), w, h }; }
+    for (let i = 0; i < d.length; i += 4) { const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; const v = d[i + 3] >= 128 && lum < limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    cx.putImageData(px, 0, 0);
+    if (typeof src !== "string") URL.revokeObjectURL(url);
+    return { url: cv.toDataURL("image/png"), w, h };
+  } catch { return null; }
+}
+
+// ── A etiqueta ────────────────────────────────────────────────────────────────────────────────────────
+export type DadosEtq = { composicao: string | null; modelo: string; tamanho: string | null };
+export type OpcoesRender = {
+  modelo: ModeloComp; marcaNome: string; logo: { url: string; w: number; h: number } | null;
+  fornecedor: { razao: string; cnpj: string }; medida: { w: number; l: number }; mostrarGuia: boolean; marcador?: string;
+};
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const cnpjBonito = (d: string) => { const x = d.replace(/\D/g, ""); return x.length === 14 ? x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : x; };
+/** Tamanho da PÁGINA impressa (mm) para a medida e a orientação escolhidas. */
+export function paginaEtq(medida: { w: number; l: number }, orientacao: 0 | 90) { return orientacao === 90 ? { pw: medida.w, ph: medida.l } : { pw: medida.l, ph: medida.w }; }
+
+function bloco(k: ItemKey, e: DadosEtq, o: OpcoesRender): string {
+  const m = o.modelo;
+  if (!m.linhas[k]) return "";
+  if (k === "marca") return o.logo ? `<img class="logo" src="${o.logo.url}" alt="${esc(o.marcaNome)}" data-r="${o.logo.w / o.logo.h}" style="height:9mm;width:${(9 * o.logo.w / o.logo.h).toFixed(2)}mm"/>` : `<div class="t b">${esc(o.marcaNome)}</div>`;
+  if (k === "fornecedor") { const r = o.fornecedor.razao.trim(), c = cnpjBonito(o.fornecedor.cnpj), pp = m.produzidoPor.trim(); if (!r && !c) return ""; return (pp ? `<div class="t s b nw">${esc(pp)}</div>` : "") + (r ? `<div class="t s nw">${esc(r)}</div>` : "") + (c ? `<div class="t s nw">CNPJ:${esc(c)}</div>` : ""); }
+  if (k === "origem") return m.origem ? `<div class="t s">${esc(m.origem.toUpperCase())}</div>` : "";
+  if (k === "composicao") return e.composicao ? `<div class="t c">${esc(e.composicao.toUpperCase())}</div>` : "";
+  if (k === "modelo") { const t = (m.modeloTexto === "modelo_tamanho" ? [e.modelo, e.tamanho] : [e.tamanho || e.modelo]).filter(Boolean).join(" · "); return t ? `<div class="t s">${esc(t.toUpperCase())}</div>` : ""; }
+  if (k === "cuidados") return m.cuidados.trim() ? `<div class="t s">${esc(m.cuidados.trim()).replace(/\n/g, "<br>")}</div>` : "";
+  const sy = GRUPOS_ORDEM.map((g) => svgSimbolo(g, m.simbolos[g], "var(--sm)")).filter(Boolean).join("");
+  return sy ? `<div class="sy">${sy}</div>` : "";
+}
+const ORDEM: ItemKey[] = ["marca", "fornecedor", "composicao", "modelo", "simbolos", "cuidados", "origem"];
+
+/** Tamanho (mm) da página de UMA etiqueta para o modelo e a medida. */
+export function dimsEtq(m: ModeloComp, medida: { w: number; l: number }) { const L = m.medida.modo === "face" ? medida.l * 2 : medida.l; return m.orientacao === 0 ? { pw: medida.w, ph: L } : { pw: L, ph: medida.w }; }
+/** Envolve o HTML de uma etiqueta ampliada (sem CSS zoom, que atrapalha a medição). */
+export function ampliar(html: string, d: { pw: number; ph: number }, z: number) { const k = 3.7795 * z; return `<div class="et-comp-un" style="width:${d.pw * k}px;height:${d.ph * k}px"><div style="transform:scale(${z});transform-origin:0 0;width:${d.pw}mm;height:${d.ph}mm">${html}</div></div>`; }
+/** HTML de UMA etiqueta. Orientação 0 = em pé (faces EMPILHADAS no comprimento, texto reto na largura — como a etiqueta real);
+ *  90 = deitada (faces lado a lado). Duas faces separadas pela linha de dobra; o texto de uma face nunca passa para a outra;
+ *  margem de costura nas pontas. "Espelhar" repete o mesmo conteúdo nas duas pontas da fita (como a etiqueta que a Big já usa). */
+export function htmlEtiquetaComposicao(e: DadosEtq, o: OpcoesRender): string {
+  const m = o.modelo; const w = o.medida.w;
+  const L = m.medida.modo === "face" ? o.medida.l * 2 : o.medida.l; // comprimento total da fita aberta
+  const vert = m.orientacao === 0;
+  const pw = vert ? w : L, ph = vert ? L : w;
+  const f1 = L * (m.dobra / 100), f2 = L - f1;
+  const cs = Math.max(0, m.costura), gap = 0.8, lat = 1.0;
+  const face = (qual: "externa" | "interna", ini: number, tam: number, padIni: number, padFim: number) => {
+    const itens = ORDEM.filter((k) => m.espelhar || m.faces[k] === qual).map((k) => bloco(k, e, o)).filter(Boolean).join("");
+    const pos = vert ? `top:${ini}mm;left:0;height:${tam}mm;width:100%;padding:${padIni}mm ${lat}mm ${padFim}mm ${lat}mm` : `left:${ini}mm;top:0;width:${tam}mm;height:100%;padding:${lat}mm ${padFim}mm ${lat}mm ${padIni}mm`;
+    return `<div class="face" style="${pos}"><div class="fit">${itens}</div></div>`;
+  };
+  const linha = vert ? `top:${f1}mm;left:0;right:0;border-top:.25mm dashed #000` : `left:${f1}mm;top:0;bottom:0;border-left:.25mm dashed #000`;
+  return `<div class="pgc" style="width:${pw}mm;height:${ph}mm"><div class="cx" style="width:${pw}mm;height:${ph}mm">${face("externa", 0, f1, cs, gap)}${face("interna", f1, f2, gap, cs)}<div class="dobra${o.mostrarGuia ? "" : " so-prev"}" style="${linha}"></div>${o.marcador ? `<div class="marc">${esc(o.marcador)}</div>` : ""}</div></div>`;
+}
+export const CSS_COMPOSICAO = `.pgc{position:relative;overflow:hidden;background:#fff}
+.cx{position:relative;overflow:hidden;font-family:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Arial,Helvetica,sans-serif;font-stretch:condensed;color:#000;background:#fff;--sm:4.6mm}
+.face{position:absolute;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center}
+.fit{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5mm;width:100%;font-size:7.5pt;font-weight:700;line-height:1.1}
+.logo{display:block;max-width:100%;object-fit:contain;image-rendering:pixelated}
+.t{width:100%;word-break:break-word}.t.b{font-weight:800}.t.s{font-size:.9em}.nw{white-space:nowrap}.t.c{font-weight:800;font-size:1.05em}
+.sy{display:flex;flex-wrap:nowrap;gap:.3mm;justify-content:center;align-items:center}.sm{width:var(--sm);height:var(--sm);display:block;flex:0 0 auto}
+.dobra{position:absolute;width:0}
+.marc{position:absolute;right:.6mm;top:.3mm;font-size:5pt;font-weight:800;color:#000;background:#fff;border:.2mm solid #000;padding:0 .6mm;z-index:3}
+@media print{.so-prev{display:none}.marc{display:none}}`;
+
+/** Reduz a fonte e os símbolos de cada face até caber, sem cortar (roda na prévia e dentro da impressão). */
+export function ajustarFaces(raiz: ParentNode) {
+  raiz.querySelectorAll<HTMLElement>(".cx").forEach((cx) => {
+    const faces = Array.from(cx.querySelectorAll<HTMLElement>(".face"));
+    const fis = faces.map((f) => f.firstElementChild as HTMLElement);
+    const syOk = () => fis.every((fi) => Array.from(fi.querySelectorAll<HTMLElement>(".sy")).every((h) => !h.firstElementChild || parseFloat(getComputedStyle(h.firstElementChild as Element).width) * h.children.length + (h.children.length - 1) * 1.2 <= (h.parentElement as HTMLElement).clientWidth + 1));
+    const altOk = () => faces.every((f, i) => { const c = getComputedStyle(f); const ks = Array.from(fis[i].children) as HTMLElement[]; const alt = ks.reduce((t, k) => t + k.offsetHeight, 0) + Math.max(0, ks.length - 1) * 2; return alt <= f.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) + 1; });
+    const larOk = () => fis.every((fi) => Array.from(fi.querySelectorAll<HTMLElement>(".t")).every((t) => t.scrollWidth <= t.clientWidth + 1));
+    let sm = 4.6, fsz = 7.5, lg = 9, g = 0, g2 = 0, g3 = 0;
+    const apply = () => { cx.style.setProperty("--sm", sm + "mm"); fis.forEach((fi) => (fi.style.fontSize = fsz + "pt")); cx.querySelectorAll<HTMLElement>(".logo").forEach((i) => { i.style.height = lg + "mm"; i.style.width = (lg * Number(i.dataset.r || 1)).toFixed(2) + "mm"; }); };
+    apply();
+    while (!syOk() && sm > 2.2 && g++ < 80) { sm -= 0.1; apply(); }       // 1º os símbolos (largura da face)
+    while ((!larOk() || !altOk()) && fsz > 3.2 && g2++ < 160) { fsz -= 0.2; if (!altOk() && sm > 2.4) sm -= 0.1; apply(); } // 2º o texto
+    while (!altOk() && lg > 2 && g3++ < 240) { lg -= 0.5; apply(); }      // último recurso: o logo encolhe (nunca corta nem distorce)
+  });
+}
