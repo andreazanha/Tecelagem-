@@ -1718,3 +1718,95 @@ export async function gerarPdfPedidoLoja(
   return await doc.save();
 }
 
+
+// ── ROMANEIO DE SEPARAÇÃO (pronta entrega): cada KIT aparece com as peças que saem do estoque, uma linha por peça
+// (cada peça vai em embalagem própria, com sua etiqueta de código de barras). Colunas Sep./Rev. para ticar.
+export interface SepLinha { produto: string; ref: string; tamanho: string; cor: string; qtd: number }
+export interface SepGrupo { titulo: string; ref: string; cor: string; qtdRotulo: string; comp: string; nota: string; linhas: SepLinha[] }
+
+export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const reg = await doc.embedFont(StandardFonts.Helvetica);
+  const bld = await doc.embedFont(StandardFonts.HelveticaBold);
+  let logoImg: PDFImage | null = null;
+  try { logoImg = await doc.embedPng(LOGO_BT_PNG); } catch { logoImg = null; }
+  const M = 34, ix = M, iw = A4W - 2 * M;
+  let page = doc.addPage([A4W, A4H]);
+  const T = (s: string, x: number, yTop: number, size: number, f: PDFFont, c = INK) => page.drawText(s, { x, y: A4H - yTop, size, font: f, color: c });
+  const TR = (s: string, xr: number, yTop: number, size: number, f: PDFFont, c = INK) => page.drawText(s, { x: xr - f.widthOfTextAtSize(s, size), y: A4H - yTop, size, font: f, color: c });
+  const R = (x: number, yTop: number, w: number, h: number, c = INK) => page.drawRectangle({ x, y: A4H - yTop - h, width: w, height: h, color: c });
+  const L = (x1: number, y1: number, x2: number, c: ReturnType<typeof rgb>, th = 1) => page.drawLine({ start: { x: x1, y: A4H - y1 }, end: { x: x2, y: A4H - y1 }, thickness: th, color: c });
+  const box = (cx: number, yTop: number) => page.drawRectangle({ x: cx - 7, y: A4H - yTop - 7, width: 14, height: 14, borderColor: hx("#94a3b8"), borderWidth: 1 });
+
+  // Cabeçalho
+  const bh = 88;
+  R(0, 0, A4W, bh, NAVY);
+  if (logoImg) { const lh = 40; page.drawImage(logoImg, { x: ix, y: A4H - (bh - lh) / 2 - lh, width: lh * LOGO_BT_ASPECT, height: lh }); }
+  else { T("BIG TRICOT", ix, 44, 24, bld, WHITE); }
+  T("Romaneio de Separação", ix + 230, 40, 16, bld, WHITE);
+  T("Pronta entrega · estoque", ix + 230, 58, 10, reg, hx("#c7d2e0"));
+  const sw = 16 + bld.widthOfTextAtSize("PRONTA ENTREGA", 9);
+  R(ix + iw - sw, 42, sw, 20, GREEN);
+  T("PRONTA ENTREGA", ix + iw - sw + 8, 56, 9, bld, WHITE);
+  TR(`Gerado em ${geradoEm()}`, ix + iw, 80, 8, reg, hx("#8fa0b8"));
+  let y = bh + 26;
+  const info = (k: string, v: string, vc = INK) => { T(k, ix, y, 8.5, bld, MUTE); T(fit(v, bld, 10, iw - 144), ix + 140, y, 10, bld, vc); y += 20; };
+  info("CLIENTE", ped.razaoSocial && ped.razaoSocial.trim() ? ped.razaoSocial : ped.cliente);
+  if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
+  info("PEDIDO", ped.numero);
+  T("DATAS", ix, y, 8.5, bld, MUTE);
+  T("Emissão: " + (ped.emissao || "—"), ix + 140, y, 10, bld); T("Entrega: " + (ped.entrega || "—"), ix + 140 + iw * 0.36, y, 10, bld); y += 22;
+  if (ped.observacao && ped.observacao.trim()) {
+    T("OBSERVAÇÃO", ix, y, 8.5, bld, MUTE);
+    for (const ln of wrap(ped.observacao.trim().toUpperCase(), bld, 10, iw - 144)) { T(ln, ix + 140, y, 10, bld, REDC); y += 14; }
+    y += 4;
+  }
+  y += 6;
+  const barra = () => { R(ix, y, iw, 26, NAVY); T("ITENS • PRONTA ENTREGA", ix + 10, y + 17, 12, bld, WHITE); y += 26 + 10; };
+  barra();
+
+  const cProd = ix + 10, cRef = ix + iw * 0.2, cTam = ix + iw * 0.4, cCor = ix + iw * 0.56, cQtd = ix + iw * 0.76, cSep = ix + iw * 0.85, cRev = ix + iw * 0.95;
+  const swatch = (cor: string) => {
+    const k = (cor || "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const h = SW[k] || SW[(cor || "").trim().toUpperCase()] || "#cbd5e1";
+    return hx(h);
+  };
+  let total = 0;
+  for (const g of grupos) {
+    const nL = g.linhas.length;
+    const alt = 32 + 22 + 20 + nL * 26 + 30 + 14;
+    if (y + alt > A4H - 50) { page = doc.addPage([A4W, A4H]); y = 40; }
+    // título do kit
+    R(ix, y, iw, 32, GREY);
+    let tx = ix + 10;
+    T(g.titulo, tx, y + 21, 12.5, bld); tx += bld.widthOfTextAtSize(g.titulo, 12.5) + 8;
+    if (g.ref) { T("Ref. " + g.ref, tx, y + 21, 8.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref. " + g.ref, 8.5) + 12; }
+    page.drawRectangle({ x: tx, y: A4H - y - 24, width: 11, height: 11, color: swatch(g.cor) });
+    T(fit(g.cor || "—", bld, 12, iw * 0.4), tx + 17, y + 21, 12, bld);
+    TR(g.qtdRotulo, ix + iw - 10, y + 21, 12.5, bld);
+    y += 32;
+    const sub = [g.comp, g.nota].filter(Boolean).join(" • ");
+    if (sub) T(fit(sub, reg, 9.5, iw - 20), ix + 10, y + 16, 9.5, reg, hx("#4b5563"));
+    y += 22;
+    T("Produto", cProd, y + 8, 8, bld, INK); T("Referência", cRef, y + 8, 8, bld, INK); T("Tamanho", cTam, y + 8, 8, bld, INK); T("Cor", cCor, y + 8, 8, bld, INK);
+    TR("Qtd.", cQtd + 14, y + 8, 8, bld, INK); T("Sep.", cSep - 8, y + 8, 8, bld, INK); T("Rev.", cRev - 8, y + 8, 8, bld, INK);
+    y += 12; L(ix, y, ix + iw, LINEC, 1); y += 4;
+    for (const ln of g.linhas) {
+      T(fit(ln.produto, reg, 10, cRef - cProd - 6), cProd, y + 17, 10, reg);
+      T(fit(ln.ref || "—", bld, 10, cTam - cRef - 6), cRef, y + 17, 10, bld);
+      T(ln.tamanho || "—", cTam, y + 17, 10, reg);
+      T(fit(ln.cor || "—", reg, 8, cQtd - cCor - 20), cCor, y + 15, 8, reg);
+      TR(String(ln.qtd), cQtd + 14, y + 17, 12, bld);
+      box(cSep, y + 7); box(cRev, y + 7);
+      total += ln.qtd;
+      y += 26; L(ix, y - 3, ix + iw, LINEC, 0.8);
+    }
+    const tg = g.linhas.reduce((s, l) => s + l.qtd, 0);
+    R(ix, y, iw, 28, GREY);
+    T("Total do kit", ix + 10, y + 18, 11, bld, hx("#374151"));
+    TR(tg + (tg === 1 ? " peça" : " peças"), ix + iw - 10, y + 18, 11, bld);
+    y += 28 + 14;
+  }
+  T(`TOTAL A SEPARAR: ${total} ${total === 1 ? "peça" : "peças"}`, ix, y + 8, 10, bld, hx("#374151"));
+  return doc.save();
+}

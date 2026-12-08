@@ -22,11 +22,12 @@ import {
   conferirItens,
   romaneioTassel, tabelaDeTasseis,
   norm,
+  resolverModelo,
   type ItemBase,
   type Catalogo,
 } from "../classificar";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
-import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
+import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
 import { gerarDocSite } from "./integracao";
 import { capacidades } from "../central-perm";
@@ -1581,19 +1582,37 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   if (!kitItens.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
-  const temProd = itens.some((it) => !ehKit(it, modelos)); // misto? (tem item de produção além do kit)
-  const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum, temProd);
-  for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
-  const cores = await coresParaPdf(c.env, coresUsadas(itens));
-  const partes: Uint8Array[] = [];
-  for (const job of jobs) {
-    const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
-    const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
-    partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+  // ROMANEIO DE SEPARAÇÃO: cada kit com as peças que saem do estoque (receita do Syntech), uma linha por peça.
+  const grupos: SepGrupo[] = [];
+  for (const it of kitItens) {
+    const q = Math.max(1, Math.trunc(Number(it.qtd) || 1));
+    const ref = String(it.ref || "").trim();
+    const cor = String(it.cor_grade || "").trim();
+    const { results: rec } = await c.env.DB.prepare(
+      "SELECT r.componente_ref AS cref, r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?)"
+    ).bind(ref).all<{ cref: string; q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
+    const mi = resolverModelo(it, modelos);
+    if (rec && rec.length) {
+      const linhas: SepLinha[] = rec.map((r) => {
+        const t = tipoPeca(r.nome || "");
+        const produto = t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t === "outro" ? "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+        let medida = String(r.tam || "").trim();
+        try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* mantém o código */ }
+        return { produto, ref: r.cref, tamanho: pcFmt(medida), cor, qtd: Math.max(1, Math.trunc(Number(r.q) || 1)) * q };
+      }).sort((x, y) => (/^(Peseira|Manta)$/.test(x.produto) ? 0 : 1) - (/^(Peseira|Manta)$/.test(y.produto) ? 0 : 1) || x.ref.localeCompare(y.ref));
+      const porKit = linhas.reduce((n, l) => n + l.qtd, 0) / q;
+      const ench = /^[A-Z]A\d/i.test(ref) || (/ENCH/i.test(it.produto || "") && !/S\/\s*ENCH|SEM\s+ENCH/i.test(it.produto || ""));
+      grupos.push({ titulo: pcKitNome(it.produto), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}`, linhas });
+    } else {
+      // peça avulsa do estoque (KT/ED) ou kit sem receita: uma linha só
+      const t = tipoPeca(it.produto || "");
+      const produto = t === "outro" ? String(it.produto || "").trim().split(/\s+/)[0] || "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+      grupos.push({ titulo: String(it.produto || ref), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " peça" : " peças"), comp: mi?.composicao || "", nota: "Peça avulsa do estoque", linhas: [{ produto, ref, tamanho: pcFmt(String(it.tamanho || "").trim()), cor, qtd: q }] });
+    }
   }
-  if (!partes.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
-  const pdf = await mergePdfs(partes);
-  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="pronta-entrega-${baseNum}.pdf"` } });
+  if (!grupos.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
+  const pdf = await gerarPdfSeparacao(info, grupos);
+  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="separacao-${baseNum}.pdf"` } });
 });
 
 // LISTA os PDFs de produção já gerados (persistente: lê do R2). Assim a tela do pedido
