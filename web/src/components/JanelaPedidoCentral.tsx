@@ -130,7 +130,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
                 ["Representante", <span className="ds-pj-ed">{txt(pedido.vendedor || "Cliente direto")}{editar("rep", "Mudar representante")}</span>],
                 ["Recebido em", dataHora(pedido.created_at || pedido.data_pedido)],
                 ["Previsão de entrega", <span className="ds-pj-ed">{dataBr(pedido.data_entrega)}{editar("prev", "Alterar previsão de entrega")}</span>],
-                ["Condição de pagamento", txt(ped.loja_forma_desc || ped.loja_cod_prazo)], ["Código Big Tricot", codigo], ["Nº Syntech", syntech],
+                ["Condição de pagamento", <span className="ds-pj-ed">{txt(ped.loja_forma_desc || ped.loja_cod_prazo)}{editar("cond", "Informar condição de pagamento")}</span>], ["Código Big Tricot", codigo], ["Nº Syntech", syntech],
                 ["Aprovado para produção", dataHora(ped.producao_aprovada_em)],
               ]} /></Bloco>
               <Bloco titulo="Resumo de valores"><Lista itens={[

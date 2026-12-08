@@ -1612,6 +1612,7 @@ export const api = {
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
   lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[]; cap: CapCentral | null }>(r)),
+  lojaCondicao: (id: string, texto: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/condicao`, { texto }).then((r) => j<{ ok: boolean }>(r)),
   lojaPrevisao: (id: string, data: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/previsao`, { data }).then((r) => j<{ ok: boolean }>(r)),
   lojaLembreteNovo: (id: string, b: { titulo: string; descricao?: string; vence_em: string; responsavel?: string; prioridade?: string }) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/lembretes`, b).then((r) => j<{ ok: boolean }>(r)),
   lojaLembreteAcao: (lid: string, b: { acao?: string; titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }) => fetch(`/api/integracao/loja-lembretes/${encodeURIComponent(lid)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),

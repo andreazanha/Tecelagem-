@@ -4651,6 +4651,23 @@ integracao.post("/loja-pedidos/:id/previsao", async (c) => {
   await registrar(c.env, id, "previsao", "Previsão de entrega alterada", k.u.nome, ped.data_entrega || "—", data);
   return c.json({ ok: true });
 });
+// CONDIÇÃO DE PAGAMENTO do pedido que NÃO veio do catálogo (sem forma escolhida): o PCP informa antes de aprovar. Não altera pedido que já tem forma.
+integracao.post("/loja-pedidos/:id/condicao", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.aprovar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para informar a condição de pagamento." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ texto?: string }>().catch(() => ({} as { texto?: string }));
+  const texto = String(b.texto || "").trim().slice(0, 80);
+  if (!texto) return c.json({ error: "texto", msg: "Informe a condição de pagamento." }, 400);
+  const ped = await c.env.DB.prepare("SELECT COALESCE(loja_forma_desc,'') AS forma, COALESCE(erp_sync_status,'') AS sync, producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ forma: string; sync: string; producao_numero: string | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.forma.trim()) return c.json({ error: "ja_tem", msg: "Esse pedido já veio com a condição de pagamento escolhida na loja." }, 409);
+  if (ped.sync === "cancelado" || ped.sync === "faturado") return c.json({ error: "situacao", msg: "Nessa situação não dá para informar a condição." }, 409);
+  await c.env.DB.prepare("UPDATE pedidos SET loja_forma_desc=? WHERE id=? AND canal='loja_b2b'").bind(texto, id).run();
+  await registrar(c.env, id, "condicao", "Condição de pagamento informada", k.u.nome, "—", texto);
+  return c.json({ ok: true });
+});
 // LEMBRETES do pedido (nunca bloqueiam nada). Quem tem a função "gerenciar lembretes" cria, edita, conclui, reabre e cancela.
 const LEMB_PRIOR = ["baixa", "normal", "alta"];
 integracao.get("/loja-lembretes-usuarios", async (c) => {
