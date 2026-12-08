@@ -185,6 +185,7 @@ reposicao.get("/catalogo", async (c) => {
     for (const sku of skus) { const num = modeloNum(sku); for (const l of ["C", "P", "M"]) { const r = "KT" + num + "-" + l; if (prodByRef.has(r)) refsPeca.add(r); } }
     for (const compRef of refsPeca) {
       const tp = tipoPeca(compRef); const pr = prodByRef.get(compRef); if (!tp || !pr) continue;
+      if (/^PESEIRA/i.test(pr.nome)) continue; // peseira KT não é estocada (só kit com peseira)
       if (pr.cores.length && !pr.cores.some((x) => up(x.nome) === up(cc.nome))) continue; // a peça não existe nessa cor
       for (const t of pr.tamanhos) {
         const cod = String(t.tamanho || "").trim(); let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = cod;
