@@ -1511,6 +1511,13 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
 // (conferência ou explosão). ?separar=1 -> explosão sai UMA folha por pedido de origem
 // (pra saber de quem são as peças); padrão = tudo JUNTO (modelos em ordem alfabética, que o
 // agrupar já garante). Reaproveita a MESMA geração da prévia (gerarPdfParte), só lendo do banco.
+// Pedido de VENDA: item de ESTOQUE (código KT/ED ou kit com receita, ex.: MA1103-2) é pronta entrega e NUNCA vai para a tecelagem,
+// mesmo se o pedido foi gravado sem a marca de kit. Reposição não entra (nela a peça KT é produzida).
+async function marcarEstoqueVenda<T extends ItemBase>(env: Env, ped: Record<string, unknown>, itens: T[]): Promise<T[]> {
+  if (Number(ped?.reposicao) === 1 || String(ped?.reposicao) === "1") return itens;
+  const kits = await consumoDosKits(env);
+  return itens.map((it) => (it.kit || !(ehKtEd(it.ref) || temReceita(kits, it.ref))) ? it : { ...it, kit: 1 });
+}
 pedidos.get("/:id/pdf-producao", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
@@ -1518,10 +1525,11 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
     `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?`
   ).bind(id).all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
+  itens = await marcarEstoqueVenda(c.env, ped, itens);
   const modelos = await catalogos(c.env);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const partesDe = async (sub: (ItemBase & { origem_cliente?: string | null })[], numero: string, cliente: string): Promise<Uint8Array[]> => {
@@ -1564,9 +1572,10 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
     `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?`
   ).bind(id).all<ItemBase>()).results) as ItemBase[];
+  itens = await marcarEstoqueVenda(c.env, ped, itens);
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
   if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);

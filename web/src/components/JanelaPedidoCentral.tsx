@@ -158,7 +158,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
                 <thead><tr><th>Referência</th><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd.</th><th className="ds-r">Valor unit.</th><th className="ds-r">Total</th><th>Origem</th></tr></thead>
                 <tbody>{itens.map((it, i) => {
                   const ref = String(it.ref || "").toUpperCase();
-                  const estoque = Number(it.kit) === 1 || ref.startsWith("KT") || ref.startsWith("ED");
+                  const estoque = Number(it.kit) === 1 || ref.startsWith("KT") || ref.startsWith("ED") || /^(KC|KA|MC|MA|QC|QA)d+-d/.test(ref); // kit (QC/KC/MC/MA…) é pronta entrega
                   return <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{it.produto || "—"}</td><td>{it.cor_grade || "—"}</td><td>{[tipoNome(it.produto), medida(it.tamanho || it.erp_tamanho, it.produto)].filter(Boolean).join(" ")}</td><td className="ds-r ds-num">{it.qtd}</td><td className="ds-r ds-num">{brl(it.valor_unit)}</td><td className="ds-r ds-num">{brl((Number(it.qtd) || 0) * (Number(it.valor_unit) || 0))}</td><td>{estoque ? "Estoque" : "Produção"}</td></tr>;
                 })}</tbody>
               </table>
