@@ -220,13 +220,13 @@ export async function montarReservaAtomica(env: Env, pedidoId: string, itens: { 
 
 // Depois do batch, confere O QUE REALMENTE ficou reservado. Devolve as faltas (peças que não
 // couberam) — vazio = tudo reservado. `tem` = disponível real (SALDO − reservas de outros).
-export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemConsumo[]): Promise<{ ref: string; cor: string; tam: string; pede: number; tem: number }[]> {
+export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemConsumo[]): Promise<{ ref: string; cor: string; tam: string; pede: number; tem: number; nome?: string; medida?: string }[]> {
   if (!alvo.length) return [];
   const got = new Map<string, number>();
   const rows = (await env.DB.prepare("SELECT lower(ref) AS ref, lower(COALESCE(cor,'')) AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3")
     .bind(pedidoId).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results || [];
   for (const r of rows) got.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0); // lower() do SQLite NÃO baixa acento (Ê); o JS baixa — igualar aqui
-  const faltas: { ref: string; cor: string; tam: string; pede: number; tem: number }[] = [];
+  const faltas: { ref: string; cor: string; tam: string; pede: number; tem: number; nome?: string; medida?: string }[] = [];
   for (const c of alvo) {
     const key = `${c.ref.toLowerCase()}|${(c.cor || "").toLowerCase()}|${c.tam || ""}`;
     if ((got.get(key) || 0) < c.qtd) {
@@ -234,6 +234,19 @@ export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemCons
       const outros = await reservadoDe(env, c.ref, c.cor, c.tam, pedidoId);
       faltas.push({ ref: c.ref, cor: c.cor, tam: c.tam, pede: c.qtd, tem: Math.max(0, saldo - outros) });
     }
+  }
+  // Nome e medida da peça (pra mensagem em português claro, sem só código interno).
+  for (const f of faltas) {
+    try {
+      const p = await env.DB.prepare("SELECT nome, tamanhos FROM erp_produtos WHERE lower(ref)=lower(?) LIMIT 1").bind(f.ref).first<{ nome: string | null; tamanhos: string | null }>();
+      if (p?.nome) f.nome = String(p.nome).trim();
+      const arr = p?.tamanhos ? JSON.parse(p.tamanhos) : [];
+      if (Array.isArray(arr)) {
+        const hit = arr.find((x: { tamanho?: string; medida?: string }) => String(x?.tamanho || "").trim().toLowerCase() === String(f.tam || "").toLowerCase());
+        const m = hit?.medida ? String(hit.medida).trim() : "";
+        if (/\d\s*[x×]\s*\d/i.test(m)) f.medida = m.replace(/x/gi, "×").replace(/\s+/g, "");
+      }
+    } catch { /* sem nome/medida: a loja cai no código */ }
   }
   return faltas;
 }
