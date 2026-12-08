@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";;
 import { api, type UnidadePE } from "../api";
 import { podeFuncao, getUser } from "../auth";
 
@@ -40,7 +40,7 @@ function NumEdit({ valor, onSalvar, destaque }: { valor: number; onSalvar: (n: n
   return (
     <input value={v} inputMode="numeric" onChange={(e) => setV(e.target.value.replace(/[^\d]/g, ""))} onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-      style={{ width: 54, padding: "4px 6px", textAlign: "center", border: "1px solid " + (destaque ? "#fca5a5" : "var(--line,#e2e8f0)"), borderRadius: 6, fontSize: 13, fontWeight: 600, background: "var(--card,#fff)", color: "inherit" }} />
+      style={{ width: 54, padding: "4px 6px", textAlign: "center", border: "1px solid " + (destaque ? "var(--ds-red)" : "var(--ds-line)"), borderRadius: 6, fontSize: 13, fontWeight: 600, background: "#fff", color: "inherit" }} />
   );
 }
 
@@ -130,152 +130,115 @@ export function EstoqueReposicao() {
   const pecasRepor = modelos.reduce((s, m) => s + m.totalNec, 0);
   const s = sync ? syncInfo(sync.em, sync.minutos) : null;
 
-  const col: React.CSSProperties = { padding: "6px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums" };
-  const th: React.CSSProperties = { ...col, fontSize: 10.5, letterSpacing: ".04em", textTransform: "uppercase", color: "#8a8278", fontWeight: 700, borderBottom: "1px solid var(--line,#e6e1d8)" };
+  const COLS = "minmax(260px,2.4fr) 80px 80px 90px 90px 90px 90px 80px";
+  const totSug = lote ? lote.reduce((t, x) => t + x.qtd, 0) : 0;
+  const SUGCOLS = "minmax(200px,2fr) minmax(120px,1.2fr) 80px 80px 80px 110px";
 
   return (
     <>
-      <div className="page-head">
-        <div><h1>Estoque & Reposição</h1><div className="breadcrumb">Estoque › Produtos acabados e reposição</div></div>
-        <button className="btn btn-soft" onClick={carregar}>↻ Atualizar</button>
+      <div className="ds-pagehd">
+        <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Necessidade e mínimos</h1></div>
+        <span className="ds-sp" />
+        {pecasRepor > 0 && !lote && <button className="ds-btn ds-pri" onClick={gerarSugestao}>Gerar sugestão de reposição</button>}
+        <button className="ds-btn ds-sm ds-sec" onClick={carregar}>Atualizar</button>
       </div>
 
-      {/* Barra de sincronização (fonte oficial = Syntech) */}
       {s && (
-        <div className="card pad" style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 13 }}>
-          <span style={{ width: 10, height: 10, borderRadius: "50%", background: s.cor, flex: "0 0 auto" }} />
-          <span>📦 <b>Saldo do Syntech</b> · última sincronização <b style={{ color: s.cor }}>{s.txt}</b></span>
-          {sync?.desatualizado && <span className="chip" style={{ background: "#fef2f2", color: "#b91c1c", fontWeight: 700 }}>⚠️ dados podem estar desatualizados</span>}
+        <div className="ds-syncbar">
+          <span className="ds-sdot" style={{ background: s.cor }} />
+          <span><b>Saldo do Syntech</b> <span className="ds-sk">· última sincronização <b style={{ color: s.cor }}>{s.txt}</b></span></span>
+          {sync?.desatualizado && <span className="ds-badge ds-paus">Dados podem estar desatualizados</span>}
         </div>
       )}
 
-      {/* Toolbar: busca + filtro + resumo */}
-      <div className="card pad" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="🔎 Buscar por modelo, referência, cor ou SKU…"
-          style={{ flex: 1, minWidth: 220, padding: "8px 10px", fontSize: 13, borderRadius: 8, border: "1px solid var(--line,#e2e8f0)" }} />
-        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
-          <input type="checkbox" checked={soAbaixo} onChange={(e) => setSoAbaixo(e.target.checked)} style={{ width: 16, height: 16 }} />
+      <div className="ds-toolbar" style={{ alignItems: "center" }}>
+        <div className="ds-search ds-grow"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, referência, cor ou SKU…" style={{ paddingLeft: 14, width: "100%" }} /></div>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
+          <button type="button" className={"ds-chk" + (soAbaixo ? " ds-on" : "")} onClick={() => setSoAbaixo(!soAbaixo)} aria-label="Só abaixo do mínimo" />
           Só abaixo do mínimo
         </label>
-        <span className="muted" style={{ fontSize: 12.5 }}>
-          {modelos.length} modelo(s) · <b style={{ color: modelosRepor ? "#b91c1c" : "#15803d" }}>{modelosRepor}</b> precisam repor · <b>{pecasRepor}</b> peça(s) a produzir
-        </span>
-        {pecasRepor > 0 && !lote && <button className="btn btn-primary" style={{ marginLeft: "auto" }} onClick={gerarSugestao}>💡 Gerar sugestão de reposição</button>}
+        <span className="ds-muted" style={{ fontSize: 12.5 }}>{modelos.length} modelo(s) · <b style={{ color: modelosRepor ? "var(--ds-red)" : "var(--ds-green)" }}>{modelosRepor}</b> precisam repor · <b>{pecasRepor}</b> peça(s) a produzir</span>
       </div>
 
-      {/* SUGESTÃO + aprovação humana (a IA prepara; só quem tem permissão libera) */}
       {lote && (
-        <div className="card pad" style={{ marginBottom: 14, border: "2px solid #c7d2fe", background: "#eef2ff" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
-            <b style={{ fontSize: 15, color: "#3730a3" }}>💡 Sugestão de reposição</b>
-            <label style={{ fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              Máx. por ordem:
-              <input value={String(limite)} inputMode="numeric"
-                onChange={(e) => setLimite(Math.max(0, Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0)))}
-                onBlur={(e) => salvarLimite(Math.max(0, Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0)))}
-                style={{ width: 62, padding: "4px 6px", textAlign: "center", border: "1px solid var(--line,#e2e8f0)", borderRadius: 6, fontSize: 13 }} /> peças
-            </label>
-            <button className="btn btn-soft" style={{ fontSize: 12 }} onClick={gerarSugestao}>↻ Recalcular</button>
-            <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={() => { setLote(null); setMsgA(""); }}>Fechar</button>
+        <div className="ds-sec-box">
+          <div className="ds-sec-h">
+            <span className="ds-name">Sugestão de reposição</span>
+            <span className="ds-count">
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Máx. por ordem:
+                <input value={String(limite)} inputMode="numeric"
+                  onChange={(e) => setLimite(Math.max(0, Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0)))}
+                  onBlur={(e) => salvarLimite(Math.max(0, Math.round(Number(e.target.value.replace(/[^\d]/g, "")) || 0)))}
+                  style={{ width: 58, height: 26, textAlign: "center", border: "1px solid var(--ds-line)", borderRadius: 4, fontSize: 13 }} /> peças
+              </label>
+              <button className="ds-btn ds-sm ds-sec" onClick={gerarSugestao}>Recalcular</button>
+              <button className="ds-btn ds-sm ds-sec" onClick={() => { setLote(null); setMsgA(""); }}>Fechar</button>
+            </span>
           </div>
-          {lote.length === 0 ? <p className="muted" style={{ margin: 0 }}>Nada a repor dentro do limite.</p> : (
+          {lote.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nada a repor dentro do limite.</div> : (
             <>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, background: "var(--card,#fff)", borderRadius: 8 }}>
-                  <thead><tr>
-                    <th style={{ ...th, textAlign: "left" }}>Modelo</th><th style={{ ...th, textAlign: "left" }}>Cor</th>
-                    <th style={th}>Disp.</th><th style={th}>Mín.</th><th style={th}>Ideal</th><th style={th}>Produzir</th>
-                  </tr></thead>
-                  <tbody>
-                    {lote.map((x, i) => (
-                      <tr key={x.u.ref + "|" + x.u.cor} style={{ borderBottom: "1px solid var(--line,#f0ece4)" }}>
-                        <td style={{ padding: "6px 8px", fontWeight: 600 }}>{x.u.modelo}</td>
-                        <td style={{ padding: "6px 8px" }}>{x.u.cor}</td>
-                        <td style={col}>{x.u.disponivel}</td><td style={col}>{x.u.minimo}</td><td style={col}>{x.u.ideal || "—"}</td>
-                        <td style={{ ...col, padding: "4px 8px" }}>
-                          <NumEdit valor={x.qtd} destaque onSalvar={(n) => setLote((l) => l && l.map((y, j) => j === i ? { ...y, qtd: n } : y))} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 }}>
-                <b style={{ fontSize: 14 }}>Este lote: {lote.reduce((s, x) => s + x.qtd, 0)} peça(s) · {lote.filter((x) => x.qtd > 0).length} item(ns)</b>
-                {futuroN > 0 && <span className="chip" style={{ background: "#fffbeb", color: "#92400e", fontWeight: 600 }}>+{futuroN} ficam p/ a próxima ordem (necessidade futura)</span>}
-                <span style={{ marginLeft: "auto" }} />
+              <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: SUGCOLS }}><span>Modelo</span><span>Cor</span><span className="ds-r">Disp.</span><span className="ds-r">Mín.</span><span className="ds-r">Ideal</span><span className="ds-r">Produzir</span></div>
+              {lote.map((x, i) => (
+                <div key={x.u.ref + "|" + x.u.cor} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: SUGCOLS, height: 44 }}>
+                  <span><b>{x.u.modelo}</b></span><span>{x.u.cor}</span>
+                  <span className="ds-r ds-num">{x.u.disponivel}</span><span className="ds-r ds-num">{x.u.minimo}</span><span className="ds-r ds-num">{x.u.ideal || "—"}</span>
+                  <span className="ds-r"><NumEdit valor={x.qtd} destaque onSalvar={(n) => setLote((l) => l && l.map((y, j) => j === i ? { ...y, qtd: n } : y))} /></span>
+                </div>
+              ))}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "10px 14px", borderTop: "1px solid var(--ds-line)" }}>
+                <b>Este lote: {totSug} peça(s) · {lote.filter((x) => x.qtd > 0).length} item(ns)</b>
+                {futuroN > 0 && <span className="ds-badge ds-paus">+{futuroN} ficam para a próxima ordem</span>}
+                <span className="ds-sp" style={{ flex: 1 }} />
                 {podeAprovar
-                  ? <button className="btn btn-primary" disabled={aprovando || !!sync?.desatualizado} onClick={aprovar}>{aprovando ? "Aprovando…" : `✅ Aprovar e produzir (${lote.reduce((s, x) => s + x.qtd, 0)})`}</button>
-                  : <span className="chip" style={{ background: "#f1f5f9", color: "#64748b", fontWeight: 600 }}>🔒 só quem tem permissão de aprovar reposição</span>}
+                  ? <button className="ds-btn ds-pri" disabled={aprovando || !!sync?.desatualizado} onClick={aprovar}>{aprovando ? "Aprovando…" : `Aprovar e produzir (${totSug})`}</button>
+                  : <span className="ds-muted" style={{ fontSize: 12.5 }}>Só quem tem permissão de aprovar reposição.</span>}
               </div>
-              {!!sync?.desatualizado && podeAprovar && <div style={{ fontSize: 12, color: "#b91c1c", marginTop: 6 }}>⚠️ Estoque desatualizado — a aprovação fica travada até a próxima sincronização do Syntech.</div>}
-              {msgA && <div style={{ fontSize: 13, fontWeight: 600, marginTop: 8, color: msgA[0] === "✓" ? "#15803d" : "#b91c1c" }}>{msgA}</div>}
+              {!!sync?.desatualizado && podeAprovar && <div style={{ fontSize: 12, color: "var(--ds-red)", padding: "0 14px 10px" }}>Estoque desatualizado — a aprovação fica travada até a próxima sincronização do Syntech.</div>}
+              {msgA && <div style={{ fontSize: 13, fontWeight: 600, padding: "0 14px 10px", color: msgA[0] === "✓" ? "var(--ds-green)" : "var(--ds-red)" }}>{msgA}</div>}
             </>
           )}
         </div>
       )}
 
-      {carregando ? <p className="muted pad">Carregando estoque…</p> : modelos.length === 0 ? (
-        <div className="card pad"><p className="muted" style={{ margin: 0 }}>{soAbaixo ? "Nenhum modelo abaixo do mínimo. 👍" : "Nada encontrado."}</p></div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {modelos.map((m) => {
+      <div className="ds-table">
+        <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
+          <span>Modelo / cor</span><span className="ds-r">Físico</span><span className="ds-r">Reserv.</span><span className="ds-r">Dispon.</span>
+          <span className="ds-r">Em repos.</span><span className="ds-r">Mínimo</span><span className="ds-r">Ideal</span><span className="ds-r">Repor</span>
+        </div>
+        {carregando ? <div className="ds-muted" style={{ padding: 18 }}>Carregando estoque…</div>
+          : modelos.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>{soAbaixo ? "Nenhum modelo abaixo do mínimo." : "Nada encontrado."}</div>
+          : modelos.map((m, mi) => {
             const exp = aberto.has(m.modelo);
             return (
-              <div key={m.modelo} className="card" style={{ overflow: "hidden" }}>
-                {/* Linha compacta do MODELO */}
-                <div onClick={() => setAberto((a) => { const n = new Set(a); n.has(m.modelo) ? n.delete(m.modelo) : n.add(m.modelo); return n; })}
-                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", cursor: "pointer" }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 8, background: corModelo(m.modelo), color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 13, flex: "0 0 auto" }}>{iniciais(m.modelo)}</span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{m.modelo}</div>
-                    <div className="muted" style={{ fontSize: 12 }}>{m.ref} · {m.cores.length} cor(es) · {m.totalDisp} disponível(is)</div>
-                  </div>
-                  {m.precisam > 0
-                    ? <span className="chip" style={{ background: "#fef2f2", color: "#b91c1c", fontWeight: 700 }}>⚠️ repor {m.totalNec}</span>
-                    : <span className="chip" style={{ background: "#f0fdf4", color: "#15803d", fontWeight: 700 }}>✓ ok</span>}
-                  <span className="muted" style={{ fontSize: 16, width: 16, textAlign: "center" }}>{exp ? "▾" : "▸"}</span>
+              <Fragment key={m.modelo}>
+                <div className={"ds-row ds-dt-row ds-b" + (m.precisam > 0 ? " ds-late" : mi % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: COLS, cursor: "pointer" }}
+                  onClick={() => setAberto((a) => { const n = new Set(a); n.has(m.modelo) ? n.delete(m.modelo) : n.add(m.modelo); return n; })}>
+                  <span style={{ gap: 8 }}><span>{exp ? "▾" : "▸"}</span><b>{m.modelo}</b><span className="ds-muted" style={{ border: 0, padding: 0, fontSize: 12 }}>{m.ref} · {m.cores.length} cor(es)</span></span>
+                  <span /><span /><span className="ds-r ds-num"><b>{m.totalDisp}</b></span><span /><span /><span />
+                  <span className="ds-r">{m.precisam > 0 ? <span className="ds-badge ds-paus">repor {m.totalNec}</span> : <span className="ds-badge ds-prod">ok</span>}</span>
                 </div>
-
-                {/* Variações por COR */}
-                {exp && (
-                  <div style={{ overflowX: "auto", borderTop: "1px solid var(--line,#eee)" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, minWidth: 620 }}>
-                      <thead><tr>
-                        <th style={{ ...th, textAlign: "left" }}>Cor</th>
-                        <th style={th}>Físico</th><th style={th}>Reserv.</th><th style={th}>Dispon.</th>
-                        <th style={th}>Em repos.</th><th style={th}>Mínimo</th><th style={th}>Ideal</th><th style={th}>Repor</th>
-                      </tr></thead>
-                      <tbody>
-                        {m.cores.map((u) => {
-                          const emRepos = (u.op_qtd || 0) + (u.em_producao || 0);
-                          const critico = u.status === "zerado" || u.status === "zerado_pedido";
-                          const abaixo = u.status === "abaixo";
-                          return (
-                            <tr key={u.ref + "|" + u.cor} style={{ background: critico ? "#fef2f2" : abaixo ? "#fffbeb" : "transparent", borderBottom: "1px solid var(--line,#f0ece4)" }}>
-                              <td style={{ padding: "6px 8px", fontWeight: 600 }}>{u.cor || "—"}{u.limitante ? <span className="muted" style={{ fontWeight: 400, fontSize: 11 }}> · trava: {u.limitante}</span> : null}</td>
-                              <td style={col}>{u.saldo}</td>
-                              <td style={col}>{u.reservado || "—"}</td>
-                              <td style={{ ...col, fontWeight: 800, color: critico ? "#b91c1c" : abaixo ? "#b45309" : "#15803d" }}>{u.disponivel}</td>
-                              <td style={col}>{emRepos ? emRepos : "—"}</td>
-                              <td style={{ ...col, padding: "4px 8px" }}><NumEdit valor={u.minimo} destaque={abaixo || critico} onSalvar={(n) => salvar(u, "minimo", n)} /></td>
-                              <td style={{ ...col, padding: "4px 8px" }}><NumEdit valor={u.ideal} onSalvar={(n) => salvar(u, "ideal", n)} /></td>
-                              <td style={{ ...col, fontWeight: 800, color: u.necessidade > 0 ? "#b91c1c" : "#94a3b8" }}>{u.necessidade > 0 ? u.necessidade : "—"}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                    <div className="muted" style={{ fontSize: 11, padding: "6px 10px" }}>
-                      Disponível = físico − reservado · Repor = ideal − disponível − já em reposição (dispara quando disponível fica abaixo do mínimo).
+                {exp && m.cores.map((u) => {
+                  const emRepos = (u.op_qtd || 0) + (u.em_producao || 0);
+                  const critico = u.status === "zerado" || u.status === "zerado_pedido";
+                  const abaixo = u.status === "abaixo";
+                  return (
+                    <div key={u.ref + "|" + u.cor} className="ds-row ds-dt-row ds-b" style={{ gridTemplateColumns: COLS, height: 44, background: "var(--ds-zebra)" }}>
+                      <span style={{ paddingLeft: 32 }}>{u.cor || "—"}{u.limitante ? <span className="ds-muted" style={{ fontSize: 11, marginLeft: 6 }}>trava: {u.limitante}</span> : null}</span>
+                      <span className="ds-r ds-num">{u.saldo}</span>
+                      <span className="ds-r ds-num">{u.reservado || "—"}</span>
+                      <span className="ds-r ds-num" style={{ fontWeight: 700, color: critico ? "var(--ds-red)" : abaixo ? "var(--ds-orange)" : "var(--ds-green)" }}>{u.disponivel}</span>
+                      <span className="ds-r ds-num">{emRepos ? emRepos : "—"}</span>
+                      <span className="ds-r"><NumEdit valor={u.minimo} destaque={abaixo || critico} onSalvar={(n) => salvar(u, "minimo", n)} /></span>
+                      <span className="ds-r"><NumEdit valor={u.ideal} onSalvar={(n) => salvar(u, "ideal", n)} /></span>
+                      <span className="ds-r ds-num" style={{ fontWeight: 700, color: u.necessidade > 0 ? "var(--ds-red)" : "var(--ds-muted)" }}>{u.necessidade > 0 ? u.necessidade : "—"}</span>
                     </div>
-                  </div>
-                )}
-              </div>
+                  );
+                })}
+              </Fragment>
             );
           })}
-        </div>
-      )}
+      </div>
+      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Disponível = físico − reservado · Repor = ideal − disponível − já em reposição (dispara quando o disponível fica abaixo do mínimo).</div>
     </>
   );
 }
