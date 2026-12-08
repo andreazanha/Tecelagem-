@@ -152,7 +152,7 @@ export function EstoqueReposicao() {
       )}
 
       <div className="ds-toolbar" style={{ alignItems: "center" }}>
-        <div className="ds-search ds-grow"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, referência, cor ou SKU…" style={{ paddingLeft: 14 }} /></div>
+        <div className="ds-search ds-grow"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por modelo, referência, cor ou SKU…" style={{ paddingLeft: 14, width: "100%" }} /></div>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
           <button type="button" className={"ds-chk" + (soAbaixo ? " ds-on" : "")} onClick={() => setSoAbaixo(!soAbaixo)} aria-label="Só abaixo do mínimo" />
           Só abaixo do mínimo

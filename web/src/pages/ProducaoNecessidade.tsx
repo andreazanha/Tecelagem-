@@ -122,7 +122,7 @@ export function ProducaoNecessidade() {
       )}
 
       <div className="ds-toolbar" style={{ alignItems: "center" }}>
-        <div className="ds-search ds-grow"><input value={busca} placeholder="Filtrar por modelo ou cor…" style={{ paddingLeft: 14 }} onChange={(e) => setBusca(e.target.value)} /></div>
+        <div className="ds-search ds-grow"><input value={busca} placeholder="Filtrar por modelo ou cor…" style={{ paddingLeft: 14, width: "100%" }} onChange={(e) => setBusca(e.target.value)} /></div>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer", userSelect: "none" }}>
           <button type="button" className={"ds-chk" + (todos ? " ds-on" : "")} onClick={() => setTodos(!todos)} aria-label="Ver tudo" /> Ver tudo (inclui OK)
         </label>
