@@ -22,6 +22,9 @@ import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
 import { SITE_LOJA_HTML } from "../siteLoja";
+// Identificador da VERSÃO da página da loja (muda a cada deploy que mexe na loja). A página carrega o dela e
+// pergunta ao servidor (/api/loja/versao) se ainda é a atual — assim ninguém fica com a loja antiga aberta.
+export const LOJA_BUILD = (() => { let h = 2166136261; for (let i = 0; i < SITE_LOJA_HTML.length; i++) { h ^= SITE_LOJA_HTML.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "-" + SITE_LOJA_HTML.length.toString(36); })();
 import { vitrineDaLoja } from "../loja-vitrine";
 import { modeloDe as modeloDoRef } from "../produto-visibilidade";
 import { aplicarMidias } from "../loja-midia";
@@ -4037,7 +4040,7 @@ export async function construirLojaHtml(env: Env, repPortal = false, interno = f
     dados.estoque = { atualizadoMs: 0, itens: {} };
   }
   const json = JSON.stringify(dados).split("<").join("\\u003c").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029");
-  let inject = `<script>window.__DADOS__=${json};</script>`;
+  let inject = `<script>window.__LOJA_BUILD__="${LOJA_BUILD}";window.__DADOS__=${json};</script>`;
   if (repPortal) inject = `<script>window.__REP_PORTAL__=true;${interno ? "window.__INTERNO__=true;" : ""}</script>` + inject;
   return SITE_LOJA_HTML.includes("</head>") ? SITE_LOJA_HTML.replace("</head>", inject + "</head>") : inject + SITE_LOJA_HTML;
 }

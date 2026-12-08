@@ -77,15 +77,28 @@ function AvisoNovaVersao() {
         if (vivo && novo && novo !== hashCarregado) {
           // Ao VOLTAR pra aba (entre tarefas) atualiza sozinho — não interrompe quem está digitando.
           // Na checagem periódica, só mostra o aviso pra a pessoa decidir a hora.
-          if (autoSeVoltouAba) forcarAtualizar(); else setNova(true);
+          // Janela ESCONDIDA (ninguém olhando, aba em segundo plano, app minimizado) também atualiza sozinha:
+          // assim nenhum computador fica com tela antiga esperando alguém clicar no aviso.
+          if (autoSeVoltouAba || document.hidden) forcarAtualizar(); else setNova(true);
         }
       } catch { /* offline / rede — ignora, tenta de novo depois */ }
     };
     const t = setInterval(() => checar(false), 60000);
     const onFoco = () => checar(true);
+    // Voltar para a aba/janela por QUALQUER caminho (foco, aba visível, app restaurado, volta do repouso/rede).
+    // Dentro do aplicativo de Windows o sistema roda num quadro interno e o evento "focus" nem sempre chega;
+    // "visibilitychange" e "pageshow" cobrem esse caso.
+    const onVisivel = () => { if (!document.hidden) checar(true); };
     window.addEventListener("focus", onFoco);
+    window.addEventListener("pageshow", onFoco);
+    window.addEventListener("online", onFoco);
+    document.addEventListener("visibilitychange", onVisivel);
     checar(false);
-    return () => { vivo = false; clearInterval(t); window.removeEventListener("focus", onFoco); };
+    return () => {
+      vivo = false; clearInterval(t);
+      window.removeEventListener("focus", onFoco); window.removeEventListener("pageshow", onFoco); window.removeEventListener("online", onFoco);
+      document.removeEventListener("visibilitychange", onVisivel);
+    };
   }, []);
   async function atualizar() {
     // Limpa service worker/caches (PWA) pra garantir que vem o arquivo NOVO, não o do cache.
