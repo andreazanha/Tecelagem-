@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type UnidadePE, type NecessidadeResumo, type OpAberta } from "../api";
 import { abrirPdf } from "../romaneiosUtil";
+import { getUser, podeFuncao } from "../auth";
 
 const STATUS: Record<UnidadePE["status"], { txt: string; cor: string; bg: string }> = {
   zerado_pedido: { txt: "⛔ Zerado — tem pedido", cor: "#991b1b", bg: "#fef2f2" },
@@ -91,7 +92,8 @@ export function ProducaoNecessidade() {
   const OPC = "100px minmax(220px,2fr) minmax(110px,1fr) 80px 100px 150px 290px";
   const ERPC = "minmax(220px,2fr) minmax(110px,1fr) 100px 90px 110px";
   const OKC = "minmax(220px,2fr) minmax(110px,1fr) 100px 100px";
-  const inpMin = (u: UnidadePE, k: string) => (
+  const podeMin = podeFuncao(getUser(), "reposicao.minimos"), podeOp = podeFuncao(getUser(), "reposicao.nova");
+  const inpMin = (u: UnidadePE, k: string) => !podeMin ? <span className="ds-num">{u.minimo || "—"}</span> : (
     <input value={minEdit[k] ?? String(u.minimo || "")} onChange={(e) => setMinEdit((m) => ({ ...m, [k]: e.target.value.replace(/[^\d]/g, "") }))}
       onBlur={(e) => salvarMin(u, e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
       disabled={ocupado === k} inputMode="numeric" placeholder="—"
@@ -167,8 +169,8 @@ export function ProducaoNecessidade() {
                 <span>{o.bloqueado ? <span className="ds-badge ds-paus">Aguardando PCP</span> : <span className="ds-badge ds-prod">Liberada</span>}</span>
                 <span style={{ gap: 6 }}>
                   <button className="ds-btn ds-sm ds-sec" disabled={ocupado === "op:" + o.id} onClick={() => imprimirOp(o)}>PDF</button>
-                  <button className="ds-btn ds-sm ds-out" disabled={ocupado === "op:" + o.id} onClick={() => cancelarOp(o)}>Cancelar</button>
-                  <button className="ds-btn ds-sm ds-out" style={{ color: "var(--ds-red)" }} disabled={ocupado === "op:" + o.id} onClick={() => excluirOp(o)}>Excluir</button>
+                  {podeOp && <button className="ds-btn ds-sm ds-out" disabled={ocupado === "op:" + o.id} onClick={() => cancelarOp(o)}>Cancelar</button>}
+                  {podeOp && <button className="ds-btn ds-sm ds-out" style={{ color: "var(--ds-red)" }} disabled={ocupado === "op:" + o.id} onClick={() => excluirOp(o)}>Excluir</button>}
                 </span>
               </div>
             ))}

@@ -37,7 +37,10 @@ export const CHAVES_FUNCAO = new Set<string>([
   "producao.defeito", "producao.devolver", "producao.prioridade", "producao.desmembrar",
   "producao.revisadora", "producao.historico",
   // Estoque
-  "estoque.entrada", "estoque.saida", "estoque.ajuste", "estoque.aprovar_reposicao",
+  "estoque.entrada", "estoque.saida", "estoque.ajuste", "estoque.aprovar_reposicao", "estoque.criar_reposicao",
+  // Reposição de estoque (uma função por recurso; a tela é a mesma para todos)
+  "reposicao.acompanhar", "reposicao.consultar", "reposicao.minimos", "reposicao.sugestao", "reposicao.nova",
+  "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech",
   // Expedição
   "expedicao.fase", "expedicao.romaneio", "expedicao.etiquetas",
   // Fiscal

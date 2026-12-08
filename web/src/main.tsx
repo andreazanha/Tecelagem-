@@ -243,10 +243,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/preparar-entrada" element={<Protegido page="pedidos"><PreparaEntrada /></Protegido>} />
           <Route path="/estoque-baixa" element={<Navigate to="/" replace />} />{/* tela retirada: a baixa será feita de outra maneira */}
           <Route path="/estoque-syntech" element={<Protegido page="pedidos"><EstoqueSyntech /></Protegido>} />
-          <Route path="/estoque-reposicao" element={<Protegido page="pedidos"><EstoqueReposicao /></Protegido>} />
+          <Route path="/estoque-reposicao" element={<Protegido func="reposicao.consultar"><EstoqueReposicao /></Protegido>} />
           <Route path="/criar-reposicao" element={<Protegido func="estoque.criar_reposicao"><CriarReposicao /></Protegido>} />
           <Route path="/reposicao" element={<Protegido><ReposicaoUnificada /></Protegido>} />
-          <Route path="/precisa-produzir" element={<Protegido page="pedidos"><ProducaoNecessidade /></Protegido>} />
+          <Route path="/precisa-produzir" element={<Protegido func="reposicao.consultar"><ProducaoNecessidade /></Protegido>} />
           <Route path="/diag-syntech" element={<Protegido admin><DiagSyntech /></Protegido>} />
           <Route path="/catalogo" element={<Navigate to="/" replace />} />
           <Route path="/config-loja" element={<Protegido admin><ConfigLoja /></Protegido>} />

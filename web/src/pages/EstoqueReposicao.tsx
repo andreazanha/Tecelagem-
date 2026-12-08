@@ -57,6 +57,8 @@ export function EstoqueReposicao() {
   const [aprovando, setAprovando] = useState(false);
   const [msgA, setMsgA] = useState("");
   const podeAprovar = podeFuncao(getUser(), "estoque.aprovar_reposicao");
+  const podeMin = podeFuncao(getUser(), "reposicao.minimos");   // editar mínimo e ideal
+  const podeSug = podeFuncao(getUser(), "reposicao.sugestao");  // gerar sugestão de reposição
 
   function carregar() {
     setCarregando(true);
@@ -139,7 +141,7 @@ export function EstoqueReposicao() {
       <div className="ds-pagehd">
         <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Necessidade e mínimos</h1></div>
         <span className="ds-sp" />
-        {pecasRepor > 0 && !lote && <button className="ds-btn ds-pri" onClick={gerarSugestao}>Gerar sugestão de reposição</button>}
+        {podeSug && pecasRepor > 0 && !lote && <button className="ds-btn ds-pri" onClick={gerarSugestao}>Gerar sugestão de reposição</button>}
         <button className="ds-btn ds-sm ds-sec" onClick={carregar}>Atualizar</button>
       </div>
 
@@ -228,8 +230,8 @@ export function EstoqueReposicao() {
                       <span className="ds-r ds-num">{u.reservado || "—"}</span>
                       <span className="ds-r ds-num" style={{ fontWeight: 700, color: critico ? "var(--ds-red)" : abaixo ? "var(--ds-orange)" : "var(--ds-green)" }}>{u.disponivel}</span>
                       <span className="ds-r ds-num">{emRepos ? emRepos : "—"}</span>
-                      <span className="ds-r"><NumEdit valor={u.minimo} destaque={abaixo || critico} onSalvar={(n) => salvar(u, "minimo", n)} /></span>
-                      <span className="ds-r"><NumEdit valor={u.ideal} onSalvar={(n) => salvar(u, "ideal", n)} /></span>
+                      <span className="ds-r">{podeMin ? <NumEdit valor={u.minimo} destaque={abaixo || critico} onSalvar={(n) => salvar(u, "minimo", n)} /> : <span className="ds-num">{u.minimo || "—"}</span>}</span>
+                      <span className="ds-r">{podeMin ? <NumEdit valor={u.ideal} onSalvar={(n) => salvar(u, "ideal", n)} /> : <span className="ds-num">{u.ideal || "—"}</span>}</span>
                       <span className="ds-r ds-num" style={{ fontWeight: 700, color: u.necessidade > 0 ? "var(--ds-red)" : "var(--ds-muted)" }}>{u.necessidade > 0 ? u.necessidade : "—"}</span>
                     </div>
                   );

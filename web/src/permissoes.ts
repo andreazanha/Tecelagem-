@@ -35,7 +35,16 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
       { key: "estoque.saida", label: "Dar saída / baixa" },
       { key: "estoque.ajuste", label: "Ajustar estoque" },
       { key: "estoque.aprovar_reposicao", label: "Aprovar reposição (gerar OP)" },
-      { key: "estoque.criar_reposicao", label: "Criar reposição de estoque" },
+      { key: "estoque.criar_reposicao", label: "Reposição: criar reposição (aba Criar reposição)" },
+      { key: "reposicao.acompanhar", label: "Reposição: acompanhar reposições (aba Acompanhar)" },
+      { key: "reposicao.consultar", label: "Reposição: consultar estoque, necessidade e o que precisa produzir" },
+      { key: "reposicao.minimos", label: "Reposição: definir estoque mínimo e ideal" },
+      { key: "reposicao.sugestao", label: "Reposição: gerar sugestão de reposição" },
+      { key: "reposicao.nova", label: "Reposição: nova reposição (ordem de produção do estoque)" },
+      { key: "reposicao.lancar_pronto", label: "Reposição: lançar estoque pronto" },
+      { key: "reposicao.etiquetas", label: "Reposição: imprimir etiquetas de kit" },
+      { key: "reposicao.historico", label: "Reposição: consultar histórico de lançamentos" },
+      { key: "reposicao.syntech", label: "Reposição: administrar a integração com o Syntech (ligar/desligar)" },
     ],
   },
   {
@@ -197,3 +206,9 @@ export const TELAS_POR_MENU: GrupoTelas[] = [
 export const FUNCOES_SENSIVEIS = new Set<string>([
   "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar",
 ]);
+
+// Funções da Reposição de estoque (menu aparece para quem tiver QUALQUER uma; cada aba/botão exige a sua).
+export const FUNCOES_REPOSICAO = [
+  "reposicao.acompanhar", "reposicao.consultar", "reposicao.minimos", "reposicao.sugestao", "reposicao.nova",
+  "estoque.criar_reposicao", "estoque.aprovar_reposicao", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech",
+];

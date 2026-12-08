@@ -1,3 +1,4 @@
+import { FUNCOES_REPOSICAO } from "../permissoes";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
@@ -201,7 +202,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
+interface MenuItem { anyFunc?: string[]; to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -254,7 +255,7 @@ const GRUPOS: MenuGrupo[] = [
       // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
       // REPOSIÇÃO UNIFICADA: uma entrada só, com abas (Acompanhar · Necessidade e mínimos · Criar · Precisa produzir).
       // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram do menu).
-      { to: "/reposicao", icon: "📦", label: "Reposição", page: "pedidos", orFunc: "estoque.criar_reposicao" },
+      { to: "/reposicao", icon: "📦", label: "Reposição", anyFunc: FUNCOES_REPOSICAO },
       // MATÉRIA-PRIMA (antes dentro do PCP): fios + materiais + entrada/saída.
       // MATÉRIA-PRIMA UNIFICADA: uma entrada só, com abas (Estoque de fios · Entrada/Saída · Materiais e compras).
       // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram deste menu).
@@ -346,6 +347,7 @@ const TVS = [
 // apenas para admin — desabilitado, sem 404.
 function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.soon) return !!u?.admin;
+  if (it.anyFunc) return it.anyFunc.some((k) => podeFuncao(u, k)); // vê se tiver QUALQUER função da lista
   if (it.admin) return !!u?.admin;          // só o dono vê (menu Gestão)
   if (it.conferir) return podeConferirLoja(u); // administrador ou função marcada no Acessos
   if (it.orConferir) return pode(u, it.page || "") || podeConferirLoja(u); // vê quem tem a tela OU confere pedidos do catálogo

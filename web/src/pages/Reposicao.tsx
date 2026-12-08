@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
-import { getUser } from "../auth";
+import { getUser, podeFuncao } from "../auth";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34,7 +34,12 @@ export function Reposicao() {
   const [erro, setErro] = useState("");
   const [lista, setLista] = useState<ReposicaoPedido[]>([]);
 
-  const [aba, setAba] = useState<Aba>("lancamento");
+  // Cada recurso depende da SUA função (Gestão › Usuários e acessos); a tela é a mesma para todos.
+  const eu = getUser();
+  const pNova = podeFuncao(eu, "reposicao.nova"), pPronto = podeFuncao(eu, "reposicao.lancar_pronto"), pEtiq = podeFuncao(eu, "reposicao.etiquetas");
+  const pHist = podeFuncao(eu, "reposicao.historico"), pSynt = podeFuncao(eu, "reposicao.syntech"), pCons = podeFuncao(eu, "reposicao.consultar");
+  const abasVis = ([["lancamento", "Aguardando lançamento", pPronto], ["historico", "Histórico", pHist], ["inteligente", "Reposição inteligente", pCons]] as [Aba, string, boolean][]).filter((x) => x[2]);
+  const [aba, setAba] = useState<Aba>((abasVis[0]?.[0] || "lancamento") as Aba);
   const [categoria, setCategoria] = useState("");
   const [busca, setBusca] = useState("");
   const [modeloRef, setModeloRef] = useState<string | null>(null);
@@ -86,7 +91,7 @@ export function Reposicao() {
   const fecharDet = () => { setDetId(null); setDet(null); };
 
   // Interruptor R3 (criar Pedido de Compra no Syntech) — estado ao vivo; só admin liga/desliga.
-  const souAdmin = getUser()?.admin === true;
+  const souAdmin = pSynt; // liga/desliga a integração: função "Administrar a integração com o Syntech"
   const [compraLigado, setCompraLigado] = useState(false);
   async function toggleCompra() {
     const ligar = !compraLigado;
@@ -106,14 +111,15 @@ export function Reposicao() {
 
   const carregarLista = () => api.reposicaoLista().then((r) => setLista(r.lista || [])).catch(() => {});
   useEffect(() => {
-    api.reposicaoCatalogo().then((r) => {
+    if (!(podeFuncao(getUser(), "estoque.criar_reposicao") || pNova || pPronto || pEtiq)) setCarregando(false);
+    else api.reposicaoCatalogo().then((r) => {
       setProdutos(r.produtos || []); setCategorias(r.categorias || []);
       setCategoria((r.categorias || [])[0] || ""); setCarregando(false);
     }).catch(() => { setErro("Não consegui carregar o catálogo do ERP."); setCarregando(false); });
     carregarLista();
     api.reposicaoCompraFlagLer().then((r) => setCompraLigado(!!r.ligado)).catch(() => {});
   }, []);
-  useEffect(() => { if (aba === "lancamento") carregarLanc(); if (aba === "historico") carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (aba === "lancamento" && pPronto) carregarLanc(); if (aba === "historico" && pHist) carregarLotes(); }, [aba]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-atualiza o Histórico enquanto houver lote "Aguardando integração" (a ponte roda a cada ~2 min):
   // assim a situação/número do Pedido de Compra aparece sozinho, sem precisar clicar.
@@ -459,9 +465,9 @@ export function Reposicao() {
       <div className="ds-pagehd">
         <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Reposição de estoque</h1></div>
         <span className="ds-sp" />
-        <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>
-        <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>
-        <button className="ds-btn ds-out" onClick={abrirEtiquetas}><IcoBarras />Etiquetas de kit</button>
+        {pNova && <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>}
+        {pPronto && <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>}
+        {pEtiq && <button className="ds-btn ds-out" onClick={abrirEtiquetas}><IcoBarras />Etiquetas de kit</button>}
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -480,12 +486,12 @@ export function Reposicao() {
       </div>
 
       <div className="ds-tabs2">
-        {([["lancamento", "Aguardando lançamento"], ["historico", "Histórico"], ["inteligente", "Reposição inteligente"]] as [Aba, string][]).map(([a, l]) => (
+        {abasVis.map(([a, l]) => (
           <button key={a} className={"ds-tab2" + (aba === a ? " ds-on" : "")} onClick={() => setAba(a)}>{l}</button>
         ))}
       </div>
 
-      {aba === "historico" ? (
+      {abasVis.length === 0 ? null : aba === "historico" ? (
         <div className="ds-table">
           <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: HIST_COLS }}><span>Lote</span><span>Data</span><span className="ds-r">Peças</span><span>Compra Syntech</span><span>Situação</span></div>
           {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
