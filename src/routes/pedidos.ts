@@ -1150,11 +1150,11 @@ pedidos.get("/:id/classificar", async (c) => {
 // PEDIDOS QUE TÊM KIT — para perguntar junto/separado por pedido (OP que junta vários).
 pedidos.get("/:id/kits-pedidos", async (c) => {
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const modelos = await catalogos(c.env); // catálogo p/ reconhecer pronta entrega por modelo (ex.: Lumi)
   const { results } = await c.env.DB.prepare(
     "SELECT produto, ref, origem, qtd FROM pedido_itens WHERE pedido_id = ?"
@@ -1194,7 +1194,7 @@ pedidos.post("/:id/romaneio-tassel", async (c) => {
       400
     );
 
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
@@ -1242,7 +1242,7 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
   const modelos = await catalogos(c.env);
   const cl = classificar(itens, modelos);
 
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados do cliente (razão social, CNPJ, CEP, cidade/UF) para o cabeçalho da OP.
   const cli = ped.cliente_id
     ? await c.env.DB.prepare(
@@ -1446,7 +1446,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados completos do cliente (cadastro) pro cabeçalho do Espelho do Pedido.
   const cli = ped.cliente_id
     ? await c.env.DB.prepare(
@@ -1522,7 +1522,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   ).bind(id).all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
   const modelos = await catalogos(c.env);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const partesDe = async (sub: (ItemBase & { origem_cliente?: string | null })[], numero: string, cliente: string): Promise<Uint8Array[]> => {
     const cl = classificar(sub, modelos);
     // SÓ a produção da tecelagem (o que vai ser tecido). A PRONTA ENTREGA NÃO passa pela tecelagem
@@ -1569,7 +1569,7 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
   if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
   const temProd = itens.some((it) => !ehKit(it, modelos)); // misto? (tem item de produção além do kit)
   const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum, temProd);
@@ -1617,10 +1617,10 @@ function tipoInfo(tipo: string): { nome: string; suf: string } | null {
 }
 pedidos.get("/:id/pdfs", async (c) => {
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
-  const baseNum = ped?.codigo_pai || ped?.numero_erp || id.slice(0, 8);
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
+  const baseNum = ped?.codigo_pai || ped?.producao_numero || ped?.numero_erp || id.slice(0, 8);
   const list = await c.env.BUCKET.list({ prefix: `pedidos/${id}/` });
   const tipos = new Set(
     list.objects
@@ -1651,10 +1651,10 @@ pedidos.get("/:id/pdf/:tipo", async (c) => {
   const tipo = c.req.param("tipo");
   const obj = await c.env.BUCKET.get(`pedidos/${id}/${tipo}.pdf`);
   if (!obj) return c.json({ error: "PDF não gerado" }, 404);
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
-  const baseNum = ped?.codigo_pai || ped?.numero_erp || id.slice(0, 8);
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
+  const baseNum = ped?.codigo_pai || ped?.producao_numero || ped?.numero_erp || id.slice(0, 8);
   const nome = codigoParte(baseNum, tipoInfo(tipo)?.suf ?? "");
   return new Response(obj.body, {
     headers: {
@@ -1680,7 +1680,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
 
   const modelos = await catalogos(c.env);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
