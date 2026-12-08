@@ -170,23 +170,32 @@ visibilidade.post("/desagrupar", async (c) => {
 // ─────────── EDIÇÃO LIMITADA: o Master decide quando entra no catálogo ───────────
 const ehED = (ref: string) => /^ED\d/i.test(String(ref || "").trim());
 async function modelosED(env: Env) {
-  const prods = ((await env.DB.prepare("SELECT ref, nome, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
+  const prods = ((await env.DB.prepare("SELECT ref, nome, classe, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; classe: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
   const agr = await carregarAgrupa(env);
-  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string> }>();
+  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string>; detalhe: { ref: string; nome: string; classe: string; tamanhos: string[] }[] }>();
   for (const p of prods) {
     const k = agr.get(baseDoRef(p.ref))?.modelo ?? modeloDe(p.ref);
-    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>() };
+    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>(), detalhe: [] };
     x.refs.push(p.ref);
+    const tamsDoCodigo: string[] = [];
+    try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) tamsDoCodigo.push(md); } } catch { /* sem tamanhos */ }
+    x.detalhe.push({ ref: p.ref.trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || "").trim(), tamanhos: tamsDoCodigo });
     const nm = limpaNome(String(p.nome || "")).trim(); if (nm && (!x.nome || nm.length < x.nome.length)) x.nome = nm;
     try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) x.tamanhos.add(md); } } catch { /* sem tamanhos */ }
     m.set(k, x);
   }
   return m;
 }
+async function descontosED(env: Env): Promise<Record<string, number>> {
+  const v = (await env.DB.prepare("SELECT valor FROM config WHERE chave='desc_el_modelo'").first<{ valor: string | null }>().catch(() => null))?.valor || "{}";
+  try { const o = JSON.parse(v); return o && typeof o === "object" ? (o as Record<string, number>) : {}; } catch { return {}; }
+}
 visibilidade.get("/edicao-limitada", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   await promoverEdAgendados(c.env);
   const mapa = await modelosED(c.env);
+  const descM = await descontosED(c.env);
+  const descGeral = Math.max(0, Math.min(90, Math.round(Number((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='desc_el_pct'").first<{ valor: string | null }>().catch(() => null))?.valor) || 0)));
   const lib = new Map(((await c.env.DB.prepare("SELECT ref, liberado_em, liberado_por FROM catalogo_liberado_ref WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*'").all<{ ref: string; liberado_em: string | null; liberado_por: string | null }>()).results || []).map((r) => [r.ref, r]));
   const dec = new Map(((await c.env.DB.prepare("SELECT ref, estado, entra_em, por, em FROM catalogo_ed").all<{ ref: string; estado: string; entra_em: string | null; por: string | null; em: string | null }>()).results || []).map((r) => [r.ref, r]));
   const est = (await c.env.DB.prepare("SELECT ref, SUM(saldo) AS s FROM erp_estoque WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*' GROUP BY ref").all<{ ref: string; s: number }>().catch(() => ({ results: [] as { ref: string; s: number }[] }))).results || [];
@@ -203,11 +212,30 @@ visibilidade.get("/edicao-limitada", async (c) => {
     // estoque: capa e almofada ED são a mesma peça (controle pela CAPA) — soma só a capa quando existir
     const capas = x.refs.filter((r) => /C$/i.test(r.trim()));
     const baseEst = capas.length ? x.refs.filter((r) => !/A$/i.test(r.trim())) : x.refs;
-    return { modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
+    const dm = x.refs.map((r) => descM[r.trim().toUpperCase()]).find((n) => typeof n === "number");
+    return { desconto: typeof dm === "number" ? dm : null, modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), detalhe: x.detalhe.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true })), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
       foto_propria: x.refs.some((r) => fotos.some((f) => r.trim().toUpperCase().startsWith(f))), estado, parcial: liberados.length > 0 && liberados.length < x.refs.length,
       entra_em: estado === "programado" ? prog?.entra_em || null : null, quem: /^migracao/.test(quem) ? "" : quem };
   }).sort((a, z) => a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
-  return c.json({ itens });
+  return c.json({ itens, desconto_geral: descGeral });
+});
+// DESCONTO POR MODELO da Edição Limitada. pct = número 0–90 (0 = sem desconto) ou null/"" (volta a valer o desconto geral). Só Master.
+visibilidade.post("/edicao-limitada/desconto", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelos?: string[]; pct?: number | string | null }>().catch(() => ({} as { modelos?: string[]; pct?: number | string | null }));
+  const vazio = b.pct === null || b.pct === undefined || String(b.pct).trim() === "";
+  const pct = vazio ? null : Number(String(b.pct).replace(",", "."));
+  if (!vazio && (!Number.isFinite(pct as number) || (pct as number) < 0 || (pct as number) > 90)) return c.json({ error: "pct_invalido", msg: "Informe um desconto de 0 a 90%." }, 400);
+  const mapa = await modelosED(c.env);
+  const atual = await descontosED(c.env);
+  let n = 0;
+  for (const mod of (Array.isArray(b.modelos) ? b.modelos : []).slice(0, 500)) {
+    const x = mapa.get(String(mod)); if (!x) continue; n++;
+    for (const ref of x.refs) { const k = ref.trim().toUpperCase(); if (pct === null) delete atual[k]; else atual[k] = Math.round(pct as number); }
+  }
+  if (!n) return c.json({ error: "nenhum_modelo" }, 400);
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('desc_el_modelo', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(atual)).run();
+  return c.json({ ok: true, n });
 });
 visibilidade.post("/edicao-limitada/acao", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;

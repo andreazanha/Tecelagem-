@@ -2165,7 +2165,8 @@ export const api = {
   centralProgSalvar: (m: string, tamanho: string, dados: CentralProgTamanho["dados"]) =>
     fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, dados }) }).then((r) => j<{ ok: boolean }>(r)),
   centralProgFoto: (m: string, tamanho: string, file: File) => { const f = new FormData(); f.append("file", file); f.append("tamanho", tamanho); return fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao/foto", { method: "POST", body: f }).then((r) => j<{ ok: boolean; foto: string }>(r)); },
-  catalogoED: () => fetch("/api/visibilidade/edicao-limitada", { headers: authHeaders() }).then((r) => j<{ itens: ModeloED[] }>(r)),
+  catalogoED: () => fetch("/api/visibilidade/edicao-limitada", { headers: authHeaders() }).then((r) => j<{ itens: ModeloED[]; desconto_geral?: number }>(r)),
+  catalogoEDDesconto: (body: { modelos: string[]; pct: number | string | null }) => fetch("/api/visibilidade/edicao-limitada/desconto", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) }).then((r) => j<{ ok: boolean; n: number }>(r)),
   carteiraRegras: () => fetch(`/api/visibilidade/carteira-regras`).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
   carteiraRegrasSalvar: (b: { diasRecente: number; mesesJanela: number; minRecorrente: number }) => jsonPost("/api/visibilidade/carteira-regras", b).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
   catalogoEDAcao: (b: { modelos: string[]; acao: "publicar" | "programar" | "aguardar" | "retirar"; data?: string; hora?: string }) =>
@@ -2591,7 +2592,7 @@ export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number 
 export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
 export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
-export type ModeloED = { modelo: string; nome: string; refs: string[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
+export type ModeloED = { desconto?: number | null; modelo: string; nome: string; refs: string[]; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
 export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
 
 export type CentralFichaLinha = { insumo_id: string | null; nome: string; tipo: string; qtd_por_unidade: number; unidade: string; observacao: string };
