@@ -8,6 +8,7 @@ import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
 import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
+import { verPdf } from "../ds/pdfView";
 
 const brl = (v: number | null | undefined) => "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // O banco guarda os horários em UTC ("YYYY-MM-DD HH:MM:SS"). Aqui vira horário de Brasília.
@@ -38,7 +39,9 @@ function noSyntech(p: LojaPedido): string {
   const n = String(p.erp_canc || "").toUpperCase() === "S" ? 5 : Number(p.erp_status);
   return "nº " + p.erp_numero + (p.erp_status == null && n !== 5 ? "" : " · " + (NOMES[n] || "status " + n));
 }
-const COLS = "40px 142px minmax(170px,1.4fr) minmax(130px,1fr) 70px 120px minmax(190px,1.5fr) 150px";
+const COLS = "40px 142px minmax(170px,1.4fr) minmax(130px,1fr) 70px 120px 104px minmax(190px,1.5fr) 150px";
+// Data de entrega pedida (AAAA-MM-DD) → DD/MM/AAAA; sem data fica "—".
+const dataBr = (d?: string | null) => { const m = String(d || "").match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
 
 export function LojaPedidos() {
   const [pedidos, setPedidos] = useState<LojaPedido[] | null>(null);
@@ -98,6 +101,11 @@ export function LojaPedidos() {
     try { await fn(); carregar(); } catch (e) { dialog.erro("Pedidos do catálogo", (e as Error).message || "Não consegui concluir."); }
     finally { setAgindo(false); }
   }
+  // Reabre o PDF do pedido (a qualquer momento) para imprimir ou salvar: ficha de produção ou cópia do cliente.
+  const abrirPdf = async (x: LojaPedido, tipo: "producao" | "cliente") => {
+    try { verPdf(tipo === "producao" ? await api.pdfProducao(x.id) : await api.pdfCliente(x.id), `${tipo}-${x.producao_numero || x.erp_numero || x.id.slice(0, 8)}.pdf`); }
+    catch (e) { dialog.erro(tipo === "producao" ? "Ficha de produção" : "Cópia do cliente", (e as Error).message || "Não consegui gerar o PDF."); }
+  };
   const confirmar = async (titulo: string, texto: string, okLabel: string, fn: () => Promise<unknown>, perigo = false) => { if (await dialog.confirmar({ titulo, texto, okLabel, perigo })) await agir(fn); };
 
   const g = p ? grupoDe(p) : null;
@@ -140,9 +148,9 @@ export function LojaPedidos() {
 
       <div className="ds-table ds-fx-tab">
         <div className="ds-fx-scroll">
-          <div style={{ minWidth: 1080 }}>
+          <div style={{ minWidth: 1190 }}>
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: COLS }}>
-              <span /><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Situação</span><span>Syntech</span>
+              <span /><span>Recebido</span><span>Cliente</span><span>Representante</span><span className="ds-r">Peças</span><span className="ds-r">Total</span><span>Entrega</span><span>Situação</span><span>Syntech</span>
             </div>
             {!pedidos ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div> : !linhas.length ? <div className="ds-muted" style={{ padding: "22px 16px" }}>{todos.length ? "Nenhum pedido com esses filtros." : "Nenhum pedido do catálogo."}</div> : linhas.map((x, i) => {
               const gx = grupoDe(x), on = marcados.includes(x.id);
@@ -156,6 +164,7 @@ export function LojaPedidos() {
                   <span>{x.vendedor || "Cliente direto"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{x.pecas ?? "—"}</span>
                   <span className="ds-r ds-num">{brl(x.valor_total)}</span>
+                  <span className="ds-num">{dataBr(x.data_entrega)}</span>
                   <span className="ds-dt-cli"><span className={"ds-badge " + (x.producao_id ? "ds-paus" : BADGE[gx])}>{x.producao_id ? "Aprovado · falta enviar" : ROTULO[gx]}{x.producao_numero ? " · " + x.producao_numero : ""}</span>{nota ? <span className="ds-cs" title={nota} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>{nota}</span> : null}</span>
                   <span className="ds-num">{noSyntech(x)}</span>
                 </div>
@@ -167,6 +176,8 @@ export function LojaPedidos() {
           <span className="ds-ai">{p ? <><b>{p.cliente_nome}</b> · <span className="ds-num">{p.pecas} peças</span></> : marcadosPed.length > 1 ? <><b>{marcadosPed.length} pedidos</b> · <span className="ds-num">{marcadosPed.reduce((t, x) => t + (Number(x.pecas) || 0), 0)} peças</span></> : "Selecione um pedido"}</span>
           <span className="ds-sp" />
           <button className="ds-btn ds-sec" disabled={!p} onClick={() => p && abrirItens(p)}>Ver itens</button>
+          <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da ficha de produção para imprimir ou salvar" onClick={() => p && abrirPdf(p, "producao")}>PDF produção</button>
+          <button className="ds-btn ds-sec" disabled={!p} title="Abre o PDF da cópia do cliente para imprimir ou salvar" onClick={() => p && abrirPdf(p, "cliente")}>PDF cliente</button>
           {p?.devolvido_motivo
             ? <button className="ds-btn ds-sec" disabled={agindo} onClick={() => confirmar("Trazer o pedido de volta?", `Ele volta como estava e ${p.vendedor || "o representante"} não ajusta mais.`, "Trazer de volta", () => api.lojaDesfazerDevolucao(p.id))}>Trazer de volta</button>
             : <button className="ds-btn ds-out" disabled={!podeDevolver || agindo} onClick={() => p && setDevolvendo(p)}>Devolver ao representante</button>}

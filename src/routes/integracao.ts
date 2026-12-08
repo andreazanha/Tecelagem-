@@ -4421,7 +4421,7 @@ integracao.get("/loja-pedidos", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, p.created_at,
             COALESCE(p.erp_sync_status,'pendente') AS erp_sync_status, COALESCE(p.erp_liberado,0) AS erp_liberado,
-            COALESCE(p.vendedor,'') AS vendedor,
+            COALESCE(p.vendedor,'') AS vendedor, COALESCE(p.data_entrega,'') AS data_entrega,
             p.erp_numero, p.erp_sync_erro, p.erp_status, p.erp_canc, p.erp_status_em,
             (SELECT COUNT(*) FROM pedido_itens WHERE pedido_id=p.id) AS itens,
             (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
