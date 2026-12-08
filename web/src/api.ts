@@ -1584,6 +1584,8 @@ export const api = {
   // Lista enxuta de usuários (id+nome) p/ o seletor "quem recebe o aviso" na config da loja.
   usuariosBasico: () => fetch("/api/integracao/usuarios-basico").then((r) => j<{ usuarios: { id: string; nome: string; usuario: string; admin: boolean }[] }>(r)),
   // ETAPA 7 — reservas protegidas (recebidas no Syntech) + conferência manual
+  // Consulta (só leitura, só Master): quem segura cada peça reservada.
+  reservasEstoque: () => fetch("/api/reservas"),
   reservasProtegidas: () => fetch("/api/integracao/reservas-protegidas").then((r) => j<{ agora: string; reservas: ReservaProtegida[] }>(r)),
   reservaLiberar: (pedido_id: string, motivo: string) => jsonPost("/api/integracao/reserva-liberar", { pedido_id, motivo }).then((r) => j<{ ok?: boolean; liberadas?: number; error?: string; msg?: string }>(r)),
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
