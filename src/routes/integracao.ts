@@ -2478,6 +2478,33 @@ integracao.post("/diag-estoque", async (c) => {
 });
 // Diagnóstico da ORDEM DE PRODUÇÃO (OP) do Syntech: tabelas/colunas/procedures/geradores
 // de produção + amostra das OPs mais novas (pra mapear a OP criada lá). Lido via GET /diag?pedido=producao.
+// Diagnóstico FINANCEIRO/FISCAL do Syntech (SÓ LEITURA, feito pela ponte uma vez): colunas, chaves, contagens,
+// linhas de exemplo e o caminho pedido → nota → NF-e → títulos → baixas. Contém dados de clientes e valores:
+// o POST exige o token da ponte e a leitura (GET /diag-financeiro) é SÓ do admin (ou do token da ponte).
+integracao.post("/diag-financeiro", async (c) => {
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
+  const txt = await c.req.text();
+  await c.env.DB.prepare(
+    "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_financeiro', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
+  ).bind(txt.slice(0, 900000)).run();
+  return c.json({ ok: true, bytes: txt.length });
+});
+integracao.get("/diag-financeiro", async (c) => {
+  const rec = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, rec)) {
+    const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+    if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin lê o diagnóstico financeiro." }, 403);
+  }
+  const r = await c.env.DB.prepare("SELECT valor, atualizado_em FROM config WHERE chave='erp_diag_financeiro'").first<{ valor: string | null; atualizado_em: string | null }>();
+  if (!r || !r.valor) return c.json({ vazio: true, msg: "A ponte ainda não mandou o diagnóstico financeiro." });
+  let d: Record<string, unknown> = {};
+  try { d = JSON.parse(r.valor); } catch { return c.json({ erro: "ilegivel" }); }
+  const parte = (c.req.query("parte") || "").trim();
+  if (!parte) return c.json({ quando: r.atualizado_em, versao: d.versao, partes: Object.keys(d), tabelas: Object.keys((d.tabelas as object) || {}) });
+  if (parte === "tabela") { const t = (c.req.query("nome") || "").toUpperCase(); return c.json({ tabela: t, dados: (d.tabelas as Record<string, unknown>)?.[t] ?? null, chaves: (d.chaves as Record<string, unknown>)?.[t] ?? null }); }
+  return c.json({ [parte]: d[parte] ?? null });
+});
 integracao.post("/diag-producao", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
