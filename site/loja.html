@@ -3550,7 +3550,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id); });
     fichaDesenhar();
     var eu=FICHA;
-    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.f=res.j; else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
+    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.f=res.j; var ccf=cliPorId(id); if(ccf){ if(res.j.cnpj) ccf.cnpj=res.j.cnpj; if(res.j.codigo_erp) ccf.codigo_erp=res.j.codigo_erp; } } else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
     jget("/api/loja/rep-cliente-historico?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.h=res.j; else eu.erroH=res.j.msg||"Não consegui carregar o histórico agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroH="Sem conexão. Tente de novo."; fichaDesenhar(); });
   };
   function fcIt(k,v,cls,syn){ return '<div class="fc-it'+(cls?' '+cls:'')+'"><span class="fc-k">'+k+(syn?SYN_SVG:'')+'</span><span class="fc-v'+(v?'':' vz')+'">'+(v?esc(v):'Não informado')+'</span></div>'; }
@@ -3957,9 +3957,21 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   window.__repCliente=function(id){
     var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
     if(!cli) return;
-    if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
-    if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
-    iniciarPedidoRep(cli);
+    function seguir(){
+      if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
+      if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
+      iniciarPedidoRep(cli);
+    }
+    // A lista de clientes é carregada só quando a página abre: se o Syntech já completou o CNPJ/código depois disso, a lista ficou velha.
+    // Antes de montar o pedido (e só se faltar algo), busca o cadastro ATUAL desse cliente.
+    if(String(cli.cnpj||"").replace(/\D/g,"").length<11 || !cli.codigo_erp){
+      jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){
+        if(res.ok&&res.j.ok){ if(res.j.cnpj) cli.cnpj=res.j.cnpj; if(res.j.codigo_erp){ cli.codigo_erp=res.j.codigo_erp; } if(res.j.liberado!=null) cli.liberado=!!res.j.liberado; if(res.j.bloqueado!=null) cli.bloqueado=!!res.j.bloqueado; }
+        seguir();
+      }).catch(seguir);
+      return;
+    }
+    seguir();
   };
   // Topo do catálogo com o representante logado: o nome de quem está atendendo em cima, o cliente embaixo.
   function saudRep(linha){
