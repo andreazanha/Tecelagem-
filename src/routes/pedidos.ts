@@ -27,7 +27,8 @@ import {
 } from "../classificar";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
-import { fotosProdutoDoPedido } from "../catalogo-fotos";
+import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
+import { gerarDocSite } from "./integracao";
 import { capacidades } from "../central-perm";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
 import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
@@ -1484,6 +1485,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
       const infoOrg: PedidoInfo = { ...info, numero: org, pedidos: "", cliente: cliOrg };
       const coresOrg = await coresParaPdf(c.env, coresUsadas(sub));
       const fotosOrg = await fotosProdutoDoPedido(c.env, blocosOrg.map((b) => b.modelo));
+      if (blocosOrg.some((b) => !fotosOrg[(b.modelo || "").toUpperCase().trim()])) await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocosOrg, fotosOrg);
       partes.push(await gerarPdfCliente(infoOrg, blocosOrg, coresOrg, fotosOrg));
     }
     const pdf = await mergePdfs(partes);
@@ -1491,6 +1493,10 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   }
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
   const fotosProduto = await fotosProdutoDoPedido(c.env, blocos.map((b) => b.modelo));
+  // Foto que o cadastro antigo não tem: busca no catálogo atual da loja (fotos do painel, galeria e Syntech), igual ao PDF do portal.
+  if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
+    await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
+  }
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   return new Response(bytes, {
     headers: {
