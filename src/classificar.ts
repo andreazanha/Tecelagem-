@@ -89,6 +89,19 @@ const TAMANHO_PADRAO: Record<string, string> = {
   "90X200": "Manta",
   "120X180": "Manta",
 };
+// Ficha de produção: produto no formato "TRICOT PESEIRA 70X2.60 CM ..." (o Syntech manda o tamanho só como "UN").
+// Sem isso, peseira e almofada da mesma cor caíam numa linha só ("UN — 45 peças"). Só vale para a ficha.
+function tipoDoNome(produto: string): string {
+  const m = (produto || "").toUpperCase().match(/(?:^|[^A-Z])(PESEIRA|MANTA|ALMOFADA|ALM|CAPA)(?![A-Z])/);
+  if (!m) return "";
+  return m[1] === "PESEIRA" ? "Peseira" : m[1] === "MANTA" ? "Manta" : m[1] === "CAPA" ? "Capa" : "Almofada";
+}
+function medidaDaFicha(tamanho: string | null | undefined, produto: string): string {
+  const t = (tamanho || "").trim();
+  if (/[0-9] *[xX] *[0-9]/.test(t)) return t;
+  const m = (produto || "").match(/([0-9]+(?:[.,][0-9]+)?) *[xX] *([0-9]+(?:[.,][0-9]+)?)/);
+  return m ? `${m[1]}X${m[2]}`.toUpperCase() : (t || "—");
+}
 export function tipoDe(produto: string, tamanho?: string | null): string {
   const m = produto.trim().match(/^(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\b/i);
   if (m) {
@@ -258,7 +271,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const modelo = info?.nome || modeloDe(it.produto);
     // Para KIT a linha mostra a COMPOSIÇÃO (peseira/manta + almofada/capa); para os demais, o tipo.
     const kit = ehKit(it, cat);
-    const tipo = kit ? "" : tipoDe(it.produto, it.tamanho);
+    const tipo = kit ? "" : (tipoDe(it.produto, it.tamanho) || tipoDoNome(it.produto));
     const tassel = !kit && tasseisPorPeca(it, cat) > 0; // peça com e sem tassel ficam em linhas separadas
     // código do MODELO (cadastro) — ignora a grade do ERP quando o modelo é conhecido;
     // assim os produtos do mesmo modelo/cor ficam num bloco só (ex.: Aspen Almofada + Manta).
@@ -285,7 +298,7 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     }
     const tamanho = kit
       ? composicaoKit(it.produto, (it.tamanho || "").trim())
-      : (it.tamanho || "—").trim() || "—";
+      : medidaDaFicha(it.tamanho, it.produto);
     const sk = `${tipo}|${tamanho}|${tassel}`;
     const idxMap = sizeIdx.get(key)!;
     const valor = Number(it.valor_unit) || 0;
