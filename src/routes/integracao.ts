@@ -486,6 +486,8 @@ integracao.post("/carteira-codigos", async (c) => {
 //   • se NÃO existe: CRIA o cliente marcado origem='syntech' (é o selo "veio do Syntech").
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
 type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string };
+// Se a sincronização de clientes quebrar, devolve o MOTIVO (a ponte grava no log) em vez de um "Internal Server Error" mudo.
+integracao.use("/clientes-sync", async (c, next) => { await next(); if (c.error) return c.json({ error: "falha_clientes_sync", msg: String(c.error.message || c.error).slice(0, 300) }, 500); });
 integracao.post("/clientes-sync", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
@@ -495,10 +497,21 @@ integracao.post("/clientes-sync", async (c) => {
   const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
   const txt = (v: unknown) => String(v ?? "").trim();
   // índice dos clientes atuais (por código e por CNPJ) — pra casar sem varrer a tabela por linha
-  type CliRow = { id: string; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
-  const todos = (await c.env.DB.prepare("SELECT id, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
+  type CliRow = { id: string; nome?: string | null; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
+  const todos = (await c.env.DB.prepare("SELECT id, nome, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
   const porCnpj = new Map<string, CliRow>(), porCod = new Map<string, CliRow>();
   for (const cli of todos) { const d = soDig(cli.cnpj); if (d.length >= 11) porCnpj.set(d, cli); if (cli.codigo_erp) porCod.set(cli.codigo_erp.trim(), cli); }
+  // Cadastro antigo (planilha) SEM CNPJ e SEM código: só dá para ligar ao Syntech pelo NOME exato, e só quando é o único com esse nome
+  // (senão cria um duplicado). Nome normalizado (sem acento/caixa/pontuação).
+  const nomeChave = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+  const porNomeSemDoc = new Map<string, CliRow | null>();
+  for (const cli of todos) {
+    if (soDig(cli.cnpj).length >= 11 || cli.codigo_erp) continue;
+    const k = nomeChave(cli.nome); if (!k) continue;
+    porNomeSemDoc.set(k, porNomeSemDoc.has(k) ? null : cli);   // null = nome repetido → ambíguo, não liga
+  }
+  const nomesNoSyntech = new Map<string, number>();
+  for (const r of lista) { const k = nomeChave(txt(r.nome) || txt(r.razao)); if (k) nomesNoSyntech.set(k, (nomesNoSyntech.get(k) || 0) + 1); }
   // Documentos dos REPRESENTANTES: quem é rep NÃO entra como cliente (mesmo que exista no Syntech).
   const repDocs = new Set<string>();
   try {
@@ -517,7 +530,9 @@ integracao.post("/clientes-sync", async (c) => {
     const guia = txt(r.guia);
     const fone = soDig(r.fone) || soDig(r.telefone);
     const wpp = soDig(r.celular) || soDig(r.whatsapp) || fone;      // WhatsApp preferido = celular
-    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined);
+    const kNome = nomeChave(nome);
+    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined)
+      || ((cod || cnpjD.length >= 11) && nomesNoSyntech.get(kNome) === 1 ? (porNomeSemDoc.get(kNome) || undefined) : undefined);
     if (alvo) {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
@@ -528,6 +543,8 @@ integracao.post("/clientes-sync", async (c) => {
       if (ganhouRep) { sets.push("rep_codigo=?"); binds.push(guia); }
       if (!soDig(alvo.whatsapp) && wpp) { sets.push("whatsapp=?"); binds.push(wpp); }
       if (!soDig(alvo.telefone) && fone) { sets.push("telefone=?"); binds.push(fone); }
+      // CNPJ/CPF vazio no sistema → preenche com o do Syntech (o pedido da loja exige CNPJ). Nunca troca um que já existe.
+      if (soDig(alvo.cnpj).length < 11 && cnpjD.length >= 11 && !porCnpj.has(cnpjD)) { sets.push("cnpj=?"); binds.push(cnpjD); porCnpj.set(cnpjD, alvo); }
       // Ao ganhar código do Syntech ou representante, o cliente é real → APROVA (menos se recusado).
       if (ganhouCodigo || ganhouRep) sets.push("loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END");
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
@@ -540,9 +557,20 @@ integracao.post("/clientes-sync", async (c) => {
     }
   }
   let aplicados = 0;
-  for (let i = 0; i < stmts.length; i += 50) { const res = await c.env.DB.batch(stmts.slice(i, i + 50)); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+  const falhas: string[] = [];
+  for (let i = 0; i < stmts.length; i += 50) {
+    const parte = stmts.slice(i, i + 50);
+    try { const res = await c.env.DB.batch(parte); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+    catch {
+      // um registro ruim derrubava o lote todo (500) e ninguém mais era atualizado: tenta um a um e pula só o que falha
+      for (const st of parte) {
+        try { const x = await st.run(); aplicados += (x.meta?.changes ?? 0); }
+        catch (e) { if (falhas.length < 5) falhas.push(String((e as Error)?.message || e).slice(0, 120)); }
+      }
+    }
+  }
   const totSyntech = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE origem='syntech'").first<{ n: number }>().catch(() => null);
-  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0 });
+  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0, ...(falhas.length ? { falhas } : {}) });
 });
 
 // ── HISTÓRICO DE VENDAS FATURADAS (a ponte só LÊ no Syntech e manda o espelho pra cá) ──
