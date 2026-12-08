@@ -1816,7 +1816,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // ESTOQUE LIMITADO = SÓ por CÓDIGO: KT (kit) ou ED (edição limitada). Qualquer outro produto é
   // SOB ENCOMENDA (ilimitado): NÃO checa, NÃO reserva, NÃO bloqueia por estoque. NÃO usar
   // pronta_entrega (que vem do NOME do grupo do Syntech) pra decidir limite. Ver CLAUDE.md §3.2.
-  function temLimiteEstoque(p){ return !!(p && (p._kit || p._edicao_limitada)); }
+  function temLimiteEstoque(p){ return !!(p && (p._kit || p._edicao_limitada || p._estoque_limitado)); }
   // Item do CARRINHO é limitado (KT/ED)? usa a marca gravada no add; fallback pelo prefixo do cód.
   function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED)/i.test(String(it.cod||"")))); }
   // só filtra se for KT/ED E houver dados de estoque (senão não esconde nada)
