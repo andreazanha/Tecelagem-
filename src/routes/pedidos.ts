@@ -471,7 +471,7 @@ pedidos.get("/etiquetas", async (c) => {
   if (!ids.length) return c.json([]);
   const ph = ids.map(() => "?").join(",");
   const { results } = await c.env.DB.prepare(
-    `SELECT i.pedido_id AS pedido_id, p.numero_erp AS pedido, p.cliente_nome AS cliente,
+    `SELECT i.pedido_id AS pedido_id, p.numero_erp AS pedido, p.cliente_nome AS cliente, p.cliente_cnpj AS doc,
             i.produto AS modelo, i.tamanho, i.cor_grade AS cor, i.qtd, m.composicao AS composicao,
             i.ref AS ref, COALESCE(i.kit, 0) AS kit
        FROM pedido_itens i

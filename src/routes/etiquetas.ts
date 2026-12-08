@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { usuarioLogado } from "../sessao";
 
 // Estoque das etiquetas de colar (por produto + tamanho + cor).
 export const etiquetas = new Hono<{ Bindings: Env }>();
@@ -77,4 +78,121 @@ etiquetas.post("/presets", async (c) => {
 etiquetas.delete("/presets/:nome", async (c) => {
   await c.env.DB.prepare("DELETE FROM etiqueta_presets WHERE nome = ?").bind(c.req.param("nome")).run();
   return c.json({ ok: true });
+});
+
+
+// ── ETIQUETA DE COMPOSIÇÃO (costurar na peça): marcas/logotipos + modelo de linhas ─────────────────────────
+// Big Tricot é fixa (web/public/logo-bigtricot.png); as marcas de clientes (private label) ficam em etiqueta_marca
+// com o logo ORIGINAL no R2. Só admin cadastra/troca. O preto-e-branco da térmica é feito no navegador (limiar).
+const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
+const ehAdmin = async (c: { env: Env; req: unknown }) => { const u = await usuarioLogado(c.env, c as never); return !!u?.admin; };
+
+etiquetas.get("/marcas", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj FROM etiqueta_marca ORDER BY nome").all<{ id: string; nome: string; cliente_doc: string | null; cliente_nome: string | null; logo_key: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null }>();
+  return c.json([
+    { id: "bigtricot", nome: "Big Tricot", padrao: true, cliente_doc: null, cliente_nome: null, logo: "/logo-bigtricot.png", limiar: 140, fornecedor_razao: null, fornecedor_cnpj: null },
+    ...(results || []).map((m) => ({ id: m.id, nome: m.nome, padrao: false, cliente_doc: m.cliente_doc, cliente_nome: m.cliente_nome, logo: m.logo_key ? "/api/etiquetas/marcas/" + m.id + "/logo" : null, limiar: Number(m.limiar) || 140, fornecedor_razao: m.fornecedor_razao, fornecedor_cnpj: m.fornecedor_cnpj })),
+  ]);
+});
+
+etiquetas.get("/marcas/:id/logo", async (c) => {
+  const r = await c.env.DB.prepare("SELECT logo_key FROM etiqueta_marca WHERE id=?").bind(c.req.param("id")).first<{ logo_key: string | null }>();
+  if (!r?.logo_key) return c.notFound();
+  const obj = await c.env.BUCKET.get(r.logo_key);
+  if (!obj) return c.notFound();
+  return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType || "image/png", "Cache-Control": "private, max-age=300" } });
+});
+
+// Cadastra ou troca uma marca (multipart: nome, cliente_doc?, cliente_nome?, limiar?, id? para trocar, file? imagem).
+etiquetas.post("/marcas", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin", msg: "Só o administrador cadastra marcas." }, 403);
+  const form = await c.req.formData().catch(() => null);
+  if (!form) return c.json({ error: "form_invalido" }, 400);
+  const nome = String(form.get("nome") || "").trim().slice(0, 60);
+  if (!nome) return c.json({ error: "nome_obrigatorio", msg: "Dê um nome à marca." }, 400);
+  const idIn = String(form.get("id") || "").trim();
+  if (idIn === "bigtricot") return c.json({ error: "fixa", msg: "A marca Big Tricot é fixa." }, 400);
+  const doc = soDig(form.get("cliente_doc")).slice(0, 14) || null;
+  const cli = String(form.get("cliente_nome") || "").trim().slice(0, 120) || null;
+  const frz = String(form.get("fornecedor_razao") || "").trim().slice(0, 120) || null;
+  const fcn = soDig(form.get("fornecedor_cnpj")).slice(0, 14) || null;
+  const lim = Math.min(250, Math.max(30, Math.round(Number(form.get("limiar")) || 140)));
+  const file = form.get("file") as unknown as { size: number; type: string; arrayBuffer: () => Promise<ArrayBuffer> } | null;
+  const antes = idIn ? await c.env.DB.prepare("SELECT logo_key FROM etiqueta_marca WHERE id=?").bind(idIn).first<{ logo_key: string | null }>() : null;
+  if (idIn && !antes) return c.json({ error: "nao_encontrada" }, 404);
+  let key = antes?.logo_key || null;
+  if (file && typeof file.arrayBuffer === "function" && file.size > 0) {
+    if (file.size > 5 * 1024 * 1024) return c.json({ error: "arquivo_grande", msg: "Logo de até 5 MB." }, 413);
+    const ct = file.type || "image/png";
+    if (!/^image\/(png|jpe?g|webp)$/i.test(ct)) return c.json({ error: "so_imagem", msg: "Use PNG, JPG ou WebP." }, 400);
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    key = "etiqueta-marca/" + crypto.randomUUID() + "." + ext;
+    await c.env.BUCKET.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
+    if (antes?.logo_key) await c.env.BUCKET.delete(antes.logo_key).catch(() => null);
+  }
+  const u = await usuarioLogado(c.env, c as never);
+  const id = idIn || crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO etiqueta_marca (id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj, criado_por) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, cliente_doc=excluded.cliente_doc, cliente_nome=excluded.cliente_nome, logo_key=excluded.logo_key, limiar=excluded.limiar, fornecedor_razao=excluded.fornecedor_razao, fornecedor_cnpj=excluded.fornecedor_cnpj"
+  ).bind(id, nome, doc, cli, key, lim, frz, fcn, u?.nome || null).run();
+  return c.json({ ok: true, id });
+});
+
+etiquetas.delete("/marcas/:id", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const id = c.req.param("id");
+  if (id === "bigtricot") return c.json({ error: "fixa", msg: "A marca Big Tricot é fixa." }, 400);
+  const r = await c.env.DB.prepare("SELECT logo_key FROM etiqueta_marca WHERE id=?").bind(id).first<{ logo_key: string | null }>();
+  if (r?.logo_key) await c.env.BUCKET.delete(r.logo_key).catch(() => null);
+  await c.env.DB.prepare("DELETE FROM etiqueta_marca WHERE id=?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+// Modelo da etiqueta de composição (costurar na peça, DOBRADA em duas faces): o que imprime, em qual face, símbolos de
+// conservação (NM ISO 3758), fornecedor, origem, medida livre em mm, dobra e margem de costura. Só admin grava.
+// NADA é inventado: fornecedor, cuidados e medida começam vazios/zerados e o que está vazio simplesmente não imprime.
+const ITENS = ["marca", "fornecedor", "origem", "composicao", "simbolos", "cuidados", "modelo"] as const;
+const SIMBOLOS: Record<string, string[]> = {
+  lavagem: ["", "nao", "mao", "m30", "m40", "m60", "d30", "dd30"],
+  alvejamento: ["", "nao", "sim", "nao_cloro"],
+  secagem: ["", "nao", "nao_tambor", "tambor_baixa", "tambor", "varal", "plano"],
+  secagem2: ["", "nao", "nao_tambor", "tambor_baixa", "tambor", "varal", "plano"],
+  passadoria: ["", "nao", "baixa", "media", "alta"],
+  profissional: ["", "nao", "P", "F"],
+};
+const ORIGENS = ["Indústria Brasileira", "Fabricado no Brasil", "Feito no Brasil"];
+const FACE_PADRAO: Record<string, "externa" | "interna"> = { marca: "externa", fornecedor: "externa", origem: "externa", composicao: "interna", simbolos: "interna", cuidados: "interna", modelo: "interna" };
+function modeloLimpo(b: Record<string, unknown>) {
+  const l = (b.linhas || {}) as Record<string, unknown>, f = (b.faces || {}) as Record<string, unknown>, sm = (b.simbolos || {}) as Record<string, unknown>;
+  const m = (b.medida || {}) as Record<string, unknown>, fo = (b.fornecedor || {}) as Record<string, unknown>;
+  const num = (x: unknown, mn: number, mx: number, d: number) => { const n = Number(x); return Number.isFinite(n) ? Math.min(mx, Math.max(mn, n)) : d; };
+  return {
+    linhas: Object.fromEntries(ITENS.map((k) => [k, l[k] !== false])),
+    faces: Object.fromEntries(ITENS.map((k) => [k, f[k] === "externa" || f[k] === "interna" ? f[k] : FACE_PADRAO[k]])),
+    simbolos: Object.fromEntries(Object.keys(SIMBOLOS).map((g) => [g, SIMBOLOS[g].includes(String(sm[g] ?? "")) ? String(sm[g] ?? "") : ""])),
+    cuidados: String(b.cuidados ?? "").slice(0, 600),
+    produzidoPor: String(b.produzidoPor ?? "").slice(0, 40),
+    espelhar: b.espelhar !== false,
+    modeloTexto: b.modeloTexto === "modelo_tamanho" ? "modelo_tamanho" : "tamanho",
+    origem: ORIGENS.includes(String(b.origem)) ? String(b.origem) : ORIGENS[0],
+    fornecedor: { razao: String(fo.razao ?? "").slice(0, 120), cnpj: soDig(fo.cnpj).slice(0, 14) },
+    medida: { w: num(m.w, 0, 300, 0), l: num(m.l, 0, 600, 0), modo: m.modo === "fita" ? "fita" : "face" },
+    orientacao: Number(b.orientacao) === 90 ? 90 : 0,
+    dobra: num(b.dobra, 20, 80, 50),
+    costura: num(b.costura, 0, 20, 3),
+    guia: b.guia === true,
+    limiar: Math.round(num(b.limiar, 30, 250, 140)),
+  };
+}
+etiquetas.get("/composicao-modelo", async (c) => {
+  const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='etq_composicao_modelo'").first<{ valor: string | null }>().catch(() => null);
+  let j: Record<string, unknown> = {}; try { j = JSON.parse(r?.valor || "{}"); } catch { /* usa o padrão */ }
+  return c.json(modeloLimpo(j));
+});
+etiquetas.put("/composicao-modelo", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin", msg: "Só o administrador muda o modelo." }, 403);
+  const b = (await c.req.json<Record<string, unknown>>().catch(() => ({}))) as Record<string, unknown>;
+  const v = modeloLimpo(b);
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('etq_composicao_modelo', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(v)).run();
+  return c.json({ ok: true, ...v });
 });
