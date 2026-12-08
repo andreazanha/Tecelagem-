@@ -2082,7 +2082,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   function avisoSemEstoque(j){
     var faltas=(j&&j.faltas)||[];
-    var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": restam "+(Number(f.tem)||0); }).join("\n")) : "";
+    var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": pede "+(Number(f.pede)||0)+", restam "+(Number(f.tem)||0); }).join("\n")) : "";
     btAlerta("Não há estoque suficiente para essa quantidade. Pode ser que a última unidade já esteja no seu carrinho ou tenha sido reservada por outra loja."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
   }
 
