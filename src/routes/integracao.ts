@@ -2494,7 +2494,7 @@ integracao.get("/diag-financeiro", async (c) => {
   const rec = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, rec)) {
     const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-    if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin lê o diagnóstico financeiro." }, 403);
+    if (!g.u.admin && !g.u.ia) return c.json({ erro: "so_admin", msg: "Só o admin (ou o usuário Claude IA, só leitura) lê o diagnóstico financeiro." }, 403);
   }
   const r = await c.env.DB.prepare("SELECT valor, atualizado_em FROM config WHERE chave='erp_diag_financeiro'").first<{ valor: string | null; atualizado_em: string | null }>();
   if (!r || !r.valor) return c.json({ vazio: true, msg: "A ponte ainda não mandou o diagnóstico financeiro." });
