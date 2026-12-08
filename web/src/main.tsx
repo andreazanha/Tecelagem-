@@ -63,7 +63,7 @@ import { TvRevisao } from "./pages/TvRevisao";
 import { NovoPedidoTV } from "./pages/NovoPedidoTV";
 import { Login } from "./pages/Login";
 import { TVFrame } from "./components/TVFrame";
-import { getUser, pode, podeAlgum, podeFuncao, podeConferirLoja, primeiraPagina } from "./auth";
+import { getUser, pode, podeAlgum, podeFuncao, funcaoMarcada, podeConferirLoja, primeiraPagina } from "./auth";
 import { GestaoCompras } from "./pages/GestaoCompras";
 import { FichaPrograma } from "./pages/FichaPrograma";
 import ConfigLoja from "./pages/ConfigLoja";
@@ -82,13 +82,13 @@ import "./fechar-visualizacao"; // fecha a camada de visualização do app quand
 
 // Protege uma página: exige login e a permissão da tela. Sem permissão, manda
 // para a primeira página liberada do usuário.
-function Protegido({ page, admin, func, ouConferir, children }: { page?: string | string[]; admin?: boolean; func?: string; ouConferir?: boolean; children: React.ReactNode }) {
+function Protegido({ page, admin, func, ouConferir, ouFuncaoMarcada, children }: { page?: string | string[]; admin?: boolean; func?: string; ouConferir?: boolean; ouFuncaoMarcada?: string[]; children: React.ReactNode }) {
   const u = getUser();
   if (!u) return <Navigate to="/login" replace />;
   if (admin && !u.admin) return <Navigate to={primeiraPagina(u)} replace />;   // área só do dono (Gestão)
   if (func && !podeFuncao(u, func)) return <Navigate to={primeiraPagina(u)} replace />; // tela liberada por FUNÇÃO
   const ok = !page || (Array.isArray(page) ? podeAlgum(u, page) : pode(u, page));
-  if (!ok && !(ouConferir && podeConferirLoja(u))) return <Navigate to={primeiraPagina(u)} replace />;
+  if (!ok && !(ouFuncaoMarcada && ouFuncaoMarcada.some((k) => funcaoMarcada(u, k))) && !(ouConferir && podeConferirLoja(u))) return <Navigate to={primeiraPagina(u)} replace />;
   return <>{children}</>;
 }
 
@@ -278,7 +278,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/loja-pedidos" element={<Navigate to="/pedidos-erp?t=catalogo" replace />} />
           <Route path="/cadastros-loja" element={<Protegido page={["comercial", "representantes"]}><CadastrosLoja /></Protegido>} />
           <Route path="/expedicao" element={<Protegido page="expedicao"><Expedicao /></Protegido>} />
-          <Route path="/impressao-etiquetas" element={<Protegido page="expedicao"><ImpressaoEtiquetas /></Protegido>} />
+          <Route path="/impressao-etiquetas" element={<Protegido page="expedicao" ouFuncaoMarcada={["pedido.etiquetas", "expedicao.etiquetas"]}><ImpressaoEtiquetas /></Protegido>} />
           <Route path="/fiscal" element={<Protegido page="fiscal"><Fiscal /></Protegido>} />
           <Route path="/transporte" element={<Protegido page="transporte"><Transporte /></Protegido>} />
           <Route path="/todos-pedidos" element={<Protegido page="todos-pedidos"><TodosPedidos /></Protegido>} />

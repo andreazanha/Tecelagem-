@@ -4,7 +4,7 @@ import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
-import { getUser, setUser, pode, podeAlgum, podeFuncao, podeConferirLoja, getToken } from "../auth";
+import { getUser, setUser, pode, podeAlgum, podeFuncao, funcaoMarcada, podeConferirLoja, getToken } from "../auth";
 import { api, type MaterialCategoriaDef } from "../api";
 import { pushSuportado, pushAtivo, ativarPush, desativarPush } from "../push";
 import { Icon } from "./Icon";
@@ -202,7 +202,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { anyFunc?: string[]; to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
+interface MenuItem { anyFunc?: string[]; to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orFuncMarcada?: string[]; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -287,7 +287,7 @@ const GRUPOS: MenuGrupo[] = [
       // "Criar pedido" saiu do menu (André: não vamos mais usar). A rota continua existindo; nada foi apagado.
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
-      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },
+      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao", orFuncMarcada: ["pedido.etiquetas", "expedicao.etiquetas"] },
       { to: "/ordens-compra", icon: "📝", label: "Ordens de compra", func: "compras.ordem" },
       // CADASTROS que continuam no PCP: materiais e fornecedores.
       {
@@ -352,6 +352,7 @@ function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.conferir) return podeConferirLoja(u); // administrador ou função marcada no Acessos
   if (it.orConferir) return pode(u, it.page || "") || podeConferirLoja(u); // vê quem tem a tela OU confere pedidos do catálogo
   if (it.orAdmin && u?.admin) return true;
+  if (it.page && it.orFuncMarcada) return pode(u, it.page) || it.orFuncMarcada.some((k) => funcaoMarcada(u, k)); // a tela OU a função marcada
   if (it.page && it.orFunc) return pode(u, it.page) || podeFuncao(u, it.orFunc); // vê se tem a tela OU a função
   if (it.func) return podeFuncao(u, it.func); // tela liberada por FUNÇÃO (ex.: ordem de compra)
   if (it.pages) return podeAlgum(u, it.pages); // tela liberada por QUALQUER UMA de várias permissões
