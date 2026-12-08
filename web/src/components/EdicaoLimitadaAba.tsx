@@ -25,10 +25,12 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
   const [data, setData] = useState(hojeBR());
   const [hora, setHora] = useState("08:00");
   const [ocupado, setOcupado] = useState(false);
+  const [descGeral, setDescGeral] = useState(0);
+  const [descLote, setDescLote] = useState("");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const alternar = (k: string) => setAbertos((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
-  const carregar = () => api.catalogoED().then((r) => { setItens(r.itens); setErro(""); setSel(new Set()); }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
+  const carregar = () => api.catalogoED().then((r) => { setItens(r.itens); setDescGeral(r.desconto_geral || 0); setErro(""); setSel(new Set()); }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
   useEffect(() => { carregar(); }, []);
 
   const q = busca.trim().toLowerCase();
@@ -39,6 +41,15 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
   const toggle = (k: string) => setSel((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const titulo = (m: ModeloED) => `ED${m.modelo} · ${m.nome || "(sem nome)"}`;
 
+  async function mudarDesconto(lista: ModeloED[], valor: string) {
+    const v = valor.trim();
+    if (!lista.length) return;
+    if (v !== "" && !(Number(v.replace(",", ".")) >= 0 && Number(v.replace(",", ".")) <= 90)) { dialog.erro("Desconto", "Informe um número de 0 a 90 (ou deixe em branco para valer o desconto geral)."); return; }
+    setOcupado(true);
+    try { await api.catalogoEDDesconto({ modelos: lista.map((m) => m.modelo), pct: v === "" ? null : v }); await carregar(); aoMudar(); }
+    catch (e) { dialog.erro("Desconto", (e as Error).message || "Não consegui salvar."); }
+    finally { setOcupado(false); }
+  }
   async function agir(lista: ModeloED[], acao: "publicar" | "programar" | "aguardar" | "retirar") {
     if (!lista.length) return;
     if (acao === "retirar" && !(await dialog.confirmar({ titulo: lista.length === 1 ? `Tirar ${titulo(lista[0])} do catálogo?` : `Tirar ${lista.length} modelos do catálogo?`, texto: "Deixa de aparecer para representantes e clientes. Nada muda no Syntech.", okLabel: "Tirar do catálogo", perigo: true }))) return;
@@ -69,7 +80,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
             <table className="rj-tb" style={{ minWidth: 1180 }}>
               <thead><tr>
                 <th style={{ width: 40 }}><span className={"tnv-ck" + (todos ? " on" : "")} onClick={() => setSel(todos ? new Set() : new Set(linhas.map((m) => m.modelo)))} /></th>
-                <th style={{ width: 90 }}>Ref.</th><th>Modelo<Syn /></th><th className="r" style={{ width: 60 }}>Var.</th><th className="r" style={{ width: 100 }}>Tamanhos<Syn /></th><th className="r" style={{ width: 100 }}>Estoque<Syn /></th><th className="r" style={{ width: 100 }}>Reservado</th><th style={{ width: 100 }}>Foto própria</th><th style={{ width: 250 }}>Situação no catálogo</th><th style={{ width: 130 }}>Quem decidiu</th><th style={{ width: 240, textAlign: "center" }}>Ações</th>
+                <th style={{ width: 90 }}>Ref.</th><th>Modelo<Syn /></th><th className="r" style={{ width: 60 }}>Var.</th><th className="r" style={{ width: 110 }}>Desconto %</th><th className="r" style={{ width: 100 }}>Tamanhos<Syn /></th><th className="r" style={{ width: 100 }}>Estoque<Syn /></th><th className="r" style={{ width: 100 }}>Reservado</th><th style={{ width: 100 }}>Foto própria</th><th style={{ width: 250 }}>Situação no catálogo</th><th style={{ width: 130 }}>Quem decidiu</th><th style={{ width: 240, textAlign: "center" }}>Ações</th>
               </tr></thead>
               <tbody>{linhas.flatMap((m) => [(
                 <tr key={m.modelo} onClick={() => alternar(m.modelo)} style={{ cursor: "pointer", ...(sel.has(m.modelo) ? { background: "var(--teal-soft,#E3F3F1)" } : {}) }}>
@@ -77,6 +88,12 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
                   <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}><span style={{ display: "inline-block", width: 14, color: "var(--muted,#6B7686)" }}>{abertos.has(m.modelo) ? "▾" : "▸"}</span>ED{m.modelo}</td>
                   <td style={{ fontWeight: 700 }}>{m.nome || "(sem nome)"}</td>
                   <td className="r">{m.refs.length}</td>
+                  <td className="r" onClick={(e) => e.stopPropagation()}>
+                    <input key={m.modelo + ":" + (m.desconto ?? "g")} defaultValue={m.desconto ?? ""} placeholder={String(descGeral) + " (geral)"} disabled={ocupado}
+                      style={{ width: 88, textAlign: "right", border: "1px solid var(--ds-line,#D9DFE7)", borderRadius: 4, padding: "3px 6px", fontSize: 12, background: m.desconto != null ? "#fff" : "var(--ds-zebra,#F7F9FB)" }}
+                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                      onBlur={(e) => { const nv = e.target.value.trim(); if (nv !== (m.desconto != null ? String(m.desconto) : "")) mudarDesconto([m], nv); }} />
+                  </td>
                   <td className="r">{m.tamanhos || "—"}</td><td className="r">{m.estoque}</td><td className="r">{m.reservado || "—"}</td>
                   <td>{m.foto_propria ? "Sim" : "—"}</td>
                   <td><span style={{ color: COR[m.estado], fontWeight: 700 }}>{m.estado === "programado" && m.entra_em ? "Entra em " + quando(m.entra_em) : ROTULO[m.estado]}</span>{m.parcial && <div style={{ fontSize: 11, color: "var(--muted)" }}>parte dos códigos já aparece</div>}</td>
@@ -89,7 +106,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
                   </td>
                 </tr>),
                 ...(abertos.has(m.modelo) ? [(
-                  <tr key={m.modelo + "-cod"}><td /><td colSpan={10} style={{ padding: "4px 8px 10px 24px", background: "var(--ds-zebra,#F7F9FB)" }}>
+                  <tr key={m.modelo + "-cod"}><td /><td colSpan={11} style={{ padding: "4px 8px 10px 24px", background: "var(--ds-zebra,#F7F9FB)" }}>
                     <table className="rj-tb" style={{ width: "100%", minWidth: 0 }}>
                       <thead><tr><th style={{ width: 130 }}>Código<Syn /></th><th>Produto<Syn /></th><th style={{ width: 200 }}>Tipo de produto<Syn /></th><th>Tamanhos<Syn /></th></tr></thead>
                       <tbody>{(m.detalhe || m.refs.map((r) => ({ ref: r, nome: "", classe: "", tamanhos: [] as string[] }))).map((d) => (
@@ -108,6 +125,8 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
         <span>Exibindo: <b>{linhas.length}</b> modelo(s)</span>
         <span className="selinfo">{selec.length} selecionado(s)</span>
         <span className="sp" />
+        <input value={descLote} onChange={(e) => setDescLote(e.target.value)} placeholder="Desconto %" title="Desconto em % para os modelos marcados (em branco = volta ao desconto geral)" style={{ width: 84, textAlign: "right", border: "1px solid var(--ds-line,#D9DFE7)", borderRadius: 4, padding: "4px 6px", fontSize: 12 }} />
+        <button type="button" className="rj-btn sm" disabled={!selec.length || ocupado} onClick={() => mudarDesconto(selec, descLote)}>Aplicar desconto</button>
         <button type="button" className="rj-btn sm" disabled={!selec.length || ocupado} onClick={() => agir(selec, "retirar")}>Tirar do catálogo</button>
         <button type="button" className="rj-btn sm" disabled={!selec.length || ocupado} onClick={() => { setOpcao("programar"); setJanela(selec); }}>Programar entrada</button>
         <button type="button" className="rj-btn sm pri" disabled={!selec.length || ocupado} onClick={() => agir(selec, "publicar")}>Publicar agora</button>
