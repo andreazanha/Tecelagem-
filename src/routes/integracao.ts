@@ -3035,13 +3035,13 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
   // Desligada (padrão em produção) → o catálogo mostra o SALDO cru do Syntech, exatamente como
   // antes do sistema de reservas. Não apaga nem libera reserva nenhuma — apenas deixa de descontar.
   if (await flagLigado(env, FLAG_RESERVAS)) try {
-    // Mesmo filtro da trava (FILTRO_RESERVA_ATIVA): enviado conta SEMPRE (não expira por tempo),
-    // rascunho só com a janela ativa. Sem teto de 7 dias e sem auto-liberação por sincronização.
+    // MESMO filtro da trava (FILTRO_RESERVA_ATIVA, não uma cópia): a vitrine e a trava têm que concordar.
+    // Antes a cópia daqui não contava pedido 'producao' nem rascunho devolvido: a peça aparecia livre e o
+    // carrinho dava "sem estoque" ao adicionar. Enviado conta SEMPRE; rascunho só com a janela ativa.
     const { results: rvs } = await env.DB.prepare(
       `SELECT rv.ref AS ref, rv.cor AS cor, rv.tamanho AS tamanho, SUM(rv.qtd) AS q
          FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
-        WHERE ( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado')
-             OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now')) )
+        WHERE ${FILTRO_RESERVA_ATIVA}
         GROUP BY rv.ref, rv.cor, rv.tamanho`
     ).all<{ ref: string; cor: string | null; tamanho: string | null; q: number }>();
     for (const rv of rvs || []) {

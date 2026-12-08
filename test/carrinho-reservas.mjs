@@ -66,6 +66,11 @@ check("faltasDaReserva baixa a cor das reservas no JS (corrige o falso 'sem esto
 const integ = lerLf("src/routes/integracao.ts");
 check("Mapas de reserva da disponibilidade/reposição baixam a cor no JS", (integ.match(/resMap\.set\(`\$\{r\.ref\}\|\$\{String\(r\.cor\)\.toLowerCase\(\)\}/g) || []).length >= 3);
 
+// 4b) a VITRINE e a TRAVA usam o mesmo filtro (antes a vitrine tinha uma cópia que ignorava pedido em produção)
+const iniCat = integ.indexOf("Desconta as RESERVAS locais");
+const trechoCat = integ.slice(iniCat, iniCat + 1800);
+check("Vitrine desconta reservas com o MESMO filtro da trava (inclui pedido em produção)", trechoCat.includes("WHERE ${FILTRO_RESERVA_ATIVA}") && !trechoCat.includes("IN ('pendente','erro','enviado')"));
+
 // 5) guardas na loja
 const loja = lerLf("site/loja.html");
 check("Salvar o carrinho é feito em FILA (um por vez)", /_rsvFila/.test(loja) && /function reservarCarrinhoAgora/.test(loja));
