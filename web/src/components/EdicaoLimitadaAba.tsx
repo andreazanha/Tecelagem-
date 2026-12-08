@@ -25,6 +25,8 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
   const [data, setData] = useState(hojeBR());
   const [hora, setHora] = useState("08:00");
   const [ocupado, setOcupado] = useState(false);
+  const [abertos, setAbertos] = useState<Set<string>>(new Set());
+  const alternar = (k: string) => setAbertos((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   const carregar = () => api.catalogoED().then((r) => { setItens(r.itens); setErro(""); setSel(new Set()); }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
   useEffect(() => { carregar(); }, []);
@@ -67,24 +69,35 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
             <table className="rj-tb" style={{ minWidth: 1180 }}>
               <thead><tr>
                 <th style={{ width: 40 }}><span className={"tnv-ck" + (todos ? " on" : "")} onClick={() => setSel(todos ? new Set() : new Set(linhas.map((m) => m.modelo)))} /></th>
-                <th>Modelo<Syn /></th><th>Códigos<Syn /></th><th className="r" style={{ width: 100 }}>Tamanhos<Syn /></th><th className="r" style={{ width: 100 }}>Estoque<Syn /></th><th className="r" style={{ width: 100 }}>Reservado</th><th style={{ width: 100 }}>Foto própria</th><th style={{ width: 250 }}>Situação no catálogo</th><th style={{ width: 130 }}>Quem decidiu</th><th style={{ width: 240, textAlign: "center" }}>Ações</th>
+                <th style={{ width: 90 }}>Ref.</th><th>Modelo<Syn /></th><th className="r" style={{ width: 60 }}>Var.</th><th className="r" style={{ width: 100 }}>Tamanhos<Syn /></th><th className="r" style={{ width: 100 }}>Estoque<Syn /></th><th className="r" style={{ width: 100 }}>Reservado</th><th style={{ width: 100 }}>Foto própria</th><th style={{ width: 250 }}>Situação no catálogo</th><th style={{ width: 130 }}>Quem decidiu</th><th style={{ width: 240, textAlign: "center" }}>Ações</th>
               </tr></thead>
-              <tbody>{linhas.map((m) => (
-                <tr key={m.modelo} style={sel.has(m.modelo) ? { background: "var(--teal-soft,#E3F3F1)" } : undefined}>
-                  <td style={{ boxShadow: `inset 3px 0 0 ${COR[m.estado]}` }}><span className={"tnv-ck" + (sel.has(m.modelo) ? " on" : "")} onClick={() => toggle(m.modelo)} /></td>
-                  <td style={{ fontWeight: 700 }}>{titulo(m)}</td>
-                  <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}>{m.refs.join(", ")}</td>
+              <tbody>{linhas.flatMap((m) => [(
+                <tr key={m.modelo} onClick={() => alternar(m.modelo)} style={{ cursor: "pointer", ...(sel.has(m.modelo) ? { background: "var(--teal-soft,#E3F3F1)" } : {}) }}>
+                  <td style={{ boxShadow: `inset 3px 0 0 ${COR[m.estado]}` }} onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (sel.has(m.modelo) ? " on" : "")} onClick={() => toggle(m.modelo)} /></td>
+                  <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}><span style={{ display: "inline-block", width: 14, color: "var(--muted,#6B7686)" }}>{abertos.has(m.modelo) ? "▾" : "▸"}</span>ED{m.modelo}</td>
+                  <td style={{ fontWeight: 700 }}>{m.nome || "(sem nome)"}</td>
+                  <td className="r">{m.refs.length}</td>
                   <td className="r">{m.tamanhos || "—"}</td><td className="r">{m.estoque}</td><td className="r">{m.reservado || "—"}</td>
                   <td>{m.foto_propria ? "Sim" : "—"}</td>
                   <td><span style={{ color: COR[m.estado], fontWeight: 700 }}>{m.estado === "programado" && m.entra_em ? "Entra em " + quando(m.entra_em) : ROTULO[m.estado]}</span>{m.parcial && <div style={{ fontSize: 11, color: "var(--muted)" }}>parte dos códigos já aparece</div>}</td>
                   <td>{m.quem || "—"}</td>
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={(e) => e.stopPropagation()}>
                     {m.estado === "publicado"
                       ? <button type="button" className="rj-btn sm" disabled={ocupado} onClick={() => agir([m], "retirar")}>Tirar</button>
                       : <><button type="button" className="rj-btn sm" disabled={ocupado} style={{ marginRight: 6 }} onClick={() => { setOpcao("programar"); setJanela([m]); }}>{m.estado === "programado" ? "Mudar data" : "Programar"}</button>
                           <button type="button" className="rj-btn sm pri" disabled={ocupado} onClick={() => agir([m], "publicar")}>Publicar agora</button></>}
                   </td>
-                </tr>))}
+                </tr>),
+                ...(abertos.has(m.modelo) ? [(
+                  <tr key={m.modelo + "-cod"}><td /><td colSpan={10} style={{ padding: "4px 8px 10px 24px", background: "var(--ds-zebra,#F7F9FB)" }}>
+                    <table className="rj-tb" style={{ width: "100%", minWidth: 0 }}>
+                      <thead><tr><th style={{ width: 130 }}>Código<Syn /></th><th>Produto<Syn /></th><th style={{ width: 200 }}>Tipo de produto<Syn /></th><th>Tamanhos<Syn /></th></tr></thead>
+                      <tbody>{(m.detalhe || m.refs.map((r) => ({ ref: r, nome: "", classe: "", tamanhos: [] as string[] }))).map((d) => (
+                        <tr key={d.ref}><td style={{ fontWeight: 700, fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}>{d.ref}</td><td>{d.nome || "—"}</td><td>{d.classe || "—"}</td><td>{d.tamanhos.join(" · ") || "—"}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </td></tr>)] : [])
+              ])}
               </tbody>
             </table>
           )}

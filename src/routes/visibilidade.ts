@@ -170,13 +170,16 @@ visibilidade.post("/desagrupar", async (c) => {
 // ─────────── EDIÇÃO LIMITADA: o Master decide quando entra no catálogo ───────────
 const ehED = (ref: string) => /^ED\d/i.test(String(ref || "").trim());
 async function modelosED(env: Env) {
-  const prods = ((await env.DB.prepare("SELECT ref, nome, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
+  const prods = ((await env.DB.prepare("SELECT ref, nome, classe, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; classe: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
   const agr = await carregarAgrupa(env);
-  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string> }>();
+  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string>; detalhe: { ref: string; nome: string; classe: string; tamanhos: string[] }[] }>();
   for (const p of prods) {
     const k = agr.get(baseDoRef(p.ref))?.modelo ?? modeloDe(p.ref);
-    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>() };
+    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>(), detalhe: [] };
     x.refs.push(p.ref);
+    const tamsDoCodigo: string[] = [];
+    try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) tamsDoCodigo.push(md); } } catch { /* sem tamanhos */ }
+    x.detalhe.push({ ref: p.ref.trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || "").trim(), tamanhos: tamsDoCodigo });
     const nm = limpaNome(String(p.nome || "")).trim(); if (nm && (!x.nome || nm.length < x.nome.length)) x.nome = nm;
     try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) x.tamanhos.add(md); } } catch { /* sem tamanhos */ }
     m.set(k, x);
@@ -203,7 +206,7 @@ visibilidade.get("/edicao-limitada", async (c) => {
     // estoque: capa e almofada ED são a mesma peça (controle pela CAPA) — soma só a capa quando existir
     const capas = x.refs.filter((r) => /C$/i.test(r.trim()));
     const baseEst = capas.length ? x.refs.filter((r) => !/A$/i.test(r.trim())) : x.refs;
-    return { modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
+    return { modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), detalhe: x.detalhe.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true })), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
       foto_propria: x.refs.some((r) => fotos.some((f) => r.trim().toUpperCase().startsWith(f))), estado, parcial: liberados.length > 0 && liberados.length < x.refs.length,
       entra_em: estado === "programado" ? prog?.entra_em || null : null, quem: /^migracao/.test(quem) ? "" : quem };
   }).sort((a, z) => a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
