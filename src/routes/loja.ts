@@ -1580,9 +1580,10 @@ loja.get("/pedido-pdf/:id", async (c) => {
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.vendedor, p.valor_total, p.created_at,
             COALESCE(p.loja_forma_desc,'') AS forma, COALESCE(p.observacao,'') AS obs,
             COALESCE(p.loja_fase,'') AS fase, COALESCE(p.erp_sync_status,'') AS sync,
-            COALESCE(p.erp_liberado,0) AS liberado, p.erp_numero, COALESCE(p.aprovado_erp_em,'') AS aprovado
+            COALESCE(p.erp_liberado,0) AS liberado, p.erp_numero, COALESCE(p.aprovado_erp_em,'') AS aprovado,
+            COALESCE(p.data_entrega,'') AS entrega
        FROM pedidos p WHERE p.id=? AND p.canal='loja_b2b'`
-  ).bind(id).first<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; vendedor: string | null; valor_total: number | null; created_at: string | null; forma: string; obs: string; fase: string; sync: string; liberado: number; erp_numero: number | null; aprovado: string }>();
+  ).bind(id).first<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; vendedor: string | null; valor_total: number | null; created_at: string | null; forma: string; obs: string; fase: string; sync: string; liberado: number; erp_numero: number | null; aprovado: string; entrega?: string }>();
   if (!ped) return c.json({ erro: "nao_encontrado" }, 404);
   if (s && !donoDoPdf(s, ped)) return c.json({ erro: "nao_autorizado" }, 403); // com link temporário o dono já foi conferido
   const { results: itensRaw } = await c.env.DB.prepare(
@@ -1635,7 +1636,8 @@ loja.get("/pedido-pdf/:id", async (c) => {
     representante: ped.vendedor || "—",
     numero: ped.erp_numero ? String(ped.erp_numero) : String(ped.id).slice(0, 8).toUpperCase(),
     emissao,
-    entrega: "—",
+    // Data de entrega pedida no carrinho (AAAA-MM-DD) → DD/MM/AAAA; sem data fica "—".
+    entrega: /^\d{4}-\d{2}-\d{2}/.test(ped.entrega || "") ? String(ped.entrega).slice(0, 10).split("-").reverse().join("/") : "—",
     observacao: ped.obs || "",
     razaoSocial: cliCad?.razao_social || "",
     cnpj: cnpjFmt,
