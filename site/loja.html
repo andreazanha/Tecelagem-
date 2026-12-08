@@ -1831,7 +1831,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(!temLimiteEstoque(sel.prod)) return "";
     if(CONSULTA_COD) return "";   // consulta: só "tem / não tem", nunca quantidade
     var s=estSaldo(cod,idt); if(s==null) return "";
-    if(s<=0) return '<div class="estx off">estoque esgotado</div>';
+    if(s<=0){ var noCart=(typeof CART!=="undefined")&&CART.some(function(it){ return it.cod===cod&&(Number(it.qtd)||0)>0; }); if(noCart) return '<div class="estx low">no seu carrinho</div>'; return '<div class="estx off">estoque esgotado</div>'; }
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
     return '<div class="estx">'+s+' em estoque</div>';
   }
@@ -1984,14 +1984,18 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     // desfaz a adição e avisa. Sem comprador identificado, segue otimista (reconcilia no envio).
     if(!podeReservar()){ perguntarContinuar(add); return; }
     var ac=document.getElementById("addcart"); if(ac) ac.disabled=true;
+    // A pergunta "continuar neste modelo?" abre NA HORA (a reserva no servidor demora e o representante ficava esperando);
+    // o servidor confirma por baixo e, se recusar por falta de estoque (KT/ED), desfaz a adição e avisa.
+    perguntarContinuar(add);
     reservarCarrinho().then(function(res){
       if(ac) ac.disabled=false;
-      if(res.ok){ perguntarContinuar(add); return; }
+      if(res.ok) return;
       // SOB ENCOMENDA (sem KT/ED): nunca bloqueia por estoque. A recusa do servidor é sempre de
       // item KT/ED — então NÃO desfaz o item sob encomenda recém-adicionado nem mostra "sem estoque".
       // Mantém no carrinho e só re-sincroniza a reserva (das peças KT/ED) por baixo.
-      if(!temLimiteEstoque(p)){ perguntarContinuar(add); reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
-      // KT/ED: respeita o estoque — desfaz a adição e avisa.
+      if(!temLimiteEstoque(p)){ reservarCarrinho().then(function(){ atualizarStatusReserva(); }); return; }
+      // KT/ED: respeita o estoque — fecha a pergunta, desfaz a adição e avisa.
+      try{ var pop=document.querySelector(".popconf"); if(pop&&pop.parentNode) pop.parentNode.removeChild(pop); }catch(e){}
       CART=prevCart; salvarCart(); atualizarCartN(); atualizarCorArea(); avisoSemEstoque(res.j||{}); reservarCarrinho().then(function(){ atualizarStatusReserva(); });
     });
   }
@@ -2079,7 +2083,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function avisoSemEstoque(j){
     var faltas=(j&&j.faltas)||[];
     var det = faltas.length ? ("\n"+faltas.map(function(f){ return "• "+(f.ref||"")+(f.tam?(" "+f.tam):"")+(f.cor?(" "+f.cor):"")+": restam "+(Number(f.tem)||0); }).join("\n")) : "";
-    btAlerta("Esse item acabou de ser reservado por outra loja — não há estoque suficiente agora."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
+    btAlerta("Não há estoque suficiente para essa quantidade. Pode ser que a última unidade já esteja no seu carrinho ou tenha sido reservada por outra loja."+det+"\n\nAjustei seu carrinho para o que ainda está disponível. 💛");
   }
 
   // Espelha o carrinho atual no servidor (rascunho + reserva). Resolve {ok:true} ou
@@ -3550,7 +3554,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id); });
     fichaDesenhar();
     var eu=FICHA;
-    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.f=res.j; else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
+    jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.f=res.j; var ccf=cliPorId(id); if(ccf){ if(res.j.cnpj) ccf.cnpj=res.j.cnpj; if(res.j.codigo_erp) ccf.codigo_erp=res.j.codigo_erp; } } else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
     jget("/api/loja/rep-cliente-historico?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.h=res.j; else eu.erroH=res.j.msg||"Não consegui carregar o histórico agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroH="Sem conexão. Tente de novo."; fichaDesenhar(); });
   };
   function fcIt(k,v,cls,syn){ return '<div class="fc-it'+(cls?' '+cls:'')+'"><span class="fc-k">'+k+(syn?SYN_SVG:'')+'</span><span class="fc-v'+(v?'':' vz')+'">'+(v?esc(v):'Não informado')+'</span></div>'; }
@@ -3957,9 +3961,21 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   window.__repCliente=function(id){
     var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
     if(!cli) return;
-    if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
-    if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
-    iniciarPedidoRep(cli);
+    function seguir(){
+      if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
+      if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
+      iniciarPedidoRep(cli);
+    }
+    // A lista de clientes é carregada só quando a página abre: se o Syntech já completou o CNPJ/código depois disso, a lista ficou velha.
+    // Antes de montar o pedido (e só se faltar algo), busca o cadastro ATUAL desse cliente.
+    if(String(cli.cnpj||"").replace(/\D/g,"").length<11 || !cli.codigo_erp){
+      jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){
+        if(res.ok&&res.j.ok){ if(res.j.cnpj) cli.cnpj=res.j.cnpj; if(res.j.codigo_erp){ cli.codigo_erp=res.j.codigo_erp; } if(res.j.liberado!=null) cli.liberado=!!res.j.liberado; if(res.j.bloqueado!=null) cli.bloqueado=!!res.j.bloqueado; }
+        seguir();
+      }).catch(seguir);
+      return;
+    }
+    seguir();
   };
   // Topo do catálogo com o representante logado: o nome de quem está atendendo em cima, o cliente embaixo.
   function saudRep(linha){
