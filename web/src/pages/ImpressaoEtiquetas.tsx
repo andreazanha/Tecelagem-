@@ -106,7 +106,7 @@ function kitInfo(produto: string, tamanho: string | null): { nome: string; comp:
 }
 // Título-caso simples: "KORA" → "Kora", "BELLA VIDA" → "Bella Vida".
 function cap(s: string): string {
-  return (s || "").toLowerCase().replace(/\b\p{L}/gu, (m) => m.toUpperCase());
+  return (s || "").toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
 }
 // Formata medida do kit: "70X2.20" → "70×2,20".
 function fmtMedida(s: string): string {
@@ -403,7 +403,12 @@ export function ImpressaoEtiquetas() {
   useEffect(() => { try { localStorage.setItem("etq-modo", modoImp); localStorage.setItem("etq-termica", JSON.stringify(termica)); localStorage.setItem("etq-tipo", tipoEtq); } catch { /* ignore */ } }, [modoImp, termica, tipoEtq]);
   useEffect(() => { try { localStorage.setItem("etq-comp-manual", composicaoPadrao); } catch { /* ignore */ } }, [composicaoPadrao]);
   // Ao trocar de pedidos, reinicia a edição (tudo marcado, quantidade do pedido).
-  useEffect(() => { setLinhas(rows.map((r) => ({ qtd: Math.max(0, Math.trunc(r.qtd)), incluir: true }))); }, [rows]);
+  // Veio de "Imprimir etiqueta do item novo" (troca de item): deixa marcado SÓ esse item (ref + cor), com a quantidade do pedido.
+  const soItem = useMemo(() => { try { const q = new URLSearchParams(window.location.search); const r = (q.get("ref") || "").trim().toLowerCase(); return r ? { ref: r, cor: (q.get("cor") || "").trim().toLowerCase() } : null; } catch { return null; } }, []);
+  useEffect(() => {
+    setLinhas(rows.map((r) => ({ qtd: Math.max(0, Math.trunc(r.qtd)), incluir: !soItem || (String(r.ref || "").trim().toLowerCase() === soItem.ref && (!soItem.cor || String(r.cor || "").trim().toLowerCase() === soItem.cor)) })));
+    if (soItem && rows.length) setAbaMeio("itens");
+  }, [rows, soItem]);
 
   const setC = (k: keyof EtqCfg, v: string) => setCfg((c) => ({ ...c, [k]: Math.max(0, Number(v.replace(",", ".")) || 0) }));
   const pag = PAG[cfg.pagina] || PAG.A4;

@@ -1,0 +1,8 @@
+inicial exige_bipagem true total 2 bipados 0 ["ED9001-P:pend:","ED1058-P:pend:"]
+liberar com bipagem ligada: 409 {"ok":false,"error":"bipagem_obrigatoria","msg":"A bipagem da Separação está ligada. Bipe as peças."}
+desligar: 200 {"ok":true,"exige_bipagem":false}
+desligada exige_bipagem false total 2 bipados 0 ["ED9001-P:pend:","ED1058-P:pend:"]
+liberar: 200 {"ok":true,"liberadas":2,"total":2,"bipados":2,"completo":true}
+depois exige_bipagem false total 2 bipados 2 ["ED9001-P:sep:tst Admin (liberado sem bipar)","ED1058-P:sep:tst Admin (liberado sem bipar)"]
+liberar de novo (idempotente): 200 {"ok":true,"liberadas":0,"total":2,"bipados":2,"completo":true}
+hist 200 null

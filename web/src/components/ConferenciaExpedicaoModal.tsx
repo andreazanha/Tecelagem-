@@ -179,6 +179,21 @@ export function ConferenciaBipagemModal({
     foco();
   }
 
+  async function mudarBipagem(ligado: boolean) {
+    if (!(await dialog.confirmar({
+      titulo: ligado ? "Voltar a exigir a bipagem na Separação?" : "Desligar a bipagem na Separação?",
+      texto: ligado ? "A Separação volta a exigir que cada peça seja bipada. Pedidos já liberados sem bipar continuam valendo." : "Período de implantação: o botão \"Separado — enviar à Revisão\" passa a valer sem bipar. As peças são marcadas como separadas e fica registrado quem liberou. Vale para todos os pedidos.",
+      okLabel: ligado ? "Exigir bipagem" : "Desligar bipagem",
+    }))) return;
+    try { await api.exigirBipagem(ligado); setConf(await api.conferencia(pedidoId, fase)); }
+    catch { setFeedback({ tipo: "erro", msg: "Não consegui mudar essa opção." }); }
+  }
+  async function concluirSemBipar() {
+    if (!(await dialog.confirmar({ titulo: "Enviar à Revisão sem bipar?", texto: "Bipagem desligada na implantação — as " + (total - bipados) + " peça(s) serão marcadas como separadas, em seu nome, e o pedido segue.", okLabel: "Marcar como separadas e enviar" }))) return;
+    try { const r = await api.liberarSemBipar(pedidoId); if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui liberar." }); return; } onConcluir(); }
+    catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao liberar sem bipar." }); }
+  }
+
   async function mudarExigencia(ligado: boolean) {
     if (!(await dialog.confirmar({
       titulo: ligado ? "Exigir a etiqueta do estoque?" : "Parar de exigir a etiqueta?",
@@ -195,6 +210,8 @@ export function ConferenciaBipagemModal({
   const bipados = conf?.bipados ?? 0;
   const semItens = !carregando && !erro && total === 0;
   const completo = semItens || (total > 0 && bipados >= total);
+  // implantação: bipagem da Separação desligada pelo administrador → o botão libera sem bipar (o servidor marca as peças e grava a auditoria)
+  const semBipar = fase === "separacao" && conf?.exige_bipagem === false && !completo && total > 0;
   const pct = total ? Math.round((bipados / total) * 100) : 0;
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
@@ -356,12 +373,18 @@ export function ConferenciaBipagemModal({
             <input type="checkbox" checked={exige} onChange={(e) => mudarExigencia(e.target.checked)} /> Exigir etiqueta do estoque
           </label>
         )}
+        {admin && !carregando && conf && fase === "separacao" && (
+          <label className="cx-opt" title="Só administrador. Desligada = período de implantação (libera sem bipar). Vale para todos os pedidos.">
+            <input type="checkbox" checked={conf.exige_bipagem !== false} onChange={(e) => mudarBipagem(e.target.checked)} /> Exigir bipagem na Separação
+          </label>
+        )}
         {admin && !carregando && bipados === 0 && (
           <button className="tnv-b sec" onClick={() => carregar(true)} title="Refaz os códigos deste pedido (só enquanto nada foi bipado)">Refazer códigos</button>
         )}
         <span className="sp" />
         <button className="tnv-b sec" onClick={onFechar}>Fechar</button>
-        <button className="tnv-b pri" disabled={!completo} onClick={onConcluir} title={completo ? "" : t.faltaLiberar}>{t.acao}</button>
+        {semBipar && <span className="ds-muted" style={{ fontSize: 12 }}>Bipagem desligada na implantação — as peças serão marcadas como separadas</span>}
+        <button className="tnv-b pri" disabled={!completo && !semBipar} onClick={completo ? onConcluir : concluirSemBipar} title={completo || semBipar ? "" : t.faltaLiberar}>{t.acao}</button>
       </div>
     </div>
   );

@@ -51,10 +51,10 @@ async function contexto(env: Env, id: string): Promise<{ erro: string; http?: nu
 const separar = (it: { kit?: number | null; ref?: string | null }, kits: Awaited<ReturnType<typeof consumoDosKits>>) =>
   Number(it.kit) === 1 || ehKtEd(it.ref) || temReceita(kits, it.ref);
 
-// Bloqueio de UM item (produção em andamento, já conferido na Expedição…). "" = pode trocar.
-async function bloqueioDoItem(env: Env, pedidoId: string, it: ItemRow, kits: Awaited<ReturnType<typeof consumoDosKits>>): Promise<string> {
+type CardRow = { parte: string; setor: string; status: string };
+// Bloqueio de UM item, a partir de dados JÁ carregados (nenhuma consulta). "" = pode trocar.
+function bloqueioPuro(it: ItemRow, cards: CardRow[], bipadasNoItem: number, kits: Awaited<ReturnType<typeof consumoDosKits>>): string {
   if (String(it.origem || "").trim()) return "Este item veio de outro pedido (explosão). Peça ao PCP.";
-  const cards = (await env.DB.prepare("SELECT parte, setor, status FROM producao WHERE pedido_id=?").bind(pedidoId).all<{ parte: string; setor: string; status: string }>()).results || [];
   if (separar(it, kits)) {
     const fora = cards.find((c) => /^pronta-entrega/.test(c.parte) && c.setor !== "estoque");
     if (fora) return `Este pedido já passou da Separação (está em ${nomeSetor(fora.setor)}). Resolva com o PCP.`;
@@ -63,34 +63,60 @@ async function bloqueioDoItem(env: Env, pedidoId: string, it: ItemRow, kits: Awa
     if (andou) return `Esse item já está em produção no setor ${nomeSetor(andou.setor)}. Resolva com o PCP.`;
     if (!cards.some((c) => !/^pronta-entrega/.test(c.parte))) return "Esse item vai para a produção, mas o pedido não tem a produção criada. Resolva com o PCP.";
   }
-  const exp = await env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id=? AND upper(trim(COALESCE(ref,'')))=upper(trim(?)) AND lower(COALESCE(cor,''))=lower(?) AND bipado_em IS NOT NULL").bind(pedidoId, it.ref || "", it.cor_grade || "").first<{ n: number }>();
-  if (Number(exp?.n) > 0) return "Já foi conferido na Expedição. Desfaça a conferência lá antes de trocar.";
+  if (bipadasNoItem > 0) return "Já foi conferido na Expedição. Desfaça a conferência lá antes de trocar.";
   return "";
+}
+const chaveRefCor = (ref: unknown, cor: unknown) => String(ref ?? "").trim().toUpperCase() + "|" + String(cor ?? "").trim().toLowerCase();
+
+// Bloqueio de UM item (usado na troca): carrega o que precisa e usa a mesma regra da lista.
+async function bloqueioDoItem(env: Env, pedidoId: string, it: ItemRow, kits: Awaited<ReturnType<typeof consumoDosKits>>): Promise<string> {
+  const [cards, exp] = await Promise.all([
+    env.DB.prepare("SELECT parte, setor, status FROM producao WHERE pedido_id=?").bind(pedidoId).all<CardRow>(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id=? AND upper(trim(COALESCE(ref,'')))=upper(trim(?)) AND lower(COALESCE(cor,''))=lower(?) AND bipado_em IS NOT NULL").bind(pedidoId, it.ref || "", it.cor_grade || "").first<{ n: number }>(),
+  ]);
+  return bloqueioPuro(it, cards.results || [], Number(exp?.n) || 0, kits);
 }
 
 const pecasDoItem = async (env: Env, pedidoId: string, ref: string | null, cor: string | null) =>
   ((await env.DB.prepare("SELECT * FROM peca_codigo WHERE pedido_id=? AND upper(trim(COALESCE(ref,'')))=upper(trim(?)) AND lower(COALESCE(cor,''))=lower(?) ORDER BY seq").bind(pedidoId, ref || "", cor || "").all<PecaRow>()).results) || [];
 
-// ── situação: itens do pedido com o estado de cada um + histórico ──
+// ── situação: itens do pedido com o estado de cada um. ?leve=1 devolve só as linhas (instantâneo); o histórico é outra rota ──
 trocarItem.get("/:id/trocar-item", async (c) => {
   const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
-  const hist = ((await c.env.DB.prepare("SELECT id, criado_em, usuario_nome, motivo, item_antigo, item_novo, valor_antes, valor_depois, pecas_novas, etiquetas_devolvidas FROM pedido_troca_item WHERE pedido_id=? ORDER BY criado_em DESC, rowid DESC").bind(id).all<Record<string, string | number | null>>().catch(() => ({ results: [] as Record<string, string | number | null>[] }))).results || [])
-    .map((h) => ({ ...h, item_antigo: JSON.parse(String(h.item_antigo || "{}")), item_novo: JSON.parse(String(h.item_novo || "{}")), pecas_novas: JSON.parse(String(h.pecas_novas || "[]")), etiquetas_devolvidas: JSON.parse(String(h.etiquetas_devolvidas || "[]")) }));
+  const leve = c.req.query("leve") === "1";
   const ctx = await contexto(c.env, id);
-  if ("erro" in ctx) return c.json({ permitido: false, bloqueio: ctx.erro, itens: [], historico: hist, motivos: MOTIVOS }, ctx.http === 404 ? 404 : 200);
-  const kits = await consumoDosKits(c.env);
-  const itens = ((await c.env.DB.prepare(`SELECT ${COLS_ITEM} FROM pedido_itens WHERE pedido_id=? AND qtd>0 ORDER BY rowid`).bind(id).all<ItemRow>()).results) || [];
-  const out = [];
-  for (const it of itens) {
-    const pecas = await pecasDoItem(c.env, id, it.ref, it.cor_grade);
-    out.push({
+  if ("erro" in ctx) return c.json({ permitido: false, bloqueio: ctx.erro, itens: [], motivos: MOTIVOS }, ctx.http === 404 ? 404 : 200);
+  const qItens = c.env.DB.prepare(`SELECT ${COLS_ITEM} FROM pedido_itens WHERE pedido_id=? AND qtd>0 ORDER BY rowid`).bind(id).all<ItemRow>();
+  if (leve) {
+    const itens = (await qItens).results || [];
+    return c.json({ permitido: true, bloqueio: "", leve: true, numero: ctx.prod.numero_erp, itens: itens.map((it) => ({ id: it.id, produto: it.produto, ref: it.ref, cor: it.cor_grade, tamanho: it.tamanho, qtd: it.qtd, valor_unit: it.valor_unit })), motivos: MOTIVOS });
+  }
+  // tudo em paralelo e UMA consulta por tabela (antes eram ~3 consultas por item, uma atrás da outra)
+  const [kits, ri, rc, rp] = await Promise.all([
+    consumoDosKits(c.env), qItens,
+    c.env.DB.prepare("SELECT parte, setor, status FROM producao WHERE pedido_id=?").bind(id).all<CardRow>(),
+    c.env.DB.prepare("SELECT codigo, ref, cor, separado_em, bipado_em, etiqueta FROM peca_codigo WHERE pedido_id=? ORDER BY seq").bind(id).all<PecaRow>(),
+  ]);
+  const cards = rc.results || [], pecasAll = rp.results || [];
+  const porItem = new Map<string, PecaRow[]>();
+  for (const p of pecasAll) { const k = chaveRefCor(p.ref, p.cor); const l = porItem.get(k); if (l) l.push(p); else porItem.set(k, [p]); }
+  const out = (ri.results || []).map((it) => {
+    const pecas = porItem.get(chaveRefCor(it.ref, it.cor_grade)) || [];
+    return {
       id: it.id, produto: it.produto, ref: it.ref, cor: it.cor_grade, tamanho: it.tamanho, qtd: it.qtd, valor_unit: it.valor_unit, estoque: separar(it, kits),
       pecas: pecas.length, separadas: pecas.filter((p) => p.separado_em).length, etiquetas: pecas.map((p) => BT(p.etiqueta)).filter(Boolean),
-      bloqueio: await bloqueioDoItem(c.env, id, it, kits),
-    });
-  }
-  return c.json({ permitido: true, bloqueio: "", numero: ctx.prod.numero_erp, itens: out, historico: hist, motivos: MOTIVOS });
+      bloqueio: bloqueioPuro(it, cards, pecas.filter((p) => p.bipado_em).length, kits),
+    };
+  });
+  return c.json({ permitido: true, bloqueio: "", numero: ctx.prod.numero_erp, itens: out, motivos: MOTIVOS });
+});
+
+// histórico das trocas (carrega depois, sem travar a tela)
+trocarItem.get("/:id/trocar-item/historico", async (c) => {
+  const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
+  const rows = ((await c.env.DB.prepare("SELECT id, criado_em, usuario_nome, motivo, item_antigo, item_novo, valor_antes, valor_depois, pecas_novas, etiquetas_devolvidas FROM pedido_troca_item WHERE pedido_id=? ORDER BY criado_em DESC, rowid DESC").bind(c.req.param("id")).all<Record<string, string | number | null>>().catch(() => ({ results: [] as Record<string, string | number | null>[] }))).results || []);
+  return c.json(rows.map((h) => ({ ...h, item_antigo: JSON.parse(String(h.item_antigo || "{}")), item_novo: JSON.parse(String(h.item_novo || "{}")), pecas_novas: JSON.parse(String(h.pecas_novas || "[]")), etiquetas_devolvidas: JSON.parse(String(h.etiquetas_devolvidas || "[]")) })));
 });
 
 // ── opções reais do catálogo para o item novo (mesma fonte da loja; o servidor revalida tudo no POST) ──

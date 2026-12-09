@@ -1,0 +1,3 @@
+trocar-item ms: 125,128,139,131,185,173,149 | mediana(sem 1a): 139
+trocar-item?leve=1 ms: 120,115,71,70,105,81,117 | mediana(sem 1a): 81
+trocar-item/historico ms: 58,63,56,54,45,42,81 | mediana(sem 1a): 54
