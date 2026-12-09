@@ -94,7 +94,8 @@ export function SeloNumero({ card }: { card: CardProducao }) {
   const aqui = Number(card.pecas) || 0;
   const parcial = (!!card.parcial && total > 0 && aqui !== total) || !!(card as { espera_pecas?: number }).espera_pecas || !!card.fatia;
   const base = String(card.parte || "").split("@")[0];
-  const parteSel = base === "parte-1" ? "PARTE 1" : base === "parte-2" ? "PARTE 2" : "";
+  const juntas = (card as { juntas?: unknown[] }).juntas;
+  const parteSel = juntas && juntas.length > 1 ? "PARTE 1 + 2" : base === "parte-1" ? "PARTE 1" : base === "parte-2" ? "PARTE 2" : "";
   if (!parcial && !parteSel) return null;
   return (
     <>
@@ -102,4 +103,37 @@ export function SeloNumero({ card }: { card: CardProducao }) {
       {parteSel && <span className="tnv-parcial" title="Identificação da parte do pedido">{parteSel}</span>}
     </>
   );
+}
+
+// ── PEDIDO DIVIDIDO EM PARTE 1 / PARTE 2: UMA LINHA SÓ por pedido no setor (regra do André, dez/2026) ──
+// As partes são linhas separadas no banco (uma produção por parte). Na lista do setor elas aparecem juntas:
+// soma das peças, identificação "PARTE 1 + 2" e as linhas originais em `juntas` (as ações valem para quem está pronto/pendente).
+export type CardJunto = CardProducao & { juntas?: CardProducao[] };
+const basePartDe = (c: CardProducao) => String(c.parte || "").split("@")[0];
+export function juntarPartes(cards: CardProducao[]): CardJunto[] {
+  const grupos = new Map<string, CardProducao[]>();
+  const elegivel = (c: CardProducao) => !c.fatia && (basePartDe(c) === "parte-1" || basePartDe(c) === "parte-2");
+  for (const c of cards) if (elegivel(c)) { const l = grupos.get(c.pedido_id) || []; l.push(c); grupos.set(c.pedido_id, l); }
+  const feitos = new Set<string>();
+  const out: CardJunto[] = [];
+  for (const c of cards) {
+    const g = grupos.get(c.pedido_id);
+    if (!elegivel(c) || !g || g.length < 2) { out.push(c); continue; }
+    if (feitos.has(c.pedido_id)) continue;
+    feitos.add(c.pedido_id);
+    const ord = [...g].sort((a, b) => basePartDe(a).localeCompare(basePartDe(b)));
+    const pecas = ord.reduce((s, x) => s + (Number(x.pecas) || 0), 0);
+    const total = ord.reduce((s, x) => s + (Number(x.pecas_total) || Number(x.pecas) || 0), 0);
+    out.push({ ...ord[0], pecas, pecas_total: total, juntas: ord });
+  }
+  return out;
+}
+// Situação da linha junta: quem ainda não foi cortado/feito manda (andamento > aguardando > pronto).
+export function efetivoJunto(c: CardJunto): { card: CardJunto; ativas: CardProducao[]; prontas: CardProducao[] } | null {
+  const js = c.juntas;
+  if (!js || js.length < 2) return null;
+  const ativas = js.filter((x) => x.status !== "pronto");
+  const prontas = js.filter((x) => x.status === "pronto");
+  const st = ativas.some((x) => x.status === "fazendo") ? "fazendo" : ativas.length ? "aguardando" : "pronto";
+  return { card: { ...c, status: st, iniciado_em: (ativas.find((x) => x.status === "fazendo") || ativas[0] || js[0]).iniciado_em ?? null }, ativas, prontas };
 }
