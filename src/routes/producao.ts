@@ -613,13 +613,23 @@ producao.get("/:pedido_id/:parte", async (c) => {
     const mestreSetor = String((card as { setor?: string }).setor || "tecelagem");
     const aqui = fatia || mestreSetor;
     const loc = await localDasCores(c.env, pedido_id, parte, mestreSetor);
+    // LOTE EM ESPERA (Corte): as cores/linhas que chegaram depois e ainda NÃO foram cortadas — o resto do setor já foi cortado.
+    const emEspera = new Set<string>();
+    const temEsp = await c.env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=? AND pecas>0").bind(pedido_id, parte, mestreSetor).first();
+    if (temEsp) {
+      const { results: es } = await c.env.DB.prepare("SELECT rotulo, espera FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, mestreSetor).all<{ rotulo: string; espera: number }>();
+      for (const e of es || []) if (Number(e.espera) === 1) emEspera.add(e.rotulo);
+      // Sem marca de espera, mas com cores já cortadas registradas: o que não está entre elas é o lote que falta cortar.
+      const feitas = new Set((es || []).filter((e) => Number(e.espera) !== 1).map((e) => e.rotulo));
+      if (!emEspera.size && feitas.size) for (const bl of comChaves) for (const z of bl.sizes) if (!feitas.has(z.chave) && !feitas.has(bl.cor)) { emEspera.add(z.chave); }
+    }
     // VISÃO COMPLETA (docs/15): NÃO filtra mais os produtos pelo setor. Mostra o pedido INTEIRO
     // em todos os setores e anota em qual setor cada COR está agora (localDasCores). O front usa a
     // `localizacao` + o setor desta visão (`aqui`) pra colorir (atrás/aqui/à frente). O total não
     // duplica: cada cor aparece uma vez, com a sua localização.
     // Cada linha (peça + tamanho) tem a sua localização; a do bloco só vale quando todas estão juntas.
     blocosResp = comChaves.map((bl) => {
-      const sizes = bl.sizes.map((s) => ({ ...s, localizacao: localDaLinha(loc, bl.cor, s.chave, mestreSetor) }));
+      const sizes = bl.sizes.map((s) => ({ ...s, localizacao: localDaLinha(loc, bl.cor, s.chave, mestreSetor), em_espera: emEspera.size > 0 && (emEspera.has(s.chave) || emEspera.has(bl.cor)) }));
       const juntas = new Set(sizes.map((s) => s.localizacao));
       return { ...bl, sizes, localizacao: juntas.size === 1 ? sizes[0].localizacao : mestreSetor };
     });
