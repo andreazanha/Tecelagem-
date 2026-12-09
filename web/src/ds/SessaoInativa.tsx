@@ -47,7 +47,8 @@ export function SessaoInativa() {
       if (teste > 0) return teste * 1000;
       return (minRef.current || 0) * 60000;
     };
-    const ativa = () => !!getToken() && !!getUser() && !path.current.startsWith("/login") && !ehTv(path.current) && totalMs() > 0;
+    const mantem = () => { try { return !!getUser()?.admin && localStorage.getItem("bt_manter_conectado") === "1"; } catch { return false; } };
+    const ativa = () => !!getToken() && !!getUser() && !mantem() && !path.current.startsWith("/login") && !ehTv(path.current) && totalMs() > 0;
     const compartilhado = () => { try { return Number(localStorage.getItem(CH_ATIVIDADE)) || 0; } catch { return 0; } };
     const marcarAgora = () => {
       const agora = Date.now();

@@ -684,6 +684,7 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<"" | "ss" | "lock" | "inat">("");
   const ehAdmin = !!getUser()?.admin;
+  const [manter, setManter] = useState<boolean>(() => { try { return localStorage.getItem("bt_manter_conectado") === "1"; } catch { return false; } });
   const [inatMin, setInatMin] = useState<number | null>(null); // sair por inatividade (todos os usuários; só o administrador muda)
   useEffect(() => { if (open && ehAdmin) api.sessaoInativaMin().then((r) => setInatMin(r.min)).catch(() => {}); }, [open, ehAdmin]);
   function mudarInat(v: number) { const n = Math.max(0, Math.min(240, Math.floor(v) || 0)); setInatMin(n); api.sessaoInativaSalvar(n).catch((e) => dialog.erro("Não consegui salvar", (e as Error).message)); }
@@ -714,6 +715,7 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
           {edit === "lock" && <div className="hdr-edit"><input type="number" min={0} max={120} value={lockMin} onChange={(e) => mudarLock(Number(e.target.value))} autoFocus /><span>min sem uso · tranca e pede a senha. <button type="button" className="hdr-link" onClick={() => { setOpen(false); onTestarLock(); }}>Testar agora</button></span></div>}
           {ehAdmin && <button className="hdr-dd-i" onClick={() => setEdit(edit === "inat" ? "" : "inat")}><HIc n="lock" />Sair por inatividade<span className={"hdr-tog" + ((inatMin ?? 3) > 0 ? " on" : "")}>{inatMin === null ? "…" : inatMin > 0 ? `${inatMin} min` : "off"}</span></button>}
           {ehAdmin && edit === "inat" && inatMin !== null && <div className="hdr-edit"><input type="number" min={0} max={240} value={inatMin} onChange={(e) => mudarInat(Number(e.target.value))} autoFocus /><span>min sem uso · vale para TODOS os usuários · 0 = desligado.</span></div>}
+          {ehAdmin && <button className="hdr-dd-i" onClick={() => { const v = !manter; setManter(v); try { if (v) localStorage.setItem("bt_manter_conectado", "1"); else localStorage.removeItem("bt_manter_conectado"); } catch { /* ok */ } }}><HIc n="lock" />Manter este computador conectado<span className={"hdr-tog" + (manter ? " on" : "")}>{manter ? "ligado" : "off"}</span></button>}
           <div className="hdr-dd-sep" />
           <div className="hdr-dd-grp">Sistema</div>
           <button className="hdr-dd-i" onClick={() => window.location.reload()}><HIc n="refresh" />Atualizar (recarregar)</button>
