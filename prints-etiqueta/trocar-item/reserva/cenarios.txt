@@ -1,0 +1,12 @@
+opcoes [{"cod":"ED1058-P","tam":[{"id":"60x150","medida":"60X150","preco":105,"disp":0},{"id":"120x180","medida":"120X180","preco":180,"disp":1}],"saldos":[{"cor":"CACAU","tamanho":"120×180","qtd":1}]}]
+  [antes] ED1058-P CACAU 120 × 180: saldo 1, reservado 0, disp 1 | ED9001-P CACAU 90 × 200: saldo 2, reservado 1, disp 1 | item: ED9001-P CACAU 90X200
+ids tamanho: [ '60x150', '120x180' ]
+1 abrir+conferir 60X150 (sem estoque), 2x 409 {"ok":false,"erro":"sem_estoque","msg":"Sem estoque para o item novo. Nada foi alterado. PESEIRA DALIA CACAU 60×150: precisa de 1, disponível 0. Não há saldo desse tamanho/cor no estoque. Essa peça tem estoque em: CACAU 120×180: 1.","faltas":["PESEIRA DALIA CACAU 60×150: precisa de 1, disponível 0. Não há saldo desse tamanho/cor no estoque. Essa peça tem estoque em: CACAU 120×180: 1"]}
+  [depois de abrir/conferir/fechar (nada deve mudar)] ED1058-P CACAU 120 × 180: saldo 1, reservado 0, disp 1 | ED9001-P CACAU 90 × 200: saldo 2, reservado 1, disp 1 | item: ED9001-P CACAU 90X200
+2 conferir 120X180 200 {"ok":true,"verificado":true,"disponivel":true,"valor_antes":170,"valor_depois":180,"preco":180,"produto":"PESEIRA DALIA","cor":"CACAU","tamanho":"120X180"}
+  [depois de conferir de novo (nada deve mudar)] ED1058-P CACAU 120 × 180: saldo 1, reservado 0, disp 1 | ED9001-P CACAU 90 × 200: saldo 2, reservado 1, disp 1 | item: ED9001-P CACAU 90X200
+3a clique 1 200 {"ok":true,"troca_id":"86fb2a15-8a59-477a-b25d-056052efe558","numero":"C9020","msg":"Item trocado.","reimprimir":1,"etiquetas_anuladas":["C9020-001"],"etiquetas_novas":["C9020-002"],"etiquetas_devolvidas":[],"desbipadas":0,"valor_antes":170,"valor_depois":180}
+3b clique 2 200 {"ok":true,"repetido":true,"troca_id":"86fb2a15-8a59-477a-b25d-056052efe558","msg":"Essa troca já tinha sido feita."}
+  [depois do duplo clique (uma troca só)] ED1058-P CACAU 120 × 180: saldo 1, reservado 1, disp 0 | ED9001-P CACAU 90 × 200: saldo 2, reservado 0, disp 2 | item: ED1058-P CACAU 120X180
+4 tentar o mesmo item de novo (outro clique) 422 {"ok":false,"erro":"bloqueado","msg":"O item novo é igual ao atual. Escolha outro produto, cor ou tamanho."}
+historico: [["tst Admin","Cliente pediu outro produto","ED1058-P","120X180"]]

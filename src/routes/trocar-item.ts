@@ -8,7 +8,7 @@ import { exigirFuncaoRigida } from "../permissoes";
 import { gerarCatalogoSite } from "./integracao";
 import { unidadesEsperadas, atualizarPecasDosCards } from "./pedidos";
 import { NUM_PRODUCAO } from "../loja-producao";
-import { consumoDosKits, corNasPecas, explodirAlvo, saldoDe, reservadoDe, montarReservaAtomica, ehRefReservavel } from "../loja-estoque";
+import { consumoDosKits, corNasPecas, explodirAlvo, saldoDe, reservadoDe, montarReservaAtomica, faltasDaReserva, ehRefReservavel, FILTRO_RESERVA_ATIVA } from "../loja-estoque";
 import { temReceita, ehKtEd } from "../estoque-etiqueta";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
@@ -118,7 +118,7 @@ async function saldosDe(env: Env, ref: string, lojaId: string): Promise<{ total:
   const linhas: { cor: string; tamanho: string; qtd: number }[] = []; let total = 0;
   for (const r of rows) {
     const q = Math.max(0, (Number(r.saldo) || 0) - (await reservadoDe(env, ref, String(r.cor || ""), String(r.tamanho || ""), lojaId)));
-    total += q; linhas.push({ cor: String(r.cor || ""), tamanho: String(r.tamanho || ""), qtd: q });
+    total += q; linhas.push({ cor: String(r.cor || ""), tamanho: await medidaDoCodigo(env, ref, String(r.tamanho || "")), qtd: q });
   }
   return { total, linhas };
 }
@@ -166,7 +166,7 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
         ach.push({ pts: pontos(codn, nome), o: {
           cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado, tipo: /^ED/i.test(cod) ? "Edição limitada" : limitado ? "Estoque" : "Sob encomenda",
           saldo: sd ? sd.total : null, saldos: sd ? sd.linhas : [],
-          tamanhos: ls.map((l) => ({ id: String(l.id_tamanho), medida: med.get(String(l.id_tamanho)) || String(l.id_tamanho), preco: Number(reg === "norte" ? l.norte : l.sul) || 0 })),
+          tamanhos: ls.map((l) => { const medida = med.get(String(l.id_tamanho)) || String(l.id_tamanho); return { id: String(l.id_tamanho), medida, preco: Number(reg === "norte" ? l.norte : l.sul) || 0, disp: sd ? sd.linhas.filter((x) => normMed(x.tamanho) === normMed(medida)).reduce((t, x) => t + x.qtd, 0) : null }; }),
           cores: (p.cores || []).filter((x) => !x.oculta).map((x) => ({ id: x.id_cor, nome: corNome.get(x.id_cor) || x.id_cor })),
         } });
       }
@@ -189,7 +189,7 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
     const m = espelhoOpcoes(r.cores, r.tamanhos, varejo, reg === "norte" ? 1 + markupN / 100 : 1);
     if (!m.tamanhos.length || !m.cores.length) { motivos.push(`Existe no Syntech (${rotulo}) com saldo, mas sem cor ou tamanho cadastrado.`); continue; }
     vistos.add(codn);
-    ach.push({ pts: pontos(codn, semAcento(r.nome)), o: { cod: r.ref, nome: String(r.nome || "").trim(), grupo: "do cadastro do Syntech", kit: /^KT/i.test(r.ref), limitado: true, tipo: /^ED/i.test(r.ref) ? "Edição limitada" : "Estoque", saldo: sd.total, saldos: sd.linhas, tamanhos: m.tamanhos, cores: m.cores } });
+    ach.push({ pts: pontos(codn, semAcento(r.nome)), o: { cod: r.ref, nome: String(r.nome || "").trim(), grupo: "do cadastro do Syntech", kit: /^KT/i.test(r.ref), limitado: true, tipo: /^ED/i.test(r.ref) ? "Edição limitada" : "Estoque", saldo: sd.total, saldos: sd.linhas, tamanhos: m.tamanhos.map((t) => ({ ...t, disp: sd.linhas.filter((x) => normMed(x.tamanho) === normMed(t.medida)).reduce((a, x) => a + x.qtd, 0) })), cores: m.cores } });
   }
   ach.sort((x, y) => y.pts - x.pts || String(x.o.cod).localeCompare(String(y.o.cod)));
   const itens = ach.slice(0, 40).map((x) => x.o);
@@ -249,16 +249,40 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
   return { n: { ref: cod, produto: String(row.nome || nomeProd || cod).trim().slice(0, 120), cor, tamanho: medida, erp_tamanho: erpTam, cod_cor: codCor, qtd, valor_unit: preco, kit: separar({ ref: cod }, kits) ? 1 : 0 } };
 }
 
-// o que falta de estoque (só peças que RESERVAM: KT/ED/peças de kit) para o pedido FICAR com estes itens
-async function faltasPara(env: Env, lojaId: string, itensFinais: { ref: string; cor: string; tam: string; qtd: number }[]) {
+// medida legível (ex.: "120 × 180") a partir do código de tamanho do Syntech (ex.: "9EP") usando o cadastro do produto
+async function medidaDoCodigo(env: Env, ref: string, cod: string): Promise<string> {
+  const p = await env.DB.prepare("SELECT tamanhos FROM erp_produtos WHERE lower(ref)=lower(?) LIMIT 1").bind(ref).first<{ tamanhos: string | null }>().catch(() => null);
+  try { const a = JSON.parse(p?.tamanhos || "[]"); const h = Array.isArray(a) ? a.find((x: { tamanho?: string }) => String(x?.tamanho || "").trim().toLowerCase() === String(cod || "").trim().toLowerCase()) : null; if (h?.medida) return String(h.medida).replace(/\s+/g, "").replace(/x/gi, "×"); } catch { /* sem cadastro */ }
+  return cod;
+}
+
+// o que falta de estoque para o pedido FICAR com estes itens (só peças que RESERVAM: KT/ED/peças de kit).
+// `foco` = só as peças DO ITEM NOVO (as demais linhas do pedido já estão reservadas/separadas e não podem barrar a troca).
+// A mensagem diz a causa real: reservado por outro pedido, estoque só em outro tamanho/cor, ou sem saldo nenhum.
+async function faltasPara(env: Env, lojaId: string, itensFinais: { ref: string; cor: string; tam: string; qtd: number }[], foco?: { ref: string; cor: string; tam: string; qtd: number }[]) {
   const alvo = await explodirAlvo(env, itensFinais);
+  const chave = (a: { ref: string; cor: string; tam: string }) => `${a.ref.toLowerCase()}|${(a.cor || "").toLowerCase()}|${a.tam || ""}`;
+  const chavesFoco = foco ? new Set((await explodirAlvo(env, foco)).map(chave)) : null;
   const faltas: string[] = [];
   for (const a of alvo) {
-    const tem = (await saldoDe(env, a.ref, a.cor, a.tam)) - (await reservadoDe(env, a.ref, a.cor, a.tam, lojaId));
-    if (tem < a.qtd) {
-      const p = await env.DB.prepare("SELECT nome FROM erp_produtos WHERE lower(ref)=lower(?)").bind(a.ref).first<{ nome: string | null }>().catch(() => null);
-      faltas.push(`${p?.nome || a.ref} ${a.cor || ""}${a.tam ? " (" + a.tam + ")" : ""}: precisa de ${a.qtd}, disponível ${Math.max(0, tem)}`);
-    }
+    if (chavesFoco && !chavesFoco.has(chave(a))) continue;
+    const saldo = await saldoDe(env, a.ref, a.cor, a.tam), outros = await reservadoDe(env, a.ref, a.cor, a.tam, lojaId);
+    const tem = saldo - outros;
+    if (tem >= a.qtd) continue;
+    const p = await env.DB.prepare("SELECT nome FROM erp_produtos WHERE lower(ref)=lower(?)").bind(a.ref).first<{ nome: string | null }>().catch(() => null);
+    const med = await medidaDoCodigo(env, a.ref, a.tam);
+    let m = `${p?.nome || a.ref} ${a.cor || ""}${a.tam ? " " + med : ""}: precisa de ${a.qtd}, disponível ${Math.max(0, tem)}`;
+    if (outros > 0) {
+      const quem = ((await env.DB.prepare(`SELECT COALESCE(NULLIF(p.producao_numero,''), p.numero_erp) AS num, p.cliente_nome AS cli, SUM(rv.qtd) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id
+        WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2`).bind(a.ref, a.cor, a.tam, lojaId).all<{ num: string | null; cli: string | null; q: number }>().catch(() => ({ results: [] }))).results) || [];
+      m += `. ${outros} reservado(s) para outro pedido: ` + quem.map((x) => `${x.num || "—"} (${x.cli || "—"}) ${x.q}`).join(", ");
+    } else if (saldo <= 0) m += ". Não há saldo desse tamanho/cor no estoque";
+    // há estoque da MESMA peça em outro tamanho/cor? (muito comum: escolher 60×150 quando o estoque está em 120×180)
+    const outras = ((await env.DB.prepare("SELECT cor, tamanho, saldo FROM erp_estoque WHERE lower(ref)=lower(?) AND saldo>0 AND NOT (lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?)").bind(a.ref, a.cor, a.tam).all<{ cor: string | null; tamanho: string | null; saldo: number }>().catch(() => ({ results: [] }))).results) || [];
+    const livres: string[] = [];
+    for (const o of outras) { const d = (Number(o.saldo) || 0) - (await reservadoDe(env, a.ref, String(o.cor || ""), String(o.tamanho || ""), lojaId)); if (d > 0) livres.push(`${o.cor || ""} ${await medidaDoCodigo(env, a.ref, String(o.tamanho || ""))}: ${d}`); }
+    if (livres.length) m += `. Essa peça tem estoque em: ${livres.join(" · ")}`;
+    faltas.push(m);
   }
   return faltas;
 }
@@ -297,7 +321,11 @@ trocarItem.post("/:id/trocar-item", async (c) => {
     : "O item atual vai para a PRODUÇÃO e o novo sai do ESTOQUE (separação). Essa troca muda o caminho do pedido: peça ao PCP.", 422);
 
   const todos = ((await c.env.DB.prepare(`SELECT ${COLS_ITEM} FROM pedido_itens WHERE pedido_id=? AND qtd>0`).bind(id).all<ItemRow>()).results) || [];
-  if (todos.some((x) => x.id !== antigo.id && norm(x.ref) === norm(novo.ref) && norm(x.cor_grade) === norm(novo.cor))) return erro("Esse produto nessa cor já está no pedido. Aumente a quantidade dele em vez de trocar.", 422);
+  if (todos.some((x) => x.id !== antigo.id && norm(x.ref) === norm(novo.ref) && norm(x.cor_grade) === norm(novo.cor))) {
+    const h = await c.env.DB.prepare("SELECT criado_em, usuario_nome FROM pedido_troca_item WHERE pedido_id=? AND lower(item_novo) LIKE ? ORDER BY criado_em DESC LIMIT 1").bind(id, "%" + novo.ref.toLowerCase() + "%").first<{ criado_em: string; usuario_nome: string | null }>().catch(() => null);
+    const quando = h ? " Já foi trocado por esse item em " + h.criado_em.slice(8, 10) + "/" + h.criado_em.slice(5, 7) + " por " + (h.usuario_nome || "—") + "; a peça está reservada para este pedido." : "";
+    return erro("Esse produto nessa cor já está neste pedido." + quando + " Aumente a quantidade dele em vez de trocar.", 422);
+  }
   if (todos.some((x) => x.id !== antigo.id && norm(x.ref) === norm(antigo.ref) && norm(x.cor_grade) === norm(antigo.cor_grade))) return erro("O pedido tem mais de uma linha desse produto/cor. Resolva com o PCP.");
   // a linha correspondente no pedido ORIGINAL do catálogo (é ela que vai ao Syntech): tem que ser uma só
   const lojaItens = ((await c.env.DB.prepare(`SELECT ${COLS_ITEM} FROM pedido_itens WHERE pedido_id=?`).bind(ctx.loja.id).all<ItemRow>()).results) || [];
@@ -308,7 +336,7 @@ trocarItem.post("/:id/trocar-item", async (c) => {
   // estoque: o pedido FICA com os itens novos — KT/ED/peças de kit só se houver saldo (sob encomenda é ilimitado)
   const finais = [...todos.filter((x) => x.id !== antigo.id).map((x) => ({ ref: String(x.ref || ""), cor: String(x.cor_grade || ""), tam: String(x.erp_tamanho || ""), qtd: Number(x.qtd) || 0 })), { ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }];
   const lojaFinais = [...lojaItens.filter((x) => x.id !== lojaAntigo.id).map((x) => ({ ref: String(x.ref || ""), cor: String(x.cor_grade || ""), tam: String(x.erp_tamanho || ""), qtd: Number(x.qtd) || 0 })), { ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }];
-  const faltas = await faltasPara(c.env, ctx.loja.id, lojaFinais);
+  const faltas = await faltasPara(c.env, ctx.loja.id, lojaFinais, [{ ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }]);
   if (faltas.length) return c.json({ ok: false, erro: "sem_estoque", msg: "Sem estoque para o item novo. Nada foi alterado. " + faltas.join("; ") + ".", faltas }, 409);
   const valorAntes = Math.round(lojaItens.reduce((s, x) => s + (Number(x.qtd) || 0) * (Number(x.valor_unit) || 0), 0) * 100) / 100;
   const valorDepois = Math.round((lojaItens.filter((x) => x.id !== lojaAntigo.id).reduce((s, x) => s + (Number(x.qtd) || 0) * (Number(x.valor_unit) || 0), 0) + novo.qtd * novo.valor_unit) * 100) / 100;
@@ -362,6 +390,20 @@ trocarItem.post("/:id/trocar-item", async (c) => {
     "UPDATE pedido_itens SET produto=?, ref=?, cor_grade=?, tamanho=?, erp_tamanho=?, cod_cor=?, qtd=?, valor_unit=? WHERE id=? AND pedido_id=? AND qtd=? AND EXISTS (SELECT 1 FROM pedido_troca_item WHERE id=?)"
   ).bind(novo.produto, novo.ref, novo.cor, novo.tamanho, novo.erp_tamanho, novo.cod_cor, novo.qtd, novo.valor_unit, lojaAntigo.id, ctx.loja.id, lojaAntigo.qtd, trocaId));
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=? WHERE id=? AND EXISTS (SELECT 1 FROM pedido_troca_item WHERE id=?)").bind(valorDepois, ctx.loja.id, trocaId));
+  // a reserva do pedido original muda JUNTO com os itens (mesmo batch = tudo ou nada); a checagem de saldo continua dentro do INSERT
+  const usaReserva = (await flagLigado(c.env, FLAG_RESERVAS)) || reservaAntes.length > 0; // reserva já existente nunca fica velha (mesmo com o interruptor desligado)
+  if (usaReserva) {
+    const alvoRes = await explodirAlvo(c.env, lojaFinais);
+    const okTroca = "EXISTS (SELECT 1 FROM pedido_troca_item WHERE id=?)";
+    stmts.push(c.env.DB.prepare(`DELETE FROM erp_reserva WHERE pedido_id=? AND ${okTroca}`).bind(ctx.loja.id, trocaId));
+    for (const a of alvoRes) stmts.push(c.env.DB.prepare(
+      `INSERT INTO erp_reserva (id, pedido_id, ref, cor, tamanho, qtd)
+         SELECT ?,?,?,?,?,? WHERE ${okTroca} AND ? <= (
+            (SELECT COALESCE(SUM(saldo),0) FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?)
+            - (SELECT COALESCE(SUM(rv.qtd),0) FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id
+                WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA}))`
+    ).bind(uid(), ctx.loja.id, a.ref, a.cor || null, a.tam || null, a.qtd, trocaId, a.qtd, a.ref, a.cor, a.tam, a.ref, a.cor, a.tam, ctx.loja.id));
+  }
   try { await c.env.DB.batch(stmts); }
   catch (e) {
     const ja = chave ? await c.env.DB.prepare("SELECT id FROM pedido_troca_item WHERE chave=?").bind(chave).first<{ id: string }>() : null;
@@ -373,10 +415,9 @@ trocarItem.post("/:id/trocar-item", async (c) => {
 
   // ── reserva do catálogo (refeita a partir do que está gravado; sem saldo → desfaz tudo) ──
   let reservaDepois: unknown[] = [];
-  if ((await flagLigado(c.env, FLAG_RESERVAS)) || reservaAntes.length > 0) { // reserva já existente nunca fica velha (mesmo com o interruptor desligado)
+  if (usaReserva) {
     const itensLoja = ((await c.env.DB.prepare(`SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?`).bind(ctx.loja.id).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results) || [];
-    const rr = await montarReservaAtomica(c.env, ctx.loja.id, itensLoja.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 })));
-    await c.env.DB.batch(rr.stmts);
+    const rr = { alvo: await explodirAlvo(c.env, itensLoja.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 }))) };
     const sobra = await faltasPara(c.env, ctx.loja.id, itensLoja.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 }))).catch(() => [] as string[]);
     const got = ((await c.env.DB.prepare("SELECT lower(ref) AS ref, lower(COALESCE(cor,'')) AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3").bind(ctx.loja.id).all<{ ref: string; cor: string; tam: string; q: number }>()).results) || [];
     const falta = rr.alvo.some((a) => (got.find((x) => x.ref === a.ref.toLowerCase() && x.cor === (a.cor || "").toLowerCase() && x.tam === (a.tam || ""))?.q || 0) < a.qtd);
@@ -408,4 +449,43 @@ trocarItem.post("/:id/trocar-item", async (c) => {
   const descNovo = `${novo.produto} ${novo.cor} ${novo.tamanho} (${novo.qtd})`.replace(/\s+/g, " ");
   await registrar(c.env, ctx.loja.id, "troca_item", `Item trocado (${ctx.prod.numero_erp}): ${motivo}`, quem, descAnt, descNovo);
   return c.json({ ok: true, troca_id: trocaId, numero: ctx.prod.numero_erp, msg: "Item trocado.", reimprimir: novasPecas.length, etiquetas_anuladas: velhas.map((p) => p.codigo), etiquetas_novas: novasPecas.map((p) => p.codigo), etiquetas_devolvidas: devolvidas, desbipadas: velhas.filter((p) => p.separado_em).length, valor_antes: valorAntes, valor_depois: valorDepois });
+});
+
+// ── RELATÓRIO de reserva a mais (órfã): pedidos do catálogo ativos cuja reserva é MAIOR que o que os itens atuais pedem ──
+// Só LÊ. Quem corrige é a rota "refazer-reserva" (abaixo), uma por pedido, sempre pelos itens atuais e sem apagar à mão.
+trocarItem.get("/trocar-item/reservas-orfas", async (c) => {
+  const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
+  const peds = ((await c.env.DB.prepare(`SELECT DISTINCT p.id, COALESCE(NULLIF(p.producao_numero,''), p.numero_erp) AS num, p.cliente_nome AS cli, p.erp_sync_status AS st FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} LIMIT 400`).all<{ id: string; num: string | null; cli: string | null; st: string | null }>()).results) || [];
+  const out: Record<string, unknown>[] = [];
+  for (const p of peds) {
+    const itens = ((await c.env.DB.prepare("SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?").bind(p.id).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results) || [];
+    const esperado = new Map<string, number>();
+    for (const a of await explodirAlvo(c.env, itens.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 })))) { const k = `${a.ref.toLowerCase()}|${(a.cor || "").toLowerCase()}|${a.tam || ""}`; esperado.set(k, (esperado.get(k) || 0) + a.qtd); }
+    const atual = ((await c.env.DB.prepare("SELECT ref, COALESCE(cor,'') AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3").bind(p.id).all<{ ref: string; cor: string; tam: string; q: number }>()).results) || [];
+    for (const r of atual) {
+      const e = esperado.get(`${String(r.ref).toLowerCase()}|${String(r.cor).toLowerCase()}|${r.tam}`) || 0;
+      if ((Number(r.q) || 0) > e) out.push({ pedido_id: p.id, numero: p.num, cliente: p.cli, situacao: p.st, ref: r.ref, cor: r.cor, tamanho: await medidaDoCodigo(c.env, r.ref, r.tam), reservado: Number(r.q) || 0, esperado: e, sobra: (Number(r.q) || 0) - e });
+    }
+  }
+  return c.json({ total: out.length, itens: out, como_corrigir: "POST /api/pedidos/<pedido_id>/trocar-item/refazer-reserva (refaz a reserva só pelos itens atuais do pedido; nada é apagado à mão)" });
+});
+
+trocarItem.post("/:id/trocar-item/refazer-reserva", async (c) => {
+  const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const ped = await c.env.DB.prepare("SELECT id, canal, erp_sync_status AS st, erp_numero FROM pedidos WHERE id=?").bind(id).first<{ id: string; canal: string | null; st: string | null; erp_numero: string | null }>();
+  if (!ped || ped.canal !== "loja_b2b") return c.json({ ok: false, erro: "bloqueado", msg: "Informe o pedido original do catálogo (o do relatório)." }, 409);
+  if (!["producao", "pendente", "erro", "enviado"].includes(String(ped.st || ""))) return c.json({ ok: false, erro: "bloqueado", msg: "Esse pedido não tem reserva ativa." }, 409);
+  const itens = ((await c.env.DB.prepare("SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results) || [];
+  const antes = ((await c.env.DB.prepare("SELECT id, ref, cor, tamanho, qtd FROM erp_reserva WHERE pedido_id=?").bind(id).all<{ id: string; ref: string; cor: string | null; tamanho: string | null; qtd: number }>()).results) || [];
+  const rr = await montarReservaAtomica(c.env, id, itens.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 })));
+  await c.env.DB.batch(rr.stmts);
+  const faltou = (await faltasDaReserva(c.env, id, rr.alvo)).length > 0;
+  if (faltou) { // não deu para reservar tudo: volta exatamente como estava
+    await c.env.DB.batch([c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id), ...antes.map((r) => c.env.DB.prepare("INSERT INTO erp_reserva (id, pedido_id, ref, cor, tamanho, qtd) VALUES (?,?,?,?,?,?)").bind(r.id, id, r.ref, r.cor, r.tamanho, r.qtd))]);
+    return c.json({ ok: false, erro: "sem_estoque", msg: "Não foi possível refazer: o saldo não cobre os itens. A reserva ficou como estava." }, 409);
+  }
+  const depois = ((await c.env.DB.prepare("SELECT ref, cor, tamanho, qtd FROM erp_reserva WHERE pedido_id=?").bind(id).all()).results) || [];
+  await registrar(c.env, id, "reserva_refeita", "Reserva refeita pelos itens atuais (conferência)", g.u.nome || g.u.id, JSON.stringify(antes.map((r) => ({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: r.qtd }))), JSON.stringify(depois)).catch(() => {});
+  return c.json({ ok: true, antes: antes.length, depois: depois.length });
 });

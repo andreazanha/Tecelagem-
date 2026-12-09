@@ -195,7 +195,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
             {prod && (<>
               <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {prod.nome}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>
               <div className="rj-g" style={{ marginTop: 8 }}>
-                <label className="rj-c s2"><span>Tamanho / composição</span><select value={tam} onChange={(e) => setTam(e.target.value)}>{prod.tamanhos.map((t) => <option key={t.id} value={t.id}>{t.medida}{t.preco ? " — " + brl(t.preco) : ""}</option>)}</select></label>
+                <label className="rj-c s2"><span>Tamanho / composição</span><select value={tam} onChange={(e) => setTam(e.target.value)}>{prod.tamanhos.map((t) => <option key={t.id} value={t.id}>{t.medida}{t.preco ? " — " + brl(t.preco) : ""}{t.disp != null ? (t.disp > 0 ? " — " + t.disp + " em estoque" : " — SEM estoque") : ""}</option>)}</select></label>
                 <label className="rj-c"><span>Quantidade</span><input type="number" min={1} max={999} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
                 <label className="rj-c s2"><span>Cor</span><select value={cor} onChange={(e) => setCor(e.target.value)}><option value="">Escolha a cor</option>{prod.cores.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
               </div>
