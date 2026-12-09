@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";;
 import { api, type UnidadePE } from "../api";
-import { podeFuncao, getUser } from "../auth";
+import { podeFuncao, getUser } from "../auth";import { dialog } from "../ds/dialog";
+
 
 // Data amigável da última sincronização + "há quanto tempo".
 function syncInfo(em: string | null, minutos: number | null) {
@@ -71,7 +72,7 @@ export function EstoqueReposicao() {
     const novoIdeal = campo === "ideal" ? valor : u.ideal;
     setUnidades((xs) => xs.map((x) => (x.ref === u.ref && x.cor === u.cor) ? recalc(x, novoMin, novoIdeal) : x)); // otimista
     try { await api.estoqueMinIdeal(u.ref, u.cor, { [campo]: valor }); }
-    catch { alert("Não consegui salvar o valor. Confira a conexão."); carregar(); }
+    catch { dialog.alerta("Não consegui salvar o valor. Confira a conexão."); carregar(); }
   }
 
   // Gera a sugestão CONSOLIDADA: todos os SKUs que precisam repor, priorizando os mais críticos,
@@ -95,7 +96,7 @@ export function EstoqueReposicao() {
     const itens = lote.filter((x) => x.qtd > 0).map((x) => ({ ref: x.u.ref, cor: x.u.cor, tipo: x.u.tipo, modelo: x.u.modelo, qtd: x.qtd }));
     const total = itens.reduce((s, x) => s + x.qtd, 0);
     if (!itens.length) { setMsgA("Nenhum item com quantidade."); return; }
-    if (!confirm(`Aprovar a reposição e gerar as ordens de produção?\n\n${itens.length} item(ns) · ${total} peça(s).\n\nAs ordens entram na esteira BLOQUEADAS — o PCP libera pra produzir.`)) return;
+    if (!(await dialog.confirmarTexto(`Aprovar a reposição e gerar as ordens de produção?\n\n${itens.length} item(ns) · ${total} peça(s).\n\nAs ordens entram na esteira BLOQUEADAS — o PCP libera pra produzir.`))) return;
     setAprovando(true); setMsgA("");
     try {
       const r = await api.reposicaoAprovar(itens);

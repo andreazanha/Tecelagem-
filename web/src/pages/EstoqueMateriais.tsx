@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Material, type MaterialCategoriaDef } from "../api";
 import { EstoqueScanner } from "../components/EstoqueScanner";
 import { imprimirEtiquetasQR } from "../qrPrint";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+
 
 const nf = (n: number | undefined) => (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 type Mov = { tipo: string; quantidade: number; motivo: string | null; pedido_id: string | null; fonte: string | null; criado_em: string };
@@ -57,7 +58,7 @@ export function EstoqueMateriais() {
   async function salvarMov() {
     if (!mov) return;
     const q = Number((movQtd || "").replace(",", "."));
-    if (isNaN(q) || ((movTipo === "entrada" || movTipo === "saida") && q <= 0)) { alert("Informe a quantidade."); return; }
+    if (isNaN(q) || ((movTipo === "entrada" || movTipo === "saida") && q <= 0)) { dialog.alerta("Informe a quantidade."); return; }
     // "saida" na tela = "baixa" no servidor (tira do saldo).
     const tipoApi = movTipo === "saida" ? "baixa" : movTipo;
     setSalvando(true);
@@ -65,7 +66,7 @@ export function EstoqueMateriais() {
       const r = await api.movMaterial(mov.id, { tipo: tipoApi, quantidade: q, alvo: movAlvo, motivo: movMotivo.trim() || undefined });
       setItens((xs) => xs.map((x) => (x.id === mov.id ? { ...x, saldo: r.saldo, caixas: r.caixas } : x)));
       setMov(null);
-    } catch { alert("Não consegui salvar o movimento."); }
+    } catch { dialog.alerta("Não consegui salvar o movimento."); }
     finally { setSalvando(false); }
   }
   const idDe = (m: Material) => [m.cor, m.tamanho].filter(Boolean).join(" · ") || m.nome;

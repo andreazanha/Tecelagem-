@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type LojaImagemProduto } from "../api";
+import { api, type LojaImagemProduto } from "../api";import { dialog } from "../ds/dialog";
+
 
 // Tela "Imagens da loja": LISTA enxuta de produtos; clica num produto e abre um POPUP
 // com a foto do produto e a foto de cada COR (por modelo) pra trocar. As imagens sobem
@@ -59,11 +60,11 @@ export default function ImagensLoja() {
     catch { setMsg("Não consegui enviar a imagem."); }
   }
   async function removerProduto(p: LojaImagemProduto) {
-    if (!confirm("Remover a foto personalizada do produto? Volta pra foto padrão.")) return;
+    if (!(await dialog.confirmarTexto("Remover a foto personalizada do produto? Volta pra foto padrão."))) return;
     setMsg(""); try { await api.lojaImagemSalvar("produto", p.id, "", ""); await carregar(); setMsg("✓ Removido — voltou pra foto padrão."); } catch { setMsg("Não consegui remover."); }
   }
   async function removerCor(p: LojaImagemProduto, corId: string) {
-    if (!confirm("Remover a foto personalizada dessa cor? Volta pra foto padrão.")) return;
+    if (!(await dialog.confirmarTexto("Remover a foto personalizada dessa cor? Volta pra foto padrão."))) return;
     setMsg(""); try { await api.lojaImagemSalvar("cor", p.id, corId, ""); await carregar(); setMsg("✓ Removido — voltou pra foto padrão."); } catch { setMsg("Não consegui remover."); }
   }
 

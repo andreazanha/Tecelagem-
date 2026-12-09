@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — tela estilo ERP (3 painéis de altura fixa, sem rolagem de
@@ -100,9 +101,9 @@ export function CriarReposicao() {
     finally { setSalvando(false); }
   };
   const cancelar = async (id: string) => {
-    if (!confirm("Cancelar essa reposição? (só dá pra cancelar o que ainda não foi enviado ao Syntech)")) return;
+    if (!(await dialog.confirmarTexto("Cancelar essa reposição? (só dá pra cancelar o que ainda não foi enviado ao Syntech)"))) return;
     const r = await api.reposicaoCancelar(id);
-    if (r.ok) carregarLista(); else alert(r.msg || r.erro || "Não consegui cancelar.");
+    if (r.ok) carregarLista(); else dialog.alerta(r.msg || r.erro || "Não consegui cancelar.");
   };
   // Liga/desliga o envio ao Syntech (só admin). Ligar tem confirmação forte: a partir dali a ponte
   // grava as reposições PENDENTES no Syntech na próxima rodada (~2 min).
@@ -110,16 +111,16 @@ export function CriarReposicao() {
     if (togglingSyntech || !admin) return;
     const ligar = !syntechLigado;
     if (ligar) {
-      if (!confirm("LIGAR o envio ao Syntech?\n\nA partir de agora, as reposições que estão PENDENTES vão ser gravadas no Syntech pela ponte na próxima rodada (em até ~2 minutos), como pedido de venda da Big Tricot (prazo 9 / forma 5).\n\nTem certeza?")) return;
+      if (!(await dialog.confirmarTexto("LIGAR o envio ao Syntech?\n\nA partir de agora, as reposições que estão PENDENTES vão ser gravadas no Syntech pela ponte na próxima rodada (em até ~2 minutos), como pedido de venda da Big Tricot (prazo 9 / forma 5).\n\nTem certeza?"))) return;
     } else {
-      if (!confirm("Desligar o envio ao Syntech?\n\nAs reposições voltam a ficar só aqui pra conferência — nada vai pro Syntech.")) return;
+      if (!(await dialog.confirmarTexto("Desligar o envio ao Syntech?\n\nAs reposições voltam a ficar só aqui pra conferência — nada vai pro Syntech."))) return;
     }
     setTogglingSyntech(true);
     try {
       const r = await api.reposicaoSyntechFlag(ligar);
       if (r.ok) { setSyntechLigado(!!r.ligado); carregarLista(); }
-      else alert(r.msg || r.erro || "Não consegui mudar o interruptor.");
-    } catch { alert("Erro de conexão ao mudar o interruptor."); }
+      else dialog.alerta(r.msg || r.erro || "Não consegui mudar o interruptor.");
+    } catch { dialog.alerta("Erro de conexão ao mudar o interruptor."); }
     finally { setTogglingSyntech(false); }
   };
   const dataBr = (s: string) => { try { return new Date(s.replace(" ", "T") + (s.includes("Z") ? "" : "Z")).toLocaleString("pt-BR").slice(0, 17); } catch { return s; } };

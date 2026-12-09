@@ -48,24 +48,24 @@ function ColarEmMassa({ titulo, colunas, exemplo, onColar, onUndo, onFechar, onS
   const linhas = texto.split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean).length;
 
   async function salvar() {
-    if (!linhas) return alert("Cole ao menos uma linha.");
+    if (!linhas) return dialog.alerta("Cole ao menos uma linha.");
     setSalvando(true);
     try {
       const r = await onColar(texto);
       setRes(r);        // fica no modal mostrando o resultado + Desfazer
       onSalvo();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
     finally { setSalvando(false); }
   }
   async function desfazer() {
     if (!res?.ids.length) return;
-    if (!confirm(`Desfazer? Isso apaga os ${res.ids.length} registro(s) que esta colagem criou.`)) return;
+    if (!(await dialog.confirmarTexto(`Desfazer? Isso apaga os ${res.ids.length} registro(s) que esta colagem criou.`))) return;
     setDesfazendo(true);
     try {
       await onUndo(res.ids);
       setDesfeito(true);
       onSalvo();        // atualiza a lista atrás do modal
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
     finally { setDesfazendo(false); }
   }
 
@@ -201,22 +201,22 @@ function AbaProdutos() {
     if (id !== "__todos__" && !prods[id]) carregarProds(id);
   }
   async function novaColecao() {
-    const nome = prompt("Nome da nova coleção:");
+    const nome = (await dialog.perguntar("Nome da nova coleção:"));
     if (!nome || !nome.trim()) return;
-    try { await api.salvarColecao({ nome: nome.trim(), ordem: colecoes.length + 1 }); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarColecao({ nome: nome.trim(), ordem: colecoes.length + 1 }); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function renomearColecao(col: Colecao) {
-    const nome = prompt("Novo nome da coleção:", col.nome);
+    const nome = (await dialog.perguntar("Novo nome da coleção:", col.nome));
     if (!nome || !nome.trim()) return;
-    try { await api.salvarColecao({ id: col.id, nome: nome.trim(), ordem: col.ordem }); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarColecao({ id: col.id, nome: nome.trim(), ordem: col.ordem }); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirColecao(col: Colecao) {
-    if (!confirm(`Excluir a coleção "${col.nome}"? Os produtos NÃO são apagados, só saem da coleção.`)) return;
-    try { await api.excluirColecao(col.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a coleção "${col.nome}"? Os produtos NÃO são apagados, só saem da coleção.`))) return;
+    try { await api.excluirColecao(col.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirProduto(m: { nome: string }) {
-    if (!confirm(`Excluir o produto "${m.nome}"? (sai de todas as coleções)`)) return;
-    try { await api.excluirModelo(m.nome); recarregar(); if (aberta && aberta !== "__todos__") carregarProds(aberta); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o produto "${m.nome}"? (sai de todas as coleções)`))) return;
+    try { await api.excluirModelo(m.nome); recarregar(); if (aberta && aberta !== "__todos__") carregarProds(aberta); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   const filtro = busca.trim().toLowerCase();
@@ -351,7 +351,7 @@ function GerenciarProdutosModal({ colecao, produtos, tipos, atuais, onFechar, on
   function toggle(nome: string) { setSel((s) => { const n = { ...s }; if (nome in n) delete n[nome]; else n[nome] = ""; return n; }); }
   async function salvar() {
     const arr = Object.entries(sel).map(([modelo_nome, fio_id]) => ({ modelo_nome, fio_id: fio_id || null }));
-    try { await api.salvarProdutosColecao(colecao.id, arr); onSalvo(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarProdutosColecao(colecao.id, arr); onSalvo(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   const filtro = busca.trim().toLowerCase();
   const lista = produtos.filter((m) => `${m.nome} ${m.ref || ""}`.toLowerCase().includes(filtro));
@@ -606,7 +606,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
   }
 
   async function novoTamanho() {
-    const nm = prompt("Nome do novo tamanho (ex.: 50X50):");
+    const nm = (await dialog.perguntar("Nome do novo tamanho (ex.: 50X50):"));
     if (!nm || !nm.trim()) return;
     const nomeTam = nm.trim().toUpperCase();
     const ordem = tamCat.reduce((mx, t) => Math.max(mx, t.ordem), 0) + 1;
@@ -616,7 +616,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
       setTamCat(ts);
       setSelTam((s) => ({ ...s, [nomeTam]: true }));
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -1274,9 +1274,9 @@ function AbaFiosCores() {
       const r = await api.bulkCores(colar, fioId || null);
       setColar("");
       recarregar();
-      alert(`${r.criados} cor(es) adicionada(s).${r.ignorados ? ` ${r.ignorados} já existia(m) e foram atualizadas.` : ""}`);
+      dialog.alerta(`${r.criados} cor(es) adicionada(s).${r.ignorados ? ` ${r.ignorados} já existia(m) e foram atualizadas.` : ""}`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setProcessando(false);
     }
@@ -1286,19 +1286,19 @@ function AbaFiosCores() {
   const coresDoFio = (fioId: string) => cores.filter((c) => (fioId === "" ? !c.fio_id : c.fio_id === fioId));
 
   async function removerCor(c: Cor) {
-    if (!confirm(`Excluir a cor "${c.nome}"?`)) return;
-    try { await api.excluirCor(c.nome); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a cor "${c.nome}"?`))) return;
+    try { await api.excluirCor(c.nome); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function salvarFio() {
-    if (!fioForm || !fioForm.nome.trim()) return alert("Informe o nome do tipo de fio.");
+    if (!fioForm || !fioForm.nome.trim()) return dialog.alerta("Informe o nome do tipo de fio.");
     try {
       await api.salvarTipoFio({ id: fioForm.id || undefined, nome: capFirst(fioForm.nome), fornecedor_id: fioForm.fornId || null, cor: fioForm.cor });
       setFioForm(null); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function removerFio(t: TipoFio) {
-    if (!confirm(`Excluir o tipo de fio "${t.nome}"? As cores dele ficam sem tipo de fio.`)) return;
-    try { await api.excluirTipoFio(t.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o tipo de fio "${t.nome}"? As cores dele ficam sem tipo de fio.`))) return;
+    try { await api.excluirTipoFio(t.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   // ── DETALHE: dentro de um tipo de fio → suas cores ──
@@ -1441,14 +1441,14 @@ function AgruparFioModal({ cores, onFechar, onSalvo }: { cores: Cor[]; onFechar:
   const toggle = (nome: string) => setSel((s) => { const n = new Set(s); n.has(nome) ? n.delete(nome) : n.add(nome); return n; });
 
   async function salvar() {
-    if (!fioId) return alert("Escolha o tipo de fio.");
-    if (!sel.size) return alert("Selecione ao menos uma cor.");
+    if (!fioId) return dialog.alerta("Escolha o tipo de fio.");
+    if (!sel.size) return dialog.alerta("Selecione ao menos uma cor.");
     setSalvando(true);
     try {
       const r = await api.atribuirFioCores(fioId, [...sel]);
       onSalvo();
-      alert(`${r.atualizadas} cor(es) movida(s) para o tipo de fio.`);
-    } catch (e) { alert((e as Error).message); setSalvando(false); }
+      dialog.alerta(`${r.atualizadas} cor(es) movida(s) para o tipo de fio.`);
+    } catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
 
   return (
@@ -1505,7 +1505,7 @@ function CorModal({ cor, fioInicial, onFechar, onSalvo }: { cor: Cor | null; fio
   useEffect(carregarTipos, []);
 
   async function addTipoFio() {
-    const nm = prompt("Nome do novo tipo de fio:");
+    const nm = (await dialog.perguntar("Nome do novo tipo de fio:"));
     if (!nm || !nm.trim()) return;
     try {
       const t = await api.salvarTipoFio({ nome: nm.trim(), fornecedor_id: null });
@@ -1513,7 +1513,7 @@ function CorModal({ cor, fioInicial, onFechar, onSalvo }: { cor: Cor | null; fio
       setTipos(ts);
       if (t?.id) setFioId(t.id);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -1589,16 +1589,16 @@ function AbaTamanhos() {
       const r = await api.bulkTamanhos(colar);
       setColar("");
       recarregar();
-      alert(`${r.criados} tamanho(s) adicionado(s) e ordenado(s).${r.ignorados ? ` ${r.ignorados} já existia(m).` : ""}`);
+      dialog.alerta(`${r.criados} tamanho(s) adicionado(s) e ordenado(s).${r.ignorados ? ` ${r.ignorados} já existia(m).` : ""}`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setProcessando(false);
     }
   }
   async function remover(t: Tamanho) {
-    if (!confirm(`Excluir o tamanho "${t.nome}"?`)) return;
-    try { await api.excluirTamanho(t.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o tamanho "${t.nome}"?`))) return;
+    try { await api.excluirTamanho(t.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -1822,9 +1822,9 @@ export function AbaMateriais() {
           key={meta.slug} cat={meta} onMudou={recarregarKpis}
           onEditarCat={() => setModal(meta)}
           onExcluirCat={async () => {
-            if (!confirm(`Excluir o material "${meta.nome}"? (só se estiver vazio)`)) return;
+            if (!(await dialog.confirmarTexto(`Excluir o material "${meta.nome}"? (só se estiver vazio)`))) return;
             try { await api.excluirCategoriaMaterial(meta.id); const cs = await recarregarCats(); setCat(cs[0]?.slug || ""); }
-            catch (e) { alert((e as Error).message); }
+            catch (e) { dialog.alerta((e as Error).message); }
           }}
         />
       ) : (
@@ -1849,9 +1849,9 @@ function InsumoModal({ cat, onFechar, onSalvo }: { cat: MaterialCategoriaDef | n
   const [icone, setIcone] = useState(cat?.icone || "");
   const [usaCor, setUsaCor] = useState<boolean>(!!cat?.usa_cor);
   async function salvar() {
-    if (!nome.trim()) return alert("Informe o nome do material.");
+    if (!nome.trim()) return dialog.alerta("Informe o nome do material.");
     try { const r = await api.salvarCategoriaMaterial({ id: cat?.id, nome: nome.trim(), cor, icone: icone.trim() || null, usa_cor: usaCor }); onSalvo(r.slug); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -1948,15 +1948,15 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
   function limparUndo() { setUndoIds([]); localStorage.removeItem(undoKey); }
   async function desfazerImport() {
     if (!undoIds.length) return;
-    if (!confirm(`Desfazer a última importação? Isso apaga os ${undoIds.length} ${label.toLowerCase()}(s) que ela criou.`)) return;
+    if (!(await dialog.confirmarTexto(`Desfazer a última importação? Isso apaga os ${undoIds.length} ${label.toLowerCase()}(s) que ela criou.`))) return;
     try { await Promise.all(undoIds.map((id) => api.excluirMaterial(id))); limparUndo(); recarregar(); onMudou?.(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirTodos() {
     if (!itens.length) return;
-    if (!confirm(`Excluir TODOS os ${itens.length} ${label.toLowerCase()}(s) deste tipo? Não dá pra desfazer.`)) return;
+    if (!(await dialog.confirmarTexto(`Excluir TODOS os ${itens.length} ${label.toLowerCase()}(s) deste tipo? Não dá pra desfazer.`))) return;
     try { await api.excluirTodosMateriais(categoria); limparUndo(); recarregar(); onMudou?.(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
 
   function parseExtra(m: Material): Record<string, string> {
@@ -1998,7 +1998,7 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
   }
   async function salvar() {
     const nomeM = nomeFinal();
-    if (!nomeM) return alert(semNome ? `Preencha os campos do ${label.toLowerCase()}.` : "Informe o nome do material.");
+    if (!nomeM) return dialog.alerta(semNome ? `Preencha os campos do ${label.toLowerCase()}.` : "Informe o nome do material.");
     // extra: só as chaves de coluna deste tipo, sem valores vazios.
     const extraLimpo: Record<string, string> = {};
     for (const k of extraKeys) { const v = (extra[k] || "").trim(); if (v) extraLimpo[k] = v; }
@@ -2011,11 +2011,11 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
         extra: JSON.stringify(extraLimpo),
       });
       limpar(); setFormOpen(false); recarregar(); onMudou?.();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(m: Material) {
-    if (!confirm(`Excluir "${m.nome}${m.tamanho ? " " + m.tamanho : ""}"?`)) return;
-    try { await api.excluirMaterial(m.id); if (editId === m.id) limpar(); recarregar(); onMudou?.(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir "${m.nome}${m.tamanho ? " " + m.tamanho : ""}"?`))) return;
+    try { await api.excluirMaterial(m.id); if (editId === m.id) limpar(); recarregar(); onMudou?.(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   // Duplicar: carrega os dados no modal como um NOVO cadastro (editId nulo).
   function duplicar(m: Material) {
@@ -2152,7 +2152,7 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
       {alterar && <AlterarMassaModal
         colunas={colunas} ids={[...sel]} fornecedores={fornecedores}
         onFechar={() => setAlterar(false)}
-        onSalvo={(n) => { setAlterar(false); setSel(new Set()); recarregar(); onMudou?.(); alert(`${n} item(ns) alterado(s).`); }}
+        onSalvo={(n) => { setAlterar(false); setSel(new Set()); recarregar(); onMudou?.(); dialog.alerta(`${n} item(ns) alterado(s).`); }}
       />}
       {colar && <ColarEmMassa
         titulo={`Colar ${label.toLowerCase()} em massa`}
@@ -2172,9 +2172,9 @@ function FornecedorRapido({ onFechar, onSalvo }: { onFechar: () => void; onSalvo
   const [nome, setNome] = useState("");
   const [contato, setContato] = useState("");
   async function salvar() {
-    if (!nome.trim()) return alert("Informe o nome do fornecedor.");
+    if (!nome.trim()) return dialog.alerta("Informe o nome do fornecedor.");
     try { const r = await api.salvarFornecedor({ nome: nome.trim(), contato: contato.trim() || null, ativo: 1 }); onSalvo(r.id); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2203,9 +2203,9 @@ function MovEstoqueModal({ material, inicial, onFechar, onSalvo }: { material: M
   const unAlvo = alvo === "caixas" ? "caixas" : (un || "un");
   async function salvar() {
     const q = Number(qtd.replace(",", "."));
-    if ((!q || isNaN(q)) && tipo !== "ajuste") return alert("Informe a quantidade.");
+    if ((!q || isNaN(q)) && tipo !== "ajuste") return dialog.alerta("Informe a quantidade.");
     try { await api.movMaterial(material.id, { tipo, quantidade: isNaN(q) ? 0 : q, motivo: motivo.trim() || undefined, alvo }); onSalvo(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2298,7 +2298,7 @@ function AlterarMassaModal({ colunas, ids, fornecedores, onFechar, onSalvo }: {
   async function aplicar() {
     setSalvando(true);
     try { const r = await api.alterarMassaMateriais(ids, campo, valor); onSalvo(r.alterados); }
-    catch (e) { alert((e as Error).message); setSalvando(false); }
+    catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2409,7 +2409,7 @@ function imprimirOrdemCompra(emp: Empresa, forn: Fornecedor | null, fornNome: st
     <div class="noprint" style="margin-top:24px;text-align:center"><button onclick="window.print()" style="padding:10px 18px;font-size:14px;background:#4338ca;color:#fff;border:none;border-radius:8px;cursor:pointer">🖨️ Imprimir / Salvar PDF</button></div>
   </body></html>`;
   const w = window.open("", "_blank");
-  if (!w) { alert("Permita pop-ups para gerar a ordem de compra."); return; }
+  if (!w) { dialog.alerta("Permita pop-ups para gerar a ordem de compra."); return; }
   w.document.write(html); w.document.close(); w.focus();
   if (autoPrint) setTimeout(() => { try { w.print(); } catch { /* ignore */ } }, 400);
 }
@@ -2501,14 +2501,14 @@ function EtiquetasColar() {
   const combos = tams.flatMap((t) => coresP.map((c) => ({ t, c, q: qDe(t, c) }))).filter((x) => x.q > 0);
   const total = combos.reduce((s, x) => s + x.q, 0);
 
-  function addCor() { const c = prompt("Nova cor para as etiquetas:"); const nc = (c || "").trim(); if (nc && !coresP.includes(nc)) setCoresP((cs) => [...cs, nc]); }
-  function addTam() { const t = prompt("Novo tamanho para as etiquetas:"); const nt = (t || "").trim().toUpperCase(); if (nt && !tams.includes(nt)) { setTams((ts) => [...ts, nt]); setAberto((s) => new Set(s).add(nt)); } }
+  async function addCor() { const c = (await dialog.perguntar("Nova cor para as etiquetas:")); const nc = (c || "").trim(); if (nc && !coresP.includes(nc)) setCoresP((cs) => [...cs, nc]); }
+  async function addTam() { const t = (await dialog.perguntar("Novo tamanho para as etiquetas:")); const nt = (t || "").trim().toUpperCase(); if (nt && !tams.includes(nt)) { setTams((ts) => [...ts, nt]); setAberto((s) => new Set(s).add(nt)); } }
   const preencherTudo = () => { const m: Record<string, number> = {}; for (const t of tams) for (const c of coresP) m[chave(t, c)] = nPadrao; setQtdMap(m); };
 
   async function darEntrada() {
     const itens = combos.map((x) => ({ tamanho: x.t, cor: x.c, quantidade: x.q }));
     if (!itens.length) { setMsg("Preencha as quantidades para dar entrada."); return; }
-    if (!confirm(`Dar entrada de ${total} etiqueta(s) no estoque (recebido da gráfica)?`)) return;
+    if (!(await dialog.confirmarTexto(`Dar entrada de ${total} etiqueta(s) no estoque (recebido da gráfica)?`))) return;
     try { const r = await api.entradaEtiquetas(nome, itens); setMsg(`✓ Entrada de ${total} etiqueta(s) em ${r.itens} combinação(ões).`); carregarSaldos(nome); }
     catch (e) { setMsg("Erro: " + (e as Error).message); }
   }
@@ -2897,8 +2897,8 @@ function AbaFornecedores() {
   useEffect(recarregar, []);
 
   async function remover(f: Fornecedor) {
-    if (!confirm(`Excluir o fornecedor "${f.nome}"?`)) return;
-    try { await api.excluirFornecedor(f.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o fornecedor "${f.nome}"?`))) return;
+    try { await api.excluirFornecedor(f.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   const filtro = busca.trim().toLowerCase();
@@ -3023,19 +3023,19 @@ function FormasPagamentoModal({ onFechar }: { onFechar: () => void }) {
     if (!nome) return;
     setBusy(true);
     try { await api.salvarFormaPagamento({ nome, ordem: (itens[itens.length - 1]?.ordem || itens.length) + 1 }); setNova(""); recarregar(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
     finally { setBusy(false); }
   }
   async function renomear(f: FormaPagamento) {
-    const nome = prompt("Nome da forma de pagamento:", f.nome);
+    const nome = (await dialog.perguntar("Nome da forma de pagamento:", f.nome));
     if (nome === null) return;
     const n = nome.trim(); if (!n) return;
     try { await api.salvarFormaPagamento({ id: f.id, nome: n, ordem: f.ordem, ativo: f.ativo }); recarregar(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(f: FormaPagamento) {
-    if (!confirm(`Excluir a forma de pagamento "${f.nome}"?`)) return;
-    try { await api.excluirFormaPagamento(f.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a forma de pagamento "${f.nome}"?`))) return;
+    try { await api.excluirFormaPagamento(f.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -3093,7 +3093,7 @@ function OperadoresCadastro() {
 
   async function adicionar() {
     if (!nome.trim() || !senha.trim()) {
-      alert("Informe nome e senha.");
+      dialog.alerta("Informe nome e senha.");
       return;
     }
     try {
@@ -3103,7 +3103,7 @@ function OperadoresCadastro() {
       setSetor("");
       recarregar();
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
   async function remover(id: string) {
@@ -3200,23 +3200,23 @@ function SetoresCadastro() {
 
   async function salvar() {
     const n = nome.trim();
-    if (!n) return alert("Informe o nome do setor.");
+    if (!n) return dialog.alerta("Informe o nome do setor.");
     try {
       await api.salvarSetor({ id: editId || undefined, nome: n });
       setNome(""); setEditId(null); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function ativar(s: SetorRow) {
-    try { await api.ativarSetor(s.id, !s.ativo); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.ativarSetor(s.id, !s.ativo); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(s: SetorRow) {
-    if (s.usuarios > 0) return alert(`"${s.nome}" tem ${s.usuarios} usuário(s) vinculado(s). Setor com usuários/histórico não pode ser apagado — apenas desativado.`);
-    if (!confirm(`Apagar o setor "${s.nome}"? (sem usuários vinculados)`)) return;
+    if (s.usuarios > 0) return dialog.alerta(`"${s.nome}" tem ${s.usuarios} usuário(s) vinculado(s). Setor com usuários/histórico não pode ser apagado — apenas desativado.`);
+    if (!(await dialog.confirmarTexto(`Apagar o setor "${s.nome}"? (sem usuários vinculados)`))) return;
     try {
       const r = await api.excluirSetor(s.id);
-      if (r.error) return alert(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s). Desative em vez de apagar.` : r.error);
+      if (r.error) return dialog.alerta(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s). Desative em vez de apagar.` : r.error);
       recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -3365,8 +3365,8 @@ function UsuariosCadastro() {
   function marcarTudo(on: boolean) { setFuncoes(on ? new Set(TODAS_FUNCOES) : new Set()); }
 
   async function salvar() {
-    if (!nome.trim() || !usuario.trim()) return alert("Informe nome e usuário.");
-    if (!editId && !senha.trim()) return alert("Informe uma senha.");
+    if (!nome.trim() || !usuario.trim()) return dialog.alerta("Informe nome e usuário.");
+    if (!editId && !senha.trim()) return dialog.alerta("Informe uma senha.");
     try {
       const saved = await api.salvarUsuario({ id: editId || undefined, nome: nome.trim(), usuario: usuario.trim(), senha: senha.trim() || undefined, admin, paginas: [] });
       const uid = saved.id || editId;
@@ -3382,18 +3382,18 @@ function UsuariosCadastro() {
         });
       }
       limpar(); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(u: Usuario) {
-    if (u.usuario === "admin") return alert("O usuário admin não pode ser removido.");
-    if (!confirm(`Remover ${u.nome}?`)) return;
+    if (u.usuario === "admin") return dialog.alerta("O usuário admin não pode ser removido.");
+    if (!(await dialog.confirmarTexto(`Remover ${u.nome}?`))) return;
     await api.removerUsuario(u.id); recarregar();
   }
   async function bloquear(u: Usuario) {
-    if (u.usuario === "admin") return alert("O usuário admin não pode ser bloqueado.");
+    if (u.usuario === "admin") return dialog.alerta("O usuário admin não pode ser bloqueado.");
     const vai = !u.bloqueado;
-    if (vai && !confirm(`Bloquear o acesso de ${u.nome}?\n\nEle é deslogado na hora e não consegue mais entrar (o cadastro continua salvo).`)) return;
-    try { await api.bloquearUsuario(u.id, vai); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (vai && !(await dialog.confirmarTexto(`Bloquear o acesso de ${u.nome}?\n\nEle é deslogado na hora e não consegue mais entrar (o cadastro continua salvo).`))) return;
+    try { await api.bloquearUsuario(u.id, vai); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (

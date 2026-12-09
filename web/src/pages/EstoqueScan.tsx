@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { api } from "../api";
+import { api } from "../api";import { dialog } from "../ds/dialog";
+
 
 // Tela alvo do QR (via celular): mostra o item e o saldo, e você registra
 // ENTRADA ou SAÍDA digitando a quantidade. Params: ?f=fio&cor=Areia
@@ -51,7 +52,7 @@ export function EstoqueScan() {
   async function confirmar() {
     if (!item) return;
     const q = Number((qtd || "").replace(",", "."));
-    if (isNaN(q) || q <= 0) { alert("Digite a quantidade."); return; }
+    if (isNaN(q) || q <= 0) { dialog.alerta("Digite a quantidade."); return; }
     setSalvando(true);
     try {
       if (f === "fio") {
@@ -63,7 +64,7 @@ export function EstoqueScan() {
       }
       setFeito(`${tipo === "entrada" ? "Entrada" : "Saída"} de ${nf(q)} ${unidadeLabel} registrada.`);
       setQtd(""); setMotivo("");
-    } catch { alert("Não consegui registrar. Tente de novo."); }
+    } catch { dialog.alerta("Não consegui registrar. Tente de novo."); }
     finally { setSalvando(false); }
   }
 

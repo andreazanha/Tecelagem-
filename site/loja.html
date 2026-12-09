@@ -2454,26 +2454,30 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   };
   // CLIENTE cancela o próprio pedido (enquanto "Aguardando aprovação"). Devolve o estoque.
   window.__cancelarPedido=function(id){
-    if(!confirm("Cancelar este pedido?\n\nAs peças voltam para o estoque. Só dá para cancelar enquanto a Big Tricot ainda não aprovou. Essa ação não pode ser desfeita.")) return;
+    btConfirma({titulo:"Cancelar este pedido?", perigo:true, okTxt:"Cancelar pedido", msg:"As peças voltam para o estoque. Só dá para cancelar enquanto a Big Tricot ainda não aprovou. Essa ação não pode ser desfeita."}, function(){ __cancelarPedidoOk(id); });
+  };
+  function __cancelarPedidoOk(id){
     fetch("/api/loja/meus-pedidos/"+encodeURIComponent(id)+"/cancelar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:MEUS_CNPJ})})
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j||{}};});})
       .then(function(res){
         if(res.ok&&res.j.ok){ __fecharPed(); try{ abrirMeus(); }catch(e){ location.reload(); } }
-        else alert(res.j.msg||"Não consegui cancelar. Tente de novo ou fale com a Big Tricot.");
+        else btAlerta(res.j.msg||"Não consegui cancelar. Tente de novo ou fale com a Big Tricot.","Não foi possível cancelar");
       })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
-  };
+      .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
+  }
   // CLIENTE aprova/confirma o próprio pedido (enquanto "Aguardando aprovação").
   window.__aprovarPedido=function(id){
-    if(!confirm("Enviar este pedido para a Big Tricot? A Big recebe e aprova pra produzir.")) return;
+    btConfirma({titulo:"Enviar este pedido?", okTxt:"Enviar", msg:"Enviar este pedido para a Big Tricot? A Big recebe e aprova pra produzir."}, function(){ __aprovarPedidoOk(id); });
+  };
+  function __aprovarPedidoOk(id){
     fetch("/api/loja/meus-pedidos/"+encodeURIComponent(id)+"/aprovar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cnpj:MEUS_CNPJ})})
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j||{}};});})
       .then(function(res){
         if(res.ok&&res.j.ok){ __fecharPed(); try{ abrirMeus(); }catch(e){ location.reload(); } }
-        else alert(res.j.msg||"Não consegui aprovar. Tente de novo.");
+        else btAlerta(res.j.msg||"Não consegui aprovar. Tente de novo.","Não foi possível enviar");
       })
-      .catch(function(){ alert("Sem conexão. Tente de novo."); });
-  };
+      .catch(function(){ btAlerta("Sem conexão. Tente de novo.","Sem conexão"); });
+  }
   // Descrição da linha = a descrição DO CADASTRO daquele código (ex.: "CAPA GRID 55X35 COM TASSEL"), e não o nome genérico do tipo.
   function descCadastro(cod){
     for(var i=0;i<PRODUTOS.length;i++){ var gs=PRODUTOS[i].grupos||[]; for(var j=0;j<gs.length;j++){ if(gs[j].desc && String(gs[j].ref)===String(cod)) return gs[j].desc; } }

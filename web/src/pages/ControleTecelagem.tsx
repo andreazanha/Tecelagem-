@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type MaquinaTec, type MotivoTec, type ResumoTec } from "../api";
-import { getUser } from "../auth";
+import { getUser } from "../auth";import { dialog } from "../ds/dialog";
+
 
 // ── Entrada de tempo "odômetro": digita só números e vira H:MM (130 → 1:30). ──
 // O valor guardado é sempre em MINUTOS. Sem precisar digitar os dois-pontos.
@@ -264,11 +265,11 @@ function GerenciarMaquinas({ maquinas, onFechar, onMudou }: { maquinas: MaquinaT
     const n = nome.trim(); if (!n) return;
     setSalvando(true);
     try { await api.salvarMaquinaTec({ nome: n, ordem: maquinas.length + 1 }); setNome(""); onMudou(); }
-    catch { alert("Não consegui salvar."); } finally { setSalvando(false); }
+    catch { dialog.alerta("Não consegui salvar."); } finally { setSalvando(false); }
   }
   async function excluir(m: MaquinaTec) {
-    if (!confirm(`Remover a máquina "${m.nome}"? (os registros antigos continuam guardados)`)) return;
-    try { await api.excluirMaquinaTec(m.id); onMudou(); } catch { alert("Não consegui remover."); }
+    if (!(await dialog.confirmarTexto(`Remover a máquina "${m.nome}"? (os registros antigos continuam guardados)`))) return;
+    try { await api.excluirMaquinaTec(m.id); onMudou(); } catch { dialog.alerta("Não consegui remover."); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -300,11 +301,11 @@ function GerenciarMotivos({ motivos, onFechar, onMudou }: { motivos: MotivoTec[]
     const c = codigo.trim(); if (!c) return;
     setSalvando(true);
     try { await api.salvarMotivoTec({ codigo: c, nome: c, tipo: "parada", ordem: motivos.length + 1 }); setCodigo(""); onMudou(); }
-    catch { alert("Não consegui salvar."); } finally { setSalvando(false); }
+    catch { dialog.alerta("Não consegui salvar."); } finally { setSalvando(false); }
   }
   async function excluir(m: MotivoTec) {
-    if (!confirm(`Remover o motivo "${m.nome || m.codigo}"?`)) return;
-    try { await api.excluirMotivoTec(m.id); onMudou(); } catch { alert("Não consegui remover."); }
+    if (!(await dialog.confirmarTexto(`Remover o motivo "${m.nome || m.codigo}"?`))) return;
+    try { await api.excluirMotivoTec(m.id); onMudou(); } catch { dialog.alerta("Não consegui remover."); }
   }
   const nome = (m: MotivoTec) => m.tipo === "limpeza" ? "🧹 " + (m.nome || m.codigo) : m.tipo === "manutencao" ? "🔧 " + (m.nome || m.codigo) : (m.nome || m.codigo);
   return (

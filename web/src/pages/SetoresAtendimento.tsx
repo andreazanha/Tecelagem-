@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AtendSetor } from "../api";
-import type { Usuario } from "../auth";
+import type { Usuario } from "../auth";import { dialog } from "../ds/dialog";
+
 
 export function SetoresAtendimento() {
   const [setores, setSetores] = useState<AtendSetor[]>([]);
@@ -29,7 +30,7 @@ export function SetoresAtendimento() {
     try { await api.atendSalvarSetor({ id: form.id, nome: form.nome.trim(), membros: form.membros, ativo: form.ativo }); setForm(null); setMsg("✓ Salvo!"); carregar(); setTimeout(() => setMsg(""), 2500); }
     catch { setMsg("Erro ao salvar."); }
   }
-  async function excluir(s: AtendSetor) { if (confirm(`Excluir o setor "${s.nome}"?`)) { await api.atendExcluirSetor(s.id); carregar(); } }
+  async function excluir(s: AtendSetor) { if ((await dialog.confirmarTexto(`Excluir o setor "${s.nome}"?`))) { await api.atendExcluirSetor(s.id); carregar(); } }
 
   const nomeDoLogin = (login: string) => usuarios.find((u) => u.usuario === login)?.nome || login;
 

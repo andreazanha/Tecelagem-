@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
 import { api, type ClienteCrm, type ClienteFicha as TFicha } from "../api";
-import { ConversaModal } from "./Atendimento";
+import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
+
 
 const brl = (n?: number) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 
@@ -101,7 +102,7 @@ export function Clientes() {
   }
   async function restaurarReps() {
     if (checandoCnpj) return;
-    if (!confirm("Restaurar os representantes pelos PEDIDOS?\n\nCorrige os clientes que ficaram com o nome comprido do ERP (ex.: 'REPRESENTACAO ... LTDA'), colocando de volta o nome curto do vendedor dos pedidos (Augusto, Anderson…). Não mexe em quem você definiu à mão com nome curto.")) return;
+    if (!(await dialog.confirmarTexto("Restaurar os representantes pelos PEDIDOS?\n\nCorrige os clientes que ficaram com o nome comprido do ERP (ex.: 'REPRESENTACAO ... LTDA'), colocando de volta o nome curto do vendedor dos pedidos (Augusto, Anderson…). Não mexe em quem você definiu à mão com nome curto."))) return;
     setChecandoCnpj(true); setCnpjMsg("");
     try {
       const r = await api.restaurarRepresentantes();
@@ -121,7 +122,7 @@ export function Clientes() {
     const ids = [...selCli];
     if (!ids.length) return;
     const r = await api.setClienteVendedorLote(ids, usuario_id).catch(() => ({ error: "erro" } as { error: string }));
-    if ((r as { error?: string }).error) { alert((r as { error?: string }).error === "sem_permissao" ? "Você não tem permissão para alterar carteiras." : "Não consegui atribuir agora."); return; }
+    if ((r as { error?: string }).error) { dialog.alerta((r as { error?: string }).error === "sem_permissao" ? "Você não tem permissão para alterar carteiras." : "Não consegui atribuir agora."); return; }
     setAtribVend(false); setSelCli(new Set()); recarregar();
   }
 
@@ -141,9 +142,9 @@ export function Clientes() {
       // Abre a conversa como JANELA por cima da lista (não navega pro funil) — assim, ao fechar, você
       // continua exatamente onde estava, sem ter que voltar e procurar o cliente de novo.
       if (r.id) setConversaAberta(r.id);
-      else alert(r.error || "Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo.");
+      else dialog.alerta(r.error || "Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo.");
     } catch {
-      alert("Não consegui abrir a conversa agora. Tente de novo em instantes.");
+      dialog.alerta("Não consegui abrir a conversa agora. Tente de novo em instantes.");
     } finally { setAbrindo(null); }
   }
 
@@ -385,27 +386,27 @@ function CampanhaReativacaoModal({ clientes, onFechar, onCriada }: { clientes: C
   const [agHora, setAgHora] = useState("09:00");
   const alvos = clientes.filter((c) => (c.whatsapp || "").replace(/\D/g, "").length >= 10);
   async function criar() {
-    if (!mensagem.trim()) { alert("Escreva a mensagem da campanha."); return; }
-    if (!alvos.length) { alert("Nenhum dos selecionados tem WhatsApp válido."); return; }
+    if (!mensagem.trim()) { dialog.alerta("Escreva a mensagem da campanha."); return; }
+    if (!alvos.length) { dialog.alerta("Nenhum dos selecionados tem WhatsApp válido."); return; }
     let iniciar_em: number | undefined;
     if (agendar) {
       const ms = new Date(`${agData}T${agHora}`).getTime();
-      if (!ms || isNaN(ms) || ms < Date.now() + 60000) { alert("Escolha uma data e hora FUTURAS para agendar o início."); return; }
+      if (!ms || isNaN(ms) || ms < Date.now() + 60000) { dialog.alerta("Escolha uma data e hora FUTURAS para agendar o início."); return; }
       iniciar_em = ms;
     }
     const quando = agendar ? `Vai COMEÇAR em ${agData.split("-").reverse().join("/")} às ${agHora}` : "Começa agora";
-    if (!confirm(`Criar campanha de reativação para ${alvos.length} cliente(s)?\n\n${quando}, enviando 1 a cada ${intervalo}s pra não bloquear o número.`)) return;
+    if (!(await dialog.confirmarTexto(`Criar campanha de reativação para ${alvos.length} cliente(s)?\n\n${quando}, enviando 1 a cada ${intervalo}s pra não bloquear o número.`))) return;
     setBusy(true);
     try {
       const r = await api.atendCriarCampanha({ nome: nome.trim() || undefined, mensagem: mensagem.trim(), intervalo_seg: Number(intervalo) || 40, iniciar_em, alvos: alvos.map((c) => ({ telefone: c.whatsapp as string, nome: c.nome })) });
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       // Marca os selecionados como PROSPECTADOS hoje — fica na lista com a data (não prospectar de novo).
       await api.marcarProspectados(alvos.map((c) => c.id)).catch(() => {});
-      alert(agendar
+      dialog.alerta(agendar
         ? `Campanha agendada! ${r.total} cliente(s). A Big começa a enviar em ${agData.split("-").reverse().join("/")} às ${agHora}, aos poucos.`
         : `Campanha criada! ${r.total} cliente(s). A Big começa a enviar aos poucos — cada mensagem aparece na conversa do cliente.`);
       onCriada();
-    } catch (e) { alert((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -466,7 +467,7 @@ export function ClienteFicha() {
   async function salvarVendedor(usuario_id: string | null) {
     if (!id) return;
     setSalvandoVend(true);
-    try { const r = await api.setClienteVendedor(id, usuario_id); if (r.error) alert(r.error === "sem_permissao" ? "Você não tem permissão para alterar a carteira." : "Não consegui salvar."); else { setEditVend(false); recarregar(); if (hist) carregarHist(); } }
+    try { const r = await api.setClienteVendedor(id, usuario_id); if (r.error) dialog.alerta(r.error === "sem_permissao" ? "Você não tem permissão para alterar a carteira." : "Não consegui salvar."); else { setEditVend(false); recarregar(); if (hist) carregarHist(); } }
     finally { setSalvandoVend(false); }
   }
   function carregarHist() { if (!id) return; api.clienteVendedorHist(id).then(setHist).catch(() => setHist([])); }
@@ -481,9 +482,9 @@ export function ClienteFicha() {
       // Abre a conversa como JANELA por cima da ficha (não navega pro funil) — ao fechar, você volta
       // pra ficha do cliente e continua de onde parou.
       if (r.id) setConversaAberta(r.id);
-      else alert(r.error || "Este cliente não tem WhatsApp no cadastro. Adicione o número e tente de novo.");
+      else dialog.alerta(r.error || "Este cliente não tem WhatsApp no cadastro. Adicione o número e tente de novo.");
     } catch {
-      alert("Não consegui abrir a conversa agora. Tente de novo em instantes.");
+      dialog.alerta("Não consegui abrir a conversa agora. Tente de novo em instantes.");
     } finally { setAbrindo(false); }
   }
 
@@ -636,10 +637,10 @@ function ClienteModal({ cliente, onFechar, onSalvo }: { cliente: Partial<Cliente
   const [salvando, setSalvando] = useState(false);
   const set = (k: keyof ClienteCrm, v: string) => setF((x) => ({ ...x, [k]: v }));
   async function salvar() {
-    if (!(f.nome || "").trim()) { alert("Informe o nome do cliente."); return; }
+    if (!(f.nome || "").trim()) { dialog.alerta("Informe o nome do cliente."); return; }
     setSalvando(true);
     try { await api.salvarCliente(f); onSalvo(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
     finally { setSalvando(false); }
   }
   const novo = !cliente.id;

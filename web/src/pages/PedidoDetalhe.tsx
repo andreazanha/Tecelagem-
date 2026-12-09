@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, tipoLabel, PARTES, type Pedido, type PedidoItem, type AvisoPedido } from "../api";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+
 
 function parteLabel(v: string) {
   return PARTES.find((p) => p.value === v)?.label ?? v;
@@ -27,12 +28,12 @@ function AvisosPedido({ id }: { id: string }) {
     if (!texto.trim()) return;
     setSalvando(true);
     try { await api.addAvisoPedido(id, setor, texto.trim()); setTexto(""); carregar(); }
-    catch { alert("Não consegui salvar o aviso."); }
+    catch { dialog.alerta("Não consegui salvar o aviso."); }
     finally { setSalvando(false); }
   }
   async function remover(a: AvisoPedido) {
-    if (!confirm("Remover este aviso?")) return;
-    try { await api.removerAvisoPedido(id, a.id); carregar(); } catch { alert("Não consegui remover."); }
+    if (!(await dialog.confirmarTexto("Remover este aviso?"))) return;
+    try { await api.removerAvisoPedido(id, a.id); carregar(); } catch { dialog.alerta("Não consegui remover."); }
   }
   const rot = (s: string) => SETORES_AVISO.find((x) => x.id === s)?.label || s;
   if (!pode && lista.length === 0) return null;
@@ -117,12 +118,12 @@ export function PedidoDetalhe() {
               className="btn btn-danger"
               onClick={async () => {
                 const cod = pedido.codigo_pai ? `Explosão ${pedido.codigo_pai}` : pedido.numero_erp || pedido.id.slice(0, 8);
-                if (!confirm(`Excluir o pedido ${cod} de ${pedido.cliente_nome}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`)) return;
+                if (!(await dialog.confirmarTexto(`Excluir o pedido ${cod} de ${pedido.cliente_nome}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`))) return;
                 try {
                   await api.excluirPedido(pedido.id);
                   navigate("/pedidos");
                 } catch (e) {
-                  alert("Não foi possível excluir: " + (e as Error).message);
+                  dialog.alerta("Não foi possível excluir: " + (e as Error).message);
                 }
               }}
             >

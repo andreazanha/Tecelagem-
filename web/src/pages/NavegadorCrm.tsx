@@ -11,7 +11,8 @@
 //
 // Aditivo: não mexe no CRM/atendimento/catálogo/pedidos existentes.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";import { dialog } from "../ds/dialog";
+
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type EstadoNav = { url: string; podeVoltar: boolean; podeAvancar: boolean; carregando: boolean };
@@ -240,7 +241,7 @@ export function NavegadorCrm() {
                     <div className="navcrm-sec-h">Ações rápidas</div>
                     <div className="navcrm-acoes">
                       {["Criar pedido", "Gerar orçamento", "Abrir cliente", "Consultar estoque", "Adicionar observação", "Criar follow-up"].map((a) => (
-                        <button key={a} className="navcrm-acao" onClick={() => alert(`"${a}" para ${clienteReal.nome} — vai ligar no sistema numa próxima versão.`)}>{a}</button>
+                        <button key={a} className="navcrm-acao" onClick={() => dialog.alerta(`"${a}" para ${clienteReal.nome} — vai ligar no sistema numa próxima versão.`)}>{a}</button>
                       ))}
                     </div>
                   </div>
@@ -311,7 +312,7 @@ export function NavegadorCrm() {
               <div className="navcrm-sec-h">Ações rápidas</div>
               <div className="navcrm-acoes">
                 {["Criar pedido", "Gerar orçamento", "Abrir cliente", "Consultar estoque", "Adicionar observação", "Criar follow-up"].map((a) => (
-                  <button key={a} className="navcrm-acao" onClick={() => alert(`"${a}" — vai ligar no sistema numa próxima versão.`)}>{a}</button>
+                  <button key={a} className="navcrm-acao" onClick={() => dialog.alerta(`"${a}" — vai ligar no sistema numa próxima versão.`)}>{a}</button>
                 ))}
               </div>
             </div>

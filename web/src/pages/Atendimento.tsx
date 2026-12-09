@@ -337,7 +337,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     movePend.current.set(id, coluna); movePendSince.current.set(id, Date.now()); // segura o card no lugar até confirmar
     setBoard((b) => (b ? { ...b, conversas: b.conversas.map((x) => (x.id === id ? { ...x, coluna, coluna_manual: coluna } : x)) } : b));
     try { await api.atendMoverColuna(id, coluna); }
-    catch { movePend.current.delete(id); movePendSince.current.delete(id); alert("Não consegui mover o card agora. Verifique a conexão e tente de novo."); }
+    catch { movePend.current.delete(id); movePendSince.current.delete(id); dialog.alerta("Não consegui mover o card agora. Verifique a conexão e tente de novo."); }
     recarregar();
   }
   // Card "aguardando": cliente escreveu depois da nossa última resposta (ou nunca respondemos)
@@ -524,8 +524,8 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     recarregar();
   }
   async function reativarIaCard(id: string, nome: string) {
-    if (!confirm(`Ligar a Big (IA) na conversa com ${nome || "este contato"}?\n\nA Big vai mandar uma saudação e voltar a responder essa pessoa automaticamente (triagem + catálogo de varejo).`)) return;
-    try { await api.atendReativarIa([id]); recarregar(); } catch { alert("Não consegui ligar a IA agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto(`Ligar a Big (IA) na conversa com ${nome || "este contato"}?\n\nA Big vai mandar uma saudação e voltar a responder essa pessoa automaticamente (triagem + catálogo de varejo).`))) return;
+    try { await api.atendReativarIa([id]); recarregar(); } catch { dialog.alerta("Não consegui ligar a IA agora. Tente de novo."); }
   }
   // Botão "Fim" do card: ENCERRA o atendimento (move pra "Atendimento finalizado") em
   // QUALQUER coluna, inclusive "IA atende". Atualiza NA HORA e confirma por trás.
@@ -543,21 +543,21 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   // Tira o card e apaga as mensagens guardadas aqui (não mexe no WhatsApp).
   async function removerGrupo(c: AtendConversa) {
     const nome = c.nome || c.contato_nome || telBonito(c.telefone);
-    if (!confirm(`Remover o grupo "${nome}" do sistema?\n\nUse quando você saiu do grupo no WhatsApp. O card some daqui e as mensagens guardadas são apagadas — isso NÃO sai nem mexe no grupo no seu celular.`)) return;
+    if (!(await dialog.confirmarTexto(`Remover o grupo "${nome}" do sistema?\n\nUse quando você saiu do grupo no WhatsApp. O card some daqui e as mensagens guardadas são apagadas — isso NÃO sai nem mexe no grupo no seu celular.`))) return;
     setBoard((b) => (b ? { ...b, conversas: b.conversas.filter((x) => x.id !== c.id) } : b));
     try { await api.atendExcluirConversa(c.id); recarregar(); }
-    catch { alert("Não consegui remover o grupo agora. Tente de novo."); recarregar(); }
+    catch { dialog.alerta("Não consegui remover o grupo agora. Tente de novo."); recarregar(); }
   }
   async function reativarIaColuna(label: string, ids: string[]) {
     if (!ids.length) return;
-    if (!confirm(`Reativar a IA em ${ids.length} lead(s) da coluna "${label}"?\n\nA Big vai mandar uma saudação pra cada um e recomeçar o atendimento (triagem + catálogo de varejo). Use com leads PARADOS — não com quem já está sendo atendido por uma pessoa.`)) return;
-    try { const r = await api.atendReativarIa(ids); alert(`✅ IA reativada em ${r.reativados} lead(s). A Big já mandou a saudação e vai cuidar das respostas.`); recarregar(); }
-    catch { alert("Não consegui reativar a IA agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto(`Reativar a IA em ${ids.length} lead(s) da coluna "${label}"?\n\nA Big vai mandar uma saudação pra cada um e recomeçar o atendimento (triagem + catálogo de varejo). Use com leads PARADOS — não com quem já está sendo atendido por uma pessoa.`))) return;
+    try { const r = await api.atendReativarIa(ids); dialog.alerta(`✅ IA reativada em ${r.reativados} lead(s). A Big já mandou a saudação e vai cuidar das respostas.`); recarregar(); }
+    catch { dialog.alerta("Não consegui reativar a IA agora. Tente de novo."); }
   }
   async function juntarDuplicados() {
-    if (!confirm("Juntar os cards duplicados do mesmo contato (número com/sem o 9º dígito)?\n\nO histórico é preservado no card mais antigo e os repetidos são removidos.")) return;
-    try { const r = await api.atendJuntarDuplicados(); alert(r.mesclados ? `✓ ${r.mesclados} contato(s) juntados, ${r.removidos} card(s) duplicado(s) removido(s).` : "Nenhum duplicado encontrado. 👍"); recarregar(); }
-    catch { alert("Não consegui juntar os duplicados agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto("Juntar os cards duplicados do mesmo contato (número com/sem o 9º dígito)?\n\nO histórico é preservado no card mais antigo e os repetidos são removidos."))) return;
+    try { const r = await api.atendJuntarDuplicados(); dialog.alerta(r.mesclados ? `✓ ${r.mesclados} contato(s) juntados, ${r.removidos} card(s) duplicado(s) removido(s).` : "Nenhum duplicado encontrado. 👍"); recarregar(); }
+    catch { dialog.alerta("Não consegui juntar os duplicados agora. Tente de novo."); }
   }
   const [cruzando, setCruzando] = useState(false);
   async function cruzarBase() {
@@ -567,10 +567,10 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
       const p: string[] = [];
       if (r.ligados) p.push(`${r.ligados} ligado(s) à base de clientes (nome/CNPJ/cidade)`);
       if (r.nomes) p.push(`${r.nomes} nome(s) puxado(s) da agenda do WhatsApp`);
-      alert(p.length ? "✓ " + p.join("\n✓ ") : "Nada novo pra preencher — já está tudo cruzado. 👍");
+      dialog.alerta(p.length ? "✓ " + p.join("\n✓ ") : "Nada novo pra preencher — já está tudo cruzado. 👍");
       recarregar();
     }
-    catch { alert("Não consegui cruzar com a base agora. Tente de novo."); }
+    catch { dialog.alerta("Não consegui cruzar com a base agora. Tente de novo."); }
     finally { setCruzando(false); }
   }
   function checarConexao() { api.atendConfig().then((c) => setConectado(c.zapi_ativo && !!c.zapi_instance_configurado && !!c.zapi_token_configurado)).catch(() => setConectado(false)); }
@@ -1591,10 +1591,10 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function reservarPeca(pecaId: string) {
     try {
       const r = await api.atendReservar({ peca_id: pecaId, conversa_id: id, telefone: d?.telefone, cliente_nome: d?.contato_nome || d?.nome || undefined });
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setReservarOpen(false);
-      alert("✅ Peça reservada pra este cliente! Entrou na fila (na ordem de chegada). Veja em 📋 Reservas.");
-    } catch { alert("Não consegui reservar agora."); }
+      dialog.alerta("✅ Peça reservada pra este cliente! Entrou na fila (na ordem de chegada). Veja em 📋 Reservas.");
+    } catch { dialog.alerta("Não consegui reservar agora."); }
   }
   const [arqRapidoOpen, setArqRapidoOpen] = useState(false);
   const [transfOpen, setTransfOpen] = useState(false); // picker do botão "Transferir para outro vendedor"
@@ -1645,7 +1645,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     const MAX_MB = 40;
     if (file.size > MAX_MB * 1024 * 1024) {
       const mb = (file.size / 1024 / 1024).toFixed(1);
-      alert(`Esse arquivo tem ${mb} MB — acima do limite de ${MAX_MB} MB.\n\nPra CATÁLOGO, o melhor é enviar o LINK do catálogo (botão 📖), que abre na hora e não tem limite de tamanho.\n\nSe for outro arquivo, comprima o PDF (ex.: ilovepdf.com/pt/comprimir_pdf) e reenvie.`);
+      dialog.alerta(`Esse arquivo tem ${mb} MB — acima do limite de ${MAX_MB} MB.\n\nPra CATÁLOGO, o melhor é enviar o LINK do catálogo (botão 📖), que abre na hora e não tem limite de tamanho.\n\nSe for outro arquivo, comprima o PDF (ex.: ilovepdf.com/pt/comprimir_pdf) e reenvie.`);
       if (arqRef.current) arqRef.current.value = "";
       return;
     }
@@ -1686,7 +1686,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
       rec.start(); // sem timeslice: entrega tudo de uma vez ao parar (menos chance de picotar)
       gravRef.current = { rec, stream, chunks, mime: rec.mimeType || mime || "audio/webm" };
       setGravando(true);
-    } catch { alert("Não consegui acessar o microfone. Autorize o microfone no navegador e tente de novo."); }
+    } catch { dialog.alerta("Não consegui acessar o microfone. Autorize o microfone no navegador e tente de novo."); }
   }
   function pararGravacao() {
     const g = gravRef.current; gravRef.current = null; setGravando(false);
@@ -1714,7 +1714,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
           const mm = (g.mime || "").toLowerCase();
           const ext = mm.includes("mp4") ? "m4a" : mm.includes("ogg") ? "ogg" : mm.includes("mpeg") ? "mp3" : "webm";
           escolherAnexo(new File([blob], `audio-${Date.now()}.${ext}`, { type: blob.type || "audio/webm" }));
-          if (ext === "webm") alert("⚠️ Áudio longo: enviei no formato leve, mas neste aparelho ele pode não tocar no WhatsApp do cliente. Se puder, grave pelo computador.");
+          if (ext === "webm") dialog.alerta("⚠️ Áudio longo: enviei no formato leve, mas neste aparelho ele pode não tocar no WhatsApp do cliente. Se puder, grave pelo computador.");
         } else {
           escolherAnexo(new File([wav], `audio-${Date.now()}.wav`, { type: "audio/wav" }));
         }
@@ -1729,9 +1729,9 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
             escolherAnexo(new File([blob], `audio-${Date.now()}.${ext}`, { type: blob.type || "audio/webm" }));
             // webm é o único formato que o WhatsApp NÃO toca como nota de voz. Avisa (mesmo tocando aqui
             // na prévia, pode não tocar no celular do cliente) pra o atendente regravar pelo computador.
-            if (ext === "webm") alert("⚠️ Consegui gravar, mas neste aparelho o áudio pode NÃO tocar no WhatsApp do cliente.\n\nSe puder, grave pelo computador — lá ele sai no formato certo.");
-          } else { alert("Não consegui gravar o áudio. Tente de novo."); }
-        } catch { alert("Não consegui gravar o áudio. Tente de novo."); }
+            if (ext === "webm") dialog.alerta("⚠️ Consegui gravar, mas neste aparelho o áudio pode NÃO tocar no WhatsApp do cliente.\n\nSe puder, grave pelo computador — lá ele sai no formato certo.");
+          } else { dialog.alerta("Não consegui gravar o áudio. Tente de novo."); }
+        } catch { dialog.alerta("Não consegui gravar o áudio. Tente de novo."); }
       } finally {
         try { ctx?.close(); } catch { /* ok */ }
         g.stream.getTracks().forEach((t) => t.stop());
@@ -1753,10 +1753,10 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     const ctrl = new AbortController(); uploadAbort.current = ctrl;
     try {
       const r = await api.atendEnviarArquivo(id, anexo.file, d?.responsavel || "Big Tricot", legendaAnexo.trim() || undefined, ctrl.signal);
-      if (!r.enviado && r.motivo && r.motivo !== "desligado") alert("Arquivo salvo na conversa, mas não foi enviado ao cliente: " + r.motivo);
+      if (!r.enviado && r.motivo && r.motivo !== "desligado") dialog.alerta("Arquivo salvo na conversa, mas não foi enviado ao cliente: " + r.motivo);
       cancelarAnexo(); carregar(); onMudou();
     } catch (e) {
-      if (!ctrl.signal.aborted) alert("Não consegui enviar o arquivo: " + ((e as Error)?.message || "erro") + "\n\nSe o arquivo for muito grande (acima de 40MB), tente um menor.");
+      if (!ctrl.signal.aborted) dialog.alerta("Não consegui enviar o arquivo: " + ((e as Error)?.message || "erro") + "\n\nSe o arquivo for muito grande (acima de 40MB), tente um menor.");
       // se foi cancelado pelo usuário (aborted), não mostra erro — o cancelarAnexo já limpou tudo.
     }
     finally {
@@ -1770,8 +1770,8 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     if (enviandoRef.current) return;
     const validos = files.filter((f) => f.size <= 40 * 1024 * 1024);
     const grandes = files.length - validos.length;
-    if (!validos.length) { alert("Todos os arquivos passam de 40 MB. Comprima e tente de novo."); return; }
-    if (!confirm(`Enviar ${validos.length} arquivo(s) para o cliente?` + (grandes ? `\n\n(${grandes} ignorado(s) por passar de 40 MB)` : ""))) return;
+    if (!validos.length) { dialog.alerta("Todos os arquivos passam de 40 MB. Comprima e tente de novo."); return; }
+    if (!(await dialog.confirmarTexto(`Enviar ${validos.length} arquivo(s) para o cliente?` + (grandes ? `\n\n(${grandes} ignorado(s) por passar de 40 MB)` : "")))) return;
     enviandoRef.current = true; setBusy(true);
     try {
       for (const f of validos) { try { await api.atendEnviarArquivo(id, f, d?.responsavel || "Big Tricot"); } catch { /* segue os próximos */ } }
@@ -1789,22 +1789,22 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function salvarDados() {
     setBusy(true);
     try { await api.atendSalvarDados(id, formD); setEditDados(false); carregar(); onMudou(); }
-    catch { alert("Não consegui salvar os dados."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui salvar os dados."); } finally { setBusy(false); }
   }
   // Varredura pelo CNPJ: digita o CNPJ (num lead vazio) e busca nome/cidade/UF na BASE própria
   // e, se não achar, na RECEITA. Preenche só os campos vazios do formulário — depois é só Salvar.
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   async function buscarPorCnpj() {
     const cnpj = formD.cnpj.replace(/\D/g, "");
-    if (cnpj.length !== 14) { alert("Digite o CNPJ completo (14 dígitos) antes de buscar."); return; }
+    if (cnpj.length !== 14) { dialog.alerta("Digite o CNPJ completo (14 dígitos) antes de buscar."); return; }
     setBuscandoCnpj(true);
     try {
       const r = await api.atendConsultarCnpj(cnpj);
-      if (!r.achou) { alert(r.erro_rede ? "Não consegui consultar a Receita agora. Tente de novo em instantes." : "CNPJ não encontrado — nem na sua base, nem na Receita."); return; }
+      if (!r.achou) { dialog.alerta(r.erro_rede ? "Não consegui consultar a Receita agora. Tente de novo em instantes." : "CNPJ não encontrado — nem na sua base, nem na Receita."); return; }
       setFormD((f) => ({ ...f, nome: f.nome || r.nome || "", cidade: f.cidade || r.cidade || "", uf: f.uf || r.uf || "", lojista: f.lojista || "1" }));
       const onde = r.na_base ? "sua base de clientes" : "Receita Federal";
-      alert(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${r.representante ? "\nRepresentante: " + r.representante : ""}.${r.ativa === false ? "\n\n⚠️ Atenção: consta INATIVO/baixado na Receita." : ""}\n\nConfira e clique em Salvar.`);
-    } catch { alert("Não consegui buscar agora. Tente de novo."); }
+      dialog.alerta(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${r.representante ? "\nRepresentante: " + r.representante : ""}.${r.ativa === false ? "\n\n⚠️ Atenção: consta INATIVO/baixado na Receita." : ""}\n\nConfira e clique em Salvar.`);
+    } catch { dialog.alerta("Não consegui buscar agora. Tente de novo."); }
     finally { setBuscandoCnpj(false); }
   }
   // Botão de 1 clique: marca/desmarca o PERFIL lojista (revende/atacado). Com isso a Big trata
@@ -1814,7 +1814,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     const novo = d?.lojista === 1 ? "0" : "1";
     setBusy(true);
     try { await api.atendSalvarDados(id, { lojista: novo }); carregar(); onMudou(); }
-    catch { alert("Não consegui marcar."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui marcar."); } finally { setBusy(false); }
   }
 
   function carregarRespostas() {
@@ -1836,10 +1836,10 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function escolherResposta(r: RespostaPronta) {
     setMostrarResp(false);
     if (r.arquivo_key) {
-      if (!confirm(`Enviar "${r.titulo || r.arquivo_nome || "anexo"}" para o cliente agora?`)) return;
+      if (!(await dialog.confirmarTexto(`Enviar "${r.titulo || r.arquivo_nome || "anexo"}" para o cliente agora?`))) return;
       setBusy(true);
       try { await api.atendEnviarResposta(id, { arquivo_key: r.arquivo_key, arquivo_nome: r.arquivo_nome, texto: r.texto, autor: d?.responsavel || "Big Tricot" }); carregar(); onMudou(); }
-      catch { alert("Não consegui enviar a resposta com anexo. Confira a conexão do WhatsApp."); }
+      catch { dialog.alerta("Não consegui enviar a resposta com anexo. Confira a conexão do WhatsApp."); }
       finally { setBusy(false); }
     } else {
       setTexto(r.texto);
@@ -1876,7 +1876,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function enviarSetor(setorId: string, nome: string) {
     if (busy) return;
     setBusy(true);
-    try { await api.atendEnviarSetor(id, setorId); setSetorOpen(false); carregar(); onMudou(); alert(`✓ Conversa enviada para o setor ${nome}. Ela cai em "Aguardando atendimento humano" e o pessoal do setor é avisado.`); }
+    try { await api.atendEnviarSetor(id, setorId); setSetorOpen(false); carregar(); onMudou(); dialog.alerta(`✓ Conversa enviada para o setor ${nome}. Ela cai em "Aguardando atendimento humano" e o pessoal do setor é avisado.`); }
     finally { setBusy(false); }
   }
   useEffect(() => { fim.current?.scrollIntoView(); }, [d?.mensagens.length]);
@@ -1920,9 +1920,9 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     setBusy(true);
     try {
       const r = await api.atendIaAssumir(id);
-      if (r && r.ia_ligada === false) alert("A conversa voltou pra Big, mas a IA de atendimento está DESLIGADA em Configurações → Conexão. Ligue-a pra ela responder.");
+      if (r && r.ia_ligada === false) dialog.alerta("A conversa voltou pra Big, mas a IA de atendimento está DESLIGADA em Configurações → Conexão. Ligue-a pra ela responder.");
       carregar(); onMudou();
-    } catch { alert("Não consegui devolver pra IA."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui devolver pra IA."); } finally { setBusy(false); }
   }
   // Menu de excluir mensagem (para mim / para todos).
   const [menuMsg, setMenuMsg] = useState<string | null>(null);
@@ -1933,39 +1933,39 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   const toggleSelMsg = (mid: string) => setSelMsgs((s) => { const n = new Set(s); n.has(mid) ? n.delete(mid) : n.add(mid); return n; });
   const sairSelecao = () => { setSelMode(false); setSelMsgs(new Set()); };
   async function excluirMsg(msgId: string, paraTodos: boolean) {
-    if (paraTodos && !confirm("Apagar esta mensagem PARA TODOS? Ela some também no WhatsApp do cliente.")) return;
+    if (paraTodos && !(await dialog.confirmarTexto("Apagar esta mensagem PARA TODOS? Ela some também no WhatsApp do cliente."))) return;
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendExcluirMsg(id, msgId, paraTodos);
-      if (paraTodos && r && r.revogada === false) alert("Apaguei aqui no CRM, mas não consegui apagar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". Pode ser que já tenha passado o tempo que o WhatsApp permite apagar.");
+      if (paraTodos && r && r.revogada === false) dialog.alerta("Apaguei aqui no CRM, mas não consegui apagar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". Pode ser que já tenha passado o tempo que o WhatsApp permite apagar.");
       carregar(); onMudou();
-    } catch { alert("Não consegui excluir a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui excluir a mensagem."); } finally { setBusy(false); }
   }
   async function editarMsg(msgId: string, textoAtual: string) {
-    const novo = prompt("Corrigir a mensagem (o WhatsApp permite editar por ~15 min depois de enviada):", textoAtual);
+    const novo = (await dialog.perguntar("Corrigir a mensagem (o WhatsApp permite editar por ~15 min depois de enviada):", textoAtual));
     if (novo == null) return;
     const t = novo.trim();
     if (!t || t === textoAtual.trim()) { setMenuMsg(null); return; }
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendEditarMsg(id, msgId, t);
-      if (r && r.editadoZap === false) alert("Corrigi aqui no CRM, mas não consegui editar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". O WhatsApp só deixa editar por cerca de 15 minutos.");
+      if (r && r.editadoZap === false) dialog.alerta("Corrigi aqui no CRM, mas não consegui editar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". O WhatsApp só deixa editar por cerca de 15 minutos.");
       carregar(); onMudou();
-    } catch { alert("Não consegui editar a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui editar a mensagem."); } finally { setBusy(false); }
   }
   async function reenviarMsg(msgId: string) {
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendReenviarMsg(id, msgId);
-      if (!r.enviado) alert("Ainda não consegui enviar" + (r.motivo ? ` (${r.motivo})` : "") + ".\n\nConfira se o WhatsApp está conectado (selo 🟢 verde lá em cima) e tente de novo.");
+      if (!r.enviado) dialog.alerta("Ainda não consegui enviar" + (r.motivo ? ` (${r.motivo})` : "") + ".\n\nConfira se o WhatsApp está conectado (selo 🟢 verde lá em cima) e tente de novo.");
       carregar(); onMudou();
-    } catch { alert("Não consegui reenviar a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui reenviar a mensagem."); } finally { setBusy(false); }
   }
   const [sugerindo, setSugerindo] = useState(false);
   async function sugerir() {
     setSugerindo(true);
     try { const r = await api.atendSugerir(id); setTexto(r.sugestao); }
-    catch { alert("Não consegui sugerir uma resposta agora."); }
+    catch { dialog.alerta("Não consegui sugerir uma resposta agora."); }
     finally { setSugerindo(false); }
   }
   async function toggleNaoPerturbe() {
@@ -2000,16 +2000,16 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     try {
       const r = await api.atendCatalogoTexto(id);
       const cat = (r.texto || "").trim();
-      if (!cat) { alert("O catálogo ainda não está configurado (link/mensagem). Preencha em Configurações → Catálogo."); return; }
+      if (!cat) { dialog.alerta("O catálogo ainda não está configurado (link/mensagem). Preencha em Configurações → Catálogo."); return; }
       setTexto((t) => t.trim() ? (t.replace(/\s+$/, "") + "\n\n" + cat) : cat);
       setTimeout(() => { const t = inputRef.current; if (t) { t.focus(); ajustarAltura(); } }, 0);
-    } catch { alert("Não consegui montar o texto do catálogo agora."); }
+    } catch { dialog.alerta("Não consegui montar o texto do catálogo agora."); }
     finally { setBusy(false); }
   }
   async function autorizar() {
     const rep = repSel.trim();
-    if (!rep) { alert("Escolha o representante."); return; }
-    if (!confirm(`Autorizar o encaminhamento para ${rep}? O cliente será avisado.`)) return;
+    if (!rep) { dialog.alerta("Escolha o representante."); return; }
+    if (!(await dialog.confirmarTexto(`Autorizar o encaminhamento para ${rep}? O cliente será avisado.`))) return;
     setBusy(true);
     try { await api.atendAutorizar(id, rep); carregar(); onMudou(); } finally { setBusy(false); }
   }
@@ -2037,7 +2037,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
         // não atropelar algo que a pessoa já começou a digitar).
         setD((cur) => cur ? { ...cur, mensagens: cur.mensagens.filter((m) => m.id !== tmpId) } : cur);
         setTexto((t) => t || msg); setRespondendo((r) => r || respA);
-        alert("Não consegui enviar a mensagem agora. Verifique a conexão e tente de novo (seu texto voltou pro campo).");
+        dialog.alerta("Não consegui enviar a mensagem agora. Verifique a conexão e tente de novo (seu texto voltou pro campo).");
       })
       .finally(() => { enviandoRef.current = false; });
   }
@@ -2046,7 +2046,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function agendarMensagem(quando: number | null, mensagem?: string) {
     setBusy(true);
     try { await api.atendAgendarIa(id, quando, mensagem); setTexto(""); setAgOpen(false); carregar(); onMudou(); }
-    catch { alert("Não consegui agendar a mensagem agora. Verifique a conexão e tente de novo."); }
+    catch { dialog.alerta("Não consegui agendar a mensagem agora. Verifique a conexão e tente de novo."); }
     finally { setBusy(false); }
   }
   // Envia o contato do cliente pro WhatsApp de um representante (ele atende pelo número dele).
@@ -2054,10 +2054,10 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     setBusy(true);
     try {
       const r = await api.atendEnviarRepresentante(id, repId);
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setRepEnvOpen(false); carregar(); onMudou();
-      alert(`✓ Contato enviado pro representante ${r.representante}. Ele vai falar com o cliente pelo número dele.`);
-    } catch { alert("Não consegui enviar agora. Verifique a conexão e tente de novo."); }
+      dialog.alerta(`✓ Contato enviado pro representante ${r.representante}. Ele vai falar com o cliente pelo número dele.`);
+    } catch { dialog.alerta("Não consegui enviar agora. Verifique a conexão e tente de novo."); }
     finally { setBusy(false); }
   }
   // Nota interna: recado da equipe DENTRO da conversa — o cliente NÃO recebe.
@@ -2065,7 +2065,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     if (!texto.trim() || enviandoRef.current) return; // mesma trava anti-duplicado da mensagem
     enviandoRef.current = true; setBusy(true);
     try { await api.atendNota(id, { texto: texto.trim(), autor: getUser()?.nome || "Equipe" }); setTexto(""); carregar(); onMudou(); }
-    catch { alert("Não consegui salvar a nota agora. Tente de novo (seu texto continua no campo)."); }
+    catch { dialog.alerta("Não consegui salvar a nota agora. Tente de novo (seu texto continua no campo)."); }
     finally { setBusy(false); enviandoRef.current = false; }
   }
   // Insere o emoji no ponto do cursor (ou no fim) e mantém o foco no campo.
@@ -2318,7 +2318,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
               <div style={{ marginTop: 6, border: "1px solid var(--line)", borderRadius: 10, padding: 6, display: "flex", flexDirection: "column", gap: 4, maxHeight: 240, overflowY: "auto" }}>
                 {usuarios.filter((u) => u.nome !== d?.responsavel && !u.bloqueado && pode(u, "atendimento")).map((u) => (
                   <button key={u.usuario} className="btn btn-soft" style={{ fontSize: 12.5, textAlign: "left", padding: "7px 10px" }} disabled={busy}
-                    onClick={async () => { await transferir(u.nome); setTransfOpen(false); alert(`✓ Conversa transferida para ${u.nome}. Ela aparece pra ${u.nome} em "Aguardando atendimento humano".`); }}>
+                    onClick={async () => { await transferir(u.nome); setTransfOpen(false); dialog.alerta(`✓ Conversa transferida para ${u.nome}. Ela aparece pra ${u.nome} em "Aguardando atendimento humano".`); }}>
                     👤 {u.nome}
                   </button>
                 ))}
@@ -2870,20 +2870,20 @@ function ArquivosRapidosModal({ convId, autor, onFechar, onEnviado }: { convId: 
   const upRef = useRef<HTMLInputElement>(null);
   useEffect(() => { api.atendArquivosRapidos().then((r) => setLista(r.arquivos || [])).catch(() => {}).finally(() => setCarregando(false)); }, []);
   async function subir(f: File) {
-    if (f.size > 40 * 1024 * 1024) { alert(`Esse arquivo tem ${(f.size / 1024 / 1024).toFixed(1)} MB — acima de 40 MB.`); return; }
+    if (f.size > 40 * 1024 * 1024) { dialog.alerta(`Esse arquivo tem ${(f.size / 1024 / 1024).toFixed(1)} MB — acima de 40 MB.`); return; }
     setBusy(true);
-    try { const r = await api.atendSalvarArquivoRapido(f); if (r.error) alert(r.error); else setLista(r.arquivos || []); }
-    catch { alert("Não consegui salvar o arquivo."); } finally { setBusy(false); if (upRef.current) upRef.current.value = ""; }
+    try { const r = await api.atendSalvarArquivoRapido(f); if (r.error) dialog.alerta(r.error); else setLista(r.arquivos || []); }
+    catch { dialog.alerta("Não consegui salvar o arquivo."); } finally { setBusy(false); if (upRef.current) upRef.current.value = ""; }
   }
   async function excluir(aid: string, nome: string) {
-    if (!confirm(`Remover "${nome}" dos arquivos rápidos?`)) return;
+    if (!(await dialog.confirmarTexto(`Remover "${nome}" dos arquivos rápidos?`))) return;
     setBusy(true);
     try { const r = await api.atendExcluirArquivoRapido(aid); setLista(r.arquivos || []); } catch { /* ignora */ } finally { setBusy(false); }
   }
   async function enviar(aid: string) {
     if (busy) return; setBusy(true);
-    try { const r = await api.atendEnviarRapido(convId, aid, autor); if (r.error) { alert(r.error); return; } onEnviado(); }
-    catch { alert("Não consegui enviar."); } finally { setBusy(false); }
+    try { const r = await api.atendEnviarRapido(convId, aid, autor); if (r.error) { dialog.alerta(r.error); return; } onEnviado(); }
+    catch { dialog.alerta("Não consegui enviar."); } finally { setBusy(false); }
   }
   const icone = (ct: string) => ct.startsWith("image/") ? "🖼️" : ct.startsWith("audio/") ? "🎵" : "📄";
   return (
@@ -2938,13 +2938,13 @@ function RespostasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
   const add = () => setLista((l) => [...l, { titulo: "", texto: "" }]);
   const remover = (i: number) => setLista((l) => l.filter((_, j) => j !== i));
   async function anexar(i: number, file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Esse arquivo passa de 40 MB. Comprima e tente de novo."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Esse arquivo passa de 40 MB. Comprima e tente de novo."); return; }
     setSubindoIdx(i);
     try {
       const r = await api.atendRespostaUpload(file);
-      if (r.error || !r.key) { alert("Não consegui subir o anexo: " + (r.error || "erro")); return; }
+      if (r.error || !r.key) { dialog.alerta("Não consegui subir o anexo: " + (r.error || "erro")); return; }
       setArq(i, { arquivo_key: r.key, arquivo_nome: r.nome, arquivo_ct: r.ct });
-    } catch { alert("Não consegui subir o anexo."); } finally { setSubindoIdx(null); }
+    } catch { dialog.alerta("Não consegui subir o anexo."); } finally { setSubindoIdx(null); }
   }
   async function salvar() {
     setBusy(true);
@@ -2954,7 +2954,7 @@ function RespostasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
       if (empresaMode) await api.atendSalvarRespostasEmpresa(limpar(empresa));
       else await api.atendSalvarRespostas(limpar(minhas));
       onSalvo();
-    } catch { alert("Não consegui salvar as respostas."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as respostas."); } finally { setBusy(false); }
   }
   const tabBtn = (id: "minhas" | "empresa", label: string) => (
     <button className={"crm-tab" + (aba === id ? " on" : "")} style={{ fontSize: 12.5 }} onClick={() => setAba(id)}>{label}</button>
@@ -3015,7 +3015,7 @@ function EquipeModal({ onFechar }: { onFechar: () => void }) {
   async function salvar() {
     setBusy(true);
     try { await api.atendSalvarEquipe(numeros); setSalvou(true); setTimeout(() => setSalvou(false), 2200); }
-    catch { alert("Não consegui salvar."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui salvar."); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -3057,7 +3057,7 @@ function ColunasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: ()
       const ordem = colunas.map((c) => c.id);
       await api.atendSalvarColunas(extra, ordem);
       onSalvo();
-    } catch { alert("Não consegui salvar as colunas."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as colunas."); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -3147,8 +3147,8 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
 
   async function enviar() {
     const tel = (sel?.telefone || telManual).replace(/\D/g, "");
-    if (tel.length < 10) { alert("Escolha um contato ou digite um número válido (com DDD)."); return; }
-    if (!texto.trim() && !anexo && !respAnexo) { alert("Escreva a primeira mensagem ou anexe um arquivo."); return; }
+    if (tel.length < 10) { dialog.alerta("Escolha um contato ou digite um número válido (com DDD)."); return; }
+    if (!texto.trim() && !anexo && !respAnexo) { dialog.alerta("Escreva a primeira mensagem ou anexe um arquivo."); return; }
     setBusy(true);
     try {
       const u = getUser();
@@ -3158,15 +3158,15 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
       const r = await api.atendNovaConversa({ telefone: tel, texto: respAnexo ? undefined : (texto.trim() || undefined), nome: sel?.nome, responsavel: autor });
       if (respAnexo) {
         try { await api.atendEnviarResposta(r.conversa_id, { arquivo_key: respAnexo.arquivo_key, arquivo_nome: respAnexo.arquivo_nome, texto: texto.trim(), autor }); }
-        catch (e) { alert("Conversa criada, mas não consegui enviar o anexo da resposta: " + ((e as Error)?.message || "erro")); }
+        catch (e) { dialog.alerta("Conversa criada, mas não consegui enviar o anexo da resposta: " + ((e as Error)?.message || "erro")); }
       }
       if (anexo) {
         try { await api.atendEnviarArquivo(r.conversa_id, anexo, autor); }
-        catch (e) { alert("Conversa criada, mas não consegui enviar o anexo: " + ((e as Error)?.message || "erro")); }
+        catch (e) { dialog.alerta("Conversa criada, mas não consegui enviar o anexo: " + ((e as Error)?.message || "erro")); }
       }
       onMudou();
       onAbrir(r.conversa_id);
-    } catch (e) { alert((e as Error).message || "Não consegui enviar."); }
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui enviar."); }
     finally { setBusy(false); }
   }
 
@@ -3225,7 +3225,7 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
               </span>
             : <label className="btn btn-soft" style={{ fontSize: 12.5, cursor: "pointer" }}>📎 Anexar foto/arquivo
                 <input type="file" accept="image/*,video/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,audio/*,.xml,.csv,.txt,.zip,text/xml,application/xml" style={{ display: "none" }}
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > 40 * 1024 * 1024) { alert("Arquivo acima de 40 MB. Comprima e tente de novo."); } else setAnexo(f); } e.currentTarget.value = ""; }} />
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo acima de 40 MB. Comprima e tente de novo."); } else setAnexo(f); } e.currentTarget.value = ""; }} />
               </label>}
         </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -3255,23 +3255,23 @@ function ReservasModal({ onFechar }: { onFechar: () => void }) {
   function carregar() { api.atendReservaPecas().then((r) => setPecas(r.pecas)).catch(() => {}).finally(() => setCarregando(false)); }
   useEffect(() => { carregar(); }, []);
   async function subir(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Imagem muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Imagem muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setFoto(r.url); }
-    catch { alert("Não consegui subir a arte."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setFoto(r.url); }
+    catch { dialog.alerta("Não consegui subir a arte."); } finally { setSubindo(false); }
   }
   function limparForm() { setForm(false); setEditId(null); setNome(""); setCor(""); setTam(""); setQtd("1"); setFoto(null); }
   async function salvar() {
-    if (!nome.trim()) { alert("Dê um nome pra peça."); return; }
+    if (!nome.trim()) { dialog.alerta("Dê um nome pra peça."); return; }
     setBusy(true);
     try {
       const r = await api.atendReservaSalvarPeca({ id: editId || undefined, nome: nome.trim(), cor: cor.trim() || undefined, tamanho: tam.trim() || undefined, quantidade: Math.max(1, Number(qtd) || 1), foto_url: foto || undefined });
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       limparForm(); carregar();
-    } catch { alert("Não consegui salvar a peça."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar a peça."); } finally { setBusy(false); }
   }
   function editar(p: ReservaPeca) { setEditId(p.id); setNome(p.nome); setCor(p.cor || ""); setTam(p.tamanho || ""); setQtd(String(p.quantidade)); setFoto(p.foto_url); setForm(true); }
-  async function apagar(p: ReservaPeca) { if (!confirm(`Apagar a peça "${p.nome}" e todas as reservas dela?`)) return; await api.atendReservaDelPeca(p.id).catch(() => {}); carregar(); }
+  async function apagar(p: ReservaPeca) { if (!(await dialog.confirmarTexto(`Apagar a peça "${p.nome}" e todas as reservas dela?`))) return; await api.atendReservaDelPeca(p.id).catch(() => {}); carregar(); }
   async function abrirFila(id: string) {
     if (aberta === id) { setAberta(null); return; }
     setAberta(id);
@@ -3279,7 +3279,7 @@ function ReservasModal({ onFechar }: { onFechar: () => void }) {
   }
   async function recFila(pecaId: string) { try { const r = await api.atendReservaFila(pecaId); setFila((f) => ({ ...f, [pecaId]: r.fila })); } catch { /* ok */ } carregar(); }
   async function mudarStatus(pecaId: string, rid: string, st: string) { await api.atendReservaStatus(rid, st).catch(() => {}); recFila(pecaId); }
-  async function delReserva(pecaId: string, rid: string) { if (!confirm("Remover esta reserva da fila?")) return; await api.atendReservaDel(rid).catch(() => {}); recFila(pecaId); }
+  async function delReserva(pecaId: string, rid: string) { if (!(await dialog.confirmarTexto("Remover esta reserva da fila?"))) return; await api.atendReservaDel(rid).catch(() => {}); recFila(pecaId); }
   const dtBr = (s: string) => { try { return new Date(s.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return s; } };
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -3399,77 +3399,77 @@ function GruposModal({ onFechar }: { onFechar: () => void }) {
     setBuscando(true);
     try {
       const r = await api.atendGruposBuscar();
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setGrupos(r.grupos);
-      alert(r.achados > 0 ? `✓ Encontrei ${r.achados} grupo(s) novo(s)!` : (r.grupos.length ? "Nenhum grupo novo — os que apareceram já estavam na lista." : "Não encontrei grupos. Confirme que o número da Big está nos grupos e tente de novo."));
-    } catch { alert("Não consegui buscar os grupos agora."); } finally { setBuscando(false); }
+      dialog.alerta(r.achados > 0 ? `✓ Encontrei ${r.achados} grupo(s) novo(s)!` : (r.grupos.length ? "Nenhum grupo novo — os que apareceram já estavam na lista." : "Não encontrei grupos. Confirme que o número da Big está nos grupos e tente de novo."));
+    } catch { dialog.alerta("Não consegui buscar os grupos agora."); } finally { setBuscando(false); }
   }
   async function verDiagnostico() {
     try {
       const r = await api.atendGruposDiagnostico();
-      if (r.error) { alert(r.error); return; }
-      if (!r.ultimo) { alert("Ainda não há registro de envio. Faça um post primeiro, depois clique aqui."); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
+      if (!r.ultimo) { dialog.alerta("Ainda não há registro de envio. Faça um post primeiro, depois clique aqui."); return; }
       let txt = r.ultimo; try { txt = JSON.stringify(JSON.parse(r.ultimo), null, 2); } catch { /* mostra cru */ }
-      alert("🔧 Resposta do WhatsApp no último envio:\n\n" + txt);
-    } catch { alert("Não consegui ler o diagnóstico agora."); }
+      dialog.alerta("🔧 Resposta do WhatsApp no último envio:\n\n" + txt);
+    } catch { dialog.alerta("Não consegui ler o diagnóstico agora."); }
   }
   useEffect(() => {
     api.atendGruposLista().then((r) => { setGrupos(r.grupos); setNumeroBig(r.numero_big || ""); }).catch(() => {});
     carregarAgendados();
   }, []);
   async function subirAnexo(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Arquivo muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
-    catch { alert("Não consegui subir o arquivo."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
+    catch { dialog.alerta("Não consegui subir o arquivo."); } finally { setSubindo(false); }
   }
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   function payloadBase() {
     return { grupos: grupos.filter((g) => sel.has(g.id)).map((g) => ({ id: g.id, nome: g.nome })), mensagem: mensagem.trim(), comLink, linkTexto: linkTexto.trim(), arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext };
   }
-  function validar(): boolean {
-    if (sel.size === 0) { alert("Escolha pelo menos um grupo."); return false; }
+  async function validar(): Promise<boolean> {
+    if (sel.size === 0) { dialog.alerta("Escolha pelo menos um grupo."); return false; }
     // Precisa ter ALGO pra postar: uma mensagem, um anexo, OU o link "chamar no privado" (que já tem texto).
     const temLink = comLink && !!numeroBig;
-    if (!mensagem.trim() && !anexo && !temLink) { alert("✍️ Escreva a mensagem no campo MENSAGEM (é o que vai ser postado no grupo). Ou anexe uma foto/arquivo."); return false; }
-    if (comLink && !numeroBig) { if (!confirm("⚠️ Ainda não sei o número da Big pra montar o link 'chamar no privado' (ele aparece depois que chegar uma mensagem no WhatsApp, ou você preenche na Config). Postar mesmo assim, SEM o link?")) return false; }
+    if (!mensagem.trim() && !anexo && !temLink) { dialog.alerta("✍️ Escreva a mensagem no campo MENSAGEM (é o que vai ser postado no grupo). Ou anexe uma foto/arquivo."); return false; }
+    if (comLink && !numeroBig) { if (!(await dialog.confirmarTexto("⚠️ Ainda não sei o número da Big pra montar o link 'chamar no privado' (ele aparece depois que chegar uma mensagem no WhatsApp, ou você preenche na Config). Postar mesmo assim, SEM o link?"))) return false; }
     return true;
   }
   async function postarAgora() {
-    if (!validar()) return;
-    if (!confirm(`Postar agora em ${sel.size} grupo(s)?`)) return;
+    if (!(await validar())) return;
+    if (!(await dialog.confirmarTexto(`Postar agora em ${sel.size} grupo(s)?`))) return;
     setBusy(true);
     try {
       const r = await api.atendGrupoPostar(payloadBase());
-      if (r.error) { alert(r.error); return; }
-      alert(`✓ Postado em ${r.enviados} grupo(s).` + (r.falhas?.length ? `\n\nNão foi em: ${r.falhas.join(", ")}` : ""));
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(`✓ Postado em ${r.enviados} grupo(s).` + (r.falhas?.length ? `\n\nNão foi em: ${r.falhas.join(", ")}` : ""));
       if (r.enviados > 0) { setMensagem(""); setAnexo(null); setSel(new Set()); }
-    } catch { alert("Não consegui postar agora."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui postar agora."); } finally { setBusy(false); }
   }
   async function agendar() {
-    if (!validar()) return;
+    if (!(await validar())) return;
     const b: Parameters<typeof api.atendGrupoAgendar>[0] = payloadBase();
     if (quando === "agendar") {
-      if (!dataHora) { alert("Escolha a data e a hora."); return; }
+      if (!dataHora) { dialog.alerta("Escolha a data e a hora."); return; }
       const ts = new Date(dataHora).getTime();
-      if (!ts || ts <= Date.now()) { alert("Escolha uma data/hora futura."); return; }
+      if (!ts || ts <= Date.now()) { dialog.alerta("Escolha uma data/hora futura."); return; }
       b.quando = ts;
     } else {
       b.recorrencia = quando; b.hora = hora;
       if (quando === "semanal") b.dia_semana = Number(diaSemana);
     }
     const quandoTxt = quando === "agendar" ? `em ${new Date(dataHora).toLocaleString("pt-BR")}` : quando === "diaria" ? `todo dia às ${hora}` : `toda ${DIAS[Number(diaSemana)]} às ${hora}`;
-    if (!confirm(`Agendar post em ${sel.size} grupo(s) — ${quandoTxt}?`)) return;
+    if (!(await dialog.confirmarTexto(`Agendar post em ${sel.size} grupo(s) — ${quandoTxt}?`))) return;
     setBusy(true);
     try {
       const r = await api.atendGrupoAgendar(b);
-      if (r.error) { alert(r.error); return; }
-      alert(`✓ Agendado! (${r.criados} grupo[s])`);
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(`✓ Agendado! (${r.criados} grupo[s])`);
       setMensagem(""); setAnexo(null); setSel(new Set()); carregarAgendados();
-    } catch { alert("Não consegui agendar."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui agendar."); } finally { setBusy(false); }
   }
   async function toggleAtivo(id: string, on: boolean) { await api.atendGrupoAgendadoAtivo(id, on).catch(() => {}); carregarAgendados(); }
-  async function apagar(id: string) { if (!confirm("Apagar este agendamento?")) return; await api.atendGrupoAgendadoDel(id).catch(() => {}); carregarAgendados(); }
+  async function apagar(id: string) { if (!(await dialog.confirmarTexto("Apagar este agendamento?"))) return; await api.atendGrupoAgendadoDel(id).catch(() => {}); carregarAgendados(); }
   const descAgendado = (p: typeof agendados[number]) =>
     p.recorrencia === "semanal" ? `🔁 toda ${DIAS[Number(p.dia_semana ?? 1)]} às ${p.hora}`
     : p.recorrencia === "diaria" ? `🔁 todo dia às ${p.hora}`
@@ -3591,10 +3591,10 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   const [aba, setAba] = useState<"criar" | "historico">("criar");
   const arqRef = useRef<HTMLInputElement>(null);
   async function subirAnexo(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Arquivo muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
-    catch { alert("Não consegui subir o arquivo."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
+    catch { dialog.alerta("Não consegui subir o arquivo."); } finally { setSubindo(false); }
   }
   const [campanhas, setCampanhas] = useState<{ id: string; nome: string | null; mensagem: string; status: string; total: number; enviados: number; pendentes: number; falhas: number; iniciar_em: string | null; no_quadro: number | null; arquivo_url: string | null; arquivo_tipo: string | null; arquivo_nome: string | null; arquivo_ext: string | null }[]>([]);
   function carregarCampanhas() { api.atendCampanhas().then(setCampanhas).catch(() => {}); }
@@ -3660,7 +3660,7 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   function selecionarColuna(colId: string) {
     if (!colId) return;
     const alvos = contatos.filter((c) => c.coluna === colId);
-    if (!alvos.length) { alert("Ninguém nessa coluna no momento (ou os cards ainda não carregaram)."); return; }
+    if (!alvos.length) { dialog.alerta("Ninguém nessa coluna no momento (ou os cards ainda não carregaram)."); return; }
     setSel((s) => { const n = new Set(s); alvos.forEach((c) => n.add(c.telefone)); return n; });
     setColFiltro((s) => { const n = new Set(s); n.add(colId); return n; });   // ADICIONA (não substitui)
   }
@@ -3724,11 +3724,11 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       novos.push({ nome: nm || telBonito(tel), telefone: tel, origem: "colado" });
       selNovos.add(tel); add++;
     }
-    if (!add && !jaTinha) { alert("Não encontrei números válidos (precisa de DDD + número, ex.: (11) 99999-8888)."); return; }
+    if (!add && !jaTinha) { dialog.alerta("Não encontrei números válidos (precisa de DDD + número, ex.: (11) 99999-8888)."); return; }
     if (novos.length) setContatos((cs) => [...novos, ...cs]);
     setSel((s) => { const n = new Set(s); selNovos.forEach((t) => n.add(t)); return n; });
     setColar(""); setModo("tipo"); setFonte("colado");   // mostra os colados na lista
-    alert(`✓ ${add} número(s) novo(s) adicionado(s)` + (jaTinha ? ` e ${jaTinha} que já estava(m) na base foram selecionados.` : "."));
+    dialog.alerta(`✓ ${add} número(s) novo(s) adicionado(s)` + (jaTinha ? ` e ${jaTinha} que já estava(m) na base foram selecionados.` : "."));
   }
   // CATÁLOGO: puxa quem VISUALIZOU o catálogo (últimos N dias) e adiciona à lista, já selecionados.
   // O backend já tira bloqueados e descadastrados. Nome do vendedor/região vão pra busca (palavras).
@@ -3736,8 +3736,8 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
     setPuxando(true);
     try {
       const r = await api.atendFonteCatalogo(Math.max(1, Number(diasCat) || 60));
-      if (r.error) { alert(r.error); return; }
-      if (!r.viewers?.length) { alert(`Ninguém visualizou o catálogo nos últimos ${r.dias} dias (ou o log está vazio).`); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
+      if (!r.viewers?.length) { dialog.alerta(`Ninguém visualizou o catálogo nos últimos ${r.dias} dias (ou o log está vazio).`); return; }
       const idx = new Map(contatos.map((c) => [nucleoTel(c.telefone), c] as const));
       const novos: Contato[] = []; const selNovos = new Set<string>();
       for (const v of r.viewers) {
@@ -3753,42 +3753,42 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       setSel((s) => { const n = new Set(s); selNovos.forEach((t) => n.add(t)); return n; });
       setModo("tipo"); setFonte("catalogo");
       const extra = (r.bloqueados || r.optout) ? ` (pulei ${r.bloqueados} bloqueado[s] e ${r.optout} descadastrado[s])` : "";
-      alert(`✓ ${selNovos.size} contato(s) que viram o catálogo nos últimos ${r.dias} dias, já selecionados${extra}. Escreva a mensagem e crie a campanha.`);
-    } catch (e) { alert((e as Error).message || "Não consegui puxar a lista do catálogo."); } finally { setPuxando(false); }
+      dialog.alerta(`✓ ${selNovos.size} contato(s) que viram o catálogo nos últimos ${r.dias} dias, já selecionados${extra}. Escreva a mensagem e crie a campanha.`);
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui puxar a lista do catálogo."); } finally { setPuxando(false); }
   }
   const toggle = (tel: string) => setSel((s) => { const n = new Set(s); if (n.has(tel)) n.delete(tel); else n.add(tel); return n; });
   const marcarFiltrados = () => setSel((s) => { const n = new Set(s); filtrados.forEach((c) => n.add(c.telefone)); return n; });
   const limpar = () => setSel(new Set());
   async function criar(rascunho = false) {
-    if (!mensagem.trim() && !anexo) { alert("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
-    if (sel.size === 0) { alert("Selecione pelo menos um contato."); return; }
+    if (!mensagem.trim() && !anexo) { dialog.alerta("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
+    if (sel.size === 0) { dialog.alerta("Selecione pelo menos um contato."); return; }
     const jaEmCamp = contatos.filter((c) => sel.has(c.telefone) && c.emCamp).length;
-    if (jaEmCamp && !confirm(`⚠️ ${jaEmCamp} contato(s) selecionado(s) JÁ estão em outra campanha. Quer incluir mesmo assim?`)) return;
+    if (jaEmCamp && !(await dialog.confirmarTexto(`⚠️ ${jaEmCamp} contato(s) selecionado(s) JÁ estão em outra campanha. Quer incluir mesmo assim?`))) return;
     // Aviso: contatos que JÁ receberam mensagem sua nos últimos N dias (pra não parecer spam).
     const recentes = contatos.filter((c) => sel.has(c.telefone) && ehRecente(c)).length;
-    if (recentes && !confirm(`⚠️ ${recentes} contato(s) selecionado(s) JÁ receberam uma mensagem sua nos últimos ${diasRecente} dia(s). Mandar a campanha pra eles também?`)) return;
+    if (recentes && !(await dialog.confirmarTexto(`⚠️ ${recentes} contato(s) selecionado(s) JÁ receberam uma mensagem sua nos últimos ${diasRecente} dia(s). Mandar a campanha pra eles também?`))) return;
     // Agendamento do início (opcional). Se ligado, calcula o horário e valida que é no futuro.
     let iniciarEm: number | undefined;
     if (!rascunho && agendarCamp) {
-      if (!campData) { alert("Escolha a data do agendamento."); return; }
+      if (!campData) { dialog.alerta("Escolha a data do agendamento."); return; }
       const ts = new Date(`${campData}T${campHora || "09:00"}`).getTime();
-      if (!ts || isNaN(ts) || ts <= Date.now()) { alert("Escolha uma data e hora FUTURAS pro agendamento."); return; }
+      if (!ts || isNaN(ts) || ts <= Date.now()) { dialog.alerta("Escolha uma data e hora FUTURAS pro agendamento."); return; }
       iniciarEm = ts;
     }
-    if (!rascunho && !iniciarEm && !confirm(`Criar e ENVIAR AGORA a campanha para ${sel.size} contato(s)? A Big vai enviando 1 a cada ${intervalo}s pra não bloquear o número.`)) return;
-    if (!rascunho && iniciarEm && !confirm(`Agendar a campanha para ${new Date(iniciarEm).toLocaleString("pt-BR")} — ${sel.size} contato(s)?`)) return;
+    if (!rascunho && !iniciarEm && !(await dialog.confirmarTexto(`Criar e ENVIAR AGORA a campanha para ${sel.size} contato(s)? A Big vai enviando 1 a cada ${intervalo}s pra não bloquear o número.`))) return;
+    if (!rascunho && iniciarEm && !(await dialog.confirmarTexto(`Agendar a campanha para ${new Date(iniciarEm).toLocaleString("pt-BR")} — ${sel.size} contato(s)?`))) return;
     setBusy(true);
     try {
       const alvos = contatos.filter((c) => sel.has(c.telefone)).map((c) => ({ telefone: c.telefone, nome: c.nome }));
       const r = await api.atendCriarCampanha({ nome: nome.trim() || undefined, mensagem: mensagem.trim(), intervalo_seg: Number(intervalo) || 120, alvos, rascunho, iniciar_em: iniciarEm, arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext });
-      if (r.error) { alert(r.error); return; }
-      alert(rascunho
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(rascunho
         ? `Campanha salva como rascunho (${r.total} contato[s]). Ela NÃO envia até você clicar em "▶️ Ativar" na lista abaixo.`
         : iniciarEm
         ? `Campanha agendada para ${new Date(iniciarEm).toLocaleString("pt-BR")}! (${r.total} contato[s]) A Big começa a enviar nesse horário.`
         : `Campanha criada! ${r.total} contato(s). A Big começa a enviar aos poucos.`);
       setSel(new Set()); setNome(""); setAnexo(null); setAgendarCamp(false); carregarCampanhas();
-    } catch (e) { alert((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
   }
   async function mudarStatus(id: string, status: string) { await api.atendStatusCampanha(id, status).catch(() => {}); carregarCampanhas(); }
   function editar(cmp: typeof campanhas[number]) {
@@ -3803,22 +3803,22 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   function cancelarEdicao() { setEditandoId(null); setNome(""); setMensagem(""); setAnexo(null); }
   async function salvarEdicao() {
     if (!editandoId) return;
-    if (!mensagem.trim() && !anexo) { alert("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
+    if (!mensagem.trim() && !anexo) { dialog.alerta("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
     setBusy(true);
     try {
       const r = await api.atendEditarCampanha(editandoId, { nome: nome.trim() || undefined, mensagem: mensagem.trim(), intervalo_seg: Number(intervalo) || 120, arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext });
-      if (r.error) { alert(r.error); return; }
-      alert("✓ Campanha atualizada! (o texto/foto novos valem pros contatos que ainda não receberam)");
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta("✓ Campanha atualizada! (o texto/foto novos valem pros contatos que ainda não receberam)");
       cancelarEdicao(); carregarCampanhas();
-    } catch { alert("Não consegui salvar as alterações."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as alterações."); } finally { setBusy(false); }
   }
   async function dispararAgora(id: string) {
     try {
       const r = await api.atendDispararCampanha(id);
-      if (r.enviado) alert("✓ Enviei já a próxima mensagem! O resto segue sozinho, 1 a cada X segundos.");
-      else alert("Não enviou agora — motivo: " + (r.motivo || "desconhecido") + ".");
+      if (r.enviado) dialog.alerta("✓ Enviei já a próxima mensagem! O resto segue sozinho, 1 a cada X segundos.");
+      else dialog.alerta("Não enviou agora — motivo: " + (r.motivo || "desconhecido") + ".");
       carregarCampanhas();
-    } catch { alert("Não consegui disparar agora."); }
+    } catch { dialog.alerta("Não consegui disparar agora."); }
   }
   // Reusar uma campanha: carrega a MESMA lista de contatos e pré-preenche texto/foto pra você
   // só alterar e disparar de novo (sem re-selecionar tudo).
@@ -3841,8 +3841,8 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       setMensagem(cmp.mensagem || "");
       setAnexo(cmp.arquivo_url ? { url: cmp.arquivo_url, tipo: cmp.arquivo_tipo || "arquivo", nome: cmp.arquivo_nome || "anexo", ext: cmp.arquivo_ext || "bin" } : null);
       setAba("criar"); setEtapa(1);
-      alert(`Lista da campanha carregada (${selNovos.size} contato[s]). Altere o texto/foto e clique em "📣 Criar e enviar".`);
-    } catch { alert("Não consegui carregar a lista dessa campanha."); } finally { setBusy(false); }
+      dialog.alerta(`Lista da campanha carregada (${selNovos.size} contato[s]). Altere o texto/foto e clique em "📣 Criar e enviar".`);
+    } catch { dialog.alerta("Não consegui carregar a lista dessa campanha."); } finally { setBusy(false); }
   }
   // Estimativa e resumo (só apresentação).
   const nSel = sel.size;
