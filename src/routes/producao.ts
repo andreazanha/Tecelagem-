@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { anexarEsperas } from "../producao-linha-unica";
 import type { Env } from "../index";
 import { classificar, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
 import { carregarComposicoes } from "../composicao";
@@ -1029,7 +1030,9 @@ async function anexarFatias(env: Env, setor: string, cards: Record<string, unkno
     espera: 1,
     fatia_aguarda_restante: 0,
   }));
-  return [...cards, ...novas, ...deEspera];
+  // LINHA ÚNICA (regra do André, dez/2026): o lote em espera é anexado à linha principal (src/producao-linha-unica.ts).
+  const soltas = anexarEsperas([...cards, ...novas] as Record<string, unknown>[], deEspera as Record<string, unknown>[]) as typeof deEspera;
+  return [...cards, ...novas, ...soltas];
 }
 // Depois do enriquecimento (que precisa da parte real), as fatias ganham a parte "@setor".
 function marcarParteDasFatias(cards: Record<string, unknown>[]): void {

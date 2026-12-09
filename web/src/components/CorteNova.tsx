@@ -201,9 +201,14 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
       : basePart(c.parte) === "parte-1" ? "p1"
       : galgaDe(c) === 7 ? "p2" : "p1";
   // Fluxo real do CORTE: aguardando (A cortar) → fazendo (Cortando) → pronto (Cortado → gera romaneio p/ costura).
-  const estado = (c: CardProducao): GKey => c.status === "pronto" ? "pronto" : c.status === "fazendo" ? "prod" : "lib";
-  const ehAtrasado = (c: CardProducao) => c.status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
-  const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
+  // LINHA ÚNICA: se já há peças cortadas (linha "pronto") e chegou mais peça (espera_*), a linha continua UMA só.
+  // Quem manda na situação/ação é o lote que falta cortar; o romaneio das já cortadas fica como ação secundária.
+  const ef = (c: CardProducao): CardProducao => c.espera_pecas && c.status === "pronto"
+    ? ({ ...c, parte: String(c.parte).split("@")[0] + "@corte~e", fatia: "corte~e", status: c.espera_status || "aguardando", pecas: c.espera_pecas, iniciado_em: c.espera_iniciado_em ?? null, operador: c.espera_operador ?? null } as unknown as CardProducao)
+    : c;
+  const estado = (c: CardProducao): GKey => { const s = ef(c).status; return s === "pronto" ? "pronto" : s === "fazendo" ? "prod" : "lib"; };
+  const ehAtrasado = (c: CardProducao) => ef(c).status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
+  const ehUrgente = (c: CardProducao) => ef(c).status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
   // PCP: retido + ainda NÃO iniciado → some da lista (e dos contadores). Já iniciado → fica, com sinal.
   const iniciado = (c: CardProducao) => c.status !== "aguardando";
   const retidoOculto = (c: CardProducao) => !!c.bloqueado && !iniciado(c);
@@ -288,8 +293,8 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
 
   function tempoCel(c: CardProducao) {
     const st = estado(c);
-    if (st === "prod") return <span className="tnv-tempo run"><Icon i={I.play} s={13} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
-    if (st === "pronto") return <span className="tnv-tempo off"><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
+    if (st === "prod") return <span className="tnv-tempo run"><Icon i={I.play} s={13} /><span className="tnv-num">{ef(c).iniciado_em ? hhmm(efetivoMs(ef(c))) : "—"}</span></span>;
+    if (st === "pronto") return <span className="tnv-tempo off"><span className="tnv-num">{ef(c).iniciado_em ? hhmm(efetivoMs(ef(c))) : "—"}</span></span>;
     return <span className="tnv-tempo off">—</span>;
   }
   function situBase(c: CardProducao) {
@@ -304,10 +309,15 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   }
   function acoesCel(c: CardProducao) {
     const st = estado(c); let right: ReactNode = null;
-    if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
-    else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
+    const a = ef(c); // linha única: a ação principal vale para o lote que falta cortar
+    if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([a], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
+    else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao([a], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
     else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}>Gerar romaneio</button>;
-    return <div className="tnv-acts"><span className="tnv-slot" />{right}</div>;
+    // Já há peças cortadas e outras ainda por cortar: o romaneio das cortadas fica ao lado, como ação secundária.
+    const sec = a !== c && podeAcao("enviar")
+      ? <button className="tnv-ab" title={`Gerar o romaneio de costura só das ${c.pecas} peças já cortadas`} onClick={() => onRomaneio(c)}>Romaneio ({c.pecas})</button>
+      : <span className="tnv-slot" />;
+    return <div className="tnv-acts">{sec}{right}</div>;
   }
 
   function linhaCells(c: CardProducao) {
