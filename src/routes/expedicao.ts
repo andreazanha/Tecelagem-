@@ -46,7 +46,7 @@ expedicao.get("/", async (c) => {
             (SELECT SUM(COALESCE(i.valor_unit,0) * COALESCE(i.qtd,0)) FROM pedido_itens i WHERE i.pedido_id = p.id) AS valor_itens,
             cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade,
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS pecas,
-            (SELECT COUNT(*) FROM peca_codigo pc WHERE pc.pedido_id = e.pedido_id AND pc.nivel = peca) AS pecas_fisicas,
+            (SELECT COUNT(*) FROM peca_codigo pc WHERE pc.pedido_id = e.pedido_id AND pc.nivel = 'peca') AS pecas_fisicas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS partes,
             (SELECT GROUP_CONCAT(DISTINCT resumo) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS resumos
        FROM expedicao e JOIN pedidos p ON p.id = e.pedido_id
