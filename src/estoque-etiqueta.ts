@@ -99,7 +99,8 @@ export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, 
     }
     if (ligada.nivel === "kit") return erro("Essa é a etiqueta do KIT. Na expedição, bipe as etiquetas das peças.");
     if (ligada.bipado_em) return { status: "ja_bipada", peca: ligada };
-    await env.DB.prepare("UPDATE peca_codigo SET bipado_em=datetime('now'), bipado_por=? WHERE codigo=?").bind(quem, ligada.codigo).run();
+    const m = await env.DB.prepare("UPDATE peca_codigo SET bipado_em=datetime('now'), bipado_por=? WHERE codigo=? AND bipado_em IS NULL").bind(quem, ligada.codigo).run();
+    if (!Number(m.meta?.changes)) return { status: "ja_bipada", peca: ligada }; // outra bipagem chegou primeiro
     return { status: "ok", peca: ligada };
   }
 

@@ -1,0 +1,6 @@
+1) MA9999-2 (2 linhas): sem_codigo_unico | Esta etiqueta (MA9999-2) não tem o código único da peça. Nada foi marcado. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o cód | 0/2
+2) C9030-001: ok 1/2
+3) C9030-001 de novo: ja_bipada por tst Admin em 2026-12-09 17:09:28
+4) 3 chamadas paralelas de C9030-003: ok,ja_bipada,ja_bipada -> total 2
+historico: [{"tipo":"bipagem_repetida","descricao":"Tentativa repetida de C9030-003 (expedicao) por tst Admin; já bipado por tst Admin em 2026-12-09 17:09:28"},{"tipo":"bipagem_repetida","descricao":"Tentativa repetida de C9030-003 (expedicao) por tst Admin; já bipado por tst Admin em 2026-12-09 17:09:28"},{"tipo":"bipagem_repetida","descricao":"Tentativa repetida de C9030-001 (expedicao) por tst Admin; já bipado por tst Admin em 2026-12-09 17:09:28"},{"tipo":"bipagem_recusada","descricao":"Recusado MA9999-2 (expedicao): código de produto, sem código único — por tst Admin"}]
+5) linha unica MA7777-2: sem_codigo_unico

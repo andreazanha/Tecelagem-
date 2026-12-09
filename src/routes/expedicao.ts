@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirAlgumaFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
+import { garantirCodigos } from "./pedidos";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -115,6 +116,12 @@ expedicao.post("/:pedido_id", async (c) => {
   let novaFase = atual.fase;
   let novoStatus = atual.status;
 
+  // NÃO sai da Expedição enquanto houver peça sem bipar (regra no SERVIDOR, não só na tela).
+  if (b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
+    try { await garantirCodigos(c.env, pedido_id, false); } catch { /* sem itens: nada a conferir */ }
+    const pend = await c.env.DB.prepare("SELECT COUNT(*) AS n, MIN(codigo) AS ex FROM peca_codigo WHERE pedido_id = ? AND nivel = 'peca' AND bipado_em IS NULL").bind(pedido_id).first<{ n: number; ex: string | null }>();
+    if (Number(pend?.n || 0) > 0) return c.json({ error: "pecas_pendentes", pendentes: Number(pend?.n), msg: `Faltam bipar ${pend?.n} peça(s) na Conferência da Expedição (ex.: ${pend?.ex}). Bipe todas antes de expedir.` }, 409);
+  }
   if (b.fase && FASES.includes(b.fase)) {
     novaFase = b.fase;
     sets.push("fase = ?", "entrou_em = datetime('now')");

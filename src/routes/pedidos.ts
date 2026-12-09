@@ -610,7 +610,7 @@ async function progresso(env: Env, pedidoId: string, fase: string) {
   return { total, bipados, completo: total > 0 && bipados >= total };
 }
 // Garante que os códigos do pedido já existem (gera na 1ª vez). Idempotente.
-async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
+export async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
   const atual = await env.DB.prepare(
     "SELECT COUNT(*) AS n, SUM(CASE WHEN bipado_em IS NOT NULL OR separado_em IS NOT NULL THEN 1 ELSE 0 END) AS usados FROM peca_codigo WHERE pedido_id = ?"
   ).bind(id).first<{ n: number; usados: number }>();
@@ -707,38 +707,16 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
   ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; marcado_em: string | null }>();
   if (!row) {
-    // Não é um código ÚNICO de peça. Tenta casar pelo CÓDIGO DO PRODUTO (ref) da etiqueta:
-    // marca a 1ª peça AINDA não bipada desse ref, neste pedido e nesta fase. É o fluxo do André —
-    // a etiqueta de produto (ref) é impressa quando o pedido entra e bipada na expedição.
-    const refRow = await c.env.DB.prepare(
-      `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo
-         FROM peca_codigo
-        WHERE pedido_id = ? AND ${filtroFase(fase)} AND ${e.em} IS NULL AND upper(trim(ref)) = upper(trim(?))
-        ORDER BY seq LIMIT 1`
-    ).bind(id, codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null }>();
-    if (refRow) {
-      // O código de produto (ref) NÃO traz cor nem tamanho: se há pendências desse mesmo ref em linhas diferentes (ex.: Kit Pérola BROW e ROMÊNIA),
-      // adivinhar marcaria a linha errada. Então não marca nada e pede o código único da linha (ou a etiqueta BT).
-      const pend = ((await c.env.DB.prepare(
-        `SELECT codigo, cor, tamanho, nivel FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} AND ${e.em} IS NULL AND upper(trim(ref)) = upper(trim(?)) ORDER BY seq`
-      ).bind(id, codigo).all<{ codigo: string; cor: string | null; tamanho: string | null; nivel: string }>()).results) || [];
-      const grupos = new Map<string, { cor: string; tamanho: string; codigo: string }>();
-      for (const p of pend) { const k = `${(p.cor || "").trim().toLowerCase()}|${(p.tamanho || "").trim().toLowerCase()}`; if (!grupos.has(k)) grupos.set(k, { cor: p.cor || "", tamanho: p.tamanho || "", codigo: p.codigo }); }
-      if (grupos.size > 1) {
-        const lista = [...grupos.values()].map((g) => `${g.cor || "sem cor"}${g.tamanho ? " " + g.tamanho : ""} (${g.codigo})`).join("; ");
-        return c.json({ status: "ambiguo", opcoes: [...grupos.values()].map((g) => ({ codigo: g.codigo, cor: g.cor, tamanho: g.tamanho })), dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
-      }
-      const porque = await barrado(refRow, true);
-      if (porque) return c.json({ status: "etiqueta_errada", dica: porque, codigo, ...(await progresso(c.env, id, fase)) });
-      await c.env.DB.prepare(`UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`).bind(u?.nome || null, refRow.codigo).run();
-      await aoBipar(c.env, id);
-      return c.json({ status: "ok", peca: { ...refRow, marcado_em: null, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
-    }
-    // Tem peça desse ref neste pedido/fase, mas TODAS já foram bipadas → já contou tudo.
+    // NÃO é um código ÚNICO de peça (C…-013) nem etiqueta BT: código de PRODUTO (MA1076-2, KT…, ED…) NUNCA marca nada —
+    // a mesma etiqueta serve para várias peças e poderia ser bipada várias vezes. Regra do André.
     const temRef = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} AND upper(trim(ref)) = upper(trim(?))`
+      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ? AND upper(trim(ref)) = upper(trim(?))`
     ).bind(id, codigo).first<{ n: number }>();
-    if (Number(temRef?.n || 0) > 0) return c.json({ status: "ja_bipada", codigo, ...(await progresso(c.env, id, fase)) });
+    if (Number(temRef?.n || 0) > 0) {
+      const dica = `Esta etiqueta (${codigo}) não tem o código único da peça. Nada foi marcado. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: ${id ? ((await c.env.DB.prepare("SELECT codigo FROM peca_codigo WHERE pedido_id=? ORDER BY seq LIMIT 1").bind(id).first<{ codigo: string }>())?.codigo || "C1010-013") : "C1010-013"}).`;
+      await registrar(c.env, id, "bipagem_recusada", `Recusado ${codigo} (${fase}): código de produto, sem código único — por ${u?.nome || "—"}`, u?.nome || null);
+      return c.json({ status: "sem_codigo_unico", dica, codigo, ...(await progresso(c.env, id, fase)) });
+    }
     // Esse ref existe, mas em OUTRO pedido?
     const outro = await c.env.DB.prepare(
       `SELECT 1 AS x FROM peca_codigo WHERE pedido_id <> ? AND upper(trim(ref)) = upper(trim(?)) LIMIT 1`
@@ -753,12 +731,22 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
       : "Esse é o código do KIT. Na expedição, bipe as PEÇAS de dentro.";
     return c.json({ status: "nivel_errado", peca: row, dica, ...(await progresso(c.env, id, fase)) });
   }
-  if (row.marcado_em) return c.json({ status: "ja_bipada", peca: row, ...(await progresso(c.env, id, fase)) });
+  if (row.marcado_em) {
+    const q = await c.env.DB.prepare(`SELECT ${e.por} AS por, ${e.em} AS em FROM peca_codigo WHERE codigo = ?`).bind(codigo).first<{ por: string | null; em: string | null }>();
+    await registrar(c.env, id, "bipagem_repetida", `Tentativa repetida de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
+    return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
+  }
   const porque = await barrado(row, false);
   if (porque) return c.json({ status: "etiqueta_errada", dica: porque, peca: row, ...(await progresso(c.env, id, fase)) });
-  await c.env.DB.prepare(
-    `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`
+  // ATÔMICO: só marca se ainda NÃO estava marcada; duas bipagens simultâneas do mesmo código nunca marcam duas vezes.
+  const marca = await c.env.DB.prepare(
+    `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ? AND ${e.em} IS NULL`
   ).bind(u?.nome || null, codigo).run();
+  if (!Number(marca.meta?.changes)) {
+    const q = await c.env.DB.prepare(`SELECT ${e.por} AS por, ${e.em} AS em FROM peca_codigo WHERE codigo = ?`).bind(codigo).first<{ por: string | null; em: string | null }>();
+    await registrar(c.env, id, "bipagem_repetida", `Bipagem simultânea de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
+    return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
+  }
   await aoBipar(c.env, id);
   return c.json({ status: "ok", peca: { ...row, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
 });
