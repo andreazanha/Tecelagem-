@@ -102,11 +102,11 @@ export function ConferenciaBipagemModal({
     );
   }
 
-  async function bipar(bruto: string) {
+  async function bipar(bruto: string, forcar = false) {
     const lido = normalizarLeitura(bruto);
     const codigo = ehEtiquetaUnica(lido) ? lido : bruto.trim(); // leitor com Caps Lock ou espaço não atrapalha a etiqueta
     setValor("");
-    if (!codigo || ocupado) { foco(); return; }
+    if (!codigo || (ocupado && !forcar)) { foco(); return; }
     setOcupado(true);
     try {
       const r = await api.biparConferencia(pedidoId, fase, codigo);
@@ -118,6 +118,11 @@ export function ConferenciaBipagemModal({
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
         setFeedback({ tipo: "aviso", msg: `Esse item já foi bipado (${codigo}). Não conta de novo.` });
+      } else if (r.status === "ambiguo" && r.opcoes?.length) {
+        // Etiqueta antiga (só o código do produto): o operador diz QUAL peça é — nada é marcado sem essa escolha.
+        const esc = await dialog.escolher("Qual peça é esta?", `O código ${codigo} serve para mais de uma peça pendente. Toque na peça que você está bipando:`, r.opcoes.map((o) => ({ valor: o.codigo, label: `${o.cor || "sem cor"} ${o.tamanho || ""} — ${o.codigo}`.trim() })));
+        if (esc) { await bipar(esc, true); return; }
+        setFeedback({ tipo: "aviso", msg: "Nada foi marcado: nenhuma peça escolhida." });
       } else if (r.status === "etiqueta_errada") {
         setFeedback({ tipo: "erro", msg: r.dica || "Essa etiqueta não serve para este pedido." });
       } else if (r.status === "nivel_errado") {

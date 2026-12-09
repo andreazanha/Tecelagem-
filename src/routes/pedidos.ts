@@ -726,7 +726,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
       for (const p of pend) { const k = `${(p.cor || "").trim().toLowerCase()}|${(p.tamanho || "").trim().toLowerCase()}`; if (!grupos.has(k)) grupos.set(k, { cor: p.cor || "", tamanho: p.tamanho || "", codigo: p.codigo }); }
       if (grupos.size > 1) {
         const lista = [...grupos.values()].map((g) => `${g.cor || "sem cor"}${g.tamanho ? " " + g.tamanho : ""} (${g.codigo})`).join("; ");
-        return c.json({ status: "etiqueta_errada", dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
+        return c.json({ status: "ambiguo", opcoes: [...grupos.values()].map((g) => ({ codigo: g.codigo, cor: g.cor, tamanho: g.tamanho })), dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
       }
       const porque = await barrado(refRow, true);
       if (porque) return c.json({ status: "etiqueta_errada", dica: porque, codigo, ...(await progresso(c.env, id, fase)) });
