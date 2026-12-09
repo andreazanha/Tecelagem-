@@ -86,3 +86,20 @@ export function LocBadge({ setor, aqui }: { setor?: string | null; aqui: string 
   const nome = NOME_SETOR[(setor || aqui) as string] || setor || aqui;
   return <span className={"tnv-loc " + r} title={r === "aqui" ? "Disponível neste setor" : r === "atras" ? "Ainda em setor anterior" : "Já avançou para a frente"}>{nome}</span>;
 }
+
+// SELO AO LADO DO NÚMERO DO PEDIDO (regra do André, dez/2026): pedido que foi para frente em parte aparece como
+// "C1003 PARCIAL"; e, quando o pedido é dividido em Parte 1 / Parte 2, cada uma leva essa identificação junto do número.
+export function SeloNumero({ card }: { card: CardProducao }) {
+  const total = Number(card.pecas_total) || Number(card.pecas) || 0;
+  const aqui = Number(card.pecas) || 0;
+  const parcial = (!!card.parcial && total > 0 && aqui !== total) || !!(card as { espera_pecas?: number }).espera_pecas || !!card.fatia;
+  const base = String(card.parte || "").split("@")[0];
+  const parteSel = base === "parte-1" ? "PARTE 1" : base === "parte-2" ? "PARTE 2" : "";
+  if (!parcial && !parteSel) return null;
+  return (
+    <>
+      {parcial && <span className="tnv-parcial" title="Pedido enviado em partes: este setor tem só uma parte das peças">PARCIAL</span>}
+      {parteSel && <span className="tnv-parcial" title="Identificação da parte do pedido">{parteSel}</span>}
+    </>
+  );
+}
