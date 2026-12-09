@@ -83,7 +83,7 @@ const STATUS_LOTE: Record<string, string> = {
 
 /* ── classificação (mesmas regras do painel anterior) ────────────────────── */
 type Cat = "ent" | "pe" | "mix";
-const catDe = (c: CardProducao): Cat => (ehRep(c) ? "ent" : c.status === "pronto" ? "mix" : "pe");
+const catDe = (c: CardProducao): Cat => (ehRep(c) ? "ent" : c.status === "pronto" && c.tem_producao ? "mix" : "pe");
 const CAT_NOME: Record<Cat, string> = { ent: "Reposição", pe: "Pronta entrega", mix: "Pedido misto" };
 
 type ColKey = "_exp" | "numero" | "cliente" | "tipo" | "pecas" | "entrega" | "resp" | "situacao" | "acoes";
@@ -254,6 +254,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
     }
     if (cat === "mix") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Separado — aguarda a produção</span>;
     if (c.status === "fazendo") return <span className="tnv-sit prod"><Icon i={I.box} s={12} />Separando</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Separado — pronto para a Revisão</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando separação</span>;
   }
   function acoesCel(c: CardProducao) {
@@ -449,7 +450,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
   const n = expl && !card.op ? "Explosão " + (card.codigo_pai || "") : numDe(card);
   const aqui = locData?.aqui || String(card.setor || "estoque");
   const showLoc = temLocalizacoes(locData?.localizacoes);
-  const situ = cat === "mix" ? { t: "Separado — aguarda a produção", c: "lib" } : cat === "ent" ? { t: "Reposição de estoque", c: "lib" } : card.status === "fazendo" ? { t: "Separando", c: "prod" } : { t: "Aguardando separação", c: "lib" };
+  const situ = cat === "mix" ? { t: "Separado — aguarda a produção", c: "lib" } : cat === "ent" ? { t: "Reposição de estoque", c: "lib" } : card.status === "fazendo" ? { t: "Separando", c: "prod" } : card.status === "pronto" ? { t: "Separado — pronto para a Revisão", c: "lib" } : { t: "Aguardando separação", c: "lib" };
   const tabelaProdutos = (
     <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
       <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>

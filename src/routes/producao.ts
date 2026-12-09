@@ -516,6 +516,14 @@ producao.get("/", async (c) => {
     await enriquecerGalga(c.env, enriquecido);
   }
   if (setor === "revisao") await enriquecerRevisaoPE(c.env, enriquecido);
+  // Separação: "misto" só quando o pedido TEM mesmo uma parte de produção (Parte 1/2/única). Pedido só de estoque (kits + ED/KT) nunca "aguarda produção".
+  if (setor === "estoque" && enriquecido.length) {
+    const ids = [...new Set(enriquecido.map((x) => x.pedido_id))];
+    const ph = ids.map(() => "?").join(",");
+    const { results: prod } = await c.env.DB.prepare(`SELECT DISTINCT pedido_id FROM producao WHERE parte NOT LIKE 'pronta-entrega%' AND pedido_id IN (${ph})`).bind(...ids).all<{ pedido_id: string }>();
+    const comProd = new Set((prod || []).map((r) => r.pedido_id));
+    for (const x of enriquecido) (x as Record<string, unknown>).tem_producao = comProd.has(x.pedido_id) ? 1 : 0;
+  }
   const temFatia = (enriquecido as unknown as Record<string, unknown>[]).some((x) => x.fatia);
   marcarParteDasFatias(enriquecido as unknown as Record<string, unknown>[]);
   return c.json(temFatia ? ordenarQuadro(enriquecido as unknown as Record<string, unknown>[]) : enriquecido);
