@@ -61,7 +61,7 @@ export function Expedicao() {
         : cards,
     [cards, q]
   );
-  const totalPecas = lista.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  const totalPecas = lista.reduce((s, c) => s + (Number(c.pecas_fisicas || c.pecas) || 0), 0);
   const hoje = new Date().toISOString().slice(0, 10);
   const podeExpedir = podeFuncao(getUser(), "expedicao.fase");
 
@@ -107,7 +107,7 @@ export function Expedicao() {
                     <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (atrasado ? " s-late" : "")}>
                       <td><span className="tnv-cnum tnv-num">{opCodigo(c)}</span></td>
                       <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
-                      <td className="r"><span className="tnv-num">{c.pecas || 0}</span></td>
+                      <td className="r"><span className="tnv-num" title={c.pecas_fisicas ? `${c.pecas_fisicas} peças físicas (kits abertos) · ${c.pecas || 0} itens do pedido` : undefined}>{c.pecas_fisicas || c.pecas || 0}</span>{c.pecas_fisicas && c.pecas_fisicas !== (c.pecas || 0) ? <span className="muted" style={{ display: "block", fontSize: 11 }}>{c.pecas || 0} itens</span> : null}</td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
                       <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>
                       <td>
