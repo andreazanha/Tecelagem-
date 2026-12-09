@@ -117,7 +117,7 @@ export function ConferenciaBipagemModal({
         // o código lido pode ser o do PRODUTO (ref): marca a peça que o backend confirmou.
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
         const p = r.peca;
-        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
+        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.ref ? p.ref + " · " : ""}${(p.produto || "").toUpperCase()} · ${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
         { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "erro", forte: true, msg: "PRODUTO JÁ BIPADO", sub: `${codigo}${r.por ? ` · bipado por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }

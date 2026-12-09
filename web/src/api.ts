@@ -470,6 +470,7 @@ export interface CardExpedicao {
   data_entrega: string | null;
   observacao: string | null;
   pecas: number | null;
+  pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
   partes: string | null;
   resumos: string | null;
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
