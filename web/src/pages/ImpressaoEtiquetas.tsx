@@ -1,3 +1,4 @@
+import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
 import { svgBarcode } from "../barcode";
@@ -256,7 +257,8 @@ export function ImpressaoEtiquetas() {
   const [modeloAuto, setModeloAuto] = useState(true); // escolha AUTOMÁTICA do modelo pelo cliente e produto
   const [dpiImp, setDpiImp] = useState<number | null>(null); // resolução da impressora (vazio = a do modelo)
   const [copias, setCopias] = useState(1); const [lote, setLote] = useState(0);
-  const [receitas, setReceitas] = useState<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; composicao: string | null }[]>>({});
+  const [receitas, setReceitas] = useState<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>({});
+  const [cadMed, setCadMed] = useState<CadastroMedidas>({}); // medidas do cadastro do Syntech (só entra quando o pedido não traz a medida)
   const [logos, setLogos] = useState<Record<string, { url: string; w: number; h: number } | null>>({});
 
 
@@ -365,6 +367,14 @@ export function ImpressaoEtiquetas() {
     return () => { vivo = false; };
   }, [rows]);
 
+  useEffect(() => {
+    if (tipoEtq !== "composicao") return;
+    const refs = [...new Set(rows.filter((r) => !r.kit && r.ref && !ehMedida(r.tamanho)).map((r) => String(r.ref).trim().toUpperCase()))];
+    if (!refs.length) { setCadMed({}); return; }
+    let vivo = true; api.medidasEtiqueta(refs).then((r) => { if (vivo) setCadMed(r); }).catch(() => { if (vivo) setCadMed({}); });
+    return () => { vivo = false; };
+  }, [rows, tipoEtq]);
+
   // Abre um PDF de pedido (sem salvar) e adiciona as etiquetas para teste.
   async function abrirPdf(file: File) {
     setImportando(true);
@@ -451,7 +461,7 @@ export function ImpressaoEtiquetas() {
             // Etiqueta de composição: UMA por componente físico do kit, com referência/tamanho/composição do cadastro real (receita do Syntech).
             const rec = receitas[String(r.ref || "").trim().toUpperCase()];
             if (rec?.length) for (let n = 0; n < qtd; n++) for (const c of rec) for (let q = 0; q < Math.max(1, Math.round(c.quantidade)); q++)
-              out.push({ cliente: r.cliente, modelo: c.nome || c.ref, tamanho: c.tamanho || null, cor: r.cor, composicao: c.composicao || composicao, ref: c.ref, kit: true, pid, doc: r.doc });
+              out.push({ cliente: r.cliente, modelo: c.nome || c.ref, tamanho: medidaComponente(r.tamanho, c), cor: r.cor, composicao: c.composicao || composicao, ref: c.ref, kit: true, pid, doc: r.doc });
           } else {
             // Cada kit vira as peças: 1 peseira/manta + as almofadas.
             const pecas = kitPecas(r.modelo, r.tamanho, r.ref);
@@ -461,12 +471,12 @@ export function ImpressaoEtiquetas() {
           }
         } else {
           for (let n = 0; n < qtd; n++)
-            out.push({ cliente: r.cliente, modelo: r.modelo, tamanho: r.tamanho, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
+            out.push({ cliente: r.cliente, modelo: r.modelo, tamanho: tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
         }
       });
     }
     return out;
-  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas]);
+  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
   const kitsSemReceita = useMemo(() => tipoEtq !== "composicao" || kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => String(r.ref)))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
@@ -751,6 +761,8 @@ export function ImpressaoEtiquetas() {
     if (tipoEtq !== "composicao") return [] as string[];
     const out = new Set<string>(); const visto = new Set<string>();
     for (const e of etqs) { const k = soDig(e.doc) + "|" + e.modelo + "|" + e.tamanho; if (visto.has(k)) continue; visto.add(k); const r = modeloPara({ doc: e.doc, modelo: e.modelo, tamanho: e.tamanho }); if (r.erro) out.add((e.cliente || e.modelo) + ": " + r.erro); else if (r.amb) out.add("Mais de um modelo serve para " + (e.cliente || "este pedido") + " (" + r.amb.join(", ") + "). Usando " + r.m?.nome + ". Vincule um só ao cliente para evitar dúvida."); }
+    const semMed = [...new Set(etqs.filter((e) => !(e.tamanho || "").trim()).map((e) => (e.modelo || "") + (e.ref ? " (" + e.ref + ")" : "")))];
+    if (semMed.length) out.add("Sem medida do produto no pedido nem no cadastro do Syntech (não imprime): " + semMed.join(", ") + ".");
     if (kitsSemReceita.length) out.add("Kit sem receita no cadastro do Syntech, sem etiqueta: " + kitsSemReceita.join(", ") + ".");
     return [...out].slice(0, 6);
   }, [etqs, modelos, modeloId, modeloAuto, tipoEtq, kitsSemReceita]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -322,6 +322,22 @@ etiquetas.get("/modelos/:id/versoes", async (c) => {
   const { results } = await c.env.DB.prepare("SELECT id, nome, doc, criado_em, criado_por FROM etiqueta_modelo_versao WHERE modelo_id=? ORDER BY id DESC").bind(c.req.param("id")).all<{ id: number; nome: string | null; doc: string; criado_em: string; criado_por: string | null }>().catch(() => ({ results: [] as never[] }));
   return c.json((results || []).map((r) => { let d: Record<string, unknown> = {}; try { d = JSON.parse(r.doc); } catch { /* vazio */ } return { id: r.id, nome: r.nome, criado_em: r.criado_em, criado_por: r.criado_por, doc: docLimpo(d) }; }));
 });
+// Medidas do cadastro do Syntech (erp_produtos.tamanhos: código do tamanho → medida, ex.: 8K → 50X50). Só leitura.
+async function medidasDoCadastro(env: Env, refs: string[]): Promise<Record<string, Record<string, string>>> {
+  const out: Record<string, Record<string, string>> = {};
+  const lista = [...new Set(refs.map((x) => x.trim().toUpperCase()).filter(Boolean))].slice(0, 200);
+  if (!lista.length) return out;
+  const ph = lista.map(() => "?").join(",");
+  const { results } = await env.DB.prepare(`SELECT UPPER(TRIM(ref)) AS ref, tamanhos FROM erp_produtos WHERE UPPER(TRIM(ref)) IN (${ph})`).bind(...lista).all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as never[] }));
+  for (const r of results || []) {
+    let t: { medida?: string; tamanho?: string }[] = []; try { t = JSON.parse(r.tamanhos || "[]"); } catch { /* sem tamanhos */ }
+    const m: Record<string, string> = {};
+    for (const x of t) { const cod = String(x.tamanho || "").trim().toUpperCase(), med = String(x.medida || "").trim(); if (cod && med) m[cod] = med; }
+    out[r.ref] = m;
+  }
+  return out;
+}
+etiquetas.get("/medidas", async (c) => c.json(await medidasDoCadastro(c.env, (c.req.query("refs") || "").split(","))));
 // Receita de kits: cada componente físico do kit (referência, quantidade, tamanho, nome e composição do cadastro do Syntech). Só leitura.
 etiquetas.get("/kit-receita", async (c) => {
   const refs = [...new Set((c.req.query("refs") || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean))].slice(0, 80);
@@ -330,8 +346,9 @@ etiquetas.get("/kit-receita", async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT UPPER(TRIM(kit_ref)) AS kit, TRIM(componente_ref) AS comp, quantidade, tamanho FROM erp_kit_receita WHERE UPPER(TRIM(kit_ref)) IN (${ph}) ORDER BY kit_ref, componente_ref`).bind(...refs).all<{ kit: string; comp: string; quantidade: number; tamanho: string | null }>().catch(() => ({ results: [] as never[] }));
   const dados = new Map<string, { nome: string | null; composicao: string | null }>();
   for (const r of await carregarComposicoes(c.env)) dados.set(String(r.ref || "").trim().toUpperCase(), { nome: r.nome || null, composicao: r.composicao });
-  const out: Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; composicao: string | null }[]> = {};
-  for (const r of results || []) { const d = dados.get(r.comp.toUpperCase()); (out[r.kit] ||= []).push({ ref: r.comp, nome: d?.nome || null, quantidade: Number(r.quantidade) || 1, tamanho: r.tamanho, composicao: formatarComposicao(d?.composicao) || null }); }
+  const med = await medidasDoCadastro(c.env, (results || []).map((r) => r.comp));
+  const out: Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]> = {};
+  for (const r of results || []) { const d = dados.get(r.comp.toUpperCase()); (out[r.kit] ||= []).push({ ref: r.comp, nome: d?.nome || null, quantidade: Number(r.quantidade) || 1, tamanho: r.tamanho, medida: med[r.comp.trim().toUpperCase()]?.[String(r.tamanho || "").trim().toUpperCase()] || null, composicao: formatarComposicao(d?.composicao) || null }); }
   return c.json(out);
 });
 
