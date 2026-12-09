@@ -1,0 +1,11 @@
+unidades separacao: C9030-001|ED0001-P|AREIA|90×200 ; C9030-003|ED1058-P|CACAU|120×180
+SEPARACAO mesma BT x2: ok,ja_bipada
+SEPARACAO outra BT (peca ja separada) x2: etiqueta_errada,etiqueta_errada
+expedicao pecas: C9030-001,C9030-003
+EXPEDICAO mesma BT x2: ok,ja_bipada
+EXPEDICAO pecas diferentes em paralelo: ok,ja_bipada
+final 2/2
+EXPEDICAO 2 pecas diferentes, cada uma 2x em paralelo: ok,ok,ja_bipada,ja_bipada
+final 2/2
+(c) expedir com 1 pendente: 409 {"error":"pecas_pendentes","pendentes":1,"msg":"Faltam bipar 1 peça(s) na Conferência da Expedição (ex.: C9030-003). Bipe todas antes de expedir."}
+(c) expedir com tudo bipado: 200

@@ -610,7 +610,7 @@ async function progresso(env: Env, pedidoId: string, fase: string) {
   return { total, bipados, completo: total > 0 && bipados >= total };
 }
 // Garante que os códigos do pedido já existem (gera na 1ª vez). Idempotente.
-async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
+export async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
   const atual = await env.DB.prepare(
     "SELECT COUNT(*) AS n, SUM(CASE WHEN bipado_em IS NOT NULL OR separado_em IS NOT NULL THEN 1 ELSE 0 END) AS usados FROM peca_codigo WHERE pedido_id = ?"
   ).bind(id).first<{ n: number; usados: number }>();

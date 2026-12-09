@@ -6,6 +6,7 @@ import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
 import { LeitorCamera } from "./LeitorCamera";
 import { dialog } from "../ds/dialog";
+import { tocarSom } from "../ds/som";
 import "../tecelagem-nova.css";
 
 // Conferência por bipagem — serve às DUAS fases (a `fase` decide os textos):
@@ -15,7 +16,7 @@ import "../tecelagem-nova.css";
 // Cada código conta UMA vez só; o botão de concluir só libera quando tudo foi
 // bipado. Controle 100% interno — NADA é escrito no Syntech.
 
-type Feedback = { tipo: "ok" | "aviso" | "erro"; msg: string } | null;
+type Feedback = { tipo: "ok" | "aviso" | "erro"; msg: string; sub?: string; forte?: boolean } | null;
 
 const CFG: Record<FaseConf, {
   pill: string; unidade: string; acao: string; etiqueta: string;
@@ -69,7 +70,9 @@ export function ConferenciaBipagemModal({
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [valor, setValor] = useState("");
-  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [feedback, setFeedbackRaw] = useState<Feedback>(null);
+  // Todo aviso da bipagem toca o SOM do seu tipo (ok / aviso / erro — sons diferentes, em ds/som.ts).
+  const setFeedback = (f: Feedback) => { if (f) tocarSom(f.tipo); setFeedbackRaw(f); };
   const [ocupado, setOcupado] = useState(false);
   const [camera, setCamera] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -117,7 +120,7 @@ export function ConferenciaBipagemModal({
         setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
-        { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "aviso", msg: `Esse item já foi bipado (${codigo})${r.por ? ` por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
+        { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "erro", forte: true, msg: "PRODUTO JÁ BIPADO", sub: `${codigo}${r.por ? ` · bipado por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
       } else if (r.status === "sem_codigo_unico") {
         // Código de produto (MA…, KT…, ED…): NUNCA marca. Popup central claro.
         const msg = r.dica || "Esta etiqueta não tem o código único da peça. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: C1010-013).";
@@ -317,7 +320,7 @@ export function ConferenciaBipagemModal({
                 <LeitorCamera onCodigo={(txt) => bipar(txt)} onErro={(m) => { setFeedback({ tipo: "erro", msg: m }); setCamera(false); }} />
               </div>
             )}
-            {feedback && <div className={"cx-fb " + feedback.tipo}>{feedback.msg}</div>}
+            {feedback && <div className={"cx-fb " + feedback.tipo} style={feedback.forte ? { fontSize: 18, fontWeight: 800 } : undefined}>{feedback.msg}{feedback.sub ? <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{feedback.sub}</div> : null}</div>}
             {exige && !semItens && !completo && <div className="cx-dica"><b>{fase === "separacao" ? "Saída do estoque só com a etiqueta (BT) do mesmo produto, cor e tamanho." : "Peça de kit: bipe a etiqueta individual. Peça avulsa: a mesma etiqueta (BT) separada."}</b></div>}
             {!semItens && !completo && <div className="cx-dica">Leia pelo celular (câmera, QR) ou pelo leitor USB (código de barras). Cada código vale uma vez — bipar o mesmo de novo avisa "já bipado".</div>}
 
