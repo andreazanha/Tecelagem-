@@ -501,14 +501,14 @@ pedidos.get("/etiquetas", async (c) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
+// Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
 function pcTipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
+  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
   if (!m) return "Peça";
   const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
   const W = cm(m[1]), H = cm(m[2]);
   if (W <= 60 && H <= 60) return "Almofada";
-  if (W <= 75) return "Peseira";
-  return "Manta";
+  return W <= 100 ? "Peseira" : "Manta";
 }
 function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim(); }
 function pcKitNome(produto: string): string {
@@ -726,7 +726,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
       for (const p of pend) { const k = `${(p.cor || "").trim().toLowerCase()}|${(p.tamanho || "").trim().toLowerCase()}`; if (!grupos.has(k)) grupos.set(k, { cor: p.cor || "", tamanho: p.tamanho || "", codigo: p.codigo }); }
       if (grupos.size > 1) {
         const lista = [...grupos.values()].map((g) => `${g.cor || "sem cor"}${g.tamanho ? " " + g.tamanho : ""} (${g.codigo})`).join("; ");
-        return c.json({ status: "etiqueta_errada", dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
+        return c.json({ status: "ambiguo", opcoes: [...grupos.values()].map((g) => ({ codigo: g.codigo, cor: g.cor, tamanho: g.tamanho })), dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
       }
       const porque = await barrado(refRow, true);
       if (porque) return c.json({ status: "etiqueta_errada", dica: porque, codigo, ...(await progresso(c.env, id, fase)) });

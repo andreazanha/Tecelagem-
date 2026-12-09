@@ -139,7 +139,7 @@ export function ehKit(it: ItemBase, cat?: Catalogo): boolean {
   return false;
 }
 
-// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura): ~70 → Peseira; 90+ → Manta; pequeno → Almofada.
+// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura) — regra da FICHA DE PRODUÇÃO (corte 75). A etiqueta usa o corte de 100 (pedidos.ts).
 function tipoPorMedida(tamanho: string): string {
   const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
   if (!m) return "";
