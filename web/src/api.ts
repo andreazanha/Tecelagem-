@@ -520,6 +520,7 @@ export interface PecaExpedicao {
   seq: number;
   produto: string;
   ref: string | null;
+  ref_comp?: string | null;      // referência REAL do componente (Syntech), quando o kit tem receita
   cor: string | null;
   tamanho: string;
   tipo: string;
@@ -1902,6 +1903,8 @@ export const api = {
     fetch(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia?fase=${fase}${regerar ? "&regerar=1" : ""}`).then((r) => j<ConferenciaExpedicao>(r)),
   biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase }).then((r) => j<BipagemResultado>(r)),
+  etiquetasPecas: (pedido_id: string) =>
+    fetch(`/api/pedidos/${encodeURIComponent(pedido_id)}/etiquetas-pecas`).then((r) => j<{ pedido: string | null; cliente: string | null; pecas: (PecaExpedicao & { pedido: string | null; cliente: string | null })[]; bloqueadas: number; msg: string | null }>(r)),
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
   exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),

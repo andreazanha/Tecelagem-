@@ -1,5 +1,6 @@
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
+import { reservarNumerosPC, normalizarCodigoPeca, codigoPC as codigoPCde } from "../peca-codigo";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { registrar } from "../pedido-historico";
 import { Hono } from "hono";
@@ -531,22 +532,22 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
 }
 
 // Peças de um kit pela receita do Syntech (capa, peseira, almofada…), com a medida de cada uma.
-async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string }[]> {
+async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string; ref_comp: string | null }[]> {
   const { results } = await env.DB.prepare(
-    "SELECT r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
-  ).bind(kitRef).all<{ q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
-  const out: { tipo: string; tamanho: string }[] = [];
+    "SELECT r.quantidade AS q, r.tamanho AS tam, r.componente_ref AS cref, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
+  ).bind(kitRef).all<{ q: number; tam: string | null; cref: string | null; nome: string | null; tamanhos: string | null }>();
+  const out: { tipo: string; tamanho: string; ref_comp: string | null }[] = [];
   for (const r of results || []) {
     const t = tipoPeca(r.nome || "");
     const tipo = t === "outro" ? "Peça" : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
     let medida = String(r.tam || "").trim();
     try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
-    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
+    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida), ref_comp: String(r.cref || "").trim() || null }); // ref REAL do componente (Syntech); nunca inventada
   }
   return out;
 }
 
-type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
+type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; ref_comp?: string | null };
 
 // Monta as unidades do pedido para a bipagem (gera uma vez, serve às duas fases):
 //  • SEPARAÇÃO bipa o que SAI DO ESTOQUE: o KIT inteiro (1 unidade) + cada AVULSA.
@@ -577,7 +578,7 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
         kitN++;
         unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit" });
         for (const pc of pecas)
-          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
+          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo, ref_comp: (pc as { ref_comp?: string | null }).ref_comp ?? null });
       }
     } else {
       const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
@@ -626,14 +627,18 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
   let pref = String(exp.ped.numero_erp || exp.ped.id.slice(0, 6));
   // número repetido (o Syntech pode reusar): se esse prefixo já é de outro pedido, usa um prefixo próprio
   if (await env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE pedido_id<>? AND codigo IN (?, ?) LIMIT 1").bind(id, pref + "-001", pref + "-K1").first()) pref = pref + "." + id.slice(0, 4).toUpperCase();
-  let pecaSeq = 0;
+  // Peças físicas ganham PC000123 (sequência global, nunca reutilizada); o KIT (saída do estoque) mantém C1010-K1.
+  const nPecas = exp.unidades.filter((u) => u.nivel === "peca").length;
+  const nums = await reservarNumerosPC(env, nPecas);
+  let pi = 0;
   const stmts = exp.unidades.map((unit, i) => {
     const seq = i + 1;
-    const codigo = unit.nivel === "kit" ? `${pref}-K${unit.grupo}` : `${pref}-${String(++pecaSeq).padStart(3, "0")}`;
+    const codigo = unit.nivel === "kit" ? `${pref}-K${unit.grupo}` : codigoPCde(nums[pi++]);
     const kitFlag = unit.nivel === "kit" || unit.grupo != null ? 1 : 0;
+    // NOT EXISTS (pedido, seq): duas gerações ao mesmo tempo nunca duplicam as peças do pedido (o número sobrando se perde, nunca é reaproveitado).
     return env.DB.prepare(
-      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo);
+      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, ref_comp) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM peca_codigo WHERE pedido_id = ? AND seq = ?)"
+    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo, unit.ref_comp ?? null, id, seq);
   });
   if (stmts.length) await env.DB.batch(stmts);
   return true;
@@ -650,7 +655,7 @@ pedidos.get("/:id/conferencia", async (c) => {
   if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
   const e = colEstado(fase);
   const { results: cods } = await c.env.DB.prepare(
-    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
+    `SELECT codigo, seq, produto, ref, ref_comp, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
        FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} ORDER BY seq`
   ).bind(id).all<Record<string, unknown>>();
   const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
@@ -670,6 +675,31 @@ pedidos.get("/:id/conferencia", async (c) => {
   });
 });
 
+// ETIQUETAS DEFINITIVAS das peças (impressão). Peça de kit/avulso do ESTOQUE só é liberada DEPOIS da saída do estoque
+// (kit com separado_em) — regra do servidor, vale com ou sem a chave "Exigir etiqueta". Peça de PRODUÇÃO nunca é bloqueada.
+pedidos.get("/:id/etiquetas-pecas", async (c) => {
+  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const ok = await garantirCodigos(c.env, id, false);
+  if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
+  const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
+  const { results } = await c.env.DB.prepare(
+    "SELECT codigo, seq, produto, ref, ref_comp, cor, tamanho, tipo, nivel, grupo, separado_em FROM peca_codigo WHERE pedido_id = ? AND nivel = 'peca' ORDER BY seq"
+  ).bind(id).all<{ codigo: string; seq: number; produto: string | null; ref: string | null; ref_comp: string | null; cor: string | null; tamanho: string | null; tipo: string | null; nivel: string; grupo: number | null; separado_em: string | null }>();
+  const kits = await consumoDosKits(c.env);
+  const separados = new Set(((await c.env.DB.prepare("SELECT grupo FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND separado_em IS NOT NULL").bind(id).all<{ grupo: number }>()).results || []).map((x) => x.grupo));
+  const liberadas: Record<string, unknown>[] = []; let bloqueadas = 0;
+  for (const r of results || []) {
+    const deKit = r.grupo != null;
+    const estoque = deKit ? temReceita(kits, r.ref) : saiDoEstoque(kits, { nivel: "peca", grupo: null, ref: r.ref }, ped?.numero_erp || null);
+    const saiu = deKit ? separados.has(r.grupo as number) : !!r.separado_em;
+    if (estoque && !saiu) { bloqueadas++; continue; }
+    liberadas.push({ ...r, pedido: ped?.numero_erp || null, cliente: ped?.cliente_nome || null });
+  }
+  return c.json({ pedido: ped?.numero_erp || null, cliente: ped?.cliente_nome || null, pecas: liberadas, bloqueadas,
+    msg: bloqueadas ? "Dê a saída do estoque (Separação) para liberar as etiquetas." : null });
+});
+
 // Bipa um código numa FASE: valida pedido, nível (kit×peça) e repetição.
 // Conferência avançou: se TODAS as peças foram bipadas, o pedido do catálogo é liberado para a ponte enviar ao Syntech.
 const aoBipar = async (env: Env, id: string) => { try { await liberarNaExpedicao(env, id); } catch (e) { console.log("liberar na expedição:", (e as Error)?.message); } };
@@ -677,7 +707,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
-  const codigo = (b.codigo || "").trim();
+  const codigo = normalizarCodigoPeca(b.codigo);
   const fase = faseConf(b.fase);
   if (!codigo) return c.json({ status: "vazio", ...(await progresso(c.env, id, fase)) }, 400);
   const u = await usuarioLogado(c.env, c);
@@ -736,6 +766,14 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     await registrar(c.env, id, "bipagem_repetida", `Tentativa repetida de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
     return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
   }
+  // EXPEDIÇÃO: peça de kit do ESTOQUE só é conferida depois da SAÍDA do kit na Separação (no servidor, com ou sem a chave de etiqueta).
+  if (fase === "expedicao" && row.nivel === "peca" && row.grupo != null && temReceita(kits, row.ref)) {
+    const k = await c.env.DB.prepare("SELECT separado_em FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND grupo=?").bind(id, row.grupo).first<{ separado_em: string | null }>();
+    if (!k?.separado_em) {
+      await registrar(c.env, id, "bipagem_recusada", `Recusado ${codigo} (expedição): kit ainda sem saída do estoque — por ${u?.nome || "—"}`, u?.nome || null);
+      return c.json({ status: "etiqueta_errada", dica: "Este kit ainda não teve a saída do estoque. Dê a saída na Separação antes de conferir as peças.", peca: row, ...(await progresso(c.env, id, fase)) });
+    }
+  }
   const porque = await barrado(row, false);
   if (porque) return c.json({ status: "etiqueta_errada", dica: porque, peca: row, ...(await progresso(c.env, id, fase)) });
   // ATÔMICO: só marca se ainda NÃO estava marcada; duas bipagens simultâneas do mesmo código nunca marcam duas vezes.
@@ -756,7 +794,7 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
   const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
-  const codigo = (b.codigo || "").trim();
+  const codigo = normalizarCodigoPeca(b.codigo);
   const fase = faseConf(b.fase);
   const e = colEstado(fase);
   if (fase === "separacao") {

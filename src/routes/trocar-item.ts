@@ -3,6 +3,7 @@
 // Mexe só em dados nossos: itens (pedido de produção + pedido original do catálogo), códigos/etiquetas das peças,
 // reserva de estoque do catálogo, peças dos cards de produção e histórico. Tudo com trava contra duplo clique.
 import { Hono } from "hono";
+import { reservarNumerosPC, codigoPC } from "../peca-codigo";
 import type { Env } from "../index";
 import { exigirFuncaoRigida } from "../permissoes";
 import { gerarCatalogoSite } from "./integracao";
@@ -396,19 +397,21 @@ trocarItem.post("/:id/trocar-item", async (c) => {
   const stmts: D1PreparedStatement[] = [];
   const novasPecas: { codigo: string; tipo: string; produto: string | null; tamanho: string }[] = [];
   const m = todasCods.map((x) => /^(.*)-(K\d+|\d+)$/.exec(x.codigo)).find(Boolean);
-  if (todasCods.length && m) {
-    const pref = m[1];
+  if (todasCods.length && (m || todasCods.some((x) => /^PCd{6}$/.test(x.codigo)))) {
+    const pref = m ? m[1] : String(ctx.prod.numero_erp || id.slice(0, 6)); // pedido só com peças PC: prefixo do pedido p/ os códigos de KIT (-K)
     const maxPeca = Math.max(0, ...todasCods.map((x) => /-(\d+)$/.exec(x.codigo)).filter(Boolean).map((x) => Number(x![1])));
     const maxK = Math.max(0, ...todasCods.map((x) => /-K(\d+)$/.exec(x.codigo)).filter(Boolean).map((x) => Number(x![1])), ...todasCods.map((x) => Number(x.grupo) || 0));
     const maxSeq = Math.max(0, ...todasCods.map((x) => Number(x.seq) || 0));
     const exp = await unidadesEsperadas(c.env, id, [{ produto: novo.produto, ref: novo.ref, cor: novo.cor, tamanho: novo.tamanho, qtd: novo.qtd, kit: novo.kit }]);
     let pn = maxPeca, i = 0;
+    const numsPC = await reservarNumerosPC(c.env, (exp?.unidades || []).filter((u) => u.nivel === "peca").length); // peças novas = PC (sequência global)
+    let pci = 0;
     for (const u of exp?.unidades || []) {
       const grupo = u.grupo != null ? maxK + u.grupo : null;
-      const codigo = u.nivel === "kit" ? `${pref}-K${grupo}` : `${pref}-${String(++pn).padStart(3, "0")}`;
+      const codigo = u.nivel === "kit" ? `${pref}-K${grupo}` : codigoPC(numsPC[pci++]);
       stmts.push(c.env.DB.prepare(
-        `INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guarda}`
-      ).bind(codigo, id, maxSeq + (++i), u.produto, u.ref, u.cor, u.tamanho, u.tipo, u.nivel === "kit" || u.grupo != null ? 1 : 0, u.nivel, grupo, ...gb));
+        `INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, ref_comp) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${guarda}`
+      ).bind(codigo, id, maxSeq + (++i), u.produto, u.ref, u.cor, u.tamanho, u.tipo, u.nivel === "kit" || u.grupo != null ? 1 : 0, u.nivel, grupo, u.ref_comp ?? null, ...gb));
       novasPecas.push({ codigo, tipo: u.tipo, produto: u.produto, tamanho: u.tamanho });
     }
   }

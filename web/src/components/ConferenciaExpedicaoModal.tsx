@@ -4,6 +4,7 @@ import { getUser, podeFuncao } from "../auth";
 import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica } from "../etiquetaKit";
 import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
+import { etiquetaPecaHtml, cssEtiquetaPeca } from "../etiquetaPeca";
 import { LeitorCamera } from "./LeitorCamera";
 import { dialog } from "../ds/dialog";
 import { tocarSom } from "../ds/som";
@@ -224,7 +225,21 @@ export function ConferenciaBipagemModal({
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
   // USB) + QR (câmera do celular) — rolo térmico 50×30mm.
+  async function imprimirEtiquetasPecas() {
+    // EXPEDIÇÃO: o SERVIDOR só devolve as peças liberadas (peça de estoque só depois da saída na Separação).
+    try {
+      const r = await api.etiquetasPecas(pedidoId);
+      if (!r.pecas.length) { dialog.avisar("Etiquetas bloqueadas", r.msg || "Não há etiquetas liberadas para este pedido."); return; }
+      if (r.bloqueadas > 0) await dialog.avisar("Algumas etiquetas ficaram de fora", `${r.bloqueadas} peça(s) ainda não tiveram a saída do estoque. Dê a saída do estoque (Separação) para liberar as etiquetas.`);
+      const W = 50, H = 30;
+      const body = r.pecas.map((p) => `<div class="pg" style="width:${W}mm;height:${H}mm;padding:1.5mm 2mm">${etiquetaPecaHtml({ pedido: p.pedido || codigoPedido, nome: p.produto, ref: p.ref_comp || p.ref || "", tipoTam: `${p.tipo} ${p.tamanho}`.trim(), cor: p.cor || "", cliente: p.cliente || cliente || "", codigo: p.codigo })}</div>`).join("");
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>@page{size:${W}mm ${H}mm;margin:0}*{box-sizing:border-box}body{margin:0}.pg{position:relative;overflow:hidden;page-break-after:always}${cssEtiquetaPeca(7)}</style></head><body>${body}<script>window.onload=function(){window.print()}</script></body></html>`;
+      const w = window.open("", "_blank");
+      if (w) { w.document.write(html); w.document.close(); }
+    } catch { dialog.erro("Não consegui gerar as etiquetas", "Tente de novo."); }
+  }
   function imprimirEtiquetas() {
+    if (fase === "expedicao") { void imprimirEtiquetasPecas(); return; }
     const pecas = imprimiveis;
     if (!pecas.length) { setFeedback({ tipo: "aviso", msg: fase === "separacao" ? "O que sai do estoque usa a etiqueta que já está no produto." : "Separe o kit com a etiqueta do estoque para liberar as etiquetas das peças." }); return; }
     const W = 50, H = 30; // mm

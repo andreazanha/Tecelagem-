@@ -2,6 +2,7 @@ import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "..
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
 import { svgBarcode } from "../barcode";
+import { etiquetaPecaHtml, cssEtiquetaPeca } from "../etiquetaPeca";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
@@ -15,7 +16,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; pid?: string; doc?: string | null; codigo?: string };
+type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; pid?: string; doc?: string | null; codigo?: string; refComp?: string | null; pedidoNum?: string | null };
 
 // Configuração da folha de etiquetas (tudo em milímetros). Casa com as folhas
 // de etiqueta adesiva comuns (tipo Pimaco): tamanho da folha + margem + tamanho
@@ -160,10 +161,11 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
   const compTerm = comComp && e.composicao ? `<span class="comp"> · ${e.composicao}</span>` : "";
   // TÉRMICA (rolo): mesmo layout, com ou sem CÓDIGO DE BARRAS (costura hoje sai sem barra).
   if (comBarcode) {
-    // CÓDIGO ÚNICO da peça (ex.: C1010-013): é o que o código de barras lê e aparece GRANDE no topo para bipar ou digitar.
-    const valorBarra = e.codigo || e.ref;
+    // PEÇA com código individual definitivo (PC000123): layout ÚNICO compartilhado com a conferência (etiquetaPeca.ts).
+    if (mostrarBarra && e.codigo) return etiquetaPecaHtml({ pedido: e.pedidoNum || "", nome: e.modelo, ref: e.refComp || e.ref || "", tipoTam: e.tamanho || "", cor: e.cor || "", cliente: e.cliente || "", codigo: e.codigo });
+    const valorBarra = e.ref;
     const bc = (mostrarBarra && valorBarra) ? `<div class="bc">${svgBarcode(valorBarra, { height: 50, fontSize: 13, width: 3 })}</div>` : "";
-    const cu = (mostrarBarra && e.codigo) ? `<div class="cu">${e.codigo}</div>` : "";
+    const cu = "";
     if (e.kit) {
       return `${cu}<div class="mod">${e.modelo}</div>
         <div class="lin"><b>${e.tamanho || "—"}</b>${compTerm}</div>
@@ -362,14 +364,15 @@ export function ImpressaoEtiquetas() {
     buscarEtiquetas(sel).then(setRowsDb).catch(() => setRowsDb([])).finally(() => setCarregando(false));
   }, [sel]);
 
-  // Códigos ÚNICOS das peças (C1010-013…) de cada pedido: a etiqueta de Expedição passa a levar o código da PEÇA, não o do produto.
-  const [codigosPeca, setCodigosPeca] = useState<Record<string, { codigo: string; ref: string | null; cor: string | null; tamanho: string; tipo: string }[]>>({});
+  // Códigos individuais (PC000123) das peças de cada pedido. O SERVIDOR só devolve as peças LIBERADAS: peça de estoque só depois da saída na Separação.
+  type PecaPool = { codigo: string; ref: string | null; ref_comp: string | null; cor: string | null; tamanho: string; tipo: string };
+  const [codigosPeca, setCodigosPeca] = useState<Record<string, { pecas: PecaPool[]; bloqueadas: number; pedido: string | null }>>({});
   useEffect(() => {
     if (tipoEtq !== "expedicao") { setCodigosPeca({}); return; }
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => [id, (c.pecas || []).filter((p) => p.nivel === "peca").map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo }))] as const).catch(() => [id, []] as const)))
+    Promise.all(ids.map((id) => api.etiquetasPecas(id).then((c) => [id, { pecas: (c.pecas || []).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, ref_comp: p.ref_comp ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo })), bloqueadas: c.bloqueadas || 0, pedido: c.pedido }] as const).catch(() => [id, { pecas: [], bloqueadas: 0, pedido: null }] as const)))
       .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
@@ -502,16 +505,21 @@ export function ImpressaoEtiquetas() {
       const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
       const dims = (t: string | null | undefined) => { const m = String(t || "").match(/(d+[.,]?d*)s*[xX×]s*(d+[.,]?d*)/); return m ? cm(m[1]) + "x" + cm(m[2]) : ""; };
       const norm = (t: string | null | undefined) => String(t || "").trim().toUpperCase();
-      const pool: Record<string, { codigo: string; ref: string | null; cor: string | null; tamanho: string }[]> = {};
-      for (const k of Object.keys(codigosPeca)) pool[k] = [...codigosPeca[k]];
-      for (const e of out) {
-        if (!e || !e.pid || !pool[e.pid]) continue;
+      const pool: Record<string, PecaPool[]> = {};
+      for (const k of Object.keys(codigosPeca)) pool[k] = [...codigosPeca[k].pecas];
+      const descartar: number[] = [];
+      for (let n = 0; n < out.length; n++) {
+        const e = out[n];
+        if (!e || !e.pid || !codigosPeca[e.pid]) continue;
         const lista = pool[e.pid];
         const d = dims(e.tamanho);
         let i = lista.findIndex((p) => norm(p.ref) === norm(e.ref) && norm(p.cor) === norm(e.cor) && d && dims(p.tamanho) === d);
         if (i < 0) i = lista.findIndex((p) => norm(p.ref) === norm(e.ref) && norm(p.cor) === norm(e.cor));
-        if (i >= 0) { e.codigo = lista[i].codigo; lista.splice(i, 1); }
+        if (i >= 0) { e.codigo = lista[i].codigo; e.refComp = lista[i].ref_comp; e.pedidoNum = codigosPeca[e.pid].pedido; lista.splice(i, 1); }
+        // Sem código liberado e o pedido tem peças aguardando a SAÍDA do estoque: a etiqueta NÃO sai (bloqueio do servidor).
+        else if (codigosPeca[e.pid].bloqueadas > 0) descartar.push(n);
       }
+      for (let k = descartar.length - 1; k >= 0; k--) out.splice(descartar[k], 1);
     }
     return out;
   }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca]);
@@ -520,6 +528,7 @@ export function ImpressaoEtiquetas() {
 
   const etqs = useMemo(() => cells.filter(Boolean) as Etq[], [cells]);
   // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
+  const bloqEtq = tipoEtq === "expedicao" ? Object.values(codigosPeca).reduce((t, x) => t + (x.bloqueadas || 0), 0) : 0;
   const semComp = modoImp === "folha" || tipoEtq === "costura" || tipoEtq === "composicao" ? etqs.filter((e) => !e.composicao).length : 0;
   // Células finais = espaços pulados (folha usada) + células (etiquetas + separadores).
   const finalCells = useMemo<(Etq | null)[]>(() => [...Array(offset).fill(null), ...cells], [offset, cells]);
@@ -553,7 +562,7 @@ export function ImpressaoEtiquetas() {
     .lin b{color:#111}
     .lin .comp{color:#555;font-weight:400}
     .cli{margin-top:1mm;font-size:${(cfg.fonte * 0.95).toFixed(1)}pt;font-weight:700;color:#111;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .cu{font-size:${(cfg.fonte * 1.55).toFixed(1)}pt;font-weight:900;line-height:1;letter-spacing:.3px;color:#000}
+    ${cssEtiquetaPeca(cfg.fonte)}
     .bc{width:100%;margin-top:auto} .bc svg{display:block;width:100%;height:10.5mm}`;
 
   // Imprime SEM abrir aba nova: usa um iframe escondido, dispara a impressão e se remove sozinho.
@@ -779,14 +788,14 @@ export function ImpressaoEtiquetas() {
             const comC = tipoEtq === "costura"; const compTxt = comC && e.composicao ? <span style={{ fontWeight: 400 }}> · {e.composicao}</span> : null; const verBarra = tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:");
             return (
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-                {verBarra && e.codigo ? <div style={{ fontSize: tfpt(1.55), fontWeight: 900, lineHeight: 1, color: "#000" }}>{e.codigo}</div> : null}
+                {verBarra && e.codigo ? <div style={{ width: "100%", height: "100%" }} dangerouslySetInnerHTML={{ __html: `<style>${cssEtiquetaPeca(cfg.fonte)}</style>` + etiquetaPecaHtml({ pedido: e.pedidoNum || "", nome: e.modelo, ref: e.refComp || e.ref || "", tipoTam: e.tamanho || "", cor: e.cor || "", cliente: e.cliente || "", codigo: e.codigo }) }} /> : <>
                 <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
                 {e.kit
                   ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
                 <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
                 {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
-                {verBarra && (e.codigo || e.ref) ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.codigo || e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
+                {verBarra && e.ref ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}</>}
               </div>
             );
           })}
@@ -1109,6 +1118,7 @@ export function ImpressaoEtiquetas() {
           <span>Peças: <b className="tnv-num">{totalPecas}</b></span>
           <span>Etiquetas: <b className="tnv-num">{etqs.length}</b></span>
           <span>{modoImp === "termica" ? "Fileiras" : "Páginas"}: <b className="tnv-num">{qtdFolhas}</b></span>
+          {bloqEtq > 0 && <span className="et-semcomp" title="Dê a saída do estoque (Separação) para liberar as etiquetas.">Etiquetas bloqueadas (sem saída do estoque): <b className="tnv-num">{bloqEtq}</b></span>}
           {semComp > 0 && <span className="et-semcomp" title="Sem composição no Syntech nem no cadastro: sai sem o fio.">Sem composição: <b className="tnv-num">{semComp}</b></span>}
           <span className="sp" />
           <button className="ds-btn ds-sec" disabled={!nSel} onClick={limparSelecao}>Limpar seleção</button>
