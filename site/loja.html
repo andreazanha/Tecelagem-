@@ -4192,6 +4192,18 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       })
       .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
   }
+  // Dentro do sistema (painel ao lado / visualização do app): mouse, teclado e toque aqui NÃO chegam à janela do sistema.
+  // Avisa "estou sendo usado" (no máx. 1 vez a cada 5 s) para o sistema não sair por inatividade de quem monta pedido.
+  (function(){
+    if(window.parent===window) return;
+    var ult=0;
+    function ping(){
+      var t=Date.now(); if(t-ult<5000) return; ult=t;
+      var m={bigtricot:"atividade"};
+      try{ var w=window; for(var i=0;i<6 && w.parent && w.parent!==w;i++){ w=w.parent; try{ w.postMessage(m,"*"); }catch(e){} } }catch(e){}
+    }
+    ["mousemove","mousedown","keydown","touchstart","wheel","scroll"].forEach(function(ev){ window.addEventListener(ev,ping,{passive:true,capture:true}); });
+  })();
   // Catálogo Interno em outra aba: não tem tela de login para voltar. Fecha a aba (ou volta ao sistema).
   function sairDaEquipe(){
     if(window.parent!==window){ var m={bigtricot:"fechar-visualizacao"}; try{ var w=window; for(var i=0;i<6 && w.parent && w.parent!==w;i++){ w=w.parent; try{ w.postMessage(m,"*"); }catch(e){} } }catch(e){} return; }

@@ -12,3 +12,7 @@ export function lerCache<T>(chave: string): T | undefined {
 export function gravarCache<T>(chave: string, valor: T): void {
   mem.set(k(chave), valor);
 }
+/** Esquece tudo (usado ao sair por inatividade: o próximo usuário não herda dados do anterior). */
+export function limparCache(): void {
+  mem.clear();
+}

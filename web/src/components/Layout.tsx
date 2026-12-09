@@ -682,7 +682,11 @@ function TvMenu({ tvs }: { tvs: typeof TVS }) {
 // Bloquear tela, Atualizar, Instalar app. Reúne o que antes ficava solto na barra do topo.
 function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: { ssMin: number; mudarSs: (v: number) => void; lockMin: number; mudarLock: (v: number) => void; onTestarLock: () => void }) {
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<"" | "ss" | "lock">("");
+  const [edit, setEdit] = useState<"" | "ss" | "lock" | "inat">("");
+  const ehAdmin = !!getUser()?.admin;
+  const [inatMin, setInatMin] = useState<number | null>(null); // sair por inatividade (todos os usuários; só o administrador muda)
+  useEffect(() => { if (open && ehAdmin) api.sessaoInativaMin().then((r) => setInatMin(r.min)).catch(() => {}); }, [open, ehAdmin]);
+  function mudarInat(v: number) { const n = Math.max(0, Math.min(240, Math.floor(v) || 0)); setInatMin(n); api.sessaoInativaSalvar(n).catch((e) => dialog.erro("Não consegui salvar", (e as Error).message)); }
   const [demo, setDemoOn] = useState(isDemo());
   const [, forcar] = useReducer((x) => x + 1, 0);
   useEffect(() => historico.subscribe(forcar), []);
@@ -708,6 +712,8 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
           {edit === "ss" && <div className="hdr-edit"><input type="number" min={0} max={240} value={ssMin} onChange={(e) => mudarSs(Number(e.target.value))} autoFocus /><span>min sem uso · 0 = desligado. Abre o Painel TV.</span></div>}
           <button className="hdr-dd-i" onClick={() => setEdit(edit === "lock" ? "" : "lock")}><HIc n="lock" />Bloquear tela<span className={"hdr-tog" + (lockMin > 0 ? " on" : "")}>{lockMin > 0 ? `${lockMin} min` : "off"}</span></button>
           {edit === "lock" && <div className="hdr-edit"><input type="number" min={0} max={120} value={lockMin} onChange={(e) => mudarLock(Number(e.target.value))} autoFocus /><span>min sem uso · tranca e pede a senha. <button type="button" className="hdr-link" onClick={() => { setOpen(false); onTestarLock(); }}>Testar agora</button></span></div>}
+          {ehAdmin && <button className="hdr-dd-i" onClick={() => setEdit(edit === "inat" ? "" : "inat")}><HIc n="lock" />Sair por inatividade<span className={"hdr-tog" + ((inatMin ?? 3) > 0 ? " on" : "")}>{inatMin === null ? "…" : inatMin > 0 ? `${inatMin} min` : "off"}</span></button>}
+          {ehAdmin && edit === "inat" && inatMin !== null && <div className="hdr-edit"><input type="number" min={0} max={240} value={inatMin} onChange={(e) => mudarInat(Number(e.target.value))} autoFocus /><span>min sem uso · vale para TODOS os usuários · 0 = desligado.</span></div>}
           <div className="hdr-dd-sep" />
           <div className="hdr-dd-grp">Sistema</div>
           <button className="hdr-dd-i" onClick={() => window.location.reload()}><HIc n="refresh" />Atualizar (recarregar)</button>

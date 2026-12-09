@@ -903,6 +903,26 @@ usuarios.post("/logout", async (c) => {
   return c.json({ ok: true });
 });
 
+// SAIR POR INATIVIDADE (PC compartilhado): minutos sem uso até sair sozinho. Padrão 3; 0 = desligado.
+// Lido pelo navegador ao iniciar a sessão. Só o administrador muda (Ferramentas no cabeçalho).
+const SESSAO_INATIVA_PADRAO = 3;
+usuarios.get("/sessao-inativa", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='sessao_inativa_min'").first<{ valor: string | null }>().catch(() => null);
+  const n = r?.valor == null || r.valor === "" ? SESSAO_INATIVA_PADRAO : Number(r.valor);
+  return c.json({ min: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 240) : SESSAO_INATIVA_PADRAO });
+});
+usuarios.put("/sessao-inativa", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  if (!u.admin) return c.json({ error: "Só o administrador muda isto." }, 403);
+  const b = await c.req.json<{ min?: number }>().catch(() => ({}) as { min?: number });
+  const n = Math.max(0, Math.min(240, Math.floor(Number(b.min)) || 0));
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('sessao_inativa_min', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em").bind(String(n)).run();
+  return c.json({ ok: true, min: n });
+});
+
 // PRIMEIRO ACESSO: a pessoa define a própria senha. Só funciona enquanto senha_definida=0 (o admin
 // criou o usuário e ainda ninguém entrou). Depois disso, só troca de senha pelo admin.
 usuarios.post("/definir-senha", async (c) => {
