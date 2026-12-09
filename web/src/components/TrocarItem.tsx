@@ -128,7 +128,14 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
     // eslint-disable-next-line
   }, [prod, tam, cor, qtd]);
 
-  const escolher = (o?: TrocaOpcao) => { if (!o) return; setProd(o); setTam(o.tamanhos[0]?.id || ""); setCor(""); };
+  // estoque limitado: só combinações com saldo; tamanho e cor dependem um do outro. Sob encomenda: tudo livre.
+  const combos = prod?.limitado ? prod.combos || [] : null;
+  const coresDoTam = (o: TrocaOpcao, t: string) => (o.limitado && o.combos ? o.cores.filter((c) => o.combos!.some((k) => k.tamanho_id === t && k.cor_id === c.id)) : o.cores);
+  const disp = (t: string, c: string) => (combos ? combos.find((k) => k.tamanho_id === t && k.cor_id === c)?.qtd ?? 0 : null);
+  const escolherTam = (o: TrocaOpcao, t: string) => { setTam(t); const cs = coresDoTam(o, t); setCor((atual) => (cs.some((c) => c.id === atual) ? atual : cs.length === 1 && o.limitado ? cs[0].id : "")); };
+  const escolher = (o?: TrocaOpcao) => { if (!o) return; setProd(o); const t = o.limitado && o.tamanhos.length > 1 ? "" : o.tamanhos[0]?.id || ""; setTam(t); setCor(""); if (t) escolherTam(o, t); };
+  const maxQtd = prod?.limitado && tam && cor ? disp(tam, cor) : null;
+  useEffect(() => { if (maxQtd != null && maxQtd > 0 && Number(qtd) > maxQtd) setQtd(String(maxQtd)); }, [maxQtd, qtd]);
   const pronto = !!vf?.ok && !!motivo && (motivo !== "Outro motivo" || outro.trim().length >= 3) && !enviando;
   const trocar = async () => {
     if (!pronto || enviando) return;
@@ -195,9 +202,9 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
             {prod && (<>
               <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {prod.nome}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>
               <div className="rj-g" style={{ marginTop: 8 }}>
-                <label className="rj-c s2"><span>Tamanho / composição</span><select value={tam} onChange={(e) => setTam(e.target.value)}>{prod.tamanhos.map((t) => <option key={t.id} value={t.id}>{t.medida}{t.preco ? " — " + brl(t.preco) : ""}{t.disp != null ? (t.disp > 0 ? " — " + t.disp + " em estoque" : " — SEM estoque") : ""}</option>)}</select></label>
-                <label className="rj-c"><span>Quantidade</span><input type="number" min={1} max={999} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
-                <label className="rj-c s2"><span>Cor</span><select value={cor} onChange={(e) => setCor(e.target.value)}><option value="">Escolha a cor</option>{prod.cores.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></label>
+                <label className="rj-c s2"><span>Tamanho / composição</span><select value={tam} onChange={(e) => escolherTam(prod, e.target.value)}>{prod.limitado && prod.tamanhos.length > 1 && <option value="">Escolha o tamanho</option>}{prod.tamanhos.map((t) => <option key={t.id} value={t.id}>{t.medida}{t.preco ? " — " + brl(t.preco) : ""}{t.disp != null ? (t.disp > 0 ? " — " + t.disp + " em estoque" : " — SEM estoque") : ""}</option>)}</select></label>
+                <label className="rj-c"><span>Quantidade</span><input type="number" min={1} max={maxQtd || 999} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
+                <label className="rj-c s2"><span>Cor</span><select value={cor} onChange={(e) => setCor(e.target.value)}><option value="">Escolha a cor</option>{(tam ? coresDoTam(prod, tam) : prod.limitado ? [] : prod.cores).map((c) => <option key={c.id} value={c.id}>{c.nome}{prod.limitado && tam ? " — " + disp(tam, c.id) + " em estoque" : ""}</option>)}</select></label>
               </div>
             </>)}
             <div className="rj-s">Motivo</div>

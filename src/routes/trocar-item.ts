@@ -191,6 +191,24 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
     vistos.add(codn);
     ach.push({ pts: pontos(codn, semAcento(r.nome)), o: { cod: r.ref, nome: String(r.nome || "").trim(), grupo: "do cadastro do Syntech", kit: /^KT/i.test(r.ref), limitado: true, tipo: /^ED/i.test(r.ref) ? "Edição limitada" : "Estoque", saldo: sd.total, saldos: sd.linhas, tamanhos: m.tamanhos.map((t) => ({ ...t, disp: sd.linhas.filter((x) => normMed(x.tamanho) === normMed(t.medida)).reduce((a, x) => a + x.qtd, 0) })), cores: m.cores } });
   }
+  // ESTOQUE LIMITADO (KT/ED): só entra o que tem saldo disponível (saldo − reservado por OUTROS pedidos). Tamanho e cor dependem um do outro (combos).
+  const semSaldo: string[] = [];
+  for (let i = ach.length - 1; i >= 0; i--) {
+    const o = ach[i].o as { cod: string; nome: string; limitado: boolean; saldos: { cor: string; tamanho: string; qtd: number }[]; tamanhos: { id: string; medida: string; disp?: number | null }[]; cores: { id: string; nome: string }[]; combos?: { tamanho_id: string; cor_id: string; qtd: number }[] };
+    if (!o.limitado) continue;
+    const combos: { tamanho_id: string; cor_id: string; qtd: number }[] = [];
+    for (const sl of o.saldos || []) {
+      if (!(sl.qtd > 0)) continue;
+      const t = o.tamanhos.find((x) => normMed(x.medida) === normMed(sl.tamanho));
+      const cr = o.cores.find((x) => semAcento(x.nome).trim() === semAcento(sl.cor).trim());
+      if (t && cr) { const j = combos.find((k) => k.tamanho_id === t.id && k.cor_id === cr.id); if (j) j.qtd += sl.qtd; else combos.push({ tamanho_id: t.id, cor_id: cr.id, qtd: sl.qtd }); }
+    }
+    if (!combos.length) { semSaldo.push(`Existe no Syntech (${o.cod} · ${o.nome}) mas está sem saldo disponível em estoque.`); ach.splice(i, 1); continue; }
+    o.combos = combos;
+    o.tamanhos = o.tamanhos.filter((t) => combos.some((k) => k.tamanho_id === t.id));
+    o.cores = o.cores.filter((cr) => combos.some((k) => k.cor_id === cr.id));
+  }
+  motivos.push(...semSaldo);
   ach.sort((x, y) => y.pts - x.pts || String(x.o.cod).localeCompare(String(y.o.cod)));
   const itens = ach.slice(0, 40).map((x) => x.o);
   if (!itens.length && !motivos.length) {
@@ -369,7 +387,7 @@ trocarItem.post("/:id/trocar-item", async (c) => {
     }
   }
   const resumoItem = (x: { produto: string | null; ref: string | null; cor_grade?: string | null; cor?: string; tamanho: string | null; qtd: number; valor_unit: number | null }) => ({ produto: x.produto, ref: x.ref, cor: x.cor_grade ?? x.cor ?? null, tamanho: x.tamanho, qtd: x.qtd, valor_unit: x.valor_unit });
-  const reservaAntes = ((await c.env.DB.prepare("SELECT ref, cor, tamanho, qtd FROM erp_reserva WHERE pedido_id=?").bind(ctx.loja.id).all()).results) || [];
+  const reservaAntes = ((await c.env.DB.prepare("SELECT id, ref, cor, tamanho, qtd FROM erp_reserva WHERE pedido_id=?").bind(ctx.loja.id).all()).results) || [];
   const devolvidas = velhas.map((p) => BT(p.etiqueta)).filter(Boolean) as string[];
   // 1) histórico + códigos anulados (só entram se o item ainda está como estava: trava contra 2 trocas ao mesmo tempo)
   stmts.unshift(c.env.DB.prepare(
@@ -392,17 +410,21 @@ trocarItem.post("/:id/trocar-item", async (c) => {
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET valor_total=? WHERE id=? AND EXISTS (SELECT 1 FROM pedido_troca_item WHERE id=?)").bind(valorDepois, ctx.loja.id, trocaId));
   // a reserva do pedido original muda JUNTO com os itens (mesmo batch = tudo ou nada); a checagem de saldo continua dentro do INSERT
   const usaReserva = (await flagLigado(c.env, FLAG_RESERVAS)) || reservaAntes.length > 0; // reserva já existente nunca fica velha (mesmo com o interruptor desligado)
+  const alvoVelho = usaReserva ? await explodirAlvo(c.env, [{ ref: String(lojaAntigo.ref || ""), cor: String(lojaAntigo.cor_grade || ""), tam: String(lojaAntigo.erp_tamanho || ""), qtd: Number(lojaAntigo.qtd) || 0 }]) : [];
+  const alvoNovo = usaReserva ? await explodirAlvo(c.env, [{ ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }]) : [];
   if (usaReserva) {
-    const alvoRes = await explodirAlvo(c.env, lojaFinais);
+    // SÓ mexe na reserva do item trocado: o que as outras linhas já seguram NÃO é refeito (o saldo delas pode já ter sido baixado pela separação)
     const okTroca = "EXISTS (SELECT 1 FROM pedido_troca_item WHERE id=?)";
-    stmts.push(c.env.DB.prepare(`DELETE FROM erp_reserva WHERE pedido_id=? AND ${okTroca}`).bind(ctx.loja.id, trocaId));
-    for (const a of alvoRes) stmts.push(c.env.DB.prepare(
+    const mesma = "pedido_id=? AND lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?";
+    for (const a of alvoVelho) stmts.push(c.env.DB.prepare(`UPDATE erp_reserva SET qtd = qtd - ? WHERE ${mesma} AND ${okTroca}`).bind(a.qtd, ctx.loja.id, a.ref, a.cor || "", a.tam || "", trocaId));
+    stmts.push(c.env.DB.prepare(`DELETE FROM erp_reserva WHERE pedido_id=? AND qtd<=0 AND ${okTroca}`).bind(ctx.loja.id, trocaId));
+    for (const a of alvoNovo) stmts.push(c.env.DB.prepare(
       `INSERT INTO erp_reserva (id, pedido_id, ref, cor, tamanho, qtd)
-         SELECT ?,?,?,?,?,? WHERE ${okTroca} AND ? <= (
+         SELECT ?,?,?,?,?,? WHERE ${okTroca} AND ? + (SELECT COALESCE(SUM(qtd),0) FROM erp_reserva WHERE ${mesma}) <= (
             (SELECT COALESCE(SUM(saldo),0) FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?)
             - (SELECT COALESCE(SUM(rv.qtd),0) FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id
                 WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA}))`
-    ).bind(uid(), ctx.loja.id, a.ref, a.cor || null, a.tam || null, a.qtd, trocaId, a.qtd, a.ref, a.cor, a.tam, a.ref, a.cor, a.tam, ctx.loja.id));
+    ).bind(uid(), ctx.loja.id, a.ref, a.cor || null, a.tam || null, a.qtd, trocaId, a.qtd, ctx.loja.id, a.ref, a.cor || "", a.tam || "", a.ref, a.cor, a.tam, a.ref, a.cor, a.tam, ctx.loja.id));
   }
   try { await c.env.DB.batch(stmts); }
   catch (e) {
@@ -416,12 +438,8 @@ trocarItem.post("/:id/trocar-item", async (c) => {
   // ── reserva do catálogo (refeita a partir do que está gravado; sem saldo → desfaz tudo) ──
   let reservaDepois: unknown[] = [];
   if (usaReserva) {
-    const itensLoja = ((await c.env.DB.prepare(`SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?`).bind(ctx.loja.id).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results) || [];
-    const rr = { alvo: await explodirAlvo(c.env, itensLoja.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 }))) };
-    const sobra = await faltasPara(c.env, ctx.loja.id, itensLoja.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 }))).catch(() => [] as string[]);
     const got = ((await c.env.DB.prepare("SELECT lower(ref) AS ref, lower(COALESCE(cor,'')) AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3").bind(ctx.loja.id).all<{ ref: string; cor: string; tam: string; q: number }>()).results) || [];
-    const falta = rr.alvo.some((a) => (got.find((x) => x.ref === a.ref.toLowerCase() && x.cor === (a.cor || "").toLowerCase() && x.tam === (a.tam || ""))?.q || 0) < a.qtd);
-    void sobra;
+    const falta = alvoNovo.some((a) => (got.find((x) => x.ref === a.ref.toLowerCase() && x.cor === (a.cor || "").toLowerCase() && x.tam === (a.tam || ""))?.q || 0) < a.qtd);
     if (falta) {
       // desfaz: itens, peças e histórico voltam ao que eram; a reserva é refeita com os itens antigos
       const volta: D1PreparedStatement[] = [
@@ -435,9 +453,9 @@ trocarItem.post("/:id/trocar-item", async (c) => {
         c.env.DB.prepare("DELETE FROM pedido_troca_item WHERE id=?").bind(trocaId),
       ];
       await c.env.DB.batch(volta).catch(() => {});
-      const ant = ((await c.env.DB.prepare(`SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?`).bind(ctx.loja.id).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results) || [];
-      await c.env.DB.batch((await montarReservaAtomica(c.env, ctx.loja.id, ant.map((x) => ({ ref: String(x.ref || ""), cor: x.cor, tam: x.tam, qtd: Number(x.qtd) || 0 })))).stmts).catch(() => {});
-      return c.json({ ok: false, erro: "sem_estoque", msg: "O estoque do item novo acabou de ser reservado por outro pedido. Nada foi alterado." }, 409);
+      await c.env.DB.batch([c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(ctx.loja.id), ...(reservaAntes as { id?: string; ref: string; cor: string | null; tamanho: string | null; qtd: number }[]).map((r) => c.env.DB.prepare("INSERT INTO erp_reserva (id, pedido_id, ref, cor, tamanho, qtd) VALUES (?,?,?,?,?,?)").bind(r.id || uid(), ctx.loja.id, r.ref, r.cor, r.tamanho, r.qtd))]).catch(() => {});
+      const why = await faltasPara(c.env, ctx.loja.id, [{ ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }], [{ ref: novo.ref, cor: novo.cor, tam: novo.erp_tamanho, qtd: novo.qtd }]).catch(() => [] as string[]);
+      return c.json({ ok: false, erro: "sem_estoque", msg: (why.length ? "Sem estoque para o item novo. " + why.join("; ") + "." : "Não consegui reservar o item novo agora, por um problema do sistema (não por falta de estoque). Nada foi alterado; tente de novo.") + " Nada foi alterado." }, 409);
     }
     reservaDepois = ((await c.env.DB.prepare("SELECT ref, cor, tamanho, qtd FROM erp_reserva WHERE pedido_id=?").bind(ctx.loja.id).all()).results) || [];
     await c.env.DB.prepare("UPDATE pedido_troca_item SET reserva=? WHERE id=?").bind(JSON.stringify({ antes: reservaAntes, depois: reservaDepois }), trocaId).run().catch(() => {});
