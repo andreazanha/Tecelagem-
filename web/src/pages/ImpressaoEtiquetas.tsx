@@ -115,15 +115,6 @@ function fmtMedida(s: string): string {
 // Tipo da peça principal pela largura (mesma regra da produção, classificar.ts):
 // ≤75 cm → Peseira; acima → Manta; pequena (≤60×60) → Almofada. Aceita medida
 // em metros (n < 10 vira cm, ex.: 2,20 → 220).
-// Peça AVULSA (fora de kit): até 100 cm de largura = Peseira (90×200, 60×150, 70×220, 80×200); 120×180 = Manta.
-function tipoAvulso(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta";
-}
 function tipoPrincipal(tamanho: string): string {
   const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
   if (!m) return "Peça";
@@ -486,7 +477,7 @@ export function ImpressaoEtiquetas() {
           // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
           const avulsoEdKt = /^(KT|ED)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
-          const subEtq = avulsoEdKt ? `${tipoAvulso(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
         }
