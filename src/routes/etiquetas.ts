@@ -231,3 +231,73 @@ etiquetas.put("/composicao-modelo", async (c) => {
   await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('etq_composicao_modelo', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(v)).run();
   return c.json({ ok: true, ...v });
 });
+
+// ── Modelos do editor visual (documento estruturado: elementos em mm). Leitura para quem imprime; criar/editar/excluir só admin. ──
+const FONTES = ["condensada", "normal", "serifa"];
+const n2 = (x: unknown, mn: number, mx: number, d: number) => { const n = Number(x); return Number.isFinite(n) ? Math.min(mx, Math.max(mn, Math.round(n * 100) / 100)) : d; };
+function docLimpo(b: Record<string, unknown>) {
+  const w = n2(b.w, 5, 300, 32), l = n2(b.l, 5, 600, 75);
+  const fo = (b.fornecedor || {}) as Record<string, unknown>;
+  const dob = (b.dobra || {}) as Record<string, unknown>;
+  const els: Record<string, unknown>[] = [];
+  const vistos = new Set<string>();
+  for (const raw of (Array.isArray(b.elementos) ? b.elementos : []).slice(0, 80)) {
+    const x = (raw || {}) as Record<string, unknown>;
+    const tipo = ["texto", "logo", "simbolos", "linha"].includes(String(x.tipo)) ? String(x.tipo) : null; if (!tipo) continue;
+    let id = String(x.id || "").replace(/[^\w-]/g, "").slice(0, 24) || "e" + els.length; while (vistos.has(id)) id += "x"; vistos.add(id);
+    const e: Record<string, unknown> = { id, tipo, x: n2(x.x, -300, 900, 0), y: n2(x.y, -300, 900, 0), w: n2(x.w, 0.2, 900, 10), h: n2(x.h, 0.2, 900, 5), rot: n2(x.rot, -360, 360, 0), trava: x.trava === true, oculto: x.oculto === true };
+    if (tipo === "texto") Object.assign(e, { texto: String(x.texto ?? "").slice(0, 2000), fonte: FONTES.includes(String(x.fonte)) ? x.fonte : "condensada", tam: n2(x.tam, 2, 60, 7), neg: x.neg === true, ital: x.ital === true, sub: x.sub === true, align: ["e", "c", "d"].includes(String(x.align)) ? x.align : "c", vert: ["t", "m", "b"].includes(String(x.vert)) ? x.vert : "m", esp: n2(x.esp, -2, 10, 0), alt: n2(x.alt, 0.6, 3, 1.1), caixa: ["alta", "baixa", "normal"].includes(String(x.caixa)) ? x.caixa : "normal" });
+    if (tipo === "logo") Object.assign(e, { marca: String(x.marca || "auto").slice(0, 64), align: ["e", "c", "d"].includes(String(x.align)) ? x.align : "c" });
+    if (tipo === "simbolos") { const sm = (x.simb || {}) as Record<string, unknown>; e.simb = Object.fromEntries(Object.keys(SIMBOLOS).map((g) => [g, SIMBOLOS[g].includes(String(sm[g] ?? "")) ? String(sm[g] ?? "") : ""])); }
+    if (tipo === "linha") e.esp = n2(x.esp, 0.05, 5, 0.25);
+    els.push(e);
+  }
+  return {
+    v: 2, w, l, orientacao: Number(b.orientacao) === 90 ? 90 : 0,
+    dobra: { on: dob.on !== false, pos: n2(dob.pos, 1, l - 1, l / 2) },
+    costura: n2(b.costura, 0, 30, 2), margem: n2(b.margem, 0, 30, 1), colunas: Math.round(n2(b.colunas, 1, 3, 1)), dpi: [203, 300, 600].includes(Number(b.dpi)) ? Number(b.dpi) : 300, guia: b.guia === true,
+    fornecedor: { razao: String(fo.razao ?? "").slice(0, 120), cnpj: soDig(fo.cnpj).slice(0, 14) },
+    elementos: els,
+  };
+}
+const lerModelo = (r: { id: string; nome: string; padrao: number; cliente_doc: string | null; doc: string; atualizado_em: string }) => { let d: Record<string, unknown> = {}; try { d = JSON.parse(r.doc); } catch { /* vazio */ } return { id: r.id, nome: r.nome, padrao: !!r.padrao, cliente_doc: r.cliente_doc, atualizado_em: r.atualizado_em, doc: docLimpo(d) }; };
+etiquetas.get("/modelos", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, nome, padrao, cliente_doc, doc, atualizado_em FROM etiqueta_modelo ORDER BY padrao DESC, nome").all<{ id: string; nome: string; padrao: number; cliente_doc: string | null; doc: string; atualizado_em: string }>().catch(() => ({ results: [] as never[] }));
+  return c.json((results || []).map(lerModelo));
+});
+etiquetas.post("/modelos", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin", msg: "Só o administrador cria ou edita modelos de etiqueta." }, 403);
+  const b = (await c.req.json<Record<string, unknown>>().catch(() => ({}))) as Record<string, unknown>;
+  const nome = String(b.nome || "").trim().slice(0, 80); if (!nome) return c.json({ error: "nome", msg: "Dê um nome ao modelo." }, 400);
+  const doc = JSON.stringify(docLimpo((b.doc || {}) as Record<string, unknown>)); const u = await usuarioLogado(c.env, c as never);
+  const cli = soDig(b.cliente_doc as string) || null;
+  let id = String(b.id || "");
+  const existe = id ? await c.env.DB.prepare("SELECT id FROM etiqueta_modelo WHERE id=?").bind(id).first() : null;
+  if (existe) await c.env.DB.prepare("UPDATE etiqueta_modelo SET nome=?, doc=?, cliente_doc=?, atualizado_em=datetime('now'), atualizado_por=? WHERE id=?").bind(nome, doc, cli, u?.nome || null, id).run();
+  else {
+    id = "m" + crypto.randomUUID().slice(0, 8);
+    const tem = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM etiqueta_modelo").first<{ n: number }>();
+    await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, doc, atualizado_por) VALUES (?,?,?,?,?,?)").bind(id, nome, tem && tem.n > 0 ? 0 : 1, cli, doc, u?.nome || null).run();
+  }
+  return c.json({ ok: true, id });
+});
+etiquetas.post("/modelos/:id/padrao", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  await c.env.DB.batch([c.env.DB.prepare("UPDATE etiqueta_modelo SET padrao=0"), c.env.DB.prepare("UPDATE etiqueta_modelo SET padrao=1 WHERE id=?").bind(c.req.param("id"))]);
+  return c.json({ ok: true });
+});
+etiquetas.post("/modelos/:id/duplicar", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const r = await c.env.DB.prepare("SELECT nome, doc, cliente_doc FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).first<{ nome: string; doc: string; cliente_doc: string | null }>();
+  if (!r) return c.json({ error: "nao_achei" }, 404);
+  const id = "m" + crypto.randomUUID().slice(0, 8);
+  await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, doc) VALUES (?,?,0,?,?)").bind(id, (r.nome + " (cópia)").slice(0, 80), r.cliente_doc, r.doc).run();
+  return c.json({ ok: true, id });
+});
+etiquetas.delete("/modelos/:id", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const r = await c.env.DB.prepare("SELECT padrao FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).first<{ padrao: number }>();
+  if (r?.padrao) return c.json({ error: "padrao", msg: "Este é o modelo padrão. Defina outro como padrão antes de excluir." }, 400);
+  await c.env.DB.prepare("DELETE FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).run();
+  return c.json({ ok: true });
+});

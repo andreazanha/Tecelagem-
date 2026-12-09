@@ -1267,6 +1267,11 @@ export const api = {
   marcasEtiqueta: () => fetch("/api/etiquetas/marcas").then((r) => j<import("./etiquetaComposicao").MarcaEtq[]>(r)),
   salvarMarcaEtiqueta: (fd: FormData) => fetch("/api/etiquetas/marcas", { method: "POST", body: fd }).then((r) => j<{ ok: boolean }>(r)),
   excluirMarcaEtiqueta: (id: string) => fetch("/api/etiquetas/marcas/" + encodeURIComponent(id), { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  modelosEtiqueta: () => fetch("/api/etiquetas/modelos").then((r) => j<import("./etiquetaDoc").ModeloSalvo[]>(r)),
+  salvarModeloEtiqueta: (m: unknown) => fetch("/api/etiquetas/modelos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean; id: string }>(r)),
+  duplicarModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/duplicar", { method: "POST" }).then((r) => j<{ ok: boolean; id: string }>(r)),
+  padraoModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/padrao", { method: "POST" }).then((r) => j<{ ok: boolean }>(r)),
+  excluirModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   composicaoModelo: () => fetch("/api/etiquetas/composicao-modelo").then((r) => j<import("./etiquetaComposicao").ModeloComp>(r)),
   salvarComposicaoModelo: (m: unknown) => fetch("/api/etiquetas/composicao-modelo", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean }>(r)),
   // Estoque das etiquetas de colar (por produto · tamanho · cor).
