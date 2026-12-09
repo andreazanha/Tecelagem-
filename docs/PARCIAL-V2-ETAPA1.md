@@ -14,3 +14,12 @@
 - Simulação: `node scripts/planejar-migracao-saldos.mjs <copia.db> [--executar-na-copia]` (cópia local do backup; o banco real não é tocado).
 - Resultado na cópia de 09/12/2026: 13 pedidos/partes aptos, 88 linhas, 984 peças (passadoria 504, tecelagem 212, corte 268); 0 inconsistências; 51 ignorados (49 estoque/pronta-entrega + 2 fora da cadeia); executar duas vezes não duplica (88 + 0); reverter remove as 88; tabelas de produção intactas.
 - Antes de executar no real: refazer o plano num backup NOVO, conferir 0 inconsistências, e só com autorização do André.
+
+## Etapa 2 — envio atômico da Tecelagem (chave `parcial_v2` ligada + pedido já no livro)
+- `enviarParcialAtomico` (`src/routes/producao.ts`): numa ÚNICA operação (batch do D1) faz: saída da tecelagem no livro + entrada na passadoria no livro + ficha por setor + histórico de envio + card mestre. Falhou qualquer passo → nada fica gravado. Cada movimentação tem id único (`env:` + hash de `x-req-id`/pedido/linha): clique duplo, nova tentativa e cliques simultâneos não duplicam nem perdem peça.
+- Vale para `enviar-parcial` (por cor/linha) e para o botão Enviar tudo (Tecelagem→Passadoria). Resposta traz `atomico:true`.
+- Trava anti-modelo-antigo: pedido que já está no livro (com a chave ligada) só anda pelo caminho novo. Tela/rotina antiga tentando outro movimento (Corte, voltar, desmembrar, retirar da explosão, concluir, mover remessa) recebe 409 `no_livro_de_saldos` e não muda nada. Pedido fora do livro, ou chave desligada → rotina antiga, sem alteração.
+- Linha com divergência aberta não é movimentada.
+- Reversão: (1) desligar a chave `parcial_v2` (volta tudo à rotina antiga, o livro fica parado; conferir divergências antes de religar); (2) `reverterMigracao` só remove o livro se NÃO houver movimentação feita depois; (3) o backup pré-etapa não deve ser restaurado por cima (perde produção do dia).
+- Teste: `node scripts/teste-envio-atomico.mjs <copia.db>` (antigo × novo lado a lado, duplo clique, simultâneo, falha no meio, saldo acima, tela antiga, enviar tudo, chave desligada). 
+- Limites desta etapa: só Tecelagem→Passadoria usa o livro; os demais setores (Etapas 3–10) ainda são travados para pedido no livro.

@@ -6,7 +6,7 @@
 import type { Env } from "./index";
 import { blocosDaParte } from "./routes/producao";
 import { chaveLinha, localDaLinha } from "./parcial-linha";
-import { moverSaldo } from "./saldo-producao";
+import { moverSaldo, idCurto } from "./saldo-producao";
 
 const CADEIA = ["tecelagem", "passadoria", "corte", "costura", "revisao", "expedicao"];
 export interface PlanoLinha { pedido_id: string; parte: string; chave: string; setor: string; qtd: number }
@@ -78,14 +78,10 @@ export async function planejarMigracao(env: Env): Promise<Plano> {
 }
 
 // Grava as entradas no livro (id fixo por linha+setor → rodar de novo não duplica). Só com autorização.
-async function idCurto(texto: string): Promise<string> {
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
-  return "mig2:" + [...new Uint8Array(h)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 export async function executarMigracao(env: Env, plano: Plano, usuario: string): Promise<{ gravadas: number; jaExistiam: number; falhas: string[] }> {
   let gravadas = 0, jaExistiam = 0; const falhas: string[] = [];
   for (const l of plano.linhas) {
-    const r = await moverSaldo(env, { id: await idCurto(`${l.pedido_id}|${l.parte}|${l.chave}|${l.setor}`), pedido_id: l.pedido_id, parte: l.parte, chave: l.chave, de: null, para: { setor: l.setor }, qtd: l.qtd, usuario, motivo: "Migração para o livro de saldos", origem: "migracao_v2" });
+    const r = await moverSaldo(env, { id: await idCurto("mig2", `${l.pedido_id}|${l.parte}|${l.chave}|${l.setor}`), pedido_id: l.pedido_id, parte: l.parte, chave: l.chave, de: null, para: { setor: l.setor }, qtd: l.qtd, usuario, motivo: "Migração para o livro de saldos", origem: "migracao_v2" });
     if (!r.ok) falhas.push(`${l.pedido_id}/${l.parte}/${l.chave}: ${r.msg}`);
     else if (r.duplicado) jaExistiam++; else gravadas++;
   }
