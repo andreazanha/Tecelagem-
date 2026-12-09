@@ -190,6 +190,20 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     <div class="cli">${e.cliente || ""}</div>`;
 }
 
+// Etiqueta de composição: a FILEIRA do rolo = N etiquetas lado a lado (N = colunas do modelo), com vão fixo. Mesma conta na prévia e na impressão.
+const GAP_COMP = 2;
+type ItComp = { e: Etq; doc: EtqDoc; mid: string };
+const colunasDe = (d: EtqDoc) => Math.max(1, Math.min(3, d.colunas || 1));
+function fileirasDe(lista: ItComp[]) {
+  const out: { mid: string; doc: EtqDoc; es: ItComp[] }[] = []; let i = 0;
+  while (i < lista.length) {
+    const mid = lista[i].mid; let j = i; while (j < lista.length && lista[j].mid === mid) j++;
+    const doc = lista[i].doc; const nc = colunasDe(doc);
+    for (let k = i; k < j; k += nc) out.push({ mid, doc, es: lista.slice(k, Math.min(j, k + nc)) });
+    i = j;
+  }
+  return out;
+}
 type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean; doc?: string | null };
 // Linhas de etiqueta de vários pedidos, em lotes (o banco limita quantos números cabem numa consulta).
 async function buscarEtiquetas(ids: string[]): Promise<Row[]> {
@@ -266,7 +280,7 @@ export function ImpressaoEtiquetas() {
     return () => { ro?.disconnect(); window.removeEventListener("resize", med); };
   }, [prevMax]);
 
-  const dpiLogo = dpiImp ?? (modelos.find((x) => x.id === modeloId) || modelos[0])?.doc.dpi ?? 300;
+  const dpiLogo = dpiImp ?? (modelos.find((x) => x.id === modeloId) || modelos[0])?.doc.dpi ?? 300; // só afeta a nitidez do logo, nunca o tamanho em mm
   const carregarMarcas = async () => { try { setMarcas(await api.marcasEtiqueta()); } catch { /* ok */ } };
   const carregarModelos = async () => {
     let l: ModeloSalvo[] = await api.modelosEtiqueta().catch(() => []);
@@ -583,7 +597,7 @@ export function ImpressaoEtiquetas() {
   const htmlDoc = (doc: EtqDoc, e: DadosDoc & { doc?: string | null }) => renderDoc(doc, e, ctxDe(doc, e));
   async function imprimirComposicao(lista: Etq[], docUsar?: EtqDoc) {
     if (!lista.length) return;
-    type It = { e: Etq; doc: EtqDoc; mid: string };
+    type It = ItComp;
     const itens: It[] = []; const erros: string[] = [];
     for (const e of lista) {
       if (docUsar) { itens.push({ e, doc: docUsar, mid: "t" }); continue; }
@@ -604,18 +618,13 @@ export function ImpressaoEtiquetas() {
     const todos: It[] = n > 1 ? itens.flatMap((it) => Array.from({ length: n }, () => it)) : itens;
     const tam = !docUsar && lote > 0 ? Math.max(1, Math.trunc(lote)) : todos.length;
     const montar = (chunk: It[]) => {
-      let css = ""; let body = ""; const vistos = new Set<string>(); let i = 0;
-      while (i < chunk.length) {
-        const mid = chunk[i].mid; let j = i; while (j < chunk.length && chunk[j].mid === mid) j++;
-        const grupo = chunk.slice(i, j); const doc = grupo[0].doc; const { pw, ph } = dimsDoc(doc);
-        const nc = Math.max(1, Math.min(3, doc.colunas || 1)), gap = 2, pageW = nc * pw + (nc - 1) * gap;
-        if (!vistos.has(mid)) { vistos.add(mid); css += "@page p_" + mid + " { size: " + pageW + "mm " + ph + "mm; margin: 0; } .p_" + mid + "{ page: p_" + mid + "; } "; }
-        for (let k = 0; k < grupo.length; k += nc) {
-          let linha = "";
-          for (let cI = 0; cI < nc; cI++) { const x = grupo[k + cI]; if (x) linha += '<div style="position:absolute;top:0;left:' + cI * (pw + gap) + 'mm">' + htmlDoc(doc, dadosDe(x.e)) + "</div>"; }
-          body += '<div class="pg p_' + mid + '" style="width:' + pageW + "mm;height:" + ph + 'mm">' + linha + "</div>";
-        }
-        i = j;
+      let css = ""; let body = ""; const vistos = new Set<string>();
+      for (const f of fileirasDe(chunk)) {
+        const { pw, ph } = dimsDoc(f.doc); const nc = colunasDe(f.doc), pageW = nc * pw + (nc - 1) * GAP_COMP;
+        if (!vistos.has(f.mid)) { vistos.add(f.mid); css += "@page p_" + f.mid + " { size: " + pageW + "mm " + ph + "mm; margin: 0; } .p_" + f.mid + "{ page: p_" + f.mid + "; } "; }
+        let linha = "";
+        f.es.forEach((x, cI) => { linha += '<div style="position:absolute;top:0;left:' + cI * (pw + GAP_COMP) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>"; });
+        body += '<div class="pg p_' + f.mid + '" style="width:' + pageW + "mm;height:" + ph + 'mm">' + linha + "</div>";
       }
       return '<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas de composição</title><style>' + css + "*{box-sizing:border-box} body{margin:0} .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}" + CSS_DOC + "</style></head><body>" + body + "</body></html>";
     };
@@ -632,7 +641,7 @@ export function ImpressaoEtiquetas() {
   // TESTE: sai só a primeira linha de etiquetas (na folha, na posição em que a impressão começa). Só imprime: nada é gravado.
   function imprimirTeste() {
     if (!etqs.length) return;
-    if (modoImp === "termica" && tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, Math.max(1, docAtivo?.colunas || 1))); return; }
+    if (modoImp === "termica" && tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, colunasDe(docInfo || docAtivo || ({ colunas: 1 } as EtqDoc)))); return; }
     if (modoImp === "termica") { imprimirTermica(etqs.slice(0, Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1)))); return; }
     const i = finalCells.findIndex(Boolean);
     if (i >= 0) imprimirFolha(finalCells.slice(0, (Math.floor(i / cfg.colunas) + 1) * cfg.colunas));
@@ -652,17 +661,23 @@ export function ImpressaoEtiquetas() {
   const fpt = (mult: number) => `${(cfg.fonte * mult * 0.3528 / pag.w * 100).toFixed(3)}cqw`;
 
   // ── Prévia (sempre visível): página atual, zoom, ajustar, maximizar ─────────────────────────────
-  const cols = tipoEtq === "composicao" && docAtivo ? Math.max(1, Math.min(3, docAtivo.colunas || 1)) : Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
+  // Etiqueta de composição: as fileiras reais (cada etiqueta com o seu modelo) e o modelo da 1ª, que descreve a medida na tela
+  const itensComp = useMemo<ItComp[]>(() => (tipoEtq !== "composicao" || !docAtivo ? [] : etqs.map((e) => { const m = modeloPara({ doc: e.doc, modelo: e.modelo, tamanho: e.tamanho }).m; return { e, doc: m?.doc || docAtivo, mid: m?.id || "x" }; })), [etqs, tipoEtq, modelos, modeloId, modeloAuto]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fileirasComp = useMemo(() => fileirasDe(itensComp), [itensComp]);
+  const docInfo: EtqDoc | null = fileirasComp[0]?.doc || docAtivo;
+  const dpiEf = dpiLogo; // o mesmo valor que gera o bitmap do logo
+  const cols = tipoEtq === "composicao" && docInfo ? colunasDe(docInfo) : Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
   const termPageW = cols * termica.w + (cols - 1) * 2; // papel (casa com a impressora, não muda)
   const termGap = 6;                                    // vão visual (igual ao imprimirTermica)
   const termW2 = cols > 1 ? (termPageW - (cols - 1) * termGap) / cols : termica.w;
-  const LINHAS_ROLO = 5;                                // fileiras do rolo mostradas por "página" da prévia
-  const termFileiras = Math.max(1, Math.ceil(etqs.length / cols));
+  const LINHAS_ROLO = tipoEtq === "composicao" && modoImp === "termica" ? 1 : 5;                                // fileiras do rolo mostradas por "página" da prévia
+  const termFileiras = tipoEtq === "composicao" && modoImp === "termica" ? Math.max(1, fileirasComp.length) : Math.max(1, Math.ceil(etqs.length / cols));
   const totalPgPrev = modoImp === "termica" ? Math.max(1, Math.ceil(termFileiras / LINHAS_ROLO)) : paginas;
   const pgAtual = Math.min(Math.max(1, pgPrev), totalPgPrev);
-  const aspecto = modoImp === "termica" ? termPageW / ((termica.h * Math.min(LINHAS_ROLO, termFileiras)) + 0) : pag.w / pag.h;
+  const compW = docInfo ? colunasDe(docInfo) * dimsDoc(docInfo).pw + (colunasDe(docInfo) - 1) * GAP_COMP : 1, compH = docInfo ? dimsDoc(docInfo).ph : 1;
+  const aspecto = modoImp === "termica" && tipoEtq === "composicao" ? compW / (compH * Math.min(LINHAS_ROLO, termFileiras) + 1.5 * Math.min(LINHAS_ROLO, termFileiras)) : modoImp === "termica" ? termPageW / ((termica.h * Math.min(LINHAS_ROLO, termFileiras)) + 0) : pag.w / pag.h;
   // Largura base (= "ajustar"): cabe na área visível, pela largura e pela altura.
-  const baseW = Math.max(120, ajuste === "largura" ? prevBox.w - 28 : Math.min(prevBox.w - 28, (prevBox.h - 28) * aspecto, modoImp === "termica" ? 240 + cols * 150 : 900));
+  const baseW = Math.max(120, ajuste === "largura" ? prevBox.w - 28 : Math.min(prevBox.w - 28, (prevBox.h - (tipoEtq === "composicao" && modoImp === "termica" ? 120 : 28)) * aspecto, modoImp === "termica" ? 240 + cols * 150 : 900));
   const larg = Math.round(baseW * zoom);
   const ajustar = (a: "pagina" | "largura") => { setAjuste(a); setZoom(1); prevRef.current?.scrollTo(0, 0); };
   const mudaZoom = (d: number) => setZoom((z) => Math.min(3, Math.max(0.3, Math.round((z + d) * 100) / 100)));
@@ -742,8 +757,12 @@ export function ImpressaoEtiquetas() {
   const compPrev = docAtivo ? (
     <div className="et-comp-prev"><style>{CSS_DOC}</style>
       <div className="et-comp-aviso">Modelo: <b>{modeloAuto ? "automático (pelo cliente e produto)" : modeloAtivo?.nome}</b>{avisosModelo.map((t, i) => <div key={i} className="et-comp-alerta">{t}</div>)}</div>
-      <div className="et-comp-grade" dangerouslySetInnerHTML={{ __html: etqs.slice(0, 6).map((e) => { const dd = modeloPara({ doc: e.doc, modelo: e.modelo, tamanho: e.tamanho }).m?.doc || docAtivo; return ampliarDoc(htmlDoc(dd, dadosDe(e)), dimsDoc(dd), 2.6); }).join("") }} />
-      {etqs.length > 6 && <div className="et-comp-mais">Mostrando as 6 primeiras de {etqs.length} etiquetas.</div>}
+      <div className="et-comp-grade" dangerouslySetInnerHTML={{ __html: fileirasComp.slice((pgAtual - 1) * LINHAS_ROLO, pgAtual * LINHAS_ROLO).map((f) => {
+        const { pw, ph } = dimsDoc(f.doc); const nc = colunasDe(f.doc), pageW = nc * pw + (nc - 1) * GAP_COMP; const z = Math.max(0.2, (larg - 30) / (pageW * 3.7795));
+        const linha = f.es.map((x, cI) => '<div style="position:absolute;top:0;left:' + cI * (pw + GAP_COMP) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>").join("");
+        return ampliarDoc('<div style="position:relative;width:' + pageW + "mm;height:" + ph + 'mm;background:#dfe3e8">' + linha + "</div>", { pw: pageW, ph }, z);
+      }).join("") }} />
+      <div className="et-comp-mais">{etqs.length} etiqueta{etqs.length > 1 ? "s" : ""} em {fileirasComp.length} fileira{fileirasComp.length > 1 ? "s" : ""} de {cols} (cada página da prévia = uma fileira = uma página impressa; fileira {pgAtual}). Tamanho real: {compW} × {compH} mm por fileira.</div>
     </div>
   ) : null;
 
@@ -818,11 +837,11 @@ export function ImpressaoEtiquetas() {
                         <select value={modeloAuto ? "_auto" : modeloId} onChange={(e) => { if (e.target.value === "_auto") setModeloAuto(true); else { setModeloAuto(false); setModeloId(e.target.value); } }}><option value="_auto">Automático (pelo cliente e produto)</option>{modelos.map((m) => <option key={m.id} value={m.id}>{m.nome}{m.padrao ? " (padrão)" : ""}{m.cliente_doc ? " · de cliente" : ""}</option>)}</select>
                       </div>
                       <div className="et-g2">
-                        <div className="ds-field"><label>Resolução</label><select value={dpiImp ?? 0} onChange={(e) => setDpiImp(Number(e.target.value) || null)}><option value={0}>Do modelo ({docAtivo.dpi} dpi)</option><option value={203}>203 dpi</option><option value={300}>300 dpi</option><option value={600}>600 dpi</option></select></div>
+                        <div className="ds-field"><label>Resolução</label><select value={dpiImp ?? 0} onChange={(e) => setDpiImp(Number(e.target.value) || null)}><option value={0}>Do modelo ({(modelos.find((x) => x.id === modeloId) || docAtivo && { doc: docAtivo })?.doc?.dpi ?? 300} dpi)</option><option value={203}>203 dpi</option><option value={300}>300 dpi</option><option value={600}>600 dpi</option></select></div>
                         <div className="ds-field"><label>Cópias de cada</label><input type="number" min={1} max={99} value={copias} onChange={(e) => setCopias(Math.max(1, Math.min(99, Math.trunc(Number(e.target.value)) || 1)))} /></div>
                       </div>
                       <div className="ds-field"><label>Imprimir em lotes de (0 = tudo de uma vez)</label><input type="number" min={0} value={lote} onChange={(e) => setLote(Math.max(0, Math.trunc(Number(e.target.value)) || 0))} /></div>
-                      <div className="et-info">{docAtivo.w} × {docAtivo.l} mm{docAtivo.dobra.on ? ", dobrada" : ""}, {docAtivo.colunas} coluna{docAtivo.colunas > 1 ? "s" : ""}, {docAtivo.dpi} dpi</div>
+                      <div className="et-info">{(docInfo || docAtivo).w} × {(docInfo || docAtivo).l} mm{(docInfo || docAtivo).dobra.on ? ", dobrada" : ""}, {colunasDe(docInfo || docAtivo)} coluna{colunasDe(docInfo || docAtivo) > 1 ? "s" : ""}, {dpiEf} dpi</div>
                       <div className="ds-field"><label>Marca</label>
                         <select value={marcaSel} onChange={(e) => { setMarcaSel(e.target.value); setLimiarSel(null); }}>{marcas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select>
                       </div>
@@ -1000,7 +1019,7 @@ export function ImpressaoEtiquetas() {
           <section className={"et-pan et-prev" + (prevMax ? " max" : "")}>
             <div className="et-pan-h">
               <h2>Prévia de impressão</h2>
-              <span className="et-prev-t">{modoImp === "termica" ? (tipoEtq === "composicao" && docAtivo ? `Composição ${docAtivo.w} × ${docAtivo.l} mm, ${cols} coluna${cols > 1 ? "s" : ""}` : `Térmica ${termica.w} × ${termica.h} mm, ${cols} coluna${cols > 1 ? "s" : ""}`) : `Folha ${cfg.pagina === "carta" ? "Carta" : "A4"}`}</span>
+              <span className="et-prev-t">{modoImp === "termica" ? (tipoEtq === "composicao" && docAtivo ? `Composição ${(docInfo || docAtivo).w} × ${(docInfo || docAtivo).l} mm, ${cols} coluna${cols > 1 ? "s" : ""}` : `Térmica ${termica.w} × ${termica.h} mm, ${cols} coluna${cols > 1 ? "s" : ""}`) : `Folha ${cfg.pagina === "carta" ? "Carta" : "A4"}`}</span>
             </div>
             <div className="et-prev-bar">
               <div className="et-ctl">
