@@ -103,37 +103,53 @@ async function regiaoDo(env: Env, lojaId: string): Promise<"sul" | "norte"> {
   if (r === "sul" || r === "norte") return r;
   return UF_NORTE.has(String(cli?.uf || "").trim().toUpperCase()) ? "norte" : "sul";
 }
+// busca tolerante: sem acento, sem maiúscula, várias palavras em qualquer ordem, pedaço de palavra/código
+const semAcento = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
   const ctx = await contexto(c.env, c.req.param("id"));
   if ("erro" in ctx) return c.json({ erro: ctx.erro }, 409);
-  const busca = norm(c.req.query("busca")).slice(0, 60);
-  if (busca.length < 2) return c.json([]);
+  const termo = semAcento(c.req.query("busca")).trim().slice(0, 80);
+  const palavras = termo.split(/\s+/).filter(Boolean);
+  if (!palavras.length || termo.replace(/\s/g, "").length < 2) return c.json({ itens: [], oculto: false });
   const reg = await regiaoDo(c.env, ctx.loja.id);
   const cat = await gerarCatalogoSite(c.env, true);
   const med = new Map(cat.banco_tamanhos.map((t) => [String(t.id), String(t.medida || t.nome || "")]));
   const corNome = new Map(cat.banco_cores.map((x) => [String(x.id), String(x.nome)]));
   const ocultos = await refsOcultos(c.env);
-  const out: unknown[] = [];
+  const ach: { pts: number; o: Record<string, unknown> }[] = [];
+  let achouOculto = false;
   for (const p of (cat.produtos as ProdCat[])) {
     for (const gr of p.grupos || []) {
-      const linhas = (gr.linhas || []).filter((l) => l.cod && !refOculta(ocultos, String(l.cod)));
-      if (!linhas.length) continue;
-      const alvo = norm([p.nome, gr.titulo, gr.desc, gr.ref, ...linhas.map((l) => l.cod)].join(" "));
-      if (!alvo.includes(busca)) continue;
-      const cods = [...new Set(linhas.map((l) => String(l.cod)))];
+      const todas = (gr.linhas || []).filter((l) => l.cod);
+      const cods = [...new Set(todas.map((l) => String(l.cod)))];
       for (const cod of cods) {
-        const ls = linhas.filter((l) => String(l.cod) === cod);
-        out.push({
-          cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado: ehRefReservavel(cod) || !!p._kit,
+        const nome = semAcento([p.nome, gr.titulo, gr.desc].join(" ")), codn = semAcento(cod);
+        const coresTxt = semAcento((p.cores || []).filter((x) => !x.oculta).map((x) => corNome.get(x.id_cor) || x.id_cor).join(" "));
+        const alvo = nome + " " + coresTxt + " " + codn + " " + codn.replace(/[^a-z0-9]/g, "");
+        if (!palavras.every((w) => alvo.includes(w))) continue;
+        if (refOculta(ocultos, cod)) { achouOculto = true; continue; }
+        const unico = palavras.join("");
+        const pts = codn === termo || codn.replace(/[^a-z0-9]/g, "") === unico ? 100 : codn.startsWith(termo) ? 80 : /^(kt|ed)/.test(codn) && codn.slice(2).startsWith(termo) ? 70
+          : palavras.every((w) => codn.includes(w)) ? 60 : palavras.every((w) => nome.split(/[^a-z0-9]+/).some((t) => t.startsWith(w))) ? 40 : 20;
+        const ls = todas.filter((l) => String(l.cod) === cod);
+        const limitado = ehRefReservavel(cod) || !!p._kit;
+        let saldo: number | null = null;
+        if (limitado) {
+          const rows = ((await c.env.DB.prepare("SELECT cor, tamanho, saldo FROM erp_estoque WHERE lower(ref)=lower(?)").bind(cod).all<{ cor: string | null; tamanho: string | null; saldo: number }>()).results) || [];
+          saldo = 0;
+          for (const r of rows) saldo += Math.max(0, (Number(r.saldo) || 0) - (await reservadoDe(c.env, cod, String(r.cor || ""), String(r.tamanho || ""), ctx.loja.id)));
+        }
+        ach.push({ pts, o: {
+          cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado, tipo: /^ED/i.test(cod) ? "Edição limitada" : limitado ? "Estoque" : "Sob encomenda", saldo,
           tamanhos: ls.map((l) => ({ id: String(l.id_tamanho), medida: med.get(String(l.id_tamanho)) || String(l.id_tamanho), preco: Number(reg === "norte" ? l.norte : l.sul) || 0 })),
           cores: (p.cores || []).filter((x) => !x.oculta).map((x) => ({ id: x.id_cor, nome: corNome.get(x.id_cor) || x.id_cor })),
-        });
-        if (out.length >= 40) return c.json(out);
+        } });
       }
     }
   }
-  return c.json(out);
+  ach.sort((x, y) => y.pts - x.pts || String(x.o.cod).localeCompare(String(y.o.cod)));
+  return c.json({ itens: ach.slice(0, 40).map((x) => x.o), oculto: !ach.length && achouOculto });
 });
 
 // ── troca ──

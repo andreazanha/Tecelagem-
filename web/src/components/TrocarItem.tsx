@@ -6,6 +6,19 @@ import { dialog } from "../ds/dialog";
 
 const brl = (n: number | null | undefined) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dh = (s: string) => { const d = new Date(String(s).replace(" ", "T") + "Z"); return isNaN(d.getTime()) ? s : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
+const semAc = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "");
+// destaca o trecho achado (sem acento / sem diferenciar maiúscula); só marca palavras inteiras do termo
+function destaque(texto: string, termo: string) {
+  const ps = semAc(termo).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!ps.length) return texto;
+  const base = semAc(texto).toLowerCase(); // NFD sem marcas tem o mesmo tamanho da maioria dos textos; se mudar, não destaca
+  if (base.length !== texto.length) return texto;
+  const marca = new Array(texto.length).fill(false);
+  for (const w of ps) { let i = base.indexOf(w); while (i >= 0) { for (let k = i; k < i + w.length; k++) marca[k] = true; i = base.indexOf(w, i + 1); } }
+  const out: React.ReactNode[] = []; let ini = 0;
+  for (let k = 1; k <= texto.length; k++) if (k === texto.length || marca[k] !== marca[ini]) { const t = texto.slice(ini, k); out.push(marca[ini] ? <mark key={ini} style={{ background: "#ffe9a8", padding: 0 }}>{t}</mark> : t); ini = k; }
+  return <>{out}</>;
+}
 const novaChave = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; numero: string; onTrocou?: () => void }) {
@@ -68,6 +81,10 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
   const chave = useRef(novaChave());
   const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<TrocaOpcao[]>([]);
+  const [oculto, setOculto] = useState(false);
+  const [buscando, setBuscando] = useState(false);
+  const [feitaBusca, setFeitaBusca] = useState("");
+  const [sel, setSel] = useState(0);
   const [prod, setProd] = useState<TrocaOpcao | null>(null);
   const [tam, setTam] = useState("");
   const [cor, setCor] = useState("");
@@ -81,9 +98,15 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
   const corpo = (extra: Record<string, unknown> = {}) => ({ item_id: item.id, esperado: { ref: item.ref, cor: item.cor, qtd: item.qtd }, cod: prod?.cod, tamanho_id: tam, cor_id: cor, qtd: Number(qtd), motivo: motivoFinal, chave: chave.current, ...extra });
 
   useEffect(() => {
-    if (busca.trim().length < 2) { setOpcoes([]); return; }
-    const t = setTimeout(() => { api.trocarItemOpcoes(pedidoId, busca.trim()).then(setOpcoes).catch(() => setOpcoes([])); }, 300);
-    return () => clearTimeout(t);
+    // A lista só é limpa quando o campo é apagado. Resposta velha nunca sobrescreve a nova (vivo) e uma falha de rede não esvazia a lista.
+    const q = busca.trim();
+    if (q.length < 2) { setOpcoes([]); setOculto(false); setFeitaBusca(""); setBuscando(false); return; }
+    let vivo = true;
+    setBuscando(true);
+    const t = setTimeout(() => {
+      api.trocarItemOpcoes(pedidoId, q).then((r) => { if (!vivo) return; setOpcoes(r.itens); setOculto(r.oculto); setFeitaBusca(q); setSel(0); }).catch(() => {}).finally(() => { if (vivo) setBuscando(false); });
+    }, 200);
+    return () => { vivo = false; clearTimeout(t); };
   }, [busca, pedidoId]);
   // confere estoque/preço no servidor assim que o item novo está completo
   useEffect(() => {
@@ -95,6 +118,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
     // eslint-disable-next-line
   }, [prod, tam, cor, qtd]);
 
+  const escolher = (o?: TrocaOpcao) => { if (!o) return; setProd(o); setTam(o.tamanhos[0]?.id || ""); setCor(""); };
   const pronto = !!vf?.ok && !!motivo && (motivo !== "Outro motivo" || outro.trim().length >= 3) && !enviando;
   const trocar = async () => {
     if (!pronto || enviando) return;
@@ -123,16 +147,28 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
               {item.separadas ? <small>{item.separadas} de {item.pecas} peça(s) já separada(s): serão desfeitas (as etiquetas voltam ao estoque).</small> : null}</div></div>
             <div className="rj-s">Item novo</div>
             <div className="rj-g c2">
-              <label className="rj-c s2"><span>Buscar produto (nome ou código)</span><input value={busca} onChange={(e) => { setBusca(e.target.value); setProd(null); setTam(""); setCor(""); }} placeholder="Ex.: Balls, KT1078, Montana" autoFocus /></label>
+              <label className="rj-c s2"><span>Buscar produto (nome ou código)</span><input value={busca} onChange={(e) => { setBusca(e.target.value); setProd(null); setTam(""); setCor(""); }} onKeyDown={(e) => {
+                if (prod || !opcoes.length) { if (e.key === "Escape" && busca) { e.stopPropagation(); setBusca(""); } return; }
+                if (e.key === "ArrowDown") { e.preventDefault(); setSel((v) => Math.min(opcoes.length - 1, v + 1)); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); setSel((v) => Math.max(0, v - 1)); }
+                else if (e.key === "Enter") { e.preventDefault(); escolher(opcoes[sel]); }
+                else if (e.key === "Escape") { e.stopPropagation(); setBusca(""); }
+              }} placeholder="Ex.: dalia, 1058, ed1058, montana cacau" autoFocus autoComplete="off" /></label>
             </div>
             {!prod && opcoes.length > 0 && (
-              <div style={{ border: "1px solid var(--ds-line)", borderRadius: 4, maxHeight: 190, overflow: "auto", marginTop: 6, background: "#fff" }}>
-                {opcoes.map((o) => (
-                  <button key={o.cod + o.grupo} onClick={() => { setProd(o); setTam(o.tamanhos[0]?.id || ""); setCor(""); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "6px 10px", border: 0, borderBottom: "1px solid var(--ds-line)", background: "transparent", cursor: "pointer", font: "inherit", fontSize: 13 }}>
-                    <b>{o.cod}</b> · {o.nome} <span className="ds-muted">{o.grupo}</span>{o.limitado ? <span className="ds-muted"> · estoque limitado</span> : null}
+              <div role="listbox" style={{ border: "1px solid var(--ds-line)", borderRadius: 4, maxHeight: 230, overflow: "auto", marginTop: 6, background: "#fff", opacity: buscando ? 0.7 : 1 }}>
+                {opcoes.map((o, i) => (
+                  <button key={o.cod + o.grupo} role="option" aria-selected={i === sel} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setSel(i)} onClick={() => escolher(o)}
+                    style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "6px 10px", border: 0, borderBottom: "1px solid var(--ds-line)", background: i === sel ? "#eef4f4" : "transparent", cursor: "pointer", font: "inherit", fontSize: 13 }}>
+                    <b style={{ minWidth: 86 }}>{destaque(o.cod, feitaBusca)}</b>
+                    <span style={{ flex: 1 }}>{destaque(o.nome, feitaBusca)} <span className="ds-muted">{o.grupo}</span></span>
+                    <span className="ds-muted" style={{ whiteSpace: "nowrap", fontSize: 12 }}>{o.tipo || (o.limitado ? "Estoque" : "Sob encomenda")}{o.saldo != null ? " · saldo " + o.saldo : ""}</span>
                   </button>
                 ))}
               </div>
+            )}
+            {!prod && !opcoes.length && !buscando && feitaBusca && busca.trim() === feitaBusca && (
+              <div className="ds-muted" style={{ marginTop: 6, fontSize: 12.5 }}>Nenhum produto encontrado para "{feitaBusca}".{oculto ? " Esse código existe, mas está oculto ou aguardando publicação no catálogo." : ""}</div>
             )}
             {prod && (<>
               <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {prod.nome}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>
