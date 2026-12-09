@@ -770,8 +770,8 @@ let relogar401 = 0;
 export type TrocaItemLinha = { id: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number | null; estoque: boolean; pecas: number; separadas: number; etiquetas: string[]; bloqueio: string };
 export type TrocaHistorico = { id: string; criado_em: string; usuario_nome: string | null; motivo: string; item_antigo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; item_novo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; valor_antes: number | null; valor_depois: number | null; pecas_novas: { codigo: string }[]; etiquetas_devolvidas: string[] };
 export type TrocaSituacao = { permitido: boolean; bloqueio: string; numero?: string | null; itens: TrocaItemLinha[]; historico: TrocaHistorico[]; motivos: string[] };
-export type TrocaOpcoes = { itens: TrocaOpcao[]; oculto: boolean };
-export type TrocaOpcao = { tipo?: string; saldo?: number | null; cod: string; nome: string; grupo: string; kit: boolean; limitado: boolean; tamanhos: { id: string; medida: string; preco: number }[]; cores: { id: string; nome: string }[] };
+export type TrocaOpcoes = { itens: TrocaOpcao[]; oculto: boolean; motivos?: string[] };
+export type TrocaOpcao = { tipo?: string; saldo?: number | null; saldos?: { cor: string; tamanho: string; qtd: number }[]; cod: string; nome: string; grupo: string; kit: boolean; limitado: boolean; tamanhos: { id: string; medida: string; preco: number }[]; cores: { id: string; nome: string }[] };
 export type TrocaResultado = { ok: boolean; repetido?: boolean; verificado?: boolean; msg?: string; troca_id?: string; numero?: string; reimprimir?: number; etiquetas_anuladas?: string[]; etiquetas_novas?: string[]; etiquetas_devolvidas?: string[]; desbipadas?: number; valor_antes?: number; valor_depois?: number; preco?: number; produto?: string; cor?: string; tamanho?: string };
 
 async function j<T>(res: Response): Promise<T> {

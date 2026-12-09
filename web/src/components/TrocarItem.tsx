@@ -81,7 +81,9 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
   const chave = useRef(novaChave());
   const [busca, setBusca] = useState("");
   const [opcoes, setOpcoes] = useState<TrocaOpcao[]>([]);
-  const [oculto, setOculto] = useState(false);
+  const [causas, setCausas] = useState<string[]>([]);
+  const [navegou, setNavegou] = useState(false);
+  const reqId = useRef(0);
   const [buscando, setBuscando] = useState(false);
   const [feitaBusca, setFeitaBusca] = useState("");
   const [sel, setSel] = useState(0);
@@ -97,16 +99,24 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
   const motivoFinal = motivo === "Outro motivo" ? ("Outro motivo — " + outro).trim() : motivo;
   const corpo = (extra: Record<string, unknown> = {}) => ({ item_id: item.id, esperado: { ref: item.ref, cor: item.cor, qtd: item.qtd }, cod: prod?.cod, tamanho_id: tam, cor_id: cor, qtd: Number(qtd), motivo: motivoFinal, chave: chave.current, ...extra });
 
-  useEffect(() => {
-    // A lista só é limpa quando o campo é apagado. Resposta velha nunca sobrescreve a nova (vivo) e uma falha de rede não esvazia a lista.
-    const q = busca.trim();
-    if (q.length < 2) { setOpcoes([]); setOculto(false); setFeitaBusca(""); setBuscando(false); return; }
-    let vivo = true;
+  // Consulta o servidor. A resposta mais nova sempre vence (reqId) e uma falha de rede não esvazia a lista. O botão Buscar/Enter força na hora.
+  const buscar = (texto: string) => {
+    const q = texto.trim();
+    if (q.replace(/[^a-zA-Z0-9]/g, "").length < 2) { setOpcoes([]); setCausas(["Digite pelo menos 2 letras ou números para buscar."]); setFeitaBusca(q); setBuscando(false); return; }
+    const id = ++reqId.current;
     setBuscando(true);
-    const t = setTimeout(() => {
-      api.trocarItemOpcoes(pedidoId, q).then((r) => { if (!vivo) return; setOpcoes(r.itens); setOculto(r.oculto); setFeitaBusca(q); setSel(0); }).catch(() => {}).finally(() => { if (vivo) setBuscando(false); });
-    }, 200);
-    return () => { vivo = false; clearTimeout(t); };
+    api.trocarItemOpcoes(pedidoId, q).then((r) => { if (id !== reqId.current) return; setOpcoes(r.itens); setCausas(r.motivos || []); setFeitaBusca(q); setSel(0); setNavegou(false); })
+      .catch(() => { if (id === reqId.current) setCausas(["Não consegui consultar agora. Tente de novo."]); })
+      .finally(() => { if (id === reqId.current) setBuscando(false); });
+  };
+  const limpar = () => { reqId.current++; setBusca(""); setOpcoes([]); setCausas([]); setFeitaBusca(""); setBuscando(false); setProd(null); setTam(""); setCor(""); };
+  useEffect(() => {
+    // busca automática ao digitar (pequeno atraso); a lista só é limpa quando o campo é apagado
+    const q = busca.trim();
+    if (q.length < 2) { if (!q) { reqId.current++; setOpcoes([]); setCausas([]); setFeitaBusca(""); setBuscando(false); } return; }
+    const t = setTimeout(() => buscar(q), 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line
   }, [busca, pedidoId]);
   // confere estoque/preço no servidor assim que o item novo está completo
   useEffect(() => {
@@ -147,13 +157,21 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
               {item.separadas ? <small>{item.separadas} de {item.pecas} peça(s) já separada(s): serão desfeitas (as etiquetas voltam ao estoque).</small> : null}</div></div>
             <div className="rj-s">Item novo</div>
             <div className="rj-g c2">
-              <label className="rj-c s2"><span>Buscar produto (nome ou código)</span><input value={busca} onChange={(e) => { setBusca(e.target.value); setProd(null); setTam(""); setCor(""); }} onKeyDown={(e) => {
-                if (prod || !opcoes.length) { if (e.key === "Escape" && busca) { e.stopPropagation(); setBusca(""); } return; }
-                if (e.key === "ArrowDown") { e.preventDefault(); setSel((v) => Math.min(opcoes.length - 1, v + 1)); }
-                else if (e.key === "ArrowUp") { e.preventDefault(); setSel((v) => Math.max(0, v - 1)); }
-                else if (e.key === "Enter") { e.preventDefault(); escolher(opcoes[sel]); }
-                else if (e.key === "Escape") { e.stopPropagation(); setBusca(""); }
-              }} placeholder="Ex.: dalia, 1058, ed1058, montana cacau" autoFocus autoComplete="off" /></label>
+              <div className="rj-c s2"><span>Buscar produto (nome ou código)</span>
+                <div style={{ display: "flex", gap: 6, alignItems: "stretch" }}>
+                  <div style={{ position: "relative", flex: 1, display: "flex" }}>
+                    <input style={{ flex: 1, paddingRight: 28 }} value={busca} onChange={(e) => { setBusca(e.target.value); setProd(null); setTam(""); setCor(""); }} onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); if (navegou && !prod && opcoes[sel]) escolher(opcoes[sel]); else buscar(busca); return; }
+                      if (e.key === "Escape") { if (busca) { e.stopPropagation(); limpar(); } return; }
+                      if (prod || !opcoes.length) return;
+                      if (e.key === "ArrowDown") { e.preventDefault(); setNavegou(true); setSel((v) => Math.min(opcoes.length - 1, v + 1)); }
+                      else if (e.key === "ArrowUp") { e.preventDefault(); setNavegou(true); setSel((v) => Math.max(0, v - 1)); }
+                    }} placeholder="Ex.: dalia, 1058, ed1058-p, montana cacau" autoFocus autoComplete="off" />
+                    {busca && <button type="button" aria-label="Limpar" title="Limpar" onClick={limpar} style={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)", border: 0, background: "transparent", cursor: "pointer", color: "var(--ds-ink-3, #6b7280)", fontSize: 16, lineHeight: 1, padding: "2px 6px" }}>×</button>}
+                  </div>
+                  <button type="button" className="rj-btn pri" style={{ minWidth: 92 }} disabled={buscando && false} onClick={() => buscar(busca)}>{buscando ? "Buscando…" : "Buscar"}</button>
+                </div>
+              </div>
             </div>
             {!prod && opcoes.length > 0 && (
               <div role="listbox" style={{ border: "1px solid var(--ds-line)", borderRadius: 4, maxHeight: 230, overflow: "auto", marginTop: 6, background: "#fff", opacity: buscando ? 0.7 : 1 }}>
@@ -161,14 +179,18 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
                   <button key={o.cod + o.grupo} role="option" aria-selected={i === sel} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setSel(i)} onClick={() => escolher(o)}
                     style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", padding: "6px 10px", border: 0, borderBottom: "1px solid var(--ds-line)", background: i === sel ? "#eef4f4" : "transparent", cursor: "pointer", font: "inherit", fontSize: 13 }}>
                     <b style={{ minWidth: 86 }}>{destaque(o.cod, feitaBusca)}</b>
-                    <span style={{ flex: 1 }}>{destaque(o.nome, feitaBusca)} <span className="ds-muted">{o.grupo}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}>{destaque(o.nome, feitaBusca)} <span className="ds-muted">{o.grupo}</span>
+                      {o.limitado && <span className="ds-muted" style={{ display: "block", fontSize: 11.5 }}>{o.saldos && o.saldos.length ? o.saldos.map((x) => `${x.cor} ${x.tamanho}: ${x.qtd}`).join(" · ") : "sem saldo cadastrado"}</span>}</span>
                     <span className="ds-muted" style={{ whiteSpace: "nowrap", fontSize: 12 }}>{o.tipo || (o.limitado ? "Estoque" : "Sob encomenda")}{o.saldo != null ? " · saldo " + o.saldo : ""}</span>
                   </button>
                 ))}
               </div>
             )}
             {!prod && !opcoes.length && !buscando && feitaBusca && busca.trim() === feitaBusca && (
-              <div className="ds-muted" style={{ marginTop: 6, fontSize: 12.5 }}>Nenhum produto encontrado para "{feitaBusca}".{oculto ? " Esse código existe, mas está oculto ou aguardando publicação no catálogo." : ""}</div>
+              <div style={{ marginTop: 6, fontSize: 12.5 }}>
+                <div className="ds-muted">Nenhum produto encontrado para "{feitaBusca}".</div>
+                {causas.map((m, i) => <div key={i} style={{ marginTop: 3 }}>{m}</div>)}
+              </div>
             )}
             {prod && (<>
               <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {prod.nome}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>

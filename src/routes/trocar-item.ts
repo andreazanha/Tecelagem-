@@ -105,20 +105,52 @@ async function regiaoDo(env: Env, lojaId: string): Promise<"sul" | "norte"> {
 }
 // busca tolerante: sem acento, sem maiúscula, várias palavras em qualquer ordem, pedaço de palavra/código
 const semAcento = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+// código tolerante: hífen, espaço, ponto e barra não contam (ED1058-P = ed1058p = ED 1058 P = 1058-p)
+const compacto = (s: unknown) => semAcento(s).replace(/[^a-z0-9]/g, "");
+function casa(palavras: string[], termoC: string, texto: string, codn: string): boolean {
+  if (termoC.length >= 2 && compacto(codn).includes(termoC)) return true;
+  const alvo = texto + " " + codn, alvoC = compacto(alvo);
+  return palavras.every((w) => { const wc = compacto(w); return alvo.includes(w) || (wc.length >= 2 && alvoC.includes(wc)); });
+}
+// saldo DISPONÍVEL (menos o reservado por outros pedidos) por cor/tamanho — só KT/ED
+async function saldosDe(env: Env, ref: string, lojaId: string): Promise<{ total: number; linhas: { cor: string; tamanho: string; qtd: number }[] }> {
+  const rows = ((await env.DB.prepare("SELECT cor, tamanho, saldo FROM erp_estoque WHERE lower(ref)=lower(?)").bind(ref).all<{ cor: string | null; tamanho: string | null; saldo: number }>()).results) || [];
+  const linhas: { cor: string; tamanho: string; qtd: number }[] = []; let total = 0;
+  for (const r of rows) {
+    const q = Math.max(0, (Number(r.saldo) || 0) - (await reservadoDe(env, ref, String(r.cor || ""), String(r.tamanho || ""), lojaId)));
+    total += q; linhas.push({ cor: String(r.cor || ""), tamanho: String(r.tamanho || ""), qtd: q });
+  }
+  return { total, linhas };
+}
+type TamEsp = { medida?: string; tamanho?: string; atacado?: number; varejo?: number };
+function espelhoOpcoes(coresJson: string | null, tamJson: string | null, varejo: boolean, fator: number) {
+  let cores: { nome?: string }[] = [], tams: (TamEsp | string)[] = [];
+  try { const a = JSON.parse(coresJson || "[]"); if (Array.isArray(a)) cores = a; } catch { /* sem cores */ }
+  try { const a = JSON.parse(tamJson || "[]"); if (Array.isArray(a)) tams = a; } catch { /* sem tamanhos */ }
+  return {
+    cores: cores.filter((x) => x?.nome).map((x) => ({ id: "m:" + x.nome, nome: String(x.nome) })),
+    tamanhos: tams.map((t) => (typeof t === "string" ? { medida: t } as TamEsp : t)).filter((t) => t.medida).map((t) => ({ id: "m:" + t.medida, medida: String(t.medida), preco: Math.round((Number(varejo ? t.varejo : t.atacado) || 0) * fator * 100) / 100 })),
+  };
+}
 trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
   const ctx = await contexto(c.env, c.req.param("id"));
   if ("erro" in ctx) return c.json({ erro: ctx.erro }, 409);
   const termo = semAcento(c.req.query("busca")).trim().slice(0, 80);
   const palavras = termo.split(/\s+/).filter(Boolean);
-  if (!palavras.length || termo.replace(/\s/g, "").length < 2) return c.json({ itens: [], oculto: false });
+  const termoC = compacto(termo);
+  if (!palavras.length || termoC.length < 2) return c.json({ itens: [], motivos: [], oculto: false });
   const reg = await regiaoDo(c.env, ctx.loja.id);
   const cat = await gerarCatalogoSite(c.env, true);
   const med = new Map(cat.banco_tamanhos.map((t) => [String(t.id), String(t.medida || t.nome || "")]));
   const corNome = new Map(cat.banco_cores.map((x) => [String(x.id), String(x.nome)]));
-  const ocultos = await refsOcultos(c.env);
   const ach: { pts: number; o: Record<string, unknown> }[] = [];
-  let achouOculto = false;
+  const vistos = new Set<string>();
+  const pontos = (codn: string, nome: string) => {
+    const codC = compacto(codn);
+    return codC === termoC ? 100 : codC.startsWith(termoC) ? 80 : /^(kt|ed)/.test(codC) && codC.slice(2).startsWith(termoC) ? 70 : codC.includes(termoC) ? 60
+      : palavras.every((w) => nome.split(/[^a-z0-9]+/).some((t) => t.startsWith(w))) ? 40 : 20;
+  };
   for (const p of (cat.produtos as ProdCat[])) {
     for (const gr of p.grupos || []) {
       const todas = (gr.linhas || []).filter((l) => l.cod);
@@ -126,30 +158,46 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
       for (const cod of cods) {
         const nome = semAcento([p.nome, gr.titulo, gr.desc].join(" ")), codn = semAcento(cod);
         const coresTxt = semAcento((p.cores || []).filter((x) => !x.oculta).map((x) => corNome.get(x.id_cor) || x.id_cor).join(" "));
-        const alvo = nome + " " + coresTxt + " " + codn + " " + codn.replace(/[^a-z0-9]/g, "");
-        if (!palavras.every((w) => alvo.includes(w))) continue;
-        if (refOculta(ocultos, cod)) { achouOculto = true; continue; }
-        const unico = palavras.join("");
-        const pts = codn === termo || codn.replace(/[^a-z0-9]/g, "") === unico ? 100 : codn.startsWith(termo) ? 80 : /^(kt|ed)/.test(codn) && codn.slice(2).startsWith(termo) ? 70
-          : palavras.every((w) => codn.includes(w)) ? 60 : palavras.every((w) => nome.split(/[^a-z0-9]+/).some((t) => t.startsWith(w))) ? 40 : 20;
+        if (!casa(palavras, termoC, nome + " " + coresTxt, codn)) continue;
+        if (vistos.has(codn)) continue; vistos.add(codn);
         const ls = todas.filter((l) => String(l.cod) === cod);
         const limitado = ehRefReservavel(cod) || !!p._kit;
-        let saldo: number | null = null;
-        if (limitado) {
-          const rows = ((await c.env.DB.prepare("SELECT cor, tamanho, saldo FROM erp_estoque WHERE lower(ref)=lower(?)").bind(cod).all<{ cor: string | null; tamanho: string | null; saldo: number }>()).results) || [];
-          saldo = 0;
-          for (const r of rows) saldo += Math.max(0, (Number(r.saldo) || 0) - (await reservadoDe(c.env, cod, String(r.cor || ""), String(r.tamanho || ""), ctx.loja.id)));
-        }
-        ach.push({ pts, o: {
-          cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado, tipo: /^ED/i.test(cod) ? "Edição limitada" : limitado ? "Estoque" : "Sob encomenda", saldo,
+        const sd = limitado ? await saldosDe(c.env, cod, ctx.loja.id) : null;
+        ach.push({ pts: pontos(codn, nome), o: {
+          cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado, tipo: /^ED/i.test(cod) ? "Edição limitada" : limitado ? "Estoque" : "Sob encomenda",
+          saldo: sd ? sd.total : null, saldos: sd ? sd.linhas : [],
           tamanhos: ls.map((l) => ({ id: String(l.id_tamanho), medida: med.get(String(l.id_tamanho)) || String(l.id_tamanho), preco: Number(reg === "norte" ? l.norte : l.sul) || 0 })),
           cores: (p.cores || []).filter((x) => !x.oculta).map((x) => ({ id: x.id_cor, nome: corNome.get(x.id_cor) || x.id_cor })),
         } });
       }
     }
   }
+  // KT/ED que o catálogo não montou (ex.: ainda sem foto/agrupamento) mas existem no espelho do Syntech: oferece direto do espelho, com saldo
+  const motivos: string[] = [];
+  const espelho = ((await c.env.DB.prepare("SELECT ref, nome, inativo, cores, tamanhos, atualizado_em FROM erp_produtos WHERE upper(ref) GLOB 'ED[0-9]*' OR upper(ref) GLOB 'KT[0-9]*'").all<{ ref: string; nome: string | null; inativo: number | null; cores: string | null; tamanhos: string | null; atualizado_em: string | null }>().catch(() => ({ results: [] }))).results) || [];
+  const cfgE = async (k: string) => (await c.env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
+  const markupN = Number(await cfgE("catalogo_markup_norte_pct")) || 10, varejo = (await cfgE("catalogo_preco")) === "varejo";
+  for (const r of espelho) {
+    const codn = semAcento(r.ref);
+    if (vistos.has(codn)) continue;
+    if (!casa(palavras, termoC, semAcento(r.nome) + " " + semAcento(r.cores), codn)) continue;
+    const rotulo = `${r.ref} · ${String(r.nome || "").trim()}`;
+    if (Number(r.inativo)) { motivos.push(`Existe no Syntech (${rotulo}) mas está inativo.`); continue; }
+    if (/\s/.test(r.ref)) { motivos.push(`Existe no Syntech (${rotulo}) mas o código tem espaço e não é aceito.`); continue; }
+    const sd = await saldosDe(c.env, r.ref, ctx.loja.id);
+    if (sd.total <= 0) { motivos.push(`Existe no Syntech (${rotulo}) mas está sem saldo em estoque (ou o estoque ainda não chegou do Syntech).`); continue; }
+    const m = espelhoOpcoes(r.cores, r.tamanhos, varejo, reg === "norte" ? 1 + markupN / 100 : 1);
+    if (!m.tamanhos.length || !m.cores.length) { motivos.push(`Existe no Syntech (${rotulo}) com saldo, mas sem cor ou tamanho cadastrado.`); continue; }
+    vistos.add(codn);
+    ach.push({ pts: pontos(codn, semAcento(r.nome)), o: { cod: r.ref, nome: String(r.nome || "").trim(), grupo: "do cadastro do Syntech", kit: /^KT/i.test(r.ref), limitado: true, tipo: /^ED/i.test(r.ref) ? "Edição limitada" : "Estoque", saldo: sd.total, saldos: sd.linhas, tamanhos: m.tamanhos, cores: m.cores } });
+  }
   ach.sort((x, y) => y.pts - x.pts || String(x.o.cod).localeCompare(String(y.o.cod)));
-  return c.json({ itens: ach.slice(0, 40).map((x) => x.o), oculto: !ach.length && achouOculto });
+  const itens = ach.slice(0, 40).map((x) => x.o);
+  if (!itens.length && !motivos.length) {
+    const ult = ((await c.env.DB.prepare("SELECT MAX(atualizado_em) AS u FROM erp_produtos").first<{ u: string | null }>().catch(() => null))?.u) || "";
+    motivos.push("Não encontrado no catálogo nem no cadastro do Syntech. Se for um produto novo, ele ainda não chegou do Syntech (a ponte traz os cadastros a cada poucos minutos)" + (ult ? "; última atualização do cadastro: " + ult.slice(0, 16).replace("T", " ") + " (UTC)" : "") + ".");
+  }
+  return c.json({ itens, motivos: itens.length ? [] : motivos, oculto: false });
 });
 
 // ── troca ──
@@ -160,19 +208,32 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
   const cod = String(b.cod || "").trim(), qtd = Math.trunc(Number(b.qtd) || 0);
   if (!cod || !b.tamanho_id || !b.cor_id) return { erro: "Escolha o produto, o tamanho e a cor do item novo." };
   if (qtd < 1 || qtd > 999) return { erro: "Informe a quantidade (de 1 a 999)." };
-  const ocultos = await refsOcultos(env);
-  if (refOculta(ocultos, cod)) return { erro: `O produto ${cod} não está disponível no catálogo.` };
+  // a equipe usa o catálogo COMPLETO (como o Catálogo Interno); só o exclusivo/private label de outro cliente é barrado
   if (clienteId) { const bl = await bloqueioExclusivoCliente(env, clienteId, [cod]); if (bl) return { erro: bl }; }
-  const cat = await gerarCatalogoSite(env, true);
-  const med = new Map(cat.banco_tamanhos.map((t) => [String(t.id), String(t.medida || t.nome || "")]));
-  const corNome = new Map(cat.banco_cores.map((x) => [String(x.id), String(x.nome)]));
-  let linha: Linha | null = null, prod: ProdCat | null = null;
-  for (const p of (cat.produtos as ProdCat[])) for (const gr of p.grupos || []) for (const l of gr.linhas || []) if (String(l.cod) === cod && String(l.id_tamanho) === String(b.tamanho_id)) { linha = l; prod = p; }
-  if (!linha || !prod) return { erro: "Esse produto/tamanho não existe no catálogo." };
-  if (!(prod.cores || []).some((x) => x.id_cor === b.cor_id && !x.oculta)) return { erro: "Essa cor não existe para o produto escolhido." };
-  const medida = med.get(String(b.tamanho_id)) || String(b.tamanho_id), cor = corNome.get(String(b.cor_id)) || String(b.cor_id);
   const reg = await regiaoDo(env, lojaId);
-  const preco = Math.round((Number(reg === "norte" ? linha.norte : linha.sul) || 0) * 100) / 100;
+  let medida = "", cor = "", preco = 0, nomeProd = "";
+  if (String(b.tamanho_id).startsWith("m:")) {
+    // KT/ED que o catálogo não montou, oferecido direto do cadastro do Syntech (espelho)
+    if (!ehRefReservavel(cod) || !String(b.cor_id).startsWith("m:")) return { erro: "Esse produto/tamanho não existe no catálogo." };
+    const e = await env.DB.prepare("SELECT nome, inativo, cores, tamanhos FROM erp_produtos WHERE ref=?").bind(cod).first<{ nome: string | null; inativo: number | null; cores: string | null; tamanhos: string | null }>().catch(() => null);
+    if (!e || Number(e.inativo)) return { erro: `O produto ${cod} não está ativo no cadastro do Syntech.` };
+    const cfgE = async (k: string) => (await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
+    const mk = Number(await cfgE("catalogo_markup_norte_pct")) || 10;
+    const m = espelhoOpcoes(e.cores, e.tamanhos, (await cfgE("catalogo_preco")) === "varejo", reg === "norte" ? 1 + mk / 100 : 1);
+    const t = m.tamanhos.find((x) => x.id === b.tamanho_id), cr = m.cores.find((x) => x.id === b.cor_id);
+    if (!t || !cr) return { erro: "Esse tamanho ou cor não existe no cadastro do Syntech." };
+    medida = t.medida; cor = cr.nome; preco = t.preco; nomeProd = String(e.nome || "");
+  } else {
+    const cat = await gerarCatalogoSite(env, true);
+    const med = new Map(cat.banco_tamanhos.map((t) => [String(t.id), String(t.medida || t.nome || "")]));
+    const corNome = new Map(cat.banco_cores.map((x) => [String(x.id), String(x.nome)]));
+    let linha: Linha | null = null, prod: ProdCat | null = null;
+    for (const p of (cat.produtos as ProdCat[])) for (const gr of p.grupos || []) for (const l of gr.linhas || []) if (String(l.cod) === cod && String(l.id_tamanho) === String(b.tamanho_id)) { linha = l; prod = p; }
+    if (!linha || !prod) return { erro: "Esse produto/tamanho não existe no catálogo." };
+    if (!(prod.cores || []).some((x) => x.id_cor === b.cor_id && !x.oculta)) return { erro: "Essa cor não existe para o produto escolhido." };
+    medida = med.get(String(b.tamanho_id)) || String(b.tamanho_id); cor = corNome.get(String(b.cor_id)) || String(b.cor_id);
+    preco = Math.round((Number(reg === "norte" ? linha.norte : linha.sul) || 0) * 100) / 100; nomeProd = String(prod.nome || "");
+  }
   if (!(preco > 0)) return { erro: `O produto ${cod} (${medida}) está sem preço no catálogo.` };
   const row = await env.DB.prepare("SELECT nome, cores, tamanhos FROM erp_produtos WHERE ref=?").bind(cod).first<{ nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => null);
   if (!row) return { erro: `O produto ${cod} não foi encontrado no cadastro do Syntech.` };
@@ -185,7 +246,7 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
   const doProd = cores.find((x) => norm(x.nome) === norm(cor))?.numero;
   const codCor = doProd != null ? Number(doProd) : await corNasPecas(env, cod, cor);
   if (codCor == null) return { erro: `A cor "${cor}" do produto ${cod} não foi encontrada no Syntech.` };
-  return { n: { ref: cod, produto: String(row.nome || prod.nome || cod).trim().slice(0, 120), cor, tamanho: medida, erp_tamanho: erpTam, cod_cor: codCor, qtd, valor_unit: preco, kit: separar({ ref: cod }, kits) ? 1 : 0 } };
+  return { n: { ref: cod, produto: String(row.nome || nomeProd || cod).trim().slice(0, 120), cor, tamanho: medida, erp_tamanho: erpTam, cod_cor: codCor, qtd, valor_unit: preco, kit: separar({ ref: cod }, kits) ? 1 : 0 } };
 }
 
 // o que falta de estoque (só peças que RESERVAM: KT/ED/peças de kit) para o pedido FICAR com estes itens
