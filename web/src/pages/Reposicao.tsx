@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
+import { MaisAcoes } from "../ds/MaisAcoes";
 import { getUser, podeFuncao } from "../auth";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 
@@ -466,8 +467,10 @@ export function Reposicao() {
         <div><div className="ds-crumb">Estoque › Reposição</div><h1 className="ds-title">Reposição de estoque</h1></div>
         <span className="ds-sp" />
         {pNova && <button className="ds-btn ds-pri" onClick={() => abrirWin(false)}><IcoPlus />Nova reposição</button>}
-        {pPronto && <button className="ds-btn ds-out" onClick={() => abrirWin(true)}><IcoBox />Lançar estoque pronto</button>}
-        {pEtiq && <button className="ds-btn ds-out" onClick={abrirEtiquetas}><IcoBarras />Etiquetas de kit</button>}
+        <MaisAcoes itens={[
+          ...(pPronto ? [{ rotulo: "Lançar estoque pronto", icone: <IcoBox />, onClick: () => abrirWin(true) }] : []),
+          ...(pEtiq ? [{ rotulo: "Etiquetas de kit", icone: <IcoBarras />, onClick: abrirEtiquetas }] : []),
+        ]} />
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -492,34 +495,34 @@ export function Reposicao() {
       </div>
 
       {abasVis.length === 0 ? null : aba === "historico" ? (
-        <div className="ds-table">
+        <div className="ds-table ds-m-lista">
           <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: HIST_COLS }}><span>Lote</span><span>Data</span><span className="ds-r">Peças</span><span>Compra Syntech</span><span>Situação</span></div>
           {carregLotes ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
             : lotes.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nenhum lançamento ainda.</div>
             : lotes.map((l, i) => (
               <div key={l.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: HIST_COLS, cursor: "pointer" }} title="Clique pra conferir o que tem neste pedido" onClick={() => abrirDetalhe(l.id)}>
-                <span className="ds-ref">{l.id.slice(0, 8)}</span>
-                <span className="ds-num">{brData(l.criado_em)}</span>
-                <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
-                <span className="ds-ref">{l.syntech_pc_numero ? `PC ${l.syntech_pc_numero}` : "—"}</span>
-                <span>{loteBadge(l.status, l.erro)}</span>
+                <span className="ds-ref" data-t="1">{l.id.slice(0, 8)}</span>
+                <span className="ds-num" data-label="Data">{brData(l.criado_em)}</span>
+                <span className="ds-r ds-num" data-label="Peças" style={{ fontWeight: 700 }}>{l.total_pecas}</span>
+                <span className="ds-ref" data-label="Compra Syntech">{l.syntech_pc_numero ? `PC ${l.syntech_pc_numero}` : "—"}</span>
+                <span data-b="1" data-quebra="1">{loteBadge(l.status, l.erro)}</span>
               </div>
             ))}
         </div>
       ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
         : (
           <>
-            <div className="ds-table">
+            <div className="ds-table ds-m-lista">
               <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: LANC_COLS }}><span className="ds-c" /><span>Origem</span><span>Modelo</span><span className="ds-r">Peças</span><span>Situação</span></div>
               {carregLanc ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
                 : lancOps.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nada aguardando lançamento no momento.</div>
                 : lancOps.map((o, i) => { const marc = selLanc.has(o.id); return (
                   <div key={o.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "")} style={{ gridTemplateColumns: LANC_COLS }}>
                     <span className="ds-c">{o.pronta ? <button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleLanc(o.id)} title="selecionar lote" style={{ width: 20, height: 20 }} /> : <span className="ds-muted" style={{ fontSize: 16 }}>·</span>}</span>
-                    <span className="ds-ref">{o.numero || o.pedido_id.slice(0, 6)}</span>
-                    <span>{o.modelo}</span>
-                    <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{opPecas(o)}</span>
-                    <span>{o.pronta ? <span className="ds-badge ds-tec">Pronta</span> : <span className="ds-badge ds-lib">Em produção</span>}</span>
+                    <span className="ds-ref" data-t="1">{o.numero || o.pedido_id.slice(0, 6)}</span>
+                    <span data-label="Modelo">{o.modelo}</span>
+                    <span className="ds-r ds-num" data-label="Peças" style={{ fontWeight: 700 }}>{opPecas(o)}</span>
+                    <span data-b="1">{o.pronta ? <span className="ds-badge ds-tec">Pronta</span> : <span className="ds-badge ds-lib">Em produção</span>}</span>
                   </div>); })}
             </div>
             {prontasLanc.length > 0 && (

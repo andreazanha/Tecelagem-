@@ -4,8 +4,16 @@
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
+// Este service worker NÃO guarda nada em cache (não há "fetch" aqui): páginas, arquivos e principalmente
+// respostas da API (/api/*: pedidos, valores, dados de clientes) sempre vêm da rede, então nunca sobra
+// arquivo antigo nem informação financeira/sensível guardada no aparelho. Na ativação ainda apagamos
+// qualquer cache que uma versão anterior possa ter deixado.
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (self.caches ? self.caches.keys().then((ks) => Promise.all(ks.map((k) => self.caches.delete(k)))) : Promise.resolve())
+      .catch(() => {})
+      .then(() => self.clients.claim())
+  );
 });
 
 // Push COM payload: o servidor manda título/corpo/URL (JSON). Cai num texto
