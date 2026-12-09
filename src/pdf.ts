@@ -372,9 +372,21 @@ export async function gerarPdfParte(
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
-      T(prodTxt, ix + 10, ry + 14, 10, bld);
-      // composições diferentes no mesmo modelo/cor: mostra a de CADA linha (sem valores financeiros)
-      if (s.comp) T(s.comp, ix + 10 + bld.widthOfTextAtSize(prodTxt, 10) + 8, ry + 14, 8, bld, REDC);
+      // A composição fica logo depois do NOME do produto (Peseira 100% Acrílico 70X250), não depois do tamanho.
+      // Composições diferentes no mesmo modelo/cor: mostra a de CADA linha (sem valores financeiros).
+      const tipoTxt = (s.tipo || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
+      if (s.comp && tipoTxt && prodTxt.startsWith(tipoTxt)) {
+        const resto = prodTxt.slice(tipoTxt.length).trim();
+        let x = ix + 10;
+        T(tipoTxt, x, ry + 14, 10, bld);
+        x += bld.widthOfTextAtSize(tipoTxt, 10) + 6;
+        T(s.comp, x, ry + 14, 8, bld, REDC);
+        x += bld.widthOfTextAtSize(s.comp, 8) + 6;
+        if (resto) T(resto, x, ry + 14, 10, bld);
+      } else {
+        T(prodTxt, ix + 10, ry + 14, 10, bld);
+        if (s.comp) T(s.comp, ix + 10 + bld.widthOfTextAtSize(prodTxt, 10) + 8, ry + 14, 8, bld, REDC);
+      }
       RB(qpx, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Quantidade pedida
       T(`${s.qtd} ${s.qtd === 1 ? "peça" : "peças"}`, qpx + 18, ry + 14, 10, bld, QBLUE);
       RB(cEnv - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2);  // ☐ Enviado
