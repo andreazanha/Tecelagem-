@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperti
 import { api, type CardProducao } from "../api";
 import { getUser, podeFuncao } from "../auth";
 import { basePart, galgaDe, ehRep, ehConsolidada, numCompacto } from "./Quadro";
-import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
@@ -193,7 +193,7 @@ export function PainelAprovacaoTecelagem({ cards, onLiberar, onPrioridade, onRec
     const expl = ehConsolidada(c) || !!c.codigo_pai;
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
-      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl">{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
+      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl">{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
       cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{basePart(c.parte) === "parte-unica" && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parte: <td><span className="tnv-parte">{parteLabel(c)}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
