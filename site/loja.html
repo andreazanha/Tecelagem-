@@ -2033,7 +2033,9 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   function cartQtd(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0);},0); }
   function cartTotal(){ return CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*(Number(i.preco)||0);},0); }
   function atualizarCartN(){ document.getElementById("cartN").textContent=cartQtd(); }
-  function abrirCarrinho(){ renderCarrinho(); document.getElementById("cart").classList.add("show"); document.body.style.overflow="hidden"; atualizarStatusReserva(true); }
+  function abrirCarrinho(){
+    if(!REP_PRAZOS.length){ fetch("/api/loja/prazos").then(function(r){return r.ok?r.json():[];}).then(function(j){ if(Array.isArray(j)&&j.length){ REP_PRAZOS=j; if(document.getElementById("cart").classList.contains("show")) renderCarrinho(); } }).catch(function(){}); }
+    renderCarrinho(); document.getElementById("cart").classList.add("show"); document.body.style.overflow="hidden"; atualizarStatusReserva(true); }
   window.__fecharCart=function(){ document.getElementById("cart").classList.remove("show"); if(!document.getElementById("modal").classList.contains("show")) document.body.style.overflow=""; };
 
   // ===== RESERVA AUTOMÁTICA DE ESTOQUE (Etapa 1) =====
@@ -2484,10 +2486,20 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var med=(it.medida && limpa(d).indexOf(limpa(it.medida))<0) ? it.medida : "";
     return [d, med, it.corNome].filter(Boolean).join(" · ");
   }
+  // PRÉVIA DE JUROS (representante e cliente): o Syntech cobra juros conforme a forma de
+  // pagamento (tabela PRAZO). Aqui só MOSTRAMOS o valor com juros do prazo escolhido; o pedido
+  // enviado continua com o preço de atacado (nada disso muda o que vai ao Syntech).
+  function jurosDoPrazo(cod){
+    if(!cod) return 0;
+    for(var i=0;i<REP_PRAZOS.length;i++){ if(String(REP_PRAZOS[i].codigo)===String(cod)){ var j=Number(REP_PRAZOS[i].juros); return (j>0)?j:0; } }
+    return 0;
+  }
+  function precoComJuros(preco,j){ preco=Number(preco)||0; return j>0 ? Math.round(preco*(1+j/100)*100)/100 : preco; }
   function renderCarrinho(){
+    var jurosCart=jurosDoPrazo(REP_PEDIDO_FORMA);
     var linhas = CART.map(function(it,ix){
       var desc=descCarrinho(it);
-      var sub=(Number(it.qtd)||0)*(Number(it.preco)||0);
+      var sub=(Number(it.qtd)||0)*precoComJuros(it.preco,jurosCart);
       return '<tr>'+
         '<td class="c-prod" title="'+esc(it.nome)+'">'+esc(it.nome)+'</td>'+
         '<td class="c-desc" title="'+esc(desc)+'">'+esc(desc)+'</td>'+
@@ -2501,10 +2513,13 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       : '<div class="cvazio">Seu carrinho está vazio.<br>Escolha um produto e monte seu pedido.</div>';
     var nomeCab = REP_CLIENTE ? (REP_CLIENTE.fantasia||REP_CLIENTE.nome||"") : "";
     var footHTML;
+    var opts='<option value="">Forma de pagamento *</option>'+REP_PRAZOS.map(function(p){ return '<option value="'+esc(p.codigo)+'"'+(String(p.codigo)===String(REP_PEDIDO_FORMA||"")?" selected":"")+'>'+esc(p.descricao||p.codigo)+(Number(p.juros)>0?(' · juros '+String(Number(p.juros)).replace(".",",")+'%'):'')+'</option>'; }).join("");
+    var totalCart=CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*precoComJuros(i.preco,jurosCart);},0);
+    var totHTML='<div class="tot"><span>Total'+(jurosCart>0?' com juros':'')+'</span><b>'+brl(totalCart)+'</b></div>'+
+      (jurosCart>0?'<div style="font-size:11.5px;color:#92400e;background:#fef3c7;border-radius:8px;padding:6px 9px;margin:0 0 7px;line-height:1.35">Prévia: valores com juros de '+String(jurosCart).replace(".",",")+'% desta forma de pagamento.</div>':'');
     if(REP_CLIENTE){
       // Carrinho no modo REPRESENTANTE: forma de pagamento + botões (espera / PDF / enviar à Big).
-      var opts='<option value="">Forma de pagamento *</option>'+REP_PRAZOS.map(function(p){ return '<option value="'+esc(p.codigo)+'"'+(String(p.codigo)===String(REP_PEDIDO_FORMA||"")?" selected":"")+'>'+esc(p.descricao||p.codigo)+'</option>'; }).join("");
-      footHTML='<div class="cfoot"><div class="tot"><span>Total</span><b>'+brl(cartTotal())+'</b></div>'+prorrogaHTML()+
+      footHTML='<div class="cfoot">'+totHTML+prorrogaHTML()+
         (CART.length?(
           '<select id="repForma" class="cad-inp cart-inp" style="width:100%;margin:0 0 7px">'+opts+'</select>'+
           '<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:0 0 7px">Data de entrega <input type="date" id="repEntrega" class="cad-inp cart-inp" min="'+new Date().toISOString().slice(0,10)+'" value="'+esc(REP_PEDIDO_ENT||"")+'" style="flex:1;margin:0"></label>'+
@@ -2520,7 +2535,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
           '<div style="font-size:11px;color:#9aa3af;margin-top:7px;line-height:1.35">O pedido só vai pro Syntech depois que a Big Tricot aprovar.</div>'
         ):'')+'</div>';
     } else {
-      footHTML='<div class="cfoot"><div class="tot"><span>Total</span><b>'+brl(cartTotal())+'</b></div>'+prorrogaHTML()+
+      footHTML='<div class="cfoot">'+totHTML+prorrogaHTML()+
+        ((CART.length&&REP_PRAZOS.length)?('<select id="cliForma" class="cad-inp cart-inp" style="width:100%;box-sizing:border-box;margin:0 0 8px;padding:11px;font-size:15px">'+opts+'</select>'):'')+
         (CART.length?('<label style="display:block;font-size:15px;color:#555;margin:2px 0 8px">Informe o CNPJ da sua loja'+
           '<input id="cnpjInp" type="text" inputmode="numeric" autocomplete="off" placeholder="00.000.000/0000-00" value="'+esc(cnpjSalvo())+'" style="display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:12px;border:1px solid var(--t-borda-forte);border-radius:10px;font-size:16px"></label>'+
           '<div id="cmsg" style="font-size:13px;margin:0 0 8px;min-height:1px;line-height:1.35"></div>'):'')+
@@ -2538,6 +2554,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       '</div><button class="fechar" onclick="__fecharCart()">✕</button></div>'+
       '<div class="itens">'+itens+'</div>'+footHTML;
     var box=document.getElementById("cartPane");
+    var selForma=document.getElementById("repForma")||document.getElementById("cliForma");
+    if(selForma) selForma.onchange=function(){
+      // guarda o que já foi digitado e redesenha para mostrar os valores com o juros do prazo escolhido
+      REP_PEDIDO_FORMA=selForma.value||"";
+      var o=document.getElementById("repObs"); if(o) REP_PEDIDO_OBS=o.value||"";
+      var de=document.getElementById("repEntrega"); if(de) REP_PEDIDO_ENT=de.value||"";
+      var cj=document.getElementById("cnpjInp"); if(cj&&cj.value){ try{ localStorage.setItem("bt_cnpj", cj.value); }catch(e){} }
+      renderCarrinho();
+    };
     box.querySelectorAll(".stepper[data-ix]").forEach(function(st){
       var ix=Number(st.getAttribute("data-ix")); var inp=st.querySelector("input");
       st.querySelectorAll("button").forEach(function(b){ b.onclick=function(){ var prev=clonarCart(); var d=Number(b.getAttribute("data-d")); CART[ix].qtd=Math.max(1,(Number(CART[ix].qtd)||1)+d); salvarCart(); atualizarCartN(); renderCarrinho(); reservarComDesfazer(prev, renderCarrinho); }; });
@@ -2604,6 +2629,11 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     if(msg){ msg.textContent=""; }
     btn.disabled=true; btn.textContent="Enviando…";
     var extra = REP_CLIENTE ? {vendedor:(REP&&REP.nome)||""} : {};
+    // Cliente: leva a forma de pagamento escolhida no carrinho (o representante vê e pode ajustar na conferência).
+    if(!REP_CLIENTE && REP_PEDIDO_FORMA){
+      extra.cod_prazo=REP_PEDIDO_FORMA;
+      for(var zi=0;zi<REP_PRAZOS.length;zi++){ if(String(REP_PRAZOS[zi].codigo)===String(REP_PEDIDO_FORMA)){ extra.forma_desc=REP_PRAZOS[zi].descricao||""; break; } }
+    }
     // Converte o MESMO rascunho (carrinho) do cliente em pedido enviado — não cria duplicado
     // nem reserva em dobro. Se o rascunho sumiu (expirou/limpeza), reenvia sem pedido_id.
     function enviar(usarPid){
