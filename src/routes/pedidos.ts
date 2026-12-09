@@ -25,6 +25,7 @@ import {
   norm,
   resolverModelo,
   tipoDe,
+  tipoDoNome,
   type ItemBase,
   type Catalogo,
 } from "../classificar";
@@ -503,16 +504,6 @@ pedidos.get("/etiquetas", async (c) => {
 // peças distintas forem bipadas. NADA disto é escrito no Syntech.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
-// Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
-function pcTipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta";
-}
 function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim(); }
 function pcKitNome(produto: string): string {
   const p = (produto || "").replace(/^\s*KIT\s+/i, "").trim();
@@ -524,7 +515,7 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
   const nome = (produto || "").toUpperCase();
   const pecas: { tipo: string; tamanho: string }[] = [];
   const mainSize = (tamanho || "").trim();
-  if (mainSize) pecas.push({ tipo: pcTipoPrincipal(mainSize), tamanho: pcFmt(mainSize) });
+  if (mainSize) pecas.push({ tipo: tipoDoNome(produto) || "Peça", tamanho: pcFmt(mainSize) });
   const count = parseInt(nome.match(/\+\s*(\d+)/)?.[1] || "0", 10);
   const almSize = (nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
   const vazio = /\bCAPA\b/.test(nome) || /S\/\s*ENCH/.test(nome) || /\bSEM\s+ENCH/.test(nome);
