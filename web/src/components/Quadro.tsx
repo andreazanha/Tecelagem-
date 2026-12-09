@@ -346,6 +346,14 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     // "agente" = quem AUTENTICOU a ação (PIN do operador). Vai em TODA ação pro servidor registrar
     // quem mexeu — e marcar quando alguém age fora do próprio setor.
     const ag = opInterno || undefined;
+    // Corte › "Cortar selecionadas": corta só as linhas marcadas na janela do pedido.
+    const linhasEscolhidas = (rep as { _linhas?: string[] })._linhas;
+    if (acao === "fazer" && linhasEscolhidas && linhasEscolhidas.length) {
+      api.cortarLinhasProducao(rep.pedido_id, rep.parte, linhasEscolhidas, opInterno || "")
+        .catch((e) => dialog.alerta((e as Error)?.message || "Não foi possível cortar as peças marcadas."))
+        .finally(() => { setAberto(null); recarregar(); });
+      return;
+    }
     if (acao === "fazer") {
       // Em setor por pessoa (Costura/Revisão) o "dono" é a costureira/revisadora; senão, o operador.
       const op = pessoasDeSetor(cfg.setor) ? pessoaDestino || "" : opInterno;

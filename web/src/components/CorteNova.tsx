@@ -61,7 +61,7 @@ const I = {
 const Icon = ({ i, s = 16 }: { i: (s: number) => ReactNode; s?: number }) => <>{i(s)}</>;
 
 /* ── tipos de demonstração (só no modo demo) ─────────────────────────────── */
-type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string; espera?: boolean };
+type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string; espera?: boolean; chave?: string };
 type DemoCard = CardProducao & { _itens?: ItemDemo[]; _reunidos?: { num: string; cli: string }[] };
 
 /* ── simulação (modo demonstração): cobre os estados reais. NUNCA grava. ──── */
@@ -480,6 +480,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
   }
   const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
   const [aba, setAba] = useState(0);
+  const [sel, setSel] = useState<Set<string>>(new Set()); // linhas marcadas para "Cortar selecionadas"
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
   const [pos, setPos] = useState({ x: Math.max(40, (typeof window !== "undefined" ? window.innerWidth : 1280) / 2 - 420), y: 150 });
@@ -516,7 +517,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
       .then((ds) => {
         if (!vivo) return;
         const flat: ItemDemo[] = ds.flatMap((d, i) => (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, espera: !!s.em_espera || (mista && partes[i].status !== "pronto") }))));
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, espera: !!s.em_espera || (mista && partes[i].status !== "pronto"), chave: s.chave }))));
         const d = ds[0];
         setItensReais(flat);
         setLocData(ds.length === 1 && (d.localizacoes && d.localizacoes.length)
@@ -536,10 +537,22 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
   const showLoc = temLocalizacoes(locData?.localizacoes);
   // Pedido com parte já cortada e parte ainda por cortar (lote em espera): a coluna "Situação" mostra qual é qual.
   const showSit = !showLoc && itens.some((x) => x.espera);
+  // Escolher o que cortar: só quando o Corte ainda tem peças aguardando (pedido inteiro aguardando, ou lote que chegou depois).
+  const podeEscolher = !juntas && !card.fatia && !expl && !card.bloqueado && !!onAcao && podeAcao("fazer");
+  const selecionavel = (it: ItemDemo) => podeEscolher && !!it.chave && (showSit ? !!it.espera : stJ === "aguardando");
+  const nSel = itens.filter((it) => selecionavel(it) && sel.has(it.chave as string)).length;
+  const comSel = podeEscolher && itens.some(selecionavel);
+  function alternarLinha(k: string) { setSel((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; }); }
+  function alternarTodas() { const ks = itens.filter(selecionavel).map((it) => it.chave as string); setSel((p) => (ks.every((k) => p.has(k)) ? new Set() : new Set(ks))); }
+  function cortarSelecionadas() {
+    if (!onAcao || !nSel) return;
+    onAcao([{ ...card, _linhas: [...sel].filter((k) => itens.some((it) => it.chave === k && selecionavel(it))) } as unknown as CardProducao], "fazer");
+    onClose();
+  }
   const tabelaProdutos = (
-    <div className={"tnv-ptbl" + (showLoc ? " loc" : showSit ? " sit" : "")}>
-      <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}{showSit && <span>Situação</span>}</div>
-      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}{showSit && <span><span className={"tnv-loc " + (it.espera ? "atras" : "aqui")}>{it.espera ? "Aguardando corte" : "Cortada"}</span></span>}</div>)}
+    <div className={"tnv-ptbl" + (showLoc ? " loc" : showSit ? " sit" : "") + (comSel ? " sel" : "")}>
+      <div className="ph">{comSel && <span><input type="checkbox" title="Marcar todas" checked={nSel > 0 && nSel === itens.filter(selecionavel).length} onChange={alternarTodas} /></span>}<span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}{showSit && <span>Situação</span>}</div>
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}>{comSel && <span>{selecionavel(it) ? <input type="checkbox" checked={sel.has(it.chave as string)} onChange={() => alternarLinha(it.chave as string)} /> : null}</span>}<span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}{showSit && <span><span className={"tnv-loc " + (it.espera ? "atras" : "aqui")}>{it.espera ? "Aguardando corte" : "Cortada"}</span></span>}</div>)}
     </div>
   );
 
@@ -602,7 +615,10 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
         <div className="tnv-win-f">
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
-          {stJ === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
+          {nSel > 0 ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            <button className="tnv-b pri" title="Corta só as peças marcadas; o resto continua aguardando." onClick={cortarSelecionadas}><Icon i={I.play} s={13} />Cortar selecionadas ({nSel})</button>
+          </>) : stJ === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Começa a cortar esta parte." onClick={cortar}><Icon i={I.play} s={13} />Cortar</button>
           </>) : stJ === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
