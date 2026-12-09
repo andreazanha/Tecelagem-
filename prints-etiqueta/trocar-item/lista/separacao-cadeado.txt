@@ -1,0 +1,4 @@
+1 peca bipada: 1/2 exige_bipagem false
+liberar sem bipar: 200 {"ok":true,"liberadas":1,"total":2,"bipados":2,"completo":true}
+enviar COM cadeado: 423 {"error":"pedido_bloqueado","msg":"Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)."}
+enviar sem cadeado: 200 {"ok":true,"desmembrou":false,"conclusaoSuspeita":false,"foraSetor":false}
