@@ -442,6 +442,11 @@ export interface CardProducao {
   parcial_setores?: { setor: string; pecas: number }[]; // onde está o restante
   fatia?: string; // remessa que chegou antes: setor dela (a parte vem como "<parte>@<setor>")
   fatia_aguarda_restante?: number; // 1 = neste setor a remessa espera o restante do pedido
+  // LINHA ÚNICA no Corte: lote que chegou depois da remessa já cortada vem ANEXADO à linha principal (não é mais linha separada).
+  espera_pecas?: number; // peças que ainda não foram cortadas (chegaram depois)
+  espera_status?: string; // "aguardando" | "fazendo"
+  espera_iniciado_em?: string | null;
+  espera_operador?: string | null;
 }
 
 export interface AvisoPedido { id: string; setor: string; texto: string; criado_em?: string }
