@@ -4,7 +4,8 @@ import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
-import { ajustarFaces, ampliar, dimsEtq, CSS_COMPOSICAO, GRUPOS, GRUPOS_ORDEM, htmlEtiquetaComposicao, ITENS_ROTULO, logoPretoBranco, ORIGENS, type ItemKey, type MarcaEtq, type ModeloComp } from "../etiquetaComposicao";
+import { ajustarFaces, ampliar, dimsEtq, CSS_COMPOSICAO, htmlEtiquetaComposicao, logoPretoBranco, PADRAO_FOTO, type DadosEtq, type MarcaEtq, type ModeloComp } from "../etiquetaComposicao";
+import { EditorEtiquetaComposicao } from "../components/EditorEtiquetaComposicao";
 
 // Tamanhos de etiqueta TÉRMICA (rolo) prontos, em mm. O operador escolhe na hora.
 const TERMICA_TAMANHOS: { w: number; h: number }[] = [
@@ -236,7 +237,8 @@ export function ImpressaoEtiquetas() {
   const [marcaPorCliente, setMarcaPorCliente] = useState(true);
   const [limiarSel, setLimiarSel] = useState<number | null>(null);
   const [logos, setLogos] = useState<Record<string, { url: string; w: number; h: number } | null>>({});
-  const [novaMarca, setNovaMarca] = useState<{ id?: string; nome: string; doc: string; cli: string; razao: string; cnpj: string; file: File | null }>({ nome: "", doc: "", cli: "", razao: "", cnpj: "", file: null });
+  const [mcSalvo, setMcSalvo] = useState("");   // modelo como está salvo no servidor (para avisar de alterações não salvas)
+  const [cfgAba, setCfgAba] = useState<"folha" | "comp">("folha");
   const prevComp = useRef<HTMLDivElement | null>(null);
   const [kitInteiro, setKitInteiro] = useState(false); // etiqueta do KIT inteiro (1 por kit) em vez das peças
   const admin = !!getUser()?.admin;                    // só admin mexe na configuração
@@ -258,7 +260,7 @@ export function ImpressaoEtiquetas() {
   }, [prevMax]);
 
   const carregarMarcas = async () => { try { setMarcas(await api.marcasEtiqueta()); } catch { /* ok */ } };
-  useEffect(() => { if (tipoEtq !== "composicao" && !cfgAberta) return; api.composicaoModelo().then((m) => setMc((x) => x ?? m)).catch(() => null); carregarMarcas(); }, [tipoEtq, cfgAberta]);
+  useEffect(() => { if (tipoEtq !== "composicao" && !cfgAberta) return; api.composicaoModelo().then((m) => { setMc((x) => x ?? m); setMcSalvo((v) => v || JSON.stringify(m)); }).catch(() => null); carregarMarcas(); }, [tipoEtq, cfgAberta]);
   useEffect(() => {
     if (!mc) return; let vivo = true;
     (async () => { const nv: Record<string, { url: string; w: number; h: number } | null> = {};
@@ -269,13 +271,17 @@ export function ImpressaoEtiquetas() {
 
   async function salvarModeloComp() {
     if (!mc) return;
-    try { await api.salvarComposicaoModelo(mc); dialog.sucesso("Modelo da etiqueta de composição salvo."); } catch { dialog.erro("Não consegui salvar o modelo."); }
+    try { await api.salvarComposicaoModelo(mc); setMcSalvo(JSON.stringify(mc)); dialog.sucesso("Modelo da etiqueta de composição salvo."); } catch { dialog.erro("Não consegui salvar o modelo."); }
   }
-  async function gravarMarca() {
-    if (!novaMarca.nome.trim()) { dialog.avisar("Dê um nome à marca."); return; }
-    const fd = new FormData(); fd.append("nome", novaMarca.nome); fd.append("cliente_doc", novaMarca.doc); fd.append("cliente_nome", novaMarca.cli); fd.append("fornecedor_razao", novaMarca.razao); fd.append("fornecedor_cnpj", novaMarca.cnpj);
-    if (novaMarca.id) fd.append("id", novaMarca.id); if (novaMarca.file) fd.append("file", novaMarca.file);
-    try { await api.salvarMarcaEtiqueta(fd); setNovaMarca({ nome: "", doc: "", cli: "", razao: "", cnpj: "", file: null }); await carregarMarcas(); } catch { dialog.erro("Não consegui salvar a marca (imagem PNG/JPG até 5 MB)."); }
+  const mcSujo = !!mc && !!mcSalvo && JSON.stringify(mc) !== mcSalvo;
+  async function voltarPadraoFoto() {
+    if (!mc) return;
+    if (!(await dialog.confirmar({ titulo: "Voltar ao padrão da foto?", texto: "Textos, alinhamentos, letras, ordem e símbolos voltam ao da etiqueta atual da Big. Nada é gravado até você salvar.", okLabel: "Voltar ao padrão" }))) return;
+    setMc({ ...PADRAO_FOTO, fornecedor: mc.fornecedor.razao || mc.fornecedor.cnpj ? mc.fornecedor : PADRAO_FOTO.fornecedor });
+  }
+  async function fecharCfg() {
+    if (cfgAba === "comp" && mcSujo && !(await dialog.confirmar({ titulo: "Fechar sem salvar?", texto: "Você mexeu na etiqueta de composição e ainda não salvou. As alterações serão perdidas ao recarregar.", okLabel: "Fechar mesmo assim" }))) return;
+    setCfgAberta(false);
   }
   const todosPresets = [...PRESETS_FIXOS, ...presets];
   function aplicarPreset(nome: string) { const p = todosPresets.find((x) => x.nome === nome); if (p) setCfg({ ...p.cfg }); }
@@ -536,10 +542,10 @@ export function ImpressaoEtiquetas() {
   }
   // ── Composição: marca de cada etiqueta, medida, HTML e impressão ──
   const soDig = (x: string | null | undefined) => String(x || "").replace(/\D/g, "");
-  const marcaDe = (e: Etq): MarcaEtq | undefined => { const sel = marcas.find((m) => m.id === marcaSel); if (marcaPorCliente && e.doc) { const d = soDig(e.doc); const mm = marcas.find((m) => !m.padrao && soDig(m.cliente_doc) === d && d); if (mm) return mm; } return sel; };
+  const marcaDe = (e: DadosEtq & { doc?: string | null }): MarcaEtq | undefined => { const sel = marcas.find((m) => m.id === marcaSel); if (marcaPorCliente && e.doc) { const d = soDig(e.doc); const mm = marcas.find((m) => !m.padrao && soDig(m.cliente_doc) === d && d); if (mm) return mm; } return sel; };
   const medidaOk = !!mc && mc.medida.w > 0 && mc.medida.l > 0;
   const medidaUso = medidaOk && mc ? mc.medida : { w: 25, l: 50, modo: "face" as const }; // sem medida: tamanho de EXEMPLO
-  const htmlComp = (e: Etq, guia: boolean, marcador?: string) => {
+  const htmlComp = (e: DadosEtq & { doc?: string | null }, guia: boolean, marcador?: string) => {
     if (!mc) return "";
     const m = marcaDe(e); const fm = (m && !m.padrao && (m.fornecedor_razao || m.fornecedor_cnpj)) ? { razao: m.fornecedor_razao || "", cnpj: m.fornecedor_cnpj || "" } : mc.fornecedor;
     return htmlEtiquetaComposicao({ composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho }, { modelo: { ...mc, medida: medidaUso }, marcaNome: m?.nome || "Big Tricot", logo: (m && logos[m.id]) || null, fornecedor: fm, medida: { w: medidaUso.w, l: medidaUso.l }, mostrarGuia: guia, marcador });
@@ -547,10 +553,15 @@ export function ImpressaoEtiquetas() {
   function imprimirComposicao(lista: Etq[]) {
     if (!mc || !lista.length) return;
     if (!medidaOk) { dialog.avisar("Falta a medida da etiqueta.", "Informe largura e comprimento (em mm) antes de imprimir."); return; }
-    const L = mc.medida.modo === "face" ? mc.medida.l * 2 : mc.medida.l;
-    const pw = mc.orientacao === 0 ? mc.medida.w : L, ph = mc.orientacao === 0 ? L : mc.medida.w;
-    const body = lista.map((e) => `<div class="pg" style="width:${pw}mm;height:${ph}mm">${htmlComp(e, mc.guia)}</div>`).join("");
-    abrirImpressao(`<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas de composição</title><style>@page { size: ${pw}mm ${ph}mm; margin: 0; } *{box-sizing:border-box} body{margin:0} .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}${CSS_COMPOSICAO}</style></head><body>${body}<script>(${ajustarFaces.toString()})(document);<\/script></body></html>`);
+    const { pw, ph } = dimsEtq(mc, mc.medida);
+    const nc = Math.max(1, Math.min(3, mc.colunas || 1)), gap = 2, pageW = nc * pw + (nc - 1) * gap;
+    let body = "";
+    for (let k = 0; k < lista.length; k += nc) {
+      let linha = "";
+      for (let cI = 0; cI < nc; cI++) { const e = lista[k + cI]; if (e) linha += `<div style="position:absolute;top:0;left:${cI * (pw + gap)}mm">${htmlComp(e, mc.guia)}</div>`; }
+      body += `<div class="pg" style="width:${pageW}mm;height:${ph}mm">${linha}</div>`;
+    }
+    abrirImpressao(`<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas de composição</title><style>@page { size: ${pageW}mm ${ph}mm; margin: 0; } *{box-sizing:border-box} body{margin:0} .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}${CSS_COMPOSICAO}</style></head><body>${body}<script>(${ajustarFaces.toString()})(document);<\/script></body></html>`);
   }
   // Imprime TUDO, respeitando o modo. Na folha usa finalCells (com o "começar na etiqueta nº").
   function imprimir() {
@@ -560,7 +571,7 @@ export function ImpressaoEtiquetas() {
   // TESTE: sai só a primeira linha de etiquetas (na folha, na posição em que a impressão começa). Só imprime: nada é gravado.
   function imprimirTeste() {
     if (!etqs.length) return;
-    if (modoImp === "termica" && tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, 1)); return; }
+    if (modoImp === "termica" && tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, Math.max(1, mc?.colunas || 1))); return; }
     if (modoImp === "termica") { imprimirTermica(etqs.slice(0, Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1)))); return; }
     const i = finalCells.findIndex(Boolean);
     if (i >= 0) imprimirFolha(finalCells.slice(0, (Math.floor(i / cfg.colunas) + 1) * cfg.colunas));
@@ -580,7 +591,7 @@ export function ImpressaoEtiquetas() {
   const fpt = (mult: number) => `${(cfg.fonte * mult * 0.3528 / pag.w * 100).toFixed(3)}cqw`;
 
   // ── Prévia (sempre visível): página atual, zoom, ajustar, maximizar ─────────────────────────────
-  const cols = Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
+  const cols = tipoEtq === "composicao" && mc ? Math.max(1, Math.min(3, mc.colunas || 1)) : Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1));
   const termPageW = cols * termica.w + (cols - 1) * 2; // papel (casa com a impressora, não muda)
   const termGap = 6;                                    // vão visual (igual ao imprimirTermica)
   const termW2 = cols > 1 ? (termPageW - (cols - 1) * termGap) / cols : termica.w;
@@ -659,8 +670,9 @@ export function ImpressaoEtiquetas() {
   );
 
   // Prévia da composição: etiquetas na medida real, ampliadas, com a linha de dobra à vista.
+  const exemplosComp = useMemo(() => { const base: { rotulo: string; e: DadosEtq }[] = []; const vistos = new Set<string>(); for (const e of etqs) { const k = `${e.modelo}|${e.tamanho}|${e.composicao}`; if (vistos.has(k)) continue; vistos.add(k); base.push({ rotulo: `Selecionado: ${e.modelo} ${e.tamanho || ""}`.trim(), e: { composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho } }); if (base.length >= 8) break; } return [...base, { rotulo: "Exemplo: composição curta", e: { composicao: "100% Poliéster", modelo: "Alana", tamanho: "50x50" } }, { rotulo: "Exemplo: composição longa", e: { composicao: "60% Algodão 30% Poliéster 10% Acrílico Elastano Viscose Linho", modelo: "Bali", tamanho: "50x50" } }, { rotulo: "Exemplo: sem composição", e: { composicao: null, modelo: "Teste", tamanho: "40x40" } }]; }, [etqs]);
   const compPrev = mc ? (
-    <div className="et-comp-prev">
+    <div className="et-comp-prev"><style>{CSS_COMPOSICAO}</style>
       {!medidaOk && <div className="et-comp-aviso">Falta informar a medida da etiqueta (largura e comprimento). A prévia usa um tamanho de <b>exemplo</b>.</div>}
       <div className="et-comp-grade" ref={prevComp} dangerouslySetInnerHTML={{ __html: etqs.slice(0, 6).map((e) => ampliar(htmlComp(e, true, medidaOk ? undefined : "EXEMPLO"), dimsEtq({ ...mc, medida: medidaUso }, medidaUso), 2.6)).join("") }} />
       {etqs.length > 6 && <div className="et-comp-mais">Mostrando as 6 primeiras de {etqs.length} etiquetas.</div>}
@@ -755,6 +767,7 @@ export function ImpressaoEtiquetas() {
                       <div className="ds-field"><label>Posição</label>
                         <select value={mc.orientacao} onChange={(e) => setMc({ ...mc, orientacao: Number(e.target.value) === 90 ? 90 : 0 })}><option value={0}>Em pé (faces uma sobre a outra)</option><option value={90}>Deitada (faces lado a lado)</option></select>
                       </div>
+                      <div className="ds-field"><label>Colunas no rolo</label><select value={mc.colunas} onChange={(e) => setMc({ ...mc, colunas: Number(e.target.value) })}><option value={1}>1 coluna</option><option value={2}>2 colunas</option><option value={3}>3 colunas</option></select></div>
                       <label className="et-chk"><input type="checkbox" checked={mc.guia} onChange={(e) => setMc({ ...mc, guia: e.target.checked })} /> Imprimir a linha de dobra</label>
                       {!medidaOk && <div className="et-info"><b>Informe a medida.</b> Sem ela não imprime.</div>}
                     </div>
@@ -925,7 +938,7 @@ export function ImpressaoEtiquetas() {
           <section className={"et-pan et-prev" + (prevMax ? " max" : "")}>
             <div className="et-pan-h">
               <h2>Prévia de impressão</h2>
-              <span className="et-prev-t">{modoImp === "termica" ? `Térmica ${termica.w} × ${termica.h} mm, ${cols} coluna${cols > 1 ? "s" : ""}` : `Folha ${cfg.pagina === "carta" ? "Carta" : "A4"}`}</span>
+              <span className="et-prev-t">{modoImp === "termica" ? (tipoEtq === "composicao" && mc ? `Composição ${medidaOk ? `${mc.medida.w} × ${mc.medida.modo === "face" ? mc.medida.l * 2 : mc.medida.l} mm` : "sem medida"}, ${cols} coluna${cols > 1 ? "s" : ""}` : `Térmica ${termica.w} × ${termica.h} mm, ${cols} coluna${cols > 1 ? "s" : ""}`) : `Folha ${cfg.pagina === "carta" ? "Carta" : "A4"}`}</span>
             </div>
             <div className="et-prev-bar">
               <div className="et-ctl">
@@ -973,9 +986,11 @@ export function ImpressaoEtiquetas() {
 
       {/* Janela: Configurar etiquetas (só administrador). Salva automático; medidas em mm. */}
       {admin && cfgAberta && (
-        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setCfgAberta(false); }}>
-          <div className="ds-pw et-cfgwin" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <div className="ds-pw-t"><span className="ds-pw-tt">Configurar etiquetas</span><button className="ds-pw-x" title="fechar" onClick={() => setCfgAberta(false)}><Ic d={ICON.x} s={14} /></button></div>
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) fecharCfg(); }}>
+          <div className={"ds-pw et-cfgwin" + (cfgAba === "comp" ? " ec-win" : "")} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Configurar etiquetas</span><button className="ds-pw-x" title="fechar" onClick={fecharCfg}><Ic d={ICON.x} s={14} /></button></div>
+            <div className="ds-win-tabs"><button className={"ds-tab" + (cfgAba === "folha" ? " ds-on" : "")} onClick={() => setCfgAba("folha")}>Folha e rolo</button><button className={"ds-tab" + (cfgAba === "comp" ? " ds-on" : "")} onClick={() => setCfgAba("comp")}>Etiqueta de composição</button></div>
+            {cfgAba === "comp" ? (mc ? <EditorEtiquetaComposicao mc={mc} setMc={setMc} sujo={mcSujo} marcas={marcas} marcaSel={marcaSel} setMarcaSel={setMarcaSel} limiarSel={limiarSel} setLimiarSel={setLimiarSel} exemplos={exemplosComp} htmlComp={htmlComp} medidaUso={medidaUso} medidaOk={medidaOk} onSalvar={salvarModeloComp} onPadrao={voltarPadraoFoto} onTeste={(e) => imprimirComposicao([{ cliente: "", modelo: e.modelo, tamanho: e.tamanho, cor: null, composicao: e.composicao, ref: null }])} onFechar={fecharCfg} carregarMarcas={carregarMarcas} /> : <div className="ds-pw-b">Carregando…</div>) : (<>
             <div className="ds-pw-sub">Só administrador · medidas em milímetros · as alterações são salvas automaticamente.</div>
             <div className="ds-pw-b et-cfgb">
               <div className="et-grp"><div className="et-grp-t">Modelo e folha</div>
@@ -1047,51 +1062,9 @@ export function ImpressaoEtiquetas() {
                   </div>
                 </div>
               </div>
-              {mc && (
-                <div className="et-grp"><div className="et-grp-t">Etiqueta de composição (costurar na peça)</div>
-                  <div className="et-grid3">
-                    {(Object.keys(ITENS_ROTULO) as ItemKey[]).map((k) => (
-                      <div key={k} className="ds-field"><label className="et-chk"><input type="checkbox" checked={mc.linhas[k]} onChange={(e) => setMc({ ...mc, linhas: { ...mc.linhas, [k]: e.target.checked } })} /> {ITENS_ROTULO[k]}</label>
-                        <select value={mc.faces[k]} disabled={mc.espelhar} onChange={(e) => setMc({ ...mc, faces: { ...mc.faces, [k]: e.target.value as "externa" | "interna" } })}><option value="externa">Face de fora</option><option value="interna">Face de dentro</option></select></div>
-                    ))}
-                    <label className="et-chk" style={{ gridColumn: "span 3" }}><input type="checkbox" checked={mc.espelhar} onChange={(e) => setMc({ ...mc, espelhar: e.target.checked })} /> Repetir o mesmo conteúdo nas duas pontas da fita (como a etiqueta atual). Desligado: cada item vai na face escolhida.</label>
-                    {GRUPOS.map((g) => (
-                      <div key={g.id} className="ds-field"><label>Símbolo — {g.nome}</label>
-                        <select value={mc.simbolos[g.id]} onChange={(e) => setMc({ ...mc, simbolos: { ...mc.simbolos, [g.id]: e.target.value } })}>{g.opcoes.map((o) => <option key={o.id} value={o.id}>{o.nome}</option>)}</select></div>
-                    ))}
-                    <div className="ds-field"><label>Texto antes do CNPJ</label><input value={mc.produzidoPor} onChange={(e) => setMc({ ...mc, produzidoPor: e.target.value })} /></div>
-                    <div className="ds-field"><label>Razão social (fornecedor)</label><input value={mc.fornecedor.razao} onChange={(e) => setMc({ ...mc, fornecedor: { ...mc.fornecedor, razao: e.target.value } })} /></div>
-                    <div className="ds-field"><label>CNPJ (fornecedor)</label><input value={mc.fornecedor.cnpj} onChange={(e) => setMc({ ...mc, fornecedor: { ...mc.fornecedor, cnpj: e.target.value.replace(/\D/g, "").slice(0, 14) } })} /></div>
-                    <div className="ds-field"><label>Origem</label><select value={mc.origem} onChange={(e) => setMc({ ...mc, origem: e.target.value })}>{ORIGENS.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>
-                    <div className="ds-field"><label>Mostrar no texto do modelo</label><select value={mc.modeloTexto} onChange={(e) => setMc({ ...mc, modeloTexto: e.target.value as "tamanho" | "modelo_tamanho" })}><option value="tamanho">Só o tamanho</option><option value="modelo_tamanho">Modelo e tamanho</option></select></div>
-                    <div className="ds-field"><label>Dobra (% do comprimento)</label><input type="number" min={20} max={80} value={mc.dobra} onChange={(e) => setMc({ ...mc, dobra: Number(e.target.value) || 50 })} /></div>
-                    <div className="ds-field"><label>Margem de costura (mm)</label><input type="number" min={0} max={20} step={0.5} value={mc.costura} onChange={(e) => setMc({ ...mc, costura: Number(e.target.value) || 0 })} /></div>
-                    <div className="ds-field"><label>Corte do logo Big Tricot (P&B)</label><input type="number" min={30} max={250} value={mc.limiar} onChange={(e) => setMc({ ...mc, limiar: Number(e.target.value) || 140 })} /></div>
-                    <div className="ds-field" style={{ gridColumn: "span 3" }}><label>Texto de cuidados (opcional)</label><textarea rows={2} value={mc.cuidados} onChange={(e) => setMc({ ...mc, cuidados: e.target.value })} /></div>
-                  </div>
-                  <div style={{ marginTop: 8 }}><button className="ds-btn ds-pri" onClick={salvarModeloComp}>Salvar modelo da composição</button></div>
-                  <div className="et-grp-t" style={{ marginTop: 14 }}>Marcas de etiqueta (logos)</div>
-                  <div className="et-marcas">
-                    {marcas.map((m) => (
-                      <div key={m.id} className="et-preset"><span>{m.nome}{m.padrao ? " (fixa)" : m.cliente_nome ? " · " + m.cliente_nome : ""}</span>
-                        {!m.padrao && <><button className="ds-btn ds-sm ds-sec" onClick={() => setNovaMarca({ id: m.id, nome: m.nome, doc: m.cliente_doc || "", cli: m.cliente_nome || "", razao: m.fornecedor_razao || "", cnpj: m.fornecedor_cnpj || "", file: null })}>Editar</button>
-                        <button className="ds-btn ds-sm ds-sec" onClick={async () => { if (await dialog.confirmar({ titulo: "Excluir a marca " + m.nome + "?", texto: "O logo some desta lista.", okLabel: "Excluir" })) { await api.excluirMarcaEtiqueta(m.id); carregarMarcas(); } }}>Excluir</button></>}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="et-grid3" style={{ marginTop: 8 }}>
-                    <div className="ds-field"><label>Nome da marca</label><input value={novaMarca.nome} onChange={(e) => setNovaMarca({ ...novaMarca, nome: e.target.value })} /></div>
-                    <div className="ds-field"><label>Cliente (CNPJ, p/ sugerir)</label><input value={novaMarca.doc} onChange={(e) => setNovaMarca({ ...novaMarca, doc: e.target.value })} /></div>
-                    <div className="ds-field"><label>Nome do cliente</label><input value={novaMarca.cli} onChange={(e) => setNovaMarca({ ...novaMarca, cli: e.target.value })} /></div>
-                    <div className="ds-field"><label>Razão social (se diferente)</label><input value={novaMarca.razao} onChange={(e) => setNovaMarca({ ...novaMarca, razao: e.target.value })} /></div>
-                    <div className="ds-field"><label>CNPJ (se diferente)</label><input value={novaMarca.cnpj} onChange={(e) => setNovaMarca({ ...novaMarca, cnpj: e.target.value })} /></div>
-                    <div className="ds-field"><label>Logo (PNG/JPG até 5 MB)</label><input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setNovaMarca({ ...novaMarca, file: e.target.files?.[0] || null })} /></div>
-                  </div>
-                  <button className="ds-btn ds-sec" onClick={gravarMarca}>{novaMarca.id ? "Salvar marca" : "Cadastrar marca"}</button>
-                </div>
-              )}
             </div>
             <div className="ds-df"><button className="ds-btn ds-pri" onClick={() => setCfgAberta(false)}>Concluir</button></div>
+            </>)}
           </div>
         </div>
       )}
