@@ -113,17 +113,6 @@ function cap(s: string): string {
 function fmtMedida(s: string): string {
   return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim();
 }
-// Tipo da peça principal pela largura (mesma regra da produção, classificar.ts):
-// ≤75 cm → Peseira; acima → Manta; pequena (≤60×60) → Almofada. Aceita medida
-// em metros (n < 10 vira cm, ex.: 2,20 → 220).
-function tipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta"; // até 100 cm de largura = Peseira (90×200 também); Manta só acima de 100
-}
 // Peças de um kit = 1 principal (peseira/manta, tamanho no campo tamanho) +
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
 // marcado com "CAPA" ou "S/ ENCHIMENTO" (sem enchimento) → "Capa"; kit CHEIO
@@ -145,7 +134,7 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
     if (pecas.length) return pecas;
   }
   const mainSize = (tamanho || "").trim();
-  if (mainSize) pecas.push({ tipo: tipoPrincipal(mainSize), tamanho: fmtMedida(mainSize) });
+  if (mainSize) pecas.push({ tipo: "Peça", /* sem receita nem composição no cadastro: tipo desconhecido (nunca pela medida) */ tamanho: fmtMedida(mainSize) });
   // "+2- 55X35" = 2 peças. "+ 55X35" / "+ 50X50" (sem hífen) é só a MEDIDA: o kit da Big leva sempre 2.
   const almSize = (nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
   const count = parseInt(nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1] || (almSize ? "2" : "0"), 10);
@@ -213,7 +202,7 @@ function fileirasDe(lista: ItComp[]) {
   }
   return out;
 }
-type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean; doc?: string | null };
+type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean; doc?: string | null; tipo?: string | null };
 // Linhas de etiqueta de vários pedidos, em lotes (o banco limita quantos números cabem numa consulta).
 async function buscarEtiquetas(ids: string[]): Promise<Row[]> {
   const lotes: string[][] = [];
@@ -494,10 +483,11 @@ export function ImpressaoEtiquetas() {
                 out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
           }
         } else {
-          // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
+          // ED/KT AVULSO (sem receita de kit): título = nome do MODELO; o TIPO é o do CADASTRO (vem do servidor, função central tipoDe).
+          // Só se o cadastro não trouxer tipo (nome sem PESEIRA/MANTA/…) cai na medida: sinal de cadastro a corrigir.
           const avulsoEdKt = /^(KT|ED)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
-          const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          const subEtq = avulsoEdKt ? `${r.tipo && r.tipo !== "Kit" ? r.tipo + " " : ""}${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
         }

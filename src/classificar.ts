@@ -80,18 +80,11 @@ export function modeloDe(produto: string): string {
 
 // Tipo do produto a partir do prefixo do nome (PES→Peseira, MAN→Manta, ALM→Almofada, CAPA, KIT).
 // Importante: peseira e almofada do MESMO modelo são produtos diferentes e NÃO podem se misturar.
-// Se não houver prefixo, infere pelo TAMANHO padrão (peseira 70x2.50, almofada 50x50, capa 45x45,
-// manta 90x2.00 / 1.20x1.80).
-const TAMANHO_PADRAO: Record<string, string> = {
-  "70X250": "Peseira",
-  "50X50": "Almofada",
-  "45X45": "Capa",
-  "90X200": "Manta",
-  "120X180": "Manta",
-};
+// REGRA ÚNICA (dez/2026, decisão do André): o TIPO vem SEMPRE do cadastro (nome do produto no Syntech).
+// NENHUMA interpretação por MEDIDA. Sem tipo no nome => "" (cadastro a regularizar; ver docs/AUDITORIA-TIPO-PRODUTO.md).
 // Ficha de produção: produto no formato "TRICOT PESEIRA 70X2.60 CM ..." (o Syntech manda o tamanho só como "UN").
 // Sem isso, peseira e almofada da mesma cor caíam numa linha só ("UN — 45 peças"). Só vale para a ficha.
-function tipoDoNome(produto: string): string {
+export function tipoDoNome(produto: string): string {
   const m = (produto || "").toUpperCase().match(/(?:^|[^A-Z])(PESEIRA|MANTA|ALMOFADA|ALM|CAPA)(?![A-Z])/);
   if (!m) return "";
   return m[1] === "PESEIRA" ? "Peseira" : m[1] === "MANTA" ? "Manta" : m[1] === "CAPA" ? "Capa" : "Almofada";
@@ -112,11 +105,8 @@ export function tipoDe(produto: string, tamanho?: string | null): string {
     if (t === "CAPA") return "Capa";
     if (t === "KIT") return "Kit";
   }
-  if (tamanho) {
-    const t = tamanho.toUpperCase().replace(/[^0-9X]/g, "");
-    if (TAMANHO_PADRAO[t]) return TAMANHO_PADRAO[t];
-  }
-  return "";
+  void tamanho; // mantido só por compatibilidade das chamadas: a medida NÃO define tipo
+  return tipoDoNome(produto);
 }
 
 // Siglas de PRONTA ENTREGA que aparecem no CÓDIGO (ref) do produto (ex.: "OP1093", "OM-200").
@@ -139,26 +129,11 @@ export function ehKit(it: ItemBase, cat?: Catalogo): boolean {
   return false;
 }
 
-// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura) — regra da FICHA DE PRODUÇÃO (corte 75). A etiqueta usa o corte de 100 (pedidos.ts).
-function tipoPorMedida(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
-  if (!m) return "";
-  const cm = (x: string) => {
-    const n = parseFloat(x.replace(",", "."));
-    return n < 10 ? Math.round(n * 100) : Math.round(n);
-  };
-  const W = cm(m[1]);
-  const H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  if (W <= 75) return "Peseira";
-  return "Manta";
-}
-
 // Composição do kit lida do NOME do ERP: "KIT ASPEN +2- 55X35 C/ ENCHIMENTO" + tamanho da peça
 // principal (ex.: 70X2.50) → "Peseira 70X2.50 + 2 Almofada 55X35 c/ ench.".
 function composicaoKit(produto: string, tamanho: string, ref = ""): string {
   const nome = (produto || "").toUpperCase();
-  const main = tipoPorMedida(tamanho) || "Peça";
+  const main = tipoDoNome(produto) || "Peça"; // tipo do cadastro (nome), nunca pela medida
   let label = `${main} ${tamanho}`.trim();
   // "+2- 55X35" → 2 peças; "+ 55X35" (sem hífen) NÃO é quantidade, é a medida.
   const count = nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1];
@@ -395,9 +370,9 @@ export interface RomaneioCostura {
 // Quantas peças de cada família UM kit (de reposição) gera (sem multiplicar pela qtd).
 function pecasDoKit(produto: string, tamanho: string): { pm: number; ac: number } {
   const nome = (produto || "").toUpperCase();
-  let mainTam = (tamanho || "").trim();
-  if (!mainTam) mainTam = nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "";
-  const main = tipoPorMedida(mainTam.replace(/\s+/g, ""));
+  void tamanho; // a medida não define o tipo
+  // Peça principal do kit: tipo do cadastro (nome). Sem tipo no nome, o kit conta como peseira/manta (a principal).
+  const main = tipoDoNome(produto) || "Manta";
   let pm = 0,
     ac = 0;
   if (main === "Manta" || main === "Peseira") pm += 1;

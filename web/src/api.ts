@@ -1275,7 +1275,7 @@ export const api = {
   },
   // Etiquetas (impressão A4) de um ou mais pedidos — só itens de produção.
   etiquetasPedidos: (ids: string[]) =>
-    fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number; doc?: string | null }[]>(r)),
+    fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number; doc?: string | null; tipo?: string | null }[]>(r)),
   // O endereço do logo exige o crachá (Authorization); <img src> e fetch cru da tela NÃO levam o token e davam 401 (logo quebrado).
   // Por isso baixamos o arquivo aqui, com o token, e entregamos um endereço blob: que a tela e a impressão leem sem login.
   marcasEtiqueta: async () => {
