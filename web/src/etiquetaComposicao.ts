@@ -102,7 +102,21 @@ export async function logoPretoBranco(src: string | Blob, limiar: number, largur
     const px = cx.getImageData(0, 0, w, h); const d = px.data;
     const ct = Math.max(-100, Math.min(100, opc.contraste || 0)); const fc = (259 * (ct + 255)) / (255 * (259 - ct));
     const lumDe = (i: number) => { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; return ct ? Math.max(0, Math.min(255, (l - 128) * fc + 128)) : l; };
-    for (let i = 0; i < d.length; i += 4) { const v = d[i + 3] >= 128 && lumDe(i) < limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    // Descobre o que é TINTA e o que é FUNDO (o logo pode vir escuro sobre branco, claro sobre transparente ou claro sobre escuro):
+    // - com fundo transparente: a tinta é tudo o que é opaco (logo claro/branco vira preto; logo escuro respeita o limiar);
+    // - sem transparência: o fundo é a cor das bordas; fundo escuro inverte (tinta = o que é mais claro).
+    let transp = 0, op = 0, somaOp = 0;
+    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 40) transp++; else if (d[i + 3] > 200) { op++; somaOp += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; } }
+    const comTransp = transp / (d.length / 4) > 0.05;
+    const logoClaro = op > 0 && somaOp / op > 170;
+    let fundoEscuro = false;
+    if (!comTransp) { let sb = 0, nb = 0; const bd = (x: number, y: number) => { const i = (y * w + x) * 4; sb += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; nb++; }; for (let x = 0; x < w; x++) { bd(x, 0); bd(x, h - 1); } for (let y = 0; y < h; y++) { bd(0, y); bd(w - 1, y); } fundoEscuro = sb / nb < 110; }
+    for (let i = 0; i < d.length; i += 4) {
+      let tinta: boolean;
+      if (comTransp) tinta = d[i + 3] >= 128 && (logoClaro || lumDe(i) < limiar);
+      else tinta = fundoEscuro ? lumDe(i) > 255 - limiar : lumDe(i) < limiar;
+      const v = tinta ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    }
     cx.putImageData(px, 0, 0);
     if (typeof fonte !== "string") URL.revokeObjectURL(url);
     return { url: cv.toDataURL("image/png"), w, h };
