@@ -2,20 +2,32 @@
 // Syntech (composição) e do modelo salvo pelo administrador; nada é inventado. Símbolos de conservação NM ISO 3758
 // desenhados em SVG próprio (traço preto, sem biblioteca externa) para sair nítido em impressora térmica de 1 bit.
 
-export type ItemKey = "marca" | "fornecedor" | "origem" | "composicao" | "simbolos" | "cuidados" | "modelo";
+export type BlocoId = "logo" | "produzido" | "razao" | "cnpj" | "composicao" | "tamanho" | "simbolos" | "origem" | "cuidados";
+export type BlocoCfg = { on: boolean; face: "externa" | "interna"; align: "e" | "c" | "d"; fs: number; neg: boolean; caixa: "alta" | "baixa" | "normal"; antes: number; depois: number; texto: string; fmt: "tamanho" | "modelo_tamanho"; larg: number };
 export type GrupoSimbolo = "lavagem" | "alvejamento" | "secagem" | "secagem2" | "passadoria" | "profissional";
 export type ModeloComp = {
-  linhas: Record<ItemKey, boolean>;
-  faces: Record<ItemKey, "externa" | "interna">;
-  simbolos: Record<GrupoSimbolo, string>;
-  cuidados: string; origem: string; fornecedor: { razao: string; cnpj: string }; produzidoPor: string; espelhar: boolean; modeloTexto: "tamanho" | "modelo_tamanho";
-  medida: { w: number; l: number; modo: "face" | "fita" }; orientacao: 0 | 90; dobra: number; costura: number; guia: boolean; limiar: number;
+  blocos: Record<BlocoId, BlocoCfg>; ordem: BlocoId[]; fonte: "condensada" | "normal" | "serifa";
+  simbolos: Record<GrupoSimbolo, string>; espelhar: boolean; fornecedor: { razao: string; cnpj: string };
+  medida: { w: number; l: number; modo: "face" | "fita" }; colunas: number; orientacao: 0 | 90; dobra: number; costura: number; guia: boolean; limiar: number;
 };
 export type MarcaEtq = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; cliente_nome: string | null; logo: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null };
 
-export const ITENS_ROTULO: Record<ItemKey, string> = {
-  marca: "Marca (logotipo)", fornecedor: "Fornecedor (razão social e CNPJ)", origem: "Origem (Indústria Brasileira)",
-  composicao: "Composição do fio", simbolos: "Símbolos de conservação", cuidados: "Texto de cuidados", modelo: "Modelo e tamanho",
+export const BLOCOS: BlocoId[] = ["logo", "produzido", "razao", "cnpj", "composicao", "tamanho", "simbolos", "cuidados", "origem"];
+export const BLOCO_ROTULO: Record<BlocoId, string> = {
+  logo: "Logo da marca", produzido: "Texto \"Produzido por\"", razao: "Razão social", cnpj: "CNPJ", composicao: "Composição do fio",
+  tamanho: "Tamanho", simbolos: "Símbolos de cuidado", cuidados: "Texto de cuidados", origem: "Origem (Feito no Brasil)",
+};
+const B0 = { on: true, face: "externa", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 } as BlocoCfg;
+/** Padrão = etiqueta atual da Big Tricot (foto). O botão "Voltar ao padrão da foto" restaura isto (mantém a medida e o fornecedor). */
+export const PADRAO_FOTO: ModeloComp = {
+  blocos: {
+    logo: { ...B0 }, produzido: { ...B0, neg: true, caixa: "alta", texto: "PRODUZIDO POR:" }, razao: { ...B0 }, cnpj: { ...B0, texto: "CNPJ:" },
+    composicao: { ...B0, neg: true, caixa: "alta" }, tamanho: { ...B0, face: "interna", neg: true, caixa: "alta" }, simbolos: { ...B0, face: "interna" },
+    origem: { ...B0, face: "interna", caixa: "alta", texto: "Feito no Brasil" }, cuidados: { ...B0, face: "interna", on: false },
+  },
+  ordem: [...BLOCOS], fonte: "condensada", espelhar: true,
+  simbolos: { lavagem: "mao", alvejamento: "sim", secagem: "nao", secagem2: "varal", passadoria: "nao", profissional: "nao" },
+  fornecedor: { razao: "", cnpj: "37177019000118" }, medida: { w: 32, l: 75, modo: "fita" }, colunas: 1, orientacao: 0, dobra: 50, costura: 2, guia: false, limiar: 140,
 };
 export const ORIGENS = ["Indústria Brasileira", "Fabricado no Brasil", "Feito no Brasil"];
 export const GRUPOS: { id: GrupoSimbolo; nome: string; opcoes: { id: string; nome: string }[] }[] = [
@@ -99,19 +111,26 @@ export const cnpjBonito = (d: string) => { const x = d.replace(/\D/g, ""); retur
 /** Tamanho da PÁGINA impressa (mm) para a medida e a orientação escolhidas. */
 export function paginaEtq(medida: { w: number; l: number }, orientacao: 0 | 90) { return orientacao === 90 ? { pw: medida.w, ph: medida.l } : { pw: medida.l, ph: medida.w }; }
 
-function bloco(k: ItemKey, e: DadosEtq, o: OpcoesRender): string {
-  const m = o.modelo;
-  if (!m.linhas[k]) return "";
-  if (k === "marca") return o.logo ? `<img class="logo" src="${o.logo.url}" alt="${esc(o.marcaNome)}" data-r="${o.logo.w / o.logo.h}" style="height:9mm;width:${(9 * o.logo.w / o.logo.h).toFixed(2)}mm"/>` : `<div class="t b">${esc(o.marcaNome)}</div>`;
-  if (k === "fornecedor") { const r = o.fornecedor.razao.trim(), c = cnpjBonito(o.fornecedor.cnpj), pp = m.produzidoPor.trim(); if (!r && !c) return ""; return (pp ? `<div class="t s b nw">${esc(pp)}</div>` : "") + (r ? `<div class="t s nw">${esc(r)}</div>` : "") + (c ? `<div class="t s nw">CNPJ:${esc(c)}</div>` : ""); }
-  if (k === "origem") return m.origem ? `<div class="t s">${esc(m.origem.toUpperCase())}</div>` : "";
-  if (k === "composicao") return e.composicao ? `<div class="t c">${esc(e.composicao.toUpperCase())}</div>` : "";
-  if (k === "modelo") { const t = (m.modeloTexto === "modelo_tamanho" ? [e.modelo, e.tamanho] : [e.tamanho || e.modelo]).filter(Boolean).join(" · "); return t ? `<div class="t s">${esc(t.toUpperCase())}</div>` : ""; }
-  if (k === "cuidados") return m.cuidados.trim() ? `<div class="t s">${esc(m.cuidados.trim()).replace(/\n/g, "<br>")}</div>` : "";
+const REL: Record<BlocoId, number> = { logo: 1, produzido: 0.9, razao: 0.9, cnpj: 0.9, composicao: 1.05, tamanho: 0.9, simbolos: 1, origem: 0.9, cuidados: 0.9 };
+const ALINHA = { e: "left", c: "center", d: "right" } as const;
+const CJ = { e: "flex-start", c: "center", d: "flex-end" } as const;
+function bloco(k: BlocoId, e: DadosEtq, o: OpcoesRender): string {
+  const m = o.modelo, c = m.blocos[k];
+  if (!c || !c.on) return "";
+  const mg = `margin-top:${c.antes}mm;margin-bottom:${c.depois}mm;`;
+  const cx = (t: string) => (c.caixa === "alta" ? t.toUpperCase() : c.caixa === "baixa" ? t.toLowerCase() : t);
+  const txt = (t: string, nw: boolean) => { const v = cx(t).trim(); if (!v) return ""; return `<div class="t b${nw ? " nw" : ""}" data-b="${k}"${c.fs > 0 ? " data-fix=\"1\"" : ""} style="${mg}text-align:${ALINHA[c.align]};font-size:${c.fs > 0 ? c.fs + "pt" : REL[k] + "em"};font-weight:${c.neg ? 800 : 400}">${esc(v).replace(/\n/g, "<br>")}</div>`; };
+  if (k === "logo") return o.logo ? `<img class="logo" data-b="logo" src="${o.logo.url}" alt="${esc(o.marcaNome)}" data-r="${o.logo.w / o.logo.h}" data-l="${c.larg}" style="${mg}align-self:${CJ[c.align]};width:${c.larg}%;aspect-ratio:${o.logo.w}/${o.logo.h}"/>` : txt(o.marcaNome, true);
+  if (k === "produzido") return txt(c.texto, true);
+  if (k === "razao") { const r = o.fornecedor.razao.trim(); return r ? txt((c.texto ? c.texto + " " : "") + r, true) : ""; }
+  if (k === "cnpj") { const n = cnpjBonito(o.fornecedor.cnpj); return n ? txt(c.texto + n, true) : ""; }
+  if (k === "composicao") return e.composicao ? txt((c.texto ? c.texto + " " : "") + e.composicao, false) : "";
+  if (k === "tamanho") { const t = (c.fmt === "modelo_tamanho" ? [e.modelo, e.tamanho] : [e.tamanho || e.modelo]).filter(Boolean).join(" · "); return t ? txt((c.texto ? c.texto + " " : "") + t, true) : ""; }
+  if (k === "cuidados") return txt(c.texto, false);
+  if (k === "origem") return txt(c.texto, true);
   const sy = GRUPOS_ORDEM.map((g) => svgSimbolo(g, m.simbolos[g], "var(--sm)")).filter(Boolean).join("");
-  return sy ? `<div class="sy">${sy}</div>` : "";
+  return sy ? `<div class="sy" data-b="simbolos" style="${mg}justify-content:${CJ[c.align]}">${sy}</div>` : "";
 }
-const ORDEM: ItemKey[] = ["marca", "fornecedor", "composicao", "modelo", "simbolos", "cuidados", "origem"];
 
 /** Tamanho (mm) da página de UMA etiqueta para o modelo e a medida. */
 export function dimsEtq(m: ModeloComp, medida: { w: number; l: number }) { const L = m.medida.modo === "face" ? medida.l * 2 : medida.l; return m.orientacao === 0 ? { pw: medida.w, ph: L } : { pw: L, ph: medida.w }; }
@@ -128,20 +147,22 @@ export function htmlEtiquetaComposicao(e: DadosEtq, o: OpcoesRender): string {
   const f1 = L * (m.dobra / 100), f2 = L - f1;
   const cs = Math.max(0, m.costura), gap = 0.8, lat = 1.0;
   const face = (qual: "externa" | "interna", ini: number, tam: number, padIni: number, padFim: number) => {
-    const itens = ORDEM.filter((k) => m.espelhar || m.faces[k] === qual).map((k) => bloco(k, e, o)).filter(Boolean).join("");
+    const itens = m.ordem.filter((k) => m.espelhar || m.blocos[k].face === qual).map((k) => bloco(k, e, o)).filter(Boolean).join("");
     const pos = vert ? `top:${ini}mm;left:0;height:${tam}mm;width:100%;padding:${padIni}mm ${lat}mm ${padFim}mm ${lat}mm` : `left:${ini}mm;top:0;width:${tam}mm;height:100%;padding:${lat}mm ${padFim}mm ${lat}mm ${padIni}mm`;
     return `<div class="face" style="${pos}"><div class="fit">${itens}</div></div>`;
   };
   const linha = vert ? `top:${f1}mm;left:0;right:0;border-top:.25mm dashed #000` : `left:${f1}mm;top:0;bottom:0;border-left:.25mm dashed #000`;
-  return `<div class="pgc" style="width:${pw}mm;height:${ph}mm"><div class="cx" style="width:${pw}mm;height:${ph}mm">${face("externa", 0, f1, cs, gap)}${face("interna", f1, f2, gap, cs)}<div class="dobra${o.mostrarGuia ? "" : " so-prev"}" style="${linha}"></div>${o.marcador ? `<div class="marc">${esc(o.marcador)}</div>` : ""}</div></div>`;
+  return `<div class="pgc" style="width:${pw}mm;height:${ph}mm"><div class="cx f-${m.fonte}" style="width:${pw}mm;height:${ph}mm">${face("externa", 0, f1, cs, gap)}${face("interna", f1, f2, gap, cs)}<div class="dobra${o.mostrarGuia ? "" : " so-prev"}" style="${linha}"></div>${o.marcador ? `<div class="marc">${esc(o.marcador)}</div>` : ""}</div></div>`;
 }
 export const CSS_COMPOSICAO = `.pgc{position:relative;overflow:hidden;background:#fff}
-.cx{position:relative;overflow:hidden;font-family:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Arial,Helvetica,sans-serif;font-stretch:condensed;color:#000;background:#fff;--sm:4.6mm}
-.face{position:absolute;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center}
-.fit{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5mm;width:100%;font-size:7.5pt;font-weight:700;line-height:1.1}
+.cx{position:relative;overflow:hidden;color:#000;background:#fff;--sm:4.6mm;font-family:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Arial,Helvetica,sans-serif;font-stretch:condensed}
+.cx.f-normal{font-family:Arial,Helvetica,sans-serif;font-stretch:normal}
+.cx.f-serifa{font-family:Georgia,"Times New Roman",Times,serif;font-stretch:normal}
+.face{position:absolute;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.fit{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:.5mm;width:100%;font-size:7.5pt;line-height:1.1}
 .logo{display:block;max-width:100%;object-fit:contain;image-rendering:pixelated}
-.t{width:100%;word-break:break-word}.t.b{font-weight:800}.t.s{font-size:.9em}.nw{white-space:nowrap}.t.c{font-weight:800;font-size:1.05em}
-.sy{display:flex;flex-wrap:nowrap;gap:.3mm;justify-content:center;align-items:center}.sm{width:var(--sm);height:var(--sm);display:block;flex:0 0 auto}
+.t{width:100%;word-break:break-word}.nw{white-space:nowrap}
+.sy{display:flex;flex-wrap:nowrap;gap:.3mm;align-items:center}.sm{width:var(--sm);height:var(--sm);display:block;flex:0 0 auto}
 .dobra{position:absolute;width:0}
 .marc{position:absolute;right:.6mm;top:.3mm;font-size:5pt;font-weight:800;color:#000;background:#fff;border:.2mm solid #000;padding:0 .6mm;z-index:3}
 @media print{.so-prev{display:none}.marc{display:none}}`;
@@ -154,11 +175,11 @@ export function ajustarFaces(raiz: ParentNode) {
     const syOk = () => fis.every((fi) => Array.from(fi.querySelectorAll<HTMLElement>(".sy")).every((h) => !h.firstElementChild || parseFloat(getComputedStyle(h.firstElementChild as Element).width) * h.children.length + (h.children.length - 1) * 1.2 <= (h.parentElement as HTMLElement).clientWidth + 1));
     const altOk = () => faces.every((f, i) => { const c = getComputedStyle(f); const ks = Array.from(fis[i].children) as HTMLElement[]; const alt = ks.reduce((t, k) => t + k.offsetHeight, 0) + Math.max(0, ks.length - 1) * 2; return alt <= f.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) + 1; });
     const larOk = () => fis.every((fi) => Array.from(fi.querySelectorAll<HTMLElement>(".t")).every((t) => t.scrollWidth <= t.clientWidth + 1));
-    let sm = 4.6, fsz = 7.5, lg = 9, g = 0, g2 = 0, g3 = 0;
-    const apply = () => { cx.style.setProperty("--sm", sm + "mm"); fis.forEach((fi) => (fi.style.fontSize = fsz + "pt")); cx.querySelectorAll<HTMLElement>(".logo").forEach((i) => { i.style.height = lg + "mm"; i.style.width = (lg * Number(i.dataset.r || 1)).toFixed(2) + "mm"; }); };
+    let sm = 4.6, fsz = 7.5, lg = 1, g = 0, g2 = 0, g3 = 0;
+    const apply = () => { cx.style.setProperty("--sm", sm + "mm"); fis.forEach((fi) => (fi.style.fontSize = fsz + "pt")); cx.querySelectorAll<HTMLElement>(".logo").forEach((i) => { const w = ((i.parentElement as HTMLElement).clientWidth * Number(i.dataset.l || 55)) / 100 * lg; i.style.width = w.toFixed(1) + "px"; i.style.height = (w / Number(i.dataset.r || 1)).toFixed(1) + "px"; }); };
     apply();
     while (!syOk() && sm > 2.2 && g++ < 80) { sm -= 0.1; apply(); }       // 1º os símbolos (largura da face)
     while ((!larOk() || !altOk()) && fsz > 3.2 && g2++ < 160) { fsz -= 0.2; if (!altOk() && sm > 2.4) sm -= 0.1; apply(); } // 2º o texto
-    while (!altOk() && lg > 2 && g3++ < 240) { lg -= 0.5; apply(); }      // último recurso: o logo encolhe (nunca corta nem distorce)
+    while (!altOk() && lg > 0.2 && g3++ < 240) { lg -= 0.04; apply(); }      // último recurso: o logo encolhe (nunca corta nem distorce)
   });
 }

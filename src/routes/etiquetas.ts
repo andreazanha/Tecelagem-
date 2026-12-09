@@ -151,7 +151,7 @@ etiquetas.delete("/marcas/:id", async (c) => {
 // Modelo da etiqueta de composição (costurar na peça, DOBRADA em duas faces): o que imprime, em qual face, símbolos de
 // conservação (NM ISO 3758), fornecedor, origem, medida livre em mm, dobra e margem de costura. Só admin grava.
 // NADA é inventado: fornecedor, cuidados e medida começam vazios/zerados e o que está vazio simplesmente não imprime.
-const ITENS = ["marca", "fornecedor", "origem", "composicao", "simbolos", "cuidados", "modelo"] as const;
+const BLOCOS = ["logo", "produzido", "razao", "cnpj", "composicao", "tamanho", "simbolos", "origem", "cuidados"] as const;
 const SIMBOLOS: Record<string, string[]> = {
   lavagem: ["", "nao", "mao", "m30", "m40", "m60", "d30", "dd30"],
   alvejamento: ["", "nao", "sim", "nao_cloro"],
@@ -160,23 +160,58 @@ const SIMBOLOS: Record<string, string[]> = {
   passadoria: ["", "nao", "baixa", "media", "alta"],
   profissional: ["", "nao", "P", "F"],
 };
-const ORIGENS = ["Indústria Brasileira", "Fabricado no Brasil", "Feito no Brasil"];
-const FACE_PADRAO: Record<string, "externa" | "interna"> = { marca: "externa", fornecedor: "externa", origem: "externa", composicao: "interna", simbolos: "interna", cuidados: "interna", modelo: "interna" };
+// Padrão = etiqueta atual da Big (foto). Cada bloco: ligado, face (quando as faces são diferentes), alinhamento, tamanho da letra
+// (0 = automático, reduz para caber), negrito, caixa, espaços antes/depois (mm), texto/rótulo, formato do tamanho e largura do logo (%).
+const PADRAO_BLOCO: Record<string, Record<string, unknown>> = {
+  logo: { on: true, face: "externa", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+  produzido: { on: true, face: "externa", align: "c", fs: 0, neg: true, caixa: "alta", antes: 0, depois: 0, texto: "PRODUZIDO POR:", fmt: "tamanho", larg: 55 },
+  razao: { on: true, face: "externa", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+  cnpj: { on: true, face: "externa", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "CNPJ:", fmt: "tamanho", larg: 55 },
+  composicao: { on: true, face: "externa", align: "c", fs: 0, neg: true, caixa: "alta", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+  tamanho: { on: true, face: "interna", align: "c", fs: 0, neg: true, caixa: "alta", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+  simbolos: { on: true, face: "interna", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+  origem: { on: true, face: "interna", align: "c", fs: 0, neg: false, caixa: "alta", antes: 0, depois: 0, texto: "Feito no Brasil", fmt: "tamanho", larg: 55 },
+  cuidados: { on: false, face: "interna", align: "c", fs: 0, neg: false, caixa: "normal", antes: 0, depois: 0, texto: "", fmt: "tamanho", larg: 55 },
+};
+const LEGADO: Record<string, string> = { logo: "marca", produzido: "fornecedor", razao: "fornecedor", cnpj: "fornecedor", composicao: "composicao", tamanho: "modelo", simbolos: "simbolos", origem: "origem", cuidados: "cuidados" };
+const num = (x: unknown, mn: number, mx: number, d: number) => { const n = Number(x); return Number.isFinite(n) ? Math.min(mx, Math.max(mn, n)) : d; };
 function modeloLimpo(b: Record<string, unknown>) {
-  const l = (b.linhas || {}) as Record<string, unknown>, f = (b.faces || {}) as Record<string, unknown>, sm = (b.simbolos || {}) as Record<string, unknown>;
-  const m = (b.medida || {}) as Record<string, unknown>, fo = (b.fornecedor || {}) as Record<string, unknown>;
-  const num = (x: unknown, mn: number, mx: number, d: number) => { const n = Number(x); return Number.isFinite(n) ? Math.min(mx, Math.max(mn, n)) : d; };
+  const f = (b.faces || {}) as Record<string, unknown>, sm = (b.simbolos || {}) as Record<string, unknown>, l = (b.linhas || {}) as Record<string, unknown>;
+  const m = (b.medida || {}) as Record<string, unknown>, fo = (b.fornecedor || {}) as Record<string, unknown>, bl = (b.blocos || {}) as Record<string, Record<string, unknown>>;
+  const blocos: Record<string, Record<string, unknown>> = {};
+  for (const id of BLOCOS) {
+    const d = PADRAO_BLOCO[id], x = bl[id] || {}, lg = LEGADO[id];
+    const face = x.face === "externa" || x.face === "interna" ? x.face : (f[lg] === "externa" || f[lg] === "interna" ? f[lg] : d.face);
+    let texto = x.texto !== undefined ? String(x.texto) : String(d.texto);
+    let fmt = x.fmt === "modelo_tamanho" ? "modelo_tamanho" : (x.fmt === "tamanho" ? "tamanho" : "tamanho");
+    // Modelo antigo (sem blocos): aproveita os campos soltos.
+    if (!bl[id]) {
+      if (id === "produzido" && b.produzidoPor !== undefined) texto = String(b.produzidoPor);
+      if (id === "origem" && b.origem !== undefined) texto = String(b.origem);
+      if (id === "cuidados" && b.cuidados !== undefined) texto = String(b.cuidados);
+      if (id === "tamanho" && b.modeloTexto === "modelo_tamanho") fmt = "modelo_tamanho";
+    }
+    blocos[id] = {
+      on: x.on !== undefined ? x.on !== false : (bl[id] ? d.on : (l[lg] !== undefined ? l[lg] !== false && (id !== "cuidados" || String(texto).trim() !== "") : d.on)),
+      face,
+      align: ["e", "c", "d"].includes(String(x.align)) ? x.align : "c",
+      fs: Number(x.fs) > 0 ? Math.round(num(x.fs, 3, 30, 0) * 10) / 10 : 0,
+      neg: x.neg !== undefined ? x.neg === true : d.neg,
+      caixa: ["alta", "baixa", "normal"].includes(String(x.caixa)) ? x.caixa : d.caixa,
+      antes: Math.round(num(x.antes, 0, 15, 0) * 10) / 10, depois: Math.round(num(x.depois, 0, 15, 0) * 10) / 10,
+      texto: texto.slice(0, 600), fmt, larg: Math.round(num(x.larg, 10, 100, 55)),
+    };
+  }
+  const ordemIn = Array.isArray(b.ordem) ? (b.ordem as unknown[]).map(String).filter((k) => (BLOCOS as readonly string[]).includes(k)) : [];
+  const ordem = [...new Set([...ordemIn, ...BLOCOS])];
   return {
-    linhas: Object.fromEntries(ITENS.map((k) => [k, l[k] !== false])),
-    faces: Object.fromEntries(ITENS.map((k) => [k, f[k] === "externa" || f[k] === "interna" ? f[k] : FACE_PADRAO[k]])),
-    simbolos: Object.fromEntries(Object.keys(SIMBOLOS).map((g) => [g, SIMBOLOS[g].includes(String(sm[g] ?? "")) ? String(sm[g] ?? "") : ""])),
-    cuidados: String(b.cuidados ?? "").slice(0, 600),
-    produzidoPor: String(b.produzidoPor ?? "").slice(0, 40),
+    blocos, ordem,
+    fonte: ["condensada", "normal", "serifa"].includes(String(b.fonte)) ? b.fonte : "condensada",
     espelhar: b.espelhar !== false,
-    modeloTexto: b.modeloTexto === "modelo_tamanho" ? "modelo_tamanho" : "tamanho",
-    origem: ORIGENS.includes(String(b.origem)) ? String(b.origem) : ORIGENS[0],
+    simbolos: Object.fromEntries(Object.keys(SIMBOLOS).map((g) => [g, SIMBOLOS[g].includes(String(sm[g] ?? "")) ? String(sm[g] ?? "") : ""])),
     fornecedor: { razao: String(fo.razao ?? "").slice(0, 120), cnpj: soDig(fo.cnpj).slice(0, 14) },
     medida: { w: num(m.w, 0, 300, 0), l: num(m.l, 0, 600, 0), modo: m.modo === "fita" ? "fita" : "face" },
+    colunas: Math.round(num(b.colunas, 1, 3, 1)),
     orientacao: Number(b.orientacao) === 90 ? 90 : 0,
     dobra: num(b.dobra, 20, 80, 50),
     costura: num(b.costura, 0, 20, 3),
