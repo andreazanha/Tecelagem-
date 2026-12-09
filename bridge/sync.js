@@ -1373,12 +1373,25 @@ async function gravarUmPedido(db, p) {
 }
 
 // ── Fase S: espelha a tabela PRAZO (formas de pagamento) do Syntech ───────────
+let prazoColunasLogadas = false;
 async function rodadaPrazos(db) {
   const base = CONFIG.api.base.replace(/\/+$/, "");
   let prazos = [];
   try {
-    const rs = await query(db, "SELECT CODIGO, DESCRICAO FROM PRAZO ORDER BY CODIGO");
-    prazos = (rs || []).map((r) => ({ codigo: String(r.CODIGO ?? "").trim(), descricao: String(r.DESCRICAO ?? "").trim() })).filter((p) => p.codigo);
+    // SOMENTE LEITURA. Lê a tabela inteira para achar a coluna do juros (o nome exato não
+    // está na documentação do Syntech: procura a coluna cujo nome contém "JURO").
+    const rs = await query(db, "SELECT * FROM PRAZO ORDER BY CODIGO");
+    const colJuros = rs && rs[0] ? Object.keys(rs[0]).find((k) => /JURO/i.test(k)) : null;
+    if (rs && rs[0] && !prazoColunasLogadas) {
+      prazoColunasLogadas = true;
+      log(`prazos: colunas da tabela PRAZO = ${Object.keys(rs[0]).join(", ")}${colJuros ? ` (juros em ${colJuros})` : " (NÃO achei coluna de juros)"}`);
+    }
+    const num = (v) => { if (v == null || String(v).trim() === "") return null; const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
+    prazos = (rs || []).map((r) => ({
+      codigo: String(r.CODIGO ?? "").trim(),
+      descricao: String(r.DESCRICAO ?? "").trim(),
+      juros: colJuros ? num(r[colJuros]) : null,
+    })).filter((p) => p.codigo);
   } catch (e) { log("! prazos: não li a tabela PRAZO —", e.message); return; }
   if (!prazos.length) return;
   try {

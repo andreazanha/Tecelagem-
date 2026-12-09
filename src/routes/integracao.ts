@@ -4409,7 +4409,7 @@ integracao.post("/cliente-erp-erro", async (c) => {
 // A ponte espelha a tabela PRAZO do Syntech (formas de pagamento) pro nosso D1.
 integracao.post("/prazos", async (c) => {
   if (!tokenOk(c)) return c.json({ error: "nao_autorizado" }, 401);
-  const b = await c.req.json().catch(() => ({})) as { prazos?: { codigo?: unknown; descricao?: unknown }[] };
+  const b = await c.req.json().catch(() => ({})) as { prazos?: { codigo?: unknown; descricao?: unknown; juros?: unknown }[] };
   const lista = Array.isArray(b.prazos) ? b.prazos : [];
   if (!lista.length) return c.json({ ok: true, gravados: 0 });
   const stmts: D1PreparedStatement[] = [];
@@ -4417,9 +4417,9 @@ integracao.post("/prazos", async (c) => {
     const cod = String(p.codigo ?? "").trim();
     if (!cod) continue;
     stmts.push(c.env.DB.prepare(
-      "INSERT INTO erp_prazos (codigo, descricao, atualizado_em) VALUES (?, ?, datetime('now')) " +
-      "ON CONFLICT(codigo) DO UPDATE SET descricao=excluded.descricao, atualizado_em=datetime('now')"
-    ).bind(cod, String(p.descricao ?? "").trim() || null));
+      "INSERT INTO erp_prazos (codigo, descricao, juros, atualizado_em) VALUES (?, ?, ?, datetime('now')) " +
+      "ON CONFLICT(codigo) DO UPDATE SET descricao=excluded.descricao, juros=COALESCE(excluded.juros, erp_prazos.juros), atualizado_em=datetime('now')"
+    ).bind(cod, String(p.descricao ?? "").trim() || null, (p.juros == null || p.juros === "" || !Number.isFinite(Number(p.juros))) ? null : Number(p.juros)));
   }
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ ok: true, gravados: stmts.length });
