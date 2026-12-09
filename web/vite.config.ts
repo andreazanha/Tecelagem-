@@ -8,7 +8,7 @@ export default defineConfig({
   build: { outDir: "dist", emptyOutDir: true },
   server: {
     proxy: {
-      "/api": "http://localhost:8787",
+      "/api": process.env.API_URL || "http://localhost:8787",
     },
   },
 });
