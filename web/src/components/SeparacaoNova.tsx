@@ -10,6 +10,8 @@
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao, type PreparaEntradaOp } from "../api";
 import { dialog } from "../ds/dialog";
+import { TrocarItem } from "./TrocarItem";
+import { getUser, podeTrocarItem } from "../auth";
 import {
   type Acao, type QuadroCfg, podeAcao,
   basePart, ehRep, ehConsolidada,
@@ -425,6 +427,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
 
   const [itens, setItens] = useState<ItemRow[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [recItens, setRecItens] = useState(0);
   const [locData, setLocData] = useState<{ aqui: string; localizacoes: Loc[]; total: number } | null>(null);
   useEffect(() => {
     let vivo = true; setCarregando(true);
@@ -440,7 +443,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
       .catch(() => { if (vivo) { setItens([]); setLocData(null); } })
       .finally(() => { if (vivo) setCarregando(false); });
     return () => { vivo = false; };
-  }, [card.pedido_id, card.parte]);
+  }, [card.pedido_id, card.parte, recItens]);
 
   const cat = catDe(card);
   const n = expl && !card.op ? "Explosão " + (card.codigo_pai || "") : numDe(card);
@@ -494,6 +497,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregando ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
+          {abas[aba] === "Produtos / Itens" && podeTrocarItem(getUser()) && <TrocarItem pedidoId={card.pedido_id} numero={numDe(card)} onTrocou={() => { setRecItens((v) => v + 1); onRecarregar?.(); }} />}
         </div>
         <div className="tnv-win-f">
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />

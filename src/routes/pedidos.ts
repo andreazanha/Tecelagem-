@@ -53,7 +53,7 @@ function enderecoLinha(
   const rua = [cli.endereco, cli.numero].map((s) => (s || "").trim()).filter(Boolean).join(", ");
   return [rua, (cli.complemento || "").trim(), (cli.bairro || "").trim()].filter(Boolean).join(" - ");
 }
-async function catalogos(env: Env): Promise<Catalogo> {
+export async function catalogos(env: Env): Promise<Catalogo> {
   // Os 12 modelos base da Parte 1 entram sempre; o catálogo do banco (tela de Cadastros)
   // sobrescreve parte/composição/código. O código (ref) permite casar o modelo pela grade.
   const m = await env.DB.prepare(
@@ -548,16 +548,16 @@ type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; r
 //  • SEPARAÇÃO bipa o que SAI DO ESTOQUE: o KIT inteiro (1 unidade) + cada AVULSA.
 //  • EXPEDIÇÃO bipa cada PEÇA física (kit explodido em peseira/almofadas + avulsas).
 // Kit → 1 'kit' (separação) + N 'peca' (expedição). Avulsa → 1 'peca' (as duas fases).
-async function unidadesEsperadas(env: Env, pedidoId: string) {
+export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverride?: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }[]) {
   const ped = await env.DB.prepare(
     "SELECT id, numero_erp, cliente_nome FROM pedidos WHERE id = ?"
   ).bind(pedidoId).first<{ id: string; numero_erp: string | null; cliente_nome: string | null }>();
   if (!ped) return null;
-  const { results } = await env.DB.prepare(
+  const results = itensOverride || (await env.DB.prepare(
     `SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit
        FROM pedido_itens WHERE pedido_id = ? AND qtd > 0
       ORDER BY COALESCE(kit,0), produto, tamanho, cor_grade`
-  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>();
+  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>()).results;
   const unidades: Unidade[] = [];
   let kitN = 0;
   const kits = await consumoDosKits(env);
@@ -900,6 +900,29 @@ pedidos.post("/", async (c) => {
 });
 
 // EDITA um pedido (datas, cliente, observação, itens) e atualiza os cards.
+// Atualiza as PEÇAS/resumo dos cards de produção já existentes (sem mover de setor) a partir dos itens atuais do pedido.
+export async function atualizarPecasDosCards(env: Env, id: string): Promise<void> {
+  const { results: itensNovos } = await env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
+  )
+    .bind(id)
+    .all<ItemBase>();
+  const cl = classificar(itensNovos, await catalogos(env));
+  const upd = (parte: string, blocos: ReturnType<typeof classificar>["kits"]) =>
+    env.DB.prepare("UPDATE producao SET pecas = ?, resumo = ? WHERE pedido_id = ? AND parte = ?")
+      .bind(blocos.reduce((s, x) => s + x.total, 0), `${blocos.length} modelo(s)`, id, parte)
+      .run();
+  if (cl.modo === "unica") await upd("parte-unica", cl.parteUnica!);
+  else {
+    await upd("parte-1", cl.parte1!);
+    await upd("parte-2", cl.parte2!);
+  }
+  if (cl.temKit) {
+    const sep = await env.DB.prepare("SELECT 1 FROM producao WHERE pedido_id = ? AND parte = 'pronta-entrega-sep'").bind(id).first();
+    if (!sep) await upd("pronta-entrega", cl.kits);
+  }
+}
+
 pedidos.put("/:id", async (c) => {
   const g = await exigirFuncao(c, "pedido.editar"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
@@ -948,27 +971,7 @@ pedidos.put("/:id", async (c) => {
   // com o consumo novo (ambos idempotentes/atômicos). Não trava a edição se falhar.
   try { await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }); await baixarPorPedido(c.env, id, await consumoDoPedido(c.env, id), { id: g.u.id, nome: g.u.nome }); } catch { /* ajusta depois */ }
 
-  // Atualiza as PEÇAS dos cards já existentes (sem mover de setor). Se mudou itens
-  // que alteram o split do kit, o ideal é Gerar PDFs de novo (refaz tudo).
-  const { results: itensNovos } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
-  )
-    .bind(id)
-    .all<ItemBase>();
-  const cl = classificar(itensNovos, await catalogos(c.env));
-  const upd = (parte: string, blocos: ReturnType<typeof classificar>["kits"]) =>
-    c.env.DB.prepare("UPDATE producao SET pecas = ?, resumo = ? WHERE pedido_id = ? AND parte = ?")
-      .bind(blocos.reduce((s, x) => s + x.total, 0), `${blocos.length} modelo(s)`, id, parte)
-      .run();
-  if (cl.modo === "unica") await upd("parte-unica", cl.parteUnica!);
-  else {
-    await upd("parte-1", cl.parte1!);
-    await upd("parte-2", cl.parte2!);
-  }
-  if (cl.temKit) {
-    const sep = await c.env.DB.prepare("SELECT 1 FROM producao WHERE pedido_id = ? AND parte = 'pronta-entrega-sep'").bind(id).first();
-    if (!sep) await upd("pronta-entrega", cl.kits);
-  }
+  await atualizarPecasDosCards(c.env, id);
   return c.json({ ok: true });
 });
 
