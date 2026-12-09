@@ -297,6 +297,7 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 - **Subagentes:** só com benefício claro (trabalho independente e longo). Nunca dois sobre os mesmos arquivos. Acompanhe: se não houver progresso real, pare.
 - **Worktrees:** apague a do PR já publicado; nunca trabalhe em cópia desatualizada (`git fetch` antes).
 - **Ferramenta de comando:** barras invertidas (`\s`, `\d`) somem em comando de shell/heredoc — para editar código com regex use a ferramenta Edit/Write (ou `String.fromCharCode(92)`), e confira o diff.
+- **Pasta de trabalho pronta (dependências já instaladas):** use uma pasta/worktree com `npm ci` feito UMA vez (raiz e `web/`); não reinstale a cada pedido. Antes de começar: `git fetch origin` e parta de `origin/claude/rolagem-fase-architecture-s47d3e` (já houve cópia 136 commits atrasada). Verificação rápida da tela: `cd web && npm run check` (1ª vez ~68 s, depois ~12 s). Servidor: `npx tsc --noEmit` (~26 s).
 - **Consulta SQL nova:** texto entre aspas ('peca'), nunca solto; teste a rota depois de publicar.
 
 
