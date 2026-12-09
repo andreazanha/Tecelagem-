@@ -213,7 +213,7 @@ function fileirasDe(lista: ItComp[]) {
   }
   return out;
 }
-type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean; doc?: string | null };
+type Row = { pedido: string | null; pedido_id: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: boolean; doc?: string | null; tipo?: string | null };
 // Linhas de etiqueta de vários pedidos, em lotes (o banco limita quantos números cabem numa consulta).
 async function buscarEtiquetas(ids: string[]): Promise<Row[]> {
   const lotes: string[][] = [];
@@ -494,10 +494,11 @@ export function ImpressaoEtiquetas() {
                 out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
           }
         } else {
-          // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
+          // ED/KT AVULSO (sem receita de kit): título = nome do MODELO; o TIPO é o do CADASTRO (vem do servidor, função central tipoDe).
+          // Só se o cadastro não trouxer tipo (nome sem PESEIRA/MANTA/…) cai na medida: sinal de cadastro a corrigir.
           const avulsoEdKt = /^(KT|ED)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
-          const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          const subEtq = avulsoEdKt ? `${r.tipo && r.tipo !== "Kit" ? r.tipo : tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
         }

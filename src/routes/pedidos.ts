@@ -24,6 +24,7 @@ import {
   romaneioTassel, tabelaDeTasseis,
   norm,
   resolverModelo,
+  tipoDe,
   type ItemBase,
   type Catalogo,
 } from "../classificar";
@@ -488,7 +489,9 @@ pedidos.get("/etiquetas", async (c) => {
     const syn = doSyntech.get(String(r.ref || "").trim().toUpperCase());
     // KT/ED SEM receita de kit é peça AVULSA do estoque (ex.: ED1058-P): etiqueta com o nome do produto, nunca "Kit …"
     const kit = (r as unknown as { kit?: number }).kit && ehKtEd(r.ref) && !temReceita(kitsRec, r.ref) ? 0 : (r as unknown as { kit?: number }).kit;
-    return { ...r, kit, composicao: formatarComposicao(syn ?? r.composicao) || null };
+    // TIPO do cadastro (nome Syntech) pela função central: a etiqueta não decide por medida.
+    const tipo = tipoDe(String((r as unknown as { modelo?: string }).modelo || ""), null) || null;
+    return { ...r, kit, tipo, composicao: formatarComposicao(syn ?? r.composicao) || null };
   }));
 });
 
@@ -584,7 +587,8 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
           unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
       }
     } else {
-      const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
+      // Tipo do CADASTRO (nome Syntech) pela função central; nunca pela medida.
+      const tipo = tipoDe(it.produto || "", null) || (it.produto || "").trim().split(/\s+/)[0] || "Peça";
       for (let u = 0; u < q; u++)
         unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo });
     }
