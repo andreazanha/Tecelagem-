@@ -1,6 +1,7 @@
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
+import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
@@ -153,6 +154,11 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
   const almTipo = vazio ? "Capa" : "Almofada";
   if (almSize && count) for (let i = 0; i < count; i++) pecas.push({ tipo: almTipo, tamanho: fmtMedida(almSize) });
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: fmtMedida(mainSize) }];
+}
+// Etiqueta de EXPEDIÇÃO com código único: layout sem corte (linhas com altura fixa em mm + fonte ajustada por medição).
+function etqPecaHtml(e: Etq, w: number, h: number): string {
+  const tipoTam = e.kit ? (e.tamanho || "—") : (descLinhaTermica(e.ref, e.tamanho).texto || "—");
+  return etiquetaPecaHtml({ nome: e.kit ? e.modelo : modeloLinha(e.modelo), tipoTam, cor: e.cor || "—", cliente: e.cliente || "", codigo: e.codigo || "" }, w, h);
 }
 function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra = true): string {
   const comp = e.composicao ? ` · ${e.composicao}` : "";
@@ -608,7 +614,7 @@ export function ImpressaoEtiquetas() {
       let rowHtml = "";
       for (let c = 0; c < cols; c++) {
         const e = lista[i + c]; if (!e) continue;
-        rowHtml += `<div class="et" style="left:${c * (w2 + gap)}mm;top:0;width:${w2}mm;height:${h}mm">${conteudoEt(e, true, tipoEtq === "costura", tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:"))}</div>`;
+        rowHtml += `<div class="et" style="left:${c * (w2 + gap)}mm;top:0;width:${w2}mm;height:${h}mm">${tipoEtq === "expedicao" && e.codigo && !String(e.pid || "").startsWith("pdf:") ? etqPecaHtml(e, w2, h) : conteudoEt(e, true, tipoEtq === "costura", tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:"))}</div>`;
       }
       body += `<div class="pg" style="width:${pageW}mm;height:${h}mm">${rowHtml}</div>`;
     }
@@ -779,7 +785,8 @@ export function ImpressaoEtiquetas() {
             const comC = tipoEtq === "costura"; const compTxt = comC && e.composicao ? <span style={{ fontWeight: 400 }}> · {e.composicao}</span> : null; const verBarra = tipoEtq === "expedicao" && !String(e.pid || "").startsWith("pdf:");
             return (
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-                {verBarra && e.codigo ? <div style={{ fontSize: tfpt(1.55), fontWeight: 900, lineHeight: 1, color: "#000" }}>{e.codigo}</div> : null}
+                {verBarra && e.codigo ? <svg viewBox={`0 0 ${(termW2 * 3.7795).toFixed(1)} ${(termica.h * 3.7795).toFixed(1)}`} style={{ width: "100%", height: "100%", display: "block" }}><foreignObject x="0" y="0" width="100%" height="100%"><div dangerouslySetInnerHTML={{ __html: `<div style="padding:1.4mm 2.2mm;width:${termW2}mm;height:${termica.h}mm;box-sizing:border-box">${etqPecaHtml(e, termW2, termica.h)}</div>` }} /></foreignObject></svg> : null}
+                {!(verBarra && e.codigo) && <>
                 <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
                 {e.kit
                   ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
@@ -787,6 +794,7 @@ export function ImpressaoEtiquetas() {
                 <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
                 {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
                 {verBarra && (e.codigo || e.ref) ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.codigo || e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
+                </>}
               </div>
             );
           })}
