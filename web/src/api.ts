@@ -1264,7 +1264,15 @@ export const api = {
   // Etiquetas (impressão A4) de um ou mais pedidos — só itens de produção.
   etiquetasPedidos: (ids: string[]) =>
     fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number; doc?: string | null }[]>(r)),
-  marcasEtiqueta: () => fetch("/api/etiquetas/marcas").then((r) => j<import("./etiquetaComposicao").MarcaEtq[]>(r)),
+  // O endereço do logo exige o crachá (Authorization); <img src> e fetch cru da tela NÃO levam o token e davam 401 (logo quebrado).
+  // Por isso baixamos o arquivo aqui, com o token, e entregamos um endereço blob: que a tela e a impressão leem sem login.
+  marcasEtiqueta: async () => {
+    const lista = await fetch("/api/etiquetas/marcas").then((r) => j<import("./etiquetaComposicao").MarcaEtq[]>(r));
+    return Promise.all(lista.map(async (m) => {
+      if (!m.logo || !m.logo.startsWith("/api/")) return m;
+      try { const r = await fetch(m.logo, { cache: "no-store" }); if (!r.ok) return { ...m, logo: null }; return { ...m, logo: URL.createObjectURL(await r.blob()) }; } catch { return { ...m, logo: null }; }
+    }));
+  },
   salvarMarcaEtiqueta: (fd: FormData) => fetch("/api/etiquetas/marcas", { method: "POST", body: fd }).then((r) => j<{ ok: boolean }>(r)),
   excluirMarcaEtiqueta: (id: string) => fetch("/api/etiquetas/marcas/" + encodeURIComponent(id), { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   modelosEtiqueta: () => fetch("/api/etiquetas/modelos").then((r) => j<import("./etiquetaDoc").ModeloSalvo[]>(r)),
