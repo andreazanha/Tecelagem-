@@ -290,7 +290,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     } catch (e) {
       // Mostra a mensagem do backend (ex.: trava da revisão "falta revisar Parte 2").
       const m = (e as Error)?.message || "";
-      alert(m && m.length < 240 ? m : "Não foi possível atualizar o card. Tente novamente.");
+      dialog.alerta(m && m.length < 240 ? m : "Não foi possível atualizar o card. Tente novamente.");
     } finally {
       setAberto(null);
       recarregar();
@@ -300,13 +300,13 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
 
   // Desmembra uma OP consolidada em um card por pedido de origem.
   async function desmembrar(c: CardProducao) {
-    if (!confirm(`Desmembrar os pedidos de explosão ${c.codigo_pai || ""} em um card separado por pedido (${c.numero_erp || ""})?`)) return;
+    if (!(await dialog.confirmarTexto(`Desmembrar os pedidos de explosão ${c.codigo_pai || ""} em um card separado por pedido (${c.numero_erp || ""})?`))) return;
     try {
       const r = await api.desmembrarProducao(c.pedido_id, c.parte);
       recarregar();
-      if (r.criados) alert(`Explosão desmembrada em ${r.criados} cards.`);
+      if (r.criados) dialog.alerta(`Explosão desmembrada em ${r.criados} cards.`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -315,15 +315,15 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   async function retirarPedido(c: CardProducao) {
     const nums = (c.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean);
     const lista = nums.join(", ");
-    const origem = (prompt(`Retirar qual pedido da explosão ${c.codigo_pai || ""}?\nPedidos: ${lista}\n\nDigite o NÚMERO do pedido inteiro a retirar:`, nums[0] || "") || "").trim();
+    const origem = ((await dialog.perguntar(`Retirar qual pedido da explosão ${c.codigo_pai || ""}?\nPedidos: ${lista}\n\nDigite o NÚMERO do pedido inteiro a retirar:`, nums[0] || "")) || "").trim();
     if (!origem) return;
-    if (nums.length && !nums.includes(origem)) { alert(`O pedido ${origem} não está nesta explosão (${lista}).`); return; }
+    if (nums.length && !nums.includes(origem)) { dialog.alerta(`O pedido ${origem} não está nesta explosão (${lista}).`); return; }
     try {
       const r = await api.retirarPedidoExplosao(c.pedido_id, origem);
       recarregar();
-      alert(`Pedido ${origem} retirado da explosão — segue individual até o Corte. (${r.criados || 0} parte(s))`);
+      dialog.alerta(`Pedido ${origem} retirado da explosão — segue individual até o Corte. (${r.criados || 0} parte(s))`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -331,7 +331,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   function acaoCard(cards: CardProducao[], acao: Acao) {
     // Rede de segurança: mesmo que algum botão apareça, sem permissão a ação não segue (o backend
     // também recusa). Admin / usuário não configurado (legado) passam normalmente.
-    if (!podeAcao(acao)) { alert("Você não tem permissão para esta ação."); return; }
+    if (!podeAcao(acao)) { dialog.alerta("Você não tem permissão para esta ação."); return; }
     // Ao INICIAR: se o PCP deixou aviso(s) pra este setor, mostra o popup no meio da tela ANTES.
     if (acao === "fazer") {
       const avisos = [...new Set(cards.flatMap((c) => String(c.aviso || "").split("\n")).map((s) => s.trim()).filter(Boolean))];
@@ -422,7 +422,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   function pausarCard(c: CardProducao) { setPausaCard(c); }
   async function retomarCard(c: CardProducao) {
     try { const r = await api.retomarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
     finally { recarregar(); }
   }
 
@@ -2081,7 +2081,7 @@ function CardModal({
       setEditCli(null);
       onRecarregar?.();
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setSalvandoCli(false);
     }
@@ -2280,13 +2280,13 @@ function CardModal({
                 const av = ehConsolidada(card) || card.op
                   ? "\n\n⚠️ É uma explosão: isso apaga o PEDIDO INTEIRO (todas as partes e todos os pedidos juntados)."
                   : "\n\nIsso remove o pedido e seus cards da produção.";
-                if (!confirm(`Excluir ${cod} — ${card.cliente_nome || ""}?${av}\n\nNão dá para desfazer.`)) return;
+                if (!(await dialog.confirmarTexto(`Excluir ${cod} — ${card.cliente_nome || ""}?${av}\n\nNão dá para desfazer.`))) return;
                 try {
                   await api.excluirPedido(card.pedido_id);
                   onFechar();
                   onRecarregar?.();
                 } catch (e) {
-                  alert("Não foi possível excluir: " + (e as Error).message);
+                  dialog.alerta("Não foi possível excluir: " + (e as Error).message);
                 }
               }}
             >
@@ -2383,7 +2383,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
       await api.marcarTecida(card.pedido_id, card.parte, { chave, qtd: s.qtd, marcado });
     } catch (e) {
       setMarcadas((prev) => { const n = new Set(prev); if (marcado) n.delete(chave); else n.add(chave); return n; });
-      alert("Não foi possível salvar a marcação. " + (e as Error).message);
+      dialog.alerta("Não foi possível salvar a marcação. " + (e as Error).message);
     } finally {
       setSalvando(false);
     }
@@ -2586,7 +2586,7 @@ function WppEstoqueModal({ onFechar }: { onFechar: () => void }) {
   async function salvar() {
     setSalvando(true);
     try { await api.salvarEstoqueWpp(numeros.map((n) => n.trim()).filter(Boolean)); onFechar(); }
-    catch (e) { alert((e as Error).message); setSalvando(false); }
+    catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>

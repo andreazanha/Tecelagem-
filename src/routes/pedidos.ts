@@ -717,6 +717,17 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
         ORDER BY seq LIMIT 1`
     ).bind(id, codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null }>();
     if (refRow) {
+      // O código de produto (ref) NÃO traz cor nem tamanho: se há pendências desse mesmo ref em linhas diferentes (ex.: Kit Pérola BROW e ROMÊNIA),
+      // adivinhar marcaria a linha errada. Então não marca nada e pede o código único da linha (ou a etiqueta BT).
+      const pend = ((await c.env.DB.prepare(
+        `SELECT codigo, cor, tamanho, nivel FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} AND ${e.em} IS NULL AND upper(trim(ref)) = upper(trim(?)) ORDER BY seq`
+      ).bind(id, codigo).all<{ codigo: string; cor: string | null; tamanho: string | null; nivel: string }>()).results) || [];
+      const grupos = new Map<string, { cor: string; tamanho: string; codigo: string }>();
+      for (const p of pend) { const k = `${(p.cor || "").trim().toLowerCase()}|${(p.tamanho || "").trim().toLowerCase()}`; if (!grupos.has(k)) grupos.set(k, { cor: p.cor || "", tamanho: p.tamanho || "", codigo: p.codigo }); }
+      if (grupos.size > 1) {
+        const lista = [...grupos.values()].map((g) => `${g.cor || "sem cor"}${g.tamanho ? " " + g.tamanho : ""} (${g.codigo})`).join("; ");
+        return c.json({ status: "etiqueta_errada", dica: `O código ${codigo} serve para mais de uma linha pendente deste pedido: ${lista}. Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.`, codigo, ...(await progresso(c.env, id, fase)) });
+      }
       const porque = await barrado(refRow, true);
       if (porque) return c.json({ status: "etiqueta_errada", dica: porque, codigo, ...(await progresso(c.env, id, fase)) });
       await c.env.DB.prepare(`UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`).bind(u?.nome || null, refRow.codigo).run();

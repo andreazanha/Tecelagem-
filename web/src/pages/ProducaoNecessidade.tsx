@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type UnidadePE, type NecessidadeResumo, type OpAberta } from "../api";
 import { abrirPdf } from "../romaneiosUtil";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+
 
 const STATUS: Record<UnidadePE["status"], { txt: string; cor: string; bg: string }> = {
   zerado_pedido: { txt: "⛔ Zerado — tem pedido", cor: "#991b1b", bg: "#fef2f2" },
@@ -73,7 +74,7 @@ export function ProducaoNecessidade() {
   }
 
   async function cancelarOp(o: OpAberta) {
-    if (!window.confirm(`Cancelar a OP ${o.numero || ""} de "${o.modelo}" (${o.cor}${o.tamanho ? " " + o.tamanho : ""})?\nSó dá pra cancelar se a produção ainda não começou.`)) return;
+    if (!(await dialog.confirmarTexto(`Cancelar a OP ${o.numero || ""} de "${o.modelo}" (${o.cor}${o.tamanho ? " " + o.tamanho : ""})?\nSó dá pra cancelar se a produção ainda não começou.`))) return;
     setOcupado("op:" + o.id); setErro("");
     try { await api.producaoOpCancelar(o.id); carregar(); }
     catch (e) { setErro(ERRO_OP[(e as Error).message] || (e as Error).message); }
@@ -81,7 +82,7 @@ export function ProducaoNecessidade() {
   }
 
   async function excluirOp(o: OpAberta) {
-    if (!window.confirm(`EXCLUIR de vez a OP ${o.numero || ""} de "${o.modelo}" (${o.cor}${o.tamanho ? " " + o.tamanho : ""})?\n\nIsso APAGA o pedido, os itens e os cards — mesmo que a produção já tenha começado. Use pra limpar OPs de teste. Não dá pra desfazer.`)) return;
+    if (!(await dialog.confirmarTexto(`EXCLUIR de vez a OP ${o.numero || ""} de "${o.modelo}" (${o.cor}${o.tamanho ? " " + o.tamanho : ""})?\n\nIsso APAGA o pedido, os itens e os cards — mesmo que a produção já tenha começado. Use pra limpar OPs de teste. Não dá pra desfazer.`))) return;
     setOcupado("op:" + o.id); setErro("");
     try { await api.producaoOpExcluir(o.id); carregar(); }
     catch (e) { setErro((e as Error).message); }

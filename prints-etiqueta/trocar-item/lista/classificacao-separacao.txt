@@ -1,0 +1,1 @@
+estoque 200 [{"p":"tst-pH","parte":"pronta-entrega","status":"aguardando","tem_producao":0},{"p":"tst-pI","parte":"pronta-entrega","status":"aguardando","tem_producao":0}]

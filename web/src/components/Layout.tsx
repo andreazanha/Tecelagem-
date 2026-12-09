@@ -13,7 +13,8 @@ import { DemoMode } from "./DemoMode";
 import { isDemo, setDemo } from "../demo";
 import { PcpNovoPedidoPopup } from "./PcpNovoPedidoPopup";
 import { CrmPedidoPopup } from "./CrmPedidoPopup";
-import { ChatWidget } from "./ChatWidget";
+import { ChatWidget } from "./ChatWidget";import { dialog } from "../ds/dialog";
+
 
 // Ícones de chrome do cabeçalho (monocromáticos, estilo Lucide, herdam a cor via currentColor).
 const HICONS: Record<string, string> = {
@@ -137,7 +138,7 @@ function SinoPush() {
       } else {
         const r = await ativarPush();
         if (r.ok) setAtivo(true);
-        else alert(r.erro || "Não foi possível ativar os avisos.");
+        else dialog.alerta(r.erro || "Não foi possível ativar os avisos.");
       }
     } finally {
       setOcupado(false);
@@ -168,10 +169,10 @@ function UndoRedo() {
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
         e.preventDefault();
-        historico.desfazer().catch((err) => alert((err as Error).message));
+        historico.desfazer().catch((err) => dialog.alerta((err as Error).message));
       } else if ((key === "z" && e.shiftKey) || key === "y") {
         e.preventDefault();
-        historico.refazer().catch((err) => alert((err as Error).message));
+        historico.refazer().catch((err) => dialog.alerta((err as Error).message));
       }
     }
     window.addEventListener("keydown", k);
@@ -183,7 +184,7 @@ function UndoRedo() {
         className="ur-btn ur-ico"
         disabled={!historico.podeDesfazer()}
         title={historico.podeDesfazer() ? `Desfazer ${historico.rotuloDesfazer()} (Ctrl+Z)` : "Nada para desfazer"}
-        onClick={() => historico.desfazer().catch((e) => alert((e as Error).message))}
+        onClick={() => historico.desfazer().catch((e) => dialog.alerta((e as Error).message))}
       >
         ↶
       </button>
@@ -191,7 +192,7 @@ function UndoRedo() {
         className="ur-btn ur-ico"
         disabled={!historico.podeRefazer()}
         title={historico.podeRefazer() ? `Refazer ${historico.rotuloRefazer()} (Ctrl+Y)` : "Nada para refazer"}
-        onClick={() => historico.refazer().catch((e) => alert((e as Error).message))}
+        onClick={() => historico.refazer().catch((e) => dialog.alerta((e as Error).message))}
       >
         ↷
       </button>
@@ -698,8 +699,8 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
       {open && (
         <div className="hdr-dd hdr-dd-r">
           <div className="hdr-dd-grp">Edição</div>
-          <button className="hdr-dd-i" disabled={!historico.podeDesfazer()} onClick={() => historico.desfazer().catch((e) => alert((e as Error).message))}><HIc n="undo" />Desfazer<span className="hdr-dd-rt">Ctrl+Z</span></button>
-          <button className="hdr-dd-i" disabled={!historico.podeRefazer()} onClick={() => historico.refazer().catch((e) => alert((e as Error).message))}><HIc n="redo" />Refazer<span className="hdr-dd-rt">Ctrl+Y</span></button>
+          <button className="hdr-dd-i" disabled={!historico.podeDesfazer()} onClick={() => historico.desfazer().catch((e) => dialog.alerta((e as Error).message))}><HIc n="undo" />Desfazer<span className="hdr-dd-rt">Ctrl+Z</span></button>
+          <button className="hdr-dd-i" disabled={!historico.podeRefazer()} onClick={() => historico.refazer().catch((e) => dialog.alerta((e as Error).message))}><HIc n="redo" />Refazer<span className="hdr-dd-rt">Ctrl+Y</span></button>
           <div className="hdr-dd-sep" />
           <div className="hdr-dd-grp">Ambiente</div>
           <button className="hdr-dd-i" onClick={() => setDemo(!demo)}><HIc n="play" />Ambiente de demonstração<span className={"hdr-tog" + (demo ? " on" : "")}>{demo ? "ligado" : "off"}</span></button>
@@ -929,7 +930,7 @@ function JanelaAtalhos({ u, atalhosAtuais, setores, onSalvar, onRestaurar, onFec
   const onDrop = (i: number) => setLista((l) => { if (dragIx === null || dragIx === i) return l; const n = l.slice(); const [x] = n.splice(dragIx, 1); n.splice(i, 0, x); return n; });
   function salvar() {
     if (modo === "setor") {
-      fetch("/api/usuarios/atalhos-setor", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ setor: setorSel, atalhos: lista }) }).then(() => onFechar()).catch(() => alert("Não consegui salvar o padrão do setor."));
+      fetch("/api/usuarios/atalhos-setor", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ setor: setorSel, atalhos: lista }) }).then(() => onFechar()).catch(() => dialog.alerta("Não consegui salvar o padrão do setor."));
     } else { onSalvar(lista, oculto); onFechar(); }
   }
   const listaDefs = lista.map((k) => catMap.get(k)).filter(Boolean) as AtalhoDef[];

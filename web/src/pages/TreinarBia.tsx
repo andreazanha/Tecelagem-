@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type IaConhecimento } from "../api";
+import { api, type IaConhecimento } from "../api";import { dialog } from "../ds/dialog";
+
 
 const EXEMPLOS = [
   { p: "Qual o pedido mínimo?", r: "Nosso pedido mínimo é de R$ X (ajuste no cadastro). Posso te passar mais detalhes!" },
@@ -26,7 +27,7 @@ export function TreinarBia() {
     catch { setMsg("Erro ao salvar."); }
   }
   async function alternar(i: IaConhecimento) { await api.salvarConhecimento({ ...i, ativo: i.ativo ? 0 : 1 }); carregar(); }
-  async function excluir(i: IaConhecimento) { if (confirm("Excluir esta pergunta?")) { await api.excluirConhecimento(i.id); carregar(); } }
+  async function excluir(i: IaConhecimento) { if ((await dialog.confirmarTexto("Excluir esta pergunta?"))) { await api.excluirConhecimento(i.id); carregar(); } }
 
   return (
     <div className="pagina" style={{ maxWidth: 860, margin: "0 auto", padding: "0 12px" }}>

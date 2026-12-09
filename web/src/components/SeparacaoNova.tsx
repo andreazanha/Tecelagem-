@@ -18,6 +18,7 @@ import {
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
+import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
@@ -83,7 +84,7 @@ const STATUS_LOTE: Record<string, string> = {
 
 /* ── classificação (mesmas regras do painel anterior) ────────────────────── */
 type Cat = "ent" | "pe" | "mix";
-const catDe = (c: CardProducao): Cat => (ehRep(c) ? "ent" : c.status === "pronto" ? "mix" : "pe");
+const catDe = (c: CardProducao): Cat => (ehRep(c) ? "ent" : c.status === "pronto" && c.tem_producao ? "mix" : "pe");
 const CAT_NOME: Record<Cat, string> = { ent: "Reposição", pe: "Pronta entrega", mix: "Pedido misto" };
 
 type ColKey = "_exp" | "numero" | "cliente" | "tipo" | "pecas" | "entrega" | "resp" | "situacao" | "acoes";
@@ -115,6 +116,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [janela, setJanela] = useState<CardProducao | null>(null);
   const [sep, setSep] = useState<CardProducao | null>(null); // Separação por bipagem (celular)
+  const [liberarCard, setLiberarCard] = useState<CardProducao | null>(null); // cadeado do PCP: libera o pedido
   const [maxi, setMaxi] = useState(false);
   const [avail, setAvail] = useState(0);
   const [prodCache, setProdCache] = useState<Record<string, ItemRow[] | "loading">>({});
@@ -252,8 +254,10 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
       if (!entCarregada) return <span className="tnv-sit wait">Consultando a ordem…</span>;
       return <span className="tnv-sit wait">Sem ordem de entrada pendente</span>;
     }
+    if (c.bloqueado) return <span className="tnv-sit wait" title="O PCP precisa liberar este pedido (cadeado) antes de separar"><Icon i={I.clock} s={12} />Retido no PCP — aguardando liberação</span>;
     if (cat === "mix") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Separado — aguarda a produção</span>;
     if (c.status === "fazendo") return <span className="tnv-sit prod"><Icon i={I.box} s={12} />Separando</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Separado — pronto para a Revisão</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando separação</span>;
   }
   function acoesCel(c: CardProducao) {
@@ -267,7 +271,8 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
       }
     } else {
       left = <button className="tnv-ab sec" title="Desfazer — o pedido volta pra A conferir (só antes de começar a separar/tecer)" onClick={() => desfazer(c)}>Desfazer</button>;
-      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão" onClick={() => setSep(c)}>Separado → Revisão</button>;
+      if (c.bloqueado) right = <button className="tnv-ab pri" title="Pedido retido no PCP (cadeado): escolha quem libera e confirme com a senha" onClick={() => setLiberarCard(c)}>Liberar pedido</button>;
+      else if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão" onClick={() => setSep(c)}>Separado → Revisão</button>;
     }
     return <div className="tnv-acts">{left || <span className="tnv-slot" />}{right}</div>;
   }
@@ -389,6 +394,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
         <span className="sp" />
       </div>
 
+      {liberarCard && <JanelaLiberar card={liberarCard} onFechar={() => setLiberarCard(null)} onFeito={() => { setLiberarCard(null); onRecarregar(); }} />}
       {janela && <JanelaPedido card={janela} lanc={lancados.get(janela.pedido_id) || null} onSeparar={(c) => { setJanela(null); setSep(c); }} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
       {sep && (
         <ConferenciaBipagemModal
@@ -449,7 +455,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
   const n = expl && !card.op ? "Explosão " + (card.codigo_pai || "") : numDe(card);
   const aqui = locData?.aqui || String(card.setor || "estoque");
   const showLoc = temLocalizacoes(locData?.localizacoes);
-  const situ = cat === "mix" ? { t: "Separado — aguarda a produção", c: "lib" } : cat === "ent" ? { t: "Reposição de estoque", c: "lib" } : card.status === "fazendo" ? { t: "Separando", c: "prod" } : { t: "Aguardando separação", c: "lib" };
+  const situ = cat === "mix" ? { t: "Separado — aguarda a produção", c: "lib" } : cat === "ent" ? { t: "Reposição de estoque", c: "lib" } : card.status === "fazendo" ? { t: "Separando", c: "prod" } : card.status === "pronto" ? { t: "Separado — pronto para a Revisão", c: "lib" } : { t: "Aguardando separação", c: "lib" };
   const tabelaProdutos = (
     <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
       <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
@@ -503,7 +509,8 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-          {cat !== "ent" && podeAcao("enviar") && <button className="tnv-b pri" title="Bipar os itens de estoque antes de mandar p/ Revisão" onClick={() => onSeparar(card)}>Separado → Revisão</button>}
+          {cat !== "ent" && card.bloqueado ? <span className="ds-muted" style={{ fontSize: 12 }}>Retido no PCP (cadeado) — o PCP precisa liberar o pedido na lista.</span> : null}
+          {cat !== "ent" && !card.bloqueado && podeAcao("enviar") && <button className="tnv-b pri" title="Bipar os itens de estoque antes de mandar p/ Revisão" onClick={() => onSeparar(card)}>Separado → Revisão</button>}
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
       </>)}

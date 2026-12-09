@@ -4,7 +4,8 @@
 // Syntech, clique "Marcar entrada feita" pra tirar a OP da lista. A entrada em si é no Syntech.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type PreparaEntradaOp } from "../api";
+import { api, type PreparaEntradaOp } from "../api";import { dialog } from "../ds/dialog";
+
 
 const nf = (n: number) => (Number(n) || 0).toLocaleString("pt-BR");
 
@@ -18,7 +19,7 @@ export function PreparaEntrada() {
   useEffect(() => { carregar(); }, []);
 
   async function feita(o: PreparaEntradaOp) {
-    if (!window.confirm(`Confirmar que você JÁ DEU ENTRADA desta ordem no Syntech?\n\n${o.modelo} — ${nf(o.qtd)} un.\n\nIsso tira a ordem da lista. O saldo vem do Syntech automaticamente.`)) return;
+    if (!(await dialog.confirmarTexto(`Confirmar que você JÁ DEU ENTRADA desta ordem no Syntech?\n\n${o.modelo} — ${nf(o.qtd)} un.\n\nIsso tira a ordem da lista. O saldo vem do Syntech automaticamente.`))) return;
     setOcupado(o.id);
     try { const r = await api.prepararEntradaFeita(o.id); if (r.error) throw new Error(r.error); carregar(); }
     catch (e) { setErro((e as Error).message); } finally { setOcupado(""); }

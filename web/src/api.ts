@@ -431,6 +431,7 @@ export interface CardProducao {
   est_rank?: number; // 1 = fazer primeiro (mais em falta)
   est_urgencia?: "critico" | "baixo" | "atencao" | "ok";
   galga?: 3 | 7; // máquina (galga) sugerida pelo produto — só na Tecelagem
+  tem_producao?: number; // Separação: 1 = o pedido tem parte de produção (misto de verdade)
   une_pe?: number; // 1 = pedido misto que se une ao kit de pronta-entrega (junto) na Revisão
   pe_tipo?: string; // "separado" = kit de pronta-entrega vindo do estoque (menu Pronta entrega)
   bloqueado?: boolean | number; // 1 = pedido preso no PCP (cadeado); a Tecelagem não pode mexer

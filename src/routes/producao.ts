@@ -447,7 +447,7 @@ async function garantirCards(env: Env) {
         env.DB.prepare(
           `INSERT INTO producao (pedido_id, parte, setor, status, pecas, resumo, bloqueado) VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(pedido_id, parte) DO NOTHING`
-        ).bind(f.id, parte, setor, status, pecas, `${blocos.length} modelo(s)`, f.bloqueado ? 1 : 0)
+        ).bind(f.id, parte, setor, status, pecas, `${blocos.length} modelo(s)`, f.bloqueado && !/^pronta-entrega/.test(parte) ? 1 : 0) // pronta entrega / estoque nunca fica retida pelo PCP (cadeado é só da produção)
       );
     }
     if (stmts.length) await env.DB.batch(stmts);
@@ -516,6 +516,14 @@ producao.get("/", async (c) => {
     await enriquecerGalga(c.env, enriquecido);
   }
   if (setor === "revisao") await enriquecerRevisaoPE(c.env, enriquecido);
+  // Separação: "misto" só quando o pedido TEM mesmo uma parte de produção (Parte 1/2/única). Pedido só de estoque (kits + ED/KT) nunca "aguarda produção".
+  if (setor === "estoque" && enriquecido.length) {
+    const ids = [...new Set(enriquecido.map((x) => x.pedido_id))];
+    const ph = ids.map(() => "?").join(",");
+    const { results: prod } = await c.env.DB.prepare(`SELECT DISTINCT pedido_id FROM producao WHERE parte NOT LIKE 'pronta-entrega%' AND pedido_id IN (${ph})`).bind(...ids).all<{ pedido_id: string }>();
+    const comProd = new Set((prod || []).map((r) => r.pedido_id));
+    for (const x of enriquecido) (x as Record<string, unknown>).tem_producao = comProd.has(x.pedido_id) ? 1 : 0;
+  }
   const temFatia = (enriquecido as unknown as Record<string, unknown>[]).some((x) => x.fatia);
   marcarParteDasFatias(enriquecido as unknown as Record<string, unknown>[]);
   return c.json(temFatia ? ordenarQuadro(enriquecido as unknown as Record<string, unknown>[]) : enriquecido);
@@ -1050,7 +1058,7 @@ async function acaoNaFatia(
   const env = c.env;
   const mestre = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number }>();
   if (!mestre) return c.json({ error: "não encontrado" }, 404);
-  if (mestre.b) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — entre em contato com o PCP." }, 423);
+  if (mestre.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   const row = (await lerFicha(env, pedido_id, parte)).find((x) => x.setor === fatia);
   if (!row || Number(row.pecas) <= 0) return c.json({ error: "fatia_sumiu", msg: "Esta remessa parcial não está mais neste setor. Atualize a tela." }, 409);
   const mudaSetor = !!b.setor && b.setor.trim() !== fatia; // desfazer manda o próprio setor → não é mudança
@@ -1130,7 +1138,7 @@ async function acaoNaEspera(
   const env = c.env;
   const mestre = await env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ b: number }>();
   if (!mestre) return c.json({ error: "não encontrado" }, 404);
-  if (mestre.b) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — entre em contato com o PCP." }, 423);
+  if (mestre.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   const e = await env.DB.prepare("SELECT pecas, status, iniciado_em, operador FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, setor).first<{ pecas: number; status: string; iniciado_em: string | null; operador: string | null }>();
   if (!e || Number(e.pecas) <= 0) return c.json({ error: "fatia_sumiu", msg: "Esta parte não está mais neste setor. Atualize a tela." }, 409);
   if (b.setor && b.setor.trim() !== setor) return c.json({ error: "espera_nao_avanca", msg: "Finalize o corte desta parte primeiro: ela soma na remessa já cortada." }, 409);
@@ -1185,7 +1193,7 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
-  if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — entre em contato com o PCP." }, 423);
+  if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
   const de = String(b.de_setor || "").trim() || m.setor;
   if (de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);
@@ -1248,7 +1256,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const trava = await c.env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b, pausado_em, COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status, iniciado_em FROM producao WHERE pedido_id = ? AND parte = ?")
     .bind(pedido_id, parte).first<{ b: number; pausado_em: string | null; setor: string; status: string; iniciado_em: string | null }>();
   const setorAntes = trava?.setor || "tecelagem";
-  if (trava?.b) return c.json({ error: "pedido_bloqueado", msg: "Parte bloqueada — entre em contato com o PCP." }, 423);
+  if (trava?.b && !/^pronta-entrega/.test(parte)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   // Trava da pausa: não finalizar enquanto estiver pausado — exige retomar antes.
   if (b.status === "pronto" && !b.setor && trava?.pausado_em)
     return c.json({ error: "pausado", msg: "O pedido está pausado. Retome a produção antes de finalizar." }, 409);

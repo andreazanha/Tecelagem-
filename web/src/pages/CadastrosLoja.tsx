@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type CadastroLoja, type ClienteCrm } from "../api";
+import { api, type CadastroLoja, type ClienteCrm } from "../api";import { dialog } from "../ds/dialog";
+
 
 // UFs do Norte + Nordeste → região "norte" (preço diferenciado). Demais = "sul".
 const UF_NORTE = new Set(["AC", "AP", "AM", "PA", "RO", "RR", "TO", "AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"]);
@@ -21,7 +22,7 @@ export function CadastrosLoja() {
 
   async function toggleErp(v: boolean) {
     setCriarErp(v);
-    try { await api.cadastroLojaConfigSalvar(v); } catch { setCriarErp(!v); alert("Não consegui salvar."); }
+    try { await api.cadastroLojaConfigSalvar(v); } catch { setCriarErp(!v); dialog.alerta("Não consegui salvar."); }
   }
 
   const pendentes = (lista || []).filter((c) => c.loja_status === "pendente");
@@ -102,16 +103,16 @@ function CardCadastro({ c, prazos, onMudou }: { c: CadastroLoja; prazos: { codig
     setSalvando(true);
     try {
       const r = await api.cadastroAprovar(c.id, regiao, prazo);
-      alert(r.criar_no_erp
+      dialog.alerta(r.criar_no_erp
         ? "✅ Aprovado! A ponte vai criar este cliente no Syntech na próxima sincronização (se a criação automática estiver ligada)."
         : "✅ Aprovado! (Este cliente já tem código no Syntech.)");
       onMudou();
-    } catch { alert("Não consegui aprovar. Tente de novo."); } finally { setSalvando(false); }
+    } catch { dialog.alerta("Não consegui aprovar. Tente de novo."); } finally { setSalvando(false); }
   }
   async function recusar() {
-    if (!confirm(`Recusar o cadastro de "${c.nome || c.fantasia}"? Ele não será criado no Syntech.`)) return;
+    if (!(await dialog.confirmarTexto(`Recusar o cadastro de "${c.nome || c.fantasia}"? Ele não será criado no Syntech.`))) return;
     setSalvando(true);
-    try { await api.cadastroRecusar(c.id); onMudou(); } catch { alert("Não consegui recusar."); } finally { setSalvando(false); }
+    try { await api.cadastroRecusar(c.id); onMudou(); } catch { dialog.alerta("Não consegui recusar."); } finally { setSalvando(false); }
   }
 
   return (
