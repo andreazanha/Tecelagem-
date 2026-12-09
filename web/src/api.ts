@@ -1282,7 +1282,8 @@ export const api = {
   excluirModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   clientesEtiqueta: (q: string) => fetch("/api/etiquetas/clientes?q=" + encodeURIComponent(q)).then((r) => j<{ id: string; nome: string; doc: string }[]>(r)),
   versoesModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/versoes").then((r) => j<{ id: number; nome: string | null; criado_em: string; criado_por: string | null; doc: import("./etiquetaDoc").EtqDoc }[]>(r)),
-  kitReceitaEtiqueta: (refs: string[]) => fetch("/api/etiquetas/kit-receita?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; composicao: string | null }[]>>(r)),
+  kitReceitaEtiqueta: (refs: string[]) => fetch("/api/etiquetas/kit-receita?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>(r)),
+  medidasEtiqueta: (refs: string[]) => fetch("/api/etiquetas/medidas?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, Record<string, string>>>(r)),
   composicaoModelo: () => fetch("/api/etiquetas/composicao-modelo").then((r) => j<import("./etiquetaComposicao").ModeloComp>(r)),
   salvarComposicaoModelo: (m: unknown) => fetch("/api/etiquetas/composicao-modelo", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean }>(r)),
   // Estoque das etiquetas de colar (por produto · tamanho · cor).
