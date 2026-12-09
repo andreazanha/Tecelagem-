@@ -198,7 +198,7 @@ clientes.get("/pendentes-loja", async (c) => {
 });
 clientes.get("/prazos-erp", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT codigo, descricao FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
+    "SELECT codigo, descricao, juros FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
   ).all();
   return c.json(results);
 });
