@@ -2,23 +2,31 @@
 // Escolha técnica: implementação própria em DOM/SVG (sem Konva/Fabric): nada de biblioteca nova no pacote, saída em HTML com medidas reais em mm
 // (a impressão é o mesmo HTML da prévia, só que sem zoom) e sem nenhum redimensionamento automático.
 import { cnpjBonito, GRUPOS_ORDEM, svgSimbolo, type ModeloComp } from "./etiquetaComposicao";
+import { svgBarcode } from "./barcode";
+import qrcode from "qrcode-generator";
 
 export type Fonte = "condensada" | "normal" | "serifa";
 export type Elem = {
-  id: string; tipo: "texto" | "logo" | "simbolos" | "linha";
-  x: number; y: number; w: number; h: number; rot: number; trava?: boolean; oculto?: boolean;
+  id: string; tipo: "texto" | "logo" | "simbolos" | "simbolo" | "linha" | "forma" | "barras" | "qr";
+  x: number; y: number; w: number; h: number; rot: number; trava?: boolean; oculto?: boolean; flipH?: boolean; flipV?: boolean; grupo?: string;
   // texto (aceita campos automáticos entre chaves: {composicao} {tamanho} {produto} {ref} {cor} {razao} {cnpj} {marca})
   texto?: string; fonte?: Fonte; tam?: number; neg?: boolean; ital?: boolean; sub?: boolean; align?: "e" | "c" | "d"; vert?: "t" | "m" | "b"; esp?: number; alt?: number; caixa?: "alta" | "baixa" | "normal";
   // logo: "auto" = a marca escolhida em quem imprime (ou a do cliente do pedido)
   marca?: string;
   // símbolos de conservação (NM ISO 3758): grupo -> opção
   simb?: Record<string, string>;
+  // símbolo avulso (biblioteca): grupo + opção
+  sgrupo?: string; sopcao?: string;
+  // forma geométrica
+  forma?: "ret" | "elipse"; borda?: number; cheio?: boolean;
+  // código de barras (Code 128) e QR Code: o dado aceita campos automáticos entre chaves
+  dado?: string; mostra?: boolean;
 };
 export type EtqDoc = {
   v: 2; w: number; l: number; orientacao: 0 | 90; dobra: { on: boolean; pos: number }; costura: number; margem: number; colunas: number; dpi: number; guia: boolean;
   fornecedor: { razao: string; cnpj: string }; elementos: Elem[];
 };
-export type ModeloSalvo = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; atualizado_em: string; doc: EtqDoc };
+export type ModeloSalvo = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; categoria?: string | null; atualizado_em: string; doc: EtqDoc };
 export type DadosDoc = { composicao: string | null; modelo: string; tamanho: string | null; ref?: string | null; cor?: string | null };
 export type CtxDoc = { marcaNome: string; logoDe: (marca: string) => { url: string; w: number; h: number } | null; fornecedor: { razao: string; cnpj: string }; marcador?: string };
 
@@ -48,7 +56,7 @@ const preencher = (t: string, e: DadosDoc, x: CtxDoc) => t.replace(/\{(\w+)\}/g,
 /** Campos automáticos usados em textos visíveis que NÃO têm dado — impedem a impressão (nunca se inventa dado). */
 export function faltantes(doc: EtqDoc, e: DadosDoc, x: CtxDoc): string[] {
   const f = new Set<string>();
-  for (const el of doc.elementos) { if (el.tipo !== "texto" || el.oculto) continue; for (const m of (el.texto || "").matchAll(/\{(\w+)\}/g)) { const c = CAMPOS.find((k) => k.id === m[1]); if (c && !valorCampo(c.id, e, x)) f.add(c.nome); } }
+  for (const el of doc.elementos) { if (el.oculto) continue; const fonte = el.tipo === "texto" ? el.texto : el.tipo === "barras" || el.tipo === "qr" ? el.dado : null; if (fonte == null) continue; for (const m of fonte.matchAll(/\{(\w+)\}/g)) { const c = CAMPOS.find((k) => k.id === m[1]); if (c && !valorCampo(c.id, e, x)) f.add(c.nome); } if ((el.tipo === "barras" || el.tipo === "qr") && !preencher(el.dado || "", e, x).trim()) f.add(el.tipo === "qr" ? "Dado do QR Code" : "Dado do codigo de barras"); }
   return [...f];
 }
 
@@ -62,7 +70,7 @@ const VERT = { t: "flex-start", m: "center", b: "flex-end" } as const;
 const f2 = (n: number) => String(Math.round(n * 100) / 100);
 
 function htmlElem(el: Elem, e: DadosDoc, x: CtxDoc): string {
-  const base = `left:${f2(el.x)}mm;top:${f2(el.y)}mm;width:${f2(el.w)}mm;height:${f2(el.h)}mm;${el.rot ? `transform:rotate(${f2(el.rot)}deg);` : ""}`;
+  const base = `left:${f2(el.x)}mm;top:${f2(el.y)}mm;width:${f2(el.w)}mm;height:${f2(el.h)}mm;${el.rot || el.flipH || el.flipV ? `transform:${el.rot ? `rotate(${f2(el.rot)}deg)` : ""}${el.flipH || el.flipV ? ` scale(${el.flipH ? -1 : 1},${el.flipV ? -1 : 1})` : ""};` : ""}`;
   let dentro = "";
   if (el.tipo === "texto") {
     let t = preencher(el.texto || "", e, x); if (el.caixa === "alta") t = t.toUpperCase(); else if (el.caixa === "baixa") t = t.toLowerCase();
@@ -75,8 +83,27 @@ function htmlElem(el: Elem, e: DadosDoc, x: CtxDoc): string {
     const sy = GRUPOS_ORDEM.map((g) => ({ g, o: (el.simb || {})[g] || "" })).filter((s) => s.o);
     const n = Math.max(1, sy.length); const lado = Math.max(1, Math.min(el.h, (el.w - 0.3 * (n - 1)) / n));
     dentro = `<div class="sy" style="justify-content:${JUST[el.align || "c"]}">${sy.map((s) => svgSimbolo(s.g, s.o, f2(lado) + "mm")).join("")}</div>`;
+  } else if (el.tipo === "simbolo") {
+    const lado = Math.max(1, Math.min(el.w, el.h)); const sv = svgSimbolo(el.sgrupo || "lavagem", el.sopcao || "", f2(lado) + "mm");
+    dentro = `<div class="sy" style="justify-content:center">${sv}</div>`;
+  } else if (el.tipo === "forma") {
+    dentro = `<div class="fm" style="border:${f2(el.borda || 0.25)}mm solid #000;border-radius:${el.forma === "elipse" ? "50%" : "0"};background:${el.cheio ? "#000" : "transparent"}"></div>`;
+  } else if (el.tipo === "barras") {
+    const d = preencher(el.dado || "", e, x).trim();
+    dentro = d ? `<div class="bc">${svgBarcode(d, { height: 40, width: 2, fontSize: 14, displayValue: !!el.mostra }).replace('preserveAspectRatio="xMidYMid meet"', 'preserveAspectRatio="none"')}</div>` : "";
+  } else if (el.tipo === "qr") {
+    dentro = `<div class="qr">${svgQrNitido(preencher(el.dado || "", e, x).trim())}</div>`;
   } else dentro = `<div class="ln"></div>`;
   return `<div class="el" data-el="${el.id}" style="${base}">${dentro}</div>`;
+}
+/** QR Code em SVG de quadrados exatos (1 módulo = 1 unidade), sem suavização: sai nítido em 1 bit na térmica. */
+export function svgQrNitido(t: string): string {
+  if (!t) return "";
+  try {
+    const q = qrcode(0, "M"); q.addData(t); q.make(); const n = q.getModuleCount(); const m = 2; let d = "";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n + 2 * m} ${n + 2 * m}" preserveAspectRatio="xMidYMid meet" shape-rendering="crispEdges"><path d="${d}" fill="#000"/></svg>`;
+  } catch { return ""; }
 }
 /** HTML de UMA etiqueta (a página inteira, em mm). Mesma saída para prévia e impressão. */
 export function renderDoc(doc: EtqDoc, e: DadosDoc, x: CtxDoc): string {
@@ -93,6 +120,8 @@ export const CSS_DOC = `.pgd{position:relative;overflow:hidden;background:#fff}
 .pgd .lg{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;display:block}
 .pgd .sy{display:flex;align-items:center;width:100%;height:100%;gap:.3mm}.pgd .sm{flex:0 0 auto;display:block}
 .pgd .ln{width:100%;height:100%;background:#000}
+.pgd .fm{width:100%;height:100%;box-sizing:border-box}
+.pgd .bc,.pgd .qr{width:100%;height:100%}.pgd .bc svg,.pgd .qr svg{width:100%;height:100%;display:block;shape-rendering:crispEdges}
 .pgd .dobra{position:absolute;width:0}
 .pgd .marc{position:absolute;right:.6mm;top:.3mm;font-size:5pt;font-weight:800;border:.2mm solid #000;padding:0 .6mm;background:#fff}
 @media print{.pgd .so-prev{display:none}}`;

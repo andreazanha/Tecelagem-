@@ -10,7 +10,7 @@ export type ModeloComp = {
   simbolos: Record<GrupoSimbolo, string>; espelhar: boolean; fornecedor: { razao: string; cnpj: string };
   medida: { w: number; l: number; modo: "face" | "fita" }; colunas: number; orientacao: 0 | 90; dobra: number; costura: number; guia: boolean; limiar: number;
 };
-export type MarcaEtq = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; cliente_nome: string | null; logo: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null };
+export type MarcaEtq = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; cliente_nome: string | null; logo: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null; corte?: { t: number; r: number; b: number; l: number } | null; contraste?: number; logo_nome?: string | null };
 
 export const BLOCOS: BlocoId[] = ["logo", "produzido", "razao", "cnpj", "composicao", "tamanho", "simbolos", "cuidados", "origem"];
 export const BLOCO_ROTULO: Record<BlocoId, string> = {
@@ -77,25 +77,34 @@ export const GRUPOS_ORDEM: GrupoSimbolo[] = ["lavagem", "alvejamento", "secagem"
 // ── Logo em PRETO E BRANCO (1 bit) para a térmica ────────────────────────────────────────────────────────
 /** Carrega a imagem do logo e devolve um PNG de 1 bit (preto/branco) pelo limiar (0–255), sem distorcer a proporção.
  *  Transparente vira branco. `larguraMm` define a resolução (≈ 12 pontos por mm = 300 dpi). */
-export async function logoPretoBranco(src: string | Blob, limiar: number, larguraMm = 30): Promise<{ url: string; w: number; h: number } | null> {
+export type OpcLogo = { corte?: { t: number; r: number; b: number; l: number } | null; contraste?: number; dpi?: number };
+// SVG sem largura/altura: o navegador usa 300x150 e distorce. Aqui se acrescenta o tamanho a partir do viewBox.
+async function svgDimensionado(blob: Blob): Promise<Blob> {
+  const t = await blob.text(); const m = t.match(/viewBox\s*=\s*"([\d.\s,-]+)"/i); if (!m) return blob;
+  const v = m[1].split(/[\s,]+/).map(Number); if (v.length < 4 || !(v[2] > 0) || !(v[3] > 0)) return blob;
+  const W = 1200, H = Math.round((1200 * v[3]) / v[2]);
+  const novo = t.replace(/<svg\b([^>]*)>/i, (_x, at: string) => "<svg" + at.replace(/\s(width|height)\s*=\s*"[^"]*"/gi, "") + ` width="${W}" height="${H}">`);
+  return new Blob([novo], { type: "image/svg+xml" });
+}
+export async function logoPretoBranco(src: string | Blob, limiar: number, larguraMm = 30, opc: OpcLogo = {}): Promise<{ url: string; w: number; h: number } | null> {
   try {
-    const url = typeof src === "string" ? src : URL.createObjectURL(src);
+    let fonte: string | Blob = src; if (typeof src !== "string" && /svg/i.test(src.type)) fonte = await svgDimensionado(src);
+    const url = typeof fonte === "string" ? fonte : URL.createObjectURL(fonte);
     const img = await new Promise<HTMLImageElement>((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
-    const alvoW = Math.max(40, Math.min(img.naturalWidth, Math.round(larguraMm * 11.81)));
-    const k = alvoW / img.naturalWidth;
-    const w = alvoW, h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = opc.corte || { t: 0, r: 0, b: 0, l: 0 };
+    const sx = Math.round((img.naturalWidth * c.l) / 100), sy = Math.round((img.naturalHeight * c.t) / 100);
+    const sw = Math.max(1, Math.round(img.naturalWidth * (1 - (c.l + c.r) / 100))), sh = Math.max(1, Math.round(img.naturalHeight * (1 - (c.t + c.b) / 100)));
+    const ppmm = (opc.dpi || 300) / 25.4;
+    const w = Math.max(40, Math.round(larguraMm * ppmm)); const h = Math.max(1, Math.round(sh * (w / sw)));
     const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
     const cx = cv.getContext("2d"); if (!cx) return null;
-        cx.drawImage(img, 0, 0, w, h);
+    cx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
     const px = cx.getImageData(0, 0, w, h); const d = px.data;
-    // Logo claro sobre fundo transparente (caso do logo da Big): a FORMA (transparência) é que vira preto.
-    let op = 0, somaLum = 0, transp = 0;
-    for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 200) { op++; somaLum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; } else if (d[i + 3] < 40) transp++; }
-    const pelaForma = op > 0 && transp / (d.length / 4) > 0.1 && somaLum / op > 200;
-    if (pelaForma) { for (let i = 0; i < d.length; i += 4) { const v = d[i + 3] > 255 - limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } cx.putImageData(px, 0, 0); if (typeof src !== "string") URL.revokeObjectURL(url); return { url: cv.toDataURL("image/png"), w, h }; }
-    for (let i = 0; i < d.length; i += 4) { const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; const v = d[i + 3] >= 128 && lum < limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    const ct = Math.max(-100, Math.min(100, opc.contraste || 0)); const fc = (259 * (ct + 255)) / (255 * (259 - ct));
+    const lumDe = (i: number) => { const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; return ct ? Math.max(0, Math.min(255, (l - 128) * fc + 128)) : l; };
+    for (let i = 0; i < d.length; i += 4) { const v = d[i + 3] >= 128 && lumDe(i) < limiar ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
     cx.putImageData(px, 0, 0);
-    if (typeof src !== "string") URL.revokeObjectURL(url);
+    if (typeof fonte !== "string") URL.revokeObjectURL(url);
     return { url: cv.toDataURL("image/png"), w, h };
   } catch { return null; }
 }
