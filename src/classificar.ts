@@ -318,10 +318,16 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     b.total += it.qtd;
     b.valorTotal = (b.valorTotal || 0) + it.qtd * valor;
   }
-  // composições diferentes no mesmo modelo/cor: cada linha mostra a sua e o cabeçalho não escolhe uma só
+  // A composição aparece UMA vez, no cabeçalho do modelo (ao lado da Ref). Se as linhas do mesmo modelo/cor
+  // têm composições diferentes, o cabeçalho mostra a de cada tipo: "Capa: A definir · Peseira: 100% Acrílico".
   for (const b of map.values()) {
     const cs = new Set(b.sizes.map((s) => s.comp || ""));
-    if (cs.size > 1) b.comp = ""; else for (const s of b.sizes) delete s.comp;
+    if (cs.size > 1) {
+      const porTipo = new Map<string, string>();
+      for (const s of b.sizes) { const t = (s.tipo || "").trim(); if (t && !porTipo.has(t)) porTipo.set(t, s.comp || "A definir"); }
+      b.comp = [...porTipo].map(([t, c]) => `${t}: ${c}`).join(" · ");
+    }
+    for (const s of b.sizes) delete s.comp;
   }
   // dentro do bloco: ordena as linhas por tipo e depois por tamanho
   for (const b of map.values()) {
