@@ -1,7 +1,7 @@
 // TROCAR ITEM — painel na janela do pedido (Separação › Produtos / Itens). Só aparece para quem tem a função "pedido.trocar_item".
 // O servidor faz todas as travas (Syntech, produção em andamento, estoque, duplo clique); aqui é só a tela.
 import { useEffect, useRef, useState } from "react";
-import { api, type TrocaSituacao, type TrocaItemLinha, type TrocaOpcao, type TrocaResultado } from "../api";
+import { api, type TrocaSituacao, type TrocaHistorico, type TrocaItemLinha, type TrocaOpcao, type TrocaResultado } from "../api";
 import { dialog } from "../ds/dialog";
 
 const brl = (n: number | null | undefined) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -22,44 +22,75 @@ function destaque(texto: string, termo: string) {
 const novaChave = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; numero: string; onTrocou?: () => void }) {
+  // 3 cargas independentes: (1) linhas leves = aparecem na hora com o botão; (2) situação completa (bloqueios) em segundo plano; (3) histórico depois.
+  const [leve, setLeve] = useState<TrocaSituacao | null>(null);
   const [sit, setSit] = useState<TrocaSituacao | null>(null);
+  const [hist, setHist] = useState<TrocaHistorico[]>([]);
   const [erro, setErro] = useState("");
   const [alvo, setAlvo] = useState<TrocaItemLinha | null>(null);
   const [feito, setFeito] = useState<TrocaResultado | null>(null);
-  const carregar = () => { api.trocarItemSituacao(pedidoId).then((s) => { setSit(s); setErro(""); }).catch((e) => setErro((e as Error).message || "Não consegui carregar.")); };
-  useEffect(() => { setSit(null); carregar(); /* eslint-disable-next-line */ }, [pedidoId]);
+  const [aguardando, setAguardando] = useState("");
+  const pend = useRef<Promise<TrocaSituacao> | null>(null);
+  const carregar = () => {
+    setErro("");
+    api.trocarItemSituacao(pedidoId, true).then(setLeve).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
+    const p = api.trocarItemSituacao(pedidoId); pend.current = p;
+    p.then((s) => { if (pend.current === p) setSit(s); }).catch(() => {});
+    api.trocarItemHistorico(pedidoId).then(setHist).catch(() => {});
+  };
+  useEffect(() => { setLeve(null); setSit(null); setHist([]); carregar(); /* eslint-disable-next-line */ }, [pedidoId]);
+  const motivos = (sit || leve)?.motivos || [];
+  const abrir = async (id: string) => {
+    // validação de novo no clique: espera a situação completa (se ainda não chegou) e respeita o bloqueio
+    setAguardando(id);
+    try {
+      const s = sit || (pend.current ? await pend.current : await api.trocarItemSituacao(pedidoId));
+      const it = s.itens.find((x) => x.id === id);
+      if (!s.permitido) { await dialog.avisar("Não dá para trocar", s.bloqueio); return; }
+      if (!it) { await dialog.avisar("Item não encontrado", "Esse item mudou. Feche e abra o pedido de novo."); return; }
+      if (it.bloqueio) { await dialog.avisar("Não dá para trocar", it.bloqueio); return; }
+      setFeito(null); setAlvo(it);
+    } catch (e) { await dialog.avisar("Não consegui conferir", (e as Error).message || "Tente de novo."); }
+    finally { setAguardando(""); }
+  };
   if (erro) return <div className="ds-muted" style={{ marginTop: 14, fontSize: 12.5 }}>Trocar item: {erro}</div>;
-  if (!sit) return null;
+  const base = sit || leve;
+  const linhas = base?.itens || [];
   return (
     <div style={{ marginTop: 16 }}>
       <div className="tnv-ptbl-h">Trocar item do pedido</div>
-      <div className="tnv-ptbl" style={{ display: "block" }}>
-        {!sit.permitido ? <div style={{ padding: "10px 14px", fontSize: 13 }} className="ds-muted">{sit.bloqueio}</div> : (
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+      <div className="tnv-ptbl" style={{ display: "block", minHeight: 62 }}>
+        {base && !base.permitido ? <div style={{ padding: "10px 14px", fontSize: 13 }} className="ds-muted">{base.bloqueio}</div> : (
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, tableLayout: "fixed" }}>
+            <colgroup><col style={{ width: 96 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 120 }} /><col style={{ width: 50 }} /><col style={{ width: 250 }} /></colgroup>
             <thead><tr style={{ background: "#eef1f6", textAlign: "left" }}><th style={{ padding: "6px 10px" }}>Ref.</th><th>Produto</th><th>Cor</th><th>Tamanho</th><th style={{ textAlign: "right" }}>Qtde</th><th style={{ textAlign: "right", paddingRight: 10 }}>Ação</th></tr></thead>
             <tbody>
-              {sit.itens.map((it) => (
-                <tr key={it.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)" }}>
-                  <td style={{ padding: "6px 10px" }}>{it.ref}</td><td>{it.produto}</td><td>{it.cor}</td>
-                  <td style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.tamanho || ""}>{it.tamanho}</td>
-                  <td style={{ textAlign: "right" }}>{it.qtd}</td>
-                  <td style={{ textAlign: "right", paddingRight: 10 }}>
-                    {it.bloqueio
-                      ? <span className="ds-muted" title={it.bloqueio} style={{ fontSize: 11.5 }}>Bloqueado: {it.bloqueio}</span>
-                      : <button className="ds-btn ds-sm ds-sec" onClick={() => { setFeito(null); setAlvo(it); }}>Trocar</button>}
-                  </td>
-                </tr>
-              ))}
+              {!base && <tr style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", height: 36 }}><td colSpan={6} className="ds-muted" style={{ padding: "6px 10px" }}>Carregando itens…</td></tr>}
+              {linhas.map((it) => {
+                const full = sit?.itens.find((x) => x.id === it.id);
+                return (
+                  <tr key={it.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", height: 36 }}>
+                    <td style={{ padding: "6px 10px" }}>{it.ref}</td><td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.produto}</td><td>{it.cor}</td>
+                    <td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.tamanho || ""}>{it.tamanho}</td>
+                    <td style={{ textAlign: "right" }}>{it.qtd}</td>
+                    <td style={{ textAlign: "right", paddingRight: 10 }}>
+                      {full?.bloqueio
+                        ? <span className="ds-muted" title={full.bloqueio} style={{ fontSize: 11.5, display: "inline-block", maxWidth: 236, lineHeight: 1.25 }}>Bloqueado: {full.bloqueio}</span>
+                        : <button className="ds-btn ds-sm ds-sec" disabled={!!aguardando} title={sit ? "" : "Conferindo se este item pode ser trocado…"} style={sit ? undefined : { opacity: 0.75 }} onClick={() => abrir(it.id)}>{aguardando === it.id ? "Conferindo…" : "Trocar"}</button>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
       </div>
-      {sit.historico.length > 0 && (<>
+      {hist.length > 0 && (<>
         <div className="tnv-ptbl-h" style={{ marginTop: 12 }}>Trocas já feitas neste pedido</div>
         <div className="tnv-ptbl" style={{ display: "block" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <tbody>
-              {sit.historico.map((h) => (
+              {hist.map((h) => (
                 <tr key={h.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", verticalAlign: "top" }}>
                   <td style={{ padding: "6px 10px", whiteSpace: "nowrap" }}>{dh(h.criado_em)}<br /><span className="ds-muted">{h.usuario_nome}</span></td>
                   <td>{h.item_antigo.produto} {h.item_antigo.cor} {h.item_antigo.tamanho} ({h.item_antigo.qtd})<br />por <b>{h.item_novo.produto} {h.item_novo.cor} {h.item_novo.tamanho} ({h.item_novo.qtd})</b></td>
@@ -72,7 +103,7 @@ export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; n
           </table>
         </div>
       </>)}
-      {alvo && <JanelaTroca pedidoId={pedidoId} numero={numero} item={alvo} motivos={sit.motivos} feito={feito}
+      {alvo && <JanelaTroca pedidoId={pedidoId} numero={numero} item={alvo} motivos={motivos} feito={feito}
         onFeito={(r) => { setFeito(r); carregar(); onTrocou?.(); }} onFechar={() => { setAlvo(null); setFeito(null); }} />}
     </div>
   );
