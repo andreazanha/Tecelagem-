@@ -121,8 +121,7 @@ function tipoPrincipal(tamanho: string): string {
   const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
   const W = cm(m[1]), H = cm(m[2]);
   if (W <= 60 && H <= 60) return "Almofada";
-  if (W <= 75) return "Peseira";
-  return "Manta";
+  return W <= 100 ? "Peseira" : "Manta"; // até 100 cm de largura = Peseira (90×200 também); Manta só acima de 100
 }
 // Peças de um kit = 1 principal (peseira/manta, tamanho no campo tamanho) +
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
