@@ -541,7 +541,10 @@ async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string;
     const tipo = t === "outro" ? "Peça" : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
     let medida = String(r.tam || "").trim();
     try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
-    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
+    // Dentro do KIT a peça grande larga (90×200) é MANTA na etiqueta/bipagem; peseira estreita (≤75 cm) fica Peseira (vale a medida). Só o rótulo: código/ID não mudam.
+    const lg = Number((medida.toUpperCase().replace(/s/g, "").match(/^([d.,]+)X/)?.[1] || "0").replace(",", ".")); const lgCm = lg > 0 && lg < 10 ? lg * 100 : lg;
+    const tipoKit = tipo === "Peseira" && lgCm > 75 ? "Manta" : tipo;
+    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo: tipoKit, tamanho: pcFmt(medida) });
   }
   return out;
 }
