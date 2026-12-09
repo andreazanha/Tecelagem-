@@ -297,6 +297,7 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 - **Subagentes:** só com benefício claro (trabalho independente e longo). Nunca dois sobre os mesmos arquivos. Acompanhe: se não houver progresso real, pare.
 - **Worktrees:** apague a do PR já publicado; nunca trabalhe em cópia desatualizada (`git fetch` antes).
 - **Ferramenta de comando:** barras invertidas (`\s`, `\d`) somem em comando de shell/heredoc — para editar código com regex use a ferramenta Edit/Write (ou `String.fromCharCode(92)`), e confira o diff.
+- **TIPO do produto (Peseira/Manta/Almofada/Capa/Kit) — regra do André, dez/2026:** vem SÓ do cadastro (nome no Syntech) pela função única `src/tipo-produto.ts` (`tipoDe`/`tipoDoNome`), usada por servidor e tela. **NUNCA por medida/tamanho** e nunca crie outra função de tipo. Sem tipo no nome => "Peça" e entra na lista a regularizar (`docs/AUDITORIA-TIPO-PRODUTO.md`).
 - **Consulta SQL nova:** texto entre aspas ('peca'), nunca solto; teste a rota depois de publicar.
 
 

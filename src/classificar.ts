@@ -9,6 +9,8 @@
 //    nome — e só então pelo nome (prefixo PES/MAN/ALMOFADA + modelo, ou nome contido no texto).
 
 import { formatarComposicao } from "./composicao";
+import { tipoDe, tipoDoNome } from "./tipo-produto";
+export { tipoDe, tipoDoNome }; // fonte única: src/tipo-produto.ts
 import { valorDoTassel, type TabelaTassel } from "./tassel";
 
 export interface ItemBase {
@@ -84,31 +86,12 @@ export function modeloDe(produto: string): string {
 // NENHUMA interpretação por MEDIDA. Sem tipo no nome => "" (cadastro a regularizar; ver docs/AUDITORIA-TIPO-PRODUTO.md).
 // Ficha de produção: produto no formato "TRICOT PESEIRA 70X2.60 CM ..." (o Syntech manda o tamanho só como "UN").
 // Sem isso, peseira e almofada da mesma cor caíam numa linha só ("UN — 45 peças"). Só vale para a ficha.
-export function tipoDoNome(produto: string): string {
-  const m = (produto || "").toUpperCase().match(/(?:^|[^A-Z])(PESEIRA|MANTA|ALMOFADA|ALM|CAPA)(?![A-Z])/);
-  if (!m) return "";
-  return m[1] === "PESEIRA" ? "Peseira" : m[1] === "MANTA" ? "Manta" : m[1] === "CAPA" ? "Capa" : "Almofada";
-}
 function medidaDaFicha(tamanho: string | null | undefined, produto: string): string {
   const t = (tamanho || "").trim();
   if (/[0-9] *[xX] *[0-9]/.test(t)) return t;
   const m = (produto || "").match(/([0-9]+(?:[.,][0-9]+)?) *[xX] *([0-9]+(?:[.,][0-9]+)?)/);
   return m ? `${m[1]}X${m[2]}`.toUpperCase() : (t || "—");
 }
-export function tipoDe(produto: string, tamanho?: string | null): string {
-  const m = produto.trim().match(/^(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\b/i);
-  if (m) {
-    const t = m[1].toUpperCase();
-    if (t === "PES" || t === "PESEIRA") return "Peseira";
-    if (t === "MAN" || t === "MANTA") return "Manta";
-    if (t === "ALM" || t === "ALMOFADA") return "Almofada";
-    if (t === "CAPA") return "Capa";
-    if (t === "KIT") return "Kit";
-  }
-  void tamanho; // mantido só por compatibilidade das chamadas: a medida NÃO define tipo
-  return tipoDoNome(produto);
-}
-
 // Siglas de PRONTA ENTREGA que aparecem no CÓDIGO (ref) do produto (ex.: "OP1093", "OM-200").
 // Lista confirmada pelo gestor: OP, OM, OC, OT.
 // Atenção: "KT..." (componente de kit) continua NÃO valendo — só estas siglas específicas.

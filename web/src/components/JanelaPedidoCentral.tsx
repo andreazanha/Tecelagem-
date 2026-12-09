@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type LojaPedido, type LojaPedidoCompleto, type LembretePedido } from "../api";
 import { dialog } from "../ds/dialog";
+import { tipoDoNome } from "../../../src/tipo-produto";
 
 const brl = (v: unknown) => v == null ? "—" : "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // datetime-local (horário de Brasília) ⇄ UTC do banco ("AAAA-MM-DD HH:MM:SS")
@@ -22,7 +23,7 @@ const dataHora = (em: unknown) => {
 };
 // Medida do produto: o tamanho do cadastro quando tem medida ("70X2.60"); senão tira do nome ("... 70X2.60 CM ...") — nunca mostra só "UN".
 const medida = (tam: string | null, nome: string | null) => { const t = String(tam || "").trim(); if (/[0-9] *[xX] *[0-9]/.test(t)) return t.toUpperCase(); const m = String(nome || "").match(/([0-9]+(?:[.,][0-9]+)?) *[xX] *([0-9]+(?:[.,][0-9]+)?)/); return m ? `${m[1]}X${m[2]}`.toUpperCase() : t || "—"; };
-const tipoNome = (nome: string | null) => { const m = String(nome || "").toUpperCase().match(/(?:^|[^A-Z])(PESEIRA|MANTA|ALMOFADA|ALM|CAPA)(?![A-Z])/); return m ? (m[1] === "PESEIRA" ? "Peseira" : m[1] === "MANTA" ? "Manta" : m[1] === "CAPA" ? "Capa" : "Almofada") : ""; };
+const tipoNome = (nome: string | null) => tipoDoNome(String(nome || "")); // fonte única: src/tipo-produto.ts
 const dataBr = (d: unknown) => { const m = String(d || "").match(/^([0-9]{4})-([0-9]{2})-([0-9]{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : "—"; };
 const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s || "—"; };
 const dur = (seg: number) => { const m = Math.round((Number(seg) || 0) / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`; };

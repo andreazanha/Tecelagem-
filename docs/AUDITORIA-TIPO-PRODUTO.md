@@ -6,7 +6,8 @@
 - Código inteiro (src, web, bridge, site): regras por medida removidas de classificar.ts (TAMANHO_PADRAO, tipoPorMedida), pedidos.ts (pcTipoPrincipal) e ImpressaoEtiquetas.tsx (tipoPrincipal). Busca final por esses nomes: 0 ocorrências.
 - Pedidos ativos (63): nome do cadastro x medida, e itens sem tipo no nome.
 - NÃO verificado ainda, um a um: conteúdo de cada PDF, etiqueta e romaneio já gerados (o código que os gera foi coberto pela busca acima).
-- Outros interpretadores por NOME (não por medida) ainda existem: tipoDoNome (classificar.ts), tipoNome (JanelaPedidoCentral.tsx), TIPOS (AgruparJanela.tsx). Próximo passo: ligar todos à mesma função.
+- Fonte única criada: src/tipo-produto.ts. classificar.ts, pedidos.ts, etiquetas e a janela do pedido (JanelaPedidoCentral) usam a mesma função.
+- Ainda fora da função única (só tiram o PREFIXO do nome para exibir, não decidem tipo): parte.ts, AgruparJanela.tsx, título da etiqueta; e as famílias "peseira" de estoque (loja-estoque.ts, integracao.ts), que tratam Peseira e Manta como a mesma família.
 
 ## Conflitos cadastro x medida (2)
 | Pedido | Cliente | Ref | Cadastro atual | Medida | Ação |
@@ -40,3 +41,9 @@
 | QC1091-1 | DAYTONA | — | OP-E38502, OP-ACA9E2, OP-CB07B5 |
 
 Nenhum dos 21 dependia da medida para o tipo; a mudança não altera os pedidos ativos.
+
+## Conferência dos pedidos de cliente em andamento (14 pedidos, 104 itens)
+- Mesma referência com nomes diferentes: 0.
+- Código de peça (peca_codigo) sem item correspondente (ref/cor): 0.
+- Referências KT/ED sem receita de kit: 2 — KT1107-P (C1013) e ED1058-P (C1010). O sistema as trata como peça avulsa; confirmar no cadastro se são avulsas mesmo.
+- NÃO conferido contra o cadastro Syntech (nome, cor e tamanho oficiais por referência): o usuário IA não tem permissão nas rotas de cadastro. Preciso que o André libere leitura ou rode a conferência.
