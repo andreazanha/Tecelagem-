@@ -59,6 +59,8 @@ const efetivoMs = (c: CardProducao) => {
   return Math.max(0, (fim ? fim.getTime() : Date.now()) - ini.getTime() - (Number(c.pausa_seg) || 0) * 1000);
 };
 const prazoDe = (c: CardProducao) => c.data_entrega || null;
+const ROT_EV: Record<string, string> = { fazendo: "Iniciou", pronto: "Finalizou", defeito: "Defeito" };
+const horaLocal = (em: string) => { const d = new Date(/[zZ]|[+-]dd:?dd$/.test(em) ? em : em.replace(" ", "T") + "Z"); return isNaN(d.getTime()) ? em : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
 const brLong = (d?: string | null) => { if (!d) return "—"; const m = d.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : d; };
 function diasRest(d: string | null): { txt: string; cls: string } {
   if (!d) return { txt: "—", cls: "ok" };
@@ -77,10 +79,11 @@ const diasN = (d: string | null): number => { if (!d) return 9999; const h = new
 /* ── classificação (mesmas regras do painel anterior) ────────────────────── */
 type Cat = "ped" | "pe" | "agu" | "rep";
 const ehPE = (c: CardProducao) => c.pe_tipo === "separado" || basePart(c.parte) === "pronta-entrega";
-const catDe = (c: CardProducao): Cat => (c.une_pe ? "agu" : ehPE(c) ? "pe" : ehRep(c) ? "rep" : "ped");
+const catDe = (c: CardProducao): Cat => (c.une_pe && c.status !== "fazendo" ? "agu" : ehPE(c) ? "pe" : ehRep(c) ? "rep" : "ped");
 const CAT_NOME: Record<Cat, string> = { ped: "Produção", pe: "Pronta entrega", agu: "Aguardando produção", rep: "Reposição" };
 type Sit = "ar" | "rev" | "agu" | "def";
-const sitDe = (c: CardProducao): Sit => (c.status === "defeito" ? "def" : c.une_pe ? "agu" : c.status === "fazendo" ? "rev" : "ar");
+// Quem JÁ começou a revisar aparece "Revisando" mesmo se o pedido for misto (antes o "Aguardando P1+P2" escondia o início).
+const sitDe = (c: CardProducao): Sit => (c.status === "defeito" ? "def" : c.status === "fazendo" ? "rev" : c.une_pe ? "agu" : "ar");
 
 /* ── colunas da tabela ───────────────────────────────────────────────────── */
 type ColKey = "_exp" | "numero" | "cliente" | "tipo" | "revisora" | "pecas" | "entrega" | "dias" | "prioridade" | "situacao" | "acoes";
@@ -391,6 +394,8 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
 
   const [itens, setItens] = useState<ItemRow[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [quem, setQuem] = useState<{ setor: string; status: string; operador: string | null; agente: string | null; em: string }[]>([]);
+  useEffect(() => { api.quemFezProducao(card.pedido_id, card.parte).then((l) => setQuem(l.filter((e) => e.status !== "aguardando"))).catch(() => {}); }, [card.pedido_id, card.parte]);
   const [locData, setLocData] = useState<{ aqui: string; localizacoes: Loc[]; total: number } | null>(null);
   useEffect(() => {
     let vivo = true; setCarregando(true);
@@ -473,6 +478,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido)}</span><span className="t">Pedido</span></div>
               <div className="cr"><span className="d tnv-num">{card.iniciado_em ? brLong(card.iniciado_em.slice(0, 10)) : "—"}</span><span className="t">Início da revisão</span></div>
+              {quem.map((e, i) => <div className="cr" key={i}><span className="d tnv-num">{horaLocal(e.em)}</span><span className="t">{ROT_EV[e.status] || e.status} — {e.setor}{e.operador ? " · por " + e.operador : ""}{e.agente && e.agente !== e.operador ? " (autenticado por " + e.agente + ")" : ""}</span></div>)}
               <div className="cr"><span className="d tnv-num">{brLong(prazoDe(card))}</span><span className="t">Entrega prevista</span></div>
             </div>
           )}

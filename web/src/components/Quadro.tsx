@@ -1729,7 +1729,7 @@ function AcaoModal({
       setEnviando(true);
       try {
         const r = await api.validarOperador(id, senha); // valida a senha da PRÓPRIA revisadora escolhida
-        if (!r.ok || !r.nome) { setErro("Senha incorreta."); setEnviando(false); return; }
+        if (!r.ok || !r.nome) { setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login)."); setEnviando(false); return; }
         onConfirmar(r.nome, r.nome); // mesma pessoa: responsável pela revisão e pela operação
       } catch { setErro("Erro ao validar. Tente de novo."); setEnviando(false); }
       return;
@@ -1741,7 +1741,7 @@ function AcaoModal({
     try {
       const r = await api.validarOperador(opId, senha);
       if (!r.ok || !r.nome) {
-        setErro("Senha incorreta.");
+        setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login).");
         setEnviando(false);
         return;
       }

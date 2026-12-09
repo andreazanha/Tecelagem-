@@ -229,7 +229,8 @@ async function enriquecerGalga(env: Env, cards: CardStock[]): Promise<void> {
 
 // PRONTA-ENTREGA na Revisão:
 //  • Marca `une_pe` nos cards cujo pedido tem um kit JUNTO (misto que se une à
-//    produção na revisão e segue junto p/ a expedição).
+//    produção na revisão e segue junto p/ a expedição). SÓ quando o pedido TEM mesmo uma parte de produção
+//    (parte-1/2/única): pedido só de estoque (kits + ED avulso) NÃO é misto e segue sozinho p/ a Expedição.
 //  • Traz também os kits SEPARADO (pronta-entrega-sep, ainda no Estoque) como
 //    itens do menu "Pronta entrega" (produtos que saem do estoque, enviados à parte).
 async function enriquecerRevisaoPE(env: Env, cards: CardStock[]): Promise<void> {
@@ -237,7 +238,8 @@ async function enriquecerRevisaoPE(env: Env, cards: CardStock[]): Promise<void> 
   if (ids.length) {
     const ph = ids.map(() => "?").join(",");
     const { results: junto } = await env.DB.prepare(
-      `SELECT DISTINCT pedido_id FROM producao WHERE parte = 'pronta-entrega' AND pedido_id IN (${ph})`
+      `SELECT DISTINCT pe.pedido_id FROM producao pe WHERE pe.parte = 'pronta-entrega' AND pe.pedido_id IN (${ph})
+         AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = pe.pedido_id AND pr.parte NOT LIKE 'pronta-entrega%' AND pr.parte NOT LIKE 'reposicao%')`
     )
       .bind(...ids)
       .all<{ pedido_id: string }>();
@@ -1453,6 +1455,16 @@ producao.post("/:pedido_id/:parte/prioridade", async (c) => {
 });
 
 // HISTÓRICO de uma parte: por onde passou, qual operador e o tempo em cada setor.
+// QUEM fez e A QUE HORA (linha do tempo da ação): responsável (operador) + quem autenticou (agente), com data e hora.
+producao.get("/:pedido_id/:parte/quem", async (c) => {
+  const pedido_id = c.req.param("pedido_id");
+  const { parte } = separarFatia(decodeURIComponent(c.req.param("parte")));
+  const { results } = await c.env.DB.prepare(
+    "SELECT setor, status, operador, agente, agente_setor, em FROM producao_eventos WHERE pedido_id = ? AND parte = ? ORDER BY em, id"
+  ).bind(pedido_id, parte).all();
+  return c.json(results || []);
+});
+
 producao.get("/:pedido_id/:parte/historico", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const { parte } = separarFatia(decodeURIComponent(c.req.param("parte"))); // remessa parcial → pedido real
