@@ -584,7 +584,9 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
           unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
       }
     } else {
-      const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
+      let tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
+      // Peseira/Manta avulsa: o tipo vem do TAMANHO (regra unica; 120x180 e sempre Manta).
+      if (/^(PESEIRA|MANTA)$/i.test(tipo) && (it.tamanho || "").toUpperCase().replace(/\s/g, "").replace(".", "") === "120X180") tipo = "Manta";
       for (let u = 0; u < q; u++)
         unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo });
     }
