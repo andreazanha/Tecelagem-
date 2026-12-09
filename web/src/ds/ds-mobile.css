@@ -11,6 +11,9 @@
   .app.topnav-app .topnav-burger{ height:30px; margin:2px 8px; padding:0 12px; box-shadow:none; }
 }
 
+/* Tablet e celular: a barra de ferramentas dos setores quebra linha em vez de passar da tela. */
+@media (max-width:1024px){ .tnv-tools{ flex-wrap:wrap; } }
+
 /* No computador o menu "Mais" não existe (as ações aparecem lado a lado). */
 .ds-m-mais{ display:none; }
 .ds-m-so{ display:none; }                       /* conteúdo só do celular (ex.: cartão da lista) */
@@ -183,6 +186,63 @@
   .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-label]{ order:2; flex:0 1 auto; font-size:13.5px; }
   .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-label]::before{ content:attr(data-label) ": "; color:var(--ds-muted); font-size:12px; margin-right:4px; white-space:nowrap; }
   .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-quebra]{ flex:1 1 100%; }
+  .ds-table[data-m-lista] [style*="min-width"]{ min-width:0 !important; }
+  .ds-table[data-m-lista] .ds-fx-scroll{ overflow:visible; }
+  .ds-table[data-m-lista] .ds-dt-row:not(.ds-h) > span[data-acoes]{ flex:1 1 100%; order:3; gap:8px; flex-wrap:wrap; }
+
+  /* Barra de filtros recolhível (marcada por tabelaLista.ts): só a pesquisa + "Mais filtros" */
+  .ds-toolbar[data-m-filtros]{ display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; }
+  .ds-toolbar[data-m-filtros]:not([data-m-aberto]) > :not(:first-child){ display:none; }
+  .ds-toolbar[data-m-filtros] > .ds-field{ flex:1 1 calc(50% - 8px) !important; width:auto !important; min-width:0 !important; }
+  .ds-toolbar[data-m-filtros] > .ds-field.ds-grow{ flex:1 1 100% !important; }
+  .ds-toolbar[data-m-filtros] > .ds-sp{ display:none; }
+  .ds-toolbar[data-m-filtros] > .ds-btn{ flex:1 1 auto; }
+  .ds-toolbar[data-m-filtros]::after{ content:"Mais filtros"; order:99; flex:1 1 100%; display:flex; align-items:center; justify-content:center; min-height:40px; border:1px dashed var(--ds-line); border-radius:var(--ds-radius-sm); color:var(--ds-teal-ink); font-weight:600; font-size:13.5px; cursor:pointer; }
+  .ds-toolbar[data-m-filtros][data-m-aberto]::after{ content:"Ocultar filtros"; }
+
+  /* telas de altura fixa (.ds-fx): no celular seguem o fluxo normal e a barra de ações gruda embaixo */
+  .ds-fx{ height:auto; min-height:0; }
+  .ds-fx > .ds-fx{ height:auto; }
+  .ds-fx-tab .ds-fx-scroll{ overflow:visible; }
+  .ds-fx-tab .ds-colh{ position:static; }
+  .ds-fx-tab > .ds-actbar, .ds-fx > .ds-actbar{ position:sticky; bottom:0; z-index:6; }
+  .ds-fx > .ds-fx .ds-actbar{ padding-right:12px; }
+
+  /* (a2) Tabela HTML dos setores (table.tnv-grid): o mesmo cartão, lendo o cabeçalho (<th>) */
+  table.tnv-grid[data-m-lista]{ display:block; width:100% !important; min-width:0 !important; table-layout:auto; }
+  table.tnv-grid[data-m-lista] colgroup, table.tnv-grid[data-m-lista] thead{ display:none; }
+  table.tnv-grid[data-m-lista] tbody{ display:block; }
+  table.tnv-grid[data-m-lista] tbody tr{ display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; padding:10px 12px 10px 14px; border-bottom:1px solid var(--ds-rowline); min-height:56px; height:auto; }
+  table.tnv-grid[data-m-lista] tbody tr::after{ content:""; order:1; flex:1 0 100%; height:0; }
+  table.tnv-grid[data-m-lista] tbody td{ display:inline-flex; align-items:center; border:0 !important; height:auto !important; padding:0 !important; width:auto !important; max-width:100%; overflow:visible !important; white-space:normal !important; text-overflow:clip !important; font-size:13.5px; }
+  table.tnv-grid[data-m-lista] tbody td[data-t]{ order:0; flex:1 1 0; font-size:15px; font-weight:700; overflow-wrap:anywhere; }
+  table.tnv-grid[data-m-lista] tbody td[data-b]{ order:1; margin-left:auto; flex:0 0 auto; }
+  table.tnv-grid[data-m-lista] tbody td[data-label]{ order:2; }
+  table.tnv-grid[data-m-lista] tbody td[data-label]::before{ content:attr(data-label) ": "; color:var(--ds-muted); font-size:12px; margin-right:4px; white-space:nowrap; }
+  table.tnv-grid[data-m-lista] tbody td[data-acoes]{ order:3; flex:1 1 100%; gap:8px; flex-wrap:wrap; }
+  table.tnv-grid[data-m-lista] tbody td[colspan]{ display:block; flex:1 1 100%; width:100% !important; padding:6px 0 !important; }
+  table.tnv-grid[data-m-lista] tbody tr:has(> td[colspan])::after{ display:none; }
+
+  /* Telas dos setores (tnv-*: Tecelagem, Passadoria, Todos os pedidos, Expedição, Transporte…) */
+  .tnv-faixa{ min-height:46px; height:auto; padding:0 12px; }
+  .tnv-tools{ display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; }
+  .tnv-tools .tnv-search{ flex:1 1 100%; min-width:0; max-width:none; }
+  .tnv-search input{ height:44px; font-size:16px; }
+  .tnv-tools .tnv-tbtn{ flex:1 1 calc(50% - 8px); min-height:44px; justify-content:center; font-size:14px; }
+  .tnv-tools .tnv-fsp{ display:none; }
+  .tnv-dtabs-wrap{ padding:8px 12px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .tnv-dtabs-wrap::-webkit-scrollbar{ display:none; }
+  .tnv-dtabs, .tnv-dtabs.cmp{ flex-wrap:nowrap; width:max-content; }
+  .tnv-dtabs.cmp .tnv-dtab, .tnv-dtab{ flex:0 0 auto; min-height:40px; }
+  .tnv-foot{ flex-wrap:wrap; gap:4px 14px; padding-bottom:calc(8px + 0px); }
+  .tnv-foot .sp{ display:none; }
+
+  /* faixas de abas de outras telas (Acessos, Kanban do Atendimento): rolam só por dentro */
+  .acx-abas, .fx-colnav{ overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; max-width:100%; }
+  .acx-abas::-webkit-scrollbar, .fx-colnav::-webkit-scrollbar{ display:none; }
+  .acx-aba{ flex:0 0 auto; min-height:44px; white-space:nowrap; }
+  .acx-tab{ max-width:100%; max-height:none; }
+
   /* (b) Tabela do DS SEM adaptação: rola só por dentro dela, nunca a página */
   .ds-table:not(.ds-m-lista):not([data-m-lista]){ overflow-x:auto; -webkit-overflow-scrolling:touch; }
   .ds-table:not(.ds-m-lista):not([data-m-lista]) > .ds-dt-row{ min-width:max-content; }
@@ -196,6 +256,33 @@
     margin:0 !important; border:0 !important; border-radius:0 !important; transform:none !important; box-shadow:none;
     display:flex; flex-direction:column; z-index:200;
   }
+  /* janelas do cadastro (rj-*), dos setores (tnv-win) e modais antigos (modal-card): mesma regra */
+  .rj-bg, .modal-bg{ padding:0 !important; z-index:200; place-items:stretch; align-items:stretch; }
+  .rj, .tnv-win, .modal-card{
+    position:fixed !important; left:0 !important; right:0 !important; top:var(--vvt,0px) !important; bottom:auto !important;
+    width:100% !important; max-width:none !important; height:var(--vvh,100dvh) !important; max-height:none !important;
+    margin:0 !important; border:0 !important; border-radius:0 !important; transform:none !important; box-shadow:none;
+    display:flex; flex-direction:column; z-index:200; box-sizing:border-box;
+  }
+  .modal-card{ overflow-y:auto; overflow-x:hidden; padding:0; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  .modal-card > .modal-hd{ position:sticky; top:0; z-index:3; padding-top:calc(14px + var(--m-top)); }
+  .modal-card > .modal-bd{ flex:1 1 auto; padding-left:calc(14px + var(--m-esq)); padding-right:calc(14px + var(--m-dir)); }
+  .modal-card > .modal-ft{ position:sticky; bottom:0; z-index:3; background:#fff; border-top:1px solid var(--line); flex-wrap:wrap; gap:8px; padding:10px 12px calc(10px + var(--m-bot)); }
+  .modal-card > .modal-ft .btn, .modal-card > .modal-ft button{ min-height:44px; }
+  .modal-x{ width:44px; height:44px; font-size:16px; }
+  .rj-h{ height:auto; min-height:48px; padding:var(--m-top) calc(10px + var(--m-dir)) 0 calc(14px + var(--m-esq)); flex:0 0 auto; }
+  .rj-h button{ height:40px; min-width:44px; }
+  .rj-b{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:12px calc(12px + var(--m-dir)) 12px calc(12px + var(--m-esq)); }
+  .rj-f{ flex:0 0 auto; flex-wrap:wrap; gap:8px; padding:10px calc(12px + var(--m-dir)) calc(10px + var(--m-bot)) calc(12px + var(--m-esq)); }
+  .rj-f .sp{ flex:1 0 100%; height:0; }
+  .rj-f > .rj-btn, .rj-f > button{ flex:1 1 auto; }
+  .rj-btn{ min-height:44px; font-size:14px; }
+  .rj-c input, .rj-c select{ height:44px; font-size:16px; } .rj-c textarea{ font-size:16px; }
+  .rj-g, .rj-g.c2{ grid-template-columns:minmax(0,1fr); } .rj-g .s2, .rj-g .s3{ grid-column:auto; }
+  .rj-b .rj-tb{ display:block; overflow-x:auto; max-width:100%; }
+  .tnv-win-t{ height:auto; min-height:48px; padding-top:var(--m-top); cursor:default; flex:0 0 auto; }
+  /* com uma janela em tela cheia aberta, o botão do chat sai de cima do rodapé dela */
+  body:has(.ds-win, .ds-pw, .ds-pj, .rj-bg, .modal-bg, .tnv-win, .ds-enc) .chatfab{ display:none !important; }
   .ds-win-t, .ds-pw-t{ height:auto; min-height:48px; box-sizing:border-box; padding-top:var(--m-top); padding-left:calc(14px + var(--m-esq)); padding-right:calc(6px + var(--m-dir)); flex:0 0 auto; cursor:default; }
   .ds-win-t .ds-tt{ font-size:15.5px; }
   .ds-win-t .ds-wc, .ds-pw-x{ width:44px; height:44px; }
