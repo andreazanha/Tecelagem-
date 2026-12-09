@@ -228,7 +228,7 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-ptbl-h svg{ color:#9fb0cc; }
 .tnv-ptbl{ border:1px solid var(--line); border-radius:7px; overflow:hidden; }
 .tnv-ptbl-h + .tnv-ptbl{ border-top:0; border-radius:0 0 7px 7px; }
-.tnv-ptbl .ph,.tnv-ptbl .pr{ display:grid; grid-template-columns:76px minmax(90px,1fr) 130px minmax(120px,230px) 50px; align-items:center; column-gap:14px; padding:0 14px; }
+.tnv-ptbl .ph,.tnv-ptbl .pr{ display:grid; grid-template-columns:112px minmax(90px,1fr) 130px minmax(120px,230px) 50px; align-items:center; column-gap:14px; padding:0 14px; }
 .tnv-ptbl .ph{ height:34px; background:var(--colh); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--line); }
 .tnv-ptbl .pr{ min-height:40px; padding-top:5px; padding-bottom:5px; border-bottom:1px solid var(--rowline); font-size:13.5px; color:var(--ink2); line-height:1.3; } /* tamanho longo (composição do kit) quebra em mais linhas sem invadir a linha de baixo */
 .tnv-ptbl .pr:last-child{ border-bottom:0; } .tnv-ptbl .pr.alt{ background:var(--zebra); }
@@ -341,7 +341,8 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 .tnv-locresumo .loc.frente{ color:var(--blue); background:var(--blue-soft); }
 
 /* Tabela de produtos com a coluna LOCALIZAÇÃO (6 colunas). */
-.tnv-ptbl.loc .ph,.tnv-ptbl.loc .pr{ grid-template-columns:72px 1fr 128px 88px 50px 112px; }
+.tnv-ptbl.loc .ph,.tnv-ptbl.loc .pr{ grid-template-columns:112px 1fr 128px 88px 50px 112px; }
+.tnv-ptbl.sit .ph,.tnv-ptbl.sit .pr{ grid-template-columns:112px 1fr 128px 88px 50px 130px; }
 
 /* ENVIO PARCIAL — telinha de cores com SELEÇÃO + botão Concluir (marca o que já terminou → envia).
    Regra do André: marca as cores prontas, clica Concluir, a telinha fecha. */

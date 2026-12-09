@@ -1532,7 +1532,7 @@ export const api = {
           codigo_terceiro?: string | null;
           aqui?: string; // setor desta visão (pra colorir a localização)
           localizacoes?: { setor: string; pecas: number }[]; // resumo: quantas peças em cada setor
-          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; chave?: string; localizacao?: string; tassel?: boolean }[] }[];
+          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; chave?: string; localizacao?: string; em_espera?: boolean; tassel?: boolean }[] }[];
         }
       >(r)
     ),
