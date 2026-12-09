@@ -117,12 +117,12 @@ export function ConferenciaBipagemModal({
         setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
-        setFeedback({ tipo: "aviso", msg: `Esse item já foi bipado (${codigo}). Não conta de novo.` });
-      } else if (r.status === "ambiguo" && r.opcoes?.length) {
-        // Etiqueta antiga (só o código do produto): o operador diz QUAL peça é — nada é marcado sem essa escolha.
-        const esc = await dialog.escolher("Qual peça é esta?", `O código ${codigo} serve para mais de uma peça pendente. Toque na peça que você está bipando:`, r.opcoes.map((o) => ({ valor: o.codigo, label: `${o.cor || "sem cor"} ${o.tamanho || ""} — ${o.codigo}`.trim() })));
-        if (esc) { await bipar(esc, true); return; }
-        setFeedback({ tipo: "aviso", msg: "Nada foi marcado: nenhuma peça escolhida." });
+        { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "aviso", msg: `Esse item já foi bipado (${codigo})${r.por ? ` por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
+      } else if (r.status === "sem_codigo_unico") {
+        // Código de produto (MA…, KT…, ED…): NUNCA marca. Popup central claro.
+        const msg = r.dica || "Esta etiqueta não tem o código único da peça. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: C1010-013).";
+        setFeedback({ tipo: "erro", msg });
+        dialog.erro("Etiqueta sem código único", msg);
       } else if (r.status === "etiqueta_errada") {
         setFeedback({ tipo: "erro", msg: r.dica || "Essa etiqueta não serve para este pedido." });
       } else if (r.status === "nivel_errado") {

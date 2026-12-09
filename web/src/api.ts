@@ -545,7 +545,8 @@ export interface ConferenciaExpedicao {
   pecas: PecaExpedicao[];
 }
 export interface BipagemResultado {
-  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada" | "ambiguo";
+  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada" | "ambiguo" | "sem_codigo_unico";
+  por?: string | null; em?: string | null;
   opcoes?: { codigo: string; cor: string; tamanho: string }[];
   codigo?: string;
   peca?: PecaExpedicao;
