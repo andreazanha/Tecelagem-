@@ -284,7 +284,9 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const refBruto = (it.ref || "").trim();
     const refBase = info?.codigo || refBruto.replace(/^(\d+)[A-Za-z]$/, "$1");
     const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
-    const ref = kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase;
+    // KIT: mostra o CÓDIGO REAL vendido (KT1078, MA1078-2, ED1058-P…), como no Syntech — não só o número do modelo.
+    const codigoReal = kit && /^[A-Za-z]{2}d/.test(refBruto) ? refBruto.toUpperCase() : "";
+    const ref = codigoReal || (kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase);
     const cor = (it.cor_grade || "").trim();
     // COMPOSIÇÃO do fio: do cadastro do produto no Syntech (por código). 'DIVERSOS'/vazio → "A definir" (nunca suposição).
     const rawSyn = cat.composPorRef?.get(String(it.ref || "").trim().toUpperCase());
