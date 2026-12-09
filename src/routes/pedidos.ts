@@ -543,6 +543,10 @@ async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string;
     try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
     for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
   }
+  // Ordem fixa dos códigos do kit: a peça PRINCIPAL (peseira/manta) vem primeiro, depois almofadas/capas — a mesma ordem das
+  // etiquetas já impressas e coladas. NÃO mudar sem refazer as etiquetas (o código de cada peça depende desta ordem).
+  const principal = (t: string) => (t === "Peseira" || t === "Manta" ? 0 : 1);
+  out.sort((x, y) => principal(x.tipo) - principal(y.tipo));
   return out;
 }
 
