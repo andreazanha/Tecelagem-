@@ -1547,8 +1547,8 @@ loja.get("/prazos", async (c) => {
   const sess = await sessaoLoja(c);
   if (!sess) return c.json([], 401);
   const { results } = await c.env.DB.prepare(
-    "SELECT codigo, descricao FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
-  ).all<{ codigo: string; descricao: string }>();
+    "SELECT codigo, descricao, juros FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
+  ).all<{ codigo: string; descricao: string; juros: number | null }>();
   return c.json(results || []);
 });
 
