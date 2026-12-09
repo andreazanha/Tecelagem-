@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
+import { carregarComposicoes, formatarComposicao } from "../composicao";
 
 // Estoque das etiquetas de colar (por produto + tamanho + cor).
 export const etiquetas = new Hono<{ Bindings: Env }>();
@@ -87,11 +88,12 @@ etiquetas.delete("/presets/:nome", async (c) => {
 const soDig = (x: unknown) => String(x ?? "").replace(/\D/g, "");
 const ehAdmin = async (c: { env: Env; req: unknown }) => { const u = await usuarioLogado(c.env, c as never); return !!u?.admin; };
 
+const corteLimpo = (x: unknown) => { let j: Record<string, unknown> = {}; try { j = (typeof x === "string" ? JSON.parse(x) : x) as Record<string, unknown> || {}; } catch { /* sem corte */ } const f = (v: unknown) => Math.min(45, Math.max(0, Math.round((Number(v) || 0) * 10) / 10)); const o = { t: f(j.t), r: f(j.r), b: f(j.b), l: f(j.l) }; return o.t || o.r || o.b || o.l ? o : null; };
 etiquetas.get("/marcas", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj FROM etiqueta_marca ORDER BY nome").all<{ id: string; nome: string; cliente_doc: string | null; cliente_nome: string | null; logo_key: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null }>();
+  const { results } = await c.env.DB.prepare("SELECT id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj, corte, contraste, logo_nome FROM etiqueta_marca ORDER BY nome").all<{ id: string; nome: string; cliente_doc: string | null; cliente_nome: string | null; logo_key: string | null; limiar: number; fornecedor_razao: string | null; fornecedor_cnpj: string | null; corte: string | null; contraste: number | null; logo_nome: string | null }>();
   return c.json([
-    { id: "bigtricot", nome: "Big Tricot", padrao: true, cliente_doc: null, cliente_nome: null, logo: "/logo-bigtricot.png", limiar: 140, fornecedor_razao: null, fornecedor_cnpj: null },
-    ...(results || []).map((m) => ({ id: m.id, nome: m.nome, padrao: false, cliente_doc: m.cliente_doc, cliente_nome: m.cliente_nome, logo: m.logo_key ? "/api/etiquetas/marcas/" + m.id + "/logo" : null, limiar: Number(m.limiar) || 140, fornecedor_razao: m.fornecedor_razao, fornecedor_cnpj: m.fornecedor_cnpj })),
+    { id: "bigtricot", nome: "Big Tricot", padrao: true, cliente_doc: null, cliente_nome: null, logo: "/logo-bigtricot.png", limiar: 140, fornecedor_razao: null, fornecedor_cnpj: null, corte: null, contraste: 0, logo_nome: null },
+    ...(results || []).map((m) => ({ id: m.id, nome: m.nome, padrao: false, cliente_doc: m.cliente_doc, cliente_nome: m.cliente_nome, logo: m.logo_key ? "/api/etiquetas/marcas/" + m.id + "/logo" : null, limiar: Number(m.limiar) || 140, fornecedor_razao: m.fornecedor_razao, fornecedor_cnpj: m.fornecedor_cnpj, corte: corteLimpo(m.corte), contraste: Number(m.contraste) || 0, logo_nome: m.logo_nome })),
   ]);
 });
 
@@ -100,7 +102,7 @@ etiquetas.get("/marcas/:id/logo", async (c) => {
   if (!r?.logo_key) return c.notFound();
   const obj = await c.env.BUCKET.get(r.logo_key);
   if (!obj) return c.notFound();
-  return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType || "image/png", "Cache-Control": "private, max-age=300" } });
+  return new Response(obj.body, { headers: { "Content-Type": obj.httpMetadata?.contentType || "image/png", "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } });
 });
 
 // Cadastra ou troca uma marca (multipart: nome, cliente_doc?, cliente_nome?, limiar?, id? para trocar, file? imagem).
@@ -117,15 +119,18 @@ etiquetas.post("/marcas", async (c) => {
   const frz = String(form.get("fornecedor_razao") || "").trim().slice(0, 120) || null;
   const fcn = soDig(form.get("fornecedor_cnpj")).slice(0, 14) || null;
   const lim = Math.min(250, Math.max(30, Math.round(Number(form.get("limiar")) || 140)));
+  const cortePost = form.get("corte") ? JSON.stringify(corteLimpo(String(form.get("corte")))) : null;
+  const contr = Math.min(100, Math.max(-100, Math.round(Number(form.get("contraste")) || 0)));
   const file = form.get("file") as unknown as { size: number; type: string; arrayBuffer: () => Promise<ArrayBuffer> } | null;
-  const antes = idIn ? await c.env.DB.prepare("SELECT logo_key FROM etiqueta_marca WHERE id=?").bind(idIn).first<{ logo_key: string | null }>() : null;
+  const antes = idIn ? await c.env.DB.prepare("SELECT logo_key, logo_nome FROM etiqueta_marca WHERE id=?").bind(idIn).first<{ logo_key: string | null; logo_nome: string | null }>() : null;
   if (idIn && !antes) return c.json({ error: "nao_encontrada" }, 404);
-  let key = antes?.logo_key || null;
+  let key = antes?.logo_key || null; let nomeArq = antes?.logo_nome || null;
   if (file && typeof file.arrayBuffer === "function" && file.size > 0) {
     if (file.size > 5 * 1024 * 1024) return c.json({ error: "arquivo_grande", msg: "Logo de até 5 MB." }, 413);
     const ct = file.type || "image/png";
-    if (!/^image\/(png|jpe?g|webp)$/i.test(ct)) return c.json({ error: "so_imagem", msg: "Use PNG, JPG ou WebP." }, 400);
-    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    if (!/^image\/(png|jpe?g|webp|svg\+xml)$/i.test(ct)) return c.json({ error: "so_imagem", msg: "Use PNG, JPG, WebP ou SVG." }, 400);
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : ct.includes("svg") ? "svg" : "jpg";
+    nomeArq = String((file as unknown as { name?: string }).name || "").slice(0, 120) || nomeArq;
     key = "etiqueta-marca/" + crypto.randomUUID() + "." + ext;
     await c.env.BUCKET.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: ct } });
     if (antes?.logo_key) await c.env.BUCKET.delete(antes.logo_key).catch(() => null);
@@ -133,8 +138,8 @@ etiquetas.post("/marcas", async (c) => {
   const u = await usuarioLogado(c.env, c as never);
   const id = idIn || crypto.randomUUID();
   await c.env.DB.prepare(
-    "INSERT INTO etiqueta_marca (id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj, criado_por) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, cliente_doc=excluded.cliente_doc, cliente_nome=excluded.cliente_nome, logo_key=excluded.logo_key, limiar=excluded.limiar, fornecedor_razao=excluded.fornecedor_razao, fornecedor_cnpj=excluded.fornecedor_cnpj"
-  ).bind(id, nome, doc, cli, key, lim, frz, fcn, u?.nome || null).run();
+    "INSERT INTO etiqueta_marca (id, nome, cliente_doc, cliente_nome, logo_key, limiar, fornecedor_razao, fornecedor_cnpj, criado_por, corte, contraste, logo_nome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET corte=excluded.corte, contraste=excluded.contraste, logo_nome=excluded.logo_nome, nome=excluded.nome, cliente_doc=excluded.cliente_doc, cliente_nome=excluded.cliente_nome, logo_key=excluded.logo_key, limiar=excluded.limiar, fornecedor_razao=excluded.fornecedor_razao, fornecedor_cnpj=excluded.fornecedor_cnpj"
+  ).bind(id, nome, doc, cli, key, lim, frz, fcn, u?.nome || null, cortePost === null ? null : cortePost, contr, nomeArq).run();
   return c.json({ ok: true, id });
 });
 
@@ -243,13 +248,17 @@ function docLimpo(b: Record<string, unknown>) {
   const vistos = new Set<string>();
   for (const raw of (Array.isArray(b.elementos) ? b.elementos : []).slice(0, 80)) {
     const x = (raw || {}) as Record<string, unknown>;
-    const tipo = ["texto", "logo", "simbolos", "linha"].includes(String(x.tipo)) ? String(x.tipo) : null; if (!tipo) continue;
+    const tipo = ["texto", "logo", "simbolos", "simbolo", "linha", "forma", "barras", "qr"].includes(String(x.tipo)) ? String(x.tipo) : null; if (!tipo) continue;
     let id = String(x.id || "").replace(/[^\w-]/g, "").slice(0, 24) || "e" + els.length; while (vistos.has(id)) id += "x"; vistos.add(id);
-    const e: Record<string, unknown> = { id, tipo, x: n2(x.x, -300, 900, 0), y: n2(x.y, -300, 900, 0), w: n2(x.w, 0.2, 900, 10), h: n2(x.h, 0.2, 900, 5), rot: n2(x.rot, -360, 360, 0), trava: x.trava === true, oculto: x.oculto === true };
+    const e: Record<string, unknown> = { id, tipo, x: n2(x.x, -300, 900, 0), y: n2(x.y, -300, 900, 0), w: n2(x.w, 0.2, 900, 10), h: n2(x.h, 0.2, 900, 5), rot: n2(x.rot, -360, 360, 0), trava: x.trava === true, oculto: x.oculto === true, flipH: x.flipH === true, flipV: x.flipV === true };
+    const gr = String(x.grupo || "").replace(/[^\w-]/g, "").slice(0, 12); if (gr) e.grupo = gr;
     if (tipo === "texto") Object.assign(e, { texto: String(x.texto ?? "").slice(0, 2000), fonte: FONTES.includes(String(x.fonte)) ? x.fonte : "condensada", tam: n2(x.tam, 2, 60, 7), neg: x.neg === true, ital: x.ital === true, sub: x.sub === true, align: ["e", "c", "d"].includes(String(x.align)) ? x.align : "c", vert: ["t", "m", "b"].includes(String(x.vert)) ? x.vert : "m", esp: n2(x.esp, -2, 10, 0), alt: n2(x.alt, 0.6, 3, 1.1), caixa: ["alta", "baixa", "normal"].includes(String(x.caixa)) ? x.caixa : "normal" });
     if (tipo === "logo") Object.assign(e, { marca: String(x.marca || "auto").slice(0, 64), align: ["e", "c", "d"].includes(String(x.align)) ? x.align : "c" });
     if (tipo === "simbolos") { const sm = (x.simb || {}) as Record<string, unknown>; e.simb = Object.fromEntries(Object.keys(SIMBOLOS).map((g) => [g, SIMBOLOS[g].includes(String(sm[g] ?? "")) ? String(sm[g] ?? "") : ""])); }
     if (tipo === "linha") e.esp = n2(x.esp, 0.05, 5, 0.25);
+    if (tipo === "simbolo") { const g = String(x.sgrupo || ""); e.sgrupo = g in SIMBOLOS ? g : "lavagem"; e.sopcao = SIMBOLOS[e.sgrupo as string].includes(String(x.sopcao ?? "")) ? String(x.sopcao) : ""; }
+    if (tipo === "forma") Object.assign(e, { forma: x.forma === "elipse" ? "elipse" : "ret", borda: n2(x.borda, 0.05, 5, 0.25), cheio: x.cheio === true });
+    if (tipo === "barras" || tipo === "qr") e.dado = String(x.dado ?? "").slice(0, 300);
     els.push(e);
   }
   return {
@@ -260,9 +269,9 @@ function docLimpo(b: Record<string, unknown>) {
     elementos: els,
   };
 }
-const lerModelo = (r: { id: string; nome: string; padrao: number; cliente_doc: string | null; doc: string; atualizado_em: string }) => { let d: Record<string, unknown> = {}; try { d = JSON.parse(r.doc); } catch { /* vazio */ } return { id: r.id, nome: r.nome, padrao: !!r.padrao, cliente_doc: r.cliente_doc, atualizado_em: r.atualizado_em, doc: docLimpo(d) }; };
+const lerModelo = (r: { id: string; nome: string; padrao: number; cliente_doc: string | null; categoria?: string | null; doc: string; atualizado_em: string }) => { let d: Record<string, unknown> = {}; try { d = JSON.parse(r.doc); } catch { /* vazio */ } return { id: r.id, nome: r.nome, padrao: !!r.padrao, cliente_doc: r.cliente_doc, categoria: r.categoria || null, atualizado_em: r.atualizado_em, doc: docLimpo(d) }; };
 etiquetas.get("/modelos", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT id, nome, padrao, cliente_doc, doc, atualizado_em FROM etiqueta_modelo ORDER BY padrao DESC, nome").all<{ id: string; nome: string; padrao: number; cliente_doc: string | null; doc: string; atualizado_em: string }>().catch(() => ({ results: [] as never[] }));
+  const { results } = await c.env.DB.prepare("SELECT id, nome, padrao, cliente_doc, categoria, doc, atualizado_em FROM etiqueta_modelo ORDER BY padrao DESC, nome").all<{ id: string; nome: string; padrao: number; cliente_doc: string | null; categoria: string | null; doc: string; atualizado_em: string }>().catch(() => ({ results: [] as never[] }));
   return c.json((results || []).map(lerModelo));
 });
 etiquetas.post("/modelos", async (c) => {
@@ -270,28 +279,34 @@ etiquetas.post("/modelos", async (c) => {
   const b = (await c.req.json<Record<string, unknown>>().catch(() => ({}))) as Record<string, unknown>;
   const nome = String(b.nome || "").trim().slice(0, 80); if (!nome) return c.json({ error: "nome", msg: "Dê um nome ao modelo." }, 400);
   const doc = JSON.stringify(docLimpo((b.doc || {}) as Record<string, unknown>)); const u = await usuarioLogado(c.env, c as never);
-  const cli = soDig(b.cliente_doc as string) || null;
+  const cli = soDig(b.cliente_doc as string) || null; const cat = String(b.categoria || "").trim().slice(0, 60) || null;
   let id = String(b.id || "");
-  const existe = id ? await c.env.DB.prepare("SELECT id FROM etiqueta_modelo WHERE id=?").bind(id).first() : null;
-  if (existe) await c.env.DB.prepare("UPDATE etiqueta_modelo SET nome=?, doc=?, cliente_doc=?, atualizado_em=datetime('now'), atualizado_por=? WHERE id=?").bind(nome, doc, cli, u?.nome || null, id).run();
+  const existe = id ? await c.env.DB.prepare("SELECT id, padrao FROM etiqueta_modelo WHERE id=?").bind(id).first<{ id: string; padrao: number }>() : null;
+  if (existe?.padrao && cli) return c.json({ error: "padrao_com_cliente", msg: "O modelo padrão vale para todos os clientes: não dá para vincular a um cliente. Duplique o modelo e vincule a cópia." }, 400);
+  if (existe) await c.env.DB.prepare("UPDATE etiqueta_modelo SET nome=?, doc=?, cliente_doc=?, categoria=?, atualizado_em=datetime('now'), atualizado_por=? WHERE id=?").bind(nome, doc, cli, cat, u?.nome || null, id).run();
   else {
     id = "m" + crypto.randomUUID().slice(0, 8);
     const tem = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM etiqueta_modelo").first<{ n: number }>();
-    await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, doc, atualizado_por) VALUES (?,?,?,?,?,?)").bind(id, nome, tem && tem.n > 0 ? 0 : 1, cli, doc, u?.nome || null).run();
+    await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, categoria, doc, atualizado_por) VALUES (?,?,?,?,?,?,?)").bind(id, nome, tem && tem.n > 0 ? 0 : 1, cli, cat, doc, u?.nome || null).run();
   }
+  // Versão anterior: guarda um retrato a cada gravação (as 25 últimas por modelo)
+  await c.env.DB.prepare("INSERT INTO etiqueta_modelo_versao (modelo_id, nome, doc, criado_por) VALUES (?,?,?,?)").bind(id, nome, doc, u?.nome || null).run().catch(() => null);
+  await c.env.DB.prepare("DELETE FROM etiqueta_modelo_versao WHERE modelo_id=? AND id NOT IN (SELECT id FROM etiqueta_modelo_versao WHERE modelo_id=? ORDER BY id DESC LIMIT 25)").bind(id, id).run().catch(() => null);
   return c.json({ ok: true, id });
 });
 etiquetas.post("/modelos/:id/padrao", async (c) => {
   if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const vinc = await c.env.DB.prepare("SELECT cliente_doc FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).first<{ cliente_doc: string | null }>();
+  if (vinc?.cliente_doc) return c.json({ error: "modelo_de_cliente", msg: "Um modelo vinculado a cliente não pode ser o padrão." }, 400);
   await c.env.DB.batch([c.env.DB.prepare("UPDATE etiqueta_modelo SET padrao=0"), c.env.DB.prepare("UPDATE etiqueta_modelo SET padrao=1 WHERE id=?").bind(c.req.param("id"))]);
   return c.json({ ok: true });
 });
 etiquetas.post("/modelos/:id/duplicar", async (c) => {
   if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
-  const r = await c.env.DB.prepare("SELECT nome, doc, cliente_doc FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).first<{ nome: string; doc: string; cliente_doc: string | null }>();
+  const r = await c.env.DB.prepare("SELECT nome, doc, categoria FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).first<{ nome: string; doc: string; categoria: string | null }>();
   if (!r) return c.json({ error: "nao_achei" }, 404);
   const id = "m" + crypto.randomUUID().slice(0, 8);
-  await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, doc) VALUES (?,?,0,?,?)").bind(id, (r.nome + " (cópia)").slice(0, 80), r.cliente_doc, r.doc).run();
+  await c.env.DB.prepare("INSERT INTO etiqueta_modelo (id, nome, padrao, cliente_doc, categoria, doc) VALUES (?,?,0,NULL,?,?)").bind(id, (r.nome + " (cópia)").slice(0, 80), r.categoria, r.doc).run();
   return c.json({ ok: true, id });
 });
 etiquetas.delete("/modelos/:id", async (c) => {
@@ -300,4 +315,31 @@ etiquetas.delete("/modelos/:id", async (c) => {
   if (r?.padrao) return c.json({ error: "padrao", msg: "Este é o modelo padrão. Defina outro como padrão antes de excluir." }, 400);
   await c.env.DB.prepare("DELETE FROM etiqueta_modelo WHERE id=?").bind(c.req.param("id")).run();
   return c.json({ ok: true });
+});
+
+etiquetas.get("/modelos/:id/versoes", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin" }, 403);
+  const { results } = await c.env.DB.prepare("SELECT id, nome, doc, criado_em, criado_por FROM etiqueta_modelo_versao WHERE modelo_id=? ORDER BY id DESC").bind(c.req.param("id")).all<{ id: number; nome: string | null; doc: string; criado_em: string; criado_por: string | null }>().catch(() => ({ results: [] as never[] }));
+  return c.json((results || []).map((r) => { let d: Record<string, unknown> = {}; try { d = JSON.parse(r.doc); } catch { /* vazio */ } return { id: r.id, nome: r.nome, criado_em: r.criado_em, criado_por: r.criado_por, doc: docLimpo(d) }; }));
+});
+// Receita de kits: cada componente físico do kit (referência, quantidade, tamanho, nome e composição do cadastro do Syntech). Só leitura.
+etiquetas.get("/kit-receita", async (c) => {
+  const refs = [...new Set((c.req.query("refs") || "").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean))].slice(0, 80);
+  if (!refs.length) return c.json({});
+  const ph = refs.map(() => "?").join(",");
+  const { results } = await c.env.DB.prepare(`SELECT UPPER(TRIM(kit_ref)) AS kit, TRIM(componente_ref) AS comp, quantidade, tamanho FROM erp_kit_receita WHERE UPPER(TRIM(kit_ref)) IN (${ph}) ORDER BY kit_ref, componente_ref`).bind(...refs).all<{ kit: string; comp: string; quantidade: number; tamanho: string | null }>().catch(() => ({ results: [] as never[] }));
+  const dados = new Map<string, { nome: string | null; composicao: string | null }>();
+  for (const r of await carregarComposicoes(c.env)) dados.set(String(r.ref || "").trim().toUpperCase(), { nome: r.nome || null, composicao: r.composicao });
+  const out: Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; composicao: string | null }[]> = {};
+  for (const r of results || []) { const d = dados.get(r.comp.toUpperCase()); (out[r.kit] ||= []).push({ ref: r.comp, nome: d?.nome || null, quantidade: Number(r.quantidade) || 1, tamanho: r.tamanho, composicao: formatarComposicao(d?.composicao) || null }); }
+  return c.json(out);
+});
+
+// Busca de clientes para vincular logo/modelo (nome ou CNPJ). Só leitura.
+etiquetas.get("/clientes", async (c) => {
+  const q = (c.req.query("q") || "").trim().slice(0, 60);
+  if (q.length < 2) return c.json([]);
+  const dig = soDig(q);
+  const { results } = await c.env.DB.prepare("SELECT id, nome, cnpj FROM clientes WHERE nome LIKE ?1 OR (?2 <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?3) ORDER BY nome LIMIT 30").bind("%" + q + "%", dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string | null }>().catch(() => ({ results: [] as never[] }));
+  return c.json((results || []).map((r) => ({ id: r.id, nome: r.nome, doc: soDig(r.cnpj) })));
 });

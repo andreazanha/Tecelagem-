@@ -1051,3 +1051,40 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .ev-fmt{ display:flex; gap:3px; align-items:center; } .ev-fmt button{ min-width:30px; height:28px; padding:0 6px; border:1px solid var(--ds-line); border-radius:6px; background:#fff; cursor:pointer; font:inherit; font-size:12.5px; color:var(--ds-ink); } .ev-fmt button.on{ background:var(--ds-teal-soft,#e6f3f1); border-color:var(--ds-teal); color:var(--ds-teal); font-weight:700; }
 .ev-df{ justify-content:flex-end; align-items:center; } .ev-st{ margin-right:auto; font-size:12.5px; color:var(--ds-faint); } .ev-sujo{ color:var(--ds-orange,#b45309); }
 @media (max-width:1100px){ .ev-corpo{ grid-template-columns:180px minmax(0,1fr) 250px; } }
+
+/* ── Biblioteca de logotipos (editor de etiquetas, etapa 2) ── */
+.ds-pw.ev-win.bl-win{ width:min(980px,96vw); max-width:96vw; height:min(680px,92vh); display:flex; flex-direction:column; }
+.bl-corpo{ flex:1 1 auto; min-height:0; display:grid; grid-template-columns:260px 1fr; }
+.bl-lista{ border-right:1px solid var(--ds-line); padding:10px; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+.bl-lista input{ width:100%; box-sizing:border-box; height:28px; border:1px solid var(--ds-line); border-radius:6px; padding:0 8px; font:inherit; font-size:13px; }
+.bl-it{ display:flex; align-items:center; gap:8px; text-align:left; padding:6px 8px; border:1px solid var(--ds-line); border-radius:6px; background:#fff; font:inherit; font-size:13px; color:var(--ds-text); cursor:pointer; }
+.bl-it.on{ border-color:var(--ds-action,#0f766e); background:#eef7f6; } .bl-it.fixo{ cursor:default; background:var(--ds-bg2,#f5f6f8); }
+.bl-it img,.bl-it i{ width:44px; height:30px; object-fit:contain; background:#fff; border:1px solid var(--ds-line); flex:0 0 auto; }
+.bl-it span{ display:flex; flex-direction:column; min-width:0; } .bl-it small{ font-size:11px; color:var(--ds-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bl-form{ padding:12px 14px; overflow:auto; display:flex; flex-direction:column; gap:8px; }
+.bl-form label{ display:flex; flex-direction:column; gap:3px; font-size:11.5px; color:var(--ds-muted); }
+.bl-form input:not([type=range]):not([type=file]){ width:100%; box-sizing:border-box; height:28px; border:1px solid var(--ds-line); border-radius:6px; padding:0 8px; font:inherit; font-size:13px; }
+.bl-cli{ display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; }
+.bl-busca{ position:relative; } .bl-res{ position:absolute; left:0; right:0; top:30px; z-index:5; background:#fff; border:1px solid var(--ds-line); border-radius:6px; max-height:180px; overflow:auto; }
+.bl-res button{ display:flex; justify-content:space-between; width:100%; padding:6px 8px; border:0; border-bottom:1px solid var(--ds-line); background:#fff; font:inherit; font-size:13px; cursor:pointer; } .bl-res small{ color:var(--ds-faint); }
+.bl-prev{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.bl-img{ height:130px; border:1px solid var(--ds-line); border-radius:6px; background:#fff; display:flex; align-items:center; justify-content:center; overflow:hidden; font-size:12px; color:var(--ds-faint); }
+.bl-img img{ max-width:100%; max-height:100%; object-fit:contain; } .bl-img.bw{ background:#fff; }
+.bl-sl{ display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+@media (max-width:900px){ .bl-corpo{ grid-template-columns:200px 1fr; } .bl-prev,.bl-sl{ grid-template-columns:1fr; } }
+
+/* ── Editor de etiquetas, etapa 2 ── */
+.ev-sel.multi{ border:1px solid var(--ds-action,#0f766e); background:rgba(15,118,110,.06); pointer-events:none; } .ev-sel.multi.trava{ border-style:dotted; }
+.ev-sel.ev-selgrupo{ border:1px dashed var(--ds-navy,#1e3a5f); pointer-events:none; }
+.ev-marq{ position:absolute; border:1px dashed var(--ds-action,#0f766e); background:rgba(15,118,110,.08); pointer-events:none; }
+.ev-bib{ border:1px solid var(--ds-line); border-radius:6px; padding:6px; background:#fff; display:flex; flex-direction:column; gap:6px; } .ev-bt{ font-size:11px; font-weight:700; color:var(--ds-muted); margin-bottom:2px; }
+.ev-bg{ display:flex; flex-wrap:wrap; gap:4px; } .ev-lista .ev-bg button{ width:34px; height:34px; padding:3px; display:flex; align-items:center; justify-content:center; } .ev-bg button:hover{ border-color:var(--ds-action,#0f766e); }
+.ev-aviso{ font-size:12px; color:var(--ds-orange,#b45309); border:1px solid currentColor; border-radius:6px; padding:1px 8px; cursor:help; } .ev-aviso.erro{ color:var(--ds-red,#b91c1c); }
+.ev-link{ border:0; background:none; padding:0; font:inherit; color:var(--ds-action,#0f766e); text-decoration:underline; cursor:pointer; }
+.gm-it .gm-mini{ width:56px; height:48px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--ds-line); background:#fff; }
+.gm-topo{ display:flex; gap:14px; align-items:flex-start; } .gm-grande{ min-width:120px; min-height:150px; display:flex; align-items:center; justify-content:center; border:1px solid var(--ds-line); background:#f5f6f8; padding:6px; }
+.gm-vers{ display:flex; flex-direction:column; gap:6px; max-height:230px; overflow:auto; } .gm-v{ display:flex; align-items:center; gap:10px; border:1px solid var(--ds-line); border-radius:6px; padding:4px 8px; font-size:13px; } .gm-v span:nth-child(2){ display:flex; flex-direction:column; flex:1; } .gm-v small{ color:var(--ds-faint); font-size:11px; }
+.gm-v .gm-mini{ width:56px; height:48px; display:flex; align-items:center; justify-content:center; overflow:hidden; border:1px solid var(--ds-line); background:#fff; flex:0 0 auto; }
+.et-g2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; } .et-comp-alerta{ margin-top:4px; font-weight:600; }
+.ev-aviso{ background:#fff; cursor:pointer; font-family:inherit; }
+.ev-avlista{ margin:0 12px 6px; border:1px solid var(--ds-line); border-radius:6px; background:#fff; padding:6px 10px; font-size:12.5px; display:flex; flex-direction:column; gap:3px; max-height:110px; overflow:auto; } .ev-avlista .av-erro b{ color:var(--ds-red,#b91c1c); } .ev-avlista .av-aviso b{ color:var(--ds-orange,#b45309); }
