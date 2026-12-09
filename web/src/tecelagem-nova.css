@@ -343,6 +343,10 @@ tr.tnv-det td{ background:#eef3f7; border-bottom:1px solid var(--rowline); paddi
 /* Tabela de produtos com a coluna LOCALIZAÇÃO (6 colunas). */
 .tnv-ptbl.loc .ph,.tnv-ptbl.loc .pr{ grid-template-columns:112px 1fr 128px 88px 50px 112px; }
 .tnv-ptbl.sit .ph,.tnv-ptbl.sit .pr{ grid-template-columns:112px 1fr 128px 88px 50px 130px; }
+.tnv-ptbl.sel .ph,.tnv-ptbl.sel .pr{ grid-template-columns:28px 112px minmax(90px,1fr) 130px minmax(120px,230px) 50px; }
+.tnv-ptbl.sel.sit .ph,.tnv-ptbl.sel.sit .pr{ grid-template-columns:28px 112px 1fr 128px 88px 50px 130px; }
+.tnv-ptbl.sel.loc .ph,.tnv-ptbl.sel.loc .pr{ grid-template-columns:28px 112px 1fr 128px 88px 50px 112px; }
+.tnv-ptbl input[type=checkbox]{ width:15px; height:15px; accent-color:var(--teal); cursor:pointer; }
 
 /* ENVIO PARCIAL — telinha de cores com SELEÇÃO + botão Concluir (marca o que já terminou → envia).
    Regra do André: marca as cores prontas, clica Concluir, a telinha fecha. */

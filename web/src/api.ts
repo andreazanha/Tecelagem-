@@ -1568,6 +1568,9 @@ export const api = {
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/retomar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   // Envio parcial por peças (docs/14): manda X peças já prontas de um setor p/ o próximo.
   // Envia uma COR completa pra frente (parcial por cor — docs/14). rotulo = a cor enviada.
+  // CORTE: corta só as linhas escolhidas (peça + cor + tamanho); o resto fica aguardando na mesma linha do pedido.
+  cortarLinhasProducao: (pedido_id: string, parte: string, linhas: string[], operador?: string) =>
+    jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/cortar-linhas`, { linhas, operador }).then((r) => j<{ ok?: boolean; cortando?: number; aguardando?: number; error?: string; msg?: string }>(r)),
   enviarParcialProducao: (pedido_id: string, parte: string, pecas: number, rotulo?: string, de_setor?: string) =>
     jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-parcial`, { pecas, rotulo, de_setor }).then((r) => j<{ ok?: boolean; enviadas?: number; restante?: number; destino?: string; parcial?: boolean; error?: string; msg?: string }>(r)),
   // Ficha de peças por setor + últimos envios (inclui a cor/rótulo já enviada).

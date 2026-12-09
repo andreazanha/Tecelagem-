@@ -1256,6 +1256,91 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
 });
 
+// CORTE — "Cortar selecionadas": a pessoa escolhe QUAIS LINHAS (peça + cor + tamanho) vai cortar agora; o resto fica
+// aguardando, na mesma linha do pedido ("X de Y"). Usa o mesmo modelo do lote em espera: a parte escolhida vira a remessa
+// do Corte (cortando) e o que sobrou vira o lote em espera. A quantidade de cada linha vem do pedido, nunca da tela.
+producao.post("/:pedido_id/:parte/cortar-linhas", async (c) => {
+  const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  const pedido_id = c.req.param("pedido_id");
+  const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
+  const parte = sep.parte;
+  const b = await c.req.json<{ linhas?: string[]; operador?: string }>().catch(() => ({}) as { linhas?: string[]; operador?: string });
+  const escolhidas = [...new Set((b.linhas || []).map((x) => String(x)))];
+  if (!escolhidas.length) return c.json({ error: "sem_linhas", msg: "Marque ao menos uma peça para cortar." }, 400);
+  const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; status: string; b: number; pausado_em: string | null }>();
+  if (!m) return c.json({ error: "não encontrado" }, 404);
+  if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar antes." }, 423);
+  if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de cortar." }, 409);
+  if (m.setor !== "corte") return c.json({ error: "fora_do_corte", msg: "Este pedido não está no Corte. Atualize a tela." }, 409);
+
+  const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  const todas = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
+    .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), cor: bl.cor, qtd: Number(s.qtd) || 0 })));
+  const porChave = new Map(todas.map((l) => [l.chave, l]));
+  if (escolhidas.some((k) => !porChave.has(k))) return c.json({ error: "linha_nao_existe", msg: "Uma das peças não está mais no pedido. Feche e abra de novo." }, 409);
+
+  // Quais linhas estão AGORA no Corte, e quais delas ainda esperam para ser cortadas.
+  const temFicha = await temEnvios(c.env, pedido_id, parte);
+  const loc = temFicha ? await localDasCores(c.env, pedido_id, parte, "corte") : new Map<string, string>();
+  const noCorte = todas.filter((l) => localDaLinha(loc, l.cor, l.chave, "corte") === "corte");
+  const lote = await c.env.DB.prepare("SELECT pecas FROM producao_espera WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas>0").bind(pedido_id, parte).first<{ pecas: number }>();
+  const enviosCorte = temFicha
+    ? (await c.env.DB.prepare("SELECT id, rotulo, espera FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor='corte' AND rotulo IS NOT NULL").bind(pedido_id, parte).all<{ id: number; rotulo: string; espera: number }>()).results || []
+    : [];
+  const rotEspera = new Set(enviosCorte.filter((e) => Number(e.espera) === 1).map((e) => e.rotulo));
+  let aguardando: typeof todas;
+  if (lote) aguardando = noCorte.filter((l) => rotEspera.has(l.chave) || rotEspera.has(l.cor));
+  else if (m.status === "aguardando") aguardando = noCorte;
+  else return c.json({ error: "nada_aguardando", msg: "Não há peças aguardando corte neste pedido." }, 409);
+  const setAg = new Set(aguardando.map((l) => l.chave));
+  if (escolhidas.some((k) => !setAg.has(k))) return c.json({ error: "ja_cortada", msg: "Uma das peças marcadas já foi cortada ou não está no Corte. Atualize a tela." }, 409);
+  const qtdEscolhida = escolhidas.reduce((s, k) => s + (porChave.get(k)?.qtd || 0), 0);
+  const qtdAguardando = aguardando.reduce((s, l) => s + l.qtd, 0);
+  if (qtdEscolhida <= 0) return c.json({ error: "qtd_invalida", msg: "As peças marcadas não têm quantidade." }, 409);
+  const restoLinhas = aguardando.filter((l) => !escolhidas.includes(l.chave));
+  const restante = qtdAguardando - qtdEscolhida;
+
+  // Cor inteira registrada de uma vez (envio antigo) só pode ser desmontada em linhas se TODAS as linhas dela estão no Corte.
+  const coresNoEnvio = new Set(enviosCorte.filter((e) => !ehRotuloDeLinha(e.rotulo)).map((e) => e.rotulo));
+  for (const cor of coresNoEnvio) {
+    const daCor = todas.filter((l) => l.cor === cor);
+    if (daCor.some((l) => !noCorte.includes(l))) return c.json({ error: "cor_dividida", msg: `A cor ${cor} já está dividida entre setores. Peça ajuda ao PCP para separar essa cor.` }, 409);
+  }
+
+  await garantirFichaPecas(c.env, pedido_id, parte);
+  await espelharMestreNaFicha(c.env, pedido_id, parte);
+  const ficha = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ pecas: number; status: string }>();
+  const operador = b.operador === undefined ? null : ((b.operador || "").trim() || null);
+  if (lote) {
+    // Já existe remessa cortada/cortando: as linhas escolhidas SAEM do lote e entram nela (que volta a "cortando").
+    if (qtdEscolhida > Number(lote.pecas)) return c.json({ error: "qtd_excede", msg: "As peças marcadas passam do que está aguardando." }, 409);
+    if (restante > 0) await c.env.DB.prepare("UPDATE producao_espera SET pecas=?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor='corte'").bind(restante, pedido_id, parte).run();
+    else await c.env.DB.prepare("DELETE FROM producao_espera WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).run();
+    await c.env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, status='fazendo', iniciado_em=COALESCE(iniciado_em, datetime('now')), finalizado_em=NULL, operador=COALESCE(?, operador), atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor='corte'")
+      .bind(qtdEscolhida, operador, pedido_id, parte).run();
+  } else {
+    // Pedido inteiro aguardando: a parte escolhida vira a remessa (cortando) e o resto vira o lote em espera.
+    if (!ficha || qtdEscolhida > Number(ficha.pecas)) return c.json({ error: "qtd_excede", msg: "As peças marcadas passam do que há no Corte." }, 409);
+    await c.env.DB.prepare("UPDATE producao_pecas SET pecas=?, status='fazendo', iniciado_em=datetime('now'), finalizado_em=NULL, operador=?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor='corte'")
+      .bind(qtdEscolhida, operador, pedido_id, parte).run();
+    if (restante > 0) await c.env.DB.prepare("INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,'corte',?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=excluded.pecas, status='aguardando', iniciado_em=NULL, atualizado_em=datetime('now')").bind(pedido_id, parte, restante).run();
+  }
+  // Registro por LINHA (substitui os registros por cor do Corte): escolhidas = cortando; as demais aguardando continuam em espera.
+  if (enviosCorte.length) await c.env.DB.prepare(`DELETE FROM producao_envios WHERE id IN (${enviosCorte.filter((e) => rotEspera.has(e.rotulo) || coresNoEnvio.has(e.rotulo) || porChave.has(e.rotulo)).map((e) => Number(e.id)).join(",") || "0"})`).run();
+  const jaCortadasSemRegistro = noCorte.filter((l) => !setAg.has(l.chave));
+  for (const l of [...escolhidas.map((k) => porChave.get(k)!), ...restoLinhas, ...jaCortadasSemRegistro]) {
+    const esperaFlag = restoLinhas.includes(l) ? 1 : 0;
+    await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,'passadoria','corte',?,1,?,?,?,?)")
+      .bind(pedido_id, parte, l.qtd, l.chave, u.id, u.nome, esperaFlag).run();
+  }
+  const f2 = await c.env.DB.prepare("SELECT setor, pecas, status, iniciado_em, finalizado_em, pausado_em, COALESCE(pausa_seg,0) AS pausa_seg, operador FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<FichaFull>();
+  if (f2) await copiarFichaParaMestre(c.env, pedido_id, parte, f2);
+  await ressincronizarMestre(c.env, pedido_id, parte);
+  await registrarEventoFatia(c.env, pedido_id, parte, "corte", "fazendo", operador, null, 0);
+  return c.json({ ok: true, cortando: qtdEscolhida, aguardando: restante });
+});
+
 // MUDA status/setor de uma parte: Fazer → fazendo, Finalizar → pronto, Enviar → próximo setor.
 producao.post("/:pedido_id/:parte", async (c) => {
   const pedido_id = c.req.param("pedido_id");
