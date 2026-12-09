@@ -155,17 +155,17 @@ export function htmlEtiquetaComposicao(e: DadosEtq, o: OpcoesRender): string {
   return `<div class="pgc" style="width:${pw}mm;height:${ph}mm"><div class="cx f-${m.fonte}" style="width:${pw}mm;height:${ph}mm">${face("externa", 0, f1, cs, gap)}${face("interna", f1, f2, gap, cs)}<div class="dobra${o.mostrarGuia ? "" : " so-prev"}" style="${linha}"></div>${o.marcador ? `<div class="marc">${esc(o.marcador)}</div>` : ""}</div></div>`;
 }
 export const CSS_COMPOSICAO = `.pgc{position:relative;overflow:hidden;background:#fff}
-.cx{position:relative;overflow:hidden;color:#000;background:#fff;--sm:4.6mm;font-family:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Arial,Helvetica,sans-serif;font-stretch:condensed}
-.cx.f-normal{font-family:Arial,Helvetica,sans-serif;font-stretch:normal}
-.cx.f-serifa{font-family:Georgia,"Times New Roman",Times,serif;font-stretch:normal}
-.face{position:absolute;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center}
-.fit{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:.5mm;width:100%;font-size:7.5pt;line-height:1.1}
-.logo{display:block;max-width:100%;object-fit:contain;image-rendering:pixelated}
-.t{width:100%;word-break:break-word}.nw{white-space:nowrap}
-.sy{display:flex;flex-wrap:nowrap;gap:.3mm;align-items:center}.sm{width:var(--sm);height:var(--sm);display:block;flex:0 0 auto}
-.dobra{position:absolute;width:0}
-.marc{position:absolute;right:.6mm;top:.3mm;font-size:5pt;font-weight:800;color:#000;background:#fff;border:.2mm solid #000;padding:0 .6mm;z-index:3}
-@media print{.so-prev{display:none}.marc{display:none}}`;
+.pgc .cx{position:relative;overflow:hidden;color:#000;background:#fff;--sm:4.6mm;font-family:"Arial Narrow","Roboto Condensed","Liberation Sans Narrow",Arial,Helvetica,sans-serif;font-stretch:condensed}
+.pgc .cx.f-normal{font-family:Arial,Helvetica,sans-serif;font-stretch:normal}
+.pgc .cx.f-serifa{font-family:Georgia,"Times New Roman",Times,serif;font-stretch:normal}
+.pgc .face{position:absolute;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pgc .fit{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:.5mm;width:100%;font-size:7.5pt;line-height:1.1}
+.pgc .logo{display:block;max-width:100%;object-fit:contain;image-rendering:pixelated}
+.pgc .t{width:100%;word-break:break-word}.pgc .nw{white-space:nowrap}
+.pgc .sy{display:flex;flex-wrap:nowrap;gap:.3mm;align-items:center}.pgc .sm{width:var(--sm);height:var(--sm);display:block;flex:0 0 auto}
+.pgc .dobra{position:absolute;width:0}
+.pgc .marc{position:absolute;right:.6mm;top:.3mm;font-size:5pt;font-weight:800;color:#000;background:#fff;border:.2mm solid #000;padding:0 .6mm;z-index:3}
+@media print{.pgc .so-prev{display:none}.pgc .marc{display:none}}`;
 
 /** Reduz a fonte e os símbolos de cada face até caber, sem cortar (roda na prévia e dentro da impressão). */
 export function ajustarFaces(raiz: ParentNode) {

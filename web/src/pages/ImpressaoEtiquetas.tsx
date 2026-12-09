@@ -672,7 +672,7 @@ export function ImpressaoEtiquetas() {
   // Prévia da composição: etiquetas na medida real, ampliadas, com a linha de dobra à vista.
   const exemplosComp = useMemo(() => { const base: { rotulo: string; e: DadosEtq }[] = []; const vistos = new Set<string>(); for (const e of etqs) { const k = `${e.modelo}|${e.tamanho}|${e.composicao}`; if (vistos.has(k)) continue; vistos.add(k); base.push({ rotulo: `Selecionado: ${e.modelo} ${e.tamanho || ""}`.trim(), e: { composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho } }); if (base.length >= 8) break; } return [...base, { rotulo: "Exemplo: composição curta", e: { composicao: "100% Poliéster", modelo: "Alana", tamanho: "50x50" } }, { rotulo: "Exemplo: composição longa", e: { composicao: "60% Algodão 30% Poliéster 10% Acrílico Elastano Viscose Linho", modelo: "Bali", tamanho: "50x50" } }, { rotulo: "Exemplo: sem composição", e: { composicao: null, modelo: "Teste", tamanho: "40x40" } }]; }, [etqs]);
   const compPrev = mc ? (
-    <div className="et-comp-prev">
+    <div className="et-comp-prev"><style>{CSS_COMPOSICAO}</style>
       {!medidaOk && <div className="et-comp-aviso">Falta informar a medida da etiqueta (largura e comprimento). A prévia usa um tamanho de <b>exemplo</b>.</div>}
       <div className="et-comp-grade" ref={prevComp} dangerouslySetInnerHTML={{ __html: etqs.slice(0, 6).map((e) => ampliar(htmlComp(e, true, medidaOk ? undefined : "EXEMPLO"), dimsEtq({ ...mc, medida: medidaUso }, medidaUso), 2.6)).join("") }} />
       {etqs.length > 6 && <div className="et-comp-mais">Mostrando as 6 primeiras de {etqs.length} etiquetas.</div>}

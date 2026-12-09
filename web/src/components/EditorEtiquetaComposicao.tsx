@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { dialog } from "../ds/dialog";
-import { ajustarFaces, ampliar, BLOCO_ROTULO, dimsEtq, GRUPOS, ORIGENS, type BlocoCfg, type BlocoId, type DadosEtq, type MarcaEtq, type ModeloComp } from "../etiquetaComposicao";
+import { ajustarFaces, ampliar, CSS_COMPOSICAO, BLOCO_ROTULO, dimsEtq, GRUPOS, ORIGENS, type BlocoCfg, type BlocoId, type DadosEtq, type MarcaEtq, type ModeloComp } from "../etiquetaComposicao";
 
 // Editor da etiqueta de COMPOSIÇÃO (aba dentro de "Configurar etiquetas"): opções à esquerda, prévia ao vivo e grande à direita.
 // Tudo que se muda aparece na hora na prévia; nada é gravado até clicar em "Salvar modelo". Só o administrador chega aqui.
@@ -185,7 +185,7 @@ export function EditorEtiquetaComposicao(p: Props) {
             <button className="tnv-ibtn" title="Aumentar" onClick={() => setZoom(Math.min(10, z * 1.2))}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg></button>
             <button className="ds-btn ds-sm ds-sec" onClick={() => setZoom(null)}>Ajustar</button>
           </div>
-          <div className="ec-papel" ref={painel}>
+          <div className="ec-papel" ref={painel}><style>{CSS_COMPOSICAO}</style>
             <div className="ec-grade" ref={grade} onClick={clicouPrev} dangerouslySetInnerHTML={{ __html: html }} />
           </div>
           <div className="ec-rod">{d.pw.toString().replace(".", ",")} × {d.ph.toString().replace(".", ",")} mm · a linha tracejada é a dobra · clique numa linha para editar</div>
