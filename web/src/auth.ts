@@ -81,6 +81,10 @@ export function podeAlgum(u: Usuario | null, keys: string[]): boolean {
 export function podeConferirLoja(u: Usuario | null): boolean {
   return !!u && (!!u.admin || (u.funcoes || []).includes("loja.conferir"));
 }
+// Trocar item de pedido já impresso (Separação): administrador ou função MARCADA no Acessos (usuário antigo não ganha sozinho).
+export function podeTrocarItem(u: Usuario | null): boolean {
+  return !!u && (!!u.admin || (u.funcoes || []).includes("pedido.trocar_item"));
+}
 // ── Controle fino de FUNÇÕES (esconde botões) ────────────────────────────────────────
 // Regra: admin pode tudo; usuário LEGADO (perm_configurado=false) mantém tudo que já fazia (nada
 // some no deploy); usuário configurado só vê o botão se a função estiver liberada.

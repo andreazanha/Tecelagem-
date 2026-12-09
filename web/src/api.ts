@@ -767,6 +767,12 @@ function relogar() {
 // recarrega a cada 4s) zera o contador. Antes, um único 401 já redirecionava pro login ("desconectou").
 let relogar401 = 0;
 
+export type TrocaItemLinha = { id: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number | null; estoque: boolean; pecas: number; separadas: number; etiquetas: string[]; bloqueio: string };
+export type TrocaHistorico = { id: string; criado_em: string; usuario_nome: string | null; motivo: string; item_antigo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; item_novo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; valor_antes: number | null; valor_depois: number | null; pecas_novas: { codigo: string }[]; etiquetas_devolvidas: string[] };
+export type TrocaSituacao = { permitido: boolean; bloqueio: string; numero?: string | null; itens: TrocaItemLinha[]; historico: TrocaHistorico[]; motivos: string[] };
+export type TrocaOpcao = { cod: string; nome: string; grupo: string; kit: boolean; limitado: boolean; tamanhos: { id: string; medida: string; preco: number }[]; cores: { id: string; nome: string }[] };
+export type TrocaResultado = { ok: boolean; repetido?: boolean; verificado?: boolean; msg?: string; troca_id?: string; numero?: string; reimprimir?: number; etiquetas_anuladas?: string[]; etiquetas_novas?: string[]; etiquetas_devolvidas?: string[]; desbipadas?: number; valor_antes?: number; valor_depois?: number; preco?: number; produto?: string; cor?: string; tamanho?: string };
+
 async function j<T>(res: Response): Promise<T> {
   if (res.ok) relogar401 = 0;
   if (res.status === 401) {
@@ -1283,6 +1289,10 @@ export const api = {
   clientesEtiqueta: (q: string) => fetch("/api/etiquetas/clientes?q=" + encodeURIComponent(q)).then((r) => j<{ id: string; nome: string; doc: string }[]>(r)),
   versoesModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/versoes").then((r) => j<{ id: number; nome: string | null; criado_em: string; criado_por: string | null; doc: import("./etiquetaDoc").EtqDoc }[]>(r)),
   kitReceitaEtiqueta: (refs: string[]) => fetch("/api/etiquetas/kit-receita?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>(r)),
+  // Trocar item de pedido do catálogo (Separação) — só quem tem a função pedido.trocar_item
+  trocarItemSituacao: (id: string) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item").then((r) => j<TrocaSituacao>(r)),
+  trocarItemOpcoes: (id: string, busca: string) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item/opcoes?busca=" + encodeURIComponent(busca)).then((r) => j<TrocaOpcao[]>(r)),
+  trocarItemEnviar: (id: string, corpo: Record<string, unknown>) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => j<TrocaResultado>(r)),
   medidasEtiqueta: (refs: string[]) => fetch("/api/etiquetas/medidas?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, Record<string, string>>>(r)),
   composicaoModelo: () => fetch("/api/etiquetas/composicao-modelo").then((r) => j<import("./etiquetaComposicao").ModeloComp>(r)),
   salvarComposicaoModelo: (m: unknown) => fetch("/api/etiquetas/composicao-modelo", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean }>(r)),

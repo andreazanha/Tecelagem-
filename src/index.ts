@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
+import { trocarItem } from "./routes/trocar-item";
 import { clientes } from "./routes/clientes";
 import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, operadores, usuarios } from "./routes/catalogo";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
@@ -192,6 +193,7 @@ app.get("/api/health", (c) =>
   c.json({ ok: true, service: "rolagem-de-fase", ts: new Date().toISOString() })
 );
 
+app.route("/api/pedidos", trocarItem); // /:id/trocar-item… (antes do pedidos, que tem /:id genérico)
 app.route("/api/pedidos", pedidos);
 app.route("/api/clientes", clientes);
 app.route("/api/modelos", modelos);

@@ -152,7 +152,7 @@ export const FILTRO_RESERVA_ATIVA =
 
 // Quanto já está RESERVADO de uma peça por OUTROS pedidos ATIVOS (sem teto de 7 dias: um pedido
 // recebido no Syntech segura a peça indefinidamente até ser liberado de verdade).
-async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedidoId: string): Promise<number> {
+export async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedidoId: string): Promise<number> {
   const r = await env.DB.prepare(
     `SELECT COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
@@ -162,7 +162,7 @@ async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedi
   return Number(r?.q) || 0;
 }
 
-async function saldoDe(env: Env, ref: string, cor: string, tam: string): Promise<number> {
+export async function saldoDe(env: Env, ref: string, cor: string, tam: string): Promise<number> {
   const r = await env.DB.prepare(
     "SELECT COALESCE(SUM(saldo),0) AS s FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?"
   ).bind(ref, cor, tam).first<{ s: number }>();
@@ -182,7 +182,7 @@ export const ehRefReservavel = (ref: string): boolean => ehRefEL(ref) || /^KT/i.
 // Explode o pedido nas PEÇAS FÍSICAS e mantém só as que RESERVAM: rastreadas (têm saldo no espelho)
 // E reserváveis (Edição Limitada ED… ou peça de kit KT…). Produto SOB ENCOMENDA (sem linha no
 // espelho) e produto de OUTRA categoria ficam de fora — não travam estoque.
-async function explodirAlvo(env: Env, itens: { ref: string; cor: string; tam: string; qtd: number }[]): Promise<ItemConsumo[]> {
+export async function explodirAlvo(env: Env, itens: { ref: string; cor: string; tam: string; qtd: number }[]): Promise<ItemConsumo[]> {
   const consumo = await explodirPedido(env, itens);
   if (!consumo.size) return [];
   const refs = [...new Set([...consumo.values()].map((c) => c.ref))];

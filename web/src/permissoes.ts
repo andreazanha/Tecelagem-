@@ -92,6 +92,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   {
     id: "pcp", titulo: "PCP", icon: "📋", funcoes: [
       { key: "pcp.liberar", label: "Liberar pedido bloqueado", desc: "tirar o cadeado p/ a Tecelagem" },
+      { key: "pedido.trocar_item", label: "Trocar item de pedido já impresso (Separação)", desc: "trocar um item do pedido do catálogo que ainda não foi ao Syntech; desfaz a bipagem e pede nova etiqueta" },
       { key: "loja.conferir", label: "Pedidos do catálogo: conferir, devolver e liberar", desc: "abre PCP › Pedidos Catálogo para ver, devolver ao representante e liberar o envio ao Syntech" },
       { key: "central.valores", label: "Central de Pedidos: ver valores", desc: "valores dos pedidos, preços e totais na lista e na janela do pedido" },
       { key: "central.financeiro", label: "Central de Pedidos: ver o financeiro do pedido", desc: "aba Financeiro da janela do pedido (nota fiscal, faturamento, pagamento)" },

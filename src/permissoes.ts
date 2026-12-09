@@ -61,6 +61,8 @@ export const CHAVES_FUNCAO = new Set<string>([
   "vendedor.interno",
   // Pedidos do catálogo: conferir, devolver ao representante e liberar o envio (PCP)
   "loja.conferir",
+  // Trocar item de pedido do catálogo já impresso/em separação (Separação) — nunca por padrão: só quem o administrador marcar
+  "pedido.trocar_item",
   // Central de Pedidos e Produção (janela do pedido)
   "central.valores", "central.financeiro", "central.historico", "central.lembretes", "central.imprimir",
   "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao",
