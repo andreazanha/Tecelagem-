@@ -1455,6 +1455,16 @@ producao.post("/:pedido_id/:parte/prioridade", async (c) => {
 });
 
 // HISTÓRICO de uma parte: por onde passou, qual operador e o tempo em cada setor.
+// QUEM fez e A QUE HORA (linha do tempo da ação): responsável (operador) + quem autenticou (agente), com data e hora.
+producao.get("/:pedido_id/:parte/quem", async (c) => {
+  const pedido_id = c.req.param("pedido_id");
+  const { parte } = separarFatia(decodeURIComponent(c.req.param("parte")));
+  const { results } = await c.env.DB.prepare(
+    "SELECT setor, status, operador, agente, agente_setor, em FROM producao_eventos WHERE pedido_id = ? AND parte = ? ORDER BY em, id"
+  ).bind(pedido_id, parte).all();
+  return c.json(results || []);
+});
+
 producao.get("/:pedido_id/:parte/historico", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const { parte } = separarFatia(decodeURIComponent(c.req.param("parte"))); // remessa parcial → pedido real

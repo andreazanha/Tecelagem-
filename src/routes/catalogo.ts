@@ -656,8 +656,11 @@ operadores.get("/", async (c) => {
       `SELECT u.id, u.nome FROM usuarios u WHERE COALESCE(u.bloqueado,0)=0 AND COALESCE(u.ia,0)=0 AND u.usuario <> 'setup'
        AND (LOWER(COALESCE(u.setor_principal,''))=LOWER(?) OR EXISTS (SELECT 1 FROM usuario_setores s WHERE s.usuario_id=u.id AND s.setor_id=? AND s.editar=1))`
     ).bind(setor, setor).all<{ id: string; nome: string }>().catch(() => ({ results: [] as { id: string; nome: string }[] }));
-    const tem = new Set(results.map((o) => o.nome.trim().toLowerCase()));
-    for (const u of us.results || []) if (!tem.has((u.nome || "").trim().toLowerCase())) results.push({ id: "u:" + u.id, nome: u.nome, setor });
+    // UMA entrada por pessoa (sem acento/maiúscula): se há usuário (login) e operador antigo homônimos, vale o USUÁRIO.
+    const sa = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+    const nomesUsuarios = new Set((us.results || []).map((u) => sa(u.nome || "")));
+    for (let i = results.length - 1; i >= 0; i--) if (nomesUsuarios.has(sa(results[i].nome))) results.splice(i, 1);
+    for (const u of us.results || []) results.push({ id: "u:" + u.id, nome: u.nome, setor });
     results.sort((x, y) => x.nome.localeCompare(y.nome));
   }
   // equipe=1: quem é DO setor só aparece se estiver cadastrado e ativo em Usuários (Acessos). Sobra de cadastro

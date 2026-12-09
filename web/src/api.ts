@@ -1871,6 +1871,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prioridade }),
     }).then((r) => j<{ ok: boolean; prioridade: number }>(r)),
+  quemFezProducao: (pedido_id: string, parte: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/quem`).then((r) => (r.ok ? r.json() : [])) as Promise<{ setor: string; status: string; operador: string | null; agente: string | null; em: string }[]>,
   historicoProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/historico`).then((r) =>
       j<{
