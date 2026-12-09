@@ -139,9 +139,8 @@ export function ehKit(it: ItemBase, cat?: Catalogo): boolean {
   return false;
 }
 
-// REGRA ÚNICA tipo-por-medida (decisão do André): até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (120×180).
-// A etiqueta/bipagem (pedidos.ts) chama ESTA função; a tela de etiquetas (web) espelha a mesma regra.
-export function tipoPorMedida(tamanho: string): string {
+// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura) — regra da FICHA DE PRODUÇÃO (corte 75). A etiqueta usa o corte de 100 (pedidos.ts).
+function tipoPorMedida(tamanho: string): string {
   const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
   if (!m) return "";
   const cm = (x: string) => {
@@ -151,7 +150,8 @@ export function tipoPorMedida(tamanho: string): string {
   const W = cm(m[1]);
   const H = cm(m[2]);
   if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta";
+  if (W <= 75) return "Peseira";
+  return "Manta";
 }
 
 // Composição do kit lida do NOME do ERP: "KIT ASPEN +2- 55X35 C/ ENCHIMENTO" + tamanho da peça

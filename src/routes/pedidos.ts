@@ -26,7 +26,6 @@ import {
   resolverModelo,
   type ItemBase,
   type Catalogo,
-  tipoPorMedida,
 } from "../classificar";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
@@ -502,7 +501,15 @@ pedidos.get("/etiquetas", async (c) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
-function pcTipoPrincipal(tamanho: string): string { return tipoPorMedida(tamanho) || "Peça"; } // regra única em classificar.ts
+// Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
+function pcTipoPrincipal(tamanho: string): string {
+  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
+  if (!m) return "Peça";
+  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
+  const W = cm(m[1]), H = cm(m[2]);
+  if (W <= 60 && H <= 60) return "Almofada";
+  return W <= 100 ? "Peseira" : "Manta";
+}
 function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim(); }
 function pcKitNome(produto: string): string {
   const p = (produto || "").replace(/^\s*KIT\s+/i, "").trim();
