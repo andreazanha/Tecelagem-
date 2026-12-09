@@ -65,6 +65,7 @@ export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; n
                   <td>{h.item_antigo.produto} {h.item_antigo.cor} {h.item_antigo.tamanho} ({h.item_antigo.qtd})<br />por <b>{h.item_novo.produto} {h.item_novo.cor} {h.item_novo.tamanho} ({h.item_novo.qtd})</b></td>
                   <td>{h.motivo}{h.etiquetas_devolvidas.length ? <><br /><span className="ds-muted">Voltaram ao estoque: {h.etiquetas_devolvidas.join(", ")}</span></> : null}</td>
                   <td style={{ textAlign: "right", paddingRight: 10, whiteSpace: "nowrap" }}>{brl(h.valor_antes)} → {brl(h.valor_depois)}</td>
+                  <td style={{ paddingRight: 10, whiteSpace: "nowrap" }}><button className="rj-btn" title="Abre a Impressão de etiquetas só com o item novo" onClick={() => window.open("/impressao-etiquetas?pedido=" + encodeURIComponent(numero) + "&ref=" + encodeURIComponent(String(h.item_novo.ref || "")) + "&cor=" + encodeURIComponent(String(h.item_novo.cor || "")), "_blank")}>Imprimir etiqueta do item novo</button></td>
                 </tr>
               ))}
             </tbody>
@@ -146,7 +147,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
     catch (e) { setMsg((e as Error).message || "Não consegui trocar."); }
     finally { setEnviando(false); }
   };
-  const irEtiquetas = () => { window.open("/impressao-etiquetas?pedido=" + encodeURIComponent(numero), "_blank"); };
+  const irEtiquetas = () => { window.open("/impressao-etiquetas?pedido=" + encodeURIComponent(numero) + (prod ? "&ref=" + encodeURIComponent(prod.cod) + "&cor=" + encodeURIComponent(prod.cores.find((c) => c.id === cor)?.nome || "") : ""), "_blank"); };
 
   return (
     <div className="rj-bg" onMouseDown={(e) => e.stopPropagation()}>
@@ -218,7 +219,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
         </div>
         <div className="rj-f">
           <span className="sp" />
-          {feito ? (<><button className="rj-btn" onClick={onFechar}>Fechar</button><button className="rj-btn pri" onClick={irEtiquetas}>Abrir impressão de etiquetas</button></>)
+          {feito ? (<><button className="rj-btn" onClick={onFechar}>Fechar</button><button className="rj-btn pri" onClick={irEtiquetas}>Imprimir etiqueta do item novo</button></>)
             : (<><button className="rj-btn" onClick={onFechar}>Cancelar</button><button className="rj-btn pri" disabled={!pronto} onClick={trocar}>{enviando ? "Trocando…" : "Trocar item"}</button></>)}
         </div>
       </div>

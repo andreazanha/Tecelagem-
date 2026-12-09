@@ -1,0 +1,3 @@
+[["LOJA-I","PESEIRA DALIA","ED1058-P","120X180","CACAU","kit=0"],["LOJA-I","PESEIRA TSTA","ED9001-P","90X200","CACAU","kit=0"],["C9030","PESEIRA DALIA","ED1058-P","120X180","CACAU","kit=0"],["C9030","PESEIRA TSTA","ED9001-P","90X200","CACAU","kit=0"]]
+Pérola | Colméia | Dália | Maré | Romênia | Acácia | Frascati | Bella Vida
+lista principal: ["ED1058-P Dalia CACAU","ED9001-P Tsta CACAU"]

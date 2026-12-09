@@ -1,6 +1,7 @@
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
+import { registrar } from "../pedido-historico";
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
@@ -482,9 +483,12 @@ pedidos.get("/etiquetas", async (c) => {
   ).bind(...ids).all<{ ref: string | null; composicao: string | null }>();
   const doSyntech = new Map<string, string>();
   for (const r of await carregarComposicoes(c.env)) if (r.composicao) doSyntech.set(String(r.ref || "").trim().toUpperCase(), r.composicao);
+  const kitsRec = await consumoDosKits(c.env);
   return c.json(results.map((r) => {
     const syn = doSyntech.get(String(r.ref || "").trim().toUpperCase());
-    return { ...r, composicao: formatarComposicao(syn ?? r.composicao) || null };
+    // KT/ED SEM receita de kit é peça AVULSA do estoque (ex.: ED1058-P): etiqueta com o nome do produto, nunca "Kit …"
+    const kit = (r as unknown as { kit?: number }).kit && ehKtEd(r.ref) && !temReceita(kitsRec, r.ref) ? 0 : (r as unknown as { kit?: number }).kit;
+    return { ...r, kit, composicao: formatarComposicao(syn ?? r.composicao) || null };
   }));
 });
 
@@ -510,7 +514,7 @@ function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").repl
 function pcKitNome(produto: string): string {
   const p = (produto || "").replace(/^\s*KIT\s+/i, "").trim();
   const nome = (p.match(/^([^\s+]+)/)?.[1] || p);
-  return "Kit " + nome.toLowerCase().replace(/\b\p{L}/gu, (ch) => ch.toUpperCase());
+  return "Kit " + nome.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
 }
 // Peças de um kit = 1 principal (peseira/manta) + N almofadas/capas ("+2-55X35").
 function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; tamanho: string }[] {
@@ -660,6 +664,7 @@ pedidos.get("/:id/conferencia", async (c) => {
   });
   return c.json({
     exige_etiqueta: await exigeEtiqueta(c.env),
+    exige_bipagem: await exigeBipagemSeparacao(c.env),
     pedido_id: id, fase, numero_erp: ped?.numero_erp || null, cliente: ped?.cliente_nome || null,
     total: pecas.length, bipados: pecas.filter((p) => p.bipado).length, pecas,
   });
@@ -766,6 +771,40 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
     `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL${fase === "separacao" ? ", etiqueta = NULL" : ""} WHERE codigo = ? AND pedido_id = ?`
   ).bind(codigo, id).run();
   return c.json({ ok: true, ...(await progresso(c.env, id, fase)) });
+});
+
+// PERÍODO DE IMPLANTAÇÃO: bipagem da Separação pode ser desligada (só administrador, vale para todos). Padrão: LIGADA.
+const CHAVE_BIP_SEP = "separacao_exige_bipagem";
+async function exigeBipagemSeparacao(env: Env): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(CHAVE_BIP_SEP).first<{ valor: string | null }>().catch(() => null);
+  return String(r?.valor ?? "1") !== "0";
+}
+pedidos.post("/exige-bipagem", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode mudar isso." }, 403);
+  const b = await c.req.json<{ ligado?: boolean }>().catch(() => ({} as { ligado?: boolean }));
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?,?,datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_BIP_SEP, b.ligado ? "1" : "0").run();
+  return c.json({ ok: true, exige_bipagem: !!b.ligado });
+});
+// Com a bipagem desligada: marca TODAS as peças da Separação como separadas pelo mesmo caminho da bipagem (separado_em/separado_por),
+// sem etiqueta BT (igual à bipagem com "exigir etiqueta" desligado) e guarda a auditoria "liberado sem bipar".
+pedidos.post("/:id/conferencia-liberar-sem-bipar", async (c) => {
+  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  if (await exigeBipagemSeparacao(c.env)) return c.json({ ok: false, error: "bipagem_obrigatoria", msg: "A bipagem da Separação está ligada. Bipe as peças." }, 409);
+  await garantirCodigos(c.env, id, false);
+  const u = await usuarioLogado(c.env, c);
+  const quem = u?.nome || null;
+  const pend = ((await c.env.DB.prepare(`SELECT codigo FROM peca_codigo WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL ORDER BY seq`).bind(id).all<{ codigo: string }>()).results) || [];
+  if (pend.length) {
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE peca_codigo SET separado_em=datetime('now'), separado_por=? WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL`).bind((quem || "—") + " (liberado sem bipar)", id),
+      c.env.DB.prepare("INSERT INTO separacao_sem_bipar (pedido_id, numero, usuario, pecas, codigos) VALUES (?,?,?,?,?)").bind(id, (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null, quem, pend.length, JSON.stringify(pend.map((x) => x.codigo))),
+    ]);
+    await registrar(c.env, id, "separacao_sem_bipar", `Separação liberada sem bipagem por ${quem || "—"} (${pend.length} peça(s))`, quem);
+  }
+  await aoBipar(c.env, id);
+  return c.json({ ok: true, liberadas: pend.length, ...(await progresso(c.env, id, "separacao")) });
 });
 
 // Ligar/desligar "só sai do estoque com a etiqueta" (só administrador).

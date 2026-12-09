@@ -3154,7 +3154,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         arr.push({ comp: r.componente_ref, qtd: Number(r.quantidade) || 1, tam: String(r.tamanho || "").trim() });
         recPorKit.set(r.kit_ref, arr);
       }
-      const tituloCaso = (s: string) => s.toLowerCase().replace(/\b[\p{L}]/gu, (ch) => ch.toUpperCase());
+      const tituloCaso = (s: string) => s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
       // Dimensão da PESEIRA/colcha pela variação (a dona confirmou as medidas).
       const DIM_VARIACAO: Record<string, string> = { QUEEN: "70×2,20", KING: "70×2,50", MANTA: "90×2,00", MANTAS: "90×2,00" };
       // Lê do NOME do kit a família ("Kit Balls"), a variação (QUEEN) e a medida da

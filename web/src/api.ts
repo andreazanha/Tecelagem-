@@ -534,6 +534,7 @@ export interface PecaExpedicao {
 }
 export interface ConferenciaExpedicao {
   exige_etiqueta?: boolean;
+  exige_bipagem?: boolean;
   pedido_id: string;
   fase: FaseConf;
   numero_erp: string | null;
@@ -1898,6 +1899,8 @@ export const api = {
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
   exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),
+  exigirBipagem: (ligado: boolean) => jsonPost("/api/pedidos/exige-bipagem", { ligado }).then((r) => j<{ ok: boolean; exige_bipagem: boolean }>(r)),
+  liberarSemBipar: (pedido_id: string) => jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-liberar-sem-bipar`, {}).then((r) => j<{ ok: boolean; msg?: string; liberadas: number; total: number; bipados: number }>(r)),
   substituirEtiqueta: (pedido_id: string, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-substituir`, { codigo }).then((r) => j<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }>(r)),
   // Chat interno da equipe (isolado — não toca em pedido/estoque/Syntech).

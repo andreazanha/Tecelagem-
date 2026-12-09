@@ -554,7 +554,7 @@ async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInf
   const baseParte = hashIdx >= 0 ? parte.slice(0, hashIdx) : parte;
   const origem = hashIdx >= 0 ? parte.slice(hashIdx + 1).trim() : "";
   const { results: todos } = await env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem FROM pedido_itens WHERE pedido_id = ?"
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
   )
     .bind(pedido_id)
     .all<ItemBase & { origem?: string | null }>();
