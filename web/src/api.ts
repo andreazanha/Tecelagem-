@@ -2002,6 +2002,9 @@ export const api = {
     }).then((r) => j<{ id: string; nome: string; setor: string | null }>(r)),
   removerOperador: (id: string) =>
     fetch(`/api/operadores/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  // Sair por inatividade: minutos sem uso (0 = desligado). Só o administrador muda.
+  sessaoInativaMin: () => fetch("/api/usuarios/sessao-inativa").then((r) => j<{ min: number }>(r)),
+  sessaoInativaSalvar: (min: number) => fetch("/api/usuarios/sessao-inativa", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min }) }).then((r) => j<{ ok: boolean; min: number }>(r)),
   // Nomes das pessoas de um setor (tela de login — público, só nome + usuário).
   usuariosPorSetor: (setor: string) =>
     fetch(`/api/usuarios/por-setor?setor=${encodeURIComponent(setor)}`).then((r) => j<{ nome: string; usuario: string }[]>(r)).catch(() => [] as { nome: string; usuario: string }[]),
