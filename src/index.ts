@@ -38,6 +38,7 @@ import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSi
 import { reposicao } from "./routes/reposicao";
 import { reservas } from "./routes/reservas";
 import { limpeza } from "./routes/limpeza";
+import { saldos } from "./routes/saldos";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import { permissoesDoUsuario } from "./permissoes";
 import compras from "./routes/compras";
@@ -236,6 +237,7 @@ app.route("/api/integracao", integracao);
 app.route("/api/loja", loja);
 app.route("/api/reposicao", reposicao);
 app.route("/api/reservas", reservas);
+app.route("/api/saldos", saldos); // livro de saldos da produção parcial (etapa 1, só admin, chave desligada)
 app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)
 // ⛔ /api/catalogo (catálogo seguro de TESTE) DESLIGADO: a tela de identificação com a marca
 // "Big Tricot" pedindo WhatsApp foi marcada pelo Google como "página enganosa". Projeto pausado;

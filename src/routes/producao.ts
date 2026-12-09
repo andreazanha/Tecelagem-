@@ -557,7 +557,7 @@ producao.post("/avisos-corte/testar", async (c) => {
 
 // Blocos (modelo + cor, com a quebra por peça/tamanho) de uma parte do pedido. Usado pelo detalhe e
 // pelo envio parcial (que confere a linha escolhida).
-async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInfo: { numero_erp?: string | null; codigo_pai?: string | null }) {
+export async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInfo: { numero_erp?: string | null; codigo_pai?: string | null }) {
   // Card desmembrado: a parte vem como "<base>#<origem>" (ex.: "parte-1#3966"). Precisamos
   // (a) usar a parte BASE p/ escolher os blocos e (b) filtrar SÓ os itens daquele pedido de
   // origem — senão o popup mostra os itens/quantidades da OP inteira (bug de "confundir kit").
