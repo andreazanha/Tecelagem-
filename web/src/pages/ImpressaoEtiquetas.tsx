@@ -130,8 +130,7 @@ function tipoPrincipal(tamanho: string): string {
   const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
   const W = cm(m[1]), H = cm(m[2]);
   if (W <= 60 && H <= 60) return "Almofada";
-  if (W <= 75) return "Peseira";
-  return "Manta";
+  return W <= 100 ? "Peseira" : "Manta"; // até 100 cm de largura = Peseira (90×200 também); Manta só acima de 100
 }
 // Peças de um kit = 1 principal (peseira/manta, tamanho no campo tamanho) +
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
@@ -148,9 +147,7 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
     const re = /(\d+)\s*-\s*(Peseiras?|Mantas?|Capas?|Almofadas?)\s+(\d[\d.,]*)\s*[xX×]\s*(\d[\d.,]*)/gi;
     let m: RegExpExecArray | null;
     while ((m = re.exec(comp))) {
-      const largura = parseInt(cm(m[3]), 10);
-      // Dentro do KIT a peça grande larga (90×200) é MANTA; peseira estreita (≤75 cm) continua Peseira (vale a medida).
-      const tipo = /^pes/i.test(m[2]) ? (largura > 75 ? "Manta" : "Peseira") : /^man/i.test(m[2]) ? "Manta" : /^cap/i.test(m[2]) ? "Capa" : "Almofada";
+      const tipo = /^pes/i.test(m[2]) ? "Peseira" : /^man/i.test(m[2]) ? "Manta" : /^cap/i.test(m[2]) ? "Capa" : "Almofada";
       for (let i = 0; i < (parseInt(m[1], 10) || 1); i++) pecas.push({ tipo, tamanho: cm(m[3]) + "×" + cm(m[4]) });
     }
     if (pecas.length) return pecas;
