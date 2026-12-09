@@ -120,6 +120,7 @@ export function Login() {
             ))}
           </div>
           <button type="button" className="login-outro" onClick={() => { setDigitando(true); setUsuario(""); }}>Não está na lista? Entrar digitando o usuário</button>
+          <button type="button" className="login-outro" onClick={() => { try { localStorage.removeItem("bt_chat_setor"); } catch { /* ok */ } setPessoas([]); setUsuario(""); setErro(""); }}>Este computador não é deste setor? Tirar o setor deste computador</button>
         </div>
       </div>
     );
