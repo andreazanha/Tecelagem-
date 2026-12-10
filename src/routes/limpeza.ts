@@ -1,6 +1,7 @@
 // LIMPEZA DE TESTES (só administrador): apaga, de uma vez, os pedidos que a pessoa marcar — para começar a usar pra
 // valer. Antes de apagar, guarda uma cópia de cada linha em limpeza_backup. NÃO escreve nada no Syntech.
 // Etiquetas de código de barras NÃO são apagadas: sem a ordem, elas voltam a poder dar entrada.
+import { estornarProntaEntrega } from "./produtos";
 import { liberarReposicao } from "../reposicao-seguranca";
 import { Hono } from "hono";
 import type { Env } from "../index";
@@ -52,6 +53,7 @@ limpeza.post("/apagar", async (c) => {
     // reposição com Pedido de Compra ou estoque movimentado não sai em massa
     const trava = await liberarReposicao(c.env, id, u);
     if (!trava.ok) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: ${trava.body.msg}`); continue; }
+    await estornarProntaEntrega(c.env, id);
     // material que o pedido tenha consumido volta para o estoque (mesma regra da exclusão de um pedido)
     await estornarPedido(c.env, id, autor).catch(() => {});
     const guarda = (t: string, x: unknown) => c.env.DB.prepare("INSERT INTO limpeza_backup (lote, por, tabela, dados) VALUES (?,?,?,?)").bind(lote, u.nome, t, JSON.stringify(x));

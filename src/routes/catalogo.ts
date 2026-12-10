@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import type { Context } from "hono";
 import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
@@ -449,6 +450,7 @@ cores.delete("/:nome", async (c) => {
 // Entrada/baixa/ajuste manual do saldo de fio de uma cor, com registro no
 // ledger (material_mov, fonte 'fio'). A baixa por pedido é automática.
 cores.post("/:nome/mov", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const nome = decodeURIComponent(c.req.param("nome")).trim();
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const tipo = String(b.tipo ?? "entrada").trim();
@@ -463,12 +465,13 @@ cores.post("/:nome/mov", async (c) => {
   const delta = tipo === "entrada" ? Math.abs(qtd) : tipo === "baixa" ? -Math.abs(qtd) : qtd - atual;
   const novo = Math.max(0, atual + delta);
   const motivo = String(b.motivo ?? "").trim() || null;
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE cores SET saldo = ? WHERE nome = ?").bind(novo, nome),
+  return movimentarUmaVez(c, { tipo, qtd, motivo }, [
+    tipo === "ajuste"
+      ? c.env.DB.prepare("UPDATE cores SET saldo = ? WHERE nome = ?").bind(novo, nome)
+      : c.env.DB.prepare("UPDATE cores SET saldo = MAX(0, COALESCE(saldo,0) + ?) WHERE nome = ?").bind(delta, nome),
     c.env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, ?, ?, ?, 'fio', ?, ?)")
       .bind(crypto.randomUUID(), nome, tipo, delta, motivo, gEst.u.id, gEst.u.nome),
-  ]);
-  return c.json({ nome, saldo: novo });
+  ], { nome, saldo: novo });
 });
 
 // Extrato de fio de uma cor (entradas manuais + baixas/estornos por pedido).

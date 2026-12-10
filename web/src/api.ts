@@ -805,6 +805,27 @@ async function excluirComTrava(url: string, method: "POST" | "DELETE", corpo: Re
   if (!confirmar || !motivo) throw new Error("Exclusão não autorizada. Nada foi apagado.");
   return enviar({ ...corpo, confirmar, motivo });
 }
+// Movimentação de estoque: a mesma operação (clique duplo, internet que caiu) vai com a mesma chave,
+// e o servidor movimenta uma vez só. A chave só é trocada depois de uma resposta definitiva.
+const pendentes = new Map<string, string>();
+async function movimentar(url: string, body: unknown): Promise<Response> {
+  const corpo = JSON.stringify(body);
+  const assinatura = url + corpo;
+  const chave = pendentes.get(assinatura) ?? crypto.randomUUID();
+  pendentes.set(assinatura, chave);
+  const enviar = (extra: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-Operacao": chave, ...extra }, body: corpo });
+  let r = await enviar(); // sem conexão: o erro sobe e a chave fica guardada para a nova tentativa
+  if (r.status === 409) {
+    const b = (await r.clone().json().catch(() => ({}))) as { error?: string; msg?: string };
+    if (b.error === "movimento_repetido") {
+      const sim = await dialog.confirmar({ titulo: "Possível duplicidade", texto: b.msg || "", okLabel: "É uma nova, lançar", perigo: true });
+      if (!sim) { pendentes.delete(assinatura); throw new Error("Nada foi lançado de novo."); }
+      r = await enviar({ "X-Confirmar-Repetida": "1" });
+    }
+  }
+  if (r.status < 500) pendentes.delete(assinatura);
+  return r;
+}
 async function j<T>(res: Response): Promise<T> {
   if (res.ok) relogar401 = 0;
   if (res.status === 401) {
@@ -1334,7 +1355,7 @@ export const api = {
   listarEstoqueEtiquetas: (produto: string) =>
     fetch("/api/etiquetas?produto=" + encodeURIComponent(produto)).then((r) => j<{ tamanho: string; cor: string; saldo: number; minimo: number }[]>(r)),
   entradaEtiquetas: (produto: string, itens: { tamanho: string; cor: string; quantidade: number }[]) =>
-    jsonPost("/api/etiquetas/entrada", { produto, itens }).then((r) => j<{ ok: boolean; itens: number }>(r)),
+    movimentar("/api/etiquetas/entrada", { produto, itens }).then((r) => j<{ ok: boolean; itens: number }>(r)),
   // Modelos de etiqueta (config da folha) salvos no servidor — sincronizam entre computadores.
   listarPresetsEtiqueta: () => fetch("/api/etiquetas/presets").then((r) => j<{ nome: string; cfg: Record<string, number | string> }[]>(r)),
   salvarPresetEtiqueta: (nome: string, cfg: unknown) =>
@@ -1375,7 +1396,7 @@ export const api = {
   listarCores: () => fetch("/api/cores").then((r) => j<Cor[]>(r)),
   // Estoque de fio por cor (kg): entrada/baixa/ajuste + extrato.
   movFio: (nome: string, b: { tipo: "entrada" | "baixa" | "ajuste"; quantidade: number; motivo?: string }) =>
-    jsonPost(`/api/cores/${encodeURIComponent(nome)}/mov`, b).then((r) => j<{ nome: string; saldo: number }>(r)),
+    movimentar(`/api/cores/${encodeURIComponent(nome)}/mov`, b).then((r) => j<{ nome: string; saldo: number }>(r)),
   movimentosFio: (nome: string) =>
     fetch(`/api/cores/${encodeURIComponent(nome)}/movimentos`).then((r) => j<{ tipo: string; quantidade: number; motivo: string | null; pedido_id: string | null; criado_em: string }[]>(r)),
   bulkCores: (texto: string, fio_id: string | null) =>
@@ -1423,7 +1444,7 @@ export const api = {
     fetch(`/api/materiais/categorias/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   // Movimenta estoque do material (entrada de compra, baixa, ajuste)
   movMaterial: (id: string, b: { tipo: "entrada" | "baixa" | "ajuste"; quantidade: number; motivo?: string; alvo?: "saldo" | "caixas" }) =>
-    jsonPost(`/api/materiais/${encodeURIComponent(id)}/mov`, b).then((r) => j<{ id: string; saldo: number; caixas: number }>(r)),
+    movimentar(`/api/materiais/${encodeURIComponent(id)}/mov`, b).then((r) => j<{ id: string; saldo: number; caixas: number }>(r)),
   movimentosMaterial: (id: string) =>
     fetch(`/api/materiais/${encodeURIComponent(id)}/movimentos`).then((r) => j<{ tipo: string; quantidade: number; motivo: string | null; pedido_id: string | null; fonte: string | null; criado_em: string }[]>(r)),
   // Sugestão de compras (saldo abaixo do mínimo)
@@ -1468,7 +1489,7 @@ export const api = {
   ordemEnviarFornecedor: (id: string, telefone: string) =>
     jsonPost(`/api/compras/ordens/${encodeURIComponent(id)}/enviar-fornecedor`, { telefone }).then((r) => j<{ ok: boolean; motivo?: string; error?: string }>(r)),
   receberOrdemCompra: (id: string, itens: { id: string; qtd: number }[]) =>
-    jsonPost(`/api/compras/ordens/${encodeURIComponent(id)}/receber`, { itens }).then((r) => j<{ ok: boolean; recebidos?: number; motivo?: string; ordem?: OrdemCompraDetalhe }>(r)),
+    movimentar(`/api/compras/ordens/${encodeURIComponent(id)}/receber`, { itens }).then((r) => j<{ ok: boolean; recebidos?: number; motivo?: string; ordem?: OrdemCompraDetalhe }>(r)),
   // Mapa de refil (medida do produto → medida do refil)
   listarRefilMapa: () =>
     fetch("/api/materiais/refil-mapa").then((r) => j<RefilMapa[]>(r)),
@@ -1862,7 +1883,7 @@ export const api = {
         cliente: { nome: string; configurado: boolean };
       }>(r)),
   estoqueBaixar: (bx: { ref: string; cor: string; tamanho: string; qtd: number; motivo: string; produto?: string }) =>
-    jsonPost("/api/integracao/estoque-baixa", bx).then((r) => j<{ ok?: boolean; pedido_id?: string; numero?: string; enviaSyntech?: boolean; error?: string; msg?: string; livre?: number; saldo?: number; reservado?: number }>(r)),
+    movimentar("/api/integracao/estoque-baixa", bx).then((r) => j<{ ok?: boolean; pedido_id?: string; numero?: string; enviaSyntech?: boolean; error?: string; msg?: string; livre?: number; saldo?: number; reservado?: number }>(r)),
   estoqueBaixaCancelar: (id: string) =>
     jsonPost("/api/integracao/estoque-baixa-cancelar", { id }).then((r) => j<{ ok?: boolean; error?: string; msg?: string; era?: string }>(r)),
   estoqueBaixaLimparTudo: () =>
@@ -2303,7 +2324,7 @@ export const api = {
   },
   removerFotoProduto: (id: string) => fetch(`/api/produtos/${id}/foto`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   movProduto: (id: string, body: { tipo: string; origem: string; qtd: number; observacao?: string }) =>
-    jsonPost(`/api/produtos/${id}/mov`, { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean; mov_id: string; estoque: number }>(r)),
+    movimentar(`/api/produtos/${id}/mov`, { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean; mov_id: string; estoque: number }>(r)),
   movsProduto: (id: string) => fetch(`/api/produtos/${id}/movs`).then((r) => j<ProdutoMov[]>(r)),
   listarMovimentacoes: (p?: { tipo?: string; origem?: string }) => {
     const q = new URLSearchParams();
@@ -2320,12 +2341,12 @@ export const api = {
       j<{ pedido: { id: string; numero: string }; itens: ItemPedidoEstoque[]; producao: { parte: string; setor: string; status: string }[] }>(r)
     ),
   entradaPorPedido: (body: { pedido_id: string; pedido_numero: string; itens: { produto_id: string; qtd: number }[] }) =>
-    jsonPost("/api/produtos/entrada-pedido", { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean }>(r)),
+    movimentar("/api/produtos/entrada-pedido", { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean }>(r)),
   cadastrarProdutosDoPedido: (pedidoId: string) =>
     jsonPost("/api/produtos/cadastrar-do-pedido", { pedido_id: pedidoId, usuario: quemSou() }).then((r) => j<{ ok: boolean; criados: number; nomes: string[] }>(r)),
   baixaPreview: (movId: string) => fetch(`/api/produtos/mov/${movId}/baixa-preview`).then((r) => j<BaixaPreview>(r)),
   baixarInsumos: (movId: string) =>
-    jsonPost(`/api/produtos/mov/${movId}/baixar-insumos`, { usuario: quemSou() }).then((r) => j<{ ok: boolean; baixados: number }>(r)),
+    movimentar(`/api/produtos/mov/${movId}/baixar-insumos`, { usuario: quemSou() }).then((r) => j<{ ok: boolean; baixados: number }>(r)),
   listarLogProdutos: (tipo?: string) =>
     fetch(`/api/produtos/log${tipo ? "?tipo=" + tipo : ""}`).then((r) => j<ProdutoLog[]>(r)),
   listarReposicao: () => fetch("/api/produtos/reposicao").then((r) => j<RepAlerta[]>(r)),
@@ -2389,7 +2410,7 @@ export const api = {
   excluirInsumo: (id: string) =>
     fetch(`/api/insumos/${id}?usuario=${encodeURIComponent(quemSou() || "")}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   movInsumo: (id: string, body: { tipo: string; origem: string; qtd: number; observacao?: string }) =>
-    jsonPost(`/api/insumos/${id}/mov`, { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean; estoque: number }>(r)),
+    movimentar(`/api/insumos/${id}/mov`, { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean; estoque: number }>(r)),
   movsInsumo: (id: string) => fetch(`/api/insumos/${id}/movs`).then((r) => j<InsumoMov[]>(r)),
   // listas próprias do insumo (categorias e cores, separadas das cores de produto)
   listarInsumoCategorias: () => fetch("/api/insumos/categorias").then((r) => j<{ id: string; nome: string }[]>(r)),

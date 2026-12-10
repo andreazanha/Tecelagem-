@@ -218,6 +218,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     if (s === "def") return <span className="tnv-sit def"><Icon i={I.alert} s={12} />Voltou com defeito</span>;
     if (s === "rev") return <span className="tnv-sit prod"><Icon i={I.eye} s={12} />Revisando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Revisada, espera a outra parte</span>;
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }

@@ -73,7 +73,7 @@ const ponte = new Function("query", "transacao", "trQuery", "trCommit", "trRollb
 const rodar = () => ponte.rodadaReposicaoCompra({});
 const expirar = () => db.exec("UPDATE reposicao_lancamentos SET enviado_ponte_em=datetime('now','-11 minutes') WHERE status='integrando'");
 
-const limpa = () => { db.exec("DELETE FROM producao_op_estoque; DELETE FROM reposicao_lancamentos; DELETE FROM reposicao_chaves; DELETE FROM producao; DELETE FROM pedido_itens; DELETE FROM pedidos; DELETE FROM limpeza_backup"); syn.compras.length = 0; };
+const limpa = () => { db.exec("DELETE FROM producao_op_estoque; DELETE FROM reposicao_lancamentos; DELETE FROM chaves_operacao; DELETE FROM producao; DELETE FROM pedido_itens; DELETE FROM pedidos; DELETE FROM limpeza_backup"); syn.compras.length = 0; };
 const criar = (qtd = 10, extra = {}) => chefe("POST", "/integracao/reposicao-produzir", { modo: "pronto", itens: [{ ref: "AV1-1", cor: "VERDE", tipo: "avulso", modelo: "T", qtd }], ...extra });
 const ops = () => db.prepare("SELECT * FROM producao_op_estoque ORDER BY rowid").all();
 const lotes = () => db.prepare("SELECT * FROM reposicao_lancamentos ORDER BY rowid").all();

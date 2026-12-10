@@ -78,7 +78,7 @@ export async function liberarReposicao(env: Env, pedidoId: string, autor: Autor,
 export function travaDoItem(env: Env, ref: string, cor: string, tamanho: string) {
   const chave = `item:${ref}|${cor}|${tamanho}`.toLowerCase();
   return [
-    env.DB.prepare("DELETE FROM reposicao_chaves WHERE chave=? AND criado_em < datetime('now','-1 minute')").bind(chave),
-    env.DB.prepare("INSERT INTO reposicao_chaves (chave) VALUES (?)").bind(chave),
+    env.DB.prepare("DELETE FROM chaves_operacao WHERE chave=? AND criado_em < datetime('now','-1 minute')").bind(chave),
+    env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(chave),
   ];
 }

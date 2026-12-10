@@ -1399,7 +1399,22 @@ producao.post("/:pedido_id/:parte", async (c) => {
       });
       if (pendentes.length) {
         const nomes = [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
+        // Quem manda "Enviar" já revisou esta parte: fica marcada como revisada e segue junto com a outra.
+        // Sem isso, as duas partes na Revisão esperavam uma pela outra para sempre.
+        if (setorAntes === "revisao") {
+          await c.env.DB.prepare("UPDATE producao SET status='pronto', finalizado_em=datetime('now'), pausado_em=NULL WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).run();
+          await fecharPausaAberta(c.env, pedido_id, parte, "finalizar", null, null, setorAntes);
+          return c.json({ error: "parte_pendente", msg: `${rotulo(parte)} marcada como revisada. Falta revisar ${nomes}: quando enviar, as partes seguem juntas para a Expedição.` }, 409);
+        }
         return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
+      }
+      // leva junto as partes irmãs que já estavam revisadas, esperando
+      for (const s of (irmas || []).filter((x) => ehProducao(x.parte.split("#")[0]) && x.setor === "revisao" && x.status === "pronto" && (x.parte.includes("#") ? x.parte.slice(x.parte.indexOf("#") + 1) : "") === opX)) {
+        await c.env.DB.batch([
+          c.env.DB.prepare("UPDATE producao SET setor='expedicao', status=?, maquina=NULL, operador=NULL, iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0 WHERE pedido_id=? AND parte=?").bind(status, pedido_id, s.parte),
+          c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, 'expedicao', ?, NULL, NULL, 0, ?, NULL, 0)").bind(pedido_id, s.parte, status, (b.agente || "").trim() || null),
+        ]);
+        await sincronizarFichaAposMover(c.env, pedido_id, s.parte, "revisao", "expedicao");
       }
     }
   }

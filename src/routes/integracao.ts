@@ -6,6 +6,7 @@
 // da produção (garantirCards ignora esse status) até alguém APROVAR. Ao aprovar,
 // vira 'novo' e a explosão acontece normalmente. Assim nenhum cancelado/rascunho
 // cai na produção sem conferência.
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import { liberarReposicao, travaDoItem } from "../reposicao-seguranca";
 import { Hono } from "hono";
 import type { Env } from "../index";
@@ -1315,7 +1316,7 @@ integracao.post("/reposicao-aprovar", async (c) => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
       ).bind(uid(), it.ref, it.cor.toLowerCase(), it.tamanho || null, it.tipo, it.modelo, pedidoId, it.qtd, usuario),
     ]); } catch (e) {
-      if (String(e).includes("reposicao_chaves")) { puladas++; continue; }
+      if (String(e).includes("chaves_operacao")) { puladas++; continue; }
       throw e;
     }
     feitos.push({ ...it, numero });
@@ -1369,7 +1370,7 @@ integracao.post("/producao-op", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
     ).bind(uid(), ref, cor.toLowerCase(), tamanho || null, tipo, modelo, pedidoId, qtd, usuario),
   ]); } catch (e) {
-    if (String(e).includes("reposicao_chaves")) return c.json({ error: "op_ja_aberta" }, 409);
+    if (String(e).includes("chaves_operacao")) return c.json({ error: "op_ja_aberta" }, 409);
     throw e;
   }
   return c.json({ ok: true, pedido_id: pedidoId, numero });
@@ -1529,6 +1530,7 @@ integracao.get("/estoque-baixa-lista", async (c) => {
 // Dá baixa de uma peça. Confere a disponibilidade (saldo − reservas ativas) ATOMICAMENTE:
 // recusa se a peça estiver em carrinho/pedido. Cria o pedido de baixa (cliente AJUSTE).
 integracao.post("/estoque-baixa", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; tamanho?: string; qtd?: number | string; motivo?: string; produto?: string }>().catch(() => ({} as { ref?: string; cor?: string; tamanho?: string; qtd?: number | string; motivo?: string; produto?: string }));
   const ref = String(b.ref ?? "").trim();
@@ -1566,7 +1568,7 @@ integracao.post("/estoque-baixa", async (c) => {
   const obs = `Baixa de estoque — ${motivo}${usuario ? " (por " + usuario + ")" : ""}`;
   // ATÔMICO: pedido + item + reserva CONDICIONAL (só grava se couber no disponível, reavaliado
   // dentro do batch). Se dois lançamentos disputarem a última peça, o 2º não grava a reserva.
-  await c.env.DB.batch([
+  const stmts = [
     c.env.DB.prepare(
       // reposicao=1: marca "NÃO é venda de cliente" (mesmo flag que os relatórios de venda já
       // excluem com reposicao=0). A baixa não cria card de produção nem producao_op_estoque,
@@ -1588,18 +1590,19 @@ integracao.post("/estoque-baixa", async (c) => {
                 WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA})
           )`
     ).bind(uid(), pedidoId, ref, cor || null, tamanho || null, qtd, saldo, qtd, ref, cor, tamanho, ref, cor, tamanho, pedidoId),
-  ]);
-  // confere se a reserva pegou (a condicional pode ter barrado numa corrida)
-  const got = await c.env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM erp_reserva WHERE pedido_id=?").bind(pedidoId).first<{ q: number }>().catch(() => null);
-  if ((Number(got?.q) || 0) < qtd) {
+  ];
+  const resposta = { ok: true, pedido_id: pedidoId, numero, enviaSyntech: cli.configurado };
+  return movimentarUmaVez(c, { ref, cor, tamanho, qtd, motivo }, stmts, resposta, async () => {
+    // confere se a reserva pegou (a condicional pode ter barrado numa corrida)
+    const got = await c.env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM erp_reserva WHERE pedido_id=?").bind(pedidoId).first<{ q: number }>().catch(() => null);
+    if ((Number(got?.q) || 0) >= qtd) return;
     await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pedidoId),
       c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(pedidoId),
       c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(pedidoId),
     ]);
     return c.json({ error: "sem_estoque", msg: "A peça acabou de ser reservada em outro pedido. Tente de novo.", livre: Math.max(0, livre - qtd) }, 409);
-  }
-  return c.json({ ok: true, pedido_id: pedidoId, numero, enviaSyntech: cli.configurado });
+  });
 });
 
 // Cancela/desfaz uma baixa e DEVOLVE a peça (solta a reserva). Funciona em qualquer status —
@@ -2091,7 +2094,7 @@ integracao.post("/reposicao-produzir", async (c) => {
   // Reenvio da MESMA aprovação (clique repetido, internet que caiu): responde ok sem criar de novo.
   const chave = String(b.chave || "").slice(0, 80);
   const repetido = () => c.json({ ok: true, repetido: true, criadas: itens.length, modo });
-  if (chave && (await c.env.DB.prepare("SELECT 1 AS x FROM reposicao_chaves WHERE chave=?").bind(chave).first())) return repetido();
+  if (chave && (await c.env.DB.prepare("SELECT 1 AS x FROM chaves_operacao WHERE chave=?").bind(chave).first())) return repetido();
   // Outra reposição igual (produto, cor, tamanho e quantidade) nos últimos 7 dias: avisa e deixa confirmar.
   if (!b.confirmar_duplicada) {
     const iguais: string[] = [];
@@ -2164,10 +2167,10 @@ integracao.post("/reposicao-produzir", async (c) => {
       ).bind(pedidoId, it.qtd));
     }
   }
-  if (chave) stmts.unshift(c.env.DB.prepare("INSERT INTO reposicao_chaves (chave) VALUES (?)").bind(chave));
+  if (chave) stmts.unshift(c.env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(chave));
   try { await c.env.DB.batch(stmts); }
   catch (e) {
-    if (String(e).includes("reposicao_chaves")) return repetido();
+    if (String(e).includes("chaves_operacao")) return repetido();
     if (String(e).includes("reposicao_etiqueta_uso")) return c.json({ error: "etiqueta_usada", msg: "Uma dessas etiquetas acabou de dar entrada em outra aprovação. Nada foi criado." }, 409);
     throw e;
   }

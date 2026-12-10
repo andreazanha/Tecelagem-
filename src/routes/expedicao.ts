@@ -94,8 +94,14 @@ expedicao.post("/texto-transportadora", async (c) => {
 expedicao.post("/:pedido_id", async (c) => {
   // Mover na expedição / marcar NF / cotar frete exige alguma dessas funções (o front esconde o
   // botão específico; aqui garante que quem não tem nenhuma delas não executa).
-  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf"]); if ("erro" in g) return g.erro;
   const pedido_id = c.req.param("pedido_id");
+  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf"]);
+  if ("erro" in g) {
+    const u = await usuarioLogado(c.env, c);
+    const acesso = u ? await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id=?").bind(u.id).first<{ paginas: string | null }>() : null;
+    const noTransporte = await c.env.DB.prepare("SELECT 1 AS x FROM expedicao WHERE pedido_id=? AND fase='transporte'").bind(pedido_id).first();
+    if (!noTransporte || !String(acesso?.paginas || "").includes('"transporte"')) return g.erro;
+  }
   const b = await c.req
     .json<{
       fase?: string;

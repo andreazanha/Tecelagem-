@@ -4,6 +4,7 @@
 // 'aprovada' = aprovou mas o envio no WhatsApp falhou (Com falha). 'recusada' = recusada.
 //
 // Permissões: compras.ordem = criar/ver; compras.aprovar = editar/aprovar/recusar.
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, permissoesDoUsuario } from "../permissoes";
@@ -286,6 +287,7 @@ compras.post("/ordens/:id/enviar-fornecedor", async (c) => {
 // ── Receber ordem (dá ENTRADA no estoque; aceita parcial) ─────────────────────
 // Body: { itens: [{ id, qtd }] } — qtd a receber AGORA de cada item (default = o que falta).
 compras.post("/ordens/:id/receber", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const g = await exigirAlgumaFuncao(c, ["estoque.entrada", "compras.aprovar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const o = await carregarOrdem(c.env, id);
@@ -314,6 +316,8 @@ compras.post("/ordens/:id/receber", async (c) => {
     novoRec.set(itemId, jaRec + (receber > 0 ? receber : 0));
     if (receber <= 0) continue;
     recebidosAgora += receber;
+    // duas pessoas recebendo a partir da mesma situação: só a primeira grava
+    stmts.push(c.env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(`oc:${itemId}:${jaRec}`));
     // atualiza o recebido do item
     stmts.push(c.env.DB.prepare("UPDATE ordem_compra_itens SET recebido = COALESCE(recebido,0) + ? WHERE id=?").bind(receber, itemId));
     // dá entrada no estoque do material (quando o item está ligado a um material)
@@ -321,8 +325,7 @@ compras.post("/ordens/:id/receber", async (c) => {
     if (matId) {
       const mat = await c.env.DB.prepare("SELECT saldo FROM materiais WHERE id=?").bind(matId).first<{ saldo: number }>();
       if (mat) {
-        const novo = (Number(mat.saldo) || 0) + receber;
-        stmts.push(c.env.DB.prepare("UPDATE materiais SET saldo=? WHERE id=?").bind(novo, matId));
+        stmts.push(c.env.DB.prepare("UPDATE materiais SET saldo=COALESCE(saldo,0)+? WHERE id=?").bind(receber, matId));
         stmts.push(c.env.DB.prepare(
           "INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'entrada', ?, ?, 'material', ?, ?)"
         ).bind(uid(), matId, receber, `Ordem de compra ${numeroOrdem}`, g.u.id, g.u.nome));
@@ -345,9 +348,8 @@ compras.post("/ordens/:id/receber", async (c) => {
     const novoStatus = todosCompletos ? "recebida" : "recebida_parcial";
     stmts.push(c.env.DB.prepare("UPDATE ordens_compra SET status=? WHERE id=? AND status<>'recusada'").bind(novoStatus, id));
   }
-  await c.env.DB.batch(stmts);
-  const atual = await carregarOrdem(c.env, id);
-  return c.json({ ok: true, recebidos: recebidosAgora, ordem: atual });
+  const resposta: Record<string, unknown> = { ok: true, recebidos: recebidosAgora };
+  return movimentarUmaVez(c, { itens: [...pedido.entries()] }, stmts, resposta, async () => { resposta.ordem = await carregarOrdem(c.env, id); });
 });
 
 // ── Editar ordem — quem só faz ordem (compras.ordem, ex.: PCP/Grasiela) edita
