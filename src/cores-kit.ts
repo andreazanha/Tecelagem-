@@ -24,6 +24,16 @@ export function coresEfetivas(ref: string, receita: Map<string, string[]>, propr
   return [...comuns].sort((a, b) => ordem(a) - ordem(b));
 }
 
+/** Almofada = capa de tricô + enchimento (o enchimento não tem cor). Sem composição no Syntech, a capa é a de
+ *  mesma referência (1040A → 1040C, ED1061-A → ED1061-C), conferindo que os nomes são de almofada e de capa. */
+export function ligarAlmofadasACapa(receita: Map<string, string[]>, nomes: Map<string, string>): void {
+  for (const [ref, nome] of nomes) {
+    if (receita.has(ref) || !/^ALMOFADA\b/i.test(nome)) continue;
+    const capa = ref.replace(/A(?=\d*$)/, "C");
+    if (capa !== ref && /^CAPA\b/i.test(nomes.get(capa) || "")) receita.set(ref, [capa]);
+  }
+}
+
 export type CoresDoCadastro = {
   /** cores que valem para o código (kit ou peça) */
   de: (ref: string) => Cor[];
@@ -33,15 +43,18 @@ export type CoresDoCadastro = {
 
 export async function carregarCores(env: Env): Promise<CoresDoCadastro> {
   const proprias = new Map<string, Cor[]>();
-  const { results: prods } = await env.DB.prepare("SELECT ref, cores FROM erp_produtos").all<{ ref: string; cores: string | null }>();
+  const nomes = new Map<string, string>();
+  const { results: prods } = await env.DB.prepare("SELECT ref, nome, cores FROM erp_produtos").all<{ ref: string; nome: string | null; cores: string | null }>();
   for (const p of prods || []) {
     let cores: Cor[] = [];
     try { const a = JSON.parse(p.cores || "[]"); if (Array.isArray(a)) cores = a.map((x) => (typeof x === "string" ? { nome: x } : x)); } catch { /* sem cores */ }
     proprias.set(chave(p.ref), cores);
+    nomes.set(chave(p.ref), String(p.nome || "").trim());
   }
   const receita = new Map<string, string[]>();
   const { results: rec } = await env.DB.prepare("SELECT kit_ref, componente_ref FROM erp_kit_receita").all<{ kit_ref: string; componente_ref: string }>();
   for (const x of rec || []) (receita.get(chave(x.kit_ref)) || receita.set(chave(x.kit_ref), []).get(chave(x.kit_ref))!).push(chave(x.componente_ref));
+  ligarAlmofadasACapa(receita, nomes);
   const memo = new Map<string, Cor[]>();
   const de = (ref: string) => { const r = chave(ref); let v = memo.get(r); if (!v) memo.set(r, (v = coresEfetivas(r, receita, proprias))); return v; };
   const codigo = (ref: string, nome: string) => { const c = de(ref).find((x) => chave(x.nome) === chave(nome)); return c?.numero != null ? Number(c.numero) : null; };

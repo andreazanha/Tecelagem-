@@ -2929,12 +2929,11 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
     if (/\bALM\b|ALMOFADA/.test(n)) return "A";
     return "";
   };
+  const cadCores = await carregarCores(env); // regra única de cor (src/cores-kit)
   const variacoes: Variacao[] = prods.map((p) => {
-    const cores = ((): { nome?: string; hex?: string }[] => { try { return JSON.parse(p.cores || "[]"); } catch { return []; } })();
     const tamanhos = ((): TamIn[] => { try { const a = JSON.parse(p.tamanhos || "[]"); return (Array.isArray(a) ? a : []).map(normTam).filter((x) => x.medida); } catch { return []; } })();
     // preço de fallback (nível do produto) — usado só se o tamanho não trouxer preço.
     const fb = Number(campoPreco === "varejo" ? p.preco_varejo : p.preco_atacado) || 0;
-    const prodCores = cores.map((co) => ({ id_cor: idCor(co.nome || "", co.hex || "", p.grupo || ""), oculta: false }));
     // Sem tamanho (ou genérico, ex.: "tam"): usa a medida da DESCRIÇÃO deste código (ou a própria descrição) — nunca "tam".
     const rotSem = rotuloSemTamanho(p.nome || "");
     const tamanhosOk = tamanhos.map((t) => (medidaGenerica(t.medida) ? { ...t, medida: rotSem } : t));
@@ -2946,7 +2945,8 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       return { id: `${p.ref}-${idTam(t.medida)}`, cod: p.ref, id_tamanho: idTam(t.medida), sul, norte };
     });
     const agr = agrupaCat.get(baseCod(p.ref).toLowerCase());
-    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
+    const doCadastro = cadCores.de(p.ref).map((c) => ({ id_cor: idCor(String(c.nome || "").trim(), c.hex || "", p.grupo || ""), oculta: false }));
+    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: doCadastro, linhas };
   });
 
   // agrupa as variações (A/C/P) por modelo (código base)
@@ -3198,7 +3198,7 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       }
       // COR DO KIT (regra única, src/cores-kit): o código pai só agrupa; vale a cor que TODAS as peças têm.
       // As peças também passam a mostrar a cor pela composição (almofada = a da capa).
-      const cad = await carregarCores(env);
+      const cad = cadCores;
       for (const [ref, info] of compInfo) info.cores = cad.de(ref) as typeof info.cores;
       const coresDoKit = (ref: string, atuais: { id_cor: string; oculta: boolean }[]) => cad.de(ref).map((c) => {
         const id = idCor(String(c.nome || "").trim(), c.hex || "", "");
@@ -3526,6 +3526,18 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       for (const u of unificados) produtos.push(u);
     }
   } catch { /* kits: silencioso — nunca derruba o catálogo */ }
+
+  // COR POR LINHA: o anúncio junta as cores de várias referências (peseira, capa, almofada, kits). Cada linha diz
+  // quais delas a sua referência NÃO tem, para a loja não oferecer aquele tamanho nessa cor (regra de src/cores-kit).
+  for (const p of produtos as unknown as { cores?: { id_cor: string }[]; grupos?: { linhas?: { cod: string; sem_cores?: string[] }[] }[] }[]) {
+    for (const g of p.grupos || []) for (const l of g.linhas || []) {
+      const daRef = cadCores.de(l.cod);
+      if (!daRef.length) continue;
+      const tem = new Set(daRef.map((c) => idCor(String(c.nome || "").trim(), c.hex || "", "")));
+      const sem = (p.cores || []).map((c) => c.id_cor).filter((id) => !tem.has(id));
+      if (sem.length) l.sem_cores = sem;
+    }
+  }
 
   // VISIBILIDADE COMERCIAL (tabela local): modelos exclusivos / private label / uso interno NÃO saem nos catálogos
   // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale

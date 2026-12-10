@@ -182,7 +182,7 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 - Nunca classificar manta/peseira pela largura em código novo; nunca mostrar código de tamanho (9EP) no lugar da medida.
 - Entrada de estoque e reposição: toda cor cadastrada aparece, mesmo com saldo zero (disponibilidade vale só no catálogo).
 - O que falta no cadastro do Syntech não se inventa: ver `docs/24-AUDITORIA-CADASTRO-PRODUTOS.md`.
-- **COR DE KIT (regra do André, 10/12/2026, `src/cores-kit.ts`):** o código pai só identifica e agrupa; não precisa ter as cores. O kit existe na cor quando **todas as peças** a têm cadastrada (por código da cor); peça com composição própria (almofada = capa + enchimento) segue a composição. Catálogo, reposição, estoque, pedidos e troca de item usam essa função; não ler `erp_produtos.cores` do kit direto. Pedidos já gravados não mudam. Não alterar cadastro do Syntech por causa disso.
+- **COR DE KIT (regra do André, 10/12/2026, `src/cores-kit.ts`):** o código pai só identifica e agrupa; não precisa ter as cores. O kit existe na cor quando **todas as peças** a têm cadastrada (por código da cor); almofada = capa + enchimento e **herda a cor da capa** (confirmado pelo André): pela composição ou, sem composição, pela capa de mesma referência (1077A → 1077C). O enchimento não tem cor. Cor de cadastro não é saldo de estoque. Catálogo: cada linha do anúncio marca em `sem_cores` as cores que a referência não tem. Catálogo, reposição, estoque, pedidos e troca de item usam essa função; não ler `erp_produtos.cores` do kit direto. Pedidos já gravados não mudam. Não alterar cadastro do Syntech por causa disso.
 
 ### 3.3 Comissão
 - A comissão é controlada **no Syntech**, então o pedido da loja precisa **levar o representante**

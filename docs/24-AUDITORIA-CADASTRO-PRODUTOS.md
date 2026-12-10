@@ -32,7 +32,25 @@ Pedidos x etiquetas: **nenhuma** divergência de quantidade, cor ou produto enco
 - Catálogo: a lista de cores continua sendo por anúncio; o tamanho sem a cor fica sem saldo (bloqueado), como antes.
 - Pedidos, etiquetas e PDFs já gravados não mudam.
 
-**A confirmar:** a almofada herdar a cor da capa é leitura de "almofada = capa + enchimento". Se a regra for o cadastro do código `-A`, os 10 casos saem também.
+**Confirmado pelo André:** a almofada herda a cor da capa (composição ou capa de mesma referência).
+
+## Impacto nos dados reais (10/12/2026, só leitura)
+
+- Itens de pedido (292, 62 de kit) e etiquetas de peça (1.824) e de reposição (446): **nenhum** com cor que a regra recuse.
+- Saldo: só duas linhas negativas (-1) de kit em cor que deixa de existir: `QA1080-2` AREIA e `KC1092-1` HONEY GOLD. Não alteradas.
+- Almofadas sem composição, cujas cores passam a ser as da capa:
+  - perdem: `1040A` (9 cores), `1061A` (MESCLA COLOSSO e RIVIERA), `1077A` (OLIVE GREEN), `ED1040-A` (BEGE NOVO), `ED1090-A` (TERRACOTA);
+  - ganham: `1075A` e `1058A` (MESCLAS), `ED1058-A`, `ED1108-A`.
+  - O pedido C1014 tem `1077A` OLIVE GREEN: **continua como está**; só pedido novo nessa cor deixa de ser aceito.
+- `1108A` e `TESTE ALMOFADA MONTANA` não têm capa de mesma referência: seguem com o próprio cadastro.
+
+## Teste do fluxo inteiro
+
+`scripts/teste-fluxo-completo.mjs` (roda antes de publicar): ponte grava cadastro e composição → catálogo → reposição → pedido da loja →
+fila do Syntech (peça por peça) → PDFs → produção → Expedição → bipagem (sem contar duas vezes, reimpressão mantém o código).
+
+**Não coberto:** se a gravação do Syntech aceita item numa cor que a peça não tem no cadastro (ex.: almofada na cor da capa). Só dá para
+confirmar na ponte, com o Syntech. Antes desta mudança isso já acontecia quando o código pai tinha a cor.
 
 ## MA1076-2 (KIT PÉROLA MANTA +50X50 C/ ENCHIMENTO) — verde escuro
 
@@ -57,4 +75,4 @@ Com a regra acima aparece liberado (peseira `KT1076-P` e capa `KT1076-C` têm a 
 
 - Levar a regra única para catálogos, montagem de pedido, PDFs, romaneios e relatórios (`parseKit` e `tipoPeca`
   duplicados em `src/routes/integracao.ts` e `src/loja-estoque.ts`).
-- Teste de ponta a ponta no navegador (sincronização → pedido → documentos → separação → bipagem).
+- Separação manual (bipagem de saída do estoque) não está no teste de ponta a ponta; tem teste próprio de saldos e expedição.
