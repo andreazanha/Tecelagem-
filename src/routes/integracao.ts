@@ -496,6 +496,7 @@ integracao.post("/carteira-codigos", async (c) => {
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
 type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string; ie?: string; endereco?: string; numero?: string; complemento?: string; bairro?: string; cep?: string; email?: string };
 // Se a sincronização de clientes quebrar, devolve o MOTIVO (a ponte grava no log) em vez de um "Internal Server Error" mudo.
+import { prepararCadastroErp } from "../cliente-cadastro";
 integracao.use("/clientes-sync", async (c, next) => { await next(); if (c.error) return c.json({ error: "falha_clientes_sync", msg: String(c.error.message || c.error).slice(0, 300) }, 500); });
 integracao.post("/clientes-sync", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
@@ -530,15 +531,7 @@ integracao.post("/clientes-sync", async (c) => {
   const stmts: D1PreparedStatement[] = [];
   let criados = 0, atualizados = 0, casados = 0, pulados = 0;
   const feitos = new Set<string>();
-  // Dados de cadastro do Syntech: preenche SÓ o que está vazio no sistema; nunca troca o que já foi digitado.
-  const completar = (id: string, r: ClienteSyncIn) => {
-    const v = [r.endereco, r.numero, r.complemento, r.bairro, r.cep, r.ie, r.email, r.cidade, txt(r.uf).toUpperCase().slice(0, 2)].map(txt);
-    if (!v.some(Boolean)) return;
-    const cols = ["endereco", "numero", "complemento", "bairro", "cep", "inscricao_estadual", "email", "cidade", "uf"];
-    stmts.push(c.env.DB.prepare(
-      `UPDATE clientes SET ${cols.map((k, i) => `${k}=COALESCE(NULLIF(TRIM(${k}),''), NULLIF(?${i + 2},''))`).join(", ")} WHERE id=?1 AND (${cols.map((k, i) => `(COALESCE(TRIM(${k}),'')='' AND ?${i + 2}<>'')`).join(" OR ")})`
-    ).bind(id, ...v));
-  };
+  const cadastro = await prepararCadastroErp(c.env);
   for (const r of lista) {
     const nome = txt(r.nome) || txt(r.razao);
     if (!nome || ehClienteInterno(nome)) { pulados++; continue; }   // nomes internos não entram
@@ -554,27 +547,25 @@ integracao.post("/clientes-sync", async (c) => {
     if (alvo) {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
-      completar(alvo.id, r);
       const sets: string[] = [], binds: unknown[] = [];
       const ganhouCodigo = !alvo.codigo_erp && cod;
       const ganhouRep = !alvo.rep_codigo && guia && guia !== "0";
       if (ganhouCodigo) { sets.push("codigo_erp=?"); binds.push(cod); }
       if (ganhouRep) { sets.push("rep_codigo=?"); binds.push(guia); }
-      if (!soDig(alvo.whatsapp) && wpp) { sets.push("whatsapp=?"); binds.push(wpp); }
-      if (!soDig(alvo.telefone) && fone) { sets.push("telefone=?"); binds.push(fone); }
       // CNPJ/CPF vazio no sistema → preenche com o do Syntech (o pedido da loja exige CNPJ). Nunca troca um que já existe.
       if (soDig(alvo.cnpj).length < 11 && cnpjD.length >= 11 && !porCnpj.has(cnpjD)) { sets.push("cnpj=?"); binds.push(cnpjD); porCnpj.set(cnpjD, alvo); }
       // Ao ganhar código do Syntech ou representante, o cliente é real → APROVA (menos se recusado).
       if (ganhouCodigo || ganhouRep) sets.push("loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END");
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
+      stmts.push(...cadastro(alvo.id, cod, r, { whatsapp: wpp, telefone: fone }));
     } else {
       criados++;
-      const novoId = uid();
       // Veio do Syntech (tem código) → já entra APROVADO (não fica pendente na fila).
+      const novoId = uid();
       stmts.push(c.env.DB.prepare(
         "INSERT INTO clientes (id, nome, fantasia, cnpj, cidade, uf, telefone, whatsapp, representante, codigo_erp, rep_codigo, origem, loja_status) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'syntech', 'aprovado')"
       ).bind(novoId, nome, txt(r.fantasia) || null, cnpjD || null, txt(r.cidade) || null, txt(r.uf).toUpperCase().slice(0, 2) || null, fone || null, wpp || null, txt(r.representante) || null, cod || null, (guia && guia !== "0") ? guia : null));
-      completar(novoId, r);
+      stmts.push(...cadastro(novoId, cod, r, { whatsapp: wpp, telefone: fone }));
     }
   }
   let aplicados = 0;
@@ -4210,6 +4201,8 @@ integracao.get("/pedidos-para-erp", async (c) => {
   const { results: peds } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, cl.codigo_erp AS cod_cli,
             COALESCE(p.reposicao,0) AS reposicao,
+            p.data_entrega, p.observacao, p.loja_forma_desc AS forma_desc,
+            NULLIF(TRIM(p.loja_cod_prazo),'') AS cod_prazo,
             CASE WHEN EXISTS (SELECT 1 FROM representantes ri WHERE COALESCE(ri.interno,0)=1 AND LOWER(TRIM(ri.nome)) = LOWER(TRIM(COALESCE(p.vendedor,''))))
                  THEN NULLIF(TRIM(COALESCE(cl.rep_codigo,'')),'')
                  ELSE (SELECT r.codigo_erp FROM representantes r
@@ -4220,7 +4213,15 @@ integracao.get("/pedidos-para-erp", async (c) => {
         AND COALESCE(p.idem,'') NOT LIKE 'sim:%'
         AND ( ((p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))${filtroLiberado})${canalRepo} )
       ORDER BY p.created_at LIMIT 20`
-  ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null; reposicao: number }>();
+  ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null; reposicao: number; data_entrega: string | null; observacao: string | null; forma_desc: string | null; cod_prazo: string | null }>();
+  // Condição só ESCRITA (informada à mão): vira código apenas se o texto for exatamente o de uma condição do Syntech.
+  const { results: prazos } = await c.env.DB.prepare("SELECT codigo, descricao FROM erp_prazos").all<{ codigo: string; descricao: string | null }>();
+  const nomeDe = (v: unknown) => String(v ?? "").trim().toLocaleUpperCase("pt-BR");
+  for (const p of peds) {
+    if (p.cod_prazo || !p.forma_desc) continue;
+    const iguais = prazos.filter((z) => nomeDe(z.descricao) === nomeDe(p.forma_desc));
+    if (iguais.length === 1) p.cod_prazo = iguais[0].codigo;
+  }
   const pedidos = [];
   const erros: { id: string; cliente: string | null; erro: string }[] = [];
   for (const p of peds) {
@@ -4230,7 +4231,8 @@ integracao.get("/pedidos-para-erp", async (c) => {
     try {
       const itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
       const deBaixa = await ehDocDeBaixa(c.env, p.cliente_cnpj); // sem representante = sem comissão
-      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: deBaixa ? null : p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
+      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: deBaixa ? null : p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0,
+        cod_prazo: p.cod_prazo, forma_desc: p.forma_desc, data_entrega: p.data_entrega, observacao: p.observacao, itens });
     } catch (e) {
       // Preço de peça não encontrado no Syntech: NÃO manda o pedido (nunca chuta). Fica pendente e avisa.
       erros.push({ id: p.id, cliente: p.cliente_nome, erro: (e as Error).message });
@@ -4285,6 +4287,44 @@ integracao.post("/pedido-erp-erro", async (c) => {
   await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='erro', erp_sync_erro=?, erp_sync_em=datetime('now') WHERE id=? AND canal IN ('loja_b2b','baixa','reposicao')")
     .bind(String(b.erro || "erro desconhecido").slice(0, 500), id).run();
   return c.json({ ok: true });
+});
+
+// ── CONFERÊNCIA do pedido gravado: a ponte LÊ o pedido no Syntech e compara com o do catálogo. Nunca reenvia nem altera o pedido. ──
+integracao.get("/pedidos-conferir", async (c) => {
+  if (!tokenOk(c)) return c.json({ error: "nao_autorizado" }, 401);
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.id, p.erp_numero AS numero_erp, p.loja_cod_prazo AS cod_prazo, p.loja_forma_desc AS forma_desc, p.data_entrega, p.observacao,
+            p.valor_total, cl.codigo_erp AS cod_cli
+       FROM pedidos p LEFT JOIN clientes cl ON cl.id = p.cliente_id
+      WHERE p.canal='loja_b2b' AND p.erp_numero IS NOT NULL AND COALESCE(p.erp_sync_status,'') IN ('enviado','faturado')
+        AND NOT EXISTS (SELECT 1 FROM pedido_erp_conferencia k WHERE k.pedido_id = p.id AND k.numero_erp = p.erp_numero)
+      ORDER BY p.erp_sync_em DESC LIMIT 10`
+  ).all<{ id: string; valor_total: number | null }>();
+  const pedidos = [];
+  for (const p of results) {
+    let pecas: number | null = null, valor: number | null = p.valor_total;
+    try {
+      const { results: raw } = await c.env.DB.prepare("SELECT ref, erp_tamanho, cod_cor, qtd, valor_unit, produto, cor_grade FROM pedido_itens WHERE pedido_id = ? ORDER BY rowid").bind(p.id).all<ItemLoja>();
+      const itens = await desmembrarKits(c.env, raw);
+      pecas = itens.reduce((s, i) => s + (Number(i.qtd) || 0), 0);
+      valor = Math.round(itens.reduce((s, i) => s + (Number(i.qtd) || 0) * (Number(i.valor_unit) || 0), 0) * 100) / 100;
+    } catch { /* sem preço de alguma peça: confere o restante */ }
+    pedidos.push({ ...p, pecas, valor });
+  }
+  return c.json({ pedidos });
+});
+integracao.post("/pedido-erp-conferido", async (c) => {
+  if (!tokenOk(c)) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json().catch(() => ({})) as { id?: string; numero_erp?: number; no_erp?: unknown; divergencias?: { campo?: string; catalogo?: string; syntech?: string }[] };
+  const id = String(b.id || "").trim(), numero = Math.trunc(Number(b.numero_erp) || 0);
+  if (!id || !numero) return c.json({ error: "faltam_dados" }, 400);
+  const dif = Array.isArray(b.divergencias) ? b.divergencias : [];
+  await c.env.DB.prepare(
+    "INSERT INTO pedido_erp_conferencia (pedido_id, numero_erp, conferido_em, no_erp, divergencias) VALUES (?,?,datetime('now'),?,?) " +
+    "ON CONFLICT(pedido_id) DO UPDATE SET numero_erp=excluded.numero_erp, conferido_em=excluded.conferido_em, no_erp=excluded.no_erp, divergencias=excluded.divergencias"
+  ).bind(id, numero, JSON.stringify(b.no_erp ?? null).slice(0, 4000), dif.length ? JSON.stringify(dif).slice(0, 4000) : null).run();
+  if (dif.length) await registrar(c.env, id, "conferencia_erp", "Conferir no Syntech: " + dif.map((d) => `${d.campo} (catálogo: ${d.catalogo} / Syntech: ${d.syntech})`).join("; ").slice(0, 400), null);
+  return c.json({ ok: true, divergencias: dif.length });
 });
 
 // ── STATUS dos pedidos da loja no Syntech (fecha o ciclo da reserva) ────────────

@@ -48,6 +48,19 @@ function br(iso?: string | null): string {
 }
 // Monta o endereço do cliente numa linha só pro cabeçalho da Ordem de Produção:
 // "logradouro, número - complemento - bairro" (pula o que estiver vazio).
+// Pedido que volta do Syntech (ou a cópia da loja para a produção) não traz o vínculo com o cadastro:
+// acha o cliente pelo pedido do catálogo de mesmo número e, por fim, pelo nome exato (que é único no cadastro).
+async function clienteDoPedido(env: Env, ped: Record<string, string>): Promise<string | null> {
+  if (ped.cliente_id) return ped.cliente_id;
+  const nome = String(ped.cliente_nome || "").trim();
+  if (!nome) return null;
+  const loja = ped.numero_erp ? await env.DB.prepare(
+    "SELECT cliente_id FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=? AND cliente_id IS NOT NULL AND UPPER(TRIM(cliente_nome))=UPPER(?) ORDER BY created_at DESC LIMIT 1"
+  ).bind(String(ped.numero_erp), nome).first<{ cliente_id: string }>() : null;
+  if (loja) return loja.cliente_id;
+  return (await env.DB.prepare("SELECT id FROM clientes WHERE nome = ?").bind(nome).first<{ id: string }>())?.id ?? null;
+}
+
 function enderecoLinha(
   cli?: { endereco?: string | null; numero?: string | null; complemento?: string | null; bairro?: string | null } | null
 ): string {
@@ -1298,11 +1311,12 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
 
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados do cliente (razão social, CNPJ, CEP, cidade/UF) para o cabeçalho da OP.
-  const cli = ped.cliente_id
+  const clienteId = await clienteDoPedido(c.env, ped);
+  const cli = clienteId
     ? await c.env.DB.prepare(
         "SELECT razao_social, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
       )
-        .bind(ped.cliente_id)
+        .bind(clienteId)
         .first<{
           razao_social: string | null;
           cnpj: string | null;
@@ -1502,11 +1516,12 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   const blocos = agrupar(itens, modelos);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados completos do cliente (cadastro) pro cabeçalho do Espelho do Pedido.
-  const cli = ped.cliente_id
+  const clienteId = await clienteDoPedido(c.env, ped);
+  const cli = clienteId
     ? await c.env.DB.prepare(
         "SELECT razao_social, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
       )
-        .bind(ped.cliente_id)
+        .bind(clienteId)
         .first<{
           razao_social: string | null; cnpj: string | null; cep: string | null; cidade: string | null; uf: string | null;
           endereco: string | null; numero: string | null; complemento: string | null; bairro: string | null; telefone: string | null;

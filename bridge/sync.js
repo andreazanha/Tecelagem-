@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-10.1";
+const PONTE_VERSAO = "2026-12-10.2";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1277,6 +1277,60 @@ async function rodadaStatusPedidos(db) {
     log(`status-loja: ${itens.length} pedido(s) lido(s)${j && j.reservas_soltas ? `, ${j.reservas_soltas} reserva(s) solta(s)` : ""}`);
   } catch (e) { log("! status-loja: não enviei —", e.message); }
 }
+// OBS_PED do Syntech (500 caracteres): identifica a origem e leva a observação do pedido. Só tira o que o banco não guarda (emoji).
+function observacaoDoPedido(p) {
+  const base = p.reposicao ? "Reposicao de estoque (Big Tricot)" : "Pedido Loja B2B (site)";
+  const obs = String(p.observacao || "").replace(/[^\x20-\xFF\n]/g, "").trim();
+  return (obs ? base + " - " + obs : base).slice(0, 500);
+}
+
+// ── CONFERÊNCIA: lê no Syntech (SÓ LEITURA) o pedido já gravado e compara com o do catálogo. Nunca reenvia. ──
+// compara textos sem depender de acento/codificação do banco
+const soLetras = (t) => String(t || "").normalize("NFD").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+function compararPedido(p, erp) {
+  const d = [];
+  const difere = (campo, catalogo, syntech) => d.push({ campo, catalogo: String(catalogo ?? ""), syntech: String(syntech ?? "") });
+  const prazo = String(p.cod_prazo || "").trim();
+  if (prazo && String(erp.cod_prazo || "") !== prazo) difere("Condição de pagamento", p.forma_desc || prazo, erp.prazo_desc || erp.cod_prazo || "(vazio)");
+  if (p.data_entrega && erp.data_entrega !== String(p.data_entrega).slice(0, 10)) difere("Data de entrega", p.data_entrega, erp.data_entrega || "(vazio)");
+  const obs = String(p.observacao || "").replace(/[^\x20-\xFF\n]/g, "").trim();
+  if (obs && !soLetras(erp.obs).includes(soLetras(obs.slice(0, 450)))) difere("Observação", obs, erp.obs || "(vazio)");
+  if (p.pecas != null && Number(erp.pecas) !== Number(p.pecas)) difere("Quantidade de peças", p.pecas, erp.pecas);
+  if (p.valor != null && Math.abs(Number(erp.valor) - Number(p.valor)) > 0.05) difere("Valor total", Number(p.valor).toFixed(2), Number(erp.valor || 0).toFixed(2));
+  if (p.cod_cli && String(erp.cod_cli || "") !== String(p.cod_cli)) difere("Código do cliente", p.cod_cli, erp.cod_cli);
+  if (p.cod_guia && String(erp.guia || "") !== String(p.cod_guia)) difere("Representante (código)", p.cod_guia, erp.guia || "(vazio)");
+  return d;
+}
+async function rodadaConferirPedidos(db) {
+  const base = CONFIG.api.base.replace(/\/+$/, "");
+  const cab = { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token };
+  const r = await fetch(base + "/api/integracao/pedidos-conferir", { headers: cab });
+  if (!r.ok) return;
+  const lista = (await r.json()).pedidos || [];
+  for (const p of lista) {
+    const num = Math.trunc(Number(p.numero_erp) || 0);
+    if (!num) continue;
+    try {
+      const ped = (await query(db, "SELECT VALOR, DATA_ENTR, COD_CLI, CAST(SUBSTRING(OBS_PED FROM 1 FOR 500) AS VARCHAR(500)) AS OBS_PED, COD_PRAZO, GUIA FROM PEDIDO WHERE NUMERO = ?", [num]))[0];
+      if (!ped) continue;
+      const it = (await query(db, "SELECT SUM(QUANT_PED) AS PECAS FROM ITENS_PEDIDO WHERE NUMERO = ?", [num]))[0] || {};
+      const pz = ped.COD_PRAZO != null ? (await query(db, "SELECT DESCRICAO FROM PRAZO WHERE CODIGO = ?", [ped.COD_PRAZO]))[0] : null;
+      const obs = ped.OBS_PED;
+      const dt = ped.DATA_ENTR ? new Date(ped.DATA_ENTR) : null;
+      const dois = (n) => String(n).padStart(2, "0");
+      const erp = {
+        valor: Number(ped.VALOR) || 0, cod_cli: ped.COD_CLI, guia: ped.GUIA, obs: String(obs || "").trim(),
+        cod_prazo: ped.COD_PRAZO, prazo_desc: pz ? String(pz.DESCRICAO || "").trim() : "",
+        data_entrega: dt && !isNaN(+dt) ? dt.getFullYear() + "-" + dois(dt.getMonth() + 1) + "-" + dois(dt.getDate()) : "",
+        pecas: Number(it.PECAS) || 0,
+      };
+      const divergencias = compararPedido(p, erp);
+      await fetch(base + "/api/integracao/pedido-erp-conferido", { method: "POST", headers: cab, body: JSON.stringify({ id: p.id, numero_erp: num, no_erp: erp, divergencias }) });
+      log(`conferência: pedido ${num} ${divergencias.length ? "DIVERGENTE (" + divergencias.map((x) => x.campo).join(", ") + ")" : "confere"}`);
+    } catch (e) { log(`! conferência do pedido ${num}: ${e.message}`); }
+  }
+}
+
 async function gravarUmPedido(db, p) {
   // 1) COD_CLI + COD_PRAZO do cliente: usa o cache; senão procura pelo CNPJ (SP oficial).
   let codCli = p.cod_cli ? String(p.cod_cli).trim() : "";
@@ -1289,6 +1343,20 @@ async function gravarUmPedido(db, p) {
     }
   } catch (e) { /* se falhar e não tiver cache, cai no erro abaixo */ }
   if (!codCli) throw new Error("cliente não encontrado no Syntech (CNPJ " + p.cnpj + ")");
+
+  // CONDIÇÃO DE PAGAMENTO: vai a que foi ESCOLHIDA no catálogo. A do cadastro do cliente só vale quando
+  // o pedido não traz escolha nenhuma. Escolha sem código válido no Syntech = o pedido NÃO é enviado.
+  if (!p.reposicao) {
+    const escolhido = String(p.cod_prazo || "").trim();
+    const descricao = String(p.forma_desc || "").trim();
+    if (escolhido) {
+      const pz = await query(db, "SELECT CODIGO FROM PRAZO WHERE CODIGO = ?", [escolhido]);
+      if (!pz || !pz.length) throw new Error("A condição de pagamento escolhida (" + (descricao || escolhido) + ") não existe no Syntech. O pedido não foi enviado.");
+      codPrazo = escolhido;
+    } else if (descricao) {
+      throw new Error('A condição de pagamento "' + descricao + '" não tem código no Syntech. O pedido não foi enviado.');
+    }
+  }
 
   // 2) agrupa itens por (produto, tamanho): QUANT_PED = soma das cores; resolve
   //    o COD_PROD EXATO (como está em PRODUTOS, com o TAB se houver) e o AUTOINC_TAM.
@@ -1318,6 +1386,10 @@ async function gravarUmPedido(db, p) {
   if (!grupos.size) throw new Error("nenhum item válido");
   const valorTotal = [...grupos.values()].reduce((s, g) => s + g.quant * g.preco, 0);
   const hoje = dataUSA(new Date());
+  // Data de entrega escolhida no catálogo (AAAA-MM-DD); sem escolha, segue a data de hoje como sempre.
+  const ent = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(p.data_entrega || ""));
+  const dataEntrega = ent ? ent[2] + "/" + ent[3] + "/" + ent[1] : hoje;
+  const obsPed = observacaoDoPedido(p);
   // FRETE é um CÓDIGO numérico (não aceita vazio): regra Big Tricot — pedido >= R$ 3.000
   // entra CIF (0 = Emitente/Big Tricot paga); abaixo disso FOB (1 = Destinatário/cliente paga).
   const frete = valorTotal >= 3000 ? "0" : "1";
@@ -1336,9 +1408,9 @@ async function gravarUmPedido(db, p) {
       [
         hoje,                          // 1  DATA (MM/DD/YYYY)
         String(valorTotal.toFixed(2)), // 2  VALOR
-        hoje,                          // 3  DATA_ENTR
+        dataEntrega,                   // 3  DATA_ENTR
         String(codCli),                // 4  COD_CLI
-        (p.reposicao ? "Reposicao de estoque (Big Tricot)" : "Pedido Loja B2B (site)"), // 5 OBS_PED
+        obsPed,                        // 5  OBS_PED (origem + observação digitada no catálogo)
         (p.reposicao ? "9" : (codPrazo || null)), // 6 COD_PRAZO (reposição: 9 = "não gera título", definido pelo Sergio)
         "A",                           // 7  OPCAO_PRECO (atacado)
         (p.cod_guia != null && String(p.cod_guia).trim() !== "") ? String(p.cod_guia).trim() : null, // 8 GUIA = representante (p/ comissão no Syntech)
@@ -1559,22 +1631,29 @@ async function rodadaCarteira(db) {
 // Lê a tabela CLIENTES e manda nome + telefone/celular + cidade/UF + código + guia.
 // O sistema cria os que faltam (origem=syntech) e preenche SÓ o telefone vazio dos
 // existentes (nunca sobrescreve o que foi digitado à mão). Throttle de 12h via estado.
+const textoErp = (v) => String(v == null ? "" : v).trim();
+const enderecoErp = (r, suf) => ({
+  endereco: textoErp(r["ENDERECO" + suf]), numero: textoErp(r["NUMERO" + suf]), complemento: textoErp(r["COMPLEMENTO" + suf]),
+  bairro: textoErp(r["BAIRRO" + suf]), cep: textoErp(r["CEP" + suf]), cidade: textoErp(r["CIDADE" + suf]), uf: textoErp(r["UF" + suf]),
+});
 async function rodadaClientesSync(db) {
   const est = lerEstado();
-  const ultimo = est.ultimaSyncClientesEnd ? Date.parse(est.ultimaSyncClientesEnd) : 0; // chave nova: roda logo após atualizar
+  const ultimo = est.syncCadastroCompleto ? Date.parse(est.syncCadastroCompleto) : 0; // chave nova: a 1ª rodada já traz o cadastro completo
   if (ultimo && (Date.now() - ultimo) < 12 * 3600 * 1000) return; // já sincronizou faz < 12h
-  const base = "CODIGO, CNPJ_CPF, NOME, FANTASIA, TELEFONE, CELULAR, CIDADE, UF, GUIA";
   let linhas;
   try {
-    linhas = await query(db, "SELECT " + base + ", INSC_RG, ENDERECO, NUMERO, COMPL, BAIRRO, CEP, EMAIL FROM CLIENTES");
+    linhas = await query(db, `SELECT CODIGO, CNPJ_CPF, NOME, FANTASIA, TELEFONE, CELULAR, CIDADE, UF, GUIA,
+      INSC_RG, CONTATO, EMAIL, CEP, ENDERECO, NUMERO, COMPL, BAIRRO,
+      ENDERECO_ENTR, NUMERO_ENTR, COMPLEMENTO_ENTR, BAIRRO_ENTR, CEP_ENTR, CIDADE_ENTR, UF_ENTR,
+      ENDERECO_COB, NUMERO_COB, COMPLEMENTO_COB, BAIRRO_COB, CEP_COB, CIDADE_COB, UF_COB FROM CLIENTES`);
   } catch (e) {
-    log("! clientes-sync: sem as colunas de endereço —", e.message);
-    try { linhas = await query(db, "SELECT " + base + " FROM CLIENTES"); }
+    log("! clientes-sync: sem as colunas do cadastro completo —", e.message);
+    try { linhas = await query(db, "SELECT CODIGO, CNPJ_CPF, NOME, FANTASIA, TELEFONE, CELULAR, CIDADE, UF, GUIA FROM CLIENTES"); }
     catch (e2) { log("! clientes-sync: não li CLIENTES —", e2.message); return; }
   }
-  const t = (v) => String(v == null ? "" : v).trim();
   const clientes = linhas
     .map((r) => ({
+      // sem as colunas do cadastro, manda só o resumo (o servidor não apaga nada)
       codigo: String(r.CODIGO == null ? "" : r.CODIGO).trim(),
       cnpj: String(r.CNPJ_CPF == null ? "" : r.CNPJ_CPF).replace(/\D/g, ""),
       nome: String(r.NOME == null ? "" : r.NOME).trim(),
@@ -1584,15 +1663,16 @@ async function rodadaClientesSync(db) {
       cidade: String(r.CIDADE == null ? "" : r.CIDADE).trim(),
       uf: String(r.UF == null ? "" : r.UF).trim(),
       guia: String(r.GUIA == null ? "" : r.GUIA).trim(),
-      ie: t(r.INSC_RG), endereco: t(r.ENDERECO), numero: t(r.NUMERO) === "0" ? "" : t(r.NUMERO),
-      complemento: t(r.COMPL), bairro: t(r.BAIRRO), cep: t(r.CEP), email: t(r.EMAIL),
+      inscricao_estadual: textoErp(r.INSC_RG), contato: textoErp(r.CONTATO), email: textoErp(r.EMAIL),
+      ...("ENDERECO" in r ? { cep: textoErp(r.CEP), endereco: textoErp(r.ENDERECO), numero: textoErp(r.NUMERO), complemento: textoErp(r.COMPL), bairro: textoErp(r.BAIRRO),
+        entrega: enderecoErp(r, "_ENTR"), cobranca: enderecoErp(r, "_COB") } : {}),
     }))
     .filter((m) => m.nome && (m.cnpj || m.codigo));
   if (!clientes.length) { log("clientes-sync: nenhum cliente lido"); return; }
   const url = CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/clientes-sync";
   let criados = 0, atualizados = 0, enviados = 0;
-  for (let i = 0; i < clientes.length; i += 400) {
-    const lote = clientes.slice(i, i + 400);
+  for (let i = 0; i < clientes.length; i += 200) {
+    const lote = clientes.slice(i, i + 200);
     try {
       const r = await fetch(url, {
         method: "POST",
@@ -1604,7 +1684,7 @@ async function rodadaClientesSync(db) {
       else { log(`clientes-sync: lote FALHOU (${r.status}) ${txt.slice(0, 160)}`); return; }
     } catch (e) { log("! clientes-sync: erro ao enviar lote —", e.message); return; }
   }
-  salvarEstado({ ...lerEstado(), ultimaSyncClientesEnd: new Date().toISOString() });
+  salvarEstado({ ...lerEstado(), syncCadastroCompleto: new Date().toISOString() });
   log(`clientes-sync: ${enviados} enviado(s) ✓ (${criados} criado(s), ${atualizados} atualizado(s))`);
 }
 
@@ -1854,6 +1934,7 @@ async function rodada() {
     try { await rodadaDiagFinanceiro(db, estado); } catch (e) { log("! diag-financeiro:", e.message); }
     // Envia pros Syntech os pedidos da loja B2B liberados (Fase 4).
     try { await rodadaGravarPedidos(db); } catch (e) { log("! loja→ERP:", e.message); }
+    try { await rodadaConferirPedidos(db); } catch (e) { log("! conferência:", e.message); }
     // R3: cria o Pedido de Compra no Syntech pros lotes de reposição (DESLIGADO por padrão no servidor).
     try { await rodadaReposicaoCompra(db); } catch (e) { log("! reposição→compra:", e.message); }
     // R3: marca "Entrada confirmada" quando o Pedido de Compra for recebido no Syntech (só leitura).
