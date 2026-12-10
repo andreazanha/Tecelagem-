@@ -52,6 +52,7 @@ limpeza.post("/apagar", async (c) => {
     lidas.forEach((r, i) => (r.results || []).forEach((x) => copias.push([FILHAS[i], x])));
     const lancamentos = [...new Set((lidas[FILHAS.indexOf("producao_op_estoque")].results || []).map((x) => String(x.lancamento_id || "")).filter(Boolean))];
     if (await temRomaneioPago(c.env, id)) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: tem romaneio já pago à costureira`); continue; }
+    if (await c.env.DB.prepare("SELECT 1 AS x FROM romaneios_costura WHERE (pedido_id=?1 OR pedido_id LIKE ?1||'~%') AND retornou=1 AND COALESCE(excluido,0)=0 LIMIT 1").bind(id).first()) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: tem romaneio devolvido pela costureira`); continue; }
     // reposição com Pedido de Compra ou estoque movimentado não sai em massa
     const trava = await liberarReposicao(c.env, id, u);
     if (!trava.ok) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: ${trava.body.msg}`); continue; }

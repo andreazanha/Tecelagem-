@@ -138,7 +138,7 @@ function rotaPublica(path: string): boolean {
   if (path === "/api/acesso/equipamento" || path === "/api/acesso/autorizar" || path === "/api/acesso/desbloquear" || path === "/api/acesso/pessoas") return true;
   if (path === "/api/usuarios/login" || path === "/api/usuarios/definir-senha" || path === "/api/usuarios/por-setor" || path === "/api/usuarios/logout") return true;
   // Notificações push (service worker / navegador).
-  if (path === "/api/push/public-key" || path === "/api/push/subscribe" || path === "/api/push/unsubscribe") return true;
+  if (path === "/api/push/public-key" || path === "/api/push/unsubscribe") return true;
   // Webhook do WhatsApp (Z-API) — chamado pela Z-API, sem login.
   if (path === "/api/atendimento/webhook") return true;
   // Arquivo de mídia do atendimento (foto/áudio/vídeo/PDF). O nome é um uid ALEATÓRIO

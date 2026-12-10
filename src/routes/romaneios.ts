@@ -377,12 +377,19 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   return c.json({ ok: true, retornou: !!v, tipo, numero: r.numero, cliente: r.cliente, pessoa: r.pessoa });
 });
 
+const MSG_RETORNADO = "Este romaneio já voltou. Desfaça o retorno antes de editar ou excluir.";
+async function jaRetornou(env: Env, tipo: string, id: string) {
+  const tabela = tipo === "tassel" ? "romaneios_tassel" : "romaneios_costura";
+  return !!(await env.DB.prepare(`SELECT 1 AS x FROM ${tabela} WHERE pedido_id=? AND retornou=1`).bind(id).first());
+}
+
 // Soft-delete / restaurar (para o undo/redo).
 romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
   const romId = c.req.param("id");
   if (tipo === "costura" && await romaneioPago(c.env, romId)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
+  if (b.excluido && await jaRetornou(c.env, tipo, romId)) return c.json({ error: "romaneio_retornado", msg: MSG_RETORNADO }, 409);
   if (!b.excluido && tipo === "costura" && !romId.startsWith("avulso-")) {
     const pedido = romId.split("~")[0];
     const este = await c.env.DB.prepare("SELECT total_pecas AS n FROM romaneios_costura WHERE pedido_id=? AND excluido=1").bind(romId).first<{ n: number }>();
@@ -424,6 +431,7 @@ romaneios.put("/emitido/:tipo/:id", async (c) => {
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string });
   if (tipo === "costura" && await romaneioPago(c.env, id)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
+  if (await jaRetornou(c.env, tipo, id)) return c.json({ error: "romaneio_retornado", msg: MSG_RETORNADO }, 409);
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)} SET ${pessoaCol(tipo)} = ?, volumes = ?, data_retorno = ?, updated_at = datetime('now') WHERE pedido_id = ?`
   )

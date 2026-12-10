@@ -1068,6 +1068,8 @@ pedidos.delete("/:id", async (c) => {
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
   if (await temRomaneioPago(c.env, id)) return c.json({ error: "romaneio_pago", msg: "Este pedido tem romaneio já pago à costureira. Estorne o pagamento antes de excluir." }, 409);
+  const aPagar = await c.env.DB.prepare("SELECT 1 AS x FROM romaneios_costura WHERE (pedido_id=?1 OR pedido_id LIKE ?1||'~%') AND retornou=1 AND COALESCE(excluido,0)=0 LIMIT 1").bind(id).first();
+  if (aPagar) return c.json({ error: "romaneio_retornado", msg: "Este pedido tem romaneio que a costureira já devolveu. Desfaça o retorno antes de excluir." }, 409);
   // Reposição: confere lote, Pedido de Compra e estoque antes de apagar qualquer coisa.
   const trava = await liberarReposicao(c.env, id, g.u, await c.req.json<Confirmacao>().catch(() => ({})));
   if (!trava.ok) return c.json(trava.body, trava.status);

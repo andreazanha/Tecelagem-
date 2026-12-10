@@ -11,13 +11,13 @@ mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
   stdin: {
-    contents: `import { Hono } from "hono"; import { producao } from "./src/routes/producao"; import { romaneios } from "./src/routes/romaneios"; import { pedidos } from "./src/routes/pedidos";
+    contents: `import { Hono } from "hono"; import { producao } from "./src/routes/producao"; import { romaneios } from "./src/routes/romaneios"; import { pedidos } from "./src/routes/pedidos"; import tudo from "./src/index"; export { tudo };
       export const app = new Hono(); app.route("/producao", producao); app.route("/romaneios", romaneios); app.route("/pedidos", pedidos);`,
     resolveDir: process.cwd(), loader: "ts",
   },
   bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"],
 });
-const { app } = await import(pathToFileURL(out).href);
+const { app, tudo } = await import(pathToFileURL(out).href);
 
 const migracoes = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join("migrations", f), "utf8"));
 
@@ -202,6 +202,25 @@ r = await c.chamar("POST", "/romaneios/pagamentos/" + id + "/estornar", { motivo
 ok(r.s === 409, "não estorna duas vezes", r.j);
 r = await pagar("Ana", ["P", "P~2"], [d1], { "X-Operacao": "depois-do-estorno" }, { liquido: 95 });
 ok(r.s === 200 && qtdPag() === 1, "paga de novo sem aviso de duplicidade", r.j);
+
+console.log("8) Romaneio devolvido não é apagado nem alterado por engano");
+{
+  const d = await cenario();
+  await d.enviar("Ana", await d.itens(["ALFA", "Almofada", 20]));
+  await d.chamar("POST", "/romaneios/emitido/costura/P/retorno", { retornou: true });
+  r = await d.chamar("POST", "/romaneios/emitido/costura/P/excluir", { excluido: true });
+  ok(r.s === 409 && r.j.error === "romaneio_retornado", "não exclui", r.j);
+  r = await d.chamar("PUT", "/romaneios/emitido/costura/P", { prestador: "Bia" });
+  ok(r.s === 409 && d.todos("SELECT costureira FROM romaneios_costura")[0].costureira === "Ana", "não troca a costureira", r.j);
+  r = await d.chamar("DELETE", "/pedidos/P");
+  ok(r.s === 409 && d.todos("SELECT 1 FROM romaneios_costura").length === 1, "excluir o pedido não apaga o que falta pagar", r.j);
+  // estas passam pelo sistema inteiro (com a porta de entrada que exige login)
+  const geral = async (url, corpo, token) => (await tudo.fetch(new Request("http://t/api" + url, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: "Bearer " + token } : {}) }, body: JSON.stringify(corpo) }), d.env, { waitUntil() {}, passThroughOnException() {} })).status;
+  const aparelho = { endpoint: "https://x", keys: { p256dh: "a", auth: "b" } };
+  ok((await geral("/push/subscribe", aparelho, "tk")) === 200, "aparelho de quem está logado ativa o aviso");
+  ok((await geral("/push/subscribe", aparelho)) === 401, "aparelho sem login não se inscreve");
+  ok((await geral("/integracao/pcp-notificacoes/visto", { numero: "1" }, "tk")) === 403, "quem não recebe o aviso do PCP não o dispensa");
+}
 
 rmSync(dir, { recursive: true, force: true });
 console.log("\n" + (feitos - falhas) + " de " + feitos + " verificações passaram.");

@@ -715,6 +715,7 @@ integracao.get("/pcp-notificacoes", async (c) => {
 integracao.post("/pcp-notificacoes/visto", async (c) => {
   const u = await usuarioLogado(c.env, c);
   if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!(await usuarioVePopupPcp(c.env, u))) return c.json({ error: "sem_permissao", msg: "Só quem recebe este aviso pode dispensá-lo." }, 403);
   const b = await c.req.json().catch(() => ({})) as { id?: string; numero?: string | number };
   const id = String(b.id || "").trim();
   const numero = String(b.numero ?? "").trim();
