@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-09.1";
+const PONTE_VERSAO = "2026-12-10.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1561,12 +1561,18 @@ async function rodadaCarteira(db) {
 // existentes (nunca sobrescreve o que foi digitado à mão). Throttle de 12h via estado.
 async function rodadaClientesSync(db) {
   const est = lerEstado();
-  const ultimo = est.ultimaSyncClientes ? Date.parse(est.ultimaSyncClientes) : 0;
+  const ultimo = est.ultimaSyncClientesEnd ? Date.parse(est.ultimaSyncClientesEnd) : 0; // chave nova: roda logo após atualizar
   if (ultimo && (Date.now() - ultimo) < 12 * 3600 * 1000) return; // já sincronizou faz < 12h
+  const base = "CODIGO, CNPJ_CPF, NOME, FANTASIA, TELEFONE, CELULAR, CIDADE, UF, GUIA";
   let linhas;
   try {
-    linhas = await query(db, "SELECT CODIGO, CNPJ_CPF, NOME, FANTASIA, TELEFONE, CELULAR, CIDADE, UF, GUIA FROM CLIENTES");
-  } catch (e) { log("! clientes-sync: não li CLIENTES —", e.message); return; }
+    linhas = await query(db, "SELECT " + base + ", INSC_RG, ENDERECO, NUMERO, COMPL, BAIRRO, CEP, EMAIL FROM CLIENTES");
+  } catch (e) {
+    log("! clientes-sync: sem as colunas de endereço —", e.message);
+    try { linhas = await query(db, "SELECT " + base + " FROM CLIENTES"); }
+    catch (e2) { log("! clientes-sync: não li CLIENTES —", e2.message); return; }
+  }
+  const t = (v) => String(v == null ? "" : v).trim();
   const clientes = linhas
     .map((r) => ({
       codigo: String(r.CODIGO == null ? "" : r.CODIGO).trim(),
@@ -1578,6 +1584,8 @@ async function rodadaClientesSync(db) {
       cidade: String(r.CIDADE == null ? "" : r.CIDADE).trim(),
       uf: String(r.UF == null ? "" : r.UF).trim(),
       guia: String(r.GUIA == null ? "" : r.GUIA).trim(),
+      ie: t(r.INSC_RG), endereco: t(r.ENDERECO), numero: t(r.NUMERO) === "0" ? "" : t(r.NUMERO),
+      complemento: t(r.COMPL), bairro: t(r.BAIRRO), cep: t(r.CEP), email: t(r.EMAIL),
     }))
     .filter((m) => m.nome && (m.cnpj || m.codigo));
   if (!clientes.length) { log("clientes-sync: nenhum cliente lido"); return; }
@@ -1596,7 +1604,7 @@ async function rodadaClientesSync(db) {
       else { log(`clientes-sync: lote FALHOU (${r.status}) ${txt.slice(0, 160)}`); return; }
     } catch (e) { log("! clientes-sync: erro ao enviar lote —", e.message); return; }
   }
-  salvarEstado({ ...lerEstado(), ultimaSyncClientes: new Date().toISOString() });
+  salvarEstado({ ...lerEstado(), ultimaSyncClientesEnd: new Date().toISOString() });
   log(`clientes-sync: ${enviados} enviado(s) ✓ (${criados} criado(s), ${atualizados} atualizado(s))`);
 }
 
