@@ -305,3 +305,4 @@ Já no ar recentemente:
 
 ---
 
+- **Costura: Parte 1 + Parte 2 numa linha só** (dez/2026): mesmo pedido, mesma costureira e mesma situação viram uma linha (soma das peças, "PARTE 1 + 2"); Finalizar vale para as duas. Só tela (`CosturaNova.tsx`).
