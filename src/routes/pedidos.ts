@@ -568,6 +568,9 @@ async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string;
 
 type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
 
+// A tela de Separação é do setor Estoque: quem a tem confere e bipa a fase de SEPARAÇÃO (a Expedição segue como era).
+const funcoesDaFase = (fase: string) => (fase === "separacao" ? [...FUNCOES_CONFERENCIA, "estoque"] : FUNCOES_CONFERENCIA);
+
 // Monta as unidades do pedido para a bipagem (gera uma vez, serve às duas fases):
 //  • SEPARAÇÃO bipa o que SAI DO ESTOQUE: o KIT inteiro (1 unidade) + cada AVULSA.
 //  • EXPEDIÇÃO bipa cada PEÇA física (kit explodido em peseira/almofadas + avulsas).
@@ -665,7 +668,7 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
 // (?fase=expedicao|separacao), com o estado de bipagem daquela fase.
 // ?regerar=1 refaz os códigos — só se NADA (nem separado, nem bipado) foi marcado.
 pedidos.get("/:id/conferencia", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase(faseConf(c.req.query("fase")))); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const fase = faseConf(c.req.query("fase"));
   const ok = await garantirCodigos(c.env, id, c.req.query("regerar") === "1");
@@ -696,9 +699,9 @@ pedidos.get("/:id/conferencia", async (c) => {
 // Conferência avançou: se TODAS as peças foram bipadas, o pedido do catálogo é liberado para a ponte enviar ao Syntech.
 const aoBipar = async (env: Env, id: string) => { try { await liberarNaExpedicao(env, id); } catch (e) { console.log("liberar na expedição:", (e as Error)?.message); } };
 pedidos.post("/:id/conferencia-bipar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
-  const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase(faseConf(b.fase))); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
   const codigo = (b.codigo || "").trim();
   const fase = faseConf(b.fase);
   if (!codigo) return c.json({ status: "vazio", ...(await progresso(c.env, id, fase)) }, 400);
@@ -780,9 +783,9 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
 
 // Desfaz a bipagem de um código numa fase (correção de engano).
 pedidos.post("/:id/conferencia-desbipar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
-  const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase(faseConf(b.fase))); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
   const codigo = (b.codigo || "").trim();
   const fase = faseConf(b.fase);
   const e = colEstado(fase);
