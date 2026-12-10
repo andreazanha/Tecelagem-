@@ -118,7 +118,8 @@ O PR 494 agora **contém o PR 498** (reposição e estoque sem duplicidade): pub
 | Nomes, cores, medidas | Testes permanentes e etiquetas dos 88 pedidos da cópia | Regra única (rodadas anteriores) | Parcial | Catálogo, PDFs e romaneios não conferidos visualmente nesta rodada; peseira x manta pela largura (**decisão do André**) |
 | Rastreabilidade | Cópia dos dados: sem código de peça repetido, toda bipagem com nome | — | Parcial | O registro "pronto" de Tecelagem e Passadoria não guarda o nome (ele está no "fazendo"); o C1014 foi da Costura direto à Expedição, sem registro de Revisão (causa não verificada) |
 | Syntech | Testes da ponte e do servidor (simulados); nada gravado no Syntech | PR 498 | Aprovado em teste | — |
-| Outros | — | — | Não reconferido | TV mostrando 0, janela antiga do cartão, Reposição antiga em Produtos, telas repetidas, KT como "Produção", nome do PDF |
+| TV, romaneios e travas (2ª rodada do PR 498) | Testes permanentes | TV conta o finalizado e enviado; romaneio não lança duas vezes; voltar de fase não pula a bipagem; quem administra usuários não amplia o próprio acesso | Aprovado em teste (não conferido na tela) | — |
+| Outros | — | — | Não reconferido | Janela antiga do cartão, Reposição antiga em Produtos, telas repetidas, KT como "Produção", nome do PDF |
 
 **Bateria final:** tipos, build e os 19 `scripts/teste-*.mjs` passaram.
 
