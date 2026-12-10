@@ -17,6 +17,10 @@ export interface Equipamento { id: string; nome: string; setor: string; modo: st
 // setor do equipamento → tela liberada para consulta no terminal
 export const TELA_DO_SETOR: Record<string, string> = { tecelagem: "producao", passadoria: "passadoria", corte: "corte", costura: "costura", revisao: "revisao", estoque: "estoque", expedicao: "expedicao", fiscal: "fiscal", transporte: "transporte" };
 
+// QUEM É DE UM SETOR (regra única das listas de nomes): setor principal OU vínculo marcado em
+// Gestão › Usuários e acessos. Usar numa consulta "FROM usuarios"; ?1 = setor.
+export const SQL_DO_SETOR = "(LOWER(COALESCE(usuarios.setor_principal,'')) = ?1 OR EXISTS (SELECT 1 FROM usuario_setores us WHERE us.usuario_id = usuarios.id AND us.setor_id = ?1 AND (us.ver = 1 OR us.editar = 1)))";
+
 export async function resumo(texto: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");

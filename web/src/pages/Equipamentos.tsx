@@ -44,7 +44,7 @@ export function Equipamentos() {
   const carregar = () => chamar("/api/acesso/painel").then((r) => { if (r.status === 200) setP(r.j as unknown as Painel); });
   useEffect(() => { carregar(); }, []);
   const este = p?.equipamentos.find((e) => e.id === p.este);
-  useEffect(() => { if (este) { setNome(este.nome); setSetor(este.setor); setModo(este.modo); setTempo(este.bloqueio_min); } }, [p?.este]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (este) { setNome(este.nome); setSetor(este.setor); setModo(este.modo); setTempo(este.bloqueio_min); } }, [p?.este, este?.nome, este?.setor, este?.modo, este?.bloqueio_min]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p) return <div className="ds-muted">Carregando…</div>;
 
   async function cadastrar(e: FormEvent) {
