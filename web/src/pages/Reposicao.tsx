@@ -349,7 +349,6 @@ export function Reposicao() {
     finally { setSalvando(false); }
   }
 
-  const kpiAguard = useMemo(() => lista.filter((p) => p.sync === "pendente" || p.sync === "aguardando").length, [lista]);
 
   // Peças totais de uma OP (kit já explodido nas peças pelo backend).
   const opPecas = (o: PreparaEntradaOp) => o.itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
@@ -359,12 +358,12 @@ export function Reposicao() {
   async function lancar() {
     const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
     if (!ids.length) return;
-    if (!(await dialog.confirmar({ titulo: "Aprovar lançamento?", texto: `Vai lançar ${ids.length} lote(s) · ${selPecasLanc} peças. Tira da fila e registra o lote (na R3 vira Pedido de Compra no Syntech). Não mexe no estoque.`, okLabel: "Aprovar lançamento" }))) return;
+    if (!(await dialog.confirmar({ titulo: "Aprovar lançamento?", texto: `Vai lançar ${ids.length} lote(s) · ${selPecasLanc} peças. Tira da fila e registra o lote (depois ele vira Pedido de Compra no Syntech). Não mexe no estoque.`, okLabel: "Aprovar lançamento" }))) return;
     setLancando(true);
     try {
       const r = await api.reposicaoLancar(ids);
       if (r.error) { dialog.erro("Não consegui lançar.", r.msg); setLancando(false); return; }
-      dialog.sucesso(`Lançamento aprovado — ${r.pecas} peças em ${r.ops} lote(s).`, "Fica aguardando a integração (R3).");
+      dialog.sucesso(`Lançamento aprovado — ${r.pecas} peças em ${r.ops} lote(s).`, compraLigado ? "Aguardando o Pedido de Compra no Syntech." : "Aguardando a integração com o Syntech ser ligada.");
       setSelLanc(new Set()); carregarLanc(); carregarLista();
     } catch (e) { dialog.erro("Não consegui lançar.", e instanceof Error ? e.message : undefined); }
     finally { setLancando(false); }
@@ -469,7 +468,7 @@ export function Reposicao() {
         <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={win!.modoPronto ? "Aguardando lançamento" : "Produção interna (PCP)"} /></div>
       </div>
       <div className="ds-field"><label>Observação (opcional)</label><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: reposição coleção verão" /></div>
-      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win!.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. (Integração Syntech desligada.)</div>
+      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win!.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. {compraLigado ? "Integração Syntech ativa." : "Integração Syntech desligada."}</div>
     </>
   );
 
@@ -486,10 +485,10 @@ export function Reposicao() {
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-        <Kpi cor="red" ic="alert" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech (R2/R3)" />
+        <Kpi cor="red" ic="alert" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech" />
         <Kpi cor="teal" ic="yarn" label="Em produção" valor="—" dica="reposição em fabricação" />
-        <Kpi cor="amber" ic="check" label="Aguardando lançamento" valor={String(kpiAguard)} />
-        <Kpi cor="blue" ic="truck" label="Aguardando recebimento" valor="—" dica="depois da integração (R3)" />
+        <Kpi cor="amber" ic="check" label="Aguardando lançamento" valor={String(prontasLanc.length)} />
+        <Kpi cor="blue" ic="truck" label="Aguardando recebimento" valor="—" dica="depois da integração" />
       </div>
 
       <div className="ds-syncbar">
@@ -521,7 +520,7 @@ export function Reposicao() {
               </div>
             ))}
         </div>
-      ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
+      ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — ainda não está pronta.")
         : (
           <>
             <div className="ds-table ds-m-lista">
@@ -545,7 +544,7 @@ export function Reposicao() {
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
             )}
-            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; na <b>R3</b> ele vira o Pedido de Compra no Syntech (por ora fica aguardando integração). Não mexe no estoque.</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque.</div>
           </>
         )}
 
