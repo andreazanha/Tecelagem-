@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type CardProducao } from "../api";
 import { getUser } from "../auth";
+import { jaIdentificou } from "../acesso";
 
 const IcCadeado = () => (
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 7.9-1" /></svg>
@@ -51,6 +52,7 @@ export function JanelaLiberar({ card, onFechar, onFeito }: { card: CardProducao;
     if (!semSenha && !senha) { setErro("Digite a senha."); return; }
     setSalvando(true); setErro("");
     try {
+      jaIdentificou(quem, semSenha ? "" : senha);
       const r = await api.liberarPedido(card.pedido_id, semSenha ? "" : senha, card.parte, quem);
       if (!r.ok) throw new Error(r.error || "");
       onFeito();

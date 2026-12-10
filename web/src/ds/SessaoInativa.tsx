@@ -13,6 +13,7 @@ import { useLocation } from "react-router-dom";
 import { api } from "../api";
 import { getToken, getUser, setUser } from "../auth";
 import { limparCache } from "../cacheTela";
+import { equipamentoAtivo } from "../acesso";
 
 const CH_ATIVIDADE = "bt_ultima_atividade";
 const CH_TESTE = "bt_inativo_teste_seg";
@@ -48,7 +49,7 @@ export function SessaoInativa() {
       return (minRef.current || 0) * 60000;
     };
     const mantem = () => { try { return !!getUser()?.admin && localStorage.getItem("bt_manter_conectado") === "1"; } catch { return false; } };
-    const ativa = () => !!getToken() && !!getUser() && !mantem() && !path.current.startsWith("/login") && !ehTv(path.current) && totalMs() > 0;
+    const ativa = () => !equipamentoAtivo() && !!getToken() && !!getUser() && !mantem() && !path.current.startsWith("/login") && !ehTv(path.current) && totalMs() > 0;
     const compartilhado = () => { try { return Number(localStorage.getItem(CH_ATIVIDADE)) || 0; } catch { return 0; } };
     const marcarAgora = () => {
       const agora = Date.now();

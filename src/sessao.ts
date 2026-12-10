@@ -7,6 +7,7 @@
 // importar sem criar import circular com atendimento.
 import type { Context } from "hono";
 import type { Env } from "./index";
+import { equipamentoDe, modosAtivos, TELA_DO_SETOR } from "./acesso";
 
 export interface UsuarioAuth { id: string; nome: string; usuario: string; admin: boolean; paginas: string[]; ia?: boolean }
 
@@ -25,11 +26,24 @@ export function lerCookie(cookieHeader: string | null | undefined, nome: string)
 // (fetch/XHR) continuam usando o token Bearer do localStorage.
 export const COOKIE_SESSAO = "bt_sess";
 
-export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth | null> {
+export function tokenDe(c: Context): string {
   const auth = c.req.header("authorization") || "";
-  const token = (auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim())
+  return (auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : (c.req.header("x-auth-token") || "").trim())
     || lerCookie(c.req.header("cookie"), COOKIE_SESSAO)   // fallback: cookie (pra imagens/downloads)
     || (c.req.query("auth") || "").trim();                 // fallback: ?auth= (imagem/áudio/vídeo/PDF em <img>/<a>, que não mandam header)
+}
+
+export async function usuarioLogado(env: Env, c: Context): Promise<UsuarioAuth | null> {
+  // Operação confirmada com usuário + senha neste pedido (ver acesso-guard).
+  const confirmado = (c as any).get?.("autorizado") as UsuarioAuth | undefined;
+  if (confirmado) return confirmado;
+  // Terminal coletivo: ninguém fica conectado em nome próprio; a identidade é a do aparelho, só para consultar.
+  const eq = await equipamentoDe(env, c);
+  if (eq && eq.ativo && eq.modo === "terminal" && (await modosAtivos(env))) {
+    const tela = TELA_DO_SETOR[eq.setor];
+    return { id: "term:" + eq.id, nome: eq.nome, usuario: "terminal", admin: false, paginas: [...(tela ? [tela] : []), "todos-pedidos"] };
+  }
+  const token = tokenDe(c);
   if (!token) return null;
   // Consulta o "crachá" no banco. Se o banco der um soluço (erro transitório), tentamos de novo
   // antes de dizer "sessão inválida" — assim um piscar do D1 não desloga a pessoa no meio do uso.
