@@ -13,15 +13,17 @@ if (!origem) { console.log("Informe o caminho da cópia (.db)."); process.exit(1
 const dir = mkdtempSync(join(tmpdir(), "atomico-"));
 const out = join(dir, "app.mjs");
 buildSync({ entryPoints: ["scripts/_entrada-teste.ts"], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"] });
-const { producao, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
+const { producao, romaneios, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
 const app = new Hono();
 app.route("/api/producao", producao);
+app.route("/api/romaneios", romaneios);
 
 function abrir(nome) {
   const arq = join(dir, nome + ".db");
   copyFileSync(origem, arq);
   const db = new DatabaseSync(arq);
   db.exec(readFileSync("migrations/0291_saldo_producao.sql", "utf8"));
+  db.exec(readFileSync("migrations/0292_costura_lotes.sql", "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -30,11 +32,12 @@ function abrir(nome) {
     _exec: () => db.prepare(sql).run(...args),
   });
   const DB = { prepare: (s) => stmt(s), batch: async (l) => { db.exec("BEGIN"); try { for (const s of l) s._exec(); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } } };
-  const env = { DB };
+  const pdfs = new Map();
+  const env = { DB, BUCKET: { put: async (k, v) => { pdfs.set(k, v.length ?? v.byteLength); }, get: async () => null } };
   // usuário administrador + sessão só da cópia
   db.prepare("INSERT OR REPLACE INTO usuarios (id, nome, usuario, senha, admin, paginas) VALUES ('t-adm','Teste Adm','t-adm','x',1,'[]')").run();
   db.prepare("INSERT OR REPLACE INTO sessoes (token, usuario_id, expira_em) VALUES ('tok','t-adm', datetime('now','+1 day'))").run();
-  return { db, env };
+  return { db, env, pdfs };
 }
 const chamar = (env, metodo, url, corpo, cab = {}) =>
   app.request(url, { method: metodo, headers: { authorization: "Bearer tok", "content-type": "application/json", ...cab }, body: corpo ? JSON.stringify(corpo) : undefined }, env)
@@ -176,14 +179,16 @@ if (nomesCor.length > 1) {
   const rv = await reverterMigracao(B.env);
   ok(rv.ok === false, "reversão da migração recusa quando já há movimentação nova (" + (rv.motivo || "").slice(0, 60) + ")");
 }
-// Desligar a chave devolve o controle total à rotina antiga (cópia B)
+// Desligar a chave CONGELA os pedidos do livro (a rotina antiga NÃO assume)
 B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
 {
   const O2 = alvo.find((a) => pedidosMig.includes(a.pedido_id) && (porSetor(B.db, a.pedido_id).tecelagem || 0) > 0 && a.pedido_id !== P);
   if (O2) {
+    const ant = JSON.stringify([estado(B.db, O2.pedido_id), porSetor(B.db, O2.pedido_id)]);
     const r = await chamar(B.env, "POST", `/api/producao/${O2.pedido_id}/${O2.parte}`, { setor: "passadoria" });
-    ok(r.status === 200 && r.json.atomico !== true, "chave desligada: rotina antiga volta a funcionar sozinha (" + r.status + ")");
-  }
+    const r2 = await chamar(B.env, "POST", `/api/producao/${O2.pedido_id}/${O2.parte}/enviar-parcial`, { pecas: 1, rotulo: "x" });
+    ok(r.status === 409 && r.json.error === "livro_congelado" && r2.status === 409 && ant === JSON.stringify([estado(B.db, O2.pedido_id), porSetor(B.db, O2.pedido_id)]), "chave desligada: pedido do livro fica BLOQUEADO e nada muda (" + r.status + " " + r.json.error + ")");
+  } else console.log("INFO - sem pedido restante na tecelagem para o teste de congelamento");
 }
 // ── 10) ETAPA 3 — Passadoria → Corte: antigo × novo, lado a lado ──────────────────────
 {
@@ -238,6 +243,88 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     const rb = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}`, { setor: "costura" });
     ok(rb.status === 409, "pular etapa por tela antiga é barrado (" + rb.status + ")");
   }
+}
+// ── 11) ETAPA 4 — Corte → Costura por costureira ───────────────────────────────────────
+{
+  async function novaCopia(nome) {
+    const E = abrir(nome);
+    E.db.prepare("INSERT OR REPLACE INTO config (chave, valor) VALUES ('parcial_v2','1')").run();
+    const pl = await planejarMigracao(E.env);
+    await executarMigracao(E.env, pl, "teste");
+    return { ...E, pl };
+  }
+  const O = abrir("e4-antigo"), N = await novaCopia("e4-novo");
+  const alvoC = N.db.prepare("SELECT pr.pedido_id, pr.parte, pr.pecas FROM producao pr JOIN producao_pecas f ON f.pedido_id=pr.pedido_id AND f.parte=pr.parte AND f.setor='corte' WHERE pr.setor='corte' AND pr.status='pronto' AND COALESCE(pr.bloqueado,0)=0 AND pr.pausado_em IS NULL").all()
+    .concat(N.db.prepare("SELECT pedido_id, parte, pecas FROM producao WHERE setor='corte' AND status='pronto' AND COALESCE(bloqueado,0)=0 AND pausado_em IS NULL").all())
+    .filter((x) => N.pl.linhas.some((l) => l.pedido_id === x.pedido_id && l.parte === x.parte && l.setor === "corte"));
+  ok(alvoC.length > 0, "há pedido cortado (pronto) no Corte, migrado, para testar (" + alvoC.length + ")");
+  const T = alvoC[0];
+  const P4 = T.pedido_id, pt = T.parte;
+  const lin = q(N.db, "SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='corte' AND qtd>0 ORDER BY chave", P4, pt);
+  const total = lin.reduce((s, l) => s + l.qtd, 0);
+  console.log("Pedido Corte:", P4.slice(0, 8), pt, "| peças:", total, "| linhas:", lin.length);
+  const romAntes = q(N.db, "SELECT * FROM romaneios_costura ORDER BY pedido_id");
+  const base = soma(N.db, P4);
+
+  // (a) antigo × novo: tudo para uma costureira
+  const O2 = await novaCopia("e4-igual");
+  const a1 = await chamar(O.env, "POST", `/api/romaneios/${P4}`, { prestador: "Costureira A", usuario: "Teste Adm" });
+  const a2 = await chamar(O.env, "POST", `/api/producao/${P4}/${pt}`, { setor: "costura" });
+  const n1 = await chamar(O2.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Costureira A", todas: true }, { "x-req-id": "e4-tudo" });
+  ok(a1.status === 200 && a2.status === 200, "rotina antiga: romaneio + envio (" + a1.status + "/" + a2.status + ")");
+  ok(n1.status === 200 && n1.json.atomico, "rotina nova: envio com romaneio (" + n1.status + " " + JSON.stringify(n1.json).slice(0, 120) + ")");
+  const rA = q(O.db, "SELECT total_pecas, total_valor, servicos FROM romaneios_costura WHERE pedido_id=?", P4)[0];
+  const rN = q(O2.db, "SELECT total_pecas, total_valor, servicos FROM romaneios_costura WHERE pedido_id=?", n1.json.romaneio_id)[0];
+  const unit = (r) => JSON.stringify(JSON.parse(r.servicos).map((x) => [x.nome, x.valorUnit]));
+  ok(rA && rN && unit(rA) === unit(rN), "mesmos serviços e mesmos valores unitários do romaneio antigo");
+  ok(rN.total_pecas === total, "romaneio novo cobre TODAS as peças do Corte: " + rN.total_pecas + " (R$ " + rN.total_valor + ") | o antigo, neste pedido, cobria só " + rA.total_pecas + " (R$ " + rA.total_valor + ")");
+  globalThis.valorTotal = rN.total_valor;
+  const semStatus = (db) => JSON.stringify({ f: q(db, "SELECT setor, pecas FROM producao_pecas WHERE pedido_id=? AND parte=? ORDER BY setor", P4, pt), m: q(db, "SELECT setor, pecas, status FROM producao WHERE pedido_id=? AND parte=?", P4, pt) });
+  ok(semStatus(O.db) === semStatus(O2.db), "ficha e card iguais à rotina antiga: " + semStatus(O2.db));
+  ok(O2.pdfs.has(`pedidos/${n1.json.romaneio_id}/romaneio-costura.pdf`), "PDF do romaneio do envio gerado");
+
+  // (b) várias costureiras, quantidade parcial por linha
+  const l0 = lin[0];
+  const q1 = Math.max(1, Math.floor(l0.qtd / 2));
+  const r1 = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Maria", linhas: [{ chave: l0.chave, qtd: q1 }] }, { "x-req-id": "m1" });
+  ok(r1.status === 200, "1º envio parcial (" + q1 + " de " + l0.qtd + ") para Maria (" + r1.status + " " + (r1.json.msg || "") + ")");
+  const mid = porSetor(N.db, P4);
+  ok(mid.costura === q1 && mid.corte === total - q1 && soma(N.db, P4) === base, "livro: corte " + mid.corte + " / costura " + mid.costura + ", total igual");
+  const dup = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Maria", linhas: [{ chave: l0.chave, qtd: q1 }] }, { "x-req-id": "m1" });
+  ok(dup.status === 200 && dup.json.duplicado && q(N.db, "SELECT COUNT(*) n FROM costura_lote WHERE pedido_id=?", P4)[0].n === 1 && (porSetor(N.db, P4).costura === q1), "clique repetido: mesmo romaneio, nada duplicado");
+  const exc = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Joana", linhas: [{ chave: l0.chave, qtd: l0.qtd } ] }, { "x-req-id": "exc" });
+  ok(exc.status === 409 && porSetor(N.db, P4).costura === q1, "pedir mais que o saldo do Corte é recusado (" + exc.status + ")");
+
+  // falha no meio (romaneio): nada muda
+  const ant = JSON.stringify([porSetor(N.db, P4), estado(N.db, P4), q(N.db, "SELECT COUNT(*) n FROM costura_lote")[0], q(N.db, "SELECT COUNT(*) n FROM romaneios_costura")[0]]);
+  N.db.exec("CREATE TRIGGER falha4 BEFORE INSERT ON romaneios_costura BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+  const restantes = lin.map((l, i) => ({ chave: l.chave, qtd: i === 0 ? l.qtd - q1 : l.qtd })).filter((l) => l.qtd > 0);
+  const f = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Joana", linhas: restantes }, { "x-req-id": "f1" });
+  N.db.exec("DROP TRIGGER falha4");
+  ok(f.status === 409 && ant === JSON.stringify([porSetor(N.db, P4), estado(N.db, P4), q(N.db, "SELECT COUNT(*) n FROM costura_lote")[0], q(N.db, "SELECT COUNT(*) n FROM romaneios_costura")[0]]), "falha ao gravar o romaneio: NADA mudou (" + f.status + " " + f.json.error + ")");
+
+  // simultâneos: 3 cliques do restante para outra costureira
+  const rs = await Promise.all([1, 2, 3].map(() => chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Joana", linhas: restantes }, { "x-req-id": "j1" })));
+  const lotes = q(N.db, "SELECT costureira, romaneio_id, total_pecas FROM costura_lote WHERE pedido_id=? ORDER BY costureira", P4);
+  ok(lotes.length === 2 && lotes.reduce((s, l) => s + l.total_pecas, 0) === total, "2 costureiras, 2 lotes, soma = " + total + " (respostas " + rs.map((r) => r.status).join("/") + ")");
+  const roms = q(N.db, "SELECT costureira, total_pecas, total_valor FROM romaneios_costura WHERE pedido_id LIKE ? ORDER BY costureira", P4 + "~%");
+  ok(roms.length === 2 && roms.every((x) => x.total_pecas > 0), "2 romaneios, um por envio: " + JSON.stringify(roms));
+  ok(Math.abs(roms.reduce((s, x) => s + x.total_valor, 0) - globalThis.valorTotal) < 0.001, "soma dos valores dos 2 romaneios = valor do romaneio único (R$ " + globalThis.valorTotal + ")");
+  const sf = porSetor(N.db, P4);
+  ok(sf.costura === total && !(sf.corte > 0) && soma(N.db, P4) === base, "livro: tudo na costura, total do pedido igual");
+  const porLinha = q(N.db, "SELECT l.chave, SUM(l.qtd) q FROM costura_lote_linha l JOIN costura_lote t ON t.id=l.lote_id WHERE t.pedido_id=? GROUP BY l.chave", P4);
+  ok(porLinha.length === lin.length && porLinha.every((x) => x.q === lin.find((l) => l.chave === x.chave).qtd), "controle individual: quantidades por linha/costureira fecham com o Corte");
+  const romDepois = q(N.db, "SELECT * FROM romaneios_costura WHERE pedido_id NOT LIKE ? ORDER BY pedido_id", P4 + "~%");
+  ok(JSON.stringify(romAntes) === JSON.stringify(romDepois), "romaneios existentes não foram tocados (" + romAntes.length + ")");
+  const pag = await chamar(N.env, "GET", "/api/romaneios/emitidos?tipo=costura");
+  ok(pag.status === 200 && ["Maria", "Joana"].every((n) => pag.json.some((x) => x.pessoa === n)), "os 2 romaneios aparecem na lista de emitidos / pagamento");
+
+  // tela antiga e congelamento
+  const vel = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}`, { setor: "corte" });
+  ok(vel.status === 409, "voltar/mover por tela antiga é barrado (" + vel.status + ")");
+  N.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
+  const cg = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Rita", todas: true });
+  ok(cg.status === 409 && cg.json.error === "livro_congelado", "chave desligada bloqueia o envio à costura (" + cg.json.error + ")");
 }
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTODOS OS TESTES PASSARAM");
 process.exit(falhas ? 1 : 0);

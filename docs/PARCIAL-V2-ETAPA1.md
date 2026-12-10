@@ -28,3 +28,14 @@
 - `enviarParcialAtomico` agora recebe origem e destino. Vale para Tecelagem→Passadoria e Passadoria→Corte (envio parcial por cor/linha e botão Enviar tudo). Demais movimentos de pedido no livro continuam barrados (409 `no_livro_de_saldos`) até as próximas etapas.
 - Corte que já está cortando/cortado: a parte que chega entra como LOTE EM ESPERA (igual à rotina antiga), decidido dentro da própria operação atômica; o histórico de envio marca `espera`.
 - Teste (cópia do backup): antigo × novo dão ficha, card, envios e espera IGUAIS (1ª cor, 2ª cor em espera); total do pedido no livro nunca muda; clique repetido não duplica; falha injetada no meio não muda nada; Enviar tudo zera a passadoria; pular etapa por tela antiga é barrado.
+
+## Reversão / emergência (substitui a regra anterior)
+- Pedido que já está no livro NUNCA volta sozinho para a rotina antiga. Desligar `parcial_v2` = CONGELAMENTO: as movimentações desses pedidos ficam bloqueadas (409 `livro_congelado`); religar volta ao normal. Todas as movimentações ficam preservadas.
+- A chave fica DESLIGADA em produção até todos os setores estarem implementados e validados no ambiente de testes da Cloudflare (só banco de testes).
+
+## Etapa 4 — Corte → Costura por costureira (`POST /api/producao/:pedido/:parte/enviar-costura`)
+- Corpo: `{ costureira, linhas:[{chave,qtd}] | todas:true, volumes?, dataRetorno? }`; cabeçalho `x-req-id`.
+- Uma operação atômica: livro (corte→costura), ficha, lote (`costura_lote`, `costura_lote_linha`, migração 0292), romaneio próprio (`romaneios_costura`, id `<pedido>~R<hash>`, mesmas regras e valores), histórico e card. PDF gerado depois (se falhar, a resposta traz `pdf:false`).
+- Exige corte finalizado; linhas aguardando corte não saem; mais que o saldo é recusado.
+- Pendente: tela do Corte (escolher costureira/quantidades) e rota para regerar o PDF; romaneio do envio não é apagado se o pedido for excluído (a exclusão apaga só pelo id exato).
+- Achado na ROTINA ATUAL (não alterada): o romaneio parcial atual conta só as cores com registro de envio no Corte. No C1003 (cópia) contaria 125 de 245 peças (R$ 512,50 em vez de R$ 842,50).

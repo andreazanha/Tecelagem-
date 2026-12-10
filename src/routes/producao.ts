@@ -9,6 +9,7 @@ import { necessidadeProducao } from "../loja-estoque";
 import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } from "../parcial-linha";
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
+import { calcularRomaneioLote, gravarPdfRomaneioLote } from "./romaneios";
 import { pedidoNoLivro, parcialV2Ativo, instrucoesMover, idCurto, divergenciaAberta } from "../saldo-producao";
 
 export const producao = new Hono<{ Bindings: Env }>();
@@ -696,7 +697,7 @@ producao.post("/retirar-explosao/:pedido_id/:origem", async (c) => {
   const g = await exigirFuncao(c, "producao.desmembrar"); if ("erro" in g) return g.erro;
   const pedido_id = c.req.param("pedido_id");
   const origem = decodeURIComponent(c.req.param("origem"));
-  if ((await parcialV2Ativo(c.env)) && (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(pedido_id).first())) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
+  if ((await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(pedido_id).first())) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
   const r = await retirarPedidoDaExplosao(c.env, pedido_id, origem);
   if (!r.ok) return c.json({ error: "nao_retirou", msg: r.motivo || "não foi possível retirar o pedido" }, 400);
   return c.json(r);
@@ -1202,8 +1203,21 @@ producao.get("/:pedido_id/:parte/pecas", async (c) => {
 // O envio da Tecelagem para a Passadoria acontece numa ÚNICA operação atômica (um batch do D1): saída da tecelagem +
 // entrada na passadoria (ficha) + histórico de envio + atualização do card + livro de saldos. Se qualquer passo falhar,
 // NADA fica gravado. Cada movimentação tem identificador único (clique duplo / nova tentativa não duplica).
+const MSG_CONGELADO = "As movimentações dos pedidos que usam o livro de saldos estão BLOQUEADAS temporariamente (modo de emergência). Nada foi movido. Fale com o PCP/administrador.";
 const MSG_NO_LIVRO = "Este pedido já usa o livro de saldos e este movimento ainda não foi liberado nele. Use o envio parcial da Tecelagem ou fale com o PCP.";
 const ORDEM_SETOR_SQL = "CASE setor WHEN 'tecelagem' THEN 0 WHEN 'passadoria' THEN 1 WHEN 'corte' THEN 2 WHEN 'costura' THEN 3 WHEN 'revisao' THEN 4 WHEN 'expedicao' THEN 5 ELSE 6 END";
+
+// Card mestre (comandos para entrar num batch): mora no setor mais atrás que ainda tem peças, com o TOTAL; se mudou de setor,
+// assume o andamento da linha do novo setor. `setorAnterior` = onde o card estava antes da operação.
+function instrucoesMestre(env: Env, pedido_id: string, parte: string, setorAnterior: string) {
+  const stmts = [];
+  stmts.push(env.DB.prepare(`UPDATE producao SET setor = COALESCE((SELECT setor FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0 ORDER BY ${ORDEM_SETOR_SQL} LIMIT 1), setor),
+      pecas = (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=? AND parte=?) + (SELECT COALESCE(SUM(pecas),0) FROM producao_espera WHERE pedido_id=? AND parte=? AND pecas>0)
+    WHERE pedido_id=? AND parte=?`).bind(pedido_id, parte, pedido_id, parte, pedido_id, parte, pedido_id, parte));
+  stmts.push(env.DB.prepare(`UPDATE producao SET status = f.status, iniciado_em = f.iniciado_em, finalizado_em = f.finalizado_em, pausado_em = f.pausado_em, pausa_seg = f.pausa_seg, operador = f.operador
+      FROM producao_pecas f WHERE producao.pedido_id=? AND producao.parte=? AND f.pedido_id=producao.pedido_id AND f.parte=producao.parte AND f.setor=producao.setor AND producao.setor <> ?`).bind(pedido_id, parte, setorAnterior));
+  return stmts;
+}
 
 async function enviarParcialAtomico(
   c: Context<{ Bindings: Env }>,
@@ -1211,6 +1225,7 @@ async function enviarParcialAtomico(
 ): Promise<Response> {
   const env = c.env;
   const { pedido_id, parte, rotulo, u, de, para } = o;
+  if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: MSG_CONGELADO }, 409);
   if (!rotulo && !o.todas) return c.json({ error: "escolha_a_linha", msg: "Escolha a cor ou a peça que vai sair (este pedido já usa o livro de saldos)." }, 409);
   const { results: noSetor } = await env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor=? AND situacao='normal' AND qtd>0").bind(pedido_id, parte, de).all<{ chave: string; qtd: number }>();
   const alvo = (noSetor || []).filter((r) => o.todas ? true : ehRotuloDeLinha(rotulo as string) ? r.chave === rotulo : corDoRotulo(r.chave) === rotulo);
@@ -1242,12 +1257,7 @@ async function enviarParcialAtomico(
   stmts.push(env.DB.prepare(`INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) SELECT ?,?,?,?, 'aguardando' WHERE ${corteOcupado} ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')`).bind(pedido_id, parte, para, qtdTotal, para, pedido_id, parte));
   stmts.push(env.DB.prepare(`INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) SELECT ?,?,?,?, 'aguardando' WHERE NOT (${corteOcupado}) ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')`).bind(pedido_id, parte, para, qtdTotal, para, pedido_id, parte));
   if (rotulo) stmts.push(env.DB.prepare(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,?,?,?,?,(SELECT CASE WHEN ${corteOcupado} THEN 1 ELSE 0 END))`).bind(pedido_id, parte, de, para, qtdTotal, restante > 0 ? 1 : 0, rotulo, u.id, u.nome, para, pedido_id, parte));
-  // Card mestre: mora no setor mais atrás que ainda tem peças, com o TOTAL; se mudou de setor, assume o andamento da linha do novo setor.
-  stmts.push(env.DB.prepare(`UPDATE producao SET setor = COALESCE((SELECT setor FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0 ORDER BY ${ORDEM_SETOR_SQL} LIMIT 1), setor),
-      pecas = (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=? AND parte=?) + (SELECT COALESCE(SUM(pecas),0) FROM producao_espera WHERE pedido_id=? AND parte=? AND pecas>0)
-    WHERE pedido_id=? AND parte=?`).bind(pedido_id, parte, pedido_id, parte, pedido_id, parte, pedido_id, parte));
-  stmts.push(env.DB.prepare(`UPDATE producao SET status = f.status, iniciado_em = f.iniciado_em, finalizado_em = f.finalizado_em, pausado_em = f.pausado_em, pausa_seg = f.pausa_seg, operador = f.operador
-      FROM producao_pecas f WHERE producao.pedido_id=? AND producao.parte=? AND f.pedido_id=producao.pedido_id AND f.parte=producao.parte AND f.setor=producao.setor AND producao.setor <> ?`).bind(pedido_id, parte, mestre?.setor || "tecelagem"));
+  stmts.push(...instrucoesMestre(env, pedido_id, parte, mestre?.setor || "tecelagem"));
   try {
     await env.DB.batch(stmts);
   } catch {
@@ -1326,6 +1336,106 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(pedido_id, parte, de, destino, qtd, parcial, rotulo, u.id, u.nome, emEspera ? 1 : 0).run();
   await ressincronizarMestre(c.env, pedido_id, parte);
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
+});
+
+// CORTE → COSTURA POR COSTUREIRA (produção parcial v2, etapa 4). Só para pedido que já está no livro de saldos e com a chave ligada.
+// Cada envio escolhe a costureira e as linhas/quantidades. Numa ÚNICA operação atômica: saída do Corte + entrada na Costura (livro e
+// ficha) + lote da costureira + ROMANEIO daquele envio (id próprio, valores e regras de hoje) + histórico + card. Falhou → nada gravado.
+// O PDF do romaneio é gerado logo depois (se falhar, o romaneio existe e o PDF pode ser regerado sem mexer em saldo).
+producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
+  const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  const env = c.env;
+  const pedido_id = c.req.param("pedido_id");
+  const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
+  if (sep.fatia) return c.json({ error: "fatia", msg: "Escolha o envio pela parte inteira, não pela remessa." }, 409);
+  const parte = sep.parte;
+  const b = await c.req.json<{ costureira?: string; linhas?: { chave?: string; qtd?: number }[]; todas?: boolean; volumes?: string; dataRetorno?: string }>().catch(() => ({}) as Record<string, never>);
+  const costureira = String(b.costureira || "").trim().slice(0, 120);
+  if (!costureira) return c.json({ error: "sem_costureira", msg: "Escolha a costureira que vai receber estas peças." }, 400);
+  if (!(await pedidoNoLivro(env, pedido_id, parte))) return c.json({ error: "fora_do_livro", msg: "Este pedido ainda usa o romaneio e o envio antigos." }, 409);
+  if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: MSG_CONGELADO }, 409);
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
+  if (!m) return c.json({ error: "não encontrado" }, 404);
+  if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado)." }, 409);
+  if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
+  if (m.setor !== "corte") return c.json({ error: "setor_errado", msg: "O envio à costura sai do Corte." }, 409);
+  await garantirFichaPecas(env, pedido_id, parte);
+  await espelharMestreNaFicha(env, pedido_id, parte);
+  const fCorte = await env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ pecas: number; status: string }>();
+  if (!fCorte || Number(fCorte.pecas) <= 0) return c.json({ error: "sem_pecas", msg: "Não há peças no Corte para enviar." }, 409);
+  if (fCorte.status !== "pronto") return c.json({ error: "corte_nao_finalizado", msg: "Finalize o corte antes de enviar as peças à costureira." }, 409);
+
+  // Linhas elegíveis = o que o livro diz estar no Corte (normal), menos o lote que ainda espera para ser cortado.
+  const { results: noCorte } = await env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='corte' AND situacao='normal' AND qtd>0").bind(pedido_id, parte).all<{ chave: string; qtd: number }>();
+  const espera = await env.DB.prepare("SELECT COALESCE(SUM(pecas),0) AS q FROM producao_espera WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas>0").bind(pedido_id, parte).first<{ q: number }>();
+  let emEspera = new Set<string>();
+  if (Number(espera?.q) > 0) {
+    const { results: ee } = await env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor='corte' AND espera=1 AND rotulo IS NOT NULL").bind(pedido_id, parte).all<{ rotulo: string }>();
+    emEspera = new Set((ee || []).map((e) => e.rotulo));
+  }
+  const ehEspera = (chave: string) => emEspera.has(chave) || emEspera.has(corDoRotulo(chave));
+  const disp = new Map((noCorte || []).filter((r) => !ehEspera(r.chave)).map((r) => [r.chave, Number(r.qtd) || 0]));
+  const pedido: { chave: string; qtd: number }[] = [];
+  if (b.todas) for (const [chave, qtd] of disp) pedido.push({ chave, qtd });
+  else for (const l of b.linhas || []) {
+    const chave = String(l.chave || "").trim(); const qtd = Number(l.qtd);
+    if (!chave || !Number.isInteger(qtd) || qtd <= 0) return c.json({ error: "linha_invalida", msg: "Cada linha precisa de uma quantidade inteira maior que zero." }, 400);
+    if (pedido.some((x) => x.chave === chave)) return c.json({ error: "linha_repetida", msg: "A mesma linha foi escolhida duas vezes." }, 400);
+    pedido.push({ chave, qtd });
+  }
+  if (!pedido.length) return c.json({ error: "sem_linhas", msg: "Escolha pelo menos uma linha para enviar." }, 400);
+  for (const l of pedido) {
+    const tem = disp.get(l.chave) || 0;
+    if (tem <= 0) return c.json({ error: "linha_fora_do_corte", msg: "Uma das peças escolhidas não está pronta no Corte (ou ainda aguarda corte). Atualize a tela." }, 409);
+    if (l.qtd > tem) return c.json({ error: "qtd_excede", msg: `Só há ${tem} peça(s) dessa linha no Corte.` }, 409);
+    if (await divergenciaAberta(env, pedido_id, parte, l.chave)) return c.json({ error: "divergencia_aberta", msg: "Esta peça está com divergência de saldo aberta. O PCP precisa conferir antes de movimentar." }, 409);
+  }
+  const total = pedido.reduce((s, l) => s + l.qtd, 0);
+  const restanteCorte = Number(fCorte.pecas) - total;
+  if (restanteCorte <= 0 && Number(espera?.q) > 0) return c.json({ error: "ha_remessa_aguardando", msg: "Há outra remessa aguardando corte neste pedido. Corte-a primeiro, ou deixe pelo menos uma peça cortada de fora." }, 409);
+
+  // Identificadores: o mesmo clique (x-req-id) sempre gera o MESMO lote/romaneio → nunca duplica.
+  const reqId = (c.req.header("x-req-id") || "").trim() || `auto|${pedido_id}|${parte}|${costureira}|${pedido.map((l) => l.chave + "=" + l.qtd).sort().join(",")}|${Math.floor(Date.now() / 5000)}`;
+  const loteId = await idCurto("lote", `${pedido_id}|${parte}|${reqId}`);
+  const romId = `${pedido_id}~R${loteId.slice(5, 13)}`;
+  const ja = await env.DB.prepare("SELECT romaneio_id, total_pecas FROM costura_lote WHERE id=?").bind(loteId).first<{ romaneio_id: string; total_pecas: number }>();
+  if (ja) return c.json({ ok: true, duplicado: true, lote: loteId, romaneio_id: ja.romaneio_id, enviadas: ja.total_pecas, atomico: true });
+
+  const calc = await calcularRomaneioLote(env, pedido_id, pedido);
+  if (!calc) return c.json({ error: "não encontrado" }, 404);
+  if (calc.semItem.length) return c.json({ error: "linha_sem_item", msg: "Uma linha não foi encontrada nos itens do pedido; o romaneio não pôde ser calculado. Nada foi movimentado." }, 409);
+  if (calc.rom.totalPecas <= 0) return c.json({ error: "romaneio_vazio", msg: "As peças escolhidas não geram romaneio de costura. Nada foi movimentado." }, 409);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const volumes = String(b.volumes || "").trim();
+  const dataRetorno = String(b.dataRetorno || "").trim();
+
+  const stmts = [];
+  stmts.push(env.DB.prepare("INSERT INTO costura_lote (id,pedido_id,parte,costureira,romaneio_id,total_pecas,rom_json,criado_por) VALUES (?,?,?,?,?,?,?,?)").bind(loteId, pedido_id, parte, costureira, romId, total, JSON.stringify(calc.rom), u.nome));
+  for (const l of pedido) {
+    stmts.push(env.DB.prepare("INSERT INTO costura_lote_linha (lote_id,chave,qtd) VALUES (?,?,?)").bind(loteId, l.chave, l.qtd));
+    stmts.push(...instrucoesMover(env, { id: await idCurto("cos", `${loteId}|${l.chave}`), pedido_id, parte, chave: l.chave, de: { setor: "corte" }, para: { setor: "costura" }, qtd: l.qtd, usuario_id: u.id, usuario: u.nome, origem: "envio_costura" }));
+    stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,'corte','costura',?,?,?,?,?,0)").bind(pedido_id, parte, l.qtd, restanteCorte > 0 ? 1 : 0, l.chave, u.id, u.nome));
+  }
+  // O romaneio deste envio (id próprio; os romaneios existentes não são tocados). PK repetida → o lote todo desfaz.
+  stmts.push(env.DB.prepare(
+    `INSERT INTO romaneios_costura (pedido_id, numero, cliente, costureira, volumes, total_pecas, total_valor, data_saida, data_retorno, servicos, gerado_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(romId, calc.numero, calc.ped.cliente_nome, costureira, volumes || null, calc.rom.totalPecas, calc.totalValor, hoje, dataRetorno || null, JSON.stringify(calc.servicos), u.nome));
+  stmts.push(env.DB.prepare("UPDATE producao_pecas SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor='corte'").bind(total, pedido_id, parte));
+  stmts.push(env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas <= 0").bind(pedido_id, parte));
+  stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'costura',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')").bind(pedido_id, parte, total));
+  stmts.push(...instrucoesMestre(env, pedido_id, parte, "corte"));
+  try {
+    await env.DB.batch(stmts);
+  } catch {
+    const venceu = await env.DB.prepare("SELECT romaneio_id, total_pecas FROM costura_lote WHERE id=?").bind(loteId).first<{ romaneio_id: string; total_pecas: number }>();
+    if (venceu) return c.json({ ok: true, duplicado: true, lote: loteId, romaneio_id: venceu.romaneio_id, enviadas: venceu.total_pecas, atomico: true });
+    return c.json({ error: "saldo_mudou", msg: "As peças mudaram de lugar enquanto você enviava. Nada foi movimentado — atualize a tela e tente de novo." }, 409);
+  }
+  let pdf = true;
+  try { await gravarPdfRomaneioLote(env, romId, { ped: calc.ped, numero: calc.numero, prestador: costureira, rom: calc.rom, servicos: calc.servicos, totalValor: calc.totalValor, volumes, dataSaidaISO: hoje, dataRetornoISO: dataRetorno, geradoPor: u.nome }); } catch { pdf = false; }
+  return c.json({ ok: true, lote: loteId, romaneio_id: romId, enviadas: total, restante_corte: restanteCorte, costureira, totalValor: calc.totalValor, pdf, atomico: true });
 });
 
 // CORTE — "Cortar selecionadas": a pessoa escolhe QUAIS LINHAS (peça + cor + tamanho) vai cortar agora; o resto fica
@@ -1431,6 +1541,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
   if (trava?.b && !/^pronta-entrega/.test(parte)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   // PEDIDO NO LIVRO DE SALDOS (chave ligada): o modelo antigo não move saldo por conta própria.
   if (b.setor && b.setor.trim() !== setorAntes && (await pedidoNoLivro(c.env, pedido_id, parte))) {
+    if (setorAntes === "corte" && b.setor.trim() === "costura") return c.json({ error: "use_romaneio_por_costureira", msg: "Este pedido usa o livro de saldos: para enviar à Costura escolha a costureira e as peças (o romaneio é criado junto)." }, 409);
     if (!((setorAntes === "tecelagem" && b.setor.trim() === "passadoria") || (setorAntes === "passadoria" && b.setor.trim() === "corte"))) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
     const g2 = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g2) return g2.erro;
     if (trava?.pausado_em) await fecharPausaAberta(c.env, pedido_id, parte, "reinicio", null, null, setorAntes);

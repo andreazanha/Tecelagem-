@@ -73,10 +73,10 @@ export async function idCurto(prefixo: string, texto: string): Promise<string> {
   return prefixo + ":" + [...new Uint8Array(h)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// O pedido/parte já está no livro E a chave está ligada? Então SÓ o caminho novo pode mover as peças dele
-// (o modelo antigo e o novo nunca movimentam o mesmo saldo de forma independente).
+// O pedido/parte JÁ ESTÁ no livro? Então a rotina antiga NUNCA mais o movimenta — nem com a chave desligada.
+// Chave desligada = CONGELAMENTO de emergência: as movimentações desses pedidos ficam bloqueadas (nada é movido pela rotina antiga,
+// que geraria divergência). Voltar ao normal = religar a chave. As movimentações já gravadas são sempre preservadas.
 export async function pedidoNoLivro(env: Env, pedido_id: string, parte: string): Promise<boolean> {
-  if (!(await parcialV2Ativo(env))) return false;
   return !!(await env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first());
 }
 

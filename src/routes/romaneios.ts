@@ -139,6 +139,40 @@ romaneios.get("/pedidos", async (c) => {
   return c.json(lista);
 });
 
+// ── ROMANEIO POR ENVIO (produção parcial v2, etapa 4) ─────────────────────────────────────────────────────────────
+// Calcula o romaneio de UM envio (linhas + quantidades que vão para UMA costureira) com as MESMAS regras e valores de hoje
+// (romaneioCostura + montarServicos). Não grava nada. A quantidade de cada linha vem do envio, não do pedido inteiro.
+export async function calcularRomaneioLote(env: Env, pedido_id: string, linhas: { chave: string; qtd: number }[]) {
+  const ped = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(pedido_id).first<Record<string, string>>();
+  if (!ped) return null;
+  const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(pedido_id).all<ItemBase>();
+  const cat = await catalogoDe(env);
+  const falta = new Map(linhas.map((l) => [l.chave, Number(l.qtd) || 0]));
+  const itensRom: ItemBase[] = [];
+  for (const it of itens) {
+    const ch = chaveDoItem(it, cat);
+    const r = falta.get(ch) || 0;
+    if (r <= 0) continue;
+    const q = Math.min(r, Number(it.qtd) || 0);
+    if (q <= 0) continue;
+    itensRom.push({ ...it, qtd: q });
+    falta.set(ch, r - q);
+  }
+  const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  const { linhas: servicos, totalValor } = montarServicos(await servicosCostura(env), rom);
+  const numero = ped.codigo_pai || ped.numero_erp || pedido_id.slice(0, 8);
+  return { ped, numero, rom, servicos, totalValor, semItem: [...falta.entries()].filter(([, v]) => v > 0).map(([k]) => k) };
+}
+
+// Gera o PDF do romaneio do envio e guarda no R2 (mesmo caminho que o resto do sistema lê: pedidos/<id>/romaneio-costura.pdf).
+export async function gravarPdfRomaneioLote(env: Env, romId: string, o: { ped: Record<string, string>; numero: string; prestador: string; rom: RomaneioCostura; servicos: ServicoLinha[]; totalValor: number; volumes?: string; dataSaidaISO: string; dataRetornoISO?: string; geradoPor?: string | null }) {
+  const info: PedidoInfo = { cliente: o.ped.cliente_nome, representante: o.ped.vendedor || "—", numero: o.numero, emissao: br(o.ped.data_pedido), entrega: br(o.ped.data_entrega) };
+  const bytes = await gerarRomaneioCostura(info, o.prestador, o.rom, o.servicos, o.totalValor, {
+    volumes: o.volumes || "", dataSaida: br(o.dataSaidaISO), dataRetorno: o.dataRetornoISO ? br(o.dataRetornoISO) : "", geradoPor: o.geradoPor || undefined, qrToken: `BTROM|costura|${romId}`,
+  });
+  await env.BUCKET.put(`pedidos/${romId}/romaneio-costura.pdf`, bytes, { httpMetadata: { contentType: "application/pdf" } });
+}
+
 // Carrega tudo de um pedido para o romaneio (cabeçalho + peças somadas).
 async function dadosPedido(env: Env, id: string) {
   const ped = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
