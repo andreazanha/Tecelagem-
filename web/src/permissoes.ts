@@ -31,20 +31,20 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   },
   {
     id: "estoque", titulo: "Estoque", icon: "📊", funcoes: [
-      { key: "estoque.entrada", label: "Dar entrada" },
+      { key: "estoque.entrada", label: "Matéria-prima: dar entrada de fios e materiais" },
       { key: "estoque.saida", label: "Dar saída / baixa" },
       { key: "estoque.ajuste", label: "Ajustar estoque" },
       { key: "estoque.aprovar_reposicao", label: "Aprovar reposição (gerar OP)" },
-      { key: "estoque.criar_reposicao", label: "Reposição: criar reposição (aba Criar reposição)" },
-      { key: "reposicao.acompanhar", label: "Reposição: acompanhar reposições (aba Acompanhar)" },
-      { key: "reposicao.consultar", label: "Reposição: consultar estoque, necessidade e o que precisa produzir" },
+      { key: "estoque.criar_reposicao", label: "Reposição: criar reposição" },
+      { key: "reposicao.acompanhar", label: "Reposição: acompanhar reposições" },
+      { key: "reposicao.consultar", label: "Reposição: consultar estoque (necessidade e o que produzir)" },
       { key: "reposicao.minimos", label: "Reposição: definir estoque mínimo e ideal" },
       { key: "reposicao.sugestao", label: "Reposição: gerar sugestão de reposição" },
       { key: "reposicao.nova", label: "Reposição: nova reposição (ordem de produção do estoque)" },
-      { key: "reposicao.lancar_pronto", label: "Reposição: lançar estoque pronto" },
-      { key: "reposicao.etiquetas", label: "Reposição: imprimir etiquetas de kit" },
-      { key: "reposicao.historico", label: "Reposição: consultar histórico de lançamentos" },
-      { key: "reposicao.syntech", label: "Reposição: administrar a integração com o Syntech (ligar/desligar)" },
+      { key: "reposicao.lancar_pronto", label: "Reposição: dar entrada no estoque (lançar estoque pronto)" },
+      { key: "reposicao.etiquetas", label: "Reposição: imprimir etiquetas" },
+      { key: "reposicao.historico", label: "Reposição: consultar histórico" },
+      { key: "reposicao.syntech", label: "Reposição: gerenciar a integração com o Syntech (ligar/desligar)" },
     ],
   },
   {
@@ -205,7 +205,7 @@ export const TELAS_POR_MENU: GrupoTelas[] = [
 
 // Funções que merecem confirmação extra quando concedidas em massa.
 export const FUNCOES_SENSIVEIS = new Set<string>([
-  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar",
+  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar", "reposicao.syntech",
 ]);
 
 // Funções da Reposição de estoque (menu aparece para quem tiver QUALQUER uma; cada aba/botão exige a sua).
@@ -213,3 +213,6 @@ export const FUNCOES_REPOSICAO = [
   "reposicao.acompanhar", "reposicao.consultar", "reposicao.minimos", "reposicao.sugestao", "reposicao.nova",
   "estoque.criar_reposicao", "estoque.aprovar_reposicao", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech",
 ];
+
+// Funções que fazem a aba "Acompanhar" aparecer: cada uma libera a sua parte da MESMA tela e tem que funcionar sozinha.
+export const FUNCOES_ABA_ACOMPANHAR = ["reposicao.acompanhar", "reposicao.nova", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech"];

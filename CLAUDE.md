@@ -46,6 +46,21 @@
 
 ---
 
+## 0-A. 🔐 TELA ÚNICA E PERMISSÕES — OBRIGATÓRIO em TODO o sistema (regra do André, 10/12/2026)
+
+- **Uma função = uma tela.** Administrador e funcionários usam a mesma rota, o mesmo componente, a mesma fonte de dados e as mesmas regras. **Nunca** criar versão paralela de tela.
+- **Permissão só decide o que a pessoa acessa e pode fazer** (esconde botão/aba e o servidor recusa a ação). Nunca muda a estrutura da tela.
+- **Proibido** condição por nome, login ou ID de funcionário, e liberação feita à mão em migração para uma pessoa. Tudo se define em **Gestão › Usuários e acessos**.
+- **Cada permissão funciona sozinha** (ex.: "dar entrada no estoque" não pode depender de outra marcada) e autorizações diferentes ficam separadas (dar entrada ≠ ligar/desligar o Syntech).
+- **Controle central:** `web/src/permissoes.ts` + `web/src/auth.ts` (tela) e `src/permissoes.ts` (servidor). Função nova entra nas duas listas, senão o servidor descarta a marcação.
+- **Acesso sempre atual:** `web/src/acesso-atual.ts` renova sozinho (`/api/acesso/eu`). Não guardar permissão em outro lugar.
+- **Endereço antigo redireciona** para a tela única; não monta a parte solta.
+- **Validado = operação completa testada** (do clique ao registro gravado). Compilar não vale como validação.
+- **Prioridade (10/12/2026):** estabilidade. Consertar o que existe antes de criar funcionalidade nova, sem mudar a identidade visual, sem perder dados e sem mexer em pedido em andamento.
+- **Antes de publicar:** `git fetch`, ramo a partir da versão atual, `node scripts/teste-tela-unica.mjs` (também roda no deploy e trava a publicação) e, em tela com permissão, conferir com **administrador × perfil comum**, lado a lado. Tela nova com permissão entra nesse teste.
+
+---
+
 ## 1. O que é o negócio
 
 **Big Tricot** é uma **malharia de decoração** (home decor). Produz e vende:

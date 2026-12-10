@@ -5,7 +5,7 @@ on:
   push:
     branches:
       - claude/rolagem-fase-architecture-s47d3e
-      - main
+      # "main" saiu daqui: está parada no início do projeto e publicá-la colocaria código antigo no ar.
   workflow_dispatch:
 
 concurrency:
@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Botão "Run workflow" em outro ramo não publica.
+    if: github.ref == 'refs/heads/claude/rolagem-fase-architecture-s47d3e'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +34,13 @@ jobs:
 
       - name: Build do frontend
         run: npm run build:web
+
+      # TRAVA: se algo aqui falhar, nada é publicado.
+      - name: Conferir tipos e telas únicas
+        run: |
+          npx tsc -p tsconfig.json --noEmit
+          (cd web && npx tsc -p tsconfig.json --noEmit)
+          node scripts/teste-tela-unica.mjs && node scripts/teste-reposicao-operacoes.mjs
 
       - name: Gerar script da ponte (auto-atualização)
         run: node scripts/gen-bridge-script.mjs

@@ -5,6 +5,7 @@ import { usuarioLogado, tokenDe, type UsuarioAuth } from "../sessao";
 import { apagarCookieSessao } from "../sessao-cookie";
 import { hashSenha } from "../senha-hash";
 import { podeReutilizar } from "../acesso-guard";
+import { permissoesDoUsuario } from "../permissoes";
 import { MODOS, TELA_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
 
 export const acesso = new Hono<{ Bindings: Env }>();
@@ -32,6 +33,19 @@ acesso.get("/equipamento", async (c) => {
   const tela = TELA_DO_SETOR[eq.setor];
   const usuario = terminal ? { id: "term:" + eq.id, nome: eq.nome, usuario: "terminal", admin: false, paginas: [...(tela ? [tela] : []), "todos-pedidos"], perm_configurado: false, funcoes: [], setores: [] } : null;
   return c.json({ modos_ativos: ativos, equipamento: eq, usuario });
+});
+
+// O que a pessoa conectada pode HOJE (o navegador guarda isso no login; sem esta consulta ficava velho).
+acesso.get("/eu", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  if (u.id.startsWith("term:")) return c.json({ user: null });
+  const p = await permissoesDoUsuario(c.env, u.id);
+  return c.json({ user: {
+    id: u.id, nome: u.nome, usuario: u.usuario, admin: u.admin, paginas: u.paginas,
+    setor_principal: p.setorPrincipal, perm_configurado: p.configurado, funcoes: [...p.funcoes],
+    setores: [...p.setores.entries()].map(([setor_id, v]) => ({ setor_id, ver: v.ver, editar: v.editar })),
+  } });
 });
 
 // Nomes para a janela de identificação: só em equipamento cadastrado ou com sessão.
