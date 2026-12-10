@@ -142,7 +142,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const nomeRev = (c: CardProducao) => (c.operador || "").trim();
 
   // Tudo que está na Revisão: a revisar, revisando, aguardando produção (união) e voltou com defeito.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito");
+  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito" || c.status === "pronto");
   const daTab = naTela.filter((c) => tab === "todos" || catDe(c) === tab);
 
   // Revisoras ATIVAS = cadastro atual (cfg.pessoas). Nada de nomes fixos nem de nomes antigos vindos dos cards.
@@ -218,13 +218,14 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     if (s === "def") return <span className="tnv-sit def"><Icon i={I.alert} s={12} />Voltou com defeito</span>;
     if (s === "rev") return <span className="tnv-sit prod"><Icon i={I.eye} s={12} />Revisando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Revisada, espera a outra parte</span>;
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }
   function acoesCel(c: CardProducao) {
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
-    if (s === "rev") {
+    if (s === "rev" || c.status === "pronto") {
       if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "devolverDefeito")}>Defeito</button>;
       if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {

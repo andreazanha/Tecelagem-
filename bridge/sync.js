@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-10.2";
+const PONTE_VERSAO = "2026-12-10.3";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1104,6 +1104,7 @@ async function rodadaGravarPedidos(db) {
       log(`  ✓ pedido ${p.id} → Syntech NÚMERO ${numero.numero} (orçamento/pendente)`);
     } catch (e) {
       log(`  ! pedido ${p.id}: ${e.message}`);
+      if (e.semEnvio) continue; // nada foi gravado: o pedido segue pendente para a próxima rodada
       try {
         await fetch(base + "/api/integracao/pedido-erp-erro", {
           method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
@@ -1128,6 +1129,11 @@ async function avisarLoteIntegrado(base, body) {
     });
   } catch { /* tenta de novo na próxima rodada */ }
 }
+// O número do lote vai na observação do Pedido de Compra: é por ele que se acha o que já foi criado.
+async function pcDoLote(db, loteId) {
+  const rs = await query(db, "SELECT FIRST 1 NUMERO FROM PED_COMPRA WHERE OBSERVACAO CONTAINING ? ORDER BY NUMERO", [String(loteId)]);
+  return rs && rs[0] ? Number(rs[0].NUMERO) || 0 : 0;
+}
 async function rodadaReposicaoCompra(db) {
   const base = CONFIG.api.base.replace(/\/+$/, "");
   let lotes = [];
@@ -1145,6 +1151,16 @@ async function rodadaReposicaoCompra(db) {
   if (!lotes.length) return;
   log(`reposição→compra: ${lotes.length} lote(s) de reposição pra gravar Pedido de Compra`);
   for (const lote of lotes) {
+    // Já existe pedido de compra deste lote (a confirmação anterior se perdeu)? Só avisa, não cria outro.
+    // Se a consulta falhar, não grava nem avisa nada: o lote volta na próxima rodada.
+    let existente = 0;
+    try { existente = await pcDoLote(db, lote.lote_id); }
+    catch (e) { log(`  ! lote ${lote.lote_id}: não consegui conferir se o pedido de compra já existe — ${e.message}`); continue; }
+    if (existente) {
+      log(`  = lote ${lote.lote_id}: Pedido de Compra ${existente} já existe no Syntech (não criei outro)`);
+      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, pc_numero: String(existente) });
+      continue;
+    }
     // Lote com faltas (preço ou cor não resolvidos): NÃO grava — avisa o erro e segue.
     if (Array.isArray(lote.faltas) && lote.faltas.length) {
       log(`  ! lote ${lote.lote_id}: faltam dados — ${lote.faltas.join("; ")}`);
@@ -1199,7 +1215,11 @@ async function rodadaReposicaoCompra(db) {
     } catch (e) {
       if (tr) { try { await trRollback(tr); } catch { /* ignora */ } }
       log(`  ! lote ${lote.lote_id}: ${e.message}`);
-      await avisarLoteIntegrado(base, { lote_id: lote.lote_id, erro: "[v" + PONTE_VERSAO + "] " + e.message });
+      // Falha no meio (inclusive ao confirmar a gravação): confere antes de dizer que deu erro.
+      try {
+        const gravado = await pcDoLote(db, lote.lote_id);
+        await avisarLoteIntegrado(base, gravado ? { lote_id: lote.lote_id, pc_numero: String(gravado) } : { lote_id: lote.lote_id, erro: "[v" + PONTE_VERSAO + "] " + e.message });
+      } catch { /* sem como conferir: fica reservado e é conferido na próxima rodada */ }
     }
   }
 }
@@ -1277,11 +1297,14 @@ async function rodadaStatusPedidos(db) {
     log(`status-loja: ${itens.length} pedido(s) lido(s)${j && j.reservas_soltas ? `, ${j.reservas_soltas} reserva(s) solta(s)` : ""}`);
   } catch (e) { log("! status-loja: não enviei —", e.message); }
 }
+// Marca única do pedido, no fim da observação: é por ela que se acha o que já foi gravado no Syntech.
+function marcaDoPedido(p) { return "#" + String(p.id || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12); }
 // OBS_PED do Syntech (500 caracteres): identifica a origem e leva a observação do pedido. Só tira o que o banco não guarda (emoji).
 function observacaoDoPedido(p) {
   const base = p.reposicao ? "Reposicao de estoque (Big Tricot)" : "Pedido Loja B2B (site)";
   const obs = String(p.observacao || "").replace(/[^\x20-\xFF\n]/g, "").trim();
-  return (obs ? base + " - " + obs : base).slice(0, 500);
+  const marca = " " + marcaDoPedido(p);
+  return (obs ? base + " - " + obs : base).slice(0, 500 - marca.length) + marca;
 }
 
 // ── CONFERÊNCIA: lê no Syntech (SÓ LEITURA) o pedido já gravado e compara com o do catálogo. Nunca reenvia. ──
@@ -1343,6 +1366,11 @@ async function gravarUmPedido(db, p) {
     }
   } catch (e) { /* se falhar e não tiver cache, cai no erro abaixo */ }
   if (!codCli) throw new Error("cliente não encontrado no Syntech (CNPJ " + p.cnpj + ")");
+  // Já foi gravado antes e a confirmação se perdeu? Devolve o mesmo número, sem criar outro.
+  let ja;
+  try { ja = await query(db, "SELECT FIRST 1 NUMERO FROM PEDIDO WHERE COD_CLI = ? AND OBS_PED CONTAINING ? AND COALESCE(CANC, 'N') <> 'S' ORDER BY NUMERO", [codCli, marcaDoPedido(p)]); }
+  catch (e) { throw Object.assign(new Error("não consegui conferir se o pedido já existe: " + e.message), { semEnvio: true }); }
+  if (ja && ja[0] && ja[0].NUMERO) return { numero: ja[0].NUMERO, codCli };
 
   // CONDIÇÃO DE PAGAMENTO: vai a que foi ESCOLHIDA no catálogo. A do cadastro do cliente só vale quando
   // o pedido não traz escolha nenhuma. Escolha sem código válido no Syntech = o pedido NÃO é enviado.

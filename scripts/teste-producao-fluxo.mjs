@@ -56,7 +56,7 @@ ok(cartao("parte-1").setor === "costura" && cartao("parte-1").operador === "Nice
 const fonte = (a) => readFileSync("web/src/components/" + a, "utf8");
 ok(!/onAcao\(\[c\], "defeito"\)|agir\("defeito"\)/.test(fonte("RevisaoNova.tsx")), "o botão Defeito da Revisão devolve a peça (não só marca)");
 ok(fonte("CosturaNova.tsx").includes('c.status === "defeito"'), "a Costura mostra o que voltou com defeito");
-ok(fonte("Quadro.tsx").includes("enviarPartesJuntas(cards, ag)"), "a Revisão envia Parte 1 e Parte 2 juntas");
+ok(fonte("RevisaoNova.tsx").includes('c.status === "pronto"'), "a parte já revisada continua visível na Revisão");
 
 db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd) VALUES ('i1','p1','CAPA TESTE','ED9999-C','AREIA','45X45',1)").run();
 const conf = await chamar("separador", "GET", "/pedidos/p1/conferencia?fase=separacao");

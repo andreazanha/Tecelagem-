@@ -1400,6 +1400,9 @@ atendimento.post("/reset", async (c) => {
 // Configure no painel Z-API (Ao receber) a URL: <seu-dominio>/api/atendimento/webhook
 // Ignora mensagens enviadas por nós (fromMe) e callbacks de status. Só texto por ora.
 atendimento.post("/webhook", async (c) => {
+  // Com 'zapi_webhook_segredo' configurado, só entra a chamada que traz ?s=<segredo> (colar na Z-API).
+  const segredo = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='zapi_webhook_segredo'").first<{ valor: string | null }>().catch(() => null);
+  if (segredo?.valor && c.req.query("s") !== segredo.valor) return c.json({ error: "nao_autorizado" }, 401);
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   // Callback de STATUS (entregue/lido) — atualiza os ✓✓ das mensagens que ENVIAMOS.
   // IMPORTANTE: mensagem RECEBIDA da Z-API também traz status:"RECEIVED" — por isso NÃO

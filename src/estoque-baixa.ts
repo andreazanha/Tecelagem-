@@ -141,7 +141,9 @@ export async function baixarPorPedido(env: Env, pedidoId: string, itens: Consumo
     n++;
   }
   if (!stmts.length) return { baixados: 0, jaFeito: false };
-  await env.DB.batch(stmts);
+  // o banco recusa (gatilho) uma segunda baixa ativa do mesmo pedido
+  try { await env.DB.batch(stmts); }
+  catch (e) { if (String(e).includes("baixa_ja_feita")) return { baixados: 0, jaFeito: true }; throw e; }
   return { baixados: n, jaFeito: false };
 }
 
@@ -155,21 +157,21 @@ export async function estornarPedido(env: Env, pedidoId: string, autor?: Autor):
   ).bind(pid, MOTIVO_BAIXA).all<{ id: string; material_id: string; quantidade: number; fonte: string }>();
   if (!baixas.length) return { estornados: 0 };
 
+  // Cada devolução só vale enquanto a baixa ainda não foi estornada (conferido no mesmo lote): dois
+  // estornos ao mesmo tempo devolvem uma vez só.
+  const ABERTA = "EXISTS (SELECT 1 FROM material_mov WHERE id = ? AND estornado = 0)";
   const stmts: D1PreparedStatement[] = [];
   for (const b of baixas) {
     const devolver = Math.abs(Number(b.quantidade) || 0); // a baixa é negativa
+    const fonte = b.fonte === "fio" || b.fonte === "etiqueta" ? b.fonte : "material";
     if (devolver > 0) {
-      if (b.fonte === "fio") {
-        stmts.push(env.DB.prepare("UPDATE cores SET saldo = saldo + ? WHERE nome = ?").bind(devolver, b.material_id));
-        stmts.push(env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, pedido_id, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'entrada', ?, ?, ?, 'fio', ?, ?)").bind(uid(), b.material_id, devolver, MOTIVO_ESTORNO, pid, ai, an));
-      } else if (b.fonte === "etiqueta") {
+      if (fonte === "fio") stmts.push(env.DB.prepare(`UPDATE cores SET saldo = saldo + ? WHERE nome = ? AND ${ABERTA}`).bind(devolver, b.material_id, b.id));
+      else if (fonte === "etiqueta") {
         const [p, t, cor] = etqParts(b.material_id);
-        stmts.push(env.DB.prepare("UPDATE etiqueta_estoque SET saldo = saldo + ? WHERE produto = ? AND tamanho = ? AND cor = ?").bind(devolver, p, t, cor));
-        stmts.push(env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, pedido_id, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'entrada', ?, ?, ?, 'etiqueta', ?, ?)").bind(uid(), b.material_id, devolver, MOTIVO_ESTORNO, pid, ai, an));
-      } else {
-        stmts.push(env.DB.prepare("UPDATE materiais SET saldo = saldo + ? WHERE id = ?").bind(devolver, b.material_id));
-        stmts.push(env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, pedido_id, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'entrada', ?, ?, ?, 'material', ?, ?)").bind(uid(), b.material_id, devolver, MOTIVO_ESTORNO, pid, ai, an));
-      }
+        stmts.push(env.DB.prepare(`UPDATE etiqueta_estoque SET saldo = saldo + ? WHERE produto = ? AND tamanho = ? AND cor = ? AND ${ABERTA}`).bind(devolver, p, t, cor, b.id));
+      } else stmts.push(env.DB.prepare(`UPDATE materiais SET saldo = saldo + ? WHERE id = ? AND ${ABERTA}`).bind(devolver, b.material_id, b.id));
+      stmts.push(env.DB.prepare(`INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, pedido_id, fonte, usuario_id, usuario_nome) SELECT ?, ?, 'entrada', ?, ?, ?, ?, ?, ? WHERE ${ABERTA}`)
+        .bind(uid(), b.material_id, devolver, MOTIVO_ESTORNO, pid, fonte, ai, an, b.id));
     }
     stmts.push(env.DB.prepare("UPDATE material_mov SET estornado = 1 WHERE id = ?").bind(b.id));
   }
