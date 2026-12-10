@@ -8,7 +8,7 @@ interface Painel { modos_ativos: boolean; este: string | null; equipamentos: (Eq
 
 const SETORES = [["", "Nenhum"], ["tecelagem", "Tecelagem"], ["passadoria", "Passadoria"], ["corte", "Corte"], ["costura", "Costura"], ["revisao", "Revisão"], ["estoque", "Estoque"], ["expedicao", "Expedição"], ["fiscal", "Fiscal"], ["transporte", "Transporte"]];
 const MODOS = [["individual", "Individual"], ["compartilhado", "Compartilhado"], ["terminal", "Terminal"]];
-const TEMPOS: [number, string][] = [[5, "5 minutos"], [15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [120, "2 horas"], [0, "Até o fim do expediente"]];
+const TEMPOS: [number, string][] = [[5, "5 minutos"], [15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [120, "2 horas"], [0, "Não bloquear"]];
 const nomeDe = (lista: string[][], k: string) => lista.find((x) => x[0] === k)?.[1] || k || "—";
 // o banco grava em horário universal; mostra no horário do Brasil
 const quando = (s: unknown) => (s ? new Date(String(s).replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
