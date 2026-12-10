@@ -306,3 +306,8 @@ Já no ar recentemente:
 ---
 
 - **Costura: Parte 1 + Parte 2 numa linha só** (dez/2026): mesmo pedido, mesma costureira e mesma situação viram uma linha (soma das peças, "PARTE 1 + 2"); Finalizar vale para as duas. Só tela (`CosturaNova.tsx`).
+
+## Conferência da Expedição por código de barras (10/12/2026, C1013)
+- Cada peça física tem código próprio (`peca_codigo`). A **etiqueta de Expedição descreve o que está gravado no código** (`web/src/etiquetaCodigos.ts`); nunca atribuir código pela ordem da lista nem só por referência+cor.
+- Bipar só conta com o pedido **na fase Expedição**. Teste: `node scripts/teste-expedicao-bip.mjs`.
+- C1013 teve os códigos gerados antes da correção da ordem: migração 0301 ajustou o cadastro para a etiqueta já colada (antes/depois em `pedido_historico`).
