@@ -138,6 +138,9 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
     "Pedidos Syntech"). **Na REPOSIÇÃO é o CONTRÁRIO:** aí o kit **SIM** vai pra **TECELAGEM** (produz
     pra repor o estoque). Ou seja: o mesmo kit é **separação** quando é VENDA e **tecelagem** quando é
     REPOSIÇÃO. É o **tipo do pedido** (venda × reposição) + o **código** que decidem.
+- **🔒 PCP (regra do André):** toda reposição **para produzir** nasce **retida no PCP** e só anda na Tecelagem depois
+  de liberada (tela e servidor). A única dispensa é a pronta entrega que está no **Estoque** (`src/trava-pcp.ts`).
+  "Lançar estoque pronto" não passa pelo PCP. Teste: `scripts/teste-reposicao-trava.mjs`.
 - **Item normal da loja (manta, capa, almofada) → vai pra PRODUÇÃO (tecelagem)** sempre que é
   pedido pelo cliente ou representante. É o caminho normal (loja → Syntech → Big aprova → volta →
   produção, seção 2).
