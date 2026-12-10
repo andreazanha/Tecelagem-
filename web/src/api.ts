@@ -610,7 +610,14 @@ export interface TasselLinha {
   valorUnit: number;
   total: number;
 }
+// Linha do pedido na visão do Corte (todas as partes): quanto existe e quanto pode ir para a costura agora.
+export interface LinhaCorte {
+  parte: string; chave: string; cor: string; modelo: string; tipo: string; tamanho: string;
+  qtd: number; disponivel: number; onde: string; nome: string;
+  grupo: "peseira_manta" | "almofada_capa" | "outros";
+}
 export interface RomaneioData extends RomaneioPedido {
+  corte?: { total: number; disponivel: number; linhas: LinhaCorte[]; noRomaneio: { numero: string; costureira: string | null; pecas: number } | null };
   servicos: RomaneioServico[];
   totalValor: number;
   parcial?: boolean; // romaneio parcial: so as cores ja entregues pela producao
@@ -1967,7 +1974,7 @@ export const api = {
   },
   gerarRomaneioCostura: (
     id: string,
-    opts?: { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; servicos?: { nome: string; qtd: number }[] }
+    opts?: { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; servicos?: { nome: string; qtd: number }[]; itens?: { parte: string; chave: string; qtd: number }[] }
   ) =>
     fetch(`/api/romaneios/${id}`, {
       method: "POST",

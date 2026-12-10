@@ -145,7 +145,7 @@ function RomaneiosPedidos() {
 // Modal de UM romaneio (costura OU tassel) — itens editáveis + gerar PDF.
 type ServEdit = { nome: string; agrupamento: string; qtd: number; valorUnit: number };
 type TasEdit = { cor: string; tamanho: string; tasseis: number; valorUnit: number };
-export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: RomaneioPedido; tipo: "costura" | "tassel"; onFechar: () => void; onGerado?: (prestador: string) => void }) {
+export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { pedido: RomaneioPedido; tipo: "costura" | "tassel"; parcial?: boolean; onFechar: () => void; onGerado?: (prestador: string) => void }) {
   const ehTassel = tipo === "tassel";
   const [data, setData] = useState<RomaneioData | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -161,6 +161,8 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   const [impresso, setImpresso] = useState(false); // impressão SOLICITADA (o sistema não enxerga a impressora)
   const [impConfirmada, setImpConfirmada] = useState(false); // operador confirmou que imprimiu
   const [editando, setEditando] = useState(false);
+  // Envio parcial: quantidade escolhida por linha (parte + produto).
+  const [escolha, setEscolha] = useState<Record<string, number>>({});
   // itens editáveis + cadastros (para valores ao adicionar)
   const [serv, setServ] = useState<ServEdit[]>([]);
   const [tas, setTas] = useState<TasEdit[]>([]);
@@ -183,7 +185,15 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
   }, [pedido.pedido_id, ehTassel]);
 
   // registrar=false → só visualiza; registrar=true → "Gerar" (marca como pendente).
-  async function gerar(registrar: boolean, o?: { abrir?: boolean; onImprimir?: () => void }) {
+  const linhasCorte = (data?.corte?.linhas || []).filter((l) => l.disponivel > 0);
+  const chaveSel = (l: { parte: string; chave: string }) => l.parte + "|" + l.chave;
+  // Há peças deste pedido no Corte: gerar o romaneio de costura É enviar (uma operação só).
+  const envia = !ehTassel && (data?.corte?.disponivel || 0) > 0;
+  const escolhidos = linhasCorte.map((l) => ({ ...l, n: Math.min(l.disponivel, Math.max(0, escolha[chaveSel(l)] || 0)) })).filter((l) => l.n > 0);
+  const nEscolhidas = parcial ? escolhidos.reduce((t, l) => t + l.n, 0) : data?.corte?.disponivel || 0;
+  const noRomaneio = envia ? data?.corte?.noRomaneio || null : null;
+  const falta = envia && !pessoa ? "Escolha a costureira." : envia && parcial && !nEscolhidas ? "Informe quantas peças enviar." : "";
+  async function gerar(registrar: boolean, o?: { abrir?: boolean; onImprimir?: () => void }): Promise<boolean> {
     setErro(""); setOk(""); setGerando(registrar ? "gerar" : "ver");
     try {
       const base = { prestador: pessoa, volumes, dataRetorno, registrar };
@@ -192,13 +202,15 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
           ? { ...base, linhas: tas.filter((l) => l.tasseis > 0 && l.cor.trim()).map((l) => ({ cor: l.cor, tamanho: l.tamanho, qtd: l.tasseis })) }
           : { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) }
         : base;
-      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, opts);
+      const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.n })) : undefined;
+      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...opts, ...(itens ? { itens } : {}) });
       if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
-        setOk("✓ Romaneio gerado e salvo na base (pendente até retornar).");
-        onGerado?.(pessoa); // fluxo do Corte: depois de gerar, oferece enviar p/ a Costura
+        setOk(envia ? "✓ Peças enviadas para a costura e romaneio salvo." : "✓ Romaneio gerado e salvo na base (pendente até retornar).");
+        onGerado?.(pessoa);
       }
-    } catch (e) { setErro((e as Error).message); } finally { setGerando(""); }
+      return true;
+    } catch (e) { setErro((e as Error).message); return false; } finally { setGerando(""); }
   }
 
   // helpers de edição
@@ -214,7 +226,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="ds-pw ds-pw-lg" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="ds-pw-t">
-          <span className="ds-pw-tt">Romaneio Nº {pedido.numero} · {ehTassel ? "Tassel" : "Costura"}{data?.parcial ? " · PARCIAL" : ""}</span>
+          <span className="ds-pw-tt">{envia ? (parcial ? "Enviar parcial para a Costura" : "Enviar para a Costura") + " · " + pedido.numero : "Romaneio Nº " + pedido.numero + " · " + (ehTassel ? "Tassel" : "Costura") + (data?.parcial ? " · PARCIAL" : "")}</span>
           <button className="ds-pw-x" title="fechar" onClick={onFechar}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
@@ -242,14 +254,41 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
             </div>
           </div>
 
+          {noRomaneio && <div className="ds-rmsg er">{noRomaneio.pecas} peças deste pedido já constam no romaneio {noRomaneio.numero}{noRomaneio.costureira ? " (" + noRomaneio.costureira + ")" : ""}. Elas vão para a costura sem gerar outro romaneio.</div>}
+
+          {parcial && envia && (
+            <>
+              <div className="ds-rsec">
+                <span className="ds-pw-lbl" style={{ margin: 0 }}>Peças disponíveis no Corte — {nEscolhidas} de {data?.corte?.disponivel} escolhidas</span>
+                <button className="ds-btn ds-sm ds-sec" onClick={() => setEscolha(nEscolhidas === data?.corte?.disponivel ? {} : Object.fromEntries(linhasCorte.map((l) => [chaveSel(l), l.disponivel])))}>{nEscolhidas === data?.corte?.disponivel ? "Limpar" : "Marcar tudo"}</button>
+              </div>
+              <table className="ds-rt">
+                <thead><tr><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="n">No Corte</th><th className="n">Enviar</th></tr></thead>
+                <tbody>
+                  {linhasCorte.map((l) => (
+                    <tr key={chaveSel(l)}>
+                      <td><span className="b">{l.tipo} {l.modelo}</span></td>
+                      <td>{l.cor}</td>
+                      <td>{l.tamanho}</td>
+                      <td className="n">{l.disponivel}</td>
+                      <td className="n"><input className="n" type="number" min={0} max={l.disponivel} style={{ width: 72 }} value={escolha[chaveSel(l)] || ""} onChange={(e) => setEscolha((a) => ({ ...a, [chaveSel(l)]: Math.min(l.disponivel, Math.max(0, Math.trunc(Number(e.target.value) || 0))) }))} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+
+          {!(parcial && envia) && (<>
           <div className="ds-rsec">
             <span className="ds-pw-lbl" style={{ margin: 0 }}>Itens do romaneio</span>
             <button className={"ds-btn ds-sm " + (editando ? "ds-out" : "ds-sec")} onClick={() => setEditando((v) => !v)}>
               {editando ? "Concluir edição" : "Editar itens"}
             </button>
           </div>
+          </>)}
 
-          {carregando || !data ? (
+          {parcial && envia ? null : carregando || !data ? (
             <div className="ds-pw-load">Carregando…</div>
           ) : ehTassel ? (
             <>
@@ -331,11 +370,11 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
         <div className="ds-df">
           <button className="ds-btn ds-sec" onClick={onFechar}>Fechar</button>
           <div className="ds-g">
-            <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => gerar(false)}>
+            <button className="ds-btn ds-sec" disabled={!!gerando || (parcial && envia && !nEscolhidas)} onClick={() => gerar(false)}>
               {gerando === "ver" ? "Abrindo…" : "Visualizar PDF"}
             </button>
-            <button className="ds-btn ds-pri" disabled={!!gerando} onClick={() => { setImpresso(false); setImpConfirmada(false); setConfirmar(true); }}>
-              {gerando === "gerar" ? "Gerando…" : "Gerar romaneio"}
+            <button className="ds-btn ds-pri" disabled={!!gerando || !!falta || carregando} title={falta} onClick={() => { setErro(""); setImpresso(false); setImpConfirmada(false); setConfirmar(true); }}>
+              {gerando === "gerar" ? "Gerando…" : envia ? "Gerar romaneio e enviar" + (nEscolhidas ? " (" + nEscolhidas + ")" : "") : "Gerar romaneio"}
             </button>
           </div>
         </div>
@@ -346,7 +385,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
             <div className="ds-pw-t"><span className="ds-pw-tt">Confirmar geração do romaneio</span></div>
             <div className="ds-pw-sub">Romaneio Nº <b>{pedido.numero}</b> · {pedido.cliente_nome}</div>
             <div className="ds-pw-b">
-              <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Para concluir a geração do romaneio, é necessário realizar a impressão.</p>
+              <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Para concluir a geração do romaneio, é necessário realizar a impressão.{envia ? <> Ao confirmar, <b>{nEscolhidas} peças saem do Corte e vão para {pessoa}</b>.</> : null}</p>
               <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: impConfirmada ? "var(--ds-green)" : impresso ? "var(--ds-blue)" : "var(--ds-orange-ink)" }}>{impConfirmada ? "Impressão confirmada" : impresso ? "Impressão solicitada" : "Aguardando impressão"}</p>
               {impresso && !impConfirmada && (
                 <div style={{ marginTop: 10 }}>
@@ -361,7 +400,7 @@ export function RomaneioModal({ pedido, tipo, onFechar, onGerado }: { pedido: Ro
               <button className="ds-btn ds-sec" disabled={!!gerando} onClick={() => { setImpConfirmada(false); gerar(false, { onImprimir: () => setImpresso(true) }); }}>
                 {gerando === "ver" ? "Abrindo…" : "Imprimir romaneio"}
               </button>
-              <button className="ds-btn ds-pri" disabled={!impConfirmada || !!gerando} onClick={async () => { await gerar(true, { abrir: false }); setConfirmar(false); }}>
+              <button className="ds-btn ds-pri" disabled={!impConfirmada || !!gerando} onClick={async () => { if (await gerar(true, { abrir: false })) setConfirmar(false); }}>
                 {gerando === "gerar" ? "Gerando…" : "Confirmar e gerar"}
               </button>
             </div>

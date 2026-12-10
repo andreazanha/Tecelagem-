@@ -1,0 +1,251 @@
+// Teste do envio do Corte para a Costura (correção C1014) num banco SQLite em memória, com TODAS as migrações e as
+// rotas reais de produção e de romaneios. Não toca em dado real.  Rodar:  node scripts/teste-corte-envio.mjs
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
+
+const dir = resolve("node_modules/.teste-corte");
+mkdirSync(dir, { recursive: true });
+const out = join(dir, "app.mjs");
+buildSync({
+  stdin: {
+    contents: `import { Hono } from "hono"; import { producao } from "./src/routes/producao"; import { romaneios } from "./src/routes/romaneios";
+      export const app = new Hono(); app.route("/producao", producao); app.route("/romaneios", romaneios);`,
+    resolveDir: process.cwd(), loader: "ts",
+  },
+  bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"],
+});
+const { app } = await import(pathToFileURL(out).href);
+
+const migracoes = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(join("migrations", f), "utf8"));
+
+// Mini-D1 sobre node:sqlite, com batch ATÔMICO.
+function novoBanco() {
+  const db = new DatabaseSync(":memory:");
+  for (const sql of migracoes) db.exec(sql);
+  const norm = (a) => a.map((x) => (x === undefined ? null : typeof x === "boolean" ? Number(x) : x));
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, norm(a)),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    _all: () => (/^\s*select/i.test(sql) ? { results: db.prepare(sql).all(...args) } : (db.prepare(sql).run(...args), { results: [] })),
+  });
+  const DB = {
+    prepare: (sql) => stmt(sql),
+    batch: async (lista) => {
+      db.exec("BEGIN");
+      try { const r = lista.map((s) => s._all()); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
+    },
+  };
+  const arquivos = new Map();
+  const env = { DB, BUCKET: { put: async (k, v) => arquivos.set(k, v), get: async (k) => (arquivos.has(k) ? { body: arquivos.get(k) } : null) } };
+  return { db, env, arquivos };
+}
+
+let falhas = 0, feitos = 0;
+const ok = (cond, nome, extra) => { feitos++; if (!cond) { falhas++; console.log("FALHA - " + nome + (extra !== undefined ? "  → " + JSON.stringify(extra) : "")); } else console.log("OK    - " + nome); };
+
+const P1 = [["PESEIRA ALFA", "AREIA", "70X220", 10], ["ALMOFADA ALFA", "AREIA", "45X45", 20]];
+const P2 = [["PESEIRA BETA", "BROW", "70X220", 15], ["ALMOFADA BETA", "BROW", "45X45", 25]];
+
+// Pedido com Parte 1 (30 peças) e Parte 2 (40). `onde` = setor/situação inicial de cada parte.
+async function cenario(onde = { 1: ["corte", "pronto"], 2: ["corte", "pronto"] }) {
+  const b = novoBanco();
+  const { db } = b;
+  db.prepare("INSERT INTO usuarios (id,nome,usuario,senha,admin) VALUES ('u1','Teste','teste_corte','x',1)").run();
+  db.prepare("INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tk','u1',datetime('now','+1 day'))").run();
+  db.exec("DELETE FROM modelos; DELETE FROM costura;");
+  db.exec("INSERT INTO modelos (nome,parte) VALUES ('Alfa',1),('Beta',2)");
+  db.exec("INSERT INTO costura (nome,valor,agrupamento) VALUES ('Costura Almofadas',5,'almofada_capa'),('Etiqueta',0.5,'peseira_manta')");
+  db.prepare("INSERT INTO pedidos (id,numero_erp,cliente_nome,status,tipo) VALUES ('P','C2000','Cliente Teste','novo','venda')").run();
+  for (const itens of [P1, P2]) for (const [produto, cor, tam, qtd] of itens)
+    db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,cor_grade,tamanho,qtd,parte,kit) VALUES (?, 'P', ?, ?, ?, ?, 'unico', 0)").run(crypto.randomUUID(), produto, cor, tam, qtd);
+  for (const n of [1, 2]) db.prepare("INSERT INTO producao (pedido_id,parte,setor,status,pecas) VALUES ('P',?,?,?,?)").run("parte-" + n, onde[n][0], onde[n][1], n === 1 ? 30 : 40);
+
+  const chamar = async (metodo, url, corpo) => {
+    const r = await app.request(url, { method: metodo, headers: { authorization: "Bearer tk", "content-type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }, b.env, { waitUntil() {}, passThroughOnException() {} });
+    const t = await r.text();
+    let j; try { j = JSON.parse(t); } catch { j = t; }
+    return { s: r.status, j };
+  };
+  const todos = (sql) => db.prepare(sql).all();
+  return {
+    ...b, chamar, todos,
+    ver: async () => (await chamar("GET", "/romaneios/P")).j,
+    enviar: (prestador, itens, extra = {}) => chamar("POST", "/romaneios/P", { prestador, itens, ...extra }),
+    // peças que a lista do setor mostra (soma dos cartões do pedido)
+    lista: async (setor) => { const r = (await chamar("GET", "/producao?setor=" + setor)).j; const meus = r.filter((x) => x.pedido_id === "P"); return { cartoes: meus.length, pecas: meus.reduce((s, x) => s + Number(x.pecas || 0), 0), cards: meus }; },
+    // leva uma parte da passadoria até "cortada"
+    chegar: async (n) => {
+      await chamar("POST", `/producao/P/parte-${n}`, { setor: "corte", status: "aguardando" });
+      await chamar("POST", `/producao/P/parte-${n}`, { status: "fazendo" });
+      return chamar("POST", `/producao/P/parte-${n}`, { status: "pronto" });
+    },
+    itens: async (...escolhas) => { const l = (await chamar("GET", "/romaneios/P")).j.corte.linhas; return escolhas.map(([modelo, tipo, qtd]) => { const x = l.find((y) => y.modelo.toUpperCase().includes(modelo) && (tipo === "Peseira" ? y.tipo === "Peseira" : y.tipo !== "Peseira")); if (!x) throw new Error("linha não achada " + modelo + " " + tipo + " " + JSON.stringify(l)); return { parte: x.parte, chave: x.chave, qtd }; }); },
+    roms: () => todos("SELECT pedido_id,numero,costureira,total_pecas,total_valor FROM romaneios_costura ORDER BY numero"),
+    // total de peças em cada setor (ficha quando existe, senão o card)
+    onde: () => {
+      const t = {};
+      for (const m of todos("SELECT parte,setor,pecas FROM producao WHERE pedido_id='P'")) {
+        const temEnvio = db.prepare("SELECT 1 FROM producao_envios WHERE pedido_id='P' AND parte=?").get(m.parte);
+        const linhas = temEnvio ? db.prepare("SELECT setor,pecas FROM producao_pecas WHERE pedido_id='P' AND parte=?").all(m.parte) : [m];
+        for (const l of linhas) t[l.setor] = (t[l.setor] || 0) + l.pecas;
+      }
+      return t;
+    },
+  };
+}
+const VALOR_TUDO = 45 * 5 + 25 * 0.5; // 45 almofadas a 5 + 25 peseiras a 0,50
+
+console.log("\n1) Parte 1 chega antes da Parte 2");
+{
+  const c = await cenario({ 1: ["passadoria", "pronto"], 2: ["tecelagem", "fazendo"] });
+  await c.chegar(1);
+  let v = await c.ver();
+  ok(v.corte.disponivel === 30 && v.totalPecas === 30, "só a Parte 1 disponível (30); o que está na Tecelagem não entra", v.corte.disponivel);
+  const r = await c.enviar("Nice");
+  ok(r.s === 200 && r.j.totalPecas === 30, "enviar leva as 30", r.j);
+  ok((await c.lista("corte")).cartoes === 0, "pedido saiu do Corte");
+  ok((await c.lista("tecelagem")).pecas === 40, "Parte 2 continua na Tecelagem com 40");
+  await c.chamar("POST", "/producao/P/parte-2", { setor: "passadoria", status: "aguardando" });
+  await c.chegar(2);
+  const l = await c.lista("corte");
+  ok(l.pecas === 40, "peças novas chegam: pedido volta ao Corte só com as 40", l.pecas);
+  const r2 = await c.enviar("Maria");
+  ok(r2.s === 200 && r2.j.totalPecas === 40, "envia as 40", r2.j);
+  const roms = c.roms();
+  ok(roms.length === 2 && roms[0].costureira === "Nice" && roms[0].total_pecas === 30 && roms[1].costureira === "Maria" && roms[1].numero === "C2000/2", "2 romaneios, o primeiro não foi sobrescrito", roms);
+  ok(roms[0].total_valor + roms[1].total_valor === VALOR_TUDO, "valores somam o pedido inteiro (sem pagar duas vezes)", roms.map((x) => x.total_valor));
+  ok((await c.lista("corte")).cartoes === 0 && c.onde().costura === 70, "nada preso no Corte; 70 na Costura", c.onde());
+}
+
+console.log("\n2) Parte 2 chega antes da Parte 1");
+{
+  const c = await cenario({ 1: ["tecelagem", "aguardando"], 2: ["passadoria", "pronto"] });
+  await c.chegar(2);
+  ok((await c.ver()).corte.disponivel === 40, "só a Parte 2 disponível");
+  ok((await c.enviar("Nice")).j.totalPecas === 40, "envia 40");
+  ok((await c.lista("corte")).cartoes === 0 && c.onde().tecelagem === 30, "sai do Corte; Parte 1 segue na Tecelagem", c.onde());
+}
+
+console.log("\n3) Duas partes juntas: envio completo (o problema do Fratelli)");
+{
+  const c = await cenario();
+  ok((await c.ver()).corte.disponivel === 70, "70 disponíveis somando P1 e P2");
+  const r = await c.enviar("Nice");
+  ok(r.s === 200 && r.j.totalPecas === 70 && r.j.totalValor === VALOR_TUDO, "um romaneio com as 70", r.j);
+  ok(c.onde().costura === 70 && !c.onde().corte, "as DUAS partes foram para a Costura", c.onde());
+  ok((await c.lista("corte")).cartoes === 0 && (await c.lista("costura")).pecas === 70, "listas: Corte vazio, Costura 70");
+  const ops = c.todos("SELECT parte, operador, setor, status FROM producao WHERE pedido_id='P'"); ok(ops.every((x) => x.operador === "Nice" && x.status === "fazendo"), "costureira registrada nas duas partes", ops);
+}
+
+console.log("\n4 e 5) Parcial de uma parte, depois parcial com as duas, depois o resto");
+{
+  const c = await cenario();
+  let r = await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 10]));
+  ok(r.s === 200 && r.j.totalPecas === 10, "parcial de uma parte: 10", r.j);
+  ok(c.onde().corte === 60 && c.onde().costura === 10 && (await c.lista("corte")).pecas === 60, "Corte fica com 60", c.onde());
+  r = await c.enviar("Maria", await c.itens(["ALFA", "Almofada", 5], ["BETA", "Peseira", 7]));
+  ok(r.s === 200 && r.j.totalPecas === 12, "parcial misturando P1 e P2, só parte da linha: 12", r.j);
+  ok((await c.lista("corte")).pecas === 48 && c.onde().costura === 22, "Corte 48, Costura 22", c.onde());
+  const v = await c.ver();
+  ok(v.corte.disponivel === 48, "disponível desconta o que já foi", v.corte.disponivel);
+  r = await c.enviar("Joana");
+  ok(r.s === 200 && r.j.totalPecas === 48, "o resto: 48", r.j);
+  const roms = c.roms();
+  ok(roms.length === 3 && roms.reduce((s, x) => s + x.total_pecas, 0) === 70, "3 romaneios (3 costureiras) somando 70", roms);
+  ok(roms.reduce((s, x) => s + x.total_valor, 0) === VALOR_TUDO, "valores somam o pedido inteiro");
+  ok((await c.lista("corte")).cartoes === 0 && c.onde().costura === 70, "nada preso no Corte", c.onde());
+}
+
+console.log("\n7) Peças novas depois do primeiro envio");
+{
+  const c = await cenario({ 1: ["corte", "pronto"], 2: ["passadoria", "pronto"] });
+  await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 10]));
+  await c.chamar("POST", "/producao/P/parte-2", { setor: "corte", status: "aguardando" });
+  let v = await c.ver();
+  ok(v.corte.disponivel === 20, "a Parte 2 chegou mas ainda não foi cortada: não entra", v.corte.disponivel);
+  await c.chamar("POST", "/producao/P/parte-2", { status: "fazendo" });
+  await c.chamar("POST", "/producao/P/parte-2", { status: "pronto" });
+  v = await c.ver();
+  ok(v.corte.disponivel === 60, "cortada: disponível = 20 + 40", v.corte.disponivel);
+  ok((await c.enviar("Nice")).j.totalPecas === 60 && c.onde().costura === 70, "envia tudo", c.onde());
+}
+
+console.log("\n8) Parte enviada em fatias da Costura para a Revisão, com saldo ainda no Corte");
+{
+  const c = await cenario();
+  await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 10]));
+  const costura = await c.lista("costura");
+  const fatia = costura.cards.find((x) => x.fatia);
+  ok(fatia && costura.pecas === 10, "Costura mostra as 10", costura.cards);
+  const r = await c.chamar("POST", `/producao/P/${encodeURIComponent(fatia.parte)}`, { setor: "revisao", status: "aguardando" });
+  ok(r.s === 200, "as 10 seguem para a Revisão", r.j);
+  ok((await c.lista("revisao")).pecas === 10 && (await c.lista("corte")).pecas === 60, "Revisão 10, Corte 60", c.onde());
+  await c.enviar("Maria");
+  ok(c.onde().costura === 60 && c.onde().revisao === 10 && !c.onde().corte, "o resto vai à Costura; as 10 não voltam nem contam de novo", c.onde());
+}
+
+console.log("\n9) Romaneio duplicado");
+{
+  const c = await cenario();
+  const [a, b] = await Promise.all([c.enviar("Nice"), c.enviar("Maria")]);
+  ok([a.s, b.s].sort().join() === "200,409", "dois envios ao mesmo tempo: só um passa", [a, b].map((x) => [x.s, x.j.msg]));
+  ok(c.roms().length === 1 && c.onde().costura === 70, "um romaneio, 70 peças (não 140)", c.onde());
+  const d = await c.enviar("Nice");
+  ok(d.s === 409 && c.roms().length === 1 && c.onde().costura === 70, "repetir depois: recusado", d.j);
+}
+
+console.log("\n10) Falha no meio da confirmação");
+{
+  const c = await cenario();
+  c.db.exec("CREATE TRIGGER falha BEFORE INSERT ON producao_eventos WHEN NEW.setor='costura' AND NEW.parte='parte-2' BEGIN SELECT RAISE(ABORT, 'queda simulada'); END");
+  const r = await c.enviar("Nice");
+  ok(r.s >= 400, "o envio falha", r.s);
+  ok(c.roms().length === 0 && c.onde().corte === 70 && !c.onde().costura && c.todos("SELECT * FROM romaneio_linhas").length === 0 && c.todos("SELECT * FROM producao_envios").length === 0, "NADA foi gravado: sem romaneio, 70 no Corte", c.onde());
+  c.db.exec("DROP TRIGGER falha");
+  ok((await c.enviar("Nice")).s === 200 && c.onde().costura === 70, "tentando de novo, funciona");
+}
+
+console.log("\n11) Proteções");
+{
+  const c = await cenario();
+  ok((await c.enviar("")).s === 400, "sem costureira: recusado");
+  const pv = await c.enviar("Nice", undefined, { registrar: false });
+  ok(pv.s === 200 && c.roms().length === 0 && c.onde().corte === 70, "visualizar/imprimir não grava nem movimenta");
+  const x = await c.itens(["ALFA", "Peseira", 11]);
+  ok((await c.enviar("Nice", x)).s === 409 && c.onde().corte === 70, "mais do que há na linha: recusado");
+  c.db.exec("UPDATE producao SET bloqueado=1 WHERE parte='parte-2'");
+  ok((await c.enviar("Nice")).s === 423 && c.onde().corte === 70, "parte retida no PCP: nada anda");
+}
+
+console.log("\n12) Pedido já preso (romaneio antigo cobre as duas partes, só uma saiu) — situação do C1014");
+{
+  const c = await cenario();
+  c.db.prepare("INSERT INTO romaneios_costura (pedido_id,numero,cliente,total_pecas,total_valor,data_saida,servicos) VALUES ('P','C2000','Cliente Teste',70,?, '2026-12-10','[]')").run(VALOR_TUDO);
+  await c.chamar("POST", "/producao/P/parte-1", { setor: "costura", status: "fazendo", operador: "Nice" });
+  const v = await c.ver();
+  ok(v.corte.disponivel === 40 && v.corte.noRomaneio?.pecas === 40, "avisa que as 40 já constam no romaneio", v.corte.noRomaneio);
+  const r = await c.enviar("Nice");
+  ok(r.s === 200 && r.j.semNovoRomaneio, "envia sem criar outro romaneio", r.j);
+  const roms = c.roms();
+  ok(roms.length === 1 && roms[0].total_valor === VALOR_TUDO && roms[0].costureira === "Nice", "mesmo romaneio, mesmo valor, costureira preenchida", roms);
+  ok(c.onde().costura === 70 && (await c.lista("corte")).cartoes === 0, "saiu do Corte", c.onde());
+}
+
+console.log("\n13) Costureira devolve ao Corte: reenviar não cria pagamento em dobro");
+{
+  const c = await cenario();
+  await c.enviar("Nice");
+  for (const n of [1, 2]) await c.chamar("POST", `/producao/P/parte-${n}`, { setor: "corte", status: "pronto" });
+  const v = await c.ver();
+  ok(v.corte.disponivel === 70 && v.corte.noRomaneio?.pecas === 70, "voltou: 70 no Corte, já constam no romaneio", v.corte);
+  ok((await c.enviar("Nice")).s === 200 && c.roms().length === 1 && c.onde().costura === 70, "reenvia sob o mesmo romaneio", c.onde());
+}
+
+rmSync(dir, { recursive: true, force: true });
+console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
+process.exit(falhas ? 1 : 0);

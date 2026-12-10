@@ -246,9 +246,8 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [entradaPed, setEntradaPed] = useState<CardProducao | null>(null);
   const [liberarCard, setLiberarCard] = useState<CardProducao | null>(null); // PCP: pedido a liberar
   const [wppCfg, setWppCfg] = useState(false); // Separação: cadastrar número do WhatsApp de estoque
-  const [romaneioCorte, setRomaneioCorte] = useState<CardProducao | null>(null); // Corte: gerar romaneio
+  const [romaneioCorte, setRomaneioCorte] = useState<{ card: CardProducao; parcial: boolean } | null>(null); // Corte: enviar p/ costura (romaneio + movimentação)
   const [pausaCard, setPausaCard] = useState<CardProducao | null>(null); // pedido a pausar (abre a janela de motivo)
-  const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
   // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
   const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque") && !!cfg.painel;
@@ -538,8 +537,8 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? (podeVisualNovo && visualNovo
-                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onRecarregar={recarregar} />
-                : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />)
+                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={(c, parcial) => setRomaneioCorte({ card: c, parcial: !!parcial })} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onRecarregar={recarregar} />
+                : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={(c, parcial) => setRomaneioCorte({ card: c, parcial: !!parcial })} />)
             : cfg.setor === "costura"
               ? <PainelCosturaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
               : cfg.setor === "revisao"
@@ -612,22 +611,10 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       {romaneioCorte && (
         <RomaneioModal
           tipo="costura"
-          pedido={cardParaRomaneio(romaneioCorte)}
-          onFechar={() => setRomaneioCorte(null)}
-          onGerado={(costureira) => { const c = romaneioCorte; setRomaneioCorte(null); if (c) setEnviarCostura({ card: c, costureira: costureira || "" }); }}
-        />
-      )}
-
-      {enviarCostura && (
-        <EnviarCosturaModal
-          card={enviarCostura.card}
-          costureira={enviarCostura.costureira}
-          onFechar={() => setEnviarCostura(null)}
-          onEnviar={(costureira) => {
-            const destino = destinoDe(enviarCostura.card) || "costura";
-            mudarGrupo([enviarCostura.card], { setor: destino, status: "fazendo", operador: costureira });
-            setEnviarCostura(null);
-          }}
+          parcial={romaneioCorte.parcial}
+          pedido={cardParaRomaneio(romaneioCorte.card)}
+          onFechar={() => { setRomaneioCorte(null); recarregar(); }}
+          onGerado={() => { setRomaneioCorte(null); recarregar(); }}
         />
       )}
 
@@ -893,7 +880,7 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
   cards: CardProducao[];
   onAbrir: (c: CardProducao) => void;
   onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onRomaneio: (c: CardProducao) => void;
+  onRomaneio: (c: CardProducao, parcial?: boolean) => void;
 }) {
   const hoje = new Date().toISOString().slice(0, 10);
   const prazoDe = (c: CardProducao) => c.data_entrega || null;
@@ -957,7 +944,7 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
         <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
         <span className="tecn-act">
           {modo === "cortados"
-            ? (podeAcao("enviar") && <button className="tecn-btn rom" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={(e) => { e.stopPropagation(); onRomaneio(c); }}>🧾 Gerar romaneio</button>)
+            ? (podeAcao("enviar") && <button className="tecn-btn rom" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={(e) => { e.stopPropagation(); onRomaneio(c); }}>Enviar</button>)
             : prod
               ? (podeAcao("finalizar") && <button className="tecn-btn fim" onClick={(e) => { e.stopPropagation(); onAcao([c], "finalizar"); }}>✓ Finalizar</button>)
               : (podeAcao("fazer") && <button className="tecn-btn ini" onClick={(e) => { e.stopPropagation(); onAcao([c], "fazer"); }}>▶ Cortar</button>)}
@@ -2539,47 +2526,6 @@ function HistoricoModal({
 // Depois de gerar o romaneio no Corte: pergunta se envia p/ a Costura e para QUAL costureira
 // (já vem pré-selecionada a que recebeu o romaneio). "Agora não" mantém no Corte (o romaneio já foi
 // gerado e linkado ao pedido de qualquer jeito).
-function EnviarCosturaModal({ card, costureira, onFechar, onEnviar }: {
-  card: CardProducao; costureira: string; onFechar: () => void; onEnviar: (costureira: string) => void;
-}) {
-  const [pessoas, setPessoas] = useState<string[]>([]);
-  const [sel, setSel] = useState(costureira || "");
-  const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
-  useEffect(() => {
-    api.listarPrestadores()
-      .then((l) => setPessoas(l.filter((x) => (x.servico || "") === "costura" && Number(x.ativo ?? 1) !== 0).map((x) => x.nome)))
-      .catch(() => {});
-  }, []);
-  // Garante que a costureira do romaneio apareça na lista mesmo se o cadastro não retornar.
-  const lista = sel && !pessoas.includes(sel) ? [sel, ...pessoas] : pessoas;
-  return (
-    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-        <div className="ds-pw-t">
-          <span className="ds-pw-tt">Enviar para a Costura — {num}</span>
-          <button className="ds-pw-x" title="fechar" onClick={onFechar}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
-          </button>
-        </div>
-        <div className="ds-pw-sub">Romaneio gerado · <b>{num}</b> · {card.cliente_nome || "—"}</div>
-        <div className="ds-pw-b">
-          <div className="ds-field">
-            <label>Costureira que recebe</label>
-            <select value={sel} onChange={(e) => setSel(e.target.value)}>
-              <option value="">— escolher costureira —</option>
-              {lista.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="ds-df">
-          <button className="ds-btn ds-sec" onClick={onFechar}>Agora não</button>
-          <button className="ds-btn ds-pri" disabled={!sel} onClick={() => onEnviar(sel)}>Enviar para a Costura</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // Cadastro do número de WhatsApp que recebe o aviso automático de entrada no estoque.
 function WppEstoqueModal({ onFechar }: { onFechar: () => void }) {
   const [numeros, setNumeros] = useState<string[]>([""]);
