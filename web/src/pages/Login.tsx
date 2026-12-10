@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { setUser, primeiraPagina } from "../auth";
 import { Logo } from "../components/Logo";
+import { chamar, equipamentoAtivo, type Pessoa } from "../acesso";
 
 export function Login() {
   const [usuario, setUsuario] = useState("");
@@ -20,8 +21,17 @@ export function Login() {
   const [digitando, setDigitando] = useState(false); // "Outro" → volta ao login digitando usuário
   const nav = useNavigate();
 
+  const eq = equipamentoAtivo();
+  const [comPin, setComPin] = useState<string[]>([]);
+  const numerica = comPin.includes(usuario.trim().toLowerCase());
+
   // Ao abrir, lê o setor do computador e busca os nomes daquele setor.
   useEffect(() => {
+    // Equipamento cadastrado: os nomes vêm do servidor (o setor dele primeiro).
+    if (eq) {
+      chamar("/api/acesso/pessoas").then((r) => { if (Array.isArray(r.j)) { const l = r.j as unknown as Pessoa[]; setPessoas(l); setComPin(l.filter((p) => p.tem_pin).map((p) => p.usuario)); } }).catch(() => {});
+      return;
+    }
     let setor = "";
     try { setor = localStorage.getItem("bt_chat_setor") || ""; } catch { /* ok */ }
     if (!setor) return;
@@ -62,7 +72,7 @@ export function Login() {
   async function criar(e: React.FormEvent) {
     e.preventDefault();
     setErro("");
-    if (novaSenha.length < 8) return setErro("A senha precisa ter pelo menos 8 caracteres.");
+    if (eq && /^[0-9]+$/.test(novaSenha) ? novaSenha.length < 2 : novaSenha.length < 8) return setErro(eq ? "Use pelo menos 2 números (ou 8 caracteres)." : "A senha precisa ter pelo menos 8 caracteres.");
     if (novaSenha !== confirma) return setErro("As senhas não são iguais.");
     setCarregando(true);
     try {
@@ -80,24 +90,22 @@ export function Login() {
     }
   }
 
+  const primeiro = pessoas.filter((x) => escolhido && x.nome.split(" ")[0] === escolhido.nome.split(" ")[0]).length > 1;
+
   if (modo === "criar") {
     return (
-      <div className="login-bg">
-        <form className="login-card" onSubmit={criar}>
-          <div className="login-logo"><Logo h={34} color="#1e293b" /></div>
-          <h1>Criar sua senha</h1>
-          <p className="muted">Bem-vindo{nome ? `, ${nome}` : ""}! Este é seu primeiro acesso — crie uma senha só sua.</p>
-          <label>Usuário</label>
-          <input value={usuario} disabled />
-          <label>Nova senha</label>
-          <input type="password" autoFocus value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} placeholder="mínimo 4 caracteres" />
-          <label>Confirmar senha</label>
-          <input type="password" value={confirma} onChange={(e) => setConfirma(e.target.value)} placeholder="repita a senha" />
-          {erro && <div className="login-erro">{erro}</div>}
-          <button className="btn btn-primary" disabled={carregando}>{carregando ? "Criando…" : "Criar senha e entrar"}</button>
-          <button type="button" className="btn" style={{ marginTop: 8 }} onClick={() => { setModo("login"); setErro(""); }}>Voltar</button>
-        </form>
-      </div>
+      <Moldura titulo="Criar sua senha" texto={`Bem-vindo${nome ? `, ${nome}` : ""}! Este é o seu primeiro acesso: crie uma senha só sua.`} onEnviar={criar}>
+        <div className="ds-pw-b ds-acesso-campos">
+          <div className="ds-field"><label>Usuário</label><input value={usuario} disabled /></div>
+          <div className="ds-field"><label>Nova senha</label><input type="password" autoFocus value={novaSenha} onChange={(e) => setNovaSenha(e.target.value)} placeholder={eq ? "2 números ou mais" : "mínimo 8 caracteres"} /></div>
+          <div className="ds-field"><label>Confirmar senha</label><input type="password" value={confirma} onChange={(e) => setConfirma(e.target.value)} placeholder="repita a senha" /></div>
+          {erro && <div className="ds-pw-erro">{erro}</div>}
+        </div>
+        <div className="ds-df">
+          <button type="button" className="ds-btn ds-sec" onClick={() => { setModo("login"); setErro(""); }}>Voltar</button>
+          <button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Criando…" : "Criar senha e entrar"}</button>
+        </div>
+      </Moldura>
     );
   }
 
@@ -106,61 +114,57 @@ export function Login() {
 
   if (mostrarNomes && !escolhido) {
     return (
-      <div className="login-bg">
-        <div className="login-card">
-          <div className="login-logo"><Logo h={34} color="#1e293b" /></div>
-          <h1>Quem é você?</h1>
-          <p className="muted">Toque no seu nome para entrar.</p>
-          <div className="login-nomes">
-            {pessoas.map((p) => (
-              <button key={p.usuario} type="button" className="login-nome" onClick={() => escolher(p)}>
-                <span className="login-nome-ini">{(p.nome || "?").slice(0, 1).toUpperCase()}</span>
-                <span>{p.nome}</span>
-              </button>
-            ))}
+      <Moldura titulo="Quem é você?" texto="Toque no seu nome para entrar." onEnviar={(e) => e.preventDefault()}>
+        <div className="ds-pw-b ds-acesso-campos">
+          <div className="ds-acesso-nomes">
+            {pessoas.map((p) => <button key={p.usuario} type="button" className="ds-pw-op" onClick={() => escolher(p)}>{p.nome}</button>)}
           </div>
-          <button type="button" className="login-outro" onClick={() => { setDigitando(true); setUsuario(""); }}>Não está na lista? Entrar digitando o usuário</button>
-          <button type="button" className="login-outro" onClick={() => { try { localStorage.removeItem("bt_chat_setor"); } catch { /* ok */ } setPessoas([]); setUsuario(""); setErro(""); }}>Este computador não é deste setor? Tirar o setor deste computador</button>
+          <button type="button" className="ds-acesso-link" onClick={() => { setDigitando(true); setUsuario(""); }}>Não está na lista? Entrar digitando o usuário</button>
+          {!eq && <button type="button" className="ds-acesso-link" onClick={() => { try { localStorage.removeItem("bt_chat_setor"); } catch { /* ok */ } setPessoas([]); setUsuario(""); setErro(""); }}>Este computador não é deste setor? Tirar o setor</button>}
         </div>
-      </div>
+      </Moldura>
     );
   }
 
   if (mostrarNomes && escolhido) {
     return (
-      <div className="login-bg">
-        <form className="login-card" onSubmit={entrar}>
-          <div className="login-logo"><Logo h={34} color="#1e293b" /></div>
-          <h1>Olá, {pessoas.filter((x) => x.nome.split(" ")[0] === escolhido.nome.split(" ")[0]).length > 1 ? escolhido.nome : escolhido.nome.split(" ")[0]}!</h1>
-          <p className="muted">Digite a sua senha para entrar.</p>
-          <label>Senha</label>
-          <input type="password" autoFocus value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••"
-            autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} />
-          {erro && <div className="login-erro">{erro}</div>}
-          <button className="btn btn-primary" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button>
-          <button type="button" className="login-outro" onClick={() => { setEscolhido(null); setUsuario(""); setSenha(""); setErro(""); }}>‹ Não sou eu / escolher outro nome</button>
-        </form>
-      </div>
+      <Moldura titulo="Entrar" texto={`Olá, ${primeiro ? escolhido.nome : escolhido.nome.split(" ")[0]}! Digite a sua senha.`} onEnviar={entrar}>
+        <div className="ds-pw-b ds-acesso-campos">
+          <div className="ds-field"><label>Senha</label><input type="password" inputMode={numerica ? "numeric" : "text"} autoFocus value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••" autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} /></div>
+          {erro && <div className="ds-pw-erro">{erro}</div>}
+        </div>
+        <div className="ds-df">
+          <button type="button" className="ds-btn ds-sec" onClick={() => { setEscolhido(null); setUsuario(""); setSenha(""); setErro(""); }}>Outro nome</button>
+          <button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button>
+        </div>
+      </Moldura>
     );
   }
 
   // Login padrão: digitar usuário + senha (PC sem setor definido, ou escolheu "Outro").
   return (
-    <div className="login-bg">
-      <form className="login-card" onSubmit={entrar}>
-        <div className="login-logo"><Logo h={34} color="#1e293b" /></div>
-        <h1>Entrar</h1>
-        <p className="muted">Acesse com seu usuário e senha.</p>
-        <label>Usuário</label>
-        <input autoFocus value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="ex.: maria"
-          autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} />
-        <label>Senha</label>
-        <input type="password" value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••"
-          autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} />
-        {erro && <div className="login-erro">{erro}</div>}
-        <button className="btn btn-primary" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button>
-        {pessoas.length > 0 && <button type="button" className="login-outro" onClick={() => { setDigitando(false); setEscolhido(null); setErro(""); }}>‹ Ver os nomes do setor</button>}
-        <p className="muted" style={{ fontSize: 12, marginTop: 12, textAlign: "center" }}>Primeiro acesso? Digite seu usuário e clique em Entrar — o sistema pede para você criar a senha.</p>
+    <Moldura titulo="Entrar" texto="Acesse com seu usuário e senha." onEnviar={entrar}>
+      <div className="ds-pw-b ds-acesso-campos">
+        <div className="ds-field"><label>Usuário</label><input autoFocus value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="ex.: maria" autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} /></div>
+        <div className="ds-field"><label>Senha</label><input type="password" inputMode={numerica ? "numeric" : "text"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••" autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} /></div>
+        {erro && <div className="ds-pw-erro">{erro}</div>}
+        {pessoas.length > 0 && <button type="button" className="ds-acesso-link" onClick={() => { setDigitando(false); setEscolhido(null); setErro(""); }}>Ver os nomes do setor</button>}
+        <div className="ds-pw-hint">Primeiro acesso? Digite o usuário e clique em Entrar para criar a senha.</div>
+      </div>
+      <div className="ds-df"><button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button></div>
+    </Moldura>
+  );
+}
+
+// Mesma janela padrão do sistema (barra azul-marinho), centralizada na tela de entrada.
+function Moldura({ titulo, texto, onEnviar, children }: { titulo: string; texto: string; onEnviar: (e: React.FormEvent) => void; children: React.ReactNode }) {
+  return (
+    <div className="ds-acesso-entrada">
+      <Logo h={34} color="var(--ds-navy)" />
+      <form className="ds-pw ds-acesso" onSubmit={onEnviar}>
+        <div className="ds-pw-t"><span className="ds-pw-tt">{titulo}</span></div>
+        <div className="ds-pw-sub">{texto}</div>
+        {children}
       </form>
     </div>
   );

@@ -77,6 +77,8 @@ export interface PermsUsuario {
 
 // Carrega, do banco, as permissões finas de um usuário.
 export async function permissoesDoUsuario(env: Env, usuarioId: string): Promise<PermsUsuario> {
+  // Terminal coletivo: não tem função nenhuma (só consulta). Quem opera confirma com o próprio usuário.
+  if (usuarioId.startsWith("term:")) return { configurado: true, funcoes: new Set<string>(), setores: new Map(), setorPrincipal: null };
   const [meta, fns, sts] = await Promise.all([
     env.DB.prepare("SELECT COALESCE(perm_configurado,0) AS pc, setor_principal FROM usuarios WHERE id=?")
       .bind(usuarioId).first<{ pc: number; setor_principal: string | null }>().catch(() => null),

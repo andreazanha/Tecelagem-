@@ -1,3 +1,4 @@
+import { confereNumerica } from "../acesso";
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
@@ -1080,7 +1081,7 @@ pedidos.post("/:id/liberar", async (c) => {
     if (guardada.trim()) {
       const chave = "liberar:" + quem.id;
       if (await loginBloqueado(c.env, chave)) return c.json({ ok: false, error: "muitas_tentativas" }, 429);
-      const certa = !!senha && (ehHash(guardada) ? await conferirSenha(senha, guardada) : guardada.trim() === senha);
+      const certa = !!senha && ((ehHash(guardada) ? await conferirSenha(senha, guardada) : guardada.trim() === senha) || (await confereNumerica(c.env, c, quem.id, senha)));
       if (!certa) { await loginRegistrarFalha(c.env, chave); return c.json({ ok: false, error: "senha_incorreta" }, 401); }
       await loginLimpar(c.env, chave);
     }

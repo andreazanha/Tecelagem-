@@ -1,3 +1,6 @@
+import { iniciarAcesso } from "./acesso";
+import { AcessoJanelas } from "./ds/Acesso";
+import { Equipamentos } from "./pages/Equipamentos";
 import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
@@ -202,15 +205,25 @@ function TituloRota() {
 instalarSubstitutoDoAlert();
 iniciarTabelasEmLista(); // no celular, tabelas do DS viram lista de cartões (automático)
 iniciarViewportVars(); // mede a área visível (teclado aberto) para as janelas em tela cheia no celular
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// Trocou o usuário: redesenha as telas com as permissões novas, sem recarregar o sistema.
+function TrocaDeUsuario({ children }: { children: React.ReactNode }) {
+  const [vez, setVez] = React.useState(0);
+  React.useEffect(() => { const f = () => setVez((v) => v + 1); window.addEventListener("bt:usuario", f); return () => window.removeEventListener("bt:usuario", f); }, []);
+  return <React.Fragment key={vez}>{children}</React.Fragment>;
+}
+
+// Antes de desenhar, o sistema pergunta ao servidor que aparelho é este (no máximo 4 s de espera).
+const raiz = ReactDOM.createRoot(document.getElementById("root")!);
+Promise.race([iniciarAcesso(), new Promise((r) => setTimeout(r, 4000))]).finally(() => raiz.render(
   <React.StrictMode>
     <BrowserRouter>
       <DialogHost />
       <SessaoInativa />
+      <AcessoJanelas />
       <Screensaver />
       <SalvarRota />
       <TituloRota />
-      <Routes>
+      <TrocaDeUsuario><Routes>
         <Route path="/dashboard" element={<Protegido page="tv-dashboard"><TVFrame><Dashboard /></TVFrame></Protegido>} />
         <Route path="/tv/tecelagem" element={<Protegido page="tv-tecelagem"><TVFrame><TvTecelagem /></TVFrame></Protegido>} />
         <Route path="/tv/costura" element={<Protegido page="tv-costura"><TVFrame><TvCostura /></TVFrame></Protegido>} />
@@ -267,6 +280,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/acessos-loja" element={<Protegido admin><AcessosLoja /></Protegido>} />
           <Route path="/simulador-loja-tela" element={<Protegido admin><SimuladorLoja /></Protegido>} />
           <Route path="/acessos" element={<Protegido admin><Acessos /></Protegido>} />
+          <Route path="/equipamentos" element={<Protegido admin><Equipamentos /></Protegido>} />
           <Route path="/ia-acessos" element={<Protegido admin><IaAcessos /></Protegido>} />
           <Route path="/producao" element={<Protegido page="producao"><Producao /></Protegido>} />
           <Route path="/controle-tecelagem" element={<Protegido admin><ControleTecelagem /></Protegido>} />
@@ -292,7 +306,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/todos-pedidos" element={<Protegido page="todos-pedidos"><TodosPedidos /></Protegido>} />
           <Route path="/ficha-programa" element={<Protegido page="producao"><FichaPrograma /></Protegido>} />
         </Route>
-      </Routes>
+      </Routes></TrocaDeUsuario>
     </BrowserRouter>
   </React.StrictMode>
-);
+));

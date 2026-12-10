@@ -1088,3 +1088,34 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .et-g2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; } .et-comp-alerta{ margin-top:4px; font-weight:600; }
 .ev-aviso{ background:#fff; cursor:pointer; font-family:inherit; }
 .ev-avlista{ margin:0 12px 6px; border:1px solid var(--ds-line); border-radius:6px; background:#fff; padding:6px 10px; font-size:12.5px; display:flex; flex-direction:column; gap:3px; max-height:110px; overflow:auto; } .ev-avlista .av-erro b{ color:var(--ds-red,#b91c1c); } .ev-avlista .av-aviso b{ color:var(--ds-orange,#b45309); }
+
+/* ── Acesso por equipamento (janelas e tela do Master) ─────────────────── */
+.ds-pw.ds-acesso{ max-height:94vh; overflow:auto; }
+.ds-pw-b.ds-acesso-campos{ display:grid; gap:12px; }
+.ds-pw-b.ds-acesso-campos .ds-field{ margin:0; }
+.ds-acesso .ds-pw-erro{ margin:0; }
+.ds-acesso-campos .ds-field input, .ds-acesso-campos .ds-field select{ height:42px; font-size:16px; }
+.ds-acesso .ds-df .ds-btn{ height:40px; min-width:112px; }
+.ds-acesso-link{ background:none; border:0; padding:4px 0; font:inherit; font-size:13px; font-weight:600; color:var(--ds-teal-ink); cursor:pointer; justify-self:start; }
+.ds-acesso-nomes{ display:grid; gap:8px; max-height:44vh; overflow:auto; }
+.ds-acesso-entrada{ position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; background:var(--ds-raised); padding:16px; overflow:auto; }
+.ds-acesso-entrada .ds-pw{ width:400px; flex:0 0 auto; }
+.ds-acesso-fundo .ds-dlg-bg{ background:var(--ds-navy); z-index:290; }
+.ds-acesso-pagina{ max-width:1200px; margin:0 auto; }
+.ds-acesso-pagina .ds-pagehd{ justify-content:space-between; flex-wrap:wrap; }
+.ds-acesso-marca{ text-transform:none; letter-spacing:0; margin:0; display:inline-flex; align-items:center; gap:8px; font-size:13.5px; font-weight:600; color:var(--ds-ink-2); cursor:pointer; }
+.ds-acesso-marca input{ width:18px; height:18px; accent-color:var(--ds-teal); }
+.ds-acesso-linha{ display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; padding:14px 16px; }
+.ds-acesso-linha .ds-field{ flex:1 1 180px; }
+.ds-acesso-linha .ds-btn{ height:36px; }
+.ds-acesso-tab table{ width:100%; border-collapse:collapse; font-size:13px; background:var(--ds-surface); }
+.ds-acesso-tab th{ text-align:left; padding:9px 12px; background:var(--ds-raised); color:var(--ds-muted); font-size:12px; }
+.ds-acesso-tab td{ padding:8px 12px; border-top:1px solid var(--ds-line); vertical-align:middle; overflow-wrap:anywhere; }
+.ds-acesso-tab tbody tr:nth-child(even){ background:var(--ds-raised); }
+.ds-acesso-tab select{ height:32px; padding:0 8px; margin:0; font-size:13px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:#fff; font:inherit; max-width:100%; }
+@media (max-width:800px){
+  .ds-acesso-tab thead{ display:none; }
+  .ds-acesso-tab tr{ display:block; padding:8px 0; border-top:1px solid var(--ds-line); }
+  .ds-acesso-tab td{ display:flex; justify-content:space-between; gap:12px; border:0; padding:4px 12px; }
+  .ds-acesso-tab td::before{ content:attr(data-r); color:var(--ds-muted); font-weight:600; font-size:12px; }
+}

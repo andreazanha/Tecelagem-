@@ -4,6 +4,8 @@ import { pedidos } from "./routes/pedidos";
 import { trocarItem } from "./routes/trocar-item";
 import { clientes } from "./routes/clientes";
 import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, operadores, usuarios } from "./routes/catalogo";
+import { acesso } from "./routes/acesso";
+import { guardaDeAcesso, anotarOperacao } from "./acesso-guard";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
@@ -131,6 +133,8 @@ app.use("/api/*", cors({
 function rotaPublica(path: string): boolean {
   // Tela de login (equipe) e saúde do serviço.
   if (path === "/api/health") return true;
+  // Acesso: dados do aparelho, confirmação por operação e desbloqueio (cada um confere o que precisa).
+  if (path === "/api/acesso/equipamento" || path === "/api/acesso/autorizar" || path === "/api/acesso/desbloquear" || path === "/api/acesso/pessoas") return true;
   if (path === "/api/usuarios/login" || path === "/api/usuarios/definir-senha" || path === "/api/usuarios/por-setor" || path === "/api/usuarios/logout") return true;
   // Notificações push (service worker / navegador).
   if (path === "/api/push/public-key" || path === "/api/push/subscribe" || path === "/api/push/unsubscribe") return true;
@@ -165,6 +169,8 @@ app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();           // preflight do CORS
   const url = new URL(c.req.url);
   if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
+  const parar = await guardaDeAcesso(c);                   // equipamento: bloqueio de tela e confirmação por operação
+  if (parar) return parar;
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
   // TELA × API: quem NÃO tem a tela liberada em Acessos não puxa os dados dela pelo servidor (antes só o navegador escondia).
@@ -180,6 +186,7 @@ app.use("/api/*", async (c, next) => {
   // Usuário IA: política + aprovação + duplicidade + auditoria ANTES de qualquer rota (src/ia.ts).
   if (u.ia) return guardaIA(c, u.id, next);
   await next();
+  await anotarOperacao(c, u);
   // Imagens/PDFs em <img src>/<a href> não mandam header Authorization. Então, quando a chamada
   // vem autenticada pelo header (Bearer/X-Auth-Token) e ainda NÃO tem o cookie de sessão, gravamos
   // o cookie (HttpOnly) — aí as próximas requisições de imagem/arquivo carregam com a sessão.
@@ -209,6 +216,7 @@ app.route("/api/prestadores", prestadores);
 app.route("/api/costura", costura);
 app.route("/api/operadores", operadores);
 app.route("/api/usuarios", usuarios);
+app.route("/api/acesso", acesso);
 app.route("/api/setores", setores);
 app.route("/api/producao", producao);
 app.route("/api/pausas", pausas);
