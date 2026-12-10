@@ -103,10 +103,29 @@ Com a regra acima aparece liberado (peseira `KT1076-P` e capa `KT1076-C` têm a 
 | Rotas chamadas pela tela e menus | — | Todas existem | roteiros da auditoria por setor |
 | Reposição: PC duplicado, exclusão, lançamento em dobro | Confirmados | Já estão no PR 498 (outra sessão); não repetidos aqui | — |
 
-### Pendente (não verificado ou depende de decisão)
+## Relatório por setor (10/12, rodada final)
 
-- Do relatório por setor, **não reconferidos**: Parte 1 + Parte 2 presas na Revisão; "Defeito" não volta à costureira; TV mostrando 0; janela antiga do cartão; Separação sem conseguir bipar; Reposição antiga dentro de Produtos; permissão de imprimir etiquetas; aprovação de compra sem tela; botões sempre recusados; caixinhas sem efeito; telas repetidas; KT como "Produção"; nome do PDF.
-- Transporte: quem só tem Transporte continua recusado (o servidor exige `expedicao.fase` ou `fiscal.*`). **Decisão do André.**
-- Envio parcial só por lote completo: pronto na branch `claude/lote-completo` (outra sessão), não publicado.
-- Peseira x manta ainda sai pela largura quando o nome do componente não diz o tipo. **Decisão do André.**
-- Se o Syntech aceita um item numa cor que o componente não cadastra: não verificado.
+O PR 494 agora **contém o PR 498** (reposição e estoque sem duplicidade): publicar o 494 publica os dois. Onde os dois corrigiam a mesma coisa ficou uma regra só. A tabela acima ("não repetidos aqui") é anterior a essa junção.
+
+| Setor | Testado | Corrigido | Situação | Pendente |
+|---|---|---|---|---|
+| Revisão (Parte 1 e 2) | Pela tela e no banco: Parte 1 fica "Revisada, espera a outra parte"; ao enviar a Parte 2 as duas vão para a Expedição | Regra no servidor (PR 498); a parte revisada continua visível na lista | Aprovado | — |
+| Costura (defeito) | Pela tela e no banco: C1012 voltou para a costureira que fez | "Defeito" devolve a peça e a Costura mostra "Voltou com defeito" | Aprovado | — |
+| Separação | Pela tela: etiqueta não lançada, cor errada e repetida recusadas; certa aceita; sem "liberar sem bipar" quando a etiqueta é exigida | Quem tem a tela consegue bipar | Aprovado no banco de teste | Ligar as duas proteções na produção (abaixo) |
+| Impressão de etiquetas | Pela tela: antes da saída, 0 etiquetas dos kits; depois de separar 1 kit, só as 3 peças dele | Peça de kit ainda no estoque fica de fora | Aprovado | — |
+| Transporte | Pela tela, com usuário só de Transporte: envio para a Braspress conferido no banco | Permissão (não volta fase, NF nem frete) e lista de transportadoras que abria escondida | Aprovado | — |
+| Permissões | Testes de acesso e usuários de teste | Função de imprimir etiquetas funciona sozinha; salvar usuário não apaga as telas | Aprovado nos pontos testados | Permissões de cada funcionário real **não foram lidas**; aprovação de compra sem tela, botões sempre recusados e caixinhas sem efeito não reconferidos |
+| Nomes, cores, medidas | Testes permanentes e etiquetas dos 88 pedidos da cópia | Regra única (rodadas anteriores) | Parcial | Catálogo, PDFs e romaneios não conferidos visualmente nesta rodada; peseira x manta pela largura (**decisão do André**) |
+| Rastreabilidade | Cópia dos dados: sem código de peça repetido, toda bipagem com nome | — | Parcial | O registro "pronto" de Tecelagem e Passadoria não guarda o nome (ele está no "fazendo"); o C1014 foi da Costura direto à Expedição, sem registro de Revisão (causa não verificada) |
+| Syntech | Testes da ponte e do servidor (simulados); nada gravado no Syntech | PR 498 | Aprovado em teste | — |
+| Outros | — | — | Não reconferido | TV mostrando 0, janela antiga do cartão, Reposição antiga em Produtos, telas repetidas, KT como "Produção", nome do PDF |
+
+**Bateria final:** tipos, build e os 19 `scripts/teste-*.mjs` passaram.
+
+### Proteções desligadas na produção (não alteradas)
+- "Exigir etiqueta do estoque": nunca foi ligada (nasce desligada). Liga-se na janela da Separação, como administrador. Antes, o estoque físico precisa ter etiquetas BT lançadas, senão a separação trava.
+- Bipagem obrigatória da Separação: gravada como desligada em 09/12.
+
+### Pendente de outras frentes
+- `claude/lote-completo` (envio por lote) mexe na Revisão e na Costura: precisa ser atualizada por cima deste PR, e a migração `0304_envio_origens.sql` repete o número da `0304_reposicao_sem_duplicar.sql`.
+- O webhook do WhatsApp só fecha depois de configurar `zapi_webhook_segredo` (PR 498).
