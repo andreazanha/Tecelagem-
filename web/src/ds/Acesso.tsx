@@ -36,13 +36,21 @@ function Senha({ valor, onChange, numerica, rotulo = "Senha", foco }: { valor: s
 }
 
 function EscolheUsuario({ pessoas, usuario, setUsuario }: { pessoas: Pessoa[]; usuario: string; setUsuario: (v: string) => void }) {
+  // A lista traz só quem é do setor deste aparelho; quem é de fora (ex.: Master) digita o usuário.
+  const [outro, setOutro] = useState(false);
+  const digitar = outro || (!!usuario && pessoas.length > 0 && !pessoas.some((p) => p.usuario === usuario));
   return (
     <div className="ds-field">
       <label>Usuário</label>
-      <select autoFocus value={usuario} onChange={(e) => setUsuario(e.target.value)}>
-        <option value="">Selecione o usuário</option>
-        {pessoas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nome}{p.master ? " (Master)" : ""}</option>)}
-      </select>
+      {digitar ? (
+        <input autoFocus value={usuario} onChange={(e) => setUsuario(e.target.value)} placeholder="digite o usuário" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      ) : (
+        <select autoFocus value={usuario} onChange={(e) => setUsuario(e.target.value)}>
+          <option value="">Selecione o usuário</option>
+          {pessoas.map((p) => <option key={p.usuario} value={p.usuario}>{p.nome}{p.master ? " (Master)" : ""}</option>)}
+        </select>
+      )}
+      <button type="button" className="ds-acesso-link" onClick={() => { setOutro(!digitar); setUsuario(""); }}>{digitar ? "Ver os nomes do setor" : "Não está na lista? Digitar o usuário"}</button>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { apagarCookieSessao } from "../sessao-cookie";
 import { hashSenha } from "../senha-hash";
 import { podeReutilizar } from "../acesso-guard";
 import { permissoesDoUsuario } from "../permissoes";
-import { MODOS, TELA_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
+import { MODOS, TELA_DO_SETOR, SQL_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
 
 export const acesso = new Hono<{ Bindings: Env }>();
 type C = Context<{ Bindings: Env }>;
@@ -49,14 +49,17 @@ acesso.get("/eu", async (c) => {
 });
 
 // Nomes para a janela de identificação: só em equipamento cadastrado ou com sessão.
+// Compartilhado ou terminal COM setor mostra SÓ quem é daquele setor. Individual (ou sem setor)
+// segue como sempre: todos, com os do setor principal primeiro.
 acesso.get("/pessoas", async (c) => {
   const eq = await equipamentoDe(c.env, c);
   if (!(eq && eq.ativo) && !(await usuarioLogado(c.env, c))) return c.json({ error: "nao_autenticado" }, 401);
   const { results } = await c.env.DB.prepare(
     `SELECT nome, usuario, admin, (pin_hash IS NOT NULL) AS tem_pin FROM usuarios
       WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 AND usuario <> 'setup'
-      ORDER BY (LOWER(COALESCE(setor_principal,'')) = ?) DESC, nome`
-  ).bind(eq?.setor || "").all<{ nome: string; usuario: string; admin: number; tem_pin: number }>();
+        AND (?2 = 0 OR ${SQL_DO_SETOR})
+      ORDER BY (LOWER(COALESCE(setor_principal,'')) = ?1) DESC, nome`
+  ).bind(eq?.setor || "", eq && eq.ativo && eq.modo !== "individual" && eq.setor ? 1 : 0).all<{ nome: string; usuario: string; admin: number; tem_pin: number }>();
   return c.json(results.map((u) => ({ nome: u.nome, usuario: u.usuario, master: !!u.admin, tem_pin: !!u.tem_pin })));
 });
 

@@ -314,3 +314,10 @@ Já no ar recentemente:
 - Cada peça física tem código próprio (`peca_codigo`). A **etiqueta de Expedição descreve o que está gravado no código** (`web/src/etiquetaCodigos.ts`); nunca atribuir código pela ordem da lista nem só por referência+cor.
 - Bipar só conta com o pedido **na fase Expedição**. Teste: `node scripts/teste-expedicao-bip.mjs`.
 - C1013 teve os códigos gerados antes da correção da ordem: migração 0301 ajustou o cadastro para a etiqueta já colada (antes/depois em `pedido_historico`).
+
+## Lista de nomes por setor no equipamento (10/12/2026)
+
+- Compartilhado ou terminal com setor mostra SÓ os usuários ativos do setor: setor principal OU setor marcado em Usuários e acessos (`SQL_DO_SETOR`, em `src/acesso.ts`). Vale no login, na troca e na confirmação.
+- Individual e equipamento sem setor seguem mostrando todos. Computador não cadastrado não mudou.
+- Quem é de fora (ex.: Master) usa "digitar o usuário", com senha e as permissões de sempre.
+- Teste: `node scripts/teste-equipamento-setor.mjs` (trava a publicação).
