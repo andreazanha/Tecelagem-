@@ -14,7 +14,7 @@ import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } f
 import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
 import { capacidades } from "../central-perm";
 import { registrar } from "../pedido-historico";
-import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
+import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao, liberarNaExpedicao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
@@ -667,7 +667,7 @@ integracao.post("/pendentes/:id/data-entrega", async (c) => {
 });
 
 // Config "pcp_popup_usuarios": lista de IDs (separados por vírgula) que DEVEM ver o pop-up
-// "Aprovar pedido no Syntech". VAZIA → mantém o padrão antigo (admin + usuários legados).
+// "Aprovar pedido no Syntech". VAZIA → quem é do setor Fiscal.
 async function idsPopupPcp(env: Env): Promise<Set<string>> {
   try {
     const row = await env.DB.prepare("SELECT valor FROM config WHERE chave='pcp_popup_usuarios' LIMIT 1").first<{ valor: string | null }>();
@@ -676,13 +676,11 @@ async function idsPopupPcp(env: Env): Promise<Set<string>> {
 }
 
 // Decide se ESTE usuário deve ver o pop-up do PCP. Com lista preenchida: só os escolhidos.
-// Lista vazia: padrão antigo (admin OU usuário ainda sem permissão fina configurada).
-async function usuarioVePopupPcp(env: Env, u: { id: string; admin?: boolean }): Promise<boolean> {
+// Lista vazia: só quem tem o Fiscal como setor.
+async function usuarioVePopupPcp(env: Env, u: { id: string }): Promise<boolean> {
   const alvo = await idsPopupPcp(env);
   if (alvo.size > 0) return alvo.has(u.id);
-  if (u.admin) return true;
-  const p = await permissoesDoUsuario(env, u.id);
-  return !p.configurado; // legado (ainda não configurado) continua vendo, como antes
+  return !!(await env.DB.prepare("SELECT 1 AS x FROM usuarios WHERE id=? AND setor_principal='fiscal'").bind(u.id).first());
 }
 
 // ETAPA 5 — POP-UP DO PCP: notificações de pedidos recém-chegados em "Para conferir" ainda não
@@ -697,7 +695,11 @@ integracao.get("/pcp-notificacoes", async (c) => {
   // SÓ AS PESSOAS ESCOLHIDAS (config "pcp_popup_usuarios") veem; vazio = padrão antigo.
   if (!(await usuarioVePopupPcp(c.env, u))) return c.json(vazio);
   const { results } = await c.env.DB.prepare(
-    "SELECT id, numero_erp, cliente_nome, vendedor, pecas, criado_em FROM pcp_notificacoes WHERE visto_em IS NULL ORDER BY criado_em DESC, rowid DESC LIMIT 20"
+    // Pedido do catálogo só avisa depois de FINALIZADO na Expedição (já no Fiscal). Os demais avisam ao chegar.
+    "SELECT id, numero_erp, cliente_nome, vendedor, pecas, criado_em FROM pcp_notificacoes n WHERE visto_em IS NULL AND NOT EXISTS (" +
+    "SELECT 1 FROM pedidos l WHERE l.canal='loja_b2b' AND l.producao_numero IS NOT NULL AND CAST(l.erp_numero AS REAL)=CAST(n.numero_erp AS REAL) AND NOT EXISTS (" +
+    "SELECT 1 FROM pedidos p JOIN expedicao e ON e.pedido_id=p.id AND e.fase IN ('fiscal','transporte') WHERE COALESCE(p.erp_integracao,0)=1 AND (p.numero_erp=l.producao_numero OR EXISTS (SELECT 1 FROM pedido_itens i WHERE i.pedido_id=p.id AND i.origem=l.producao_numero)))" +
+    ") ORDER BY criado_em DESC, rowid DESC LIMIT 20"
   ).all().catch(() => ({ results: [] as unknown[] }));
   return c.json({ agora: new Date().toISOString(), notificacoes: results || [] });
 });
@@ -4589,11 +4591,24 @@ integracao.post("/loja-pedidos/:id/liberar", async (c) => {
   const id = c.req.param("id");
   if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND COALESCE(idem,'') LIKE 'sim:%'").bind(id).first()) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai ao Syntech." }, 409);
   const eu = await usuarioLogado(c.env, c);
-  const emProd = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL").bind(id).first();
-  // pedido que está na produção vai ao Syntech sozinho (bipagem completa); fora disso, só um administrador força
-  if (emProd && !eu?.admin) return c.json({ error: "so_admin", msg: "Esse pedido vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 403);
-  if (emProd) await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status IN ('producao','erro')").bind(id).run();
-  await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  const ped = await c.env.DB.prepare("SELECT producao_numero AS num, COALESCE(reposicao,0) AS reposicao, cliente_cnpj FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ num: string | null; reposicao: number; cliente_cnpj: string | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.num) {
+    // Na produção: ninguém força. Só reavalia a conferência e envia se estiver 100% bipado na Expedição.
+    await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='producao', erp_sync_erro=NULL WHERE id=? AND erp_sync_status='erro' AND COALESCE(erp_liberado,0)=0").bind(id).run();
+    await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_sync_erro=NULL WHERE id=? AND erp_sync_status='erro' AND erp_liberado=1").bind(id).run();
+    const { results: partes } = await c.env.DB.prepare(
+      "SELECT id FROM pedidos x WHERE COALESCE(erp_integracao,0)=1 AND COALESCE(status,'')<>'excluido' AND (numero_erp=?1 OR EXISTS (SELECT 1 FROM pedido_itens i WHERE i.pedido_id=x.id AND i.origem=?1))"
+    ).bind(ped.num).all<{ id: string }>();
+    for (const x of partes || []) await liberarNaExpedicao(c.env, x.id);
+    const st = await c.env.DB.prepare("SELECT erp_sync_status AS s, erp_sync_erro AS e FROM pedidos WHERE id=?").bind(id).first<{ s: string; e: string | null }>();
+    if (st?.s !== "pendente" && st?.s !== "enviado") return c.json({ error: "falta_bipar", msg: st?.e || "Esse pedido só vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
+  } else {
+    // Fora da produção, só a baixa de estoque é liberada à mão. Venda passa primeiro por "Aprovar para produção".
+    if (Number(ped.reposicao) !== 1 && !(await ehDocDeBaixa(c.env, ped.cliente_cnpj))) return c.json({ error: "falta_bipar", msg: "Aprove o pedido para produção. Ele vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
+    await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  }
   await registrar(c.env, id, "liberado", "Envio ao Syntech liberado", eu?.nome || null);
   return c.json({ ok: true });
 });
@@ -4603,6 +4618,8 @@ integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
   if (!kr.cap.reenviar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para reenviar ao Syntech." }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ forcar?: boolean }>().catch(() => ({} as { forcar?: boolean }));
+  const semBipar = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL AND COALESCE(erp_liberado,0)=0").bind(id).first();
+  if (semBipar) return c.json({ error: "falta_bipar", msg: "Esse pedido só vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
   if (b.forcar) {
     // FORÇADO: reenvia um pedido marcado como ENVIADO (a ponte confirmou, mas o Syntech
     // não persistiu). Limpa o número antigo pra ganhar um novo. CUIDADO: só usar quando

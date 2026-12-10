@@ -12,7 +12,7 @@ mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
   stdin: {
-    contents: `import { Hono } from "hono"; import { pedidos } from "./src/routes/pedidos"; import { expedicao } from "./src/routes/expedicao"; export const app = new Hono(); app.route("/pedidos", pedidos); app.route("/expedicao", expedicao);
+    contents: `import { Hono } from "hono"; import { pedidos } from "./src/routes/pedidos"; import { expedicao } from "./src/routes/expedicao"; import { integracao } from "./src/routes/integracao"; export const app = new Hono(); app.route("/pedidos", pedidos); app.route("/expedicao", expedicao); app.route("/integracao", integracao);
       export { casadorDeCodigos } from "./web/src/etiquetaCodigos";`,
     resolveDir: process.cwd(), loader: "ts",
   },
@@ -198,6 +198,45 @@ const confere = (etq, peca) => peca && etq.codigo === peca.codigo && etq.cor ===
   t.pedido("V", "C3005", []);
   r = await expedir("V");
   ok(r.ok === true && fase("V") === "fiscal", "pedido sem itens: nada a conferir, libera", r);
+}
+
+// ── 6) Syntech SÓ com 100% bipado (nem separação, nem administrador) ──
+{
+  const t = cenario(novoBanco());
+  const loja = () => t.db.prepare("SELECT erp_sync_status AS s, COALESCE(erp_liberado,0) AS l FROM pedidos WHERE id='L'").get();
+  t.pedido("S", "C3010", [KORA("AREIA")]);
+  t.db.exec("UPDATE pedidos SET erp_integracao=1 WHERE id='S'");
+  t.db.prepare("INSERT INTO pedidos (id,numero_erp,cliente_nome,status,tipo,canal,producao_numero,erp_sync_status,erp_liberado) VALUES ('L',NULL,'Cliente','aguardando_aprovacao','venda','loja_b2b','C3010','producao',0)").run();
+  t.db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,parte,kit) VALUES ('li','L','KIT','KA1','AREIA','x',1,'unico',1)").run();
+  const et = await t.etiquetas("S");
+  t.db.exec("UPDATE peca_codigo SET separado_em=datetime('now') WHERE pedido_id='S'");
+  for (const e of et.slice(0, -1)) await t.bipar("S", e.codigo);
+  ok(loja().s === "producao", "tudo separado e falta 1 peça: não envia", loja());
+  let r = await t.chamar("POST", "/integracao/loja-pedidos/L/liberar", {});
+  ok(r.error === "falta_bipar" && loja().s === "producao" && !loja().l, "administrador não força o envio", r);
+  r = await t.chamar("POST", "/integracao/loja-pedidos/L/reenviar", { forcar: true });
+  ok(r.error === "falta_bipar" && !loja().l, "reenviar não fura a regra", r);
+  await t.bipar("S", et.at(-1).codigo);
+  ok(loja().s === "pendente" && loja().l === 1, "100% bipado: vai para a fila do Syntech", loja());
+  t.db.prepare("INSERT INTO pedidos (id,numero_erp,cliente_nome,status,tipo,canal,erp_sync_status,erp_liberado) VALUES ('N',NULL,'Cliente','aguardando_aprovacao','venda','loja_b2b','pendente',0)").run();
+  r = await t.chamar("POST", "/integracao/loja-pedidos/N/liberar", {});
+  ok(r.error === "falta_bipar", "venda fora da produção não é liberada à mão", r);
+}
+
+// ── 7) Aviso "aprovar no Syntech": só para o Fiscal e só depois de finalizado ──
+{
+  const t = cenario(novoBanco());
+  const como = async (tok) => (await (await app.request("/integracao/pcp-notificacoes", { headers: { authorization: "Bearer " + tok } }, t.env, { waitUntil() {}, passThroughOnException() {} })).json()).notificacoes;
+  t.db.exec("INSERT INTO usuarios (id,nome,usuario,senha,admin,setor_principal) VALUES ('f1','Fiscal','fiscal_t','x',0,'fiscal'); INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tf','f1',datetime('now','+1 day'))");
+  t.db.exec("INSERT OR REPLACE INTO config (chave,valor) VALUES ('pcp_popup_ativo','1'),('pcp_popup_usuarios','')");
+  t.pedido("S", "C3020", [KORA("AREIA")]);
+  t.db.exec("UPDATE pedidos SET erp_integracao=1 WHERE id='S'");
+  t.db.exec("INSERT INTO pedidos (id,cliente_nome,status,tipo,canal,producao_numero,erp_sync_status,erp_numero) VALUES ('L','Cliente','aguardando_aprovacao','venda','loja_b2b','C3020','enviado',38)");
+  t.db.exec("INSERT INTO pcp_notificacoes (id,numero_erp,cliente_nome,pecas) VALUES ('n1','38.0','Cliente',3)");
+  ok((await como("tf")).length === 0, "antes de finalizar: o Fiscal ainda não é avisado");
+  t.db.exec("UPDATE expedicao SET fase='fiscal' WHERE pedido_id='S'");
+  ok((await como("tf")).length === 1, "finalizado: o Fiscal é avisado");
+  ok((await como("tk")).length === 0, "o administrador não recebe o aviso");
 }
 
 console.log(`\n${feitos - falhas}/${feitos} verificações passaram.`);

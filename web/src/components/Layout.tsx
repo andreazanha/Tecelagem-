@@ -1144,7 +1144,7 @@ export function Layout() {
       </footer>
       <AvisoNovaVersao />
       <CatalogoLado />
-      {pode(u, "pedidos") && <PcpNovoPedidoPopup />}
+      <PcpNovoPedidoPopup />
       <CrmPedidoPopup />
       <ChatWidget />
       <DemoMode semBotao />

@@ -316,7 +316,7 @@ export function LojaB2B() {
         <div style={{ margin: "-4px 0 12px", padding: "12px 14px", borderRadius: 10, border: "1px solid #ece5d8", background: "#fbfaf7" }}>
           <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 2 }}>📣 Quem recebe esse aviso</div>
           <div style={{ fontSize: 12, color: "#6b645a", marginBottom: 10 }}>
-            Marque as pessoas que devem ver o pop-up “Aprovar pedido no Syntech”. <b>Se não marcar ninguém, todos recebem</b> (como é hoje).
+            Marque as pessoas que devem ver o pop-up “Aprovar pedido no Syntech”. <b>Se não marcar ninguém, recebe quem é do setor Fiscal</b>. O aviso aparece depois que o pedido é finalizado na Expedição.
           </div>
           {usuarios.length === 0 ? (
             <div style={{ fontSize: 12.5, color: "#9a9185" }}>Carregando a lista de pessoas…</div>

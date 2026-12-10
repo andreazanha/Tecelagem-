@@ -6,6 +6,7 @@
 // botão que "abre o Syntech". "Fechar" marca como tratado (não repete). Fica CENTRALIZADO.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type PcpNotificacao } from "../api";
+import { tocarSom } from "../ds/som";
 
 function horaChegada(iso: string): string {
   // criado_em vem em UTC ('YYYY-MM-DD HH:MM:SS'); mostra no horário de Brasília.
@@ -18,6 +19,14 @@ function horaChegada(iso: string): string {
 export function PcpNovoPedidoPopup() {
   const [fila, setFila] = useState<PcpNotificacao[]>([]);
   const ocupado = useRef(false);
+  const tocados = useRef(new Set<string>());
+  // Toca uma vez para cada aviso novo.
+  useEffect(() => {
+    const novos = fila.filter((x) => !tocados.current.has(x.id));
+    if (!novos.length) return;
+    novos.forEach((x) => tocados.current.add(x.id));
+    tocarSom("fiscal");
+  }, [fila]);
 
   const carregar = useCallback(() => {
     if (ocupado.current) return;
@@ -63,11 +72,11 @@ export function PcpNovoPedidoPopup() {
             <div style={{ fontSize: 13, fontWeight: 500, color: "#b45309", marginTop: 4 }}>Enquanto não for aprovado lá, o pedido não segue.</div>
           </div>
           <div style={{ color: "#2c2721", lineHeight: 1.7, fontSize: 15 }}>
-            <div>Pedido <b style={{ fontSize: 18 }}>nº {n.numero_erp}</b></div>
+            <div>Pedido <b style={{ fontSize: 18 }}>nº {String(n.numero_erp).replace(/\.0$/, "")}</b></div>
             <div>Cliente: <b>{n.cliente_nome || "—"}</b></div>
             {n.vendedor ? <div>Representante: <b>{n.vendedor}</b></div> : null}
             <div>Peças: <b>{Number(n.pecas) || 0}</b></div>
-            <div style={{ color: "#6b6358", fontSize: 12.5, marginTop: 4 }}>Chegou às {horaChegada(n.criado_em)} · aguardando conferência</div>
+            <div style={{ color: "#6b6358", fontSize: 12.5, marginTop: 4 }}>Chegou às {horaChegada(n.criado_em)} · aguardando aprovação no Syntech</div>
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, padding: "0 22px 20px" }}>
