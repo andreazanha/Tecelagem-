@@ -39,3 +39,8 @@
 - Exige corte finalizado; linhas aguardando corte não saem; mais que o saldo é recusado.
 - Pendente: tela do Corte (escolher costureira/quantidades) e rota para regerar o PDF; romaneio do envio não é apagado se o pedido for excluído (a exclusão apaga só pelo id exato).
 - Achado na ROTINA ATUAL (não alterada): o romaneio parcial atual conta só as cores com registro de envio no Corte. No C1003 (cópia) contaria 125 de 245 peças (R$ 512,50 em vez de R$ 842,50).
+
+## Etapa 4 — Tela do Corte
+- Janela do pedido ganha a aba **Costureiras** quando o pedido está no livro: quantidade por linha, costureira, data de devolução, volumes, lista "Já enviados" com PDF. O botão "Gerar romaneio" da lista abre essa aba; o romaneio antigo (pedido inteiro) é recusado para pedido no livro.
+- Envio de PARTE de uma linha não marca a linha inteira como enviada no histórico (as outras telas continuam mostrando a linha no Corte).
+- Teste visual local: `cd web && npx vite build` e `node scripts/servidor-local-teste.mjs <copia.db>`; abrir http://localhost:8790 com a sessão `teste-local`.

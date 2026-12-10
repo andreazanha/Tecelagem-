@@ -26,6 +26,12 @@ function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> 
 const jsonPost = (url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
 
+export interface CosturaDoPedido {
+  no_livro: boolean; ativo?: boolean; cortado?: boolean;
+  linhas?: { chave: string; nome: string; qtd: number; aguardando_corte?: boolean }[];
+  lotes?: { romaneio_id: string; costureira: string; total_pecas: number; total_valor: number | null; criado_em: string }[];
+}
+
 export interface PedidoItem {
   id?: string;
   produto: string;
@@ -1974,6 +1980,11 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...(opts || {}), usuario: quemSou() }),
     }).then((r) => j<{ ok: boolean; url: string; totalValor: number; peseirasMantas: number; almofadasCapas: number; outros: number; totalPecas: number }>(r)),
+  costuraDoPedido: (pedido_id: string, parte: string) => fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/costura`).then((r) => j<CosturaDoPedido>(r)),
+  enviarCostura: (pedido_id: string, parte: string, corpo: { costureira: string; linhas: { chave: string; qtd: number }[]; volumes?: string; dataRetorno?: string }, reqId: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-costura`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
+      .then((r) => j<{ ok?: boolean; enviadas?: number; romaneio_id?: string; pdf?: boolean }>(r)),
+  regerarPdfRomaneio: (romId: string) => jsonPost(`/api/producao/romaneio-lote/${encodeURIComponent(romId)}/pdf`, {}).then((r) => j<{ ok?: boolean }>(r)),
   listarPrestadores: () => fetch("/api/prestadores").then((r) => j<Prestador[]>(r)),
   salvarPrestador: (p: Prestador) =>
     fetch("/api/prestadores", {

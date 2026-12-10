@@ -1335,6 +1335,43 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
 });
 
+// TELA DO CORTE (produção parcial v2): o que há para mandar à costura e o que já foi, por costureira. Só leitura.
+producao.get("/:pedido_id/:parte/costura", async (c) => {
+  const env = c.env;
+  const pedido_id = c.req.param("pedido_id");
+  const parte = separarFatia(decodeURIComponent(c.req.param("parte"))).parte;
+  if (!(await pedidoNoLivro(env, pedido_id, parte))) return c.json({ no_livro: false });
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; status: string }>();
+  const f = await env.DB.prepare("SELECT status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ status: string }>();
+  const cortado = m?.setor === "corte" && (f?.status || m.status) === "pronto";
+  const { results: noCorte } = await env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='corte' AND situacao='normal' AND qtd>0 ORDER BY chave").bind(pedido_id, parte).all<{ chave: string; qtd: number }>();
+  const espera = await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas>0").bind(pedido_id, parte).first();
+  let emEspera = new Set<string>();
+  if (espera) {
+    const { results: e } = await env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor='corte' AND espera=1 AND rotulo IS NOT NULL").bind(pedido_id, parte).all<{ rotulo: string }>();
+    emEspera = new Set((e || []).map((x) => x.rotulo));
+  }
+  const linhas = (noCorte || []).map((l) => ({ chave: l.chave, nome: nomeDoRotulo(l.chave), qtd: Number(l.qtd) || 0, aguardando_corte: emEspera.has(l.chave) || emEspera.has(corDoRotulo(l.chave)) }));
+  const { results: lotes } = await env.DB.prepare(
+    `SELECT t.romaneio_id, t.costureira, t.total_pecas, t.criado_em, r.total_valor FROM costura_lote t LEFT JOIN romaneios_costura r ON r.pedido_id = t.romaneio_id
+      WHERE t.pedido_id=? AND t.parte=? ORDER BY t.criado_em, t.romaneio_id`
+  ).bind(pedido_id, parte).all<{ romaneio_id: string; costureira: string; total_pecas: number; criado_em: string; total_valor: number | null }>();
+  return c.json({ no_livro: true, ativo: await parcialV2Ativo(env), cortado, linhas, lotes: lotes || [] });
+});
+
+// Gera de novo o PDF do romaneio de um envio (se falhou na hora). Não mexe em saldo, valores nem no registro.
+producao.post("/romaneio-lote/:romId/pdf", async (c) => {
+  const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
+  const romId = decodeURIComponent(c.req.param("romId"));
+  const lote = await c.env.DB.prepare("SELECT pedido_id, rom_json FROM costura_lote WHERE romaneio_id=?").bind(romId).first<{ pedido_id: string; rom_json: string }>();
+  const r = await c.env.DB.prepare("SELECT numero, costureira, volumes, total_valor, data_saida, data_retorno, servicos, gerado_por FROM romaneios_costura WHERE pedido_id=?").bind(romId)
+    .first<{ numero: string; costureira: string | null; volumes: string | null; total_valor: number; data_saida: string; data_retorno: string | null; servicos: string; gerado_por: string | null }>();
+  const ped = lote && (await c.env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(lote.pedido_id).first<Record<string, string>>());
+  if (!lote || !r || !ped) return c.json({ error: "não encontrado" }, 404);
+  await gravarPdfRomaneioLote(c.env, romId, { ped, numero: r.numero, prestador: r.costureira || "", rom: JSON.parse(lote.rom_json), servicos: JSON.parse(r.servicos), totalValor: r.total_valor, volumes: r.volumes || "", dataSaidaISO: r.data_saida, dataRetornoISO: r.data_retorno || "", geradoPor: r.gerado_por });
+  return c.json({ ok: true });
+});
+
 // CORTE → COSTURA POR COSTUREIRA (produção parcial v2, etapa 4). Só para pedido que já está no livro de saldos e com a chave ligada.
 // Cada envio escolhe a costureira e as linhas/quantidades. Numa ÚNICA operação atômica: saída do Corte + entrada na Costura (livro e
 // ficha) + lote da costureira + ROMANEIO daquele envio (id próprio, valores e regras de hoje) + histórico + card. Falhou → nada gravado.
@@ -1412,7 +1449,7 @@ producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
   for (const l of pedido) {
     stmts.push(env.DB.prepare("INSERT INTO costura_lote_linha (lote_id,chave,qtd) VALUES (?,?,?)").bind(loteId, l.chave, l.qtd));
     stmts.push(...instrucoesMover(env, { id: await idCurto("cos", `${loteId}|${l.chave}`), pedido_id, parte, chave: l.chave, de: { setor: "corte" }, para: { setor: "costura" }, qtd: l.qtd, usuario_id: u.id, usuario: u.nome, origem: "envio_costura" }));
-    stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,'corte','costura',?,?,?,?,?,0)").bind(pedido_id, parte, l.qtd, restanteCorte > 0 ? 1 : 0, l.chave, u.id, u.nome));
+    stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,'corte','costura',?,?,?,?,?,0)").bind(pedido_id, parte, l.qtd, restanteCorte > 0 ? 1 : 0, l.qtd >= (disp.get(l.chave) || 0) ? l.chave : null, u.id, u.nome)); // só marca a LINHA como enviada quando ela sai inteira
   }
   // O romaneio deste envio (id próprio; os romaneios existentes não são tocados). PK repetida → o lote todo desfaz.
   stmts.push(env.DB.prepare(

@@ -595,6 +595,9 @@ romaneios.post("/:id", async (c) => {
   const d = await dadosPedido(c.env, id);
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, rom } = d;
+  // Pedido no livro de saldos: o romaneio nasce do ENVIO por costureira. O romaneio do pedido inteiro pagaria as peças duas vezes.
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
+    return c.json({ error: "use_romaneio_por_costureira", msg: "Este pedido envia à costura por costureira: abra o pedido no Corte, na aba Costureiras. O romaneio é criado junto com o envio." }, 409);
   // Regra do André: romaneio de costura só nasce no CORTE (parte já cortada, ou cores do parcial que estão no Corte).
   const noCorte = d.temLinhaNoCorte || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
   if (!noCorte || !(await ehDeProducao(c.env, id)))

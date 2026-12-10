@@ -25,6 +25,7 @@ import {
 } from "./Quadro";
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, efetivoJunto, type CardJunto, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
+import { CostureirasAba } from "./CostureirasAba";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -170,6 +171,12 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   const [filtro, setFiltro] = useState<null | "lib" | "prod" | "pronto" | "urg">(null);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [janela, setJanela] = useState<CardProducao | null>(null);
+  // Pedido no livro de saldos: o romaneio nasce do envio por costureira (aba na janela); os demais seguem como sempre.
+  const abrirRomaneio = (card: CardProducao) => {
+    api.costuraDoPedido(card.pedido_id, card.parte)
+      .then((d) => { if (d.no_livro) setJanela({ ...card, _abaCost: true } as CardProducao); else onRomaneio?.(card); })
+      .catch(() => onRomaneio?.(card));
+  };
   const [consulta, setConsulta] = useState(false);
   const [maisFiltros, setMaisFiltros] = useState(false);
   const [extra, setExtra] = useState({ atrasados: false, urgentes: false });
@@ -314,10 +321,10 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const jj = efetivoJunto(c as CardJunto); // Parte 1 + Parte 2: age só nas partes que estão naquela situação
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "aguardando") : [a], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
     else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "fazendo") : [a], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
-    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Gerar romaneio</button>;
+    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => abrirRomaneio(jj ? jj.prontas[0] : c)}>Gerar romaneio</button>;
     // Já há peças cortadas e outras ainda por cortar: o romaneio das cortadas fica ao lado, como ação secundária.
     const sec = (jj ? jj.prontas.length > 0 && jj.ativas.length > 0 : a !== c) && podeAcao("enviar")
-      ? <button className="tnv-ab" title={`Gerar o romaneio de costura só das ${c.pecas} peças já cortadas`} onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Romaneio ({jj ? jj.prontas.reduce((t, x) => t + (Number(x.pecas) || 0), 0) : c.pecas})</button>
+      ? <button className="tnv-ab" title={`Gerar o romaneio de costura só das ${c.pecas} peças já cortadas`} onClick={() => abrirRomaneio(jj ? jj.prontas[0] : c)}>Romaneio ({jj ? jj.prontas.reduce((t, x) => t + (Number(x.pecas) || 0), 0) : c.pecas})</button>
       : <span className="tnv-slot" />;
     return <div className="tnv-acts">{sec}{right}</div>;
   }
@@ -451,7 +458,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
+      {janela && <JanelaPedido key={janela.pedido_id + janela.parte + ((janela as { _abaCost?: boolean })._abaCost ? "c" : "")} card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
@@ -478,8 +485,21 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
     onRomaneio(jj ? jj.prontas[0] : card);
     onClose();
   }
-  const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
+  // Pedido no livro de saldos (produção parcial): ganha a aba "Costureiras" e o envio sai por ela (um romaneio por envio).
+  const partesCost = juntas && juntas.length > 1 ? juntas : [card as CardProducao];
+  const [noLivro, setNoLivro] = useState<string[]>([]);
+  useEffect(() => {
+    if (card._itens) return;
+    let vivo = true;
+    Promise.all(partesCost.map((x) => api.costuraDoPedido(x.pedido_id, x.parte).then((d) => (d.no_livro ? x.parte : "")).catch(() => "")))
+      .then((ps) => { if (vivo) setNoLivro(ps.filter(Boolean)); });
+    return () => { vivo = false; };
+  }, [card.pedido_id, card.parte, card._itens, juntas]);
+  const abasBase = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
+  const abas = noLivro.length ? [...abasBase, "Costureiras"] : abasBase;
   const [aba, setAba] = useState(0);
+  const abrirCost = useRef(!!(card as { _abaCost?: boolean })._abaCost); // aberta pelo botão Romaneio de pedido no livro
+  useEffect(() => { if (abrirCost.current && noLivro.length) { abrirCost.current = false; setAba(abas.indexOf("Costureiras")); } }, [noLivro]);
   const [sel, setSel] = useState<Set<string>>(new Set()); // linhas marcadas para "Cortar selecionadas"
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
@@ -603,6 +623,9 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
             ) : <div className="tnv-win-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
           {abas[aba] === "Movimentações" && <div className="tnv-win-vaz">O histórico de movimentações (quem, quando, de/para) aparece aqui — vem do registro real de produção do pedido.</div>}
+          {abas[aba] === "Costureiras" && noLivro.map((p) => (
+            <CostureirasAba key={p} pedidoId={card.pedido_id} parte={p} titulo={noLivro.length > 1 ? (basePart(p) === "parte-2" ? "Parte 2" : "Parte 1") : undefined} podeEnviar={podeAcao("enviar")} onEnviado={onRecarregar} />
+          ))}
           {abas[aba] === "Cronograma" && (
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido) !== "—" ? brLong(card.data_pedido) : "—"}</span><span className="t">Pedido</span></div>
@@ -624,6 +647,9 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
           </>) : stJ === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
             <button className="tnv-b pri" title="Marca esta parte como cortada." onClick={finalizar}><Icon i={I.check} s={14} />Finalizar</button>
+          </>) : stJ === "pronto" && noLivro.length && podeAcao("enviar") ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            {abas[aba] !== "Costureiras" && <button className="tnv-b pri" title="Escolher a costureira e as peças; o romaneio é criado no envio." onClick={() => setAba(abas.indexOf("Costureiras"))}>Enviar à costureira</button>}
           </>) : stJ === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}>Gerar romaneio</button>

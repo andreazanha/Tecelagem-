@@ -290,6 +290,7 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   ok(r1.status === 200, "1º envio parcial (" + q1 + " de " + l0.qtd + ") para Maria (" + r1.status + " " + (r1.json.msg || "") + ")");
   const mid = porSetor(N.db, P4);
   ok(mid.costura === q1 && mid.corte === total - q1 && soma(N.db, P4) === base, "livro: corte " + mid.corte + " / costura " + mid.costura + ", total igual");
+  ok(q(N.db, "SELECT COUNT(*) n FROM producao_envios WHERE pedido_id=? AND de_setor='corte' AND rotulo=?", P4, l0.chave)[0].n === 0, "envio de PARTE de uma linha não marca a linha inteira como enviada");
   const dup = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Maria", linhas: [{ chave: l0.chave, qtd: q1 }] }, { "x-req-id": "m1" });
   ok(dup.status === 200 && dup.json.duplicado && q(N.db, "SELECT COUNT(*) n FROM costura_lote WHERE pedido_id=?", P4)[0].n === 1 && (porSetor(N.db, P4).costura === q1), "clique repetido: mesmo romaneio, nada duplicado");
   const exc = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Joana", linhas: [{ chave: l0.chave, qtd: l0.qtd } ] }, { "x-req-id": "exc" });
