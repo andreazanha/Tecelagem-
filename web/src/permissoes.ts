@@ -62,6 +62,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   },
   {
     id: "crm", titulo: "CRM / Atendimento", icon: "🤝", funcoes: [
+      { key: "clientes.aprovar", label: "Clientes da loja: aprovar cadastro e criar acesso" },
       { key: "crm.assumir", label: "Assumir / puxar conversa" },
       { key: "crm.transferir", label: "Transferir p/ setor" },
       { key: "crm.encerrar", label: "Encerrar / reabrir" },
@@ -205,7 +206,7 @@ export const TELAS_POR_MENU: GrupoTelas[] = [
 
 // Funções que merecem confirmação extra quando concedidas em massa.
 export const FUNCOES_SENSIVEIS = new Set<string>([
-  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar", "reposicao.syntech",
+  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar", "reposicao.syntech", "clientes.aprovar",
 ]);
 
 // Funções da Reposição de estoque (menu aparece para quem tiver QUALQUER uma; cada aba/botão exige a sua).

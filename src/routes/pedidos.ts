@@ -1015,6 +1015,12 @@ pedidos.put("/:id", async (c) => {
     )
   );
   if (!ehClienteInterno(cliente_nome)) stmts.push(upsertClienteDoPedido(c.env, cliente_nome, b));
+  // Os códigos do Syntech (cor e tamanho) não vêm do formulário: guarda os do item igual antes de regravar.
+  const chaveItem = (i: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null }) =>
+    [i.produto, i.ref, i.cor_grade, i.tamanho].map((v) => String(v ?? "").trim().toUpperCase()).join("|");
+  const antes = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, cod_cor, erp_tamanho FROM pedido_itens WHERE pedido_id = ?")
+    .bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; cod_cor: number | null; erp_tamanho: string | null }>();
+  const codigos = new Map((antes.results || []).map((i) => [chaveItem(i), i]));
   stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
   for (const it of b.itens || []) {
     const produto = (it.produto || "").trim();
@@ -1022,9 +1028,9 @@ pedidos.put("/:id", async (c) => {
     const parte = PARTES.includes(it.parte || "") ? (it.parte as string) : "unico";
     stmts.push(
       c.env.DB.prepare(
-        `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente, valor_unit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(crypto.randomUUID(), id, produto, it.ref || null, it.cor_grade || null, it.tamanho || null, Math.max(0, Math.trunc(Number(it.qtd) || 0)), parte, it.kit ? 1 : 0, it.origem || null, (it.origem_cliente || "").trim() || null, Math.max(0, Number(it.valor_unit) || 0))
+        `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente, valor_unit, cod_cor, erp_tamanho)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(crypto.randomUUID(), id, produto, it.ref || null, it.cor_grade || null, it.tamanho || null, Math.max(0, Math.trunc(Number(it.qtd) || 0)), parte, it.kit ? 1 : 0, it.origem || null, (it.origem_cliente || "").trim() || null, Math.max(0, Number(it.valor_unit) || 0), codigos.get(chaveItem({ ...it, produto }))?.cod_cor ?? null, codigos.get(chaveItem({ ...it, produto }))?.erp_tamanho ?? null)
     );
   }
   await c.env.DB.batch(stmts);

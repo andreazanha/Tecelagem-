@@ -613,7 +613,8 @@ integracao.get("/pendentes", async (c) => {
             (SELECT COALESCE(SUM(i.qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas,
             (SELECT CASE WHEN COUNT(*)>0 AND SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)=0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS so_pe,
             (SELECT CASE WHEN SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 1 ELSE 0 END)>0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS tem_pe,
-            (SELECT CASE WHEN SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)>0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS tem_prod
+            (SELECT CASE WHEN SUM(CASE WHEN UPPER(COALESCE(i.ref,'')) LIKE 'KT%' OR UPPER(COALESCE(i.ref,'')) LIKE 'ED%' THEN 0 ELSE 1 END)>0 THEN 1 ELSE 0 END FROM pedido_itens i WHERE i.pedido_id = p.id) AS tem_prod,
+            NOT EXISTS (SELECT 1 FROM pedidos x WHERE x.canal='loja_b2b' AND x.producao_numero = p.numero_erp) AS sem_catalogo
        FROM pedidos p
        LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_integracao,0) = 1 AND p.status IN ('aguardando_aprovacao','aguardando_explosao')
@@ -4481,13 +4482,14 @@ integracao.post("/prazos", async (c) => {
 
 // ── ADMIN (gestor): tela "Pedidos da Loja" ──────────────────────────────────
 // Ver a lista/os itens e liberar o envio: quem confere pedidos do catálogo (função marcada no Acessos) ou quem já podia.
-async function podeVerLoja(c: Parameters<typeof usuarioQueConfere>[0]): Promise<{ ok: true } | { erro: Response }> {
+async function podeVerLoja(c: Parameters<typeof usuarioQueConfere>[0], soVer = false): Promise<{ ok: true } | { erro: Response }> {
   if (await usuarioQueConfere(c)) return { ok: true };
-  const g = await exigirFuncao(c, "relatorios"); return "erro" in g ? { erro: g.erro } : { ok: true };
+  // soVer: quem tem a TELA "Pedidos" também consulta a lista; liberar envio continua pedindo "relatorios".
+  const g = await exigirAlgumaFuncao(c, soVer ? ["relatorios", "pedidos"] : ["relatorios"]); return "erro" in g ? { erro: g.erro } : { ok: true };
 }
 const DEV = "FROM loja_pedido_devolucao d WHERE d.pedido_id=p.id";
 integracao.get("/loja-pedidos", async (c) => {
-  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c, true); if ("erro" in g) return g.erro;
   const modo = await modoEnvioLoja(c.env);
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, p.created_at,
@@ -4615,7 +4617,7 @@ integracao.post("/loja-pedidos/:id/desfazer-devolucao", async (c) => {
 });
 // DETALHE COMPLETO do pedido (janela da Central): abre em QUALQUER situação, só consulta — não muda nada.
 integracao.get("/loja-pedidos/:id/completo", async (c) => {
-  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c, true); if ("erro" in g) return g.erro;
   const k = await capacidades(c);
   if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
   const d = await detalheCompleto(c.env, c.req.param("id"), k.cap);
@@ -4623,7 +4625,7 @@ integracao.get("/loja-pedidos/:id/completo", async (c) => {
   return c.json(d);
 });
 integracao.get("/loja-pedidos/:id", async (c) => {
-  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c, true); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare(
     `SELECT id, cliente_nome, cliente_cnpj, valor_total, data_pedido, created_at,
