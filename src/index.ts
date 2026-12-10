@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { paginasParaGravar } from "./travas-escrita";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
 import { trocarItem } from "./routes/trocar-item";
@@ -183,6 +184,10 @@ app.use("/api/*", async (c, next) => {
         return c.json({ error: "sem_permissao", tela: regra.paginas }, 403);
     }
   }
+  // Gravações sem trava própria: exigem a tela correspondente (src/travas-escrita.ts).
+  const telas = !u.admin && !u.ia ? paginasParaGravar(c.req.method, url.pathname) : null;
+  if (telas && !telas.some((k) => u.paginas.includes(k)) && (await permissoesDoUsuario(c.env, u.id)).configurado)
+    return c.json({ error: "sem_permissao", tela: telas }, 403);
   // Usuário IA: política + aprovação + duplicidade + auditoria ANTES de qualquer rota (src/ia.ts).
   if (u.ia) return guardaIA(c, u.id, next);
   await next();
