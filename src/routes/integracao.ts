@@ -1777,7 +1777,7 @@ integracao.post("/inventario/:id/fechar", async (c) => {
 // PEÇAS reais (capa/peseira, pela receita) × a quantidade; avulso entra direto. Marca quando
 // a OP já passou pela produção ("pronta pra entrada"). Só leitura; a entrada em si é no Syntech.
 integracao.get("/preparar-entrada", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque", "reposicao.lancar_pronto", "reposicao.acompanhar"]); if ("erro" in g) return g.erro;
   const ops = ((await c.env.DB.prepare(
     `SELECT o.id, o.pedido_id, o.ref, COALESCE(o.cor,'') AS cor, COALESCE(o.tamanho,'') AS tamanho, COALESCE(o.tipo,'') AS tipo,
             COALESCE(o.modelo, o.ref) AS modelo, COALESCE(o.qtd,0) AS qtd, COALESCE(ped.numero_erp,'') AS numero,

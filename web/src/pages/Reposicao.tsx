@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEven
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { MaisAcoes } from "../ds/MaisAcoes";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao, podeFuncaoRigida } from "../auth";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -92,7 +92,7 @@ export function Reposicao() {
   const fecharDet = () => { setDetId(null); setDet(null); };
 
   // Interruptor R3 (criar Pedido de Compra no Syntech) — estado ao vivo; só admin liga/desliga.
-  const souAdmin = pSynt; // liga/desliga a integração: função "Administrar a integração com o Syntech"
+  const podeLigar = podeFuncaoRigida(eu, "reposicao.syntech"); // mesma regra do servidor
   const [compraLigado, setCompraLigado] = useState(false);
   async function toggleCompra() {
     const ligar = !compraLigado;
@@ -484,7 +484,7 @@ export function Reposicao() {
         <span className="ds-sdot" style={{ background: compraLigado ? "var(--ds-teal)" : "var(--ds-faint)" }} />
         <span><b>Integração Syntech</b> <span className="ds-sk">· {compraLigado ? "ativa — criando pedidos de compra" : "desativada"}</span></span>
         <span className="ds-sp" />
-        {souAdmin && <button className={"ds-btn ds-sm " + (compraLigado ? "ds-out" : "ds-pri")} onClick={toggleCompra}>{compraLigado ? "Desligar integração" : "Ligar integração"}</button>}
+        {podeLigar && <button className={"ds-btn ds-sm " + (compraLigado ? "ds-out" : "ds-pri")} onClick={toggleCompra}>{compraLigado ? "Desligar integração" : "Ligar integração"}</button>}
         <button className="ds-btn ds-sm ds-sec" onClick={() => { carregarLista(); if (aba === "historico") carregarLotes(); else if (aba === "lancamento") carregarLanc(); }}><IcoRefresh />Atualizar</button>
       </div>
 

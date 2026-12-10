@@ -98,6 +98,10 @@ export function podeFuncao(u: Usuario | null, chave: string): boolean {
 export function funcaoMarcada(u: Usuario | null, chave: string): boolean {
   return !!u && !!u.perm_configurado && (u.funcoes || []).includes(chave);
 }
+// Mesma regra do exigirFuncaoRigida do servidor (ações sensíveis): admin, ou quem foi MARCADO.
+export function podeFuncaoRigida(u: Usuario | null, chave: string): boolean {
+  return !!u && (!!u.admin || funcaoMarcada(u, chave));
+}
 // Pode EDITAR dentro de um setor? (ver vs editar). Mesma regra de legado.
 export function podeEditarSetor(u: Usuario | null, setorId: string): boolean {
   if (!u) return false;

@@ -40,7 +40,7 @@ jobs:
         run: |
           npx tsc -p tsconfig.json --noEmit
           (cd web && npx tsc -p tsconfig.json --noEmit)
-          node scripts/teste-tela-unica.mjs
+          node scripts/teste-tela-unica.mjs && node scripts/teste-reposicao-operacoes.mjs
 
       - name: Gerar script da ponte (auto-atualização)
         run: node scripts/gen-bridge-script.mjs

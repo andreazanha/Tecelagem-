@@ -21,7 +21,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, exigirFuncaoRigida } from "../permissoes";
 import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
 import { saldoDoMonte } from "../estoque-etiqueta";
 import { consumoDosKits } from "../loja-estoque";
@@ -597,10 +597,9 @@ reposicao.post("/cancelar", async (c) => {
 // ── LIGAR/DESLIGAR o envio da reposição ao Syntech (SÓ ADMIN) ─────────────────
 // É o interruptor reposicao_syntech_ativo. DESLIGADO por padrão. Quando LIGADO, a ponte grava as
 // reposições PENDENTES no Syntech (prazo 9 / forma 5, cliente Big Tricot) na próxima rodada (~2 min).
-// Só o admin (👑) controla. Guardado na tabela config (liga só quando valor == "1").
+// Controla: o admin ou quem tiver a permissão marcada. Guardado na tabela config (liga só quando valor == "1").
 reposicao.post("/syntech-flag", async (c) => {
-  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
-  if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar o envio ao Syntech." }, 403);
+  const g = await exigirFuncaoRigida(c, "reposicao.syntech"); if ("erro" in g) return g.erro; // admin, ou quem foi marcado para isso
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";
   await c.env.DB.prepare(
@@ -612,14 +611,13 @@ reposicao.post("/syntech-flag", async (c) => {
 // ── R3: LIGAR/DESLIGAR a criação do PEDIDO DE COMPRA no Syntech (SÓ ADMIN) ─────
 // Interruptor reposicao_compra_ativo. DESLIGADO por padrão. Quando LIGADO, a ponte, na próxima
 // rodada (~2 min), pega os lotes em "Aguardando integração" e cria um Pedido de Compra pra cada
-// no Syntech. Só o admin (👑) liga/desliga. GET devolve o estado atual (pro botão da tela).
+// no Syntech. Liga/desliga: o admin ou quem tiver a permissão marcada. GET devolve o estado atual (pro botão da tela).
 reposicao.get("/compra-flag", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech"]); // só LER a situação if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech"]); if ("erro" in g) return g.erro; // só LER a situação
   return c.json({ ligado: await flagLigado(c.env, FLAG_REPOSICAO_COMPRA) });
 });
 reposicao.post("/compra-flag", async (c) => {
-  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
-  if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar a criação do Pedido de Compra no Syntech." }, 403);
+  const g = await exigirFuncaoRigida(c, "reposicao.syntech"); if ("erro" in g) return g.erro; // admin, ou quem foi marcado para isso
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";
   await c.env.DB.prepare(
