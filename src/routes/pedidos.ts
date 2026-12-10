@@ -1033,7 +1033,8 @@ pedidos.delete("/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id),
     // Excluir o pedido também remove os romaneios emitidos dele (base de pagamento).
-    c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id = ? OR pedido_id LIKE ?").bind(id, id + "~%"),
+    c.env.DB.prepare("DELETE FROM romaneio_linhas WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM romaneios_tassel WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id = ?").bind(id),
   ]);

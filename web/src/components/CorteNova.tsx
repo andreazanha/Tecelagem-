@@ -16,14 +16,14 @@
 //   — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
-import { api, type CardProducao } from "../api";
+import { api, type CardProducao, type LinhaCorte } from "../api";
 import { dialog } from "../ds/dialog";
 import { isDemo } from "../demo";
 import {
   type Acao, type QuadroCfg, podeAcao,
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
-import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, efetivoJunto, type CardJunto, type Loc } from "./parcial-visao";
+import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, efetivoJunto, temDuasPartes, type CardJunto, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
@@ -145,7 +145,7 @@ const COLS: { key: ColKey; label: string; w: number; align: "" | "r" | "c"; sort
   { key: "prioridade", label: "Prior.", w: 56, align: "c", sort: true },
   { key: "tempo", label: "Tempo", w: 140, align: "" },
   { key: "situacao", label: "Situação / Motivo", w: 170, align: "", sort: true },
-  { key: "acoes", label: "Ações", w: 228, align: "r" },
+  { key: "acoes", label: "Ações", w: 300, align: "r" },
 ];
 // Sobra de largura (telas largas) distribuída entre colunas de texto; Ações e numéricas fixas.
 const PESOS: Partial<Record<ColKey, number>> = { cliente: 2.6, situacao: 2, tempo: 1.3, entrega: 1, numero: 0.6 };
@@ -157,7 +157,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   cards: CardProducao[];
   onAbrir?: (c: CardProducao) => void;
   onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onRomaneio: (c: CardProducao) => void; // Corte: gera o romaneio de costura (envia p/ a costureira)
+  onRomaneio: (c: CardProducao, parcial?: boolean) => void; // Corte: envia p/ a costureira (romaneio + movimentação numa operação)
   onPrioridade: (c: CardProducao) => void;
   onLiberar?: (c: CardProducao) => void;
   onVoltar?: () => void;
@@ -314,18 +314,20 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const jj = efetivoJunto(c as CardJunto); // Parte 1 + Parte 2: age só nas partes que estão naquela situação
     if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "aguardando") : [a], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
     else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "fazendo") : [a], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
-    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Gerar romaneio</button>;
-    // Já há peças cortadas e outras ainda por cortar: o romaneio das cortadas fica ao lado, como ação secundária.
-    const sec = (jj ? jj.prontas.length > 0 && jj.ativas.length > 0 : a !== c) && podeAcao("enviar")
-      ? <button className="tnv-ab" title={`Gerar o romaneio de costura só das ${c.pecas} peças já cortadas`} onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Romaneio ({jj ? jj.prontas.reduce((t, x) => t + (Number(x.pecas) || 0), 0) : c.pecas})</button>
-      : <span className="tnv-slot" />;
-    return <div className="tnv-acts">{sec}{right}</div>;
+    // Enviar / Enviar parcial: sempre que há peça cortada no Corte (de qualquer parte), mesmo com outra ainda por cortar.
+    const cortadas = jj ? jj.prontas.reduce((t, x) => t + (Number(x.pecas) || 0), 0) : st === "pronto" || a !== c ? Number(c.pecas) || 0 : 0;
+    const base = jj ? jj.prontas[0] : c;
+    const envio = cortadas > 0 && podeAcao("enviar") ? (<>
+      <button className="tnv-ab" title="Escolher produtos e quantidades para enviar" onClick={() => onRomaneio(base, true)}>Enviar parcial</button>
+      <button className={"tnv-ab" + (right ? "" : " pri")} title="Gerar o romaneio e enviar tudo o que está cortado" onClick={() => onRomaneio(base)}>Enviar ({cortadas})</button>
+    </>) : <span className="tnv-slot" />;
+    return <div className="tnv-acts">{envio}{right}</div>;
   }
 
   function linhaCells(c: CardProducao) {
     const dd = diasRest(prazoDe(c));
     const expl = ehConsolidada(c) || !!c.codigo_pai;
-    const parteLabel = (c as CardJunto).juntas ? "Parte 1 + Parte 2" : ehRep(c) ? "Reposição" : basePart(c.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(c.parte) === "parte-2" ? "Parte 2" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1";
+    const parteLabel = temDuasPartes((c as CardJunto).juntas) ? "Parte 1 + Parte 2" : ehRep(c) ? "Reposição" : basePart(c.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(c.parte) === "parte-2" ? "Parte 2" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1";
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
@@ -456,8 +458,10 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   );
 }
 
+const COLS_TODO = "minmax(0,1.6fr) minmax(0,1fr) 90px 56px 90px 110px";
+
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao) => void; onClose: () => void; onRecarregar?: () => void }) {
+function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao, parcial?: boolean) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   // Parte 1 + Parte 2 do mesmo pedido: a janela mostra as duas juntas e as ações valem só para as partes naquela situação.
   const juntas = (card as CardJunto).juntas;
@@ -473,11 +477,19 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
     onAcao(jj ? jj.ativas.filter((x) => x.status === "fazendo") : [card], "finalizar");
     onClose();
   }
-  function gerarRomaneio() {
+  function enviar(parcial: boolean) {
     if (!onRomaneio) return;
-    onRomaneio(jj ? jj.prontas[0] : card);
+    onRomaneio(jj ? jj.prontas[0] : card, parcial);
     onClose();
   }
+  // Pedido inteiro (todas as partes): onde está cada produto, mesmo o que não está no Corte.
+  const [pedidoTodo, setPedidoTodo] = useState<LinhaCorte[]>([]);
+  useEffect(() => {
+    if (card._itens || !/^parte-[12]/.test(card.parte)) return;
+    let vivo = true;
+    api.obterRomaneio(card.pedido_id).then((r) => { if (vivo) setPedidoTodo(r.corte?.linhas || []); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [card.pedido_id, card.parte, card._itens]);
   const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
   const [aba, setAba] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set()); // linhas marcadas para "Cortar selecionadas"
@@ -532,7 +544,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
   const situ = stJ === "pronto" ? { t: "Cortado", c: "tec" } : stJ === "fazendo" ? { t: "Cortando", c: "prod" } : card.bloqueado ? { t: "Retido (PCP)", c: "lock" } : { t: "Aguardando corte", c: "lib" };
   const itens: ItemDemo[] = card._itens || itensReais || [];
-  const parteLabel = juntas && juntas.length > 1 ? "Parte 1 + Parte 2" : ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
+  const parteLabel = temDuasPartes(juntas) ? "Parte 1 + Parte 2" : ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
   const aqui = locData?.aqui || String(card.setor || "corte");
   const showLoc = temLocalizacoes(locData?.localizacoes);
   // Pedido com parte já cortada e parte ainda por cortar (lote em espera): a coluna "Situação" mostra qual é qual.
@@ -589,6 +601,17 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
             <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />{expl ? "Produtos da Explosão" : "Produtos do Pedido"}</div>
             {tabelaProdutos}
           </>)}
+          {(abas[aba] === "Dados Gerais" || abas[aba] === "Produtos / Itens") && pedidoTodo.length > 0 && (<>
+            <div className="tnv-ptbl-h" style={{ marginTop: 16 }}><Icon i={I.grid} s={14} />Pedido inteiro — onde está cada produto</div>
+            <div className="tnv-ptbl">
+              <div className="ph" style={{ gridTemplateColumns: COLS_TODO }}><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span><span className="r">Dá p/ enviar</span><span>Onde está</span></div>
+              {pedidoTodo.map((l, i) => (
+                <div key={l.parte + l.chave} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: COLS_TODO }}>
+                  <span>{l.tipo} {l.modelo}</span><span>{l.cor}</span><span className="tnv-num">{l.tamanho}</span><span className="r tnv-num">{l.qtd}</span><span className="r tnv-num">{l.disponivel}</span><span><LocBadge setor={l.onde} aqui="corte" /></span>
+                </div>
+              ))}
+            </div>
+          </>)}
           {abas[aba] === "Pedidos Reunidos" && (
             <div className="tnv-ptbl">
               <div className="ph" style={{ gridTemplateColumns: "120px 1fr" }}><span>Pedido</span><span>Cliente</span></div>
@@ -626,7 +649,8 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
             <button className="tnv-b pri" title="Marca esta parte como cortada." onClick={finalizar}><Icon i={I.check} s={14} />Finalizar</button>
           </>) : stJ === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-            <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}>Gerar romaneio</button>
+            <button className="tnv-b sec" title="Escolher produtos e quantidades para enviar." onClick={() => enviar(true)}>Enviar parcial</button>
+            <button className="tnv-b pri" title="Gera o romaneio e envia tudo o que está cortado." onClick={() => enviar(false)}>Enviar</button>
           </>) : (
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
           )}
