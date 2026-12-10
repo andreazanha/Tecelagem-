@@ -275,6 +275,63 @@ console.log("\n15) Do Corte para a Costura só pelo romaneio");
   ok(r.s === 409 && r.j.error === "use_romaneio" && c.onde().corte === 70, "envio por fora do romaneio: recusado", r.j);
 }
 
+console.log("\n16) Nenhum setor aceita fração, mesmo chamando o servidor direto");
+for (const setor of ["tecelagem", "passadoria", "costura", "revisao"]) {
+  const c = await cenario({ 1: [setor, "fazendo"], 2: [setor, "aguardando"] });
+  const l = (await c.ver()).corte.linhas.find((x) => x.parte === "parte-1" && x.tipo === "Peseira");
+  const a = await c.chamar("POST", "/producao/P/parte-1/enviar-parcial", { pecas: 3 });
+  const b = await c.chamar("POST", "/producao/P/parte-1/enviar-parcial", { pecas: 3, rotulo: l.chave });
+  const d = await c.chamar("POST", "/producao/P/parte-1/enviar-parcial", { pecas: 3, rotulo: "AREIA" });
+  ok(a.s === 400 && b.s === 409 && d.s === 409 && c.onde()[setor] === 70, setor + ": número solto, fração do lote e fração da cor recusados", [a.s, b.s, d.s, c.onde()]);
+}
+
+console.log("\n17) Remessa parcial (fatia): dois cliques não duplicam");
+{
+  const c = await cenario();
+  await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 10]));
+  const fatia = (await c.lista("costura")).cards.find((x) => x.fatia);
+  const ir = () => c.chamar("POST", `/producao/P/${encodeURIComponent(fatia.parte)}`, { setor: "revisao", status: "aguardando" });
+  const [a, b] = await Promise.all([ir(), ir()]);
+  ok([a.s, b.s].sort().join() === "200,409" && c.onde().revisao === 10 && c.onde().corte === 60, "só uma passa; Revisão fica com 10 (não 20)", [a.j, b.j, c.onde()]);
+}
+
+console.log("\n18) Explosão: o vínculo e as quantidades de cada pedido são preservados");
+{
+  const c = await cenario();
+  c.db.exec("UPDATE pedidos SET numero_erp='1001, 1002' WHERE id='P'");
+  c.db.exec("UPDATE pedido_itens SET origem='1001'");
+  c.db.exec("INSERT INTO pedido_itens (id,pedido_id,produto,cor_grade,tamanho,qtd,parte,kit,origem) VALUES ('x1','P','PESEIRA ALFA','AREIA','70X220',4,'unico',0,'1002')");
+  c.db.exec("UPDATE producao SET pecas=34 WHERE parte='parte-1'; UPDATE producao SET pecas=34 WHERE parte='parte-1'");
+  const r = await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 14]));
+  ok(r.s === 200 && r.j.totalPecas === 14, "o lote agrupado vai inteiro (10 + 4 = 14)", r.j);
+  const orig = (tab) => c.todos(`SELECT origens FROM ${tab} WHERE pedido_id='P' AND origens IS NOT NULL`).map((x) => x.origens);
+  ok(orig("romaneio_linhas")[0] === '{"1001":10,"1002":4}' && orig("producao_envios")[0] === '{"1001":10,"1002":4}', "movimentação guarda quanto é de cada pedido", [orig("romaneio_linhas"), orig("producao_envios")]);
+  const antes = JSON.stringify(c.onde());
+  const dm = await c.chamar("POST", "/producao/P/parte-1/desmembrar");
+  const rt = await c.chamar("POST", "/producao/retirar-explosao/P/1002");
+  ok(dm.s === 400 && rt.s === 400 && JSON.stringify(c.onde()) === antes, "com peças em dois setores, não separa (senão voltariam de setor)", [dm.j, rt.j, c.onde()]);
+  await c.enviar("Nice");
+  ok((await c.chamar("POST", "/producao/P/parte-1/desmembrar")).s === 200, "com tudo junto de novo, separa por pedido");
+  const cards = c.todos("SELECT parte, pecas, setor FROM producao WHERE pedido_id='P' AND parte LIKE 'parte-1#%' ORDER BY parte");
+  ok(JSON.stringify(cards) === '[{"parte":"parte-1#1001","pecas":30,"setor":"costura"},{"parte":"parte-1#1002","pecas":4,"setor":"costura"}]', "cada pedido com a sua quantidade, no setor certo", cards);
+}
+
+console.log("\n19) Editar itens: inclui serviço adicional; quantidade dos produtos travada");
+{
+  const c = await cenario();
+  const base = (await c.ver()).servicos.map((s) => ({ nome: s.nome, qtd: s.qtd }));
+  const tentar = (servicos) => c.enviar("Nice", undefined, { servicos });
+  ok((await tentar(base.map((s, i) => (i ? s : { ...s, qtd: s.qtd - 1 })))).s === 409, "diminuir a quantidade de um produto: recusado");
+  ok((await tentar(base.map((s, i) => (i ? s : { ...s, qtd: s.qtd + 1 })))).s === 409, "aumentar: recusado");
+  ok((await tentar(base.slice(1))).s === 409, "remover o serviço de um produto: recusado");
+  ok((await tentar([...base, { nome: "Inventado", qtd: 1 }])).s === 409 && c.roms().length === 0 && c.onde().corte === 70, "serviço fora do cadastro: recusado, nada gravado");
+  const r = await tentar([...base, { nome: base[0].nome, qtd: 3 }]);
+  const rom = c.roms()[0];
+  const unit = c.todos("SELECT valor FROM costura WHERE nome='" + base[0].nome + "'")[0].valor;
+  ok(r.s === 200 && rom.total_pecas === 70 && rom.total_valor === VALOR_TUDO + 3 * unit && c.onde().costura === 70, "serviço adicional entra no valor; peças e saldos iguais", [r.j, rom]);
+  ok(r.j.servicos.some((s) => s.nome === base[0].nome + " (adicional)" && s.qtd === 3), "sai como linha própria, marcada como adicional", r.j.servicos);
+}
+
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

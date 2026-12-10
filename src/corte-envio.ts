@@ -116,10 +116,11 @@ export function escolher(s: SituacaoCorte, itens?: Item[]): Item[] {
 }
 
 // Comandos que tiram as peças do Corte e as colocam na Costura. NÃO executa: o chamador roda no mesmo batch do romaneio.
-export function comandosDeEnvio(env: Env, pedido_id: string, s: SituacaoCorte, itens: Item[], o: { romaneioId: string; lote: number; legado?: boolean; costureira: string; porId: string | null; porNome: string | null }): D1PreparedStatement[] {
+export function comandosDeEnvio(env: Env, pedido_id: string, s: SituacaoCorte, itens: Item[], o: { romaneioId: string; lote: number; legado?: boolean; origens?: Map<string, string>; costureira: string; porId: string | null; porNome: string | null }): D1PreparedStatement[] {
   const q = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a);
+  const origemDe = (i: Item) => o.origens?.get(i.parte + "|" + i.chave) || null; // explosão: quanto é de cada pedido
   const st: D1PreparedStatement[] = itens.map((i) =>
-    q("INSERT INTO romaneio_linhas (pedido_id,lote,parte,chave,qtd,romaneio_id,por,legado) VALUES (?,?,?,?,?,?,?,?)", pedido_id, o.lote, i.parte, i.chave, i.qtd, o.romaneioId, o.porNome, o.legado ? 1 : 0));
+    q("INSERT INTO romaneio_linhas (pedido_id,lote,parte,chave,qtd,romaneio_id,por,legado,origens) VALUES (?,?,?,?,?,?,?,?,?)", pedido_id, o.lote, i.parte, i.chave, i.qtd, o.romaneioId, o.porNome, o.legado ? 1 : 0, origemDe(i)));
   for (const p of s.partes) {
     const meus = itens.filter((i) => i.parte === p.parte);
     const n = meus.reduce((t, i) => t + i.qtd, 0);
@@ -144,8 +145,8 @@ export function comandosDeEnvio(env: Env, pedido_id: string, s: SituacaoCorte, i
 
     // Histórico do envio: o lote sai inteiro e leva o rótulo (a tela passa a mostrá-lo na Costura).
     for (const i of meus)
-      st.push(q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,'corte','costura',?,?,?,?,?)",
-        pedido_id, p.parte, i.qtd, restante > 0 ? 1 : 0, i.chave, o.porId, o.porNome));
+      st.push(q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,origens) VALUES (?,?,'corte','costura',?,?,?,?,?,?)",
+        pedido_id, p.parte, i.qtd, restante > 0 ? 1 : 0, i.chave, o.porId, o.porNome, origemDe(i)));
 
     // O card mestre mora no setor mais atrás que ainda tem peças (o lote em espera conta como Corte).
     const fim = new Map(p.ficha.map((f) => [f.setor, Number(f.pecas) || 0]));

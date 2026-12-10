@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { anexarEsperas } from "../producao-linha-unica";
 import type { Env } from "../index";
-import { classificar, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
+import { classificar, blocosDoPedidoNaParte, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
@@ -270,15 +270,41 @@ async function catalogoDe(env: Env) {
   return criarCatalogo(m.results as never[], await carregarComposicoes(env));
 }
 
-// Quantidade de peças de uma PARTE a partir de uma classificação (usado no
-// desmembramento e na retirada de emergência — mesma contagem, sem duplicar).
-function pecasDaParte(parteBase: string, cl: ReturnType<typeof classificar>): number {
-  if (parteBase === "pronta-entrega") return cl.kits.reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-unica") return (cl.parteUnica || []).reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-1") return (cl.parte1 || []).reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-2") return (cl.parte2 || []).reduce((s, b) => s + b.total, 0);
-  return 0;
+// Peças de um pedido original numa parte do card (desmembramento e retirada de emergência — mesma contagem).
+const pecasDoPedido = (parteBase: string, itens: ItemBase[], cat: ReturnType<typeof criarCatalogo>) =>
+  blocosDoPedidoNaParte(itens, parteBase, cat).reduce((s, b) => s + b.total, 0);
+
+// EXPLOSÃO (vários pedidos num card só): quanto de cada LOTE é de cada pedido original. Vai junto no histórico de cada
+// movimentação, para o vínculo não depender de recontar depois. Card de um pedido só (ou já separado) → vazio.
+export async function origensDosLotes(env: Env, pedido_id: string, parte: string, info: { numero_erp?: string | null; codigo_pai?: string | null }): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (parte.includes("#")) return out;
+  const { results } = await env.DB.prepare("SELECT DISTINCT TRIM(COALESCE(origem,'')) AS o FROM pedido_itens WHERE pedido_id=?").bind(pedido_id).all<{ o: string }>();
+  const primeiro = String(info.numero_erp || "").split(",")[0].trim() || String(info.codigo_pai || "");
+  const origens = [...new Set((results || []).map((x) => x.o || primeiro).filter(Boolean))];
+  if (origens.length < 2) return out;
+  const soma = new Map<string, Record<string, number>>();
+  for (const o of origens) {
+    for (const bl of await blocosDaParte(env, pedido_id, `${parte}#${o}`, info)) for (const s of bl.sizes) {
+      const k = chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel);
+      const q = Number(s.qtd) || 0;
+      if (q <= 0) continue;
+      const m = soma.get(k) || {}; m[o] = (m[o] || 0) + q; soma.set(k, m);
+    }
+  }
+  for (const [k, m] of soma) out.set(k, JSON.stringify(m));
+  return out;
 }
+
+// Peças deste card estão em mais de um setor (envio parcial) ou esperando no Corte: separar por pedido agora faria as que
+// já seguiram voltarem para o setor do card. Só separa quando tudo estiver junto de novo.
+async function dividido(env: Env, pedido_id: string, parte: string): Promise<boolean> {
+  if (!(await temEnvios(env, pedido_id, parte))) return false;
+  const f = await env.DB.prepare("SELECT COUNT(*) AS n FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0").bind(pedido_id, parte).first<{ n: number }>();
+  const e = await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND pecas>0").bind(pedido_id, parte).first();
+  return Number(f?.n) > 1 || !!e;
+}
+const MSG_DIVIDIDO = "Parte das peças deste card já está em outro setor. Separe por pedido quando todas estiverem juntas.";
 
 // DESMEMBRA uma OP consolidada: separa o card (pedido_id, parte) em um card por
 // OP de origem (número do pedido original). Cada card vira "<parte>#<op>" e guarda
@@ -292,6 +318,7 @@ async function desmembrarCard(env: Env, pedidoId: string, parteFull: string): Pr
   if (parteFull.includes("#")) return { ok: false, motivo: "já desmembrado" };
   const card = await env.DB.prepare("SELECT * FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedidoId, parteFull).first<CardRow>();
   if (!card) return { ok: false, motivo: "card não encontrado" };
+  if (await dividido(env, pedidoId, parteFull)) return { ok: false, motivo: MSG_DIVIDIDO };
   const ped = await env.DB.prepare("SELECT numero_erp, codigo_pai, cliente_nome FROM pedidos WHERE id = ?").bind(pedidoId).first<{ numero_erp: string | null; codigo_pai: string | null; cliente_nome: string }>();
   if (!ped) return { ok: false, motivo: "pedido não encontrado" };
   const { results: itens } = await env.DB.prepare(
@@ -319,7 +346,7 @@ async function desmembrarCard(env: Env, pedidoId: string, parteFull: string): Pr
   let criados = 0;
   for (const origem of origens) {
     if (jaSeparadas.has(origem)) continue; // já virou card individual
-    const pecas = pecasDaParte(parteFull, classificar(itens.filter((it) => origemDe(it) === origem), cat));
+    const pecas = pecasDoPedido(parteFull, itens.filter((it) => origemDe(it) === origem), cat);
     if (pecas <= 0) continue; // essa OP não tem peça nesta parte
     stmts.push(
       env.DB.prepare(
@@ -364,6 +391,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
     "SELECT * FROM producao WHERE pedido_id = ? AND parte NOT LIKE '%#%'"
   ).bind(pedidoId).all<CardRow>();
   if (!cards.length) return { ok: false, motivo: "não há cards consolidados para retirar" };
+  for (const card of cards) if (await dividido(env, pedidoId, card.parte)) return { ok: false, motivo: MSG_DIVIDIDO };
   // Origens que já têm card individual por parte base (já retiradas/desmembradas antes).
   const { results: individuais } = await env.DB.prepare(
     "SELECT parte FROM producao WHERE pedido_id = ? AND parte LIKE '%#%'"
@@ -374,7 +402,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
   let criados = 0;
   for (const card of cards) {
     const parteBase = card.parte;
-    const pecasX = pecasDaParte(parteBase, classificar(itens.filter((i) => origemDe(i) === ox), cat));
+    const pecasX = pecasDoPedido(parteBase, itens.filter((i) => origemDe(i) === ox), cat);
     if (pecasX <= 0) continue; // o pedido X não tem peça nesta parte
     // Card individual do pedido X (preserva setor/status atuais — não marca como pronto).
     stmts.push(
@@ -387,7 +415,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
     const separadas = jaIndividual(parteBase);
     separadas.add(ox);
     const restantes = origens.filter((o) => !separadas.has(o));
-    const pecasResto = pecasDaParte(parteBase, classificar(itens.filter((i) => restantes.includes(origemDe(i))), cat));
+    const pecasResto = pecasDoPedido(parteBase, itens.filter((i) => restantes.includes(origemDe(i))), cat);
     if (pecasResto <= 0) stmts.push(env.DB.prepare("DELETE FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedidoId, parteBase));
     else stmts.push(env.DB.prepare("UPDATE producao SET pecas = ? WHERE pedido_id = ? AND parte = ?").bind(pecasResto, pedidoId, parteBase));
     criados++;
@@ -574,8 +602,9 @@ export async function blocosDaParte(env: Env, pedido_id: string, parte: string, 
   const origemDe = (it: ItemBase & { origem?: string | null }) =>
     (it.origem || "").trim() || primeiro || String(cardInfo.codigo_pai || "");
   const itens = origem ? todos.filter((it) => origemDe(it) === origem) : todos;
-  const cl = classificar(itens, await catalogoDe(env));
-  const blocos =
+  const cat = await catalogoDe(env);
+  const cl = classificar(itens, cat);
+  const blocos = origem ? blocosDoPedidoNaParte(itens, baseParte, cat) :
     baseParte === "parte-1" ? cl.parte1
     : baseParte === "parte-2" ? cl.parte2
     : baseParte === "parte-unica" ? cl.parteUnica
@@ -1059,6 +1088,12 @@ async function registrarEventoFatia(env: Env, pedido_id: string, parte: string, 
     "INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0)"
   ).bind(pedido_id, parte, setor, status, operador, duracaoSeg, suspeito).run().catch(() => {});
 }
+function somaOrigens(lista: string[]): string | null {
+  if (!lista.length) return null;
+  const t: Record<string, number> = {};
+  for (const j of lista) for (const [o, q] of Object.entries(JSON.parse(j) as Record<string, number>)) t[o] = (t[o] || 0) + q;
+  return JSON.stringify(t);
+}
 const MSG_AGUARDA_RESTANTE = "Esta parte do pedido chegou antes. Neste setor ela espera o restante do pedido chegar para seguir junto.";
 const MSG_REVISAO_AGUARDA = "Esta parte já foi revisada e está esperando o restante do pedido chegar à Revisão para seguirem juntas à Expedição.";
 // AÇÃO numa FATIA (linha de cor que chegou antes): Passar/Finalizar/Enviar/Desfazer. Mexe SÓ na
@@ -1091,23 +1126,25 @@ async function acaoNaFatia(
     const pecasDaCor = new Map<string, number>();
     for (const e of ultPorCor.results || []) pecasDaCor.set(e.rotulo, Number(e.pecas) || 0);
     const jaTem = (await lerFicha(env, pedido_id, parte)).find((x) => x.setor === destino);
-    if (jaTem) {
-      await env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(Number(row.pecas), pedido_id, parte, destino).run();
-      await env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, fatia).run();
-    } else {
-      await env.DB.prepare(
-        "UPDATE producao_pecas SET setor=?, status='aguardando', iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, pausa_motivo=NULL, operador=NULL, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?"
-      ).bind(destino, pedido_id, parte, fatia).run();
-    }
+    const info = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+    const origens = await origensDosLotes(env, pedido_id, parte, info || {});
+    const q = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a);
+    const hist = (rotulo: string | null, pecas: number, o: string | null) =>
+      q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,origens) VALUES (?,?,?,?,?,1,?,?,?,?)", pedido_id, parte, fatia, destino, pecas, rotulo, g.u.id, g.u.nome, o);
     const cores = [...loc].filter(([, s]) => s === fatia).map(([cor]) => cor);
-    if (cores.length) {
-      for (const cor of cores) {
-        await env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,?,?,?,1,?,?,?)")
-          .bind(pedido_id, parte, fatia, destino, pecasDaCor.get(cor) || 0, cor, g.u.id, g.u.nome).run();
-      }
-    } else {
-      await env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,?,?,?,1,NULL,?,?)")
-        .bind(pedido_id, parte, fatia, destino, Number(row.pecas), g.u.id, g.u.nome).run();
+    try {
+      await env.DB.batch([
+        // Trava: a remessa precisa continuar exatamente como foi lida; senão o batch inteiro cai.
+        q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas) SELECT NULL,'','','',0 WHERE COALESCE((SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?),0) <> ?", pedido_id, parte, fatia, Number(row.pecas)),
+        ...(jaTem
+          ? [q("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", Number(row.pecas), pedido_id, parte, destino),
+             q("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?", pedido_id, parte, fatia)]
+          : [q("UPDATE producao_pecas SET setor=?, status='aguardando', iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, pausa_motivo=NULL, operador=NULL, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", destino, pedido_id, parte, fatia)]),
+        ...(cores.length ? cores.map((cor) => hist(cor, pecasDaCor.get(cor) || 0, origens.get(cor) || null)) : [hist(null, Number(row.pecas), null)]),
+      ]);
+    } catch (e) {
+      if (/constraint/i.test(String((e as Error)?.message))) return c.json({ error: "fatia_sumiu", msg: "Esta remessa acabou de ser enviada. Atualize a tela." }, 409);
+      throw e;
     }
     await fecharPausaAberta(env, pedido_id, parte, "reinicio", null, null, fatia);
     await ressincronizarMestre(env, pedido_id, parte);
@@ -1240,6 +1277,8 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   // Corte já cortando/cortado (aguardando romaneio): a parte nova fica SEPARADA, em espera.
   const emEspera = !!jaTem && destino === "corte" && jaTem.status !== "aguardando";
   const q = (sql: string, ...a: unknown[]) => c.env.DB.prepare(sql).bind(...a);
+  const origens = await origensDosLotes(c.env, pedido_id, parte, info || {});
+  const doRotulo = ehLinha ? origens.get(rotulo) || null : somaOrigens([...origens].filter(([k]) => corDoRotulo(k) === rotulo).map(([, v]) => v));
   // Tudo em um batch (ou grava tudo, ou nada). O 1º comando é a trava: se o lote já saiu ou o setor não tem mais o
   // lote inteiro, ele tenta gravar uma linha inválida e derruba o batch — dois cliques ao mesmo tempo não duplicam.
   try {
@@ -1253,9 +1292,9 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
       emEspera
         ? q("INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd)
         : q("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd),
-      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera)
-          VALUES (?1,?2,?3,?4,?5, EXISTS(SELECT 1 FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3), ?6,?7,?8,?9)`,
-        pedido_id, parte, de, destino, qtd, rotulo, u.id, u.nome, emEspera ? 1 : 0),
+      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera,origens)
+          VALUES (?1,?2,?3,?4,?5, EXISTS(SELECT 1 FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3), ?6,?7,?8,?9,?10)`,
+        pedido_id, parte, de, destino, qtd, rotulo, u.id, u.nome, emEspera ? 1 : 0, doRotulo),
     ]);
   } catch (e) {
     if (/constraint/i.test(String((e as Error)?.message))) return c.json({ error: "ja_enviado", msg: "Este lote acabou de ser enviado. Atualize a tela." }, 409);

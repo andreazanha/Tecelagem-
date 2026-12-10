@@ -143,7 +143,7 @@ function RomaneiosPedidos() {
 }
 
 // Modal de UM romaneio (costura OU tassel) — itens editáveis + gerar PDF.
-type ServEdit = { nome: string; agrupamento: string; qtd: number; valorUnit: number };
+type ServEdit = { nome: string; agrupamento: string; qtd: number; valorUnit: number; extra?: boolean };
 type TasEdit = { cor: string; tamanho: string; tasseis: number; valorUnit: number };
 export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { pedido: RomaneioPedido; tipo: "costura" | "tassel"; parcial?: boolean; onFechar: () => void; onGerado?: (prestador: string) => void }) {
   const ehTassel = tipo === "tassel";
@@ -204,10 +204,13 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
       const opts = editando
         ? ehTassel
           ? { ...base, linhas: tas.filter((l) => l.tasseis > 0 && l.cor.trim()).map((l) => ({ cor: l.cor, tamanho: l.tamanho, qtd: l.tasseis })) }
-          : base // costura: o romaneio sai dos lotes, não se edita à mão
+          : base
         : base;
+      // Costura: se houver serviço ADICIONAL, vai a lista inteira (o servidor confere que os dos produtos não mudaram).
+      const comExtras = !ehTassel && !parcial && serv.some((s) => s.extra && s.qtd > 0 && s.nome);
+      const corpo = comExtras ? { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) } : opts;
       const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : undefined;
-      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...opts, ...(itens ? { itens } : {}) });
+      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}) });
       if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
         setOk(envia ? "✓ Peças enviadas para a costura e romaneio salvo." : "✓ Romaneio gerado e salvo na base (pendente até retornar).");
@@ -293,9 +296,9 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
           {!(parcial && envia) && (<>
           <div className="ds-rsec">
             <span className="ds-pw-lbl" style={{ margin: 0 }}>Itens do romaneio</span>
-            {ehTassel && <button className={"ds-btn ds-sm " + (editando ? "ds-out" : "ds-sec")} onClick={() => setEditando((v) => !v)}>
+            <button className={"ds-btn ds-sm " + (editando ? "ds-out" : "ds-sec")} onClick={() => setEditando((v) => !v)}>
               {editando ? "Concluir edição" : "Editar itens"}
-            </button>}
+            </button>
           </div>
           </>)}
 
@@ -340,17 +343,17 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                   {serv.map((s, i) => (
                     <tr key={i}>
                       <td>
-                        {editando
+                        {editando && s.extra
                           ? <select value={s.nome} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, nome: e.target.value, valorUnit: valDeServ(e.target.value), agrupamento: agrDeServ(e.target.value) } : x))}>
                               <option value="">— serviço —</option>
                               {servCad.map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
                             </select>
                           : <span className="b">{s.nome} <span style={{ fontWeight: 400, color: "var(--ds-muted)" }}>· {agrupLabel(s.agrupamento)}</span></span>}
                       </td>
-                      <td className="n">{editando ? <input className="n" type="number" min={0} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="b">{s.qtd}</span>}</td>
+                      <td className="n">{editando && s.extra ? <input className="n" type="number" min={0} step={1} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="b">{s.qtd}</span>}</td>
                       <td className="n">{brl(s.valorUnit)}</td>
                       <td className="n b">{brl(s.qtd * s.valorUnit)}</td>
-                      {editando && <td><button className="ds-rx" title="Remover" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
+                      {editando && <td>{s.extra && <button className="ds-rx" title="Remover" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button>}</td>}
                     </tr>
                   ))}
                   {serv.length === 0 && !editando && (
@@ -368,7 +371,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                   </tr>
                 </tbody>
               </table>
-              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0 }])}>+ Adicionar serviço</button>}
+              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0, extra: true }])}>+ Adicionar serviço</button>}
               {serv.length === 0 && !editando && (
                 <p className="ds-pw-hint">
                   Cadastre os serviços com valor na aba <b>&nbsp;Serviços Costura&nbsp;</b> (com o agrupamento) para os valores saírem pré-fixados.

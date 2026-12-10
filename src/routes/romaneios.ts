@@ -4,7 +4,7 @@ import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorD
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
-import { linhasForaDoSetor } from "./producao";
+import { linhasForaDoSetor, origensDosLotes } from "./producao";
 import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
 import { exigirFuncao } from "../permissoes";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
@@ -56,6 +56,23 @@ function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { lin
   }
   const totalValor = linhas.reduce((sum, l) => sum + l.total, 0);
   return { linhas, totalValor };
+}
+
+// A lista vinda da tela precisa conter os serviços dos produtos SEM mudança; o que sobrar é serviço ADICIONAL (qualquer
+// serviço do cadastro, com quantidade inteira; sai como linha própria no romaneio). Qualquer outra coisa → null.
+function servicosAdicionais(cadastro: CosturaServico[], base: ServicoLinha[], entrada: { nome?: string; qtd?: number | string }[]): ServicoLinha[] | null {
+  const falta = new Map(base.map((l) => [l.nome, l.qtd]));
+  const extras: ServicoLinha[] = [];
+  for (const e of entrada) {
+    const nome = String(e.nome || "").trim(), qtd = Number(e.qtd);
+    if (!nome || !Number.isInteger(qtd) || qtd <= 0) return null;
+    if (falta.get(nome) === qtd) { falta.delete(nome); continue; } // é a própria linha do produto
+    const s = cadastro.find((x) => x.nome === nome);
+    if (!s) return null;
+    const valorUnit = Math.max(0, Number(s.valor) || 0);
+    extras.push({ nome: base.some((l) => l.nome === nome) ? `${nome} (adicional)` : nome, agrupamento: s.agrupamento, qtd, valorUnit, total: qtd * valorUnit });
+  }
+  return falta.size ? null : extras;
 }
 
 async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: string; qtd?: number | string }[]) {
@@ -576,11 +593,11 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const s = await situacaoNoCorte(c.env, id);
   const itens = escolher(s, Array.isArray(body.itens) ? body.itens : undefined);
   const escolhidas = itens.reduce((t, i) => t + i.qtd, 0);
-  // O romaneio sai dos lotes enviados: quantidade e serviço não se editam à mão (docs/24).
-  if (Array.isArray(body.servicos) && body.servicos.length)
-    return c.json({ error: "romaneio_sem_edicao", msg: "O romaneio é gerado a partir dos lotes enviados e não pode ser editado à mão." }, 409);
   const pendente = await romaneioPendente(c.env, id, s);
-  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome };
+  const origens = new Map<string, string>();
+  for (const parte of new Set(itens.map((i) => i.parte)))
+    for (const [chave, v] of await origensDosLotes(c.env, id, parte, ped as { numero_erp?: string | null; codigo_pai?: string | null })) origens.set(parte + "|" + chave, v);
+  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome, origens };
 
   if (pendente) {
     if (escolhidas > pendente.pecas)
@@ -601,7 +618,16 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const cat = await catalogoDe(c.env);
   const itensRom = itensDoEnvio(todos, itens, cat);
   const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  const { linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom);
+  const cadastro = await servicosCostura(c.env);
+  let { linhas, totalValor } = montarServicos(cadastro, rom);
+  // "Editar itens": pode INCLUIR serviços adicionais; os serviços dos produtos (quantidade vinda dos lotes) são travados.
+  if (Array.isArray(body.servicos) && body.servicos.length) {
+    const extras = servicosAdicionais(cadastro, linhas, body.servicos);
+    if (!extras)
+      return c.json({ error: "quantidade_travada", msg: "As quantidades dos produtos vêm dos lotes enviados e não podem ser alteradas. Dá para incluir serviços adicionais." }, 409);
+    linhas = [...linhas, ...extras];
+    totalValor = linhas.reduce((t, l) => t + l.total, 0);
+  }
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
 
   // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (nunca sobrescreve o anterior).

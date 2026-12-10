@@ -377,6 +377,18 @@ export function classificar(itens: ItemBase[], cat: Catalogo): Classificacao {
   return { modo: "unica", parteUnica: agrupar(prod, cat), kits, temKit };
 }
 
+// Blocos de UM pedido original dentro de uma explosão, para a parte do card. A divisão em partes é a do pedido INTEIRO:
+// classificar só os itens dele chamaria de "parte única" quem tem apenas Parte 1 (ou 2), e as peças sumiam.
+export function blocosDoPedidoNaParte(itens: ItemBase[], parteBase: string, cat: Catalogo): Bloco[] {
+  const kit = (i: ItemBase) => ehKit(i, cat);
+  const p1 = (i: ItemBase) => resolverModelo(i, cat)?.parte === 1;
+  const meus = parteBase === "parte-1" ? itens.filter((i) => !kit(i) && p1(i))
+    : parteBase === "parte-2" ? itens.filter((i) => !kit(i) && !p1(i))
+    : parteBase === "parte-unica" ? itens.filter((i) => !kit(i))
+    : itens.filter(kit);
+  return agrupar(meus, cat);
+}
+
 // ── Romaneio de COSTURA (simplificado) ───────────────────────────────────────
 // Agrupa as peças do pedido em DUAS famílias, sem cor nem tamanho:
 //   • Peseiras + Mantas  (somam juntas)
