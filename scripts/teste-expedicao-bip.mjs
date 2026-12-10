@@ -12,7 +12,7 @@ mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
   stdin: {
-    contents: `import { Hono } from "hono"; import { pedidos } from "./src/routes/pedidos"; export const app = new Hono(); app.route("/pedidos", pedidos);
+    contents: `import { Hono } from "hono"; import { pedidos } from "./src/routes/pedidos"; import { expedicao } from "./src/routes/expedicao"; export const app = new Hono(); app.route("/pedidos", pedidos); app.route("/expedicao", expedicao);
       export { casadorDeCodigos } from "./web/src/etiquetaCodigos";`,
     resolveDir: process.cwd(), loader: "ts",
   },
@@ -175,6 +175,29 @@ const confere = (etq, peca) => peca && etq.codigo === peca.codigo && etq.cor ===
   const e = await t.etiquetas("P");
   const r = await t.bipar("P", e[0].codigo);
   ok(r.status === "nao_liberado" && t.marcadas("P").length === 0, "pedido fora da Expedição: nada conta", r);
+}
+
+// ── 5) Conferência obrigatória: sem bipar tudo (ou sem conseguir gerar os códigos) não sai da Expedição ──
+{
+  const t = cenario(novoBanco());
+  const fase = (id) => t.db.prepare("SELECT fase FROM expedicao WHERE pedido_id=?").get(id).fase;
+  const expedir = (id) => t.chamar("POST", `/expedicao/${id}`, { fase: "fiscal" });
+  t.pedido("P", "C3004", [KORA("AREIA")]);
+  t.db.exec("CREATE TRIGGER falha_codigos BEFORE INSERT ON peca_codigo BEGIN SELECT RAISE(ABORT, 'falha simulada'); END");
+  let r = await expedir("P");
+  ok(r.error === "conferencia_indisponivel" && fase("P") === "expedicao", "falha ao gerar os códigos: NÃO libera", r);
+  t.db.exec("DROP TRIGGER falha_codigos; CREATE TRIGGER some_codigos BEFORE INSERT ON peca_codigo BEGIN SELECT RAISE(IGNORE); END");
+  r = await expedir("P");
+  ok(r.error === "conferencia_indisponivel" && fase("P") === "expedicao", "pedido com itens e nenhum código gravado: NÃO libera", r);
+  t.db.exec("DROP TRIGGER some_codigos");
+  r = await expedir("P");
+  ok(r.error === "pecas_pendentes" && r.pendentes === 3 && fase("P") === "expedicao", "peças sem bipar: NÃO libera", r);
+  for (const e of await t.etiquetas("P")) await t.bipar("P", e.codigo);
+  r = await expedir("P");
+  ok(r.ok === true && fase("P") === "fiscal", "tudo bipado: libera", r);
+  t.pedido("V", "C3005", []);
+  r = await expedir("V");
+  ok(r.ok === true && fase("V") === "fiscal", "pedido sem itens: nada a conferir, libera", r);
 }
 
 console.log(`\n${feitos - falhas}/${feitos} verificações passaram.`);
