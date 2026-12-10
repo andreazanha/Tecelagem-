@@ -1578,7 +1578,7 @@ const donoDoPdf = (s: { tipo: string; ref: string; nome: string | null }, p: { c
 // Nome do arquivo do PDF: "Pedido #NÚMERO - Cliente.pdf" (sem caracteres proibidos em nome de arquivo).
 const nomeArquivoPedido = (p: { id: string; cliente_nome?: string | null; erp_numero?: number | null }) => {
   const num = p.erp_numero ? String(p.erp_numero) : String(p.id).slice(0, 8).toUpperCase();
-  const cli = String(p.cliente_nome || "").replace(/[\/:*?"<>|# -]/g, " ").replace(/s+/g, " ").trim().slice(0, 60);
+  const cli = String(p.cliente_nome || "").replace(/[\/:*?"<>|# -]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
   return "Pedido #" + num + (cli ? " - " + cli : "") + ".pdf";
 };
 
