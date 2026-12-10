@@ -2,6 +2,7 @@ import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "..
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
+import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
@@ -369,13 +370,13 @@ export function ImpressaoEtiquetas() {
   }, [sel]);
 
   // Códigos ÚNICOS das peças (C1010-013…) de cada pedido: a etiqueta de Expedição passa a levar o código da PEÇA, não o do produto.
-  const [codigosPeca, setCodigosPeca] = useState<Record<string, { codigo: string; ref: string | null; cor: string | null; tamanho: string; tipo: string }[]>>({});
+  const [codigosPeca, setCodigosPeca] = useState<Record<string, UnidadeCodigo[]>>({});
   useEffect(() => {
     if (tipoEtq !== "expedicao") { setCodigosPeca({}); return; }
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => [id, (c.pecas || []).filter((p) => p.nivel === "peca").map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo }))] as const).catch(() => [id, []] as const)))
+    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => [id, (c.pecas || []).filter((p) => p.nivel === "peca").map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null }))] as const).catch(() => [id, []] as const)))
       .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
@@ -466,13 +467,23 @@ export function ImpressaoEtiquetas() {
     };
     const out: (Etq | null)[] = [];
     for (const pid of ordemPedidos) {
+      // CÓDIGO ÚNICO por peça (só etiqueta de Expedição): vem do registro de cada peça no banco, nunca da ordem da lista.
+      const casador = tipoEtq === "expedicao" && !kitInteiro && codigosPeca[pid] ? casadorDeCodigos(codigosPeca[pid]) : null;
       rows.forEach((r, i) => {
         if (r.pedido_id !== pid) return;
         if (r.kit && !incluirKits && !ehOT(r.ref)) return; // kits só quando marcado — exceto OT, que desmembra sempre
         const ln = linhas[i] ?? { qtd: Math.trunc(r.qtd), incluir: true };
         if (!ln.incluir) return;
         const composicao = r.composicao || compDoCadastro(r.kit ? kitInfo(r.modelo, r.tamanho).nome : r.modelo) || compFallback;
-        const qtd = Math.max(0, Math.trunc(ln.qtd));
+        let qtd = Math.max(0, Math.trunc(ln.qtd));
+        const kitsComCodigo = casador ? casador.kits({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd }) : [];
+        if (kitsComCodigo.length) {
+          const nome = r.kit ? "Kit " + cap(kitInfo(r.modelo, r.tamanho).nome) : r.modelo;
+          for (const pecas of kitsComCodigo)
+            for (const pc of pecas)
+              out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc, codigo: pc.codigo });
+          qtd -= kitsComCodigo.length;
+        }
         if (r.kit) {
           const ki = kitInfo(r.modelo, r.tamanho);
           const nome = "Kit " + cap(ki.nome);
@@ -499,25 +510,9 @@ export function ImpressaoEtiquetas() {
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
           const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
-            out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc });
+            out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc, codigo: casador?.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }) });
         }
       });
-    }
-    // Casa cada etiqueta com o CÓDIGO ÚNICO da peça (mesma ref + cor + medida; 1 código por peça física).
-    if (tipoEtq === "expedicao" && !kitInteiro) {
-      const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-      const dims = (t: string | null | undefined) => { const m = String(t || "").match(/(d+[.,]?d*)s*[xX×]s*(d+[.,]?d*)/); return m ? cm(m[1]) + "x" + cm(m[2]) : ""; };
-      const norm = (t: string | null | undefined) => String(t || "").trim().toUpperCase();
-      const pool: Record<string, { codigo: string; ref: string | null; cor: string | null; tamanho: string }[]> = {};
-      for (const k of Object.keys(codigosPeca)) pool[k] = [...codigosPeca[k]];
-      for (const e of out) {
-        if (!e || !e.pid || !pool[e.pid]) continue;
-        const lista = pool[e.pid];
-        const d = dims(e.tamanho);
-        let i = lista.findIndex((p) => norm(p.ref) === norm(e.ref) && norm(p.cor) === norm(e.cor) && d && dims(p.tamanho) === d);
-        if (i < 0) i = lista.findIndex((p) => norm(p.ref) === norm(e.ref) && norm(p.cor) === norm(e.cor));
-        if (i >= 0) { e.codigo = lista[i].codigo; lista.splice(i, 1); }
-      }
     }
     return out;
   }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca]);
