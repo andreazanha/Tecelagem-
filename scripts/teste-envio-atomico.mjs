@@ -40,9 +40,9 @@ function abrir(nome) {
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: r.changes } }; },
-    _exec: () => db.prepare(sql).run(...args),
+    _exec: () => (/^s*(select|with)/i.test(sql) ? { results: db.prepare(sql).all(...args), meta: { changes: 0 } } : { ...db.prepare(sql).run(...args), results: [] }),
   });
-  const DB = { prepare: (s) => stmt(s), batch: async (l) => { db.exec("BEGIN"); try { for (const s of l) s._exec(); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; } } };
+  const DB = { prepare: (s) => stmt(s), batch: async (l) => { db.exec("BEGIN"); try { const r = l.map((s) => s._exec()); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; } } };
   const pdfs = new Map();
   const env = { DB, BUCKET: { put: async (k, v) => { pdfs.set(k, v.length ?? v.byteLength); }, get: async () => null } };
   // usuário administrador + sessão só da cópia

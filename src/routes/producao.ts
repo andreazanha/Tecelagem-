@@ -90,6 +90,16 @@ async function enriquecerEstoque(env: Env, cards: CardStock[]): Promise<CardStoc
   // por pedido, acha o produto mais crítico (menor cobertura) entre seus itens
   const info = new Map<string, { estoque: number; min: number; cobertura: number; nome: string }>();
   const cobertura = (est: number, min: number) => (min > 0 ? est / min : est > 0 ? 999 : 0);
+  // saldo e mínimo dos produtos fora da fila de kit: todas as consultas numa só ida ao banco
+  const avulsas = ids.map((pid) => opByPid.get(pid)).filter((o): o is NonNullable<typeof o> => !!o && !necMap.has(`${o.ref.toLowerCase()}|${o.cor.toLowerCase()}`));
+  const consultas = avulsas.flatMap((op) => {
+    const binds: unknown[] = [op.ref, op.cor];
+    let sql = "SELECT COALESCE(SUM(saldo),0) AS s FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?)";
+    if (op.tamanho) { sql += " AND lower(COALESCE(tamanho,''))=lower(?)"; binds.push(op.tamanho); }
+    return [env.DB.prepare(sql).bind(...binds), env.DB.prepare("SELECT minimo FROM estoque_min WHERE lower(ref)=lower(?) AND lower(cor)=lower(?)").bind(op.ref, op.cor)];
+  });
+  const lidas = consultas.length ? await env.DB.batch<{ s?: number; minimo?: number }>(consultas).catch(() => []) : [];
+  const direto = new Map(avulsas.map((op, i) => [op.pedido_id, { est: Number(lidas[i * 2]?.results?.[0]?.s) || 0, min: Number(lidas[i * 2 + 1]?.results?.[0]?.minimo) || 0 }]));
   for (const pid of ids) {
     const op = opByPid.get(pid);
     if (op) {
@@ -99,12 +109,7 @@ async function enriquecerEstoque(env: Env, cards: CardStock[]): Promise<CardStoc
       if (u) { est = u.disponivel; min = u.minimo; }
       else {
         // OP de um produto específico (ex.: por tamanho) fora da fila de kit → saldo direto.
-        const binds: unknown[] = [op.ref, op.cor];
-        let sql = "SELECT COALESCE(SUM(saldo),0) AS s FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?)";
-        if (op.tamanho) { sql += " AND lower(COALESCE(tamanho,''))=lower(?)"; binds.push(op.tamanho); }
-        const sal = await env.DB.prepare(sql).bind(...binds).first<{ s: number }>().catch(() => null);
-        const mn = await env.DB.prepare("SELECT minimo FROM estoque_min WHERE lower(ref)=lower(?) AND lower(cor)=lower(?)").bind(op.ref, op.cor).first<{ minimo: number }>().catch(() => null);
-        est = Number(sal?.s) || 0; min = Number(mn?.minimo) || 0;
+        ({ est, min } = direto.get(pid) || { est: 0, min: 0 });
       }
       info.set(pid, { estoque: est, min, cobertura: cobertura(est, min), nome: op.modelo });
       continue;

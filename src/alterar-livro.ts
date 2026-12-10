@@ -2,7 +2,7 @@
 // Aumentou: as peças novas entram na Tecelagem. Diminuiu/cancelou: as peças saem como 'cancelado' (nada é apagado do livro),
 // começando pelas menos trabalhadas. Peça na costureira, em retrabalho ou já despachada NÃO sai por aqui.
 import type { Env } from "./index";
-import { instrucoesMover, idCurto, parcialV2Ativo, divergenciaAberta } from "./saldo-producao";
+import { instrucoesMover, idCurto, parcialV2Ativo } from "./saldo-producao";
 import { instrucoesRefletir } from "./entrada-livro";
 import { nomeDoRotulo, corDoRotulo } from "./parcial-linha";
 import { linhasDaParte } from "./linhas-pedido";
@@ -45,6 +45,7 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
     alvo.set(parte, m);
   }
 
+  const abertas = new Set(((await env.DB.prepare("SELECT parte, chave FROM saldo_divergencia WHERE pedido_id=? AND resolvido_em IS NULL").bind(pedido_id).all<{ parte: string; chave: string }>()).results || []).map((d) => JSON.stringify([d.parte, d.chave])));
   const stmts: D1PreparedStatement[] = [env.DB.prepare("INSERT INTO saldo_producao (pedido_id,parte,chave,setor,situacao,qtd) SELECT ?1,'guarda','guarda','guarda','guarda',-1 WHERE (SELECT COUNT(*) FROM mov_producao WHERE pedido_id=?1) <> ?2").bind(pedido_id, versao)];
   let entraram = 0, sairam = 0;
   const expedicao = new Map<string, number>();
@@ -59,7 +60,7 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
       const delta = (novo.get(chave) || 0) - tem;
       if (!delta) continue;
       const nome = `${corDoRotulo(chave)} · ${nomeDoRotulo(chave)}`;
-      if (await divergenciaAberta(env, pedido_id, parte, chave)) return nao("divergencia_aberta", `${nome}: há divergência de saldo aberta. O PCP precisa conferir antes.`);
+      if (abertas.has(JSON.stringify([parte, chave]))) return nao("divergencia_aberta", `${nome}: há divergência de saldo aberta. O PCP precisa conferir antes.`);
       mexeu = true;
       if (delta > 0) {
         stmts.push(...instrucoesMover(env, { id: await idCurto("alt", `${reqId}|${parte}|${chave}|+`), pedido_id, parte, chave, de: null, para: { setor: ehParteEstoque(parte) ? "estoque" : "tecelagem" }, qtd: delta, usuario_id: u.id, usuario: u.nome, motivo: "Pedido alterado", origem: "pedido_alterado" }));

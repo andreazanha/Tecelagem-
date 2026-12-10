@@ -25,9 +25,38 @@ const SELO = `<style>
 @media print{#selo-homolog{left:auto;right:1mm;top:0;transform:none;background:none;color:#000;font-size:7px;padding:0}}
 </style><div id="selo-homolog">HOMOLOGAÇÃO · AMBIENTE DE TESTES</div>`;
 
+// Medidor (só homologação, só com o cabeçalho x-perfil): conta idas ao banco e o tempo de cada uma.
+function medirBanco(db: D1Database, reg: { sql: string; ms: number; n: number }[]): D1Database {
+  const medir = async <T>(sql: string, n: number, f: () => Promise<T>) => { const t = Date.now(); try { return await f(); } finally { reg.push({ sql: sql.replace(/s+/g, " ").slice(0, 90), ms: Date.now() - t, n }); } };
+  const envolver = (st: any, sql: string): any => ({
+    _st: st, _sql: sql,
+    bind: (...a: unknown[]) => envolver(st.bind(...a), sql),
+    first: (...a: unknown[]) => medir(sql, 1, () => st.first(...a)),
+    all: () => medir(sql, 1, () => st.all()),
+    run: () => medir(sql, 1, () => st.run()),
+    raw: (...a: unknown[]) => medir(sql, 1, () => st.raw(...a)),
+  });
+  return {
+    prepare: (sql: string) => envolver(db.prepare(sql), sql),
+    batch: (l: any[]) => medir("LOTE " + (l[0]?._sql || ""), l.length, () => db.batch(l.map((x) => x._st))),
+    exec: (q: string) => db.exec(q),
+  } as unknown as D1Database;
+}
+
 export const homologacao: MiddlewareHandler<any> = async (c, next) => {
   if (!ehHomologacao(c.env)) return next();
+  const reg: { sql: string; ms: number; n: number }[] = [];
+  const medindo = !!c.req.header("x-perfil");
+  const t0 = Date.now();
+  if (medindo) c.env = { ...c.env, DB: medirBanco(c.env.DB, reg) };
   await next();
+  if (medindo) {
+    const g: Record<string, { v: number; ms: number }> = {};
+    for (const r of reg) { const x = (g[r.sql] ||= { v: 0, ms: 0 }); x.v++; x.ms += r.ms; }
+    const top = Object.entries(g).sort((a, b) => b[1].ms - a[1].ms).slice(0, 12).map(([sql, x]) => [x.v, x.ms, sql]);
+    const resumo = { total: Date.now() - t0, idas: reg.length, comandos: reg.reduce((a, r) => a + r.n, 0), banco: reg.reduce((a, r) => a + r.ms, 0), top };
+    c.res.headers.set("x-perfil-r", encodeURIComponent(JSON.stringify(resumo)));
+  }
   const res = c.res;
   const tipo = res.headers.get("content-type") || "";
   if (!/text\/html|javascript|application\/json/.test(tipo) || !res.body) return;

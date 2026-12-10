@@ -26,7 +26,7 @@ function abrir(nome) {
     first: async () => db.prepare(sql).get(...args) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     run: async () => { const r = db.prepare(sql).run(...args); return { meta: { changes: r.changes } }; },
-    _exec: () => { const r = db.prepare(sql).run(...args); return { meta: { changes: r.changes } }; },
+    _exec: () => { if (/^s*(select|with)/i.test(sql)) return { results: db.prepare(sql).all(...args), meta: { changes: 0 } }; const r = db.prepare(sql).run(...args); return { results: [], meta: { changes: r.changes } }; },
   });
   const DB = { prepare: (s) => stmt(s), batch: async (l) => { db.exec("BEGIN"); try { const r = l.map((s) => s._exec()); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; } } };
   const env = { DB, BUCKET: { put: async () => {}, get: async () => null, list: async () => ({ objects: [] }), delete: async () => {} } };
