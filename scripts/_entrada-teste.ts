@@ -1,0 +1,7 @@
+// Entrada só para o teste offline (agrupa o que o script precisa).
+export { producao } from "../src/routes/producao";
+export { planejarMigracao, executarMigracao, reverterMigracao } from "../src/saldo-migracao";
+export { Hono } from "hono";
+export { romaneios } from "../src/routes/romaneios";
+export { expedicao } from "../src/routes/expedicao";
+export { pedidos } from "../src/routes/pedidos";
