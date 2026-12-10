@@ -472,6 +472,7 @@ pedidos.delete("/:id/avisos/:avisoId", async (c) => {
 // DETALHE
 // Atualiza o código de terceiro (código interno do cliente) do pedido.
 pedidos.post("/:id/codigo-terceiro", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.editar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = await c.req.json<{ codigo?: string }>().catch(() => ({}) as { codigo?: string });
   const codigo = (b.codigo || "").trim() || null;
@@ -1164,6 +1165,7 @@ pedidos.post("/conferir-itens", async (c) => {
 });
 
 pedidos.post("/:id/pdf", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?")
     .bind(id)
@@ -1263,6 +1265,7 @@ pedidos.get("/:id/kits-pedidos", async (c) => {
 
 // ROMANEIO DE TASSEL — pré-pronto; a pessoa só escolhe o prestador. Soma tudo automaticamente.
 pedidos.post("/:id/romaneio-tassel", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)
@@ -1307,6 +1310,7 @@ pedidos.post("/:id/romaneio-tassel", async (c) => {
 
 // GERAR PDFs — classifica e gera os PDFs (Parte Única OU Parte 1/2) + Pronta Entrega (kits)
 pedidos.post("/:id/gerar-pdfs", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar", "estoque.criar_reposicao", "reposicao.nova"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)

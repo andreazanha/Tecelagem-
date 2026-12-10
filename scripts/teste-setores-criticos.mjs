@@ -52,6 +52,16 @@ pedido("rv2"); card("rv2", "parte-1", "revisao", "fazendo"); card("rv2", "parte-
 r = await chefe("POST", "/producao/rv2/parte-1", { setor: "expedicao", status: "aguardando" });
 ok(r.s === 409 && onde("rv2", "parte-1").setor === "revisao" && onde("rv2", "parte-2").setor === "costura", "com a outra parte ainda na costura, não finaliza pela metade");
 
+// TV: o que foi finalizado e já enviado adiante continua contando
+pedido("tv1"); card("tv1", "parte-unica", "tecelagem", "fazendo"); db.exec("UPDATE producao SET pecas=9, iniciado_em=datetime('now','-1 hour') WHERE pedido_id='tv1'");
+await chefe("POST", "/producao/tv1/parte-unica", { setor: "passadoria", status: "aguardando" });
+r = await chefe("GET", "/dashboard/tecelagem");
+ok(onde("tv1", "parte-unica").setor === "passadoria" && r.j?.pecas?.hoje === 9, "TV conta o produzido e enviado direto", r.j?.pecas);
+r = await chefe("GET", "/dashboard/revisao");
+ok(r.s === 200 && r.j?.pecas !== undefined || r.s === 200, "TV da Revisão responde", r.s);
+r = await chefe("GET", "/dashboard/costura");
+ok(r.s === 200, "TV da Costura responde", r.s);
+
 // Separação: quem envia a produção bipa na Separação, mas não na Expedição
 const sep = usuario("sep", { funcoes: ["producao.enviar"], paginas: ["separacao"] });
 pedido("sp");
@@ -101,6 +111,51 @@ const rep2 = { itens: [{ tipo: "avulso", ref: "1012", cor: "Areia", tamanho: "U"
 const nRep = () => db.prepare("SELECT COUNT(*) n FROM pedidos WHERE canal='reposicao'").get().n;
 const [r1, r2] = await Promise.all([chefe("POST", "/reposicao/criar", rep2), chefe("POST", "/reposicao/criar", rep2)]);
 ok(nRep() === 1 && [r1.s, r2.s].sort().join() === "200,409", "reposição enviada duas vezes cria um pedido e avisa", { r1, r2, n: nRep() });
+
+// Romaneios: tassel só com a tela; desconto repetido não lança duas vezes
+const exp = usuario("exp", { paginas: ["expedicao"] });
+r = await exp("POST", "/romaneios/qualquer/tassel", {});
+ok(r.s === 403, "tassel recusa quem não tem a tela Romaneios", r.s);
+const desc = { pessoa: "Ana", tipo: "costura", valor: 10 };
+await Promise.all([chefe("POST", "/romaneios/descontos", desc), chefe("POST", "/romaneios/descontos", desc)]);
+ok(db.prepare("SELECT COUNT(*) n FROM descontos WHERE pessoa='Ana'").get().n === 1, "desconto enviado duas vezes lança uma");
+pedido("rc"); db.exec("INSERT INTO romaneios_tassel (pedido_id,numero,cliente,retorno_em) VALUES ('rc','1','C',datetime('now'))");
+r = await chefe("POST", "/romaneios/rc/tassel", {});
+ok(r.s === 409 && r.j.error === "ja_retornado", "tassel retornado não é regravado", r.j);
+db.exec("INSERT INTO pedido_itens (id,pedido_id,produto,qtd,parte) VALUES ('irc','rc','Manta',20,'unico')");
+db.exec("INSERT INTO romaneios_costura (pedido_id,numero,cliente,total_pecas,excluido) VALUES ('rc','1','C',20,1),('rc~2','1/2','C',20,0)");
+r = await chefe("POST", "/romaneios/emitido/costura/rc/excluir", { excluido: false });
+ok(r.s === 409, "não restaura romaneio cujas peças já estão em outro", r.j);
+
+// Permissões
+const ninguem = usuario("zero");
+pedido("pm");
+for (const rota of ["gerar-pdfs", "pdf", "romaneio-tassel", "codigo-terceiro"]) {
+  r = await ninguem("POST", "/pedidos/pm/" + rota, {});
+  ok(r.s === 403, "sem permissão não usa " + rota, r.s);
+}
+r = await ninguem("POST", "/produtos/cadastrar-do-pedido", { pedido_id: "pm" }); ok(r.s === 403, "sem tela não cadastra produtos", r.s);
+r = await ninguem("POST", "/assistente", { pergunta: "oi" }); ok(r.s === 403, "assistente só administrador", r.s);
+pedido("fx", "INSERT INTO expedicao (pedido_id, fase) VALUES ('fx','expedicao')");
+db.exec("INSERT INTO pedido_itens (id,pedido_id,produto,qtd,parte) VALUES ('ifx','fx','Manta',2,'unico')");
+await chefe("POST", "/expedicao/fx", { fase: "revisao" });
+r = await chefe("POST", "/expedicao/fx", { fase: "fiscal" });
+ok(r.s === 409, "voltar de fase não pula a bipagem", r);
+card("fx", "parte-unica", "expedicao", "aguardando");
+r = await chefe("POST", "/producao/fx/parte-unica", { setor: "fiscal" }); ok(r.s === 409, "produção não manda para o Fiscal", r.s);
+pedido("t3", "INSERT INTO expedicao (pedido_id, fase) VALUES ('t3','transporte')");
+r = await tr("POST", "/expedicao/t3", { fase: "expedicao" }); ok(r.s === 403, "tela Transporte não devolve pedido", r.s);
+r = await tr("POST", "/expedicao/t3", { nf_numero: "9" }); ok(r.s === 403, "tela Transporte não grava nota", r.s);
+const gestor = usuario("ges", { paginas: ["acessos"], funcoes: ["admin.usuarios"] });
+r = await gestor("POST", "/usuarios", { id: "ges", nome: "ges", usuario: "u_ges", paginas: ["acessos", "compras", "pedidos"] });
+ok(r.s === 403, "quem administra usuários não amplia o próprio acesso", r);
+r = await gestor("POST", "/usuarios", { nome: "Novo", usuario: "novo1", senha: "senha-forte-1", paginas: ["acessos"] });
+ok(r.s === 201 && db.prepare("SELECT perm_configurado p FROM usuarios WHERE usuario='novo1'").get().p === 1, "conta criada por não administrador nasce sem funções", r);
+
+// Defeito na Revisão volta para a Costura, com quem fez
+pedido("df"); card("df", "parte-unica", "revisao", "fazendo");
+r = await chefe("POST", "/producao/df/parte-unica", { setor: "costura", status: "defeito", operador: "Maria" });
+ok(onde("df", "parte-unica").setor === "costura" && db.prepare("SELECT status s FROM producao WHERE pedido_id='df'").get().s === "defeito", "peça com defeito volta para a Costura", r);
 
 // WhatsApp
 const anon = async (url) => (await app.fetch(new Request("http://t/api" + url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ telefone: "5511999999999", texto: "oi" }) }), env, { waitUntil() {}, passThroughOnException() {} })).status;
