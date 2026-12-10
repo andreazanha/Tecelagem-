@@ -140,6 +140,8 @@ ok(r.status === 200 && !!r.j.autoriza, "a mesma senha já autoriza a operação 
 
 console.log("\n== Painel, encerrar e desativar");
 let p = (await master.api("GET", "/api/acesso/painel")).j;
+// O histórico é gravado depois da resposta: espera um instante antes de cobrar.
+for (let i = 0; i < 10 && !p.historico.some((h) => h.acao === "operacao" && h.equipamento === "Terminal " + sufixo); i++) { await new Promise((f) => setTimeout(f, 500)); p = (await master.api("GET", "/api/acesso/painel")).j; }
 ok(p.tentativas.length >= 5 && p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
 ok(!JSON.stringify(p).includes("pbkdf2"), "o painel não devolve nenhuma senha");
 await master.api("POST", "/api/acesso/encerrar", { usuario_id: id(U2) });
