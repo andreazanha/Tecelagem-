@@ -124,6 +124,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
               <Bloco titulo="Dados do cliente"><Lista itens={[
                 ["Razão social", txt(cli?.razao_social || pedido.cliente_nome)], ["Nome fantasia", txt(cli?.fantasia || cli?.nome)], ["CNPJ", txt(cli?.cnpj || pedido.cliente_cnpj)],
                 ["Inscrição estadual", txt(cli?.inscricao_estadual)], ["Endereço", txt(endereco)], ["Cidade / UF", txt([cli?.cidade, cli?.uf].filter(Boolean).join(" - "))], ["CEP", txt(cli?.cep)],
+                ["Entrega (Syntech)", txt(cli?.endereco_entrega)], ["Cobrança (Syntech)", txt(cli?.endereco_cobranca)],
                 ["Telefone", txt(cli?.telefone || ped.cliente_fone)], ["WhatsApp", txt(cli?.whatsapp)], ["E-mail", txt(cli?.email)], ["Contato", txt(cli?.contato)],
               ]} /></Bloco>
               <Bloco titulo="Dados comerciais"><Lista itens={[
