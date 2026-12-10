@@ -88,5 +88,18 @@ ok((await prod("POST", "/operadores/validar", { id: "x", senha: "1" })).s !== 40
 ok((await prod("POST", "/produtos/cadastrar-do-pedido", { pedido_id: "x" })).s !== 403, "cadastrar produtos do pedido segue aberto");
 ok((await antigo("POST", "/modelos", { nome: "Outro", parte: 1 })).s < 300, "conta nunca configurada trabalha como antes");
 
+console.log("\n== A senha é criada pelo administrador");
+db.exec("INSERT INTO usuarios (id,nome,usuario,senha,admin,paginas,senha_definida) VALUES ('sem','Sem','sem.senha','',0,'[]',0)");
+const fora = (u, b) => chamar("", "POST", u, b);
+ok((await fora("/usuarios/definir-senha", { usuario: "sem.senha", senha: "invasor123" })).s === 403, "de fora ninguém cria a senha de quem não tem");
+const lg = await fora("/usuarios/login", { usuario: "sem.senha" });
+ok(lg.s === 403 && !lg.j.primeiro_acesso, "o login manda pedir ao administrador", lg.j);
+ok((await chefe("POST", "/usuarios", { nome: "Novo", usuario: "novo.func", paginas: [] })).s === 400, "usuário novo precisa de senha");
+ok((await chefe("POST", "/usuarios", { nome: "Novo", usuario: "novo.func", senha: "curta", paginas: [] })).s === 400, "senha curta é recusada");
+ok((await chefe("POST", "/usuarios", { nome: "Outro", usuario: "sem.senha", senha: "senhaboa123", paginas: [] })).s === 409, "usuário novo não sobrescreve um login que já existe");
+ok((await chefe("POST", "/usuarios/sem/resetar-senha", {})).s === 400, "redefinir exige a senha nova");
+ok((await chefe("POST", "/usuarios/sem/resetar-senha", { senha: "senhaboa123" })).s === 200, "o administrador cria a senha");
+ok((await fora("/usuarios/login", { usuario: "sem.senha", senha: "senhaboa123" })).j.ok === true, "a pessoa entra com a senha dada");
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

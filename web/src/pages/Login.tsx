@@ -149,7 +149,7 @@ export function Login() {
         <div className="ds-field"><label>Senha</label><input type="password" inputMode={numerica ? "numeric" : "text"} value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••" autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} /></div>
         {erro && <div className="ds-pw-erro">{erro}</div>}
         {pessoas.length > 0 && <button type="button" className="ds-acesso-link" onClick={() => { setDigitando(false); setEscolhido(null); setErro(""); }}>Ver os nomes do setor</button>}
-        <div className="ds-pw-hint">Primeiro acesso? Digite o usuário e clique em Entrar para criar a senha.</div>
+        <div className="ds-pw-hint">{eq ? "Primeiro acesso? Digite o usuário e clique em Entrar para criar a senha." : "Sem senha? Peça ao administrador."}</div>
       </div>
       <div className="ds-df"><button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button></div>
     </Moldura>

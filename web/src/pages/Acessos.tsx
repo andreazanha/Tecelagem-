@@ -134,8 +134,8 @@ function SecUsuarios({ usuarios, setores, onReload }: { usuarios: Usuario[]; set
     try { await api.removerUsuario(u.id); onReload(); } catch (e) { dialog.erro("Não consegui remover.", (e as Error).message); }
   }
   async function resetar(u: Usuario) {
-    if (!(await dialog.confirmar({ titulo: `Redefinir a senha de ${u.nome}?`, texto: "No próximo login a pessoa digita só o usuário e o sistema pede para criar uma senha nova. As sessões abertas caem.", okLabel: "Redefinir" }))) return;
-    try { await api.resetarSenhaUsuario(u.id); dialog.sucesso("Senha redefinida.", `Peça para ${u.nome} entrar com o usuário dele para criar a nova senha.`); } catch (e) { dialog.erro("Não consegui redefinir.", (e as Error).message); }
+    const senha = await pedirSenha(u.nome); if (!senha) return;
+    try { await api.resetarSenhaUsuario(u.id, senha); dialog.sucesso("Senha criada.", `Passe a senha nova para ${u.nome}.`); onReload(); } catch (e) { dialog.erro("Não consegui redefinir.", (e as Error).message); }
   }
 
   const menuU = menu ? usuarios.find((u) => u.id === menu.id) : null;
@@ -176,7 +176,7 @@ function SecUsuarios({ usuarios, setores, onReload }: { usuarios: Usuario[]; set
                 <td>{u.usuario}</td>
                 <td>{u.admin ? "—" : u.setor_principal ? nomeSetor(u.setor_principal) : "—"}</td>
                 <td>{u.admin ? <span className="acx-pill acx-am">Master</span> : tipoAcesso(u)}</td>
-                <td>{u.bloqueado ? <span className="acx-pill acx-rd">Inativo</span> : <span className="acx-pill acx-gr">Ativo</span>}</td>
+                <td>{u.bloqueado ? <span className="acx-pill acx-rd">Inativo</span> : <span className="acx-pill acx-gr">Ativo</span>}{(u as { senha_definida?: boolean }).senha_definida === false && <span className="ds-tag">Sem senha</span>}</td>
                 <td>{fmtAcesso(u.ultimo_acesso)}</td>
                 <td>
                   <div className="acx-acts">
@@ -226,6 +226,7 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
   const [nome, setNome] = useState(usuario.nome || "");
   const [login, setLogin] = useState(usuario.usuario || "");
   const [email, setEmail] = useState(usuario.email || "");
+  const [senhaNova, setSenhaNova] = useState(""); // só no usuário novo
   const [admin, setAdmin] = useState(!!usuario.admin);
   const [principal, setPrincipal] = useState(usuario.setor_principal || "");
   const [acesso, setAcesso] = useState<AcessoMap>({});
@@ -291,8 +292,8 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
     if (!nome.trim() || !login.trim()) { setAba("dados"); return dialog.avisar("Informe nome e login."); }
     setSalvando(true);
     try {
-      // Senha nunca é tratada aqui: usuário novo cria a senha no primeiro acesso.
-      const saved = await api.salvarUsuario({ id: usuario.id || undefined, nome: nome.trim(), usuario: login.trim(), admin, paginas: [], email: email.trim() || null });
+      if (novo && senhaNova.trim().length < 8) { setAba("dados"); return dialog.avisar("Crie uma senha com pelo menos 8 caracteres."); }
+      const saved = await api.salvarUsuario({ id: usuario.id || undefined, nome: nome.trim(), usuario: login.trim(), admin, paginas: [], email: email.trim() || null, senha: novo ? senhaNova.trim() : undefined });
       const uid = saved.id || usuario.id;
       if (uid) {
         const setoresArr = Object.entries(acesso).filter(([, v]) => v.ver || v.editar).map(([setor_id, v]) => ({ setor_id, ver: v.ver, editar: v.editar }));
@@ -310,9 +311,9 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
         if (vai && !(await dialog.confirmar({ titulo: `Inativar ${usuario.nome}?`, texto: "A pessoa é deslogada na hora e não entra mais. O cadastro e o histórico ficam salvos.", okLabel: "Inativar", perigo: true }))) return;
         await api.bloquearUsuario(usuario.id, vai); onSalvo();
       } else if (qual === "resetar") {
-        if (!(await dialog.confirmar({ titulo: `Redefinir a senha de ${usuario.nome}?`, texto: "No próximo login a pessoa digita só o usuário e o sistema pede para criar uma senha nova. As sessões abertas caem.", okLabel: "Redefinir" }))) return;
-        await api.resetarSenhaUsuario(usuario.id);
-        await dialog.sucesso("Senha redefinida.", `Peça para ${usuario.nome} entrar com o usuário dele para criar a nova senha.`);
+        const senha = await pedirSenha(usuario.nome); if (!senha) return;
+        await api.resetarSenhaUsuario(usuario.id, senha);
+        await dialog.sucesso("Senha criada.", `Passe a senha nova para ${usuario.nome}. Quem estava conectado precisa entrar de novo.`);
       } else {
         if (!(await dialog.confirmar({ titulo: `Remover ${usuario.nome}?`, texto: "A conta é apagada de vez (o histórico de ações permanece). Se só quer impedir o acesso, use Inativar.", okLabel: "Remover", perigo: true }))) return;
         await api.removerUsuario(usuario.id); onSalvo();
@@ -338,7 +339,7 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
       <div className="ds-win-body acx-body">
         {!carregado ? <div className="ds-muted">Carregando…</div> : (
           <>
-            {aba === "dados" && <AbaDados {...{ nome, setNome, login, setLogin, email, setEmail, admin, marcarAdmin, principal, setPrincipal, setoresAtivos, usuario, novo, ehAdminFixo }}
+            {aba === "dados" && <AbaDados {...{ senhaNova, setSenhaNova, nome, setNome, login, setLogin, email, setEmail, admin, marcarAdmin, principal, setPrincipal, setoresAtivos, usuario, novo, ehAdminFixo }}
               usuarios={usuarios} abrirCopia={abrirCopia}
               onCopiar={(c) => { setAcesso(c.acesso); setGerais(c.gerais); setFuncoes(c.funcoes); setPrincipal(c.principal || principal); }} />}
             {aba === "setores" && <AbaSetores admin={admin} setoresAtivos={setoresAtivos} acesso={acesso} setAcesso={setAcesso} principal={principal} />}
@@ -359,8 +360,16 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
   );
 }
 
+/** O administrador digita a senha nova (devolve null se cancelar ou se for curta). */
+async function pedirSenha(nome: string): Promise<string | null> {
+  const s = (await dialog.perguntar(`Nova senha de ${nome} (mínimo 8 caracteres)`))?.trim();
+  if (!s) return null;
+  if (s.length < 8) { await dialog.avisar("A senha precisa ter pelo menos 8 caracteres."); return null; }
+  return s;
+}
+
 function AbaDados(p: {
-  nome: string; setNome: (v: string) => void; login: string; setLogin: (v: string) => void; email: string; setEmail: (v: string) => void;
+  senhaNova: string; setSenhaNova: (v: string) => void; nome: string; setNome: (v: string) => void; login: string; setLogin: (v: string) => void; email: string; setEmail: (v: string) => void;
   admin: boolean; marcarAdmin: (v: boolean) => void; principal: string; setPrincipal: (v: string) => void; setoresAtivos: SetorRow[];
   usuario: Usuario; novo: boolean; ehAdminFixo: boolean; usuarios: Usuario[]; abrirCopia: boolean;
   onCopiar: (c: { acesso: AcessoMap; gerais: Set<string>; funcoes: Set<string>; principal: string }) => void;
@@ -391,12 +400,13 @@ function AbaDados(p: {
         <div className="ds-field"><label>Nome completo</label><input value={p.nome} onChange={(e) => p.setNome(e.target.value)} /></div>
         <div className="ds-field"><label>Login</label><input value={p.login} onChange={(e) => p.setLogin(e.target.value)} disabled={p.ehAdminFixo} /></div>
         <div className="ds-field"><label>E-mail (opcional)</label><input value={p.email} onChange={(e) => p.setEmail(e.target.value)} /></div>
+        {p.novo && <div className="ds-field"><label>Senha (mínimo 8)</label><input value={p.senhaNova} onChange={(e) => p.setSenhaNova(e.target.value)} autoComplete="off" /></div>}
         <div className="ds-field"><label>Setor principal</label>
           <select value={p.principal} onChange={(e) => p.setPrincipal(e.target.value)} disabled={p.admin}><option value="">—</option>{p.setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>
         <div className="ds-field"><label>Situação</label><input value={p.novo ? "Ativo (ao salvar)" : p.usuario.bloqueado ? "Inativo" : "Ativo"} disabled /></div>
         <div className="ds-field"><label>Tipo de acesso</label><input value={p.admin ? "Master" : tipoAcesso(p.usuario)} disabled /></div>
       </div>
-      <p className="ds-muted acx-sm">A situação e a senha são alteradas na aba Segurança. {p.novo && "Usuário novo cria a própria senha no primeiro acesso."}</p>
+      <p className="ds-muted acx-sm">{p.novo ? "Crie a senha e passe para a pessoa." : "A situação e a senha são alteradas na aba Segurança."}</p>
 
       <div className="acx-secl">Master</div>
       <label className="acx-lin"><Chk on={p.admin} onClick={() => !p.ehAdminFixo && p.marcarAdmin(!p.admin)} disabled={p.ehAdminFixo} /> <span><b>Master (acesso total)</b><span className="ds-muted"> — vê e faz tudo; as abas de setores, telas e funções não se aplicam. Pede confirmação ao conceder.</span></span></label>
@@ -583,7 +593,7 @@ function AbaSeguranca({ usuario, novo, ehAdminFixo, onAcao }: { usuario: Usuario
   if (ehAdminFixo) return <div className="acx-vazio">O usuário "admin" é a conta raiz: não pode ser inativado, removido nem ter a senha redefinida por aqui.</div>;
   return (
     <div className="ds-fgrid ds-c2" style={{ maxWidth: 940 }}>
-      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Senha</div><p>A senha nunca é exibida. O administrador só pode <b>redefinir</b>: a pessoa digita o usuário no próximo login e cria uma senha nova.</p><button className="ds-btn ds-sec" onClick={() => onAcao("resetar")}>Redefinir senha</button></div>
+      <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Senha</div><p>A senha nunca é exibida. Se a pessoa esqueceu, o administrador <b>cria uma nova</b> e passa para ela.</p><button className="ds-btn ds-sec" onClick={() => onAcao("resetar")}>Redefinir senha</button></div>
       <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Situação do acesso</div><p>{usuario.bloqueado ? "Acesso inativo: a pessoa não entra." : "Inativar impede novos acessos e derruba as sessões abertas. O cadastro e o histórico de produção ficam preservados."}</p><button className="ds-btn ds-sec" onClick={() => onAcao("inativar")}>{usuario.bloqueado ? "Reativar acesso" : "Inativar acesso"}</button></div>
       <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Sessões ativas</div><p className="ds-muted">Encerrar sessões à parte chega na próxima etapa. Hoje, inativar ou redefinir a senha já derruba as sessões.</p></div>
       <div className="acx-card"><div className="acx-secl" style={{ marginTop: 0 }}>Remoção</div><p>Apaga a conta de vez. Para quem já trabalhou no sistema, prefira Inativar.</p><button className="ds-btn ds-danger" onClick={() => onAcao("remover")}>Remover usuário</button></div>
