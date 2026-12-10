@@ -27,6 +27,7 @@ import { saldoDoMonte } from "../estoque-etiqueta";
 import { consumoDosKits } from "../loja-estoque";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { corNasPecas } from "../loja-estoque";
+import { medidasPorCodigo, medidaDe, tituloKit, tituloKitSemReceita, tituloAvulso, tipoPeloCodigo } from "../nomes-produto";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
 
@@ -57,7 +58,7 @@ function parseJsonArr<T>(raw: string | null): T[] {
 
 // Um ITEM da tela = ou um KIT inteiro (queen/king/manta — vai desmembrado pro Syntech), ou uma
 // peça AVULSA (capa por tamanho). sku = ref do KIT (QC/KC/MC) ou da peça (KT…); sub = composição.
-type Item = { sku: string; tipo: "kit" | "avulso"; label: string; sub: string; codigo: string; preco: number; saldo: number | null };
+type Item = { sku: string; tipo: "kit" | "avulso"; label: string; sub: string; codigo: string; preco: number; saldo: number | null; titulo: string; medidas: string };
 type Prod = {
   ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string;
   cores: { nome: string; numero: number | null; itens: Item[] }[];
@@ -114,6 +115,10 @@ reposicao.get("/catalogo", async (c) => {
     return exato == null ? null : Math.round(exato);
   };
 
+  // Regra única de medida (src/nomes-produto): cadastro do produto e, se lá só tem o código (9EP), o código no cadastro inteiro.
+  const porCodigo = medidasPorCodigo([...prodByRef.values()].map((p) => p.tamanhos));
+  const medidaDaPeca = (ref: string, codigo: string) => medidaDe(prodByRef.get(up(ref))?.tamanhos || [], codigo, porCodigo);
+
   // Capas avulsas DESLIGADAS (config 'reposicao_capa_avulsa_off'): medida só-dígitos ("5535"=55×35).
   // Essas NÃO entram como opção de reposição avulsa (regra do André: 55×35 avulsa não repõe). O
   // tamanho segue existindo nos kits e na venda — é só config, dá pra ligar/desligar sem código.
@@ -128,27 +133,27 @@ reposicao.get("/catalogo", async (c) => {
   //    você diz quantas repor de cada. As peças (KT…) viram itens AVULSOS na hora de criar o pedido.
   const kitsQC = (results || []).filter((p) => Number(p.inativo) !== 1 && ehKitPE(String(p.ref || "").trim()));
   const kitRefsAll = [...new Set(kitsQC.map((p) => String(p.ref || "").trim()).filter(Boolean))];
-  const recPorKit = new Map<string, { comp: string; tam: string }[]>();
+  const recPorKit = new Map<string, { comp: string; tam: string; qtd: number }[]>();
   for (let i = 0; i < kitRefsAll.length; i += 100) {
     const lote = kitRefsAll.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
-    const rr = await c.env.DB.prepare(`SELECT kit_ref, componente_ref, tamanho FROM erp_kit_receita WHERE kit_ref IN (${ph})`).bind(...lote)
-      .all<{ kit_ref: string; componente_ref: string; tamanho: string | null }>()
-      .catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; tamanho: string | null }[] }));
-    for (const r of rr.results || []) { const a = recPorKit.get(r.kit_ref) || []; a.push({ comp: String(r.componente_ref || "").trim(), tam: String(r.tamanho || "").trim() }); recPorKit.set(r.kit_ref, a); }
+    const rr = await c.env.DB.prepare(`SELECT kit_ref, componente_ref, tamanho, quantidade FROM erp_kit_receita WHERE kit_ref IN (${ph})`).bind(...lote)
+      .all<{ kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number | null }>()
+      .catch(() => ({ results: [] as { kit_ref: string; componente_ref: string; tamanho: string | null; quantidade: number | null }[] }));
+    for (const r of rr.results || []) { const a = recPorKit.get(r.kit_ref) || []; a.push({ comp: String(r.componente_ref || "").trim(), tam: String(r.tamanho || "").trim(), qtd: Number(r.quantidade) || 1 }); recPorKit.set(r.kit_ref, a); }
   }
-  // Tipo da peça pela ÚLTIMA letra do código: C=Capa, P=Peseira, M=Manta. Almofada (A) fica de fora.
-  const tipoPeca = (ref: string): string | null => { const m = up(ref).match(/([A-Z])$/); const l = m ? m[1] : ""; return l === "C" ? "Capa" : l === "P" ? "Peseira" : l === "M" ? "Manta" : null; };
+  // Tipo da peça do kit pela letra final do código (regra única). Almofada fica de fora.
+  const tipoPeca = (ref: string): string | null => tipoPeloCodigo(ref) || null;
   // Monta as PEÇAS (capa/peseira/manta, SEM almofada) a partir das receitas de um ou mais SKUs de kit.
   const montarPecas = (skus: string[]) => {
-    const pecas = new Map<string, { comp: string; tam: string; tipo: string; medida: string; preco: number }>();
+    const pecas = new Map<string, { comp: string; tam: string; tipo: string; medida: string; preco: number; qtd: number }>();
     for (const sku of skus) for (const comp of recPorKit.get(sku) || []) {
       const tp = tipoPeca(comp.comp); if (!tp) continue;                   // almofada (A)/desconhecido → fora
       const key = up(comp.comp) + "|" + up(comp.tam); if (pecas.has(key)) continue;
       const pr = prodByRef.get(up(comp.comp));
       const trow = (pr?.tamanhos || []).find((t) => norm(t.tamanho) === norm(comp.tam) || norm(t.medida) === norm(comp.tam));
-      let medida = String(trow?.medida || comp.tam || "").trim(); if (!medida || medida.length > 14) medida = comp.tam;
+      const medida = medidaDaPeca(comp.comp, comp.tam);
       const preco = Math.round((Number(trow?.atacado) || Number(trow?.varejo) || 0) * 100) / 100;
-      pecas.set(key, { comp: comp.comp, tam: comp.tam, tipo: tp, medida, preco });
+      pecas.set(key, { comp: comp.comp, tam: comp.tam, tipo: tp, medida, preco, qtd: comp.qtd });
     }
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
@@ -170,11 +175,11 @@ reposicao.get("/catalogo", async (c) => {
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
-      kits.push({ sku, tipo: "kit", label, sub, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
+      kits.push({ sku, tipo: "kit", label, sub, ...tituloKit(prodByRef.get(up(sku))?.nome || "", pecas), codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
       for (const p of pecas) if (p.tipo === "Capa") {
         if (capaAvulsaOff.has(soDig(p.medida))) continue;   // capa avulsa desligada por config (ex.: 55×35)
         const k = up(p.comp) + "|" + up(p.tam);
-        if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
+        if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", ...tituloAvulso("Capa", p.medida), codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
       }
     }
     // GRADE CHEIA (igual à Edição Limitada): além do que as receitas dos kits citam, oferece TODOS os tamanhos cadastrados
@@ -188,12 +193,12 @@ reposicao.get("/catalogo", async (c) => {
       if (/^PESEIRA/i.test(pr.nome)) continue; // peseira KT não é estocada (só kit com peseira)
       if (pr.cores.length && !pr.cores.some((x) => up(x.nome) === up(cc.nome))) continue; // a peça não existe nessa cor
       for (const t of pr.tamanhos) {
-        const cod = String(t.tamanho || "").trim(); let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = cod;
-        if (!cod) continue;
+        const cod = String(t.tamanho || "").trim(); if (!cod) continue;
+        const medida = medidaDaPeca(compRef, cod);
         if (tp === "Capa" && capaAvulsaOff.has(soDig(medida))) continue;
         const k = compRef + "|" + up(cod); if (capas.has(k)) continue;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}`, sub: tp.toLowerCase() + " avulsa", codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
+        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}`, sub: tp.toLowerCase() + " avulsa", ...tituloAvulso(tp, medida), codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
       }
     }
     return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];
@@ -242,11 +247,6 @@ reposicao.get("/catalogo", async (c) => {
   //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
-  const medidaDoCodigo = new Map<string, string>(); // código do tamanho (2P, 1C…) → medida real vista em qualquer produto do Syntech
-  for (const pr of prodByRef.values()) for (const t of pr.tamanhos) {
-    const cod = norm(t.tamanho), med = String(t.medida || "").trim();
-    if (cod && med && norm(med) !== cod && !medidaDoCodigo.has(cod)) medidaDoCodigo.set(cod, med);
-  }
   const ehKitEdCapa = (r: unknown) => /^ED\d+-KC\d+$/i.test(String(r || "").trim()); // KIT de CAPAS da Edição Limitada (ex.: ED9901-KC01): dá entrada com a medida do kit; o kit com enchimento (-KA) nunca
   const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && (ehKitEdCapa(p.ref) || (!/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())))); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
   // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
@@ -268,11 +268,9 @@ reposicao.get("/catalogo", async (c) => {
       const corNome = String(cc.nome || "").trim();
       const itens: Item[] = tams.map((t) => {
         const codigo = String(t.tamanho || t.medida || "").trim();
-        let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
-        // Peça ED cujo cadastro só traz o CÓDIGO no lugar da medida (ex.: peseira "2P"): usa a medida real desse mesmo código nas outras peças do Syntech (2P = 70X220).
-        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;
+        const medida = medidaDaPeca(ref, codigo);
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        return { sku: ref, tipo: "avulso" as const, label: kitEd ? ("KIT " + ((mk && mk[2]) || medida)).trim() : (tipoPeca ? tipoPeca + " " + medida : medida), sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+        return { sku: ref, tipo: "avulso" as const, label: kitEd ? ("KIT " + ((mk && mk[2]) || medida)).trim() : (tipoPeca ? tipoPeca + " " + medida : medida), sub: "", ...(kitEd ? tituloKitSemReceita((mk && mk[2]) || "") : tituloAvulso(tipoPeca || tipoPeloCodigo(ref), medida)), codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
       }).filter((it) => it.codigo); // tudo o que o cadastro do Syntech tem (cor × tamanho), com ou sem estoque — igual à Pronta Entrega
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
@@ -308,10 +306,9 @@ reposicao.get("/catalogo", async (c) => {
       const corNome = String(cc.nome || "").trim();
       const itens: Item[] = tams.map((t) => {
         const codigo = String(t.tamanho || t.medida || "").trim();
-        let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
-        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;   // 9EP = 120X180
+        const medida = medidaDaPeca(ref, codigo);   // 9EP = 120X180
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        return { sku: ref, tipo: "avulso" as const, label: tipoP ? tipoP.charAt(0) + tipoP.slice(1).toLowerCase() + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+        return { sku: ref, tipo: "avulso" as const, label: tipoP ? tipoP.charAt(0) + tipoP.slice(1).toLowerCase() + " " + medida : medida, sub: "", ...tituloAvulso(tipoP || tipoPeloCodigo(ref), medida), codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
       }).filter((it) => it.codigo);
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
@@ -539,15 +536,15 @@ reposicao.get("/lista", async (c) => {
   // Mostra a MEDIDA (ex.: "50X50") no lugar do CÓDIGO do tamanho (ex.: "6K") — o código é por peça
   // e confunde. Mapeia pelo cadastro do produto (erp_produtos.tamanhos). Cache por ref.
   const tamCache = new Map<string, TamErp[]>();
-  const medidaDe = async (ref: string, tam: string): Promise<string> => {
+  const porCodigo = medidasPorCodigo((((await c.env.DB.prepare("SELECT tamanhos FROM erp_produtos").all<{ tamanhos: string | null }>().catch(() => ({ results: [] as { tamanhos: string | null }[] }))).results) || []).map((r) => parseJsonArr<TamErp>(r.tamanhos)));
+  const medidaDoItem = async (ref: string, tam: string): Promise<string> => {
     const t = String(tam || "").trim(); if (!t) return t;
     const r = String(ref || "").trim(); if (!r) return t;
     if (!tamCache.has(r)) {
       const row = await c.env.DB.prepare("SELECT tamanhos FROM erp_produtos WHERE ref=?").bind(r).first<{ tamanhos: string | null }>().catch(() => null);
       tamCache.set(r, parseJsonArr<TamErp>(row?.tamanhos || "[]"));
     }
-    const hit = (tamCache.get(r) || []).find((x) => norm(x.tamanho) === norm(t) || norm(x.medida) === norm(t));
-    return String(hit?.medida || "").trim() || t;
+    return medidaDe(tamCache.get(r) || [], t, porCodigo);
   };
 
   const lista = [];
@@ -565,7 +562,7 @@ reposicao.get("/lista", async (c) => {
     for (const i of itens || []) {
       itensOut.push({
         produto: String(i.produto || ""), ref: String(i.ref || ""), cor: String(i.cor_grade || ""),
-        tamanho: await medidaDe(String(i.ref || ""), String(i.tamanho || "")),
+        tamanho: await medidaDoItem(String(i.ref || ""), String(i.tamanho || "")),
         qtd: Number(i.qtd) || 0, valor_unit: Number(i.valor_unit) || 0,
       });
     }

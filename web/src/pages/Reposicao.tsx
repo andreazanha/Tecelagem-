@@ -16,7 +16,7 @@ import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiqueta
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Aba = "lancamento" | "historico" | "inteligente";
-type Col = { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" };
+type Col = { sku: string; codigo: string; titulo: string; medidas: string; tipo: "kit" | "avulso" };
 type ItemSel = { ref: string; nome: string; sku: string; cor: string; tam: string; label: string; tipo: "kit" | "avulso"; qtd: number };
 const keyDe = (ref: string, sku: string, cor: string, tam: string) => `${ref}|${sku}|${cor}|${tam}`;
 type Passo = "selecao" | "conferencia" | "aprovacao";
@@ -26,6 +26,8 @@ const brData = (s: string | null) => {
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
 };
+// Nome do item na tela: o que o servidor monta pela regra única (src/nomes-produto).
+const nomeDe = (i: { titulo: string; medidas: string }) => `${i.titulo} ${i.medidas}`.trim();
 const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
 
 export function Reposicao() {
@@ -156,7 +158,7 @@ export function Reposicao() {
     const map = new Map<string, Col>(); const ordem: string[] = [];
     for (const cc of selModelo.cores) for (const it of cc.itens) {
       const k = `${it.sku}|${it.codigo}`;
-      if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, label: it.label, tipo: it.tipo }); ordem.push(k); }
+      if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, titulo: it.titulo, medidas: it.medidas, tipo: it.tipo }); ordem.push(k); }
     }
     return ordem.map((k) => map.get(k)!);
   }, [selModelo]);
@@ -222,10 +224,10 @@ export function Reposicao() {
     const p = produto, c = cor, i = item, k = keyDe(p.ref, i.sku, c.nome, i.codigo);
     jaLidas.current.add(cod);
     let total = 1;
-    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: i.label, tipo: i.tipo, qtd: total } }; });
+    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: nomeDe(i), tipo: i.tipo, qtd: total } }; });
     setBipadas((l) => [...l, { k, cod }]);
     setCategoria(p.categoria); setBusca(""); setModeloRef(p.ref);
-    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${i.label || i.codigo}` });
+    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${nomeDe(i)}` });
   }
   function desfazerLeitura() {
     const u = bipadas[bipadas.length - 1]; if (!u) return;
@@ -399,7 +401,7 @@ export function Reposicao() {
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
             : (
               <table className="rp-grid">
-                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.label || c.codigo}{c.tipo === "avulso" ? <><br /><span style={{ fontWeight: 400, textTransform: "none" }}>(avulsa)</span></> : null}</th>)}</tr></thead>
+                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span></th>)}</tr></thead>
                 <tbody>{selModelo.cores.map((cc) => (
                   <tr key={cc.nome}><td className="cor">{cc.nome}</td>
                     {colunas.map((c) => {
@@ -409,7 +411,7 @@ export function Reposicao() {
                       return (<td key={c.sku + c.codigo} className="cell">
                         <input data-rpqi inputMode="numeric" readOnly={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length > 0} title={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length ? "Quantidade da bipagem: use Desfazer última ou remova ao lado" : undefined} className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
                           onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
-                          onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
+                          onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: nomeDe(it), tipo: it.tipo }, e.target.value)} />
                       </td>);
                     })}
                   </tr>))}

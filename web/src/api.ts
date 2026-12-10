@@ -2408,7 +2408,7 @@ export const api = {
 
 // ── Tipos da Reposição ──────────────────────────────────────────────────────
 // Um ITEM da tela = um KIT inteiro (tipo:'kit', vai desmembrado) ou uma peça AVULSA (tipo:'avulso').
-export interface ReposicaoItem { sku: string; tipo: "kit" | "avulso"; label: string; sub: string; codigo: string; preco: number; saldo: number | null }
+export interface ReposicaoItem { sku: string; tipo: "kit" | "avulso"; label: string; sub: string; codigo: string; preco: number; saldo: number | null; titulo: string; medidas: string }
 export interface ReposicaoCor { nome: string; numero: number | null; itens: ReposicaoItem[] }
 export interface ReposicaoProduto { ref: string; nome: string; tipo: "kit" | "avulso"; categoria: string; cores: ReposicaoCor[] }
 export interface ReposicaoCatalogo { produtos: ReposicaoProduto[]; categorias: string[]; total: number }

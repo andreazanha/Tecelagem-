@@ -174,6 +174,12 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
   `TAMANHO_PROD.PRECO_VENDA` do Syntech). **Houve um bug antigo (16/out a 14/nov): um `fator`
   espremia o preço pra somar o valor do kit da loja — REMOVIDO.** Não reintroduza.
 
+### 3.2b Nome e medida de produto (regra única, `src/nomes-produto.ts`)
+- Sempre **tipo + medida** (KIT KING / 70×250 + 2 capas 50×50; PESEIRA AVULSA 70×220). Nenhuma tela monta nome ou medida por conta própria.
+- Nunca classificar manta/peseira pela largura em código novo; nunca mostrar código de tamanho (9EP) no lugar da medida.
+- Entrada de estoque e reposição: toda cor cadastrada aparece, mesmo com saldo zero (disponibilidade vale só no catálogo).
+- O que falta no cadastro do Syntech não se inventa: ver `docs/24-AUDITORIA-CADASTRO-PRODUTOS.md`.
+
 ### 3.3 Comissão
 - A comissão é controlada **no Syntech**, então o pedido da loja precisa **levar o representante**
   (campo GUIA) quando vai pro Syntech. Ver `pedidos-para-erp` e `gravarUmPedido`.

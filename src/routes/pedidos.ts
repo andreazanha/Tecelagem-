@@ -1,3 +1,4 @@
+import { medidaNoCadastro } from "../medida-cadastro";
 import { confereNumerica } from "../acesso";
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
@@ -600,8 +601,10 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
       }
     } else {
       const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
+      // avulsa guardada com o código do tamanho (9EP): a etiqueta mostra a medida (120×180)
+      const medida = await medidaNoCadastro(env, String(it.ref || ""), (it.tamanho || "").trim());
       for (let u = 0; u < q; u++)
-        unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo });
+        unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt(medida), tipo });
     }
   }
   return { ped, unidades };
