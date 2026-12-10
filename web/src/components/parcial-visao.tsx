@@ -113,7 +113,8 @@ const basePartDe = (c: CardProducao) => String(c.parte || "").split("@")[0];
 export const temDuasPartes = (js?: CardProducao[] | null) => !!js && new Set(js.map(basePartDe)).size > 1;
 export function juntarPartes(cards: CardProducao[]): CardJunto[] {
   const grupos = new Map<string, CardProducao[]>();
-  const elegivel = (c: CardProducao) => basePartDe(c) === "parte-1" || basePartDe(c) === "parte-2";
+  // linha de ROMANEIO nunca se junta a outra: cada romaneio é controlado sozinho
+  const elegivel = (c: CardProducao) => !c.rom_id && (basePartDe(c) === "parte-1" || basePartDe(c) === "parte-2");
   for (const c of cards) if (elegivel(c)) { const l = grupos.get(c.pedido_id) || []; l.push(c); grupos.set(c.pedido_id, l); }
   const feitos = new Set<string>();
   const out: CardJunto[] = [];

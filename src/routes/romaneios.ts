@@ -5,9 +5,10 @@ import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorD
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
-import { linhasForaDoSetor } from "./producao";
+import { linhasForaDoSetor, origensDosLotes } from "./producao";
 import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -59,21 +60,23 @@ function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { lin
   return { linhas, totalValor };
 }
 
-// Constrói as linhas a partir de uma EDIÇÃO manual (qtd/serviço informados na tela),
-// puxando os valores do cadastro. Usado quando o usuário edita o romaneio.
-async function linhasCosturaDe(env: Env, entrada: { nome?: string; qtd?: number | string }[]): Promise<ServicoLinha[]> {
-  const map = new Map<string, { valor: number; agrupamento: string }>();
-  for (const s of await servicosCostura(env)) map.set(s.nome, { valor: Number(s.valor) || 0, agrupamento: s.agrupamento });
-  return entrada
-    .filter((l) => Number(l.qtd) > 0 && (l.nome || "").trim())
-    .map((l) => {
-      const nome = (l.nome || "").trim();
-      const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const cad = map.get(nome);
-      const valorUnit = cad?.valor || 0;
-      return { nome, agrupamento: cad?.agrupamento || "todas", qtd, valorUnit, total: qtd * valorUnit };
-    });
+// A lista vinda da tela precisa conter os serviços dos produtos SEM mudança; o que sobrar é serviço ADICIONAL (qualquer
+// serviço do cadastro, com quantidade inteira; sai como linha própria no romaneio). Qualquer outra coisa → null.
+function servicosAdicionais(cadastro: CosturaServico[], base: ServicoLinha[], entrada: { nome?: string; qtd?: number | string }[]): ServicoLinha[] | null {
+  const falta = new Map(base.map((l) => [l.nome, l.qtd]));
+  const extras: ServicoLinha[] = [];
+  for (const e of entrada) {
+    const nome = String(e.nome || "").trim(), qtd = Number(e.qtd);
+    if (!nome || !Number.isInteger(qtd) || qtd <= 0) return null;
+    if (falta.get(nome) === qtd) { falta.delete(nome); continue; } // é a própria linha do produto
+    const s = cadastro.find((x) => x.nome === nome);
+    if (!s) return null;
+    const valorUnit = Math.max(0, Number(s.valor) || 0);
+    extras.push({ nome: base.some((l) => l.nome === nome) ? `${nome} (adicional)` : nome, agrupamento: s.agrupamento, qtd, valorUnit, total: qtd * valorUnit });
+  }
+  return falta.size ? null : extras;
 }
+
 async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: string; qtd?: number | string }[]) {
   const valores = await tabelaTassel(env);
   return entrada
@@ -332,6 +335,19 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   const b = await c.req.json<{ retornou?: boolean; usuario?: string }>().catch(() => ({}) as { retornou?: boolean; usuario?: string });
   const v = b.retornou ? 1 : 0;
   const quem = (b.usuario || "").trim() || null;
+  // COSTURA: o retorno é do romaneio — só os lotes dele vão para a Revisão (src/romaneio-retorno.ts).
+  if (tipo === "costura") {
+    const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.finalizar", "producao.voltar"]); if ("erro" in g) return g.erro;
+    try {
+      if (b.retornou) await retornarRomaneio(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+      else await desfazerRetorno(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+    } catch (e) {
+      if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409);
+      throw e;
+    }
+    const f = await c.env.DB.prepare("SELECT numero, cliente, costureira AS pessoa FROM romaneios_costura WHERE pedido_id = ?").bind(id).first<{ numero: string; cliente: string; pessoa: string }>();
+    return c.json({ ok: true, retornou: !!v, tipo, numero: f?.numero, cliente: f?.cliente, pessoa: f?.pessoa });
+  }
   // Ao marcar retorno guarda QUEM e a DATA/HORA; ao desmarcar, limpa os dois.
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)}
@@ -596,9 +612,11 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const s = await situacaoNoCorte(c.env, id);
   const itens = escolher(s, Array.isArray(body.itens) ? body.itens : undefined);
   const escolhidas = itens.reduce((t, i) => t + i.qtd, 0);
-  const tudo = escolhidas === s.total;
   const pendente = await romaneioPendente(c.env, id, s);
-  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome };
+  const origens = new Map<string, string>();
+  for (const parte of new Set(itens.map((i) => i.parte)))
+    for (const [chave, v] of await origensDosLotes(c.env, id, parte, ped as { numero_erp?: string | null; codigo_pai?: string | null })) origens.set(parte + "|" + chave, v);
+  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome, origens };
 
   if (pendente) {
     if (escolhidas > pendente.pecas)
@@ -618,18 +636,19 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemBase>();
   const cat = await catalogoDe(c.env);
   const itensRom = itensDoEnvio(todos, itens, cat);
-  let rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  let linhas: ServicoLinha[];
-  let totalValor: number;
+  const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  const cadastro = await servicosCostura(c.env);
+  let { linhas, totalValor } = montarServicos(cadastro, rom);
+  // "Editar itens": pode INCLUIR serviços adicionais; os serviços dos produtos (quantidade vinda dos lotes) são travados.
   if (Array.isArray(body.servicos) && body.servicos.length) {
-    if (!tudo) return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que está sendo enviado." }, 409);
-    linhas = await linhasCosturaDe(c.env, body.servicos);
+    const extras = servicosAdicionais(cadastro, linhas, body.servicos);
+    if (!extras)
+      return c.json({ error: "quantidade_travada", msg: "As quantidades dos produtos vêm dos lotes enviados e não podem ser alteradas. Dá para incluir serviços adicionais." }, 409);
+    linhas = [...linhas, ...extras];
     if (linhas.some((l) => l.qtd > rom.totalPecas))
       return c.json({ error: "acima_das_pecas", msg: `Este envio tem ${rom.totalPecas} peças: nenhum serviço do romaneio pode passar disso.` }, 409);
     totalValor = linhas.reduce((t, l) => t + l.total, 0);
-    const totalPecas = linhas.reduce((t, l) => t + l.qtd, 0);
-    rom = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
-  } else ({ linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom));
+  }
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
 
   // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (nunca sobrescreve o anterior).

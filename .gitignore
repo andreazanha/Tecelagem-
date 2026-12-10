@@ -14,6 +14,7 @@ _*.mjs
 _*.pdf
 _*.ts
 wrangler.local.jsonc
+wrangler.teste.jsonc
 
 # saida de trabalho da skill Taste (gerada ao usar a skill, nao versionar)
 .taste-skill/

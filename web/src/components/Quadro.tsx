@@ -281,10 +281,17 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   async function mudarGrupo(cards: CardProducao[], body: { status: string; setor?: string; maquina?: string; operador?: string; agente?: string }) {
     const antes = cards.map((c) => ({ pedido_id: c.pedido_id, parte: c.parte, status: c.status, setor: c.setor, operador: c.operador ?? "" }));
     try {
-      await Promise.all(cards.map((c) => api.atualizarProducao(c.pedido_id, c.parte, body)));
+      const rs = await Promise.all(cards.map((c) => api.atualizarProducao(c.pedido_id, c.parte, body)));
+      const falta = rs.map((r) => (r as { aguardando?: string } | undefined)?.aguardando).find(Boolean);
+      // Partes que já esperavam revisadas e seguiram junto (o "desfazer" devolve também).
+      const juntas = rs.flatMap((r, i) => ((r as { juntou?: string[] } | undefined)?.juntou || []).map((parte) => ({ pedido_id: cards[i].pedido_id, parte })));
+      if (falta) dialog.alerta(`Revisão registrada. O pedido segue para a Expedição quando estiver completo. Falta revisar: ${falta}.`);
       historico.registrar({
         label: opCodigo(cards[0]) + (cards.length > 1 ? ` +${cards.length - 1}` : ""),
-        desfazer: () => Promise.all(antes.map((a) => api.atualizarProducao(a.pedido_id, a.parte, { status: a.status, setor: a.setor, operador: a.operador }))).then(() => {}),
+        desfazer: async () => {
+          await Promise.all(antes.map((a) => api.atualizarProducao(a.pedido_id, a.parte, { status: a.status, setor: a.setor, operador: a.operador })));
+          await Promise.all(juntas.map((j) => api.atualizarProducao(j.pedido_id, j.parte, { status: "pronto", setor: "revisao" })));
+        },
         refazer: () => Promise.all(cards.map((c) => api.atualizarProducao(c.pedido_id, c.parte, body))).then(() => {}),
       });
     } catch (e) {

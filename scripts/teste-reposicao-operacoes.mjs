@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 
-const dir = resolve("node_modules/.teste-reposicao");
+const dir = resolve(".wrangler/bundle-reposicao");
 mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
-const dir = resolve("node_modules/.teste-cli"); mkdirSync(dir, { recursive: true });
+const dir = resolve(".wrangler/bundle-cli"); mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({ stdin: { contents: `export { integracao } from "./src/routes/integracao";`, resolveDir: process.cwd(), loader: "ts" }, bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"] });
 const { integracao } = await import(pathToFileURL(out).href);

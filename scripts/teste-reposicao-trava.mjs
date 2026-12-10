@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 
-const dir = resolve("node_modules/.teste-trava");
+const dir = resolve(".wrangler/bundle-trava");
 mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({ entryPoints: ["src/index.ts"], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"] });

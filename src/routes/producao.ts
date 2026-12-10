@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { retidoPeloPcp } from "../trava-pcp";
 import { anexarEsperas } from "../producao-linha-unica";
 import type { Env } from "../index";
-import { classificar, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
+import { classificar, blocosDoPedidoNaParte, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
@@ -11,7 +11,12 @@ import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } 
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 
+import { ErroRomaneio, concluirRevisao, desfazerRetorno, devolverRomaneioComDefeito, faltaParaExpedir, idDoRomaneio, linhasPorRomaneio, lotesDoPedido, marcarRetornados, marcarRevisao, pedidoDoId, retornarRomaneio } from "../romaneio-retorno";
+
 export const producao = new Hono<{ Bindings: Env }>();
+// "parte-unica@rom2" → linha de UM romaneio (Costura/Revisão).
+const romDaParte = (p: string): number => Number(/@rom(\d+)$/.exec(p)?.[1] || 0);
+const erroRomaneio = (c: Context, e: unknown) => { if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; };
 
 // ── RELATÓRIO DETALHADO de produção (livro-razão) ──────────────────────────────────
 // Cada ação registrada em producao_eventos, com quem fez (agente), tempo da fase e as
@@ -271,15 +276,41 @@ async function catalogoDe(env: Env) {
   return criarCatalogo(m.results as never[], await carregarComposicoes(env));
 }
 
-// Quantidade de peças de uma PARTE a partir de uma classificação (usado no
-// desmembramento e na retirada de emergência — mesma contagem, sem duplicar).
-function pecasDaParte(parteBase: string, cl: ReturnType<typeof classificar>): number {
-  if (parteBase === "pronta-entrega") return cl.kits.reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-unica") return (cl.parteUnica || []).reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-1") return (cl.parte1 || []).reduce((s, b) => s + b.total, 0);
-  if (parteBase === "parte-2") return (cl.parte2 || []).reduce((s, b) => s + b.total, 0);
-  return 0;
+// Peças de um pedido original numa parte do card (desmembramento e retirada de emergência — mesma contagem).
+const pecasDoPedido = (parteBase: string, itens: ItemBase[], cat: ReturnType<typeof criarCatalogo>) =>
+  blocosDoPedidoNaParte(itens, parteBase, cat).reduce((s, b) => s + b.total, 0);
+
+// EXPLOSÃO (vários pedidos num card só): quanto de cada LOTE é de cada pedido original. Vai junto no histórico de cada
+// movimentação, para o vínculo não depender de recontar depois. Card de um pedido só (ou já separado) → vazio.
+export async function origensDosLotes(env: Env, pedido_id: string, parte: string, info: { numero_erp?: string | null; codigo_pai?: string | null }): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (parte.includes("#")) return out;
+  const { results } = await env.DB.prepare("SELECT DISTINCT TRIM(COALESCE(origem,'')) AS o FROM pedido_itens WHERE pedido_id=?").bind(pedido_id).all<{ o: string }>();
+  const primeiro = String(info.numero_erp || "").split(",")[0].trim() || String(info.codigo_pai || "");
+  const origens = [...new Set((results || []).map((x) => x.o || primeiro).filter(Boolean))];
+  if (origens.length < 2) return out;
+  const soma = new Map<string, Record<string, number>>();
+  for (const o of origens) {
+    for (const bl of await blocosDaParte(env, pedido_id, `${parte}#${o}`, info)) for (const s of bl.sizes) {
+      const k = chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel);
+      const q = Number(s.qtd) || 0;
+      if (q <= 0) continue;
+      const m = soma.get(k) || {}; m[o] = (m[o] || 0) + q; soma.set(k, m);
+    }
+  }
+  for (const [k, m] of soma) out.set(k, JSON.stringify(m));
+  return out;
 }
+
+// Peças deste card estão em mais de um setor (envio parcial) ou esperando no Corte: separar por pedido agora faria as que
+// já seguiram voltarem para o setor do card. Só separa quando tudo estiver junto de novo.
+async function dividido(env: Env, pedido_id: string, parte: string): Promise<boolean> {
+  if (!(await temEnvios(env, pedido_id, parte))) return false;
+  const f = await env.DB.prepare("SELECT COUNT(*) AS n FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0").bind(pedido_id, parte).first<{ n: number }>();
+  const e = await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND pecas>0").bind(pedido_id, parte).first();
+  return Number(f?.n) > 1 || !!e;
+}
+const MSG_DIVIDIDO = "Parte das peças deste card já está em outro setor. Separe por pedido quando todas estiverem juntas.";
 
 // DESMEMBRA uma OP consolidada: separa o card (pedido_id, parte) em um card por
 // OP de origem (número do pedido original). Cada card vira "<parte>#<op>" e guarda
@@ -293,6 +324,7 @@ async function desmembrarCard(env: Env, pedidoId: string, parteFull: string): Pr
   if (parteFull.includes("#")) return { ok: false, motivo: "já desmembrado" };
   const card = await env.DB.prepare("SELECT * FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedidoId, parteFull).first<CardRow>();
   if (!card) return { ok: false, motivo: "card não encontrado" };
+  if (await dividido(env, pedidoId, parteFull)) return { ok: false, motivo: MSG_DIVIDIDO };
   const ped = await env.DB.prepare("SELECT numero_erp, codigo_pai, cliente_nome FROM pedidos WHERE id = ?").bind(pedidoId).first<{ numero_erp: string | null; codigo_pai: string | null; cliente_nome: string }>();
   if (!ped) return { ok: false, motivo: "pedido não encontrado" };
   const { results: itens } = await env.DB.prepare(
@@ -320,7 +352,7 @@ async function desmembrarCard(env: Env, pedidoId: string, parteFull: string): Pr
   let criados = 0;
   for (const origem of origens) {
     if (jaSeparadas.has(origem)) continue; // já virou card individual
-    const pecas = pecasDaParte(parteFull, classificar(itens.filter((it) => origemDe(it) === origem), cat));
+    const pecas = pecasDoPedido(parteFull, itens.filter((it) => origemDe(it) === origem), cat);
     if (pecas <= 0) continue; // essa OP não tem peça nesta parte
     stmts.push(
       env.DB.prepare(
@@ -365,6 +397,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
     "SELECT * FROM producao WHERE pedido_id = ? AND parte NOT LIKE '%#%'"
   ).bind(pedidoId).all<CardRow>();
   if (!cards.length) return { ok: false, motivo: "não há cards consolidados para retirar" };
+  for (const card of cards) if (await dividido(env, pedidoId, card.parte)) return { ok: false, motivo: MSG_DIVIDIDO };
   // Origens que já têm card individual por parte base (já retiradas/desmembradas antes).
   const { results: individuais } = await env.DB.prepare(
     "SELECT parte FROM producao WHERE pedido_id = ? AND parte LIKE '%#%'"
@@ -375,7 +408,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
   let criados = 0;
   for (const card of cards) {
     const parteBase = card.parte;
-    const pecasX = pecasDaParte(parteBase, classificar(itens.filter((i) => origemDe(i) === ox), cat));
+    const pecasX = pecasDoPedido(parteBase, itens.filter((i) => origemDe(i) === ox), cat);
     if (pecasX <= 0) continue; // o pedido X não tem peça nesta parte
     // Card individual do pedido X (preserva setor/status atuais — não marca como pronto).
     stmts.push(
@@ -388,7 +421,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
     const separadas = jaIndividual(parteBase);
     separadas.add(ox);
     const restantes = origens.filter((o) => !separadas.has(o));
-    const pecasResto = pecasDaParte(parteBase, classificar(itens.filter((i) => restantes.includes(origemDe(i))), cat));
+    const pecasResto = pecasDoPedido(parteBase, itens.filter((i) => restantes.includes(origemDe(i))), cat);
     if (pecasResto <= 0) stmts.push(env.DB.prepare("DELETE FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedidoId, parteBase));
     else stmts.push(env.DB.prepare("UPDATE producao SET pecas = ? WHERE pedido_id = ? AND parte = ?").bind(pecasResto, pedidoId, parteBase));
     criados++;
@@ -528,9 +561,12 @@ producao.get("/", async (c) => {
     const comProd = new Set((prod || []).map((r) => r.pedido_id));
     for (const x of enriquecido) (x as Record<string, unknown>).tem_producao = comProd.has(x.pedido_id) ? 1 : 0;
   }
-  const temFatia = (enriquecido as unknown as Record<string, unknown>[]).some((x) => x.fatia);
-  marcarParteDasFatias(enriquecido as unknown as Record<string, unknown>[]);
-  return c.json(temFatia ? ordenarQuadro(enriquecido as unknown as Record<string, unknown>[]) : enriquecido);
+  let linhas = enriquecido as unknown as Record<string, unknown>[];
+  // Costura e Revisão: cada romaneio é uma linha, com retorno e revisão próprios.
+  if (setor === "costura" || setor === "revisao") linhas = await linhasPorRomaneio(c.env, setor, linhas);
+  const reordenar = linhas.some((x) => x.fatia || x.rom_id);
+  marcarParteDasFatias(linhas);
+  return c.json(reordenar ? ordenarQuadro(linhas) : linhas);
 });
 
 // Números de WhatsApp do aviso de urgência do Corte (setor do corte + gerente).
@@ -575,8 +611,9 @@ export async function blocosDaParte(env: Env, pedido_id: string, parte: string, 
   const origemDe = (it: ItemBase & { origem?: string | null }) =>
     (it.origem || "").trim() || primeiro || String(cardInfo.codigo_pai || "");
   const itens = origem ? todos.filter((it) => origemDe(it) === origem) : todos;
-  const cl = classificar(itens, await catalogoDe(env));
-  const blocos =
+  const cat = await catalogoDe(env);
+  const cl = classificar(itens, cat);
+  const blocos = origem ? blocosDoPedidoNaParte(itens, baseParte, cat) :
     baseParte === "parte-1" ? cl.parte1
     : baseParte === "parte-2" ? cl.parte2
     : baseParte === "parte-unica" ? cl.parteUnica
@@ -647,6 +684,15 @@ producao.get("/:pedido_id/:parte", async (c) => {
       extra.pecas = linha.pecas;
       if (fatia) Object.assign(extra, { status: linha.status, iniciado_em: linha.iniciado_em, finalizado_em: linha.finalizado_em, operador: linha.operador, fatia, parte: parte + "@" + fatia });
     }
+  }
+  const nRom = romDaParte(decodeURIComponent(c.req.param("parte")));
+  if (nRom) {
+    const romId = idDoRomaneio(pedido_id, nRom);
+    const d = await lotesDoPedido(c.env, pedido_id);
+    const meus = d.lotes.filter((l) => l.rom_id === romId && l.parte === parte);
+    const chaves = new Set(meus.map((l) => l.chave));
+    blocosResp = (blocosResp as { sizes: { chave: string }[] }[]).map((bl) => ({ ...bl, sizes: bl.sizes.filter((s) => chaves.has(s.chave)) })).filter((bl) => bl.sizes.length);
+    Object.assign(extra, { pecas: meus.reduce((t, l) => t + l.qtd, 0), parte: parte + "@rom" + nRom, rom_id: romId, rom_numero: d.roms.get(romId)?.numero, parcial: 0, parcial_setores: [], localizacoes: undefined });
   }
   return c.json({ ...card, ...extra, blocos: blocosResp });
 });
@@ -813,6 +859,7 @@ function proxSetorProd(s: string): string | null {
 // "parte-unica@passadoria" → { parte: "parte-unica", fatia: "passadoria" }. Sem "@" → fatia null.
 // "parte-unica@corte~e" = LOTE EM ESPERA do Corte (parte nova que chegou com a anterior já cortada).
 function separarFatia(p: string): { parte: string; fatia: string | null; espera: boolean } {
+  p = p.replace(/@rom\d+$/, ""); // linha de romaneio → a parte real
   const i = p.lastIndexOf("@");
   if (i < 0) return { parte: p, fatia: null, espera: false };
   let s = p.slice(i + 1);
@@ -890,7 +937,7 @@ async function copiarFichaParaMestre(env: Env, pedido_id: string, parte: string,
 }
 // Mantém o mestre coerente com a ficha: mora no setor mais atrás que ainda tem peças, com o
 // TOTAL de peças. Se mudou de setor, assume status/cronômetro da linha desse setor.
-async function ressincronizarMestre(env: Env, pedido_id: string, parte: string): Promise<void> {
+export async function ressincronizarMestre(env: Env, pedido_id: string, parte: string): Promise<void> {
   const ficha = (await lerFicha(env, pedido_id, parte)).filter((x) => Number(x.pecas) > 0)
     .sort((a, b) => CHAIN_PROD.indexOf(a.setor) - CHAIN_PROD.indexOf(b.setor));
   if (!ficha.length) return;
@@ -901,7 +948,7 @@ async function ressincronizarMestre(env: Env, pedido_id: string, parte: string):
 }
 // O MESTRE mudou de setor pelo envio normal (Enviar/Voltar/Devolver). Leva as peças dele na
 // ficha; se no destino já havia uma fatia, SOMA (linha única) e o mestre assume o andamento dela.
-async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: string, de: string, para: string): Promise<void> {
+export async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: string, de: string, para: string): Promise<void> {
   const ficha = await lerFicha(env, pedido_id, parte);
   if (!ficha.length) return; // pedido nunca usou o parcial → nada a fazer
   const rDe = ficha.find((x) => x.setor === de);
@@ -1062,6 +1109,12 @@ async function registrarEventoFatia(env: Env, pedido_id: string, parte: string, 
     "INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0)"
   ).bind(pedido_id, parte, setor, status, operador, duracaoSeg, suspeito).run().catch(() => {});
 }
+function somaOrigens(lista: string[]): string | null {
+  if (!lista.length) return null;
+  const t: Record<string, number> = {};
+  for (const j of lista) for (const [o, q] of Object.entries(JSON.parse(j) as Record<string, number>)) t[o] = (t[o] || 0) + q;
+  return JSON.stringify(t);
+}
 const MSG_AGUARDA_RESTANTE = "Esta parte do pedido chegou antes. Neste setor ela espera o restante do pedido chegar para seguir junto.";
 const MSG_REVISAO_AGUARDA = "Esta parte já foi revisada e está esperando o restante do pedido chegar à Revisão para seguirem juntas à Expedição.";
 // AÇÃO numa FATIA (linha de cor que chegou antes): Passar/Finalizar/Enviar/Desfazer. Mexe SÓ na
@@ -1094,23 +1147,25 @@ async function acaoNaFatia(
     const pecasDaCor = new Map<string, number>();
     for (const e of ultPorCor.results || []) pecasDaCor.set(e.rotulo, Number(e.pecas) || 0);
     const jaTem = (await lerFicha(env, pedido_id, parte)).find((x) => x.setor === destino);
-    if (jaTem) {
-      await env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(Number(row.pecas), pedido_id, parte, destino).run();
-      await env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, fatia).run();
-    } else {
-      await env.DB.prepare(
-        "UPDATE producao_pecas SET setor=?, status='aguardando', iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, pausa_motivo=NULL, operador=NULL, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?"
-      ).bind(destino, pedido_id, parte, fatia).run();
-    }
+    const info = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+    const origens = await origensDosLotes(env, pedido_id, parte, info || {});
+    const q = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a);
+    const hist = (rotulo: string | null, pecas: number, o: string | null) =>
+      q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,origens) VALUES (?,?,?,?,?,1,?,?,?,?)", pedido_id, parte, fatia, destino, pecas, rotulo, g.u.id, g.u.nome, o);
     const cores = [...loc].filter(([, s]) => s === fatia).map(([cor]) => cor);
-    if (cores.length) {
-      for (const cor of cores) {
-        await env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,?,?,?,1,?,?,?)")
-          .bind(pedido_id, parte, fatia, destino, pecasDaCor.get(cor) || 0, cor, g.u.id, g.u.nome).run();
-      }
-    } else {
-      await env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,?,?,?,1,NULL,?,?)")
-        .bind(pedido_id, parte, fatia, destino, Number(row.pecas), g.u.id, g.u.nome).run();
+    try {
+      await env.DB.batch([
+        // Trava: a remessa precisa continuar exatamente como foi lida; senão o batch inteiro cai.
+        q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas) SELECT NULL,'','','',0 WHERE COALESCE((SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?),0) <> ?", pedido_id, parte, fatia, Number(row.pecas)),
+        ...(jaTem
+          ? [q("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", Number(row.pecas), pedido_id, parte, destino),
+             q("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?", pedido_id, parte, fatia)]
+          : [q("UPDATE producao_pecas SET setor=?, status='aguardando', iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, pausa_motivo=NULL, operador=NULL, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", destino, pedido_id, parte, fatia)]),
+        ...(cores.length ? cores.map((cor) => hist(cor, pecasDaCor.get(cor) || 0, origens.get(cor) || null)) : [hist(null, Number(row.pecas), null)]),
+      ]);
+    } catch (e) {
+      if (/constraint/i.test(String((e as Error)?.message))) return c.json({ error: "fatia_sumiu", msg: "Esta remessa acabou de ser enviada. Atualize a tela." }, 409);
+      throw e;
     }
     await fecharPausaAberta(env, pedido_id, parte, "reinicio", null, null, fatia);
     await ressincronizarMestre(env, pedido_id, parte);
@@ -1144,6 +1199,35 @@ async function acaoNaFatia(
   }
   return c.json({ error: "acao_nao_suportada", msg: "Essa ação ainda não vale para remessa parcial." }, 409);
 }
+// AÇÃO na linha de UM ROMANEIO: Finalizar costura (retorno), Revisar, Defeito, Enviar e os "desfazer" deles.
+// As permissões são as mesmas dos botões do cartão.
+async function acaoNoRomaneio(c: Context<{ Bindings: Env }>, romId: string, b: { status?: string; setor?: string; operador?: string; agente?: string }): Promise<Response> {
+  const destino = (b.setor || "").trim();
+  const status = String(b.status || "aguardando");
+  const g = destino
+    ? await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"])
+    : await exigirAlgumaFuncao(c, status === "defeito" ? ["producao.defeito"] : status === "fazendo" ? ["producao.iniciar"] : ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito"]);
+  if ("erro" in g) return g.erro;
+  if (destino && !["costura", "revisao", "expedicao"].includes(destino)) return c.json({ error: "pela_expedicao", msg: "Do Fiscal em diante o pedido é movido pela Expedição." }, 409);
+  const quem = { id: g.u.id, nome: (b.agente || "").trim() || g.u.nome };
+  const revisora = (b.operador || "").trim() || null;
+  try {
+    const d = await lotesDoPedido(c.env, pedidoDoId(romId));
+    const onde = new Set(d.lotes.filter((l) => l.rom_id === romId).map((l) => l.setor));
+    if (destino === "expedicao") return c.json({ ok: true, ...(await concluirRevisao(c.env, romId, revisora, quem.nome)) });
+    if (destino === "revisao" && onde.has("costura")) { await retornarRomaneio(c.env, romId, quem); return c.json({ ok: true }); }
+    if (destino === "costura" && status === "defeito") { await devolverRomaneioComDefeito(c.env, romId, quem); return c.json({ ok: true }); }
+    if (destino === "costura" && onde.has("revisao")) { await desfazerRetorno(c.env, romId, quem); return c.json({ ok: true }); }
+    if (!onde.has("revisao")) {
+      // desfazer o envio à Expedição: as peças voltam pelo cartão; aqui só a situação do romaneio
+      if (destino === "revisao") { await c.env.DB.prepare("UPDATE romaneios_costura SET rev_status=? WHERE pedido_id=?").bind(status === "fazendo" ? "revisando" : "a_revisar", romId).run(); return c.json({ ok: true }); }
+      if (!destino && onde.has("costura")) return c.json({ ok: true }); // na Costura não há o que iniciar: o romaneio já está costurando
+    }
+    await marcarRevisao(c.env, romId, status === "fazendo" ? "revisando" : status === "defeito" ? "defeito" : status === "pronto" ? "revisada" : "a_revisar", revisora, quem.nome);
+    return c.json({ ok: true });
+  } catch (e) { return erroRomaneio(c, e); }
+}
+
 // AÇÃO no LOTE EM ESPERA (parte nova que chegou ao Corte com a anterior já cortada): Cortar → fazendo;
 // Finalizar → SOMA na remessa já cortada e a linha some; desfazer volta p/ "a cortar". Nunca mexe na remessa cortada.
 async function acaoNaEspera(
@@ -1194,43 +1278,44 @@ producao.get("/:pedido_id/:parte/pecas", async (c) => {
   const envios = await c.env.DB.prepare("SELECT de_setor, para_setor, pecas, parcial, rotulo, por, em FROM producao_envios WHERE pedido_id=? AND parte=? ORDER BY em DESC, id DESC LIMIT 50").bind(pedido_id, parte).all();
   return c.json({ setores, envios: envios.results || [] });
 });
-// AÇÃO: envia uma COR já pronta do setor do pedido para o próximo (abate na origem, soma no destino).
+// AÇÃO: envia um LOTE inteiro (linha do pedido: modelo + peça + tamanho + cor; ou a cor inteira) já pronto para o
+// próximo setor. REGRA PERMANENTE (docs/24): ninguém digita nem fraciona quantidade — ela vem sempre do pedido.
 producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
   const u = g.u;
   const pedido_id = c.req.param("pedido_id");
+  if (romDaParte(decodeURIComponent(c.req.param("parte")))) return c.json({ error: "fatia", msg: "Esta linha é um romaneio: ele segue inteiro pelo botão da própria linha." }, 409);
   const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (sep.fatia) return c.json({ error: "fatia", msg: "Esta linha já é uma remessa parcial: envie ela inteira pelo botão Enviar." }, 409);
   const parte = sep.parte;
   const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
   const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
-  let qtd = Math.floor(Number(b.pecas) || 0);
-  if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
+  if (!rotulo) return c.json({ error: "sem_lote", msg: "Escolha o lote (produto, tamanho e cor) para enviar. O lote segue inteiro." }, 400);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
   const de = String(b.de_setor || "").trim() || m.setor;
   if (de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);
+  // Do Corte para a Costura o envio nasce junto com o romaneio (POST /romaneios/:id); por aqui sairia sem ele.
+  if (de === "corte") return c.json({ error: "use_romaneio", msg: "Do Corte para a Costura o envio é feito gerando o romaneio." }, 409);
   const destino = proxSetorProd(de);
   if (!destino) return c.json({ error: "sem_destino", msg: "Este setor não tem próximo setor para envio." }, 400);
-  if (rotulo) {
-    const ja = await c.env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo=? LIMIT 1").bind(pedido_id, parte, de, rotulo).first();
-    if (ja) return c.json({ error: "cor_ja_enviada", msg: `${nomeDoRotulo(rotulo)} já foi enviada.` }, 409);
-    const anteriores = (await c.env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, de).all<{ rotulo: string }>()).results || [];
-    if (ehRotuloDeLinha(rotulo)) {
-      if (anteriores.some((e) => e.rotulo === corDoRotulo(rotulo))) return c.json({ error: "cor_ja_enviada", msg: `A cor ${corDoRotulo(rotulo)} inteira já foi enviada.` }, 409);
-      // A quantidade da linha vem do pedido, nunca da tela.
-      const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
-      const linha = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
-        .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 })))
-        .find((l) => l.chave === rotulo);
-      if (!linha) return c.json({ error: "linha_nao_existe", msg: "Esta peça não está mais no pedido. Feche e abra de novo." }, 409);
-      qtd = linha.qtd;
-    } else if (anteriores.some((e) => ehRotuloDeLinha(e.rotulo) && corDoRotulo(e.rotulo) === rotulo)) {
-      return c.json({ error: "cor_ja_enviada", msg: `Parte da cor ${rotulo} já foi enviada. Atualize a tela e escolha os tamanhos.` }, 409);
-    }
-  }
+  const ja = await c.env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo=? LIMIT 1").bind(pedido_id, parte, de, rotulo).first();
+  if (ja) return c.json({ error: "cor_ja_enviada", msg: `${nomeDoRotulo(rotulo)} já foi enviada.` }, 409);
+  const anteriores = (await c.env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, de).all<{ rotulo: string }>()).results || [];
+  const ehLinha = ehRotuloDeLinha(rotulo);
+  if (ehLinha && anteriores.some((e) => e.rotulo === corDoRotulo(rotulo))) return c.json({ error: "cor_ja_enviada", msg: `A cor ${corDoRotulo(rotulo)} inteira já foi enviada.` }, 409);
+  if (!ehLinha && anteriores.some((e) => ehRotuloDeLinha(e.rotulo) && corDoRotulo(e.rotulo) === rotulo)) return c.json({ error: "cor_ja_enviada", msg: `Parte da cor ${rotulo} já foi enviada. Atualize a tela e escolha os tamanhos.` }, 409);
+  // A quantidade do lote vem do pedido, nunca da tela.
+  const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  const doLote = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
+    .flatMap((bl) => bl.sizes.map((s) => ({ cor: bl.cor, chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 })))
+    .filter((l) => (ehLinha ? l.chave === rotulo : l.cor === rotulo));
+  const qtd = doLote.reduce((t, l) => t + l.qtd, 0);
+  if (qtd <= 0) return c.json({ error: "linha_nao_existe", msg: "Esta peça não está mais no pedido. Feche e abra de novo." }, 409);
+  if (b.pecas !== undefined && b.pecas !== null && Number(b.pecas) !== qtd)
+    return c.json({ error: "lote_inteiro", msg: `${nomeDoRotulo(rotulo)}: o lote tem ${qtd} peças e só pode ser enviado inteiro. Atualize a tela.` }, 409);
   await garantirFichaPecas(c.env, pedido_id, parte);
   await espelharMestreNaFicha(c.env, pedido_id, parte);
   const origem = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).first<{ pecas: number; status: string }>();
@@ -1239,19 +1324,35 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   // Só não dá pra enviar o que nem começou (aguardando).
   if (origem.status === "aguardando") return c.json({ error: "nao_iniciado", msg: "Comece a produzir antes de enviar as peças prontas." }, 409);
   if (qtd > Number(origem.pecas)) return c.json({ error: "qtd_excede", msg: `Só há ${origem.pecas} peças neste setor.` }, 409);
-  const restante = Number(origem.pecas) - qtd;
-  const parcial = restante > 0 ? 1 : 0;
-  if (restante > 0) await c.env.DB.prepare("UPDATE producao_pecas SET pecas=?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(restante, pedido_id, parte, de).run();
-  else await c.env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).run();
-  const jaTem = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, destino).first<{ pecas: number; status: string }>();
+  const jaTem = await c.env.DB.prepare("SELECT status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, destino).first<{ status: string }>();
   // Corte já cortando/cortado (aguardando romaneio): a parte nova fica SEPARADA, em espera.
   const emEspera = !!jaTem && destino === "corte" && jaTem.status !== "aguardando";
-  if (emEspera) await c.env.DB.prepare(
-    "INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')"
-  ).bind(pedido_id, parte, destino, qtd).run();
-  else if (jaTem) await c.env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(qtd, pedido_id, parte, destino).run();
-  else await c.env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando')").bind(pedido_id, parte, destino, qtd).run();
-  await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(pedido_id, parte, de, destino, qtd, parcial, rotulo, u.id, u.nome, emEspera ? 1 : 0).run();
+  const q = (sql: string, ...a: unknown[]) => c.env.DB.prepare(sql).bind(...a);
+  const origens = await origensDosLotes(c.env, pedido_id, parte, info || {});
+  const doRotulo = ehLinha ? origens.get(rotulo) || null : somaOrigens([...origens].filter(([k]) => corDoRotulo(k) === rotulo).map(([, v]) => v));
+  // Tudo em um batch (ou grava tudo, ou nada). O 1º comando é a trava: se o lote já saiu ou o setor não tem mais o
+  // lote inteiro, ele tenta gravar uma linha inválida e derruba o batch — dois cliques ao mesmo tempo não duplicam.
+  try {
+    await c.env.DB.batch([
+      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas) SELECT NULL,'','','',0
+          WHERE EXISTS (SELECT 1 FROM producao_envios WHERE pedido_id=?1 AND parte=?2 AND de_setor=?3 AND (rotulo=?4 OR rotulo=?5 OR substr(rotulo,1,length(?4)+1)=?4||'¦'))
+             OR COALESCE((SELECT pecas FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3),0) < ?6`,
+        pedido_id, parte, de, rotulo, ehLinha ? corDoRotulo(rotulo) : rotulo, qtd),
+      q("UPDATE producao_pecas SET pecas=pecas-?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", qtd, pedido_id, parte, de),
+      q("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=? AND pecas<=0", pedido_id, parte, de),
+      emEspera
+        ? q("INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd)
+        : q("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd),
+      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera,origens)
+          VALUES (?1,?2,?3,?4,?5, EXISTS(SELECT 1 FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3), ?6,?7,?8,?9,?10)`,
+        pedido_id, parte, de, destino, qtd, rotulo, u.id, u.nome, emEspera ? 1 : 0, doRotulo),
+    ]);
+  } catch (e) {
+    if (/constraint/i.test(String((e as Error)?.message))) return c.json({ error: "ja_enviado", msg: "Este lote acabou de ser enviado. Atualize a tela." }, 409);
+    throw e;
+  }
+  const restante = Number((await c.env.DB.prepare("SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).first<{ pecas: number }>())?.pecas) || 0;
+  const parcial = restante > 0;
   await ressincronizarMestre(c.env, pedido_id, parte);
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
 });
@@ -1349,6 +1450,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const b = await c.req
     .json<{ status?: string; setor?: string; maquina?: string; operador?: string; agente?: string }>()
     .catch(() => ({}) as { status?: string; setor?: string; maquina?: string; operador?: string; agente?: string });
+  const nRom = romDaParte(decodeURIComponent(c.req.param("parte")));
+  if (nRom) return acaoNoRomaneio(c, idDoRomaneio(pedido_id, nRom), b);
   // Remessa parcial (cor que chegou antes, "<parte>@<setor>"): a ação mexe SÓ nela.
   if (sep.fatia) return sep.espera ? acaoNaEspera(c, pedido_id, parte, sep.fatia, b) : acaoNaFatia(c, pedido_id, parte, sep.fatia, b);
   // Trava do PCP: cadeado é POR PARTE (card). A parte bloqueada não anda na produção
@@ -1369,7 +1472,9 @@ producao.post("/:pedido_id/:parte", async (c) => {
   else if (b.setor) { const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g) return g.erro; }
   // Qualquer outra mudança (ex.: devolver o cartão para "aguardando") é de quem opera a produção.
   else { const g = await exigirAlgumaFuncao(c, ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito", "producao.devolver"]); if ("erro" in g) return g.erro; }
-  const status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
+  let status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
+  let aguardando = ""; // partes que faltam revisar: esta fica "revisada" e espera na Revisão
+  let juntar: string[] = []; // partes já revisadas que seguem junto para a Expedição
 
   // ── TRAVA DA REVISÃO ──────────────────────────────────────────────────────────
   // Não FINALIZAR o pedido (enviar pra Expedição) enquanto uma parte de PRODUÇÃO
@@ -1399,26 +1504,26 @@ producao.post("/:pedido_id/:parte", async (c) => {
         const idx = ORDEM.indexOf(s.setor);
         return idx < iRev || (s.setor === "revisao" && s.status !== "pronto"); // ainda não revisada
       });
+      // Pedido em mais de uma parte: a própria parte também precisa ter sido revisada antes de seguir.
+      // Romaneio desta parte ainda sem revisão: o cartão inteiro não passa por cima dele.
+      const romPendente = (await faltaParaExpedir(c.env, pedido_id, opX)).filter((x) => x.startsWith("o romaneio"));
+      if (setorAntes === "revisao" && b.setor?.trim() === "expedicao" && romPendente.length && trava?.status !== "fazendo")
+        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${romPendente.join(", ")}.` }, 409);
+      const temIrma = (irmas || []).some((s) => ehProducao(s.parte.split("#")[0]) && (s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "") === opX);
+      if (temIrma && setorAntes === "revisao" && trava?.status !== "fazendo" && trava?.status !== "pronto")
+        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${rotulo(parte)}.` }, 409);
       if (pendentes.length) {
         const nomes = [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
-        // Quem manda "Enviar" já revisou esta parte: fica marcada como revisada e segue junto com a outra.
-        // Sem isso, as duas partes na Revisão esperavam uma pela outra para sempre.
-        if (setorAntes === "revisao") {
-          await c.env.DB.prepare("UPDATE producao SET status='pronto', finalizado_em=datetime('now'), pausado_em=NULL WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).run();
-          await fecharPausaAberta(c.env, pedido_id, parte, "finalizar", null, null, setorAntes);
-          await c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, 'revisao', 'pronto', (SELECT operador FROM producao WHERE pedido_id=? AND parte=?), NULL, 0, ?, NULL, 0)")
-            .bind(pedido_id, parte, pedido_id, parte, (b.agente || "").trim() || null).run();
-          return c.json({ error: "parte_pendente", msg: `${rotulo(parte)} marcada como revisada. Falta revisar ${nomes}: quando enviar, as partes seguem juntas para a Expedição.` }, 409);
-        }
-        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
-      }
-      // leva junto as partes irmãs que já estavam revisadas, esperando
-      for (const s of (irmas || []).filter((x) => ehProducao(x.parte.split("#")[0]) && x.setor === "revisao" && x.status === "pronto" && (x.parte.includes("#") ? x.parte.slice(x.parte.indexOf("#") + 1) : "") === opX)) {
-        await c.env.DB.batch([
-          c.env.DB.prepare("UPDATE producao SET setor='expedicao', status=?, maquina=NULL, operador=NULL, iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0 WHERE pedido_id=? AND parte=?").bind(status, pedido_id, s.parte),
-          c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, 'expedicao', ?, NULL, NULL, 0, ?, NULL, 0)").bind(pedido_id, s.parte, status, (b.agente || "").trim() || null),
-        ]);
-        await sincronizarFichaAposMover(c.env, pedido_id, s.parte, "revisao", "expedicao");
+        // "Enviar" numa parte que está SENDO revisada, com outra ainda pendente: ela fica revisada e espera aqui.
+        // (Sem isso, duas partes na Revisão travavam uma à outra e nenhuma saía.)
+        if (setorAntes !== "revisao" || (trava?.status !== "fazendo" && trava?.status !== "pronto"))
+          return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
+        aguardando = nomes; status = "pronto"; b.setor = undefined;
+      } else if (setorAntes === "revisao") {
+        juntar = (irmas || []).filter((s) => {
+          const op = s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "";
+          return ehProducao(s.parte.split("#")[0]) && op === opX && s.setor === "revisao" && s.status === "pronto";
+        }).map((s) => s.parte);
       }
     }
   }
@@ -1513,6 +1618,16 @@ producao.post("/:pedido_id/:parte", async (c) => {
   if (setorDepois !== setorAntes) await sincronizarFichaAposMover(c.env, pedido_id, parte, setorAntes, setorDepois);
   else await espelharMestreNaFicha(c.env, pedido_id, parte);
 
+  if (b.setor?.trim() === "revisao" && setorAntes === "costura") await marcarRetornados(c.env, pedido_id, (b.agente || "").trim() || null);
+
+  // As partes que esperavam revisadas vão junto: o pedido chega reunido à Expedição.
+  for (const outra of juntar) {
+    const r = await c.env.DB.prepare("UPDATE producao SET setor='expedicao', status=?, maquina=NULL, iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, operador=NULL WHERE pedido_id=? AND parte=? AND setor='revisao' AND status='pronto'").bind(status, pedido_id, outra).run();
+    if (!r.meta.changes) continue;
+    await sincronizarFichaAposMover(c.env, pedido_id, outra, "revisao", "expedicao");
+    await c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, 'expedicao', ?, NULL, NULL, 0, ?, NULL, 0)").bind(pedido_id, outra, status, (b.agente || "").trim() || null).run().catch(() => {});
+  }
+
   // AUTOMÁTICO: ao ENTRAR na Revisão, uma OP consolidada ainda inteira se desmembra
   // sozinha em um card por OP (se já foi desmembrada no Corte, os cards têm "#" e nada muda).
   let desmembrou = false;
@@ -1520,7 +1635,9 @@ producao.post("/:pedido_id/:parte", async (c) => {
     const r = await desmembrarCard(c.env, pedido_id, parte).catch(() => ({ ok: false }));
     desmembrou = !!r.ok;
   }
-  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor });
+  // Revisada, mas o pedido ainda não está completo: a parte fica marcada e o aviso diz o que falta (nada vai à Expedição).
+  if (aguardando) return c.json({ error: "parte_pendente", msg: `Parte marcada como revisada. Falta revisar ${aguardando}: quando enviar, o pedido segue junto para a Expedição.`, aguardando }, 409);
+  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor, juntou: juntar.length ? juntar : undefined });
 });
 
 // DESMEMBRAR manual (botão no Corte): separa a OP consolidada em um card por OP.

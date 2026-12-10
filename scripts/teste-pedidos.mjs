@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 
-const dir = resolve("node_modules/.teste-pedidos");
+const dir = resolve(".wrangler/bundle-pedidos");
 mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
