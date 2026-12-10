@@ -758,9 +758,12 @@ usuarios.post("/", async (c) => {
   const ex = await c.env.DB.prepare("SELECT id, senha FROM usuarios WHERE usuario = ?")
     .bind(usuario)
     .first<{ id: string; senha: string }>();
-  // Senha vazia é PERMITIDA: o usuário cria a própria senha no 1º acesso (senha_definida=0).
+  // Quem cria a senha é o ADMINISTRADOR (a pessoa não cria a própria fora de um equipamento da fábrica).
   // Editar sem digitar senha mantém a atual (não pede senha à toa). Quando o admin DIGITA uma
   // senha, ela é guardada em HASH (nunca em texto puro).
+  if (!b.id && ex) return c.json({ error: "login_em_uso", msg: "Esse login já é de outra pessoa. Escolha outro." }, 409); // novo usuário nunca sobrescreve outro
+  if (b.senha && b.senha.trim() && b.senha.trim().length < 8) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 8 caracteres." }, 400);
+  if (!b.id && !ex && !(b.senha || "").trim()) return c.json({ error: "senha_obrigatoria", msg: "Crie a senha do novo usuário." }, 400);
   const senha = b.senha && b.senha.trim() ? await hashSenha(b.senha.trim()) : (ex?.senha || "");
   const id = ex?.id || b.id || crypto.randomUUID();
   const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
@@ -820,15 +823,17 @@ usuarios.post("/:id/bloquear", async (c) => {
   return c.json({ ok: true, bloqueado: !!bloq });
 });
 
-// RESETAR SENHA (admin): a pessoa esqueceu/nunca criou a senha → zera e marca 1º acesso. No próximo
-// login ela digita só o usuário e o sistema pede pra CRIAR uma senha nova. Derruba as sessões ativas.
-// O usuário 'admin' fixo não pode ser resetado (não se tranca fora o acesso raiz).
+// NOVA SENHA (admin): a pessoa esqueceu ou nunca teve → o administrador digita a senha nova. Derruba as sessões.
+// O usuário 'admin' fixo fica de fora (ele troca a própria senha).
 usuarios.post("/:id/resetar-senha", async (c) => {
   const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const alvoR = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(id).first<{ admin: number }>();
   if (alvoR?.admin && !g.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
-  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', pin_hash=NULL, senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
+  const b = await c.req.json<{ senha?: string }>().catch(() => ({}) as { senha?: string });
+  const nova = String(b.senha || "").trim();
+  if (nova.length < 8) return c.json({ error: "senha_curta", msg: "A senha precisa ter pelo menos 8 caracteres." }, 400);
+  const r = await c.env.DB.prepare("UPDATE usuarios SET senha=?, pin_hash=NULL, senha_definida=1, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(await hashSenha(nova), id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
   return c.json({ ok: !!(r as { meta?: { changes?: number } }).meta?.changes || true });
 });
@@ -887,6 +892,8 @@ usuarios.post("/login", async (c) => {
   // PRIMEIRO ACESSO: usuário sem senha definida OU com senha salva VAZIA → precisa CRIAR uma senha
   // agora (não dá pra entrar com senha vazia). Fecha o buraco do "login com senha vazia".
   if (!row.senha_definida || (!String(row.senha || "").trim() && !row.pin_hash)) {
+    // Só em equipamento cadastrado da fábrica a própria pessoa ainda cria a senha; pela internet, não.
+    if (!(await emEquipamento(c))) return c.json({ ok: false, bloqueado: true, erro: "Seu acesso ainda não tem senha. Peça ao administrador." }, 403);
     return c.json({ ok: false, primeiro_acesso: true, nome: row.nome, usuario: row.usuario });
   }
   // Senha em branco nunca loga (mesma mensagem genérica de senha errada).
@@ -939,13 +946,20 @@ usuarios.put("/sessao-inativa", async (c) => {
 
 // PRIMEIRO ACESSO: a pessoa define a própria senha. Só funciona enquanto senha_definida=0 (o admin
 // criou o usuário e ainda ninguém entrou). Depois disso, só troca de senha pelo admin.
+/** A chamada veio de um equipamento cadastrado e ativo da fábrica? */
+async function emEquipamento(c: Context<{ Bindings: Env }>): Promise<boolean> {
+  const eq = await equipamentoDe(c.env, c);
+  return !!eq && !!eq.ativo && (await modosAtivos(c.env));
+}
+
 usuarios.post("/definir-senha", async (c) => {
   const b = await c.req.json<{ usuario?: string; senha?: string }>().catch(() => ({}) as { usuario?: string; senha?: string });
   const usuario = (b.usuario || "").trim().toLowerCase();
   const senha = (b.senha || "").trim();
   // Em equipamento cadastrado da fábrica, o primeiro acesso já pode criar a senha NUMÉRICA.
   const eq = await equipamentoDe(c.env, c);
-  const numerica = !!eq && !!eq.ativo && /^[0-9]+$/.test(senha) && (await modosAtivos(c.env));
+  if (!(await emEquipamento(c))) return c.json({ ok: false, erro: "Peça a senha ao administrador." }, 403);
+  const numerica = !!eq && /^[0-9]+$/.test(senha);
   if (!numerica && senha.length < 8) return c.json({ ok: false, erro: "A senha precisa ter pelo menos 8 caracteres." }, 400);
   if (numerica && problemaDoPin(senha)) return c.json({ ok: false, erro: problemaDoPin(senha) }, 400);
   const row = await c.env.DB.prepare("SELECT id, nome, usuario, admin, paginas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_definida,1) AS senha_definida FROM usuarios WHERE usuario = ?")
