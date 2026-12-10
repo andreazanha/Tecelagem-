@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { getUser, podeFuncao } from "../auth";
+import { FUNCOES_ABA_ACOMPANHAR } from "../permissoes";
 import { Reposicao } from "./Reposicao";
 import { EstoqueReposicao } from "./EstoqueReposicao";
 import { CriarReposicao } from "./CriarReposicao";
@@ -11,7 +12,7 @@ import { ProducaoNecessidade } from "./ProducaoNecessidade";
 // As rotas antigas continuam funcionando (links diretos), só saíram do menu.
 type Aba = "acompanhar" | "necessidade" | "criar" | "produzir";
 const ABAS: { k: Aba; rotulo: string; ok: (u: ReturnType<typeof getUser>) => boolean }[] = [
-  { k: "acompanhar", rotulo: "Acompanhar", ok: (u) => podeFuncao(u, "reposicao.acompanhar") },
+  { k: "acompanhar", rotulo: "Acompanhar", ok: (u) => FUNCOES_ABA_ACOMPANHAR.some((k) => podeFuncao(u, k)) },
   { k: "necessidade", rotulo: "Necessidade e mínimos", ok: (u) => podeFuncao(u, "reposicao.consultar") },
   { k: "criar", rotulo: "Criar reposição", ok: (u) => podeFuncao(u, "estoque.criar_reposicao") },
   { k: "produzir", rotulo: "Precisa produzir", ok: (u) => podeFuncao(u, "reposicao.consultar") },

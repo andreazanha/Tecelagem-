@@ -614,7 +614,7 @@ reposicao.post("/syntech-flag", async (c) => {
 // rodada (~2 min), pega os lotes em "Aguardando integração" e cria um Pedido de Compra pra cada
 // no Syntech. Só o admin (👑) liga/desliga. GET devolve o estado atual (pro botão da tela).
 reposicao.get("/compra-flag", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.syntech"]); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech"]); // só LER a situação if ("erro" in g) return g.erro;
   return c.json({ ligado: await flagLigado(c.env, FLAG_REPOSICAO_COMPRA) });
 });
 reposicao.post("/compra-flag", async (c) => {

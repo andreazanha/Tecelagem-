@@ -1,6 +1,7 @@
 import { acesso, avisar, bloquearTela, ehTerminal, equipamentoAtivo } from "../acesso";
 import { SenhaNumerica, Caixa } from "../ds/Acesso";
 import { FUNCOES_REPOSICAO } from "../permissoes";
+import { useAcessoAtual } from "../acesso-atual";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
@@ -997,6 +998,7 @@ function JanelaAtalhos({ u, atalhosAtuais, setores, onSalvar, onRestaurar, onFec
 }
 
 export function Layout() {
+  const versaoAcesso = useAcessoAtual(); // redesenha quando o administrador muda o acesso desta pessoa
   const u = getUser();
   const nav = useNavigate();
   // Menu SEMPRE no topo em todas as telas (barra lateral do CRM desativada a pedido).
@@ -1132,7 +1134,7 @@ export function Layout() {
       {ehCRM && <SideNav u={u} onNav={() => setSideOpen(false)} />}
       {ehCRM && <div className="side-backdrop" onClick={() => setSideOpen(false)} />}
       <main className="content">
-        <Outlet />
+        <Outlet key={versaoAcesso} />
       </main>
       {/* RODAPÉ — barra de status: conexão à esquerda, Big Tricot · versão à direita */}
       <footer className="statusbar">

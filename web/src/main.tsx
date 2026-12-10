@@ -46,10 +46,7 @@ import SimuladorLoja from "./pages/SimuladorLoja";
 import { ReservasProtegidas } from "./pages/ReservasProtegidas";
 import { ReservasEstoque } from "./pages/ReservasEstoque";
 import { EstoqueSyntech } from "./pages/EstoqueSyntech";
-import { EstoqueReposicao } from "./pages/EstoqueReposicao";
-import { CriarReposicao } from "./pages/CriarReposicao";
 import { ReposicaoUnificada } from "./pages/ReposicaoUnificada";
-import { ProducaoNecessidade } from "./pages/ProducaoNecessidade";
 import { DiagSyntech } from "./pages/DiagSyntech";
 import { EstoqueVisao } from "./pages/EstoqueVisao";
 import { AvisosCorte } from "./pages/AvisosCorte";
@@ -264,10 +261,10 @@ Promise.race([iniciarAcesso(), new Promise((r) => setTimeout(r, 4000))]).finally
           <Route path="/preparar-entrada" element={<Protegido page="pedidos"><PreparaEntrada /></Protegido>} />
           <Route path="/estoque-baixa" element={<Navigate to="/" replace />} />{/* tela retirada: a baixa será feita de outra maneira */}
           <Route path="/estoque-syntech" element={<Protegido page="pedidos"><EstoqueSyntech /></Protegido>} />
-          <Route path="/estoque-reposicao" element={<Protegido func="reposicao.consultar"><EstoqueReposicao /></Protegido>} />
-          <Route path="/criar-reposicao" element={<Protegido func="estoque.criar_reposicao"><CriarReposicao /></Protegido>} />
+          <Route path="/estoque-reposicao" element={<Navigate to="/reposicao?aba=necessidade" replace />} />
+          <Route path="/criar-reposicao" element={<Navigate to="/reposicao?aba=criar" replace />} />
           <Route path="/reposicao" element={<Protegido><ReposicaoUnificada /></Protegido>} />
-          <Route path="/precisa-produzir" element={<Protegido func="reposicao.consultar"><ProducaoNecessidade /></Protegido>} />
+          <Route path="/precisa-produzir" element={<Navigate to="/reposicao?aba=produzir" replace />} />
           <Route path="/diag-syntech" element={<Protegido admin><DiagSyntech /></Protegido>} />
           <Route path="/catalogo" element={<Navigate to="/" replace />} />
           <Route path="/config-loja" element={<Protegido admin><ConfigLoja /></Protegido>} />

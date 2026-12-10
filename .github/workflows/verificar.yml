@@ -1,0 +1,29 @@
+name: Verificar antes de publicar
+
+on:
+  pull_request:
+    branches: [claude/rolagem-fase-architecture-s47d3e]
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: A mudança parte da versão atual
+        run: |
+          git fetch origin ${{ github.base_ref }}
+          git merge-base --is-ancestor origin/${{ github.base_ref }} HEAD || { echo "Ramo desatualizado: traga a versão atual antes de publicar."; exit 1; }
+      - run: |
+          npm ci
+          npm --prefix web ci
+          npm run build:web
+          npx tsc -p tsconfig.json --noEmit
+          (cd web && npx tsc -p tsconfig.json --noEmit)
+          node scripts/teste-tela-unica.mjs
