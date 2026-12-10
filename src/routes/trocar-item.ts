@@ -294,6 +294,9 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
   return { n: { ref: cod, produto: String(row.nome || nomeProd || cod).trim().slice(0, 120), cor, tamanho: medida, erp_tamanho: erpTam, cod_cor: codCor, qtd, valor_unit: preco, kit: separar({ ref: cod }, kits) ? 1 : 0 } };
 }
 
+// medida legível (ex.: "120×180") do código de tamanho, pela regra única (src/nomes-produto)
+const medidaDoCodigo = async (env: Env, ref: string, cod: string): Promise<string> => (await medidaNoCadastro(env, ref, cod)).replace(/\s+/g, "").replace(/x/gi, "×");
+
 // o que falta de estoque para o pedido FICAR com estes itens (só peças que RESERVAM: KT/ED/peças de kit).
 // `foco` = só as peças DO ITEM NOVO (as demais linhas do pedido já estão reservadas/separadas e não podem barrar a troca).
 // A mensagem diz a causa real: reservado por outro pedido, estoque só em outro tamanho/cor, ou sem saldo nenhum.
@@ -308,7 +311,7 @@ async function faltasPara(env: Env, lojaId: string, itensFinais: { ref: string; 
     const tem = saldo - outros;
     if (tem >= a.qtd) continue;
     const p = await env.DB.prepare("SELECT nome FROM erp_produtos WHERE lower(ref)=lower(?)").bind(a.ref).first<{ nome: string | null }>().catch(() => null);
-    const med = (await medidaNoCadastro(env, a.ref, a.tam)).replace(/\s+/g, "").replace(/x/gi, "×");
+    const med = await medidaDoCodigo(env, a.ref, a.tam);
     let m = `${p?.nome || a.ref} ${a.cor || ""}${a.tam ? " " + med : ""}: precisa de ${a.qtd}, disponível ${Math.max(0, tem)}`;
     if (outros > 0) {
       const quem = ((await env.DB.prepare(`SELECT COALESCE(NULLIF(p.producao_numero,''), p.numero_erp) AS num, p.cliente_nome AS cli, SUM(rv.qtd) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id
