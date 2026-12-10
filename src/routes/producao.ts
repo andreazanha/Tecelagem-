@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { retidoPeloPcp } from "../trava-pcp";
 import { anexarEsperas } from "../producao-linha-unica";
 import type { Env } from "../index";
 import { classificar, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
@@ -450,7 +451,7 @@ async function garantirCards(env: Env) {
         env.DB.prepare(
           `INSERT INTO producao (pedido_id, parte, setor, status, pecas, resumo, bloqueado) VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(pedido_id, parte) DO NOTHING`
-        ).bind(f.id, parte, setor, status, pecas, `${blocos.length} modelo(s)`, f.bloqueado && !/^pronta-entrega/.test(parte) ? 1 : 0) // pronta entrega / estoque nunca fica retida pelo PCP (cadeado é só da produção)
+        ).bind(f.id, parte, setor, status, pecas, `${blocos.length} modelo(s)`, retidoPeloPcp(f.bloqueado, parte, setor) ? 1 : 0) // só a separação no Estoque escapa do cadeado (src/trava-pcp.ts)
       );
     }
     if (stmts.length) await env.DB.batch(stmts);
@@ -670,6 +671,8 @@ producao.post("/:pedido_id/:parte/tecidas", async (c) => {
   const b = await c.req.json<{ chave?: string; qtd?: number; marcado?: boolean }>().catch(() => ({} as { chave?: string; qtd?: number; marcado?: boolean }));
   const chave = String(b.chave ?? "").trim();
   if (!chave) return c.json({ error: "chave_obrigatoria" }, 400);
+  const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number }>();
+  if (m && b.marcado !== false && retidoPeloPcp(m.b, parte, m.setor)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar antes." }, 423);
   if (b.marcado === false) {
     await c.env.DB.prepare("DELETE FROM producao_tecidas WHERE pedido_id = ? AND parte = ? AND chave = ?").bind(pedido_id, parte, chave).run();
   } else {
@@ -1353,7 +1356,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const trava = await c.env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b, pausado_em, COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status, iniciado_em FROM producao WHERE pedido_id = ? AND parte = ?")
     .bind(pedido_id, parte).first<{ b: number; pausado_em: string | null; setor: string; status: string; iniciado_em: string | null }>();
   const setorAntes = trava?.setor || "tecelagem";
-  if (trava?.b && !/^pronta-entrega/.test(parte)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
+  if (retidoPeloPcp(trava?.b, parte, setorAntes)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   // Trava da pausa: não finalizar enquanto estiver pausado — exige retomar antes.
   if (b.status === "pronto" && !b.setor && trava?.pausado_em)
     return c.json({ error: "pausado", msg: "O pedido está pausado. Retome a produção antes de finalizar." }, 409);
