@@ -25,10 +25,10 @@ const CFG: Record<FaseConf, {
   expedicao: {
     pill: "Conferência de Expedição",
     unidade: "peças",
-    acao: "Expedir",
+    acao: "Finalizar",
     etiqueta: "Etiquetas das peças",
-    sucesso: (n) => `Todas as ${n} peças foram conferidas. Pode expedir.`,
-    semItens: "Este pedido não tem peças para conferir. Você pode expedir normalmente.",
+    sucesso: (n) => `Todas as ${n} peças foram conferidas. Pode finalizar.`,
+    semItens: "Este pedido não tem peças para conferir. Você pode finalizar normalmente.",
     faltaLiberar: "Bipe todas as peças para liberar",
   },
   separacao: {

@@ -223,5 +223,21 @@ const confere = (etq, peca) => peca && etq.codigo === peca.codigo && etq.cor ===
   ok(r.error === "falta_bipar", "venda fora da produção não é liberada à mão", r);
 }
 
+// ── 7) Aviso "aprovar no Syntech": só para o Fiscal e só depois de finalizado ──
+{
+  const t = cenario(novoBanco());
+  const como = async (tok) => (await (await app.request("/integracao/pcp-notificacoes", { headers: { authorization: "Bearer " + tok } }, t.env, { waitUntil() {}, passThroughOnException() {} })).json()).notificacoes;
+  t.db.exec("INSERT INTO usuarios (id,nome,usuario,senha,admin,setor_principal) VALUES ('f1','Fiscal','fiscal_t','x',0,'fiscal'); INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tf','f1',datetime('now','+1 day'))");
+  t.db.exec("INSERT OR REPLACE INTO config (chave,valor) VALUES ('pcp_popup_ativo','1'),('pcp_popup_usuarios','')");
+  t.pedido("S", "C3020", [KORA("AREIA")]);
+  t.db.exec("UPDATE pedidos SET erp_integracao=1 WHERE id='S'");
+  t.db.exec("INSERT INTO pedidos (id,cliente_nome,status,tipo,canal,producao_numero,erp_sync_status,erp_numero) VALUES ('L','Cliente','aguardando_aprovacao','venda','loja_b2b','C3020','enviado',38)");
+  t.db.exec("INSERT INTO pcp_notificacoes (id,numero_erp,cliente_nome,pecas) VALUES ('n1','38.0','Cliente',3)");
+  ok((await como("tf")).length === 0, "antes de finalizar: o Fiscal ainda não é avisado");
+  t.db.exec("UPDATE expedicao SET fase='fiscal' WHERE pedido_id='S'");
+  ok((await como("tf")).length === 1, "finalizado: o Fiscal é avisado");
+  ok((await como("tk")).length === 0, "o administrador não recebe o aviso");
+}
+
 console.log(`\n${feitos - falhas}/${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

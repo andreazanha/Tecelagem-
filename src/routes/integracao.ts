@@ -667,7 +667,7 @@ integracao.post("/pendentes/:id/data-entrega", async (c) => {
 });
 
 // Config "pcp_popup_usuarios": lista de IDs (separados por vírgula) que DEVEM ver o pop-up
-// "Aprovar pedido no Syntech". VAZIA → mantém o padrão antigo (admin + usuários legados).
+// "Aprovar pedido no Syntech". VAZIA → quem é do setor Fiscal.
 async function idsPopupPcp(env: Env): Promise<Set<string>> {
   try {
     const row = await env.DB.prepare("SELECT valor FROM config WHERE chave='pcp_popup_usuarios' LIMIT 1").first<{ valor: string | null }>();
@@ -676,13 +676,11 @@ async function idsPopupPcp(env: Env): Promise<Set<string>> {
 }
 
 // Decide se ESTE usuário deve ver o pop-up do PCP. Com lista preenchida: só os escolhidos.
-// Lista vazia: padrão antigo (admin OU usuário ainda sem permissão fina configurada).
-async function usuarioVePopupPcp(env: Env, u: { id: string; admin?: boolean }): Promise<boolean> {
+// Lista vazia: só quem tem o Fiscal como setor.
+async function usuarioVePopupPcp(env: Env, u: { id: string }): Promise<boolean> {
   const alvo = await idsPopupPcp(env);
   if (alvo.size > 0) return alvo.has(u.id);
-  if (u.admin) return true;
-  const p = await permissoesDoUsuario(env, u.id);
-  return !p.configurado; // legado (ainda não configurado) continua vendo, como antes
+  return !!(await env.DB.prepare("SELECT 1 AS x FROM usuarios WHERE id=? AND setor_principal='fiscal'").bind(u.id).first());
 }
 
 // ETAPA 5 — POP-UP DO PCP: notificações de pedidos recém-chegados em "Para conferir" ainda não
@@ -697,7 +695,11 @@ integracao.get("/pcp-notificacoes", async (c) => {
   // SÓ AS PESSOAS ESCOLHIDAS (config "pcp_popup_usuarios") veem; vazio = padrão antigo.
   if (!(await usuarioVePopupPcp(c.env, u))) return c.json(vazio);
   const { results } = await c.env.DB.prepare(
-    "SELECT id, numero_erp, cliente_nome, vendedor, pecas, criado_em FROM pcp_notificacoes WHERE visto_em IS NULL ORDER BY criado_em DESC, rowid DESC LIMIT 20"
+    // Pedido do catálogo só avisa depois de FINALIZADO na Expedição (já no Fiscal). Os demais avisam ao chegar.
+    "SELECT id, numero_erp, cliente_nome, vendedor, pecas, criado_em FROM pcp_notificacoes n WHERE visto_em IS NULL AND NOT EXISTS (" +
+    "SELECT 1 FROM pedidos l WHERE l.canal='loja_b2b' AND l.producao_numero IS NOT NULL AND CAST(l.erp_numero AS REAL)=CAST(n.numero_erp AS REAL) AND NOT EXISTS (" +
+    "SELECT 1 FROM pedidos p JOIN expedicao e ON e.pedido_id=p.id AND e.fase IN ('fiscal','transporte') WHERE COALESCE(p.erp_integracao,0)=1 AND (p.numero_erp=l.producao_numero OR EXISTS (SELECT 1 FROM pedido_itens i WHERE i.pedido_id=p.id AND i.origem=l.producao_numero)))" +
+    ") ORDER BY criado_em DESC, rowid DESC LIMIT 20"
   ).all().catch(() => ({ results: [] as unknown[] }));
   return c.json({ agora: new Date().toISOString(), notificacoes: results || [] });
 });
