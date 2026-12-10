@@ -14,7 +14,7 @@ import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } f
 import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
 import { capacidades } from "../central-perm";
 import { registrar } from "../pedido-historico";
-import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
+import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao, liberarNaExpedicao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
@@ -4589,11 +4589,24 @@ integracao.post("/loja-pedidos/:id/liberar", async (c) => {
   const id = c.req.param("id");
   if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND COALESCE(idem,'') LIKE 'sim:%'").bind(id).first()) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai ao Syntech." }, 409);
   const eu = await usuarioLogado(c.env, c);
-  const emProd = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL").bind(id).first();
-  // pedido que está na produção vai ao Syntech sozinho (bipagem completa); fora disso, só um administrador força
-  if (emProd && !eu?.admin) return c.json({ error: "so_admin", msg: "Esse pedido vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 403);
-  if (emProd) await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status IN ('producao','erro')").bind(id).run();
-  await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  const ped = await c.env.DB.prepare("SELECT producao_numero AS num, COALESCE(reposicao,0) AS reposicao, cliente_cnpj FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ num: string | null; reposicao: number; cliente_cnpj: string | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.num) {
+    // Na produção: ninguém força. Só reavalia a conferência e envia se estiver 100% bipado na Expedição.
+    await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='producao', erp_sync_erro=NULL WHERE id=? AND erp_sync_status='erro' AND COALESCE(erp_liberado,0)=0").bind(id).run();
+    await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_sync_erro=NULL WHERE id=? AND erp_sync_status='erro' AND erp_liberado=1").bind(id).run();
+    const { results: partes } = await c.env.DB.prepare(
+      "SELECT id FROM pedidos x WHERE COALESCE(erp_integracao,0)=1 AND COALESCE(status,'')<>'excluido' AND (numero_erp=?1 OR EXISTS (SELECT 1 FROM pedido_itens i WHERE i.pedido_id=x.id AND i.origem=?1))"
+    ).bind(ped.num).all<{ id: string }>();
+    for (const x of partes || []) await liberarNaExpedicao(c.env, x.id);
+    const st = await c.env.DB.prepare("SELECT erp_sync_status AS s, erp_sync_erro AS e FROM pedidos WHERE id=?").bind(id).first<{ s: string; e: string | null }>();
+    if (st?.s !== "pendente" && st?.s !== "enviado") return c.json({ error: "falta_bipar", msg: st?.e || "Esse pedido só vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
+  } else {
+    // Fora da produção, só a baixa de estoque é liberada à mão. Venda passa primeiro por "Aprovar para produção".
+    if (Number(ped.reposicao) !== 1 && !(await ehDocDeBaixa(c.env, ped.cliente_cnpj))) return c.json({ error: "falta_bipar", msg: "Aprove o pedido para produção. Ele vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
+    await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  }
   await registrar(c.env, id, "liberado", "Envio ao Syntech liberado", eu?.nome || null);
   return c.json({ ok: true });
 });
@@ -4603,6 +4616,8 @@ integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
   if (!kr.cap.reenviar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para reenviar ao Syntech." }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ forcar?: boolean }>().catch(() => ({} as { forcar?: boolean }));
+  const semBipar = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL AND COALESCE(erp_liberado,0)=0").bind(id).first();
+  if (semBipar) return c.json({ error: "falta_bipar", msg: "Esse pedido só vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 409);
   if (b.forcar) {
     // FORÇADO: reenvia um pedido marcado como ENVIADO (a ponte confirmou, mas o Syntech
     // não persistiu). Limpa o número antigo pra ganhar um novo. CUIDADO: só usar quando

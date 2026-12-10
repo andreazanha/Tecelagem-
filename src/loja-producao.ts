@@ -5,7 +5,7 @@
 // Nada aqui escreve no Syntech: quem envia continua sendo a ponte, só o pedido novo.
 import type { Env } from "./index";
 import { consumoDosKits } from "./loja-estoque";
-import { temReceita, exigeEtiqueta } from "./estoque-etiqueta";
+import { temReceita } from "./estoque-etiqueta";
 
 const uid = () => crypto.randomUUID();
 export const NUM_PRODUCAO = /^C\d+$/;
@@ -50,17 +50,12 @@ export function stmtVoltaParaAprovacao(env: Env, pedidoProducaoId: string) {
   ).bind(pedidoProducaoId);
 }
 
+// Regra do André: ao Syntech SÓ com 100% das peças bipadas. Separação (nem liberada sem bipagem) não basta, nem administrador força.
 async function tudoBipado(env: Env, pedidoId: string): Promise<boolean> {
   const r = await env.DB.prepare(
-    "SELECT SUM(CASE WHEN nivel='peca' THEN 1 ELSE 0 END) AS pecas, SUM(CASE WHEN nivel='peca' AND bipado_em IS NULL THEN 1 ELSE 0 END) AS falta, " +
-    "SUM(CASE WHEN nivel='kit' OR (nivel='peca' AND grupo IS NULL) THEN 1 ELSE 0 END) AS sep, SUM(CASE WHEN (nivel='kit' OR (nivel='peca' AND grupo IS NULL)) AND separado_em IS NULL THEN 1 ELSE 0 END) AS faltaSep " +
-    "FROM peca_codigo WHERE pedido_id=?"
-  ).bind(pedidoId).first<{ pecas: number; falta: number; sep: number; faltaSep: number }>();
-  if (Number(r?.pecas) > 0 && Number(r?.falta) === 0) return true;
-  if (await exigeEtiqueta(env)) return false; // com a etiqueta obrigatória, só vai ao Syntech depois da Expedição
-  // pedido só de estoque (kit/ED): a conferência dele é a da Separação
-  const normal = await env.DB.prepare("SELECT 1 AS x FROM pedido_itens WHERE pedido_id=? AND COALESCE(kit,0)=0 LIMIT 1").bind(pedidoId).first();
-  return !normal && Number(r?.sep) > 0 && Number(r?.faltaSep) === 0;
+    "SELECT COUNT(*) AS pecas, SUM(CASE WHEN bipado_em IS NULL THEN 1 ELSE 0 END) AS falta FROM peca_codigo WHERE pedido_id=? AND nivel='peca'"
+  ).bind(pedidoId).first<{ pecas: number; falta: number | null }>();
+  return Number(r?.pecas) > 0 && Number(r?.falta) === 0;
 }
 
 // Chamado quando a conferência de um pedido de produção avança. Libera para o Syntech os pedidos do catálogo cujas peças
