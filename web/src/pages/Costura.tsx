@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Quadro, type QuadroCfg, type ColCfg } from "../components/Quadro";
 import { api } from "../api";
+import { lerCache, gravarCache } from "../cacheTela";
 
 // Costura é organizada por COSTUREIRA (terceirizada): cada coluna é uma
 // costureira, vinda de Romaneios › Prestadores (serviço Costura). Quem movimenta
@@ -34,12 +35,12 @@ const BASE: Omit<QuadroCfg, "colunas"> = {
 };
 
 export function Costura() {
-  const [costureiras, setCostureiras] = useState<string[]>([]);
+  const [costureiras, setCostureiras] = useState<string[]>(() => lerCache<string[]>("pessoas:costura") ?? []);
 
   useEffect(() => {
     api
       .listarPrestadores()
-      .then((l) => setCostureiras(l.filter((p) => (p.servico || "") === "costura").map((p) => p.nome)))
+      .then((l) => { const n = l.filter((p) => (p.servico || "") === "costura" && Number(p.ativo ?? 1) !== 0).map((p) => p.nome); setCostureiras(n); gravarCache("pessoas:costura", n); })
       .catch(() => {});
   }, []);
 

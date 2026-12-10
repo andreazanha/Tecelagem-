@@ -15,6 +15,7 @@ import {
   type BaixaPreview,
   type Pedido,
 } from "../api";
+import { dialog } from "../ds/dialog";
 
 type Aba = "produtos" | "estoque" | "reposicao" | "entradas" | "ficha" | "insumos" | "historico";
 
@@ -99,12 +100,12 @@ function AbaProdutos() {
   }, [busca]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function ativar(p: Produto) {
-    await api.ativarProduto(p.id, !p.ativo).catch((e) => alert((e as Error).message));
+    await api.ativarProduto(p.id, !p.ativo).catch((e) => dialog.alerta((e as Error).message));
     recarregar();
   }
   async function excluir(p: Produto) {
-    if (!confirm(`Excluir o produto "${p.nome}"? As movimentações ficam no histórico.`)) return;
-    await api.excluirProduto(p.id).catch((e) => alert((e as Error).message));
+    if (!(await dialog.confirmarTexto(`Excluir o produto "${p.nome}"? As movimentações ficam no histórico.`))) return;
+    await api.excluirProduto(p.id).catch((e) => dialog.alerta((e as Error).message));
     recarregar();
   }
 
@@ -416,7 +417,7 @@ function AbaEstoque() {
   useEffect(() => { const t = setTimeout(recarregar, 250); return () => clearTimeout(t); }, [busca]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function tirar(p: Produto) {
-    if (!confirm(`Tirar "${p.nome}" do estoque de pronta-entrega? (o produto continua no cadastro)`)) return;
+    if (!(await dialog.confirmarTexto(`Tirar "${p.nome}" do estoque de pronta-entrega? (o produto continua no cadastro)`))) return;
     await api.toggleEstoqueProduto(p.id, false).catch(() => {});
     recarregar();
   }
@@ -547,16 +548,16 @@ function AbaReposicao() {
     setOcupado(a.id);
     try {
       const r = await api.aprovarReposicao(a.id);
-      alert(`Reposição ${r.numero} aprovada — ${a.produto_nome} liberado para produção.`);
+      dialog.alerta(`Reposição ${r.numero} aprovada — ${a.produto_nome} liberado para produção.`);
       recarregar();
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setOcupado("");
     }
   }
   async function ignorar(a: RepAlerta) {
-    if (!confirm(`Cancelar a reposição de ${a.produto_nome}? O pedido montado será descartado.`)) return;
+    if (!(await dialog.confirmarTexto(`Cancelar a reposição de ${a.produto_nome}? O pedido montado será descartado.`))) return;
     await api.ignorarReposicao(a.id).catch(() => {});
     recarregar();
   }
@@ -1043,8 +1044,8 @@ function AbaInsumos() {
   useEffect(() => { const t = setTimeout(recarregar, 250); return () => clearTimeout(t); }, [busca]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function excluir(i: Insumo) {
-    if (!confirm(`Excluir o material "${i.nome}"?`)) return;
-    await api.excluirInsumo(i.id).catch((e) => alert((e as Error).message));
+    if (!(await dialog.confirmarTexto(`Excluir o material "${i.nome}"?`))) return;
+    await api.excluirInsumo(i.id).catch((e) => dialog.alerta((e as Error).message));
     recarregar();
   }
 
@@ -1122,16 +1123,16 @@ function ListasInsumoModal({ onFechar }: { onFechar: () => void }) {
       else await api.salvarFornecedor({ nome: n });
       setNovo("");
       carregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function del(nomeOuId: string, label: string) {
-    if (!confirm(`Excluir "${label}"?`)) return;
+    if (!(await dialog.confirmarTexto(`Excluir "${label}"?`))) return;
     try {
       if (aba === "categorias") await api.excluirInsumoCategoria(nomeOuId);
       else if (aba === "cores") await api.excluirInsumoCor(nomeOuId);
       else await api.excluirFornecedor(nomeOuId);
       carregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   const abas: { id: typeof aba; label: string }[] = [
@@ -1192,10 +1193,10 @@ function InsumoModal({ insumo, onFechar, onSalvo }: { insumo: Partial<Insumo>; o
   useEffect(carregarListas, []);
 
   async function novoFornecedor() {
-    const nome = prompt("Nome do novo fornecedor:");
+    const nome = (await dialog.perguntar("Nome do novo fornecedor:"));
     if (!nome?.trim()) return;
     try { const f = await api.salvarFornecedor({ nome: nome.trim() }); await api.listarFornecedores().then(setForns); set({ fornecedor_id: f.id }); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
 
   async function salvar() {

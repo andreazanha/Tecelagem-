@@ -1,0 +1,8 @@
+inicial 0/2 ["C9040-K1 BROW:pend","C9040-K2 ROMENIA:pend"]
+bipar MA1076-2 -> etiqueta_errada O código MA1076-2 serve para mais de uma linha pendente deste pedido: BROW 90×200 (C9040-K1); ROMENIA 90×200 (C9040-K2). Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.
+depois do codigo ambiguo (nada marcado) 0/2 ["C9040-K1 BROW:pend","C9040-K2 ROMENIA:pend"]
+bipar C9040-K1 -> ok 
+depois do codigo unico BROW 1/2 ["C9040-K1 BROW:sep","C9040-K2 ROMENIA:pend"]
+bipar C9040-K1 -> ja_bipada 
+bipar MA1076-2 -> ok 
+depois do ref com so ROMENIA pendente 2/2 ["C9040-K1 BROW:sep","C9040-K2 ROMENIA:sep"]

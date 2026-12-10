@@ -1,13 +1,19 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
 import { verPdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
 import { JanelaPausa } from "../ds/JanelaPausa";
+import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { PainelTecelagemNova } from "./TecelagemNova";
 import { PainelPassadoriaNova } from "./PassadoriaNova";
 import { PainelCorteNova } from "./CorteNova";
+import { PainelCosturaNova } from "./CosturaNova";
+import { PainelRevisaoNova } from "./RevisaoNova";
+import { PainelSeparacaoNova } from "./SeparacaoNova";
+import { PainelAprovacaoTecelagem } from "./AprovacaoTecelagem";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
+import { lerCache, gravarCache } from "../cacheTela";
 import { RomaneioModal } from "../pages/Romaneios";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
 
@@ -229,8 +235,9 @@ function tituloSetor(s: string) {
 }
 
 export function Quadro({ cfg }: { cfg: QuadroCfg }) {
-  const [cards, setCards] = useState<CardProducao[]>([]);
-  const [carregando, setCarregando] = useState(true);
+  // Abre já com a última lista deste setor (se houver) e atualiza em seguida — sem piscar.
+  const [cards, setCards] = useState<CardProducao[]>(() => lerCache<CardProducao[]>("producao:" + cfg.setor) ?? []);
+  const [carregando, setCarregando] = useState(() => !lerCache<CardProducao[]>("producao:" + cfg.setor));
   const [aberto, setAberto] = useState<CardProducao | null>(null);
   const [acaoModal, setAcaoModal] = useState<{ cards: CardProducao[]; acao: Acao } | null>(null);
   // Popup de AVISO do PCP (aparece no meio da tela ao INICIAR um card com aviso neste setor).
@@ -242,20 +249,9 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   const [pausaCard, setPausaCard] = useState<CardProducao | null>(null); // pedido a pausar (abre a janela de motivo)
   const [enviarCostura, setEnviarCostura] = useState<{ card: CardProducao; costureira: string } | null>(null);
   const [busca, setBusca] = useState("");
-  // Visual NOVO da Tecelagem (experimental, só admin). Preferência por-usuário no navegador —
-  // não grava nada no servidor, não mexe em dados/regras; desligar volta ao quadro atual.
-  const ehAdmin = !!getUser()?.admin;
-  const podeVisualNovo = ehAdmin && (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte") && !!cfg.painel && !cfg.pcp;
-  // Chave por setor (a Tecelagem e a Passadoria guardam a preferência separada no navegador).
-  const visualKey = cfg.setor === "passadoria" ? "pass_visual_v2" : cfg.setor === "corte" ? "corte_visual_v2" : "tec_visual_v2";
-  const [visualNovo, setVisualNovo] = useState<boolean>(() => {
-    // Padrão: visual NOVO (abre direto nele). Quem quiser volta ao antigo (grava "0").
-    try { return localStorage.getItem(visualKey) !== "0"; } catch { return true; }
-  });
-  const alternarVisual = () => setVisualNovo((v) => {
-    const nv = !v; try { localStorage.setItem(visualKey, nv ? "1" : "0"); } catch { /* ignore */ }
-    return nv;
-  });
+  // Visual NOVO OFICIAL (Tecelagem, Passadoria e Corte): vale para todos, sem modo experimental.
+  const podeVisualNovo = (cfg.setor === "tecelagem" || cfg.setor === "passadoria" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque") && !!cfg.painel;
+  const visualNovo = true;
   // Fila aberta pelo botão grande: por galga, todas, reposição, prioridade, envio, pessoa ou defeito.
   const [fila, setFila] = useState<{ galga?: 3 | 7; envio?: boolean; todas?: boolean; reposicao?: boolean; prioridade?: boolean; operador?: string; defeito?: boolean; entrada?: boolean; pe?: "separado" | "junto"; darEntrada?: boolean } | null>(null);
 
@@ -263,12 +259,13 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     api
       .listarProducao(cfg.setor)
       // Só atualiza com uma lista válida — nunca esvazia a tela por erro/resposta ruim.
-      .then((d) => { if (Array.isArray(d)) setCards(d); })
+      .then((d) => { if (Array.isArray(d)) { setCards(d); gravarCache("producao:" + cfg.setor, d); } })
       .catch(() => {})
       .finally(() => setCarregando(false));
   }
   useEffect(() => {
-    setCarregando(true);
+    const guardado = lerCache<CardProducao[]>("producao:" + cfg.setor);
+    if (guardado) { setCards(guardado); setCarregando(false); } else { setCards([]); setCarregando(true); }
     recarregar();
   }, [cfg.setor]);
 
@@ -293,7 +290,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     } catch (e) {
       // Mostra a mensagem do backend (ex.: trava da revisão "falta revisar Parte 2").
       const m = (e as Error)?.message || "";
-      alert(m && m.length < 240 ? m : "Não foi possível atualizar o card. Tente novamente.");
+      dialog.alerta(m && m.length < 240 ? m : "Não foi possível atualizar o card. Tente novamente.");
     } finally {
       setAberto(null);
       recarregar();
@@ -303,13 +300,13 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
 
   // Desmembra uma OP consolidada em um card por pedido de origem.
   async function desmembrar(c: CardProducao) {
-    if (!confirm(`Desmembrar os pedidos de explosão ${c.codigo_pai || ""} em um card separado por pedido (${c.numero_erp || ""})?`)) return;
+    if (!(await dialog.confirmarTexto(`Desmembrar os pedidos de explosão ${c.codigo_pai || ""} em um card separado por pedido (${c.numero_erp || ""})?`))) return;
     try {
       const r = await api.desmembrarProducao(c.pedido_id, c.parte);
       recarregar();
-      if (r.criados) alert(`Explosão desmembrada em ${r.criados} cards.`);
+      if (r.criados) dialog.alerta(`Explosão desmembrada em ${r.criados} cards.`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -318,15 +315,15 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   async function retirarPedido(c: CardProducao) {
     const nums = (c.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean);
     const lista = nums.join(", ");
-    const origem = (prompt(`Retirar qual pedido da explosão ${c.codigo_pai || ""}?\nPedidos: ${lista}\n\nDigite o NÚMERO do pedido inteiro a retirar:`, nums[0] || "") || "").trim();
+    const origem = ((await dialog.perguntar(`Retirar qual pedido da explosão ${c.codigo_pai || ""}?\nPedidos: ${lista}\n\nDigite o NÚMERO do pedido inteiro a retirar:`, nums[0] || "")) || "").trim();
     if (!origem) return;
-    if (nums.length && !nums.includes(origem)) { alert(`O pedido ${origem} não está nesta explosão (${lista}).`); return; }
+    if (nums.length && !nums.includes(origem)) { dialog.alerta(`O pedido ${origem} não está nesta explosão (${lista}).`); return; }
     try {
       const r = await api.retirarPedidoExplosao(c.pedido_id, origem);
       recarregar();
-      alert(`Pedido ${origem} retirado da explosão — segue individual até o Corte. (${r.criados || 0} parte(s))`);
+      dialog.alerta(`Pedido ${origem} retirado da explosão — segue individual até o Corte. (${r.criados || 0} parte(s))`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -334,7 +331,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   function acaoCard(cards: CardProducao[], acao: Acao) {
     // Rede de segurança: mesmo que algum botão apareça, sem permissão a ação não segue (o backend
     // também recusa). Admin / usuário não configurado (legado) passam normalmente.
-    if (!podeAcao(acao)) { alert("Você não tem permissão para esta ação."); return; }
+    if (!podeAcao(acao)) { dialog.alerta("Você não tem permissão para esta ação."); return; }
     // Ao INICIAR: se o PCP deixou aviso(s) pra este setor, mostra o popup no meio da tela ANTES.
     if (acao === "fazer") {
       const avisos = [...new Set(cards.flatMap((c) => String(c.aviso || "").split("\n")).map((s) => s.trim()).filter(Boolean))];
@@ -349,6 +346,14 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     // "agente" = quem AUTENTICOU a ação (PIN do operador). Vai em TODA ação pro servidor registrar
     // quem mexeu — e marcar quando alguém age fora do próprio setor.
     const ag = opInterno || undefined;
+    // Corte › "Cortar selecionadas": corta só as linhas marcadas na janela do pedido.
+    const linhasEscolhidas = (rep as { _linhas?: string[] })._linhas;
+    if (acao === "fazer" && linhasEscolhidas && linhasEscolhidas.length) {
+      api.cortarLinhasProducao(rep.pedido_id, rep.parte, linhasEscolhidas, opInterno || "")
+        .catch((e) => dialog.alerta((e as Error)?.message || "Não foi possível cortar as peças marcadas."))
+        .finally(() => { setAberto(null); recarregar(); });
+      return;
+    }
     if (acao === "fazer") {
       // Em setor por pessoa (Costura/Revisão) o "dono" é a costureira/revisadora; senão, o operador.
       const op = pessoasDeSetor(cfg.setor) ? pessoaDestino || "" : opInterno;
@@ -425,7 +430,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   function pausarCard(c: CardProducao) { setPausaCard(c); }
   async function retomarCard(c: CardProducao) {
     try { const r = await api.retomarProducao(c.pedido_id, c.parte); if (r.error) throw new Error(r.msg || r.error); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
     finally { recarregar(); }
   }
 
@@ -459,7 +464,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     : cards;
 
   return (
-    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || (cfg.setor === "passadoria" && podeVisualNovo && visualNovo)) ? " tec-nova" : "")}>
+    <div className={"quadro-page" + (cfg.painel && (cfg.setor === "tecelagem" || cfg.setor === "corte" || cfg.setor === "costura" || cfg.setor === "revisao" || cfg.setor === "estoque" || (cfg.setor === "passadoria" && podeVisualNovo && visualNovo)) ? " tec-nova" : "")}>
       {!(podeVisualNovo && visualNovo) && (
       <div className="page-head">
         <div>
@@ -496,11 +501,6 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
           {cfg.setor === "estoque" && (
             <button className="btn" title="Número que recebe o aviso de entrada no estoque" onClick={() => setWppCfg(true)}>📱 WhatsApp de estoque</button>
           )}
-          {podeVisualNovo && (
-            <button className="btn" title="Visual novo (experimental — só você vê; desliga a qualquer hora)" onClick={alternarVisual}>
-              {visualNovo ? "↩ Voltar ao visual atual" : "🧪 Visual novo (beta)"}
-            </button>
-          )}
           <button className="btn" onClick={recarregar}>↻ Atualizar</button>
         </div>
       </div>
@@ -530,24 +530,24 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
         <div className="card pad">Carregando…</div>
       ) : cfg.painel ? (
         cfg.pcp
-          ? <PainelPCP cfg={cfg} cards={filtrados} onAbrir={setAberto} onLiberar={setLiberarCard} />
+          ? <PainelAprovacaoTecelagem cards={filtrados} onLiberar={setLiberarCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
           : cfg.setor === "tecelagem"
           ? (podeVisualNovo && visualNovo
-              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
+              ? <PainelTecelagemNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
               : <PainelTecelagem cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onLiberar={setLiberarCard} />)
           : cfg.setor === "corte"
             ? (podeVisualNovo && visualNovo
-                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onRecarregar={recarregar} />
+                ? <PainelCorteNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onRecarregar={recarregar} />
                 : <PainelCorte cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRomaneio={setRomaneioCorte} />)
             : cfg.setor === "costura"
-              ? <PainelCostura cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
+              ? <PainelCosturaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
               : cfg.setor === "revisao"
-                ? <PainelRevisao cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} />
+                ? <PainelRevisaoNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onRecarregar={recarregar} />
                 : cfg.setor === "estoque"
-                ? <PainelSepPE cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} />
+                ? <PainelSeparacaoNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onRecarregar={recarregar} onWhatsApp={() => setWppCfg(true)} />
                 : cfg.setor === "passadoria"
                 ? (podeVisualNovo && visualNovo
-                    ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onVoltar={alternarVisual} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
+                    ? <PainelPassadoriaNova cfg={cfg} cards={filtrados} onAbrir={setAberto} onAcao={acaoCard} onPrioridade={alternarPrioridade} onLiberar={setLiberarCard} onPausar={pausarCard} onRetomar={retomarCard} onRecarregar={recarregar} />
                     : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />)
                 : <PainelTec cfg={cfg} cards={filtrados} onAbrir={setAberto} onAbrirFila={setFila} onAcao={acaoCard} />
       ) : (
@@ -594,7 +594,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       )}
 
       {liberarCard && (
-        <LiberarModal card={liberarCard} onFechar={() => setLiberarCard(null)} onFeito={() => { setLiberarCard(null); recarregar(); }} />
+        <JanelaLiberar card={liberarCard} onFechar={() => setLiberarCard(null)} onFeito={() => { setLiberarCard(null); recarregar(); }} />
       )}
 
       {wppCfg && <WppEstoqueModal onFechar={() => setWppCfg(false)} />}
@@ -883,228 +883,6 @@ function PainelTecelagem({ cfg, cards, onAbrir, onAcao, onLiberar }: {
   );
 }
 
-// ── Painel do PCP (aprovado): mesma cara da Tecelagem (4 colunas). Cada pedido nasce BLOQUEADO 🔒;
-//    o PCP clica em "🔓 Liberar" (pede senha + função pcp.liberar) e o pedido some do cadeado e
-//    libera a Tecelagem. Pedidos já liberados aparecem com o selo "liberado ✓".
-function PainelPCP({ cfg, cards, onAbrir, onLiberar }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onLiberar: (c: CardProducao) => void;
-}) {
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  // PARTE ÚNICA vai pra coluna da máquina pela galga (3 → Parte 1 / Máq 3; 7 → Parte 2 / Máq 7).
-  const colDe = (c: CardProducao): "p1" | "p2" | "rep" =>
-    ehRep(c) ? "rep"
-      : basePart(c.parte) === "parte-2" ? "p2"
-      : basePart(c.parte) === "parte-1" ? "p1"
-      : galgaDe(c) === 7 ? "p2" : "p1";
-  const ehUnica = (c: CardProducao) => basePart(c.parte) === "parte-unica";
-  const prazoDe = (c: CardProducao) => c.data_tecelagem || c.data_entrega || null;
-  // No PCP interessa o que ainda está na tecelagem (fila/produzindo); os já finalizados saem da lista.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo");
-  const bloqN = naTela.filter((c) => c.bloqueado).length;
-  const grupos = {
-    p1: naTela.filter((c) => colDe(c) === "p1"),
-    p2: naTela.filter((c) => colDe(c) === "p2"),
-    rep: naTela.filter((c) => colDe(c) === "rep"),
-  };
-  const COLS: { key: "p1" | "p2" | "rep"; nome: string; ic: string; maq?: string }[] = [
-    { key: "p1", nome: "PEDIDOS PARTE 1", ic: "🧶", maq: "Máquina 3" },
-    { key: "p2", nome: "PEDIDOS PARTE 2", ic: "🧶", maq: "Máquina 7" },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦" },
-  ];
-  // Bloqueados primeiro (é o que o PCP precisa liberar).
-  const ordena = (a: CardProducao, b: CardProducao) => (b.bloqueado ? 1 : 0) - (a.bloqueado ? 1 : 0);
-  const linha = (c: CardProducao) => {
-    const bloq = !!c.bloqueado;
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-row tecn-prow" + (bloq ? " lock" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-lk" + (bloq ? "" : " ok")}>{bloq ? "🔒" : "✓"}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{ehUnica(c) && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, letterSpacing: 0.3, color: "#6d28d9", background: "#ede9fe", borderRadius: 4, padding: "1px 5px" }}>ÚNICA</span>}</div>
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className="tecn-dt">{br(prazoDe(c))}</span>
-        <span className="tecn-act">
-          {bloq
-            ? (podeLiberar() && <button className="tecn-btn lib" onClick={(e) => { e.stopPropagation(); onLiberar(c); }}>🔓 Liberar</button>)
-            : <span className="tecn-libok">liberado ✓</span>}
-        </span>
-      </div>
-    );
-  };
-  return (
-    <div className="tecn">
-      <div className="tecn-atalhos">
-        <div className={"tecn-tile urg" + (bloqN ? " pulsa" : "")}><span className="tecn-tt">🔒 Bloqueados</span><span className="tecn-tn">{bloqN}</span></div>
-        <div className="tecn-tile p1"><span className="tecn-tt">Pedidos Parte 1 <span className="tecn-tmaq">· Máq. 3</span></span><span className="tecn-tn">{grupos.p1.length}</span></div>
-        <div className="tecn-tile p2"><span className="tecn-tt">Pedidos Parte 2 <span className="tecn-tmaq">· Máq. 7</span></span><span className="tecn-tn">{grupos.p2.length}</span></div>
-        <div className="tecn-tile rep"><span className="tecn-tt">Reposição de estoque</span><span className="tecn-tn">{grupos.rep.length}</span></div>
-      </div>
-      <div className="tecn-cols">
-        {COLS.map((col) => {
-          const l = [...grupos[col.key]].sort(ordena);
-          const nb = l.filter((c) => c.bloqueado).length;
-          return (
-            <section key={col.key} className={"tecn-col " + col.key}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}{col.maq && <span className="tecn-maq">{col.maq}</span>}</span><span className="tecn-colc">{nb ? nb + " 🔒" : l.length + " pedidos"}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Painel da SEPARAÇÃO PRONTA ENTREGA (setor "estoque") — 3 colunas:
-//    1) Dar entrada no estoque (reposição que voltou da Revisão)
-//    2) Pedidos pronta entrega (separado) → "Separado ▶ Revisão"
-//    3) Pronta entrega + produção (misto/junto) → "Separado ▶ Revisão"
-function PainelSepPE({ cfg, cards, onAbrir, onAcao, onRecarregar }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-  onRecarregar: () => void;
-}) {
-  // Separação por bipagem (celular): abre a conferência; só manda p/ Revisão no fim.
-  const [sep, setSep] = useState<CardProducao | null>(null);
-  // ENTRADA NO SYNTECH (coluna "Dar entrada no estoque"): a cola do que digitar (produto + cor +
-  // código do tamanho + qtd, kit já aberto) vem da mesma lista da "Preparar Entrada", ligada ao
-  // card pelo pedido. Ao marcar "entrada feita", dá baixa pela ordem e some do quadro.
-  const [entradas, setEntradas] = useState<Map<string, PreparaEntradaOp>>(new Map());
-  const [ocupEnt, setOcupEnt] = useState("");
-  const [ocupWpp, setOcupWpp] = useState("");
-  const carregarEntradas = () => api.prepararEntrada().then((r) => {
-    const m = new Map<string, PreparaEntradaOp>();
-    for (const o of r.ops || []) if (o.pedido_id) m.set(o.pedido_id, o);
-    setEntradas(m);
-  }).catch(() => {});
-  useEffect(() => { carregarEntradas(); }, [cards.length]);
-  async function entradaFeita(op: PreparaEntradaOp) {
-    if (!window.confirm(`Confirmar que você JÁ DEU ENTRADA desta ordem no Syntech?\n\n${op.modelo} — ${op.qtd} un.\n\nIsso tira o card da lista. O saldo volta do Syntech automaticamente.`)) return;
-    setOcupEnt(op.id);
-    try { const r = await api.prepararEntradaFeita(op.id); if (r.error) throw new Error(r.error); carregarEntradas(); onRecarregar(); }
-    catch (e) { alert((e as Error).message); }
-    finally { setOcupEnt(""); }
-  }
-  // Manda no WhatsApp (números de estoque) o aviso pra concluir a entrada no Syntech dessa ordem.
-  async function avisarWpp(op: PreparaEntradaOp) {
-    setOcupWpp(op.id);
-    try {
-      const r = await api.avisarEntradaWpp(op.id);
-      if (r.error) { alert(r.msg || r.error); return; }
-      alert(r.enviados ? `✅ Aviso enviado no WhatsApp (${r.enviados} número).` : "Não consegui enviar. Confira o número em “📱 WhatsApp de estoque” e se o WhatsApp (Z-API) está ligado.");
-    } catch (e) { alert((e as Error).message); }
-    finally { setOcupWpp(""); }
-  }
-  // Número do card:
-  //  • desmembrado (tem op) → mostra o NÚMERO ORIGINAL do pedido (op), não o código pai.
-  //  • explosão ainda inteira (vários números) → código pai ou "1º +N" (não a lista toda).
-  const numDe = (c: CardProducao) => {
-    if (c.op && String(c.op).trim()) return String(c.op).trim();
-    const ne = (c.numero_erp || "").trim();
-    if (ne.includes(",")) {
-      const parts = ne.split(",").map((x) => x.trim()).filter(Boolean);
-      return c.codigo_pai || `${parts[0]} +${parts.length - 1}`;
-    }
-    return ne || c.codigo_pai || c.pedido_id.slice(0, 6);
-  };
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const naTela = cards.filter((c) => c.status !== "enviado");
-  const grupos = {
-    ent: naTela.filter((c) => ehRep(c)),                                 // reposição → dar entrada
-    pe: naTela.filter((c) => !ehRep(c) && c.status !== "pronto"),        // pronta entrega separado
-    mix: naTela.filter((c) => !ehRep(c) && c.status === "pronto"),       // pronta entrega + produção
-  };
-  const COLS: { key: "ent" | "pe" | "mix"; nome: string; sub: string; ic: string; cls: string }[] = [
-    { key: "ent", nome: "DAR ENTRADA NO ESTOQUE", sub: "reposição que voltou da Revisão", ic: "📥", cls: "sp-ent" },
-    { key: "pe", nome: "PEDIDOS PRONTA ENTREGA", sub: "pronta entrega / produção que vai na frente", ic: "📦", cls: "sp-pe" },
-    { key: "mix", nome: "PRONTA ENTREGA + PRODUÇÃO", sub: "vão se juntar à produção na Revisão", ic: "🔗", cls: "sp-mix" },
-  ];
-  const linha = (c: CardProducao, col: "pe" | "mix") => (
-    <div key={c.pedido_id + c.parte} className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-      <span className={"tecn-ptag " + (col === "mix" ? "p2" : "kit")}>{col === "mix" ? "MISTO" : "PE"}</span>
-      <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
-      <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-      <span className="tecn-act">
-        <button className="tecn-btn" style={{ color: "#c0392b", marginRight: 6 }} title="Desfazer — o pedido volta pra A conferir (só antes de começar a separar/tecer)" onClick={async (e) => { e.stopPropagation(); if (!(await dialog.confirmar({ titulo: "Desfazer este pedido?", texto: "Ele volta pra “A conferir” em Pedidos Syntech. Só dá antes de alguém começar a separar/tecer de verdade.", okLabel: "Desfazer", perigo: true }))) return; try { const r = await api.erpDesfazerExplosao(c.pedido_id); if (r.ok) onRecarregar(); else dialog.erro("Não consegui desfazer."); } catch { dialog.erro("Não consegui desfazer.", "Talvez já tenham começado — aí não dá pra desfazer."); } }}>↩ Desfazer</button>
-        {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); setSep(c); }} title="Bipar os itens de estoque (celular) antes de mandar p/ Revisão">📷 Separado ▶ Revisão</button>}
-      </span>
-    </div>
-  );
-  // Card da coluna "DAR ENTRADA NO ESTOQUE": mostra a COLA do Syntech (o que digitar) direto no
-  // card + o botão "Marcar entrada feita". A entrada em si é no Syntech; aqui só confirma e dá baixa.
-  const entCard = (c: CardProducao) => {
-    const op = entradas.get(c.pedido_id);
-    return (
-      <div key={c.pedido_id + c.parte} style={{ background: "#fff", border: "1px solid var(--line,#e5e7eb)", borderRadius: 10, padding: 8, marginBottom: 8 }}>
-        <div className="tecn-crow" onClick={() => onAbrir(c)} title="clique p/ ver o pedido" style={{ cursor: "pointer" }}>
-          <span className="tecn-ptag rep">REP</span>
-          <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
-          <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        </div>
-        {op ? (
-          <div style={{ marginTop: 6 }}>
-            <div style={{ fontSize: 11, color: "#1e3a8a", fontWeight: 600, marginBottom: 4 }}>📥 Digite no Syntech:</div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-              <tbody>
-                {op.itens.map((it, i) => (
-                  <tr key={i} style={{ borderTop: "1px solid #f1f1f1" }}>
-                    <td style={{ padding: "2px 4px" }}>{it.produto}</td>
-                    <td style={{ padding: "2px 4px" }}>{it.cor || "—"}</td>
-                    <td style={{ padding: "2px 4px", fontFamily: "monospace", fontWeight: 700 }}>{it.tamanho || "—"}</td>
-                    <td style={{ padding: "2px 4px", textAlign: "right", fontWeight: 700 }}>{it.qtd}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-              <button className="tecn-btn" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupWpp === op.id} title="Avisar no WhatsApp pra dar entrada no Syntech" onClick={(e) => { e.stopPropagation(); avisarWpp(op); }}>
-                {ocupWpp === op.id ? "…" : "📱 Avisar WhatsApp"}
-              </button>
-              <button className="tecn-btn ent" style={{ flex: 1, justifyContent: "center" }} disabled={!op.pronta || ocupEnt === op.id} onClick={(e) => { e.stopPropagation(); entradaFeita(op); }}>
-                {ocupEnt === op.id ? "…" : "✓ Entrada feita"}
-              </button>
-            </div>
-          </div>
-        ) : <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>carregando o que digitar…</div>}
-      </div>
-    );
-  };
-  return (
-    <div className="tecn">
-      <div className="tecn-cols sp-cols">
-        {COLS.map((col) => {
-          const l = grupos[col.key];
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}<span className="tecn-maq">{col.sub}</span></span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => col.key === "ent" ? entCard(c) : linha(c, col.key as "pe" | "mix")) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-      {sep && (
-        <ConferenciaBipagemModal
-          pedidoId={sep.pedido_id}
-          cliente={sep.cliente_nome}
-          codigoPedido={numDe(sep)}
-          fase="separacao"
-          onFechar={() => setSep(null)}
-          onConcluir={() => { const c = sep; setSep(null); onAcao([c], "enviar"); }}
-        />
-      )}
-    </div>
-  );
-}
-
 // ── Painel NOVO do Corte (aprovado): faixa de URGENTES no topo (destaque + lista) e grade 2×2:
 //    esquerda = A cortar, direita = Cortados; cima = Parte 1 e 2 (juntas, mesmo pedido lado a lado),
 //    baixo = Reposição (inclui kits). Etiqueta P1/P2/UN/REP/KIT por linha. Ações reais: fazer
@@ -1222,273 +1000,6 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
                 {prod.length ? prod.map((c) => linha(c)) : <div className="tecn-vaz">nenhum cortando</div>}
                 <div className="tecn-grh"><span className="tecn-gd" />A cortar <b>({aprod.length})</b></div>
                 {aprod.length ? aprod.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Painel NOVO da Costura (aprovado): 2 colunas — PEDIDOS e REPOSIÇÃO DE ESTOQUE — com a lista
-//    e o botão ✓ Finalizar. Cada card mostra a COSTUREIRA (operador) que está costurando. Finalizar
-//    envia adiante (normal → Revisão; kit → Estoque, comportamento atual). Defeito devolvido pela
-//    Revisão aparece com ↩ Refazer.
-function PainelCostura({ cfg, cards, onAbrir, onAcao }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-}) {
-  const [sel, setSel] = useState<string | null>(null); // costureira filtrada (quadradinho clicado)
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const ehRepOuKit = (c: CardProducao) => ehRep(c) || c.parte === "pronta-entrega";
-  const tagDe = (c: CardProducao): { txt: string; cls: string } => {
-    if (ehRep(c)) return { txt: "REP", cls: "rep" };
-    if (c.parte === "pronta-entrega") return { txt: "KIT", cls: "kit" };
-    const bp = basePart(c.parte);
-    if (bp === "parte-1") return { txt: "P1", cls: "p1" };
-    if (bp === "parte-2") return { txt: "P2", cls: "p2" };
-    return { txt: "UN", cls: "un" };
-  };
-  function dias(d: string | null): { txt: string; cls: string } {
-    if (!d) return { txt: "—", cls: "ok" };
-    const h = new Date(); h.setHours(0, 0, 0, 0);
-    const e = new Date(d.slice(0, 10) + "T00:00:00");
-    const n = Math.round((e.getTime() - h.getTime()) / 86400000);
-    if (isNaN(n)) return { txt: "—", cls: "ok" };
-    if (n < 0) return { txt: `Atr. ${-n}d`, cls: "atr" };
-    if (n === 0) return { txt: "Hoje", cls: "urg" };
-    if (n <= 2) return { txt: `${n}d`, cls: "urg" };
-    if (n <= 5) return { txt: `${n}d`, cls: "prox" };
-    return { txt: `${n}d`, cls: "ok" };
-  }
-
-  // Só o que está EM COSTURA (aguardando/fazendo). Defeito NÃO aparece aqui — fica na Revisão.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo");
-  // Contagem de pedidos por costureira.
-  const contagem = new Map<string, number>();
-  for (const c of naTela) { const k = (c.operador || "").trim() || "—"; contagem.set(k, (contagem.get(k) || 0) + 1); }
-  // Quadradinhos: SEMPRE todas as costureiras cadastradas (cfg.pessoas), mesmo com 0 pedidos, +
-  // qualquer nome que apareça nos cards, + "Sem costureira" se houver card sem dono.
-  const nomesSet = new Set<string>((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean));
-  for (const k of contagem.keys()) if (k !== "—") nomesSet.add(k);
-  const costureiras: [string, number][] = [...nomesSet].sort((a, b) => a.localeCompare(b)).map((n) => [n, contagem.get(n) || 0]);
-  if (contagem.has("—")) costureiras.push(["—", contagem.get("—") || 0]);
-
-  const filtrados = sel ? naTela.filter((c) => ((c.operador || "").trim() || "—") === sel) : naTela;
-  // Ordena por COSTUREIRA (alfabética) para os pedidos de cada uma ficarem juntos, um abaixo do
-  // outro; dentro da mesma costureira, mantém a ordem da fila (prioridade/prazo).
-  const porCostureira = (a: CardProducao, b: CardProducao) => {
-    const na = (a.operador || "").trim().toLowerCase(), nb = (b.operador || "").trim().toLowerCase();
-    if (na !== nb) return na < nb ? -1 : 1;
-    return ordenarFila(a, b);
-  };
-  const grupos = {
-    ped: filtrados.filter((c) => !ehRepOuKit(c)).sort(porCostureira),
-    rep: filtrados.filter(ehRepOuKit).sort(porCostureira),
-  };
-  const COLS: { key: "ped" | "rep"; nome: string; ic: string; cls: string }[] = [
-    { key: "ped", nome: "PEDIDOS", ic: "🪡", cls: "k-ped" },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦", cls: "k-rep" },
-  ];
-
-  const linha = (c: CardProducao) => {
-    const dd = dias(prazoDe(c));
-    const tg = tagDe(c);
-    const kit = c.parte === "pronta-entrega";
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-crow" + (c.status === "fazendo" ? " prod" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-ptag " + tg.cls}>{tg.txt}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{c.status === "fazendo" && <span className="tecn-badge" style={{ marginLeft: 8 }}>🪡 {cfg.fazendoLabel}</span>}</div>
-        <span className="tecn-costchip">👩 {c.operador || "sem costureira"}{kit ? " · estoque" : ""}</span>
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
-        <span className="tecn-act">
-          {podeAcao("enviar") && <button className="tecn-btn fim" onClick={(e) => { e.stopPropagation(); onAcao([c], "enviar"); }}>✓ Finalizar</button>}
-        </span>
-      </div>
-    );
-  };
-
-  return (
-    <div className="tecn">
-      {/* Quadradinhos das costureiras: mostram quantos pedidos cada uma tem; clicar filtra a lista. */}
-      <div className="tecn-costtiles">
-        <button className={"tecn-ctile todas" + (sel === null ? " on" : "")} onClick={() => setSel(null)}>
-          <span className="nm">Todas</span><span className="qt">{naTela.length}</span>
-        </button>
-        {costureiras.map(([nome, qt]) => (
-          <button key={nome} className={"tecn-ctile" + (sel === nome ? " on" : "")} onClick={() => setSel((s) => s === nome ? null : nome)}>
-            <span className="nm">👩 {nome === "—" ? "Sem costureira" : nome}</span><span className="qt">{qt}</span>
-          </button>
-        ))}
-      </div>
-      <div className="tecn-cols tecn-cols-2">
-        {COLS.map((col) => {
-          const l = grupos[col.key];
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                {l.length ? l.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── Painel NOVO da Revisão (aprovado): faixa Urgentes + faixa "Voltou com defeito" + quadradinhos
-//    das revisadoras. 2 colunas: PEDIDOS A REVISAR e REPOSIÇÃO DE ESTOQUE (pronta entrega). Faixa
-//    embaixo: ESTOQUE AGUARDANDO PEDIDOS DE PRODUÇÃO (une_pe) — quando as partes chegam, unem.
-//    Nome da revisadora à direita, ao lado das peças. Ações: fazer (Revisar, escolhe revisadeira),
-//    enviar (Expedição), defeito (fica em "Voltou com defeito").
-function PainelRevisao({ cfg, cards, onAbrir, onAcao }: {
-  cfg: QuadroCfg;
-  cards: CardProducao[];
-  onAbrir: (c: CardProducao) => void;
-  onAcao: (cards: CardProducao[], acao: Acao) => void;
-}) {
-  const [sel, setSel] = useState<string | null>(null);
-  const hoje = new Date().toISOString().slice(0, 10);
-  const prazoDe = (c: CardProducao) => c.data_entrega || null;
-  const numDe = numCompacto;
-  const pad2 = (n: unknown) => { const s = String(Number(n) || 0); return s.length < 2 ? "0" + s : s; };
-  const ehPE = (c: CardProducao) => ehRep(c) || c.pe_tipo === "separado" || c.parte === "pronta-entrega";
-  const ehUniao = (c: CardProducao) => !!c.une_pe;
-  const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || (!!prazoDe(c) && (prazoDe(c) as string) < hoje));
-  const tagDe = (c: CardProducao): { txt: string; cls: string } => {
-    if (ehRep(c) || c.pe_tipo === "separado" || c.parte === "pronta-entrega") return { txt: "KIT", cls: "kit" };
-    const bp = basePart(c.parte);
-    if (bp === "parte-1") return { txt: "P1", cls: "p1" };
-    if (bp === "parte-2") return { txt: "P2", cls: "p2" };
-    return { txt: "UN", cls: "un" };
-  };
-  function dias(d: string | null): { txt: string; cls: string } {
-    if (!d) return { txt: "—", cls: "ok" };
-    const h = new Date(); h.setHours(0, 0, 0, 0);
-    const e = new Date(d.slice(0, 10) + "T00:00:00");
-    const n = Math.round((e.getTime() - h.getTime()) / 86400000);
-    if (isNaN(n)) return { txt: "—", cls: "ok" };
-    if (n < 0) return { txt: `Atr. ${-n}d`, cls: "atr" };
-    if (n === 0) return { txt: "Hoje", cls: "urg" };
-    if (n <= 2) return { txt: `${n}d`, cls: "urg" };
-    if (n <= 5) return { txt: `${n}d`, cls: "prox" };
-    return { txt: `${n}d`, cls: "ok" };
-  }
-
-  const urgentes = cards.filter((c) => ehUrgente(c) && !ehUniao(c)).sort(ordenarFila);
-  const defeitos = cards.filter((c) => c.status === "defeito");
-  const aguardandoUniao = cards.filter((c) => ehUniao(c) && c.status !== "defeito");
-  const naTela = cards.filter((c) => (c.status === "aguardando" || c.status === "fazendo") && !ehUrgente(c) && !ehUniao(c));
-
-  // Quadradinhos das revisadoras: sempre todas as cadastradas (cfg.pessoas) + contagem (fazendo).
-  const contagem = new Map<string, number>();
-  for (const c of naTela) if (c.status === "fazendo") { const k = (c.operador || "").trim(); if (k) contagem.set(k, (contagem.get(k) || 0) + 1); }
-  const nomesSet = new Set<string>((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean));
-  for (const k of contagem.keys()) nomesSet.add(k);
-  const revisadoras: [string, number][] = [...nomesSet].sort((a, b) => a.localeCompare(b)).map((n) => [n, contagem.get(n) || 0]);
-
-  const filtro = (arr: CardProducao[]) => sel ? arr.filter((c) => (c.operador || "").trim() === sel) : arr;
-  const colDe = (c: CardProducao): "ped" | "pe" | "rep" =>
-    (c.pe_tipo === "separado" || c.parte === "pronta-entrega") ? "pe" : ehRep(c) ? "rep" : "ped";
-  const grupos = {
-    ped: filtro(naTela.filter((c) => colDe(c) === "ped")).sort(ordenarFila),
-    pe: filtro(naTela.filter((c) => colDe(c) === "pe")).sort(ordenarFila),
-    rep: filtro(naTela.filter((c) => colDe(c) === "rep")).sort(ordenarFila),
-  };
-  // Grade 2×2: cima Pedidos a revisar | Pronta entrega ; baixo Aguardando produção | Reposição.
-  const COLS: { key: "ped" | "pe" | "agu" | "rep"; nome: string; ic: string; cls: string; uniao?: boolean }[] = [
-    { key: "ped", nome: "PEDIDOS A REVISAR", ic: "🔍", cls: "r-ped" },
-    { key: "pe", nome: "PEDIDOS DE PRONTA ENTREGA", ic: "⚡", cls: "r-pe" },
-    { key: "agu", nome: "PEDIDOS PRONTA ENTREGA AGUARDANDO PEDIDO DE PRODUÇÃO", ic: "⏳", cls: "r-agu", uniao: true },
-    { key: "rep", nome: "REPOSIÇÃO DE ESTOQUE", ic: "📦", cls: "r-rep" },
-  ];
-
-  const linha = (c: CardProducao, modo?: "urg" | "def" | "uniao") => {
-    const dd = dias(prazoDe(c));
-    const tg = tagDe(c);
-    const rev = (c.operador || "").trim();
-    return (
-      <div key={c.pedido_id + c.parte} className={"tecn-crow" + (c.status === "fazendo" ? " prod" : modo === "def" ? " def" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <span className={"tecn-ptag " + tg.cls}>{tg.txt}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{c.status === "fazendo" && <span className="tecn-badge" style={{ marginLeft: 8 }}>🔍 {cfg.fazendoLabel}</span>}</div>
-        {modo === "uniao"
-          ? <span className="tecn-revwait">aguardando P1+P2</span>
-          : rev
-            ? <span className="tecn-revchip">🔍 {rev}</span>
-            : <span className="tecn-revwait">a distribuir</span>}
-        <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
-        <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
-        <span className="tecn-act">
-          {modo === "uniao"
-            ? (podeAcao("fazer") && <button className="tecn-btn rev" title="Revisar mesmo sem as partes da produção" onClick={(e) => { e.stopPropagation(); onAcao([c], "fazer"); }}>👁 Revisar ▶</button>)
-            : c.status === "fazendo"
-              ? (<>
-                  {podeAcao("enviar") && <button className="tecn-btn env" onClick={(e) => { e.stopPropagation(); onAcao([c], "enviar"); }}>Enviar ▶</button>}
-                  {podeAcao("defeito") && <button className="tecn-btn def" title="Marcar defeito (fica em Voltou com defeito)" onClick={(e) => { e.stopPropagation(); onAcao([c], "defeito"); }}>⚠</button>}
-                </>)
-              : (podeAcao("fazer") && <button className="tecn-btn rev" onClick={(e) => { e.stopPropagation(); onAcao([c], "fazer"); }}>👁 Revisar ▶</button>)}
-        </span>
-      </div>
-    );
-  };
-
-  return (
-    <div className="tecn">
-      <div className={"tecn-urgfaixa" + (urgentes.length ? " pulsa" : "")}>
-        <span style={{ fontSize: 18 }}>★</span><span className="t">URGENTES — prioridade / atrasados</span><span className="n">{urgentes.length}</span>
-      </div>
-      {urgentes.length > 0 && <div className="tecn-urglista">{urgentes.map((c) => linha(c, "urg"))}</div>}
-
-      {defeitos.length > 0 && (
-        <>
-          <div className="tecn-deffaixa"><span style={{ fontSize: 16 }}>⚠</span><span className="t">VOLTOU COM DEFEITO</span><span className="n">{defeitos.length}</span></div>
-          <div className="tecn-deflista">{defeitos.map((c) => linha(c, "def"))}</div>
-        </>
-      )}
-
-      {/* Quadradinhos das revisadoras */}
-      <div className="tecn-costtiles">
-        <button className={"tecn-ctile todas" + (sel === null ? " on" : "")} onClick={() => setSel(null)}><span className="nm">Todas</span><span className="qt">{naTela.length}</span></button>
-        {revisadoras.map(([nome, qt]) => (
-          <button key={nome} className={"tecn-ctile rev" + (sel === nome ? " on" : "")} onClick={() => setSel((s) => s === nome ? null : nome)}>
-            <span className="nm">🔍 {nome}</span><span className="qt">{qt}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="tecn-cols tecn-cols-2">
-        {COLS.map((col) => {
-          if (col.uniao) {
-            const l = [...aguardandoUniao].sort(ordenarFila);
-            return (
-              <section key={col.key} className={"tecn-col " + col.cls}>
-                <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-                <div className="tecn-colbody">
-                  {l.length ? l.map((c) => linha(c, "uniao")) : <div className="tecn-vaz">nada aguardando</div>}
-                  {l.length > 0 && <div className="tecn-agunota">⏳ Quando a Parte 1 e a Parte 2 chegarem da produção, elas se unem e o pedido sobe para “Pedidos a revisar”.</div>}
-                </div>
-              </section>
-            );
-          }
-          const l = grupos[col.key as "ped" | "pe" | "rep"];
-          const rev = l.filter((c) => c.status === "fazendo");
-          const aguard = l.filter((c) => c.status === "aguardando");
-          return (
-            <section key={col.key} className={"tecn-col " + col.cls}>
-              <header className="tecn-colh"><span className="tecn-colic">{col.ic}</span><span className="tecn-colt">{col.nome}</span><span className="tecn-colc">{l.length}</span></header>
-              <div className="tecn-colbody">
-                <div className="tecn-grh"><span className="tecn-gd vd" />Revisando <b>({rev.length})</b></div>
-                {rev.length ? rev.map((c) => linha(c)) : <div className="tecn-vaz">nenhum revisando</div>}
-                <div className="tecn-grh"><span className="tecn-gd" />A revisar <b>({aguard.length})</b></div>
-                {aguard.length ? aguard.map((c) => linha(c)) : <div className="tecn-vaz">fila vazia</div>}
               </div>
             </section>
           );
@@ -2172,14 +1683,23 @@ function AcaoModal({
   const [opId, setOpId] = useState("");
   const [senha, setSenha] = useState("");
   const [pessoas, setPessoas] = useState<string[]>([]);
+  const [pessoasInfo, setPessoasInfo] = useState<{ id: string; nome: string }[]>([]);
   const [pessoa, setPessoa] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const senhaRef = useRef<HTMLInputElement>(null);
+  // INICIAR REVISÃO (só na Revisão): a própria revisadora escolhe seu nome e digita a SUA senha. Ela vira a
+  // responsável pela revisão e pela operação (agente). Não vale para os demais setores.
+  const modoRevisao = cfg.setor === "revisao" && acao === "fazer" && !!destino && destino.setor === "revisao";
+  // MASTER (admin) acessa tudo: aparece na lista (para poder testar/assumir) e a senha é dispensada.
+  const master = !!getUser()?.admin;
+  const meuNome = getUser()?.nome || "Master";
+  const listaPessoas = modoRevisao && master ? [meuNome, ...pessoas.filter((n) => n !== meuNome)] : pessoas;
 
   useEffect(() => {
     const tarefas: Promise<unknown>[] = [
-      api.listarOperadores(cfg.setor).then((o) => {
+      api.listarOperadores(cfg.setor, cfg.setor === "revisao").then((o) => {
         setOps(o);
         if (o[0]) setOpId(o[0].id);
       }),
@@ -2188,13 +1708,17 @@ function AcaoModal({
       const f = destino.fonte;
       const p =
         f.tipo === "prestadores"
-          ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico).map((x) => x.nome))
+          ? api.listarPrestadores().then((l) => l.filter((x) => (x.servico || "") === f.servico && Number(x.ativo ?? 1) !== 0).map((x) => x.nome))
           // operadores do setor EXATO (exclui "Todos os setores")
-          : api.listarOperadores(f.setor).then((l) => l.filter((x) => (x.setor || "") === f.setor).map((x) => x.nome));
+          : api.listarOperadores(f.setor, f.setor === "revisao").then((l) => {
+              const so = l.filter((x) => (x.setor || "") === f.setor);
+              setPessoasInfo(so.map((x) => ({ id: x.id, nome: x.nome })));
+              return so.map((x) => x.nome);
+            });
       tarefas.push(
         p.then((list) => {
           setPessoas(list);
-          if (list[0]) setPessoa(list[0]);
+          if (list[0] && !(cfg.setor === "revisao" && acao === "fazer")) setPessoa(list[0]); // na Revisão a revisadora escolhe o próprio nome
         })
       );
     }
@@ -2203,6 +1727,21 @@ function AcaoModal({
 
   async function confirmar() {
     setErro("");
+    if (modoRevisao) {
+      if (!pessoa) return setErro("Selecione a revisadora.");
+      // Master sem senha: segue em nome da pessoa escolhida; quem agiu (rastreio) é o próprio master.
+      if (master && !senha) { onConfirmar(meuNome, pessoa); return; }
+      if (!senha) return setErro("Digite a senha.");
+      const id = pessoasInfo.find((x) => x.nome === pessoa)?.id;
+      if (!id) return setErro(master ? "Para validar uma senha, escolha uma revisadora do cadastro (ou deixe a senha em branco)." : "Revisadora não encontrada no cadastro.");
+      setEnviando(true);
+      try {
+        const r = await api.validarOperador(id, senha); // valida a senha da PRÓPRIA revisadora escolhida
+        if (!r.ok || !r.nome) { setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login)."); setEnviando(false); return; }
+        onConfirmar(r.nome, r.nome); // mesma pessoa: responsável pela revisão e pela operação
+      } catch { setErro("Erro ao validar. Tente de novo."); setEnviando(false); }
+      return;
+    }
     if (destino && !pessoa) return setErro(`Escolha quem recebe em ${destino.label}.`);
     if (!opId) return setErro("Selecione o operador.");
     if (!senha) return setErro("Digite a senha.");
@@ -2210,7 +1749,7 @@ function AcaoModal({
     try {
       const r = await api.validarOperador(opId, senha);
       if (!r.ok || !r.nome) {
-        setErro("Senha incorreta.");
+        setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login).");
         setEnviando(false);
         return;
       }
@@ -2221,12 +1760,12 @@ function AcaoModal({
     }
   }
 
-  const semOperadores = !carregando && ops.length === 0;
+  const semOperadores = !carregando && (modoRevisao ? listaPessoas.length === 0 : ops.length === 0);
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) onFechar(); }}>
       <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="ds-pw-t">
-          <span className="ds-pw-tt">{rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
+          <span className="ds-pw-tt">{modoRevisao ? "Iniciar revisão" : rotulo(acao, card, cfg)}{qtdGrupo > 1 ? ` · ${qtdGrupo} partes` : ""}</span>
           <button className="ds-pw-x" title="fechar" disabled={enviando} onClick={onFechar}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
@@ -2237,29 +1776,33 @@ function AcaoModal({
             <div className="ds-pw-load">Carregando…</div>
           ) : semOperadores ? (
             <div className="ds-pw-load">
-              Nenhum operador no setor <b>{tituloSetor(cfg.setor)}</b>. Cadastre em <b>Cadastros › Operadores</b>.
+              {modoRevisao
+                ? <>Nenhuma revisadora ativa no cadastro. Cadastre o usuário em <b>Gestão › Acessos</b> e o operador em <b>Cadastros › Operadores</b>.</>
+                : <>Nenhum operador no setor <b>{tituloSetor(cfg.setor)}</b>. Cadastre em <b>Cadastros › Operadores</b>.</>}
             </div>
           ) : (
             <>
               {destino && (
                 <div className="ds-field" style={{ marginBottom: 14 }}>
-                  <label htmlFor="ac-pessoa">Quem vai receber · {destino.label}</label>
-                  {pessoas.length === 0 ? (
+                  <label htmlFor="ac-pessoa">{modoRevisao ? "Revisadora" : `Quem vai receber · ${destino.label}`}</label>
+                  {listaPessoas.length === 0 ? (
                     <div className="ds-pw-load">
                       {destino.fonte.tipo === "prestadores"
                         ? <>Ninguém em Romaneios › Prestadores (serviço <b>{destino.label}</b>).</>
                         : <>Ninguém em Cadastros › Operadores no setor <b>{destino.label}</b>.</>}
                     </div>
                   ) : (
-                    <select id="ac-pessoa" value={pessoa} onChange={(e) => setPessoa(e.target.value)}>
-                      {pessoas.map((n) => (
-                        <option key={n} value={n}>{n}</option>
+                    <select id="ac-pessoa" value={pessoa} autoFocus={modoRevisao} onChange={(e) => { setPessoa(e.target.value); setErro(""); if (modoRevisao && e.target.value) setTimeout(() => senhaRef.current?.focus(), 0); }}>
+                      {modoRevisao && <option value="">— selecione a revisadora —</option>}
+                      {listaPessoas.map((n) => (
+                        <option key={n} value={n}>{modoRevisao && master && n === meuNome ? `${n} (master)` : n}</option>
                       ))}
                     </select>
                   )}
                 </div>
               )}
 
+              {!modoRevisao && (
               <div className="ds-field" style={{ marginBottom: 14 }}>
                 <label htmlFor="ac-op">Operador (você)</label>
                 <select id="ac-op" value={opId} onChange={(e) => setOpId(e.target.value)}>
@@ -2268,9 +1811,10 @@ function AcaoModal({
                   ))}
                 </select>
               </div>
+              )}
 
               <div className="ds-field">
-                <label htmlFor="ac-senha">Senha</label>
+                <label htmlFor="ac-senha">{modoRevisao && master ? "Senha (opcional para o master)" : "Senha"}</label>
                 <input
                   id="ac-senha"
                   name="ac-senha-operador"
@@ -2279,7 +1823,8 @@ function AcaoModal({
                   data-lpignore="true"
                   data-1p-ignore="true"
                   value={senha}
-                  autoFocus
+                  ref={senhaRef}
+                  autoFocus={!modoRevisao}
                   onChange={(e) => setSenha(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && confirmar()}
                   placeholder="••••"
@@ -2292,7 +1837,7 @@ function AcaoModal({
         <div className="ds-df">
           <button className="ds-btn ds-sec" disabled={enviando} onClick={onFechar}>Cancelar</button>
           <button className="ds-btn ds-pri" disabled={enviando || carregando || semOperadores} onClick={confirmar}>
-            {enviando ? "Validando…" : "Confirmar"}
+            {enviando ? "Validando…" : modoRevisao ? "Iniciar revisão" : "Confirmar"}
           </button>
         </div>
       </div>
@@ -2531,6 +2076,7 @@ function CardModal({
   const [hist, setHist] = useState<Awaited<ReturnType<typeof api.historicoProducao>> | null>(null);
   const [verHist, setVerHist] = useState(false);
   const [verPedido, setVerPedido] = useState(false); // prévia (igual ao PDF) — só da parte do card
+  const [verTassel, setVerTassel] = useState(false); // romaneio de tassel (padrão: prestadora, valor, registro)
   // Edição do cliente do card (cards desmembrados de OP consolidada — 1 cliente por OP).
   const [editCli, setEditCli] = useState<string | null>(null);
   const [salvandoCli, setSalvandoCli] = useState(false);
@@ -2543,7 +2089,7 @@ function CardModal({
       setEditCli(null);
       onRecarregar?.();
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setSalvandoCli(false);
     }
@@ -2587,6 +2133,7 @@ function CardModal({
 
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      {verTassel && <RomaneioModal tipo="tassel" pedido={cardParaRomaneio(card)} onFechar={() => setVerTassel(false)} />}
       <div className="modal-card cardmodal" onClick={(e) => e.stopPropagation()}>
         <div className={"modal-hd " + t.cls}>
           <div className="modal-hd-top">
@@ -2657,7 +2204,7 @@ function CardModal({
               {card.codigo_pai && <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id, true), `producao-sep-${card.codigo_pai}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Separado</button>}
               <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProntaEntrega(card.pedido_id), `pronta-entrega-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Pronta entrega", e instanceof Error ? e.message : undefined); } }}>🖨 Pronta entrega</button>
               <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfCliente(card.pedido_id, !!card.codigo_pai), `cliente-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Cliente</button>
-              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.romaneioTasselPdf(card.pedido_id), `romaneio-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Romaneio de tassel", e instanceof Error ? e.message : undefined); } }}>🖨 Romaneio</button>
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={() => setVerTassel(true)}>🖨 Romaneio de tassel</button>
             </div>
           )}
 
@@ -2741,13 +2288,13 @@ function CardModal({
                 const av = ehConsolidada(card) || card.op
                   ? "\n\n⚠️ É uma explosão: isso apaga o PEDIDO INTEIRO (todas as partes e todos os pedidos juntados)."
                   : "\n\nIsso remove o pedido e seus cards da produção.";
-                if (!confirm(`Excluir ${cod} — ${card.cliente_nome || ""}?${av}\n\nNão dá para desfazer.`)) return;
+                if (!(await dialog.confirmarTexto(`Excluir ${cod} — ${card.cliente_nome || ""}?${av}\n\nNão dá para desfazer.`))) return;
                 try {
                   await api.excluirPedido(card.pedido_id);
                   onFechar();
                   onRecarregar?.();
                 } catch (e) {
-                  alert("Não foi possível excluir: " + (e as Error).message);
+                  dialog.alerta("Não foi possível excluir: " + (e as Error).message);
                 }
               }}
             >
@@ -2844,7 +2391,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
       await api.marcarTecida(card.pedido_id, card.parte, { chave, qtd: s.qtd, marcado });
     } catch (e) {
       setMarcadas((prev) => { const n = new Set(prev); if (marcado) n.delete(chave); else n.add(chave); return n; });
-      alert("Não foi possível salvar a marcação. " + (e as Error).message);
+      dialog.alerta("Não foi possível salvar a marcação. " + (e as Error).message);
     } finally {
       setSalvando(false);
     }
@@ -2986,72 +2533,6 @@ function HistoricoModal({
 // Modal "Dar entrada no estoque" (pedido de reposição, no setor Estoque).
 // Casa os itens do pedido aos produtos e permite EDITAR a quantidade (defeitos etc.).
 // Itens sem produto vinculado são listados com a localização na produção.
-// PCP → Liberar pedido bloqueado: confirma com a SENHA do usuário logado (o backend exige, além
-// disso, a função pcp.liberar). Tira o cadeado e o pedido cai na fila da Tecelagem.
-function LiberarModal({ card, onFechar, onFeito }: { card: CardProducao; onFechar: () => void; onFeito: () => void }) {
-  const [senha, setSenha] = useState("");
-  const [erro, setErro] = useState("");
-  const [salvando, setSalvando] = useState(false);
-  const ehAdmin = !!getUser()?.admin; // dono libera direto; usuário delegado confirma com a senha
-  const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
-  const traduzErro = (m: string) =>
-    m === "senha_incorreta" ? "Senha incorreta."
-    : m === "sem_permissao" ? "Você não tem permissão para liberar (fale com o administrador)."
-    : m === "pedido_nao_encontrado" ? "Pedido não encontrado (atualize a tela)."
-    : m === "sessao_invalida" ? "Sua sessão expirou. Entre de novo."
-    : m || "Não foi possível liberar.";
-  async function confirmar() {
-    if (!ehAdmin && !senha) return setErro("Digite sua senha para liberar.");
-    setSalvando(true);
-    setErro("");
-    try {
-      // api.liberarPedido usa j(): em erro (401/403/404) ele LANÇA com a mensagem do backend,
-      // então o tratamento fica todo no catch (o if !r.ok não era alcançado antes).
-      const r = await api.liberarPedido(card.pedido_id, senha, card.parte);
-      if (!r.ok) throw new Error(traduzErro(r.error || ""));
-      onFeito();
-    } catch (e) {
-      setErro(traduzErro((e as Error).message));
-      setSalvando(false);
-    }
-  }
-  return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd unica">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">🔓 Liberar pedido — {num}</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
-        </div>
-        <div className="pad">
-          {erro && <p className="erro">{erro}</p>}
-          <p className="muted" style={{ marginTop: 0 }}>
-            <strong>{card.cliente_nome || "—"}</strong> · {card.pecas} peças.<br />
-            Liberar tira o cadeado 🔒 e a Tecelagem poderá iniciar.{ehAdmin ? " Confirme para liberar." : <> Confirme com a <strong>sua senha</strong>.</>}
-          </p>
-          {!ehAdmin && (
-            <input
-              type="password"
-              className="input"
-              placeholder="Sua senha"
-              value={senha}
-              autoFocus
-              onChange={(e) => setSenha(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") confirmar(); }}
-              style={{ width: "100%", marginBottom: 12 }}
-            />
-          )}
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-            <button className="btn btn-primary" onClick={confirmar} disabled={salvando}>{salvando ? "Liberando…" : "🔓 Liberar"}</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // Depois de gerar o romaneio no Corte: pergunta se envia p/ a Costura e para QUAL costureira
 // (já vem pré-selecionada a que recebeu o romaneio). "Agora não" mantém no Corte (o romaneio já foi
 // gerado e linkado ao pedido de qualquer jeito).
@@ -3063,33 +2544,33 @@ function EnviarCosturaModal({ card, costureira, onFechar, onEnviar }: {
   const num = card.numero_erp || card.op || card.codigo_pai || card.pedido_id.slice(0, 6);
   useEffect(() => {
     api.listarPrestadores()
-      .then((l) => setPessoas(l.filter((x) => (x.servico || "") === "costura").map((x) => x.nome)))
+      .then((l) => setPessoas(l.filter((x) => (x.servico || "") === "costura" && Number(x.ativo ?? 1) !== 0).map((x) => x.nome)))
       .catch(() => {});
   }, []);
   // Garante que a costureira do romaneio apareça na lista mesmo se o cadastro não retornar.
   const lista = sel && !pessoas.includes(sel) ? [sel, ...pessoas] : pessoas;
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 400 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd kit">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">🪡 Enviar p/ Costura — {num}</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">Enviar para a Costura — {num}</span>
+          <button className="ds-pw-x" title="fechar" onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div className="ds-pw-sub">Romaneio gerado · <b>{num}</b> · {card.cliente_nome || "—"}</div>
+        <div className="ds-pw-b">
+          <div className="ds-field">
+            <label>Costureira que recebe</label>
+            <select value={sel} onChange={(e) => setSel(e.target.value)}>
+              <option value="">— escolher costureira —</option>
+              {lista.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
           </div>
         </div>
-        <div className="pad">
-          <p className="muted" style={{ marginTop: 0 }}>
-            ✓ Romaneio gerado. Enviar <strong>{num} · {card.cliente_nome || "—"}</strong> para a Costura?
-            Escolha a costureira:
-          </p>
-          <select className="input" value={sel} onChange={(e) => setSel(e.target.value)} style={{ width: "100%", marginBottom: 12 }}>
-            <option value="">— escolher costureira —</option>
-            {lista.map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar}>Agora não</button>
-            <button className="btn btn-primary" disabled={!sel} onClick={() => onEnviar(sel)}>🪡 Enviar p/ Costura</button>
-          </div>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" onClick={onFechar}>Agora não</button>
+          <button className="ds-btn ds-pri" disabled={!sel} onClick={() => onEnviar(sel)}>Enviar para a Costura</button>
         </div>
       </div>
     </div>
@@ -3113,40 +2594,40 @@ function WppEstoqueModal({ onFechar }: { onFechar: () => void }) {
   async function salvar() {
     setSalvando(true);
     try { await api.salvarEstoqueWpp(numeros.map((n) => n.trim()).filter(Boolean)); onFechar(); }
-    catch (e) { alert((e as Error).message); setSalvando(false); }
+    catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd kit">
-          <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">📱 WhatsApp de estoque</span></span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
+      <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">WhatsApp de estoque</span>
+          <button className="ds-pw-x" title="fechar" disabled={salvando} onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
-        <div className="pad">
-          <p className="muted" style={{ marginTop: 0 }}>
-            Toda vez que alguém <strong>dar entrada no estoque</strong> aqui, o sistema manda uma mensagem
-            automática no WhatsApp de <strong>cada número</strong> abaixo com <strong>modelo · cor · tamanho · quantidade</strong>.
+        <div className="ds-pw-sub">Aviso automático quando alguém dá entrada no estoque.</div>
+        <div className="ds-pw-b">
+          <p style={{ margin: "0 0 12px", fontSize: 13.5, color: "var(--ds-ink-2)" }}>
+            Toda vez que alguém <b>dá entrada no estoque</b> aqui, o sistema manda uma mensagem no WhatsApp de <b>cada número</b> abaixo, com modelo, cor, tamanho e quantidade.
           </p>
           {carregando ? (
-            <p className="muted">Carregando…</p>
+            <div className="ds-pw-load">Carregando…</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+            <div className="ds-field" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {numeros.map((n, i) => (
                 <div key={i} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <input className="input" placeholder="Ex.: 41999998888 (com DDD)" value={n} onChange={(e) => alterar(i, e.target.value)} style={{ flex: 1 }} />
-                  <button className="btn" title="Remover" onClick={() => remover(i)} style={{ padding: "6px 10px" }}>✕</button>
+                  <input placeholder="Ex.: 41999998888 (com DDD)" value={n} onChange={(e) => alterar(i, e.target.value)} style={{ flex: 1 }} />
+                  <button className="ds-btn ds-sec ds-sm" title="Remover" onClick={() => remover(i)}>Remover</button>
                 </div>
               ))}
-              <button className="btn" onClick={adicionar} style={{ alignSelf: "flex-start" }}>+ Adicionar número</button>
+              <button className="ds-btn ds-out ds-sm" onClick={adicionar} style={{ alignSelf: "flex-start" }}>+ Adicionar número</button>
             </div>
           )}
-          <p className="muted" style={{ fontSize: 12 }}>Deixe tudo em branco pra desativar o aviso. Usa o WhatsApp já conectado (Z-API) do sistema.</p>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button className="btn" onClick={onFechar} disabled={salvando}>Cancelar</button>
-            <button className="btn btn-primary" onClick={salvar} disabled={salvando || carregando}>{salvando ? "Salvando…" : "Salvar"}</button>
-          </div>
+          <p className="ds-pw-hint">Deixe tudo em branco para desativar o aviso. Usa o WhatsApp já conectado (Z-API) do sistema.</p>
+        </div>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" onClick={onFechar} disabled={salvando}>Cancelar</button>
+          <button className="ds-btn ds-pri" onClick={salvar} disabled={salvando || carregando}>{salvando ? "Salvando…" : "Salvar"}</button>
         </div>
       </div>
     </div>

@@ -120,6 +120,7 @@ export function Login() {
             ))}
           </div>
           <button type="button" className="login-outro" onClick={() => { setDigitando(true); setUsuario(""); }}>Não está na lista? Entrar digitando o usuário</button>
+          <button type="button" className="login-outro" onClick={() => { try { localStorage.removeItem("bt_chat_setor"); } catch { /* ok */ } setPessoas([]); setUsuario(""); setErro(""); }}>Este computador não é deste setor? Tirar o setor deste computador</button>
         </div>
       </div>
     );
@@ -130,7 +131,7 @@ export function Login() {
       <div className="login-bg">
         <form className="login-card" onSubmit={entrar}>
           <div className="login-logo"><Logo h={34} color="#1e293b" /></div>
-          <h1>Olá, {escolhido.nome.split(" ")[0]}!</h1>
+          <h1>Olá, {pessoas.filter((x) => x.nome.split(" ")[0] === escolhido.nome.split(" ")[0]).length > 1 ? escolhido.nome : escolhido.nome.split(" ")[0]}!</h1>
           <p className="muted">Digite a sua senha para entrar.</p>
           <label>Senha</label>
           <input type="password" autoFocus value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••"

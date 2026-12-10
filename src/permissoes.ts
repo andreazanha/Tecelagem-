@@ -37,7 +37,10 @@ export const CHAVES_FUNCAO = new Set<string>([
   "producao.defeito", "producao.devolver", "producao.prioridade", "producao.desmembrar",
   "producao.revisadora", "producao.historico",
   // Estoque
-  "estoque.entrada", "estoque.saida", "estoque.ajuste", "estoque.aprovar_reposicao",
+  "estoque.entrada", "estoque.saida", "estoque.ajuste", "estoque.aprovar_reposicao", "estoque.criar_reposicao",
+  // Reposição de estoque (uma função por recurso; a tela é a mesma para todos)
+  "reposicao.acompanhar", "reposicao.consultar", "reposicao.minimos", "reposicao.sugestao", "reposicao.nova",
+  "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech",
   // Expedição
   "expedicao.fase", "expedicao.romaneio", "expedicao.etiquetas",
   // Fiscal
@@ -56,6 +59,13 @@ export const CHAVES_FUNCAO = new Set<string>([
   "admin.usuarios", "admin.setores", "admin.permissoes",
   // Comercial — vendedor interno (dono de carteira; recebe o pop-up "seu cliente fez pedido")
   "vendedor.interno",
+  // Pedidos do catálogo: conferir, devolver ao representante e liberar o envio (PCP)
+  "loja.conferir",
+  // Trocar item de pedido do catálogo já impresso/em separação (Separação) — nunca por padrão: só quem o administrador marcar
+  "pedido.trocar_item",
+  // Central de Pedidos e Produção (janela do pedido)
+  "central.valores", "central.financeiro", "central.historico", "central.lembretes", "central.imprimir",
+  "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao",
 ]);
 
 export interface PermsUsuario {
@@ -92,6 +102,20 @@ export async function exigirFuncao(c: Context, chave: string): Promise<{ u: Usua
   const p = await permissoesDoUsuario(env, u.id);
   if (!p.configurado) return { u };                 // legado: mantém tudo até o gestor configurar
   if (p.funcoes.has(chave)) return { u };
+  // Chave que NÃO é função (ex.: "pedidos") é a TELA liberada no acesso (usuarios.paginas) — antes só passava admin/legado.
+  if (!CHAVES_FUNCAO.has(chave) && u.paginas.includes(chave)) return { u };
+  return { erro: c.json({ error: "sem_permissao", chave }, 403) };
+}
+
+// Guard RÍGIDO para mexer em contas e acessos: admin passa; os demais só com a função marcada E já configurados
+// (o usuário "legado" NÃO ganha poder de administrar usuários por ainda não ter sido configurado).
+export async function exigirFuncaoRigida(c: Context, chave: string): Promise<{ u: UsuarioAuth } | { erro: Response }> {
+  const env = c.env as Env;
+  const u = await usuarioLogado(env, c);
+  if (!u) return { erro: c.json({ error: "sessao_invalida", relogar: true }, 401) };
+  if (u.admin) return { u };
+  const p = await permissoesDoUsuario(env, u.id);
+  if (p.configurado && p.funcoes.has(chave)) return { u };
   return { erro: c.json({ error: "sem_permissao", chave }, 403) };
 }
 
@@ -104,7 +128,7 @@ export async function exigirAlgumaFuncao(c: Context, chaves: string[]): Promise<
   if (u.admin) return { u };
   const p = await permissoesDoUsuario(env, u.id);
   if (!p.configurado) return { u };
-  if (chaves.some((k) => p.funcoes.has(k))) return { u };
+  if (chaves.some((k) => p.funcoes.has(k) || (!CHAVES_FUNCAO.has(k) && u.paginas.includes(k)))) return { u };
   return { erro: c.json({ error: "sem_permissao", chaves }, 403) };
 }
 

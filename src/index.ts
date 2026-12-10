@@ -1,10 +1,14 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
+import { trocarItem } from "./routes/trocar-item";
 import { clientes } from "./routes/clientes";
 import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, operadores, usuarios } from "./routes/catalogo";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
 import { pausas } from "./routes/pausas";
+import { acessosLoja } from "./routes/acessos-loja";
+import { visibilidade } from "./routes/visibilidade";
+import { central } from "./routes/central";
 import { expedicao } from "./routes/expedicao";
 import { romaneios } from "./routes/romaneios";
 import { dashboard } from "./routes/dashboard";
@@ -20,15 +24,23 @@ import { atendimento, followupAtendimento, sincronizarPedidos, posVendaRecompra,
 import { assistente } from "./routes/assistente";
 import { relatorios } from "./routes/relatorios";
 import { placar } from "./routes/placar";
+import { ia } from "./routes/ia";
+import { guardaIA } from "./ia";
 import { tecelagem } from "./routes/tecelagem";
 import { setores } from "./routes/setores";
 import { integracao, construirLojaHtml } from "./routes/integracao";
 import { expirarCarrinhosVencidos } from "./loja-estoque";
+import { expirarConferenciasVencidas } from "./loja-rep-conferencia";
+import { processarLembretes } from "./pedido-lembretes";
 import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-avisos";
 import { enviarWhatsapp } from "./routes/atendimento";
-import { loja } from "./routes/loja";
+import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSimulador } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
+import { reservas } from "./routes/reservas";
+import { limpeza } from "./routes/limpeza";
+import { saldos } from "./routes/saldos";
 import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
+import { permissoesDoUsuario } from "./permissoes";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { chat } from "./routes/chat";
@@ -99,8 +111,10 @@ app.use("*", async (c, next) => {
     c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers: h });
   } catch { /* não quebra a resposta se algo der errado */ }
 });
+// A página pública "Onde comprar" (site externo ao repositório) só pode LER a lista pública de lojas parceiras, nada mais.
+const ORIGEM_ONDE_COMPRAR = "https://ondecomprar.bigtricot.com.br";
 app.use("/api/*", cors({
-  origin: (o) => (o && ORIGENS_OK.has(o) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
+  origin: (o, c) => (o && (ORIGENS_OK.has(o) || (o === ORIGEM_ONDE_COMPRAR && c.req.path === "/api/parceiros/publico")) ? o : ""),   // origem desconhecida → sem header (navegador bloqueia)
   allowHeaders: ["Content-Type", "Authorization", "X-Auth-Token", "X-Integracao-Token"],
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   credentials: true,
@@ -136,12 +150,35 @@ function rotaPublica(path: string): boolean {
   if (path === "/api/parceiros/publico" || path === "/api/parceiros/autocadastro") return true;
   return false;
 }
+// Rotas /api cujos dados pertencem a TELAS específicas (qualquer uma das listadas libera). Admin sempre passa.
+const PAGINAS_DA_API: { prefixo: string; paginas: string[]; soEscrita?: boolean }[] = [
+  { prefixo: "/api/tecelagem", paginas: [] },   // Controle da Tecelagem: só admin
+  { prefixo: "/api/funil", paginas: ["comercial"] },
+  { prefixo: "/api/parceiros", paginas: ["comercial"] },
+  { prefixo: "/api/relatorios", paginas: ["todos-pedidos"] },
+  { prefixo: "/api/romaneios", paginas: ["romaneios", "costura", "corte", "expedicao", "pedidos"] },
+  { prefixo: "/api/etiquetas", paginas: ["cadastros", "expedicao", "pedidos", "estoque"] },
+  { prefixo: "/api/colecoes", paginas: ["cadastros", "produtos", "comercial"] },
+  { prefixo: "/api/dashboard", paginas: ["tv-dashboard", "tv-novo-pedido"], soEscrita: true },   // leitura segue aberta (protetor de tela)
+];
 app.use("/api/*", async (c, next) => {
   if (c.req.method === "OPTIONS") return next();           // preflight do CORS
   const url = new URL(c.req.url);
   if (rotaPublica(url.pathname)) return next();            // rotas públicas (lista acima)
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  // TELA × API: quem NÃO tem a tela liberada em Acessos não puxa os dados dela pelo servidor (antes só o navegador escondia).
+  // Vale só para usuário configurado (o legado segue como era até o gestor configurar) e só para estas rotas.
+  if (!u.admin && !u.ia) {
+    const regra = PAGINAS_DA_API.find((r) => url.pathname === r.prefixo || url.pathname.startsWith(r.prefixo + "/"));
+    if (regra && !(regra.soEscrita && c.req.method === "GET")) {
+      const p = await permissoesDoUsuario(c.env, u.id);
+      if (p.configurado && !regra.paginas.some((k) => u.paginas.includes(k)))
+        return c.json({ error: "sem_permissao", tela: regra.paginas }, 403);
+    }
+  }
+  // Usuário IA: política + aprovação + duplicidade + auditoria ANTES de qualquer rota (src/ia.ts).
+  if (u.ia) return guardaIA(c, u.id, next);
   await next();
   // Imagens/PDFs em <img src>/<a href> não mandam header Authorization. Então, quando a chamada
   // vem autenticada pelo header (Bearer/X-Auth-Token) e ainda NÃO tem o cookie de sessão, gravamos
@@ -157,6 +194,7 @@ app.get("/api/health", (c) =>
   c.json({ ok: true, service: "rolagem-de-fase", ts: new Date().toISOString() })
 );
 
+app.route("/api/pedidos", trocarItem); // /:id/trocar-item… (antes do pedidos, que tem /:id genérico)
 app.route("/api/pedidos", pedidos);
 app.route("/api/clientes", clientes);
 app.route("/api/modelos", modelos);
@@ -174,6 +212,9 @@ app.route("/api/usuarios", usuarios);
 app.route("/api/setores", setores);
 app.route("/api/producao", producao);
 app.route("/api/pausas", pausas);
+app.route("/api/acessos-loja", acessosLoja);
+app.route("/api/visibilidade", visibilidade);
+app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
 app.route("/api/romaneios", romaneios);
 app.route("/api/dashboard", dashboard);
@@ -189,11 +230,15 @@ app.route("/api/parceiros", parceiros);
 app.route("/api/atendimento", atendimento);
 app.route("/api/assistente", assistente);
 app.route("/api/relatorios", relatorios);
+app.route("/api/ia", ia); // administração do usuário IA (só admin)
 app.route("/api/placar", placar); // leitura externa (Ryze): só total de vendas/pedidos, com chave própria
 app.route("/api/tecelagem", tecelagem);
 app.route("/api/integracao", integracao);
 app.route("/api/loja", loja);
 app.route("/api/reposicao", reposicao);
+app.route("/api/reservas", reservas);
+app.route("/api/saldos", saldos); // livro de saldos da produção parcial (etapa 1, só admin, chave desligada)
+app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)
 // ⛔ /api/catalogo (catálogo seguro de TESTE) DESLIGADO: a tela de identificação com a marca
 // "Big Tricot" pedindo WhatsApp foi marcada pelo Google como "página enganosa". Projeto pausado;
 // desmontado pra tirar esse motivo. Os arquivos ficam no repo pra retomar depois (ver catalogo-seguro.ts).
@@ -271,13 +316,57 @@ app.use("*", async (c, next) => {
     // numa tela interna, ex.: /atendimento, jogava o usuário de volta pro começo (Pedidos).
     // Agora o SPA é servido normalmente e o React Router mantém a tela onde você estava.
     const ehLinkAntigo = url.hostname.endsWith(".workers.dev");
-    const manter = p.startsWith("/api/") || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
+    const manter = p.startsWith("/api/") || p === "/loja-nova" || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
     if (ehLinkAntigo && !manter) {
       // páginas do sistema de gestão (SPA) → subdomínio próprio
       return c.redirect("https://sistema.bigtricot.com.br/", 302);
     }
   }
   await next();
+});
+
+// CATÁLOGO INTERNO (equipe monta pedido): abre o portal já logado como vendedor interno, com o catálogo COMPLETO
+// (inclui exclusivos, private label e produtos novos aguardando). Só entra com o link de uso único gerado por
+// POST /api/loja/interno-lancar (exige usuário do sistema com permissão); sem link válido, nada é servido.
+// SIMULADOR de celular/tablet (administrador): o catálogo ou a área do representante, com guardados do aparelho separados
+// (prefixo "sim:") e marcado como teste. Só entra com o link de uso único de POST /api/loja/simulador-lancar.
+app.get("/simulador-loja", async (c) => {
+  const ab = await abrirSimulador(c.env, new URL(c.req.url).searchParams.get("t") || "");
+  if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Simulação encerrada</h3><p>Clique em Reiniciar no simulador.</p>", 401, { "Cache-Control": "no-store" });
+  const html = await construirLojaHtml(c.env, ab.tipo === "rep");
+  const guardar = JSON.stringify(ab.guardar).replace(/</g, "\\u003c");
+  const boot = "<style>#repFechar{display:none!important}</style><script>window.__SIM__=true;(function(){try{var P=Storage.prototype;['getItem','setItem','removeItem'].forEach(function(n){var f=P[n];P[n]=function(k){var a=Array.prototype.slice.call(arguments);if(this===window.localStorage&&String(k).indexOf('bt_')===0)a[0]='sim:'+k;return f.apply(this,a);};});Object.keys(localStorage).filter(function(k){return k.indexOf('sim:')===0}).forEach(function(k){delete localStorage[k]});var g=" + guardar + ";Object.keys(g).forEach(function(k){localStorage.setItem(k,g[k])});}catch(e){}try{history.replaceState(null,'','/simulador-loja');}catch(e){}})();</script>";
+  const out = html.includes("</head>") ? html.replace("</head>", () => boot + "</head>") : boot + html;
+  return c.html(out, 200, { "Cache-Control": "no-store" });
+});
+
+app.get("/catalogo-interno", async (c) => {
+  const ab = (await abrirSessaoInterna(c.env, new URL(c.req.url).searchParams.get("t") || "")) || (await sessaoInternaAtual(c));
+  if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Link expirado</h3><p>Volte ao sistema e abra o Catálogo Interno de novo (o link vale só 3 minutos e uma vez).</p>", 401, { "Cache-Control": "no-store" });
+  try {
+    const html = await construirLojaHtml(c.env, true, true);
+    // guardados do aparelho SEPARADOS para a equipe (token, login, carrinho): nada se mistura com a área do representante
+    const separa = "window.__CAT_INTERNO__=true;(function(){try{var P=Storage.prototype;['getItem','setItem','removeItem'].forEach(function(n){var f=P[n];P[n]=function(k){var a=Array.prototype.slice.call(arguments);if(this===window.localStorage&&String(k).indexOf('bt_')===0)a[0]='equipe:'+k;return f.apply(this,a);};});}catch(e){}})();";
+    const boot = "<script>" + separa + "try{history.replaceState(null,'','/catalogo-interno');}catch(e){}try{localStorage.setItem('bt_loja_tok'," + JSON.stringify(ab.token) + ");localStorage.setItem('bt_rep'," + JSON.stringify(JSON.stringify({ id: ab.rep.id, nome: ab.rep.nome, email: "", trocar_senha: false })) + ");localStorage.removeItem('bt_cnpj');}catch(e){}document.addEventListener('DOMContentLoaded',function(){var e=document.querySelector('.rep-hello');if(e)e.textContent='Catálogo Interno (equipe)';document.title='Catálogo Interno — Big Tricot';});</script>";
+    const out = html.includes("</head>") ? html.replace("</head>", boot + "</head>") : boot + html;
+    c.header("Set-Cookie", setCookieInterno(ab.token), { append: true });
+    return c.html(out, 200, { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0" });
+  } catch (e) {
+    return new Response("Não consegui abrir o catálogo interno:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
+});
+
+// CATÁLOGO NOVO em teste: mesmo catálogo e mesmas regras da loja do cliente, só com o desenho novo. Endereço escondido
+// (ninguém chega por link do sistema) até o André aprovar.
+app.get("/loja-nova", async (c) => {
+  try {
+    const html = await construirLojaHtml(c.env, false);
+    const liga = "<script>window.__NOVO__=true;</script>";
+    const out = html.includes("</head>") ? html.replace("</head>", () => liga + "</head>") : liga + html;
+    return c.html(out, 200, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow" });
+  } catch (e) {
+    return new Response("Não consegui abrir a loja:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
 });
 
 // Vitrine pública de lojas parceiras (SEM login) — link que a Big manda pro consumidor
@@ -315,7 +404,7 @@ export default {
   fetch: (req: Request, env: Env, ctx: ExecutionContext) => app.fetch(req, env, ctx),
   scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => {
     // Cron frequente (a cada 5 min): só as campanhas — dispara aos poucos, sem banir.
-    if (event.cron === "*/5 * * * *") { ctx.waitUntil(processarCampanhas(env)); ctx.waitUntil(processarAgendamentos(env)); ctx.waitUntil(processarGruposPosts(env).then(() => {})); ctx.waitUntil(juntarDuplicadosAtend(env).then(() => {})); ctx.waitUntil(enriquecerClientesCnpj(env, 4).then(() => {})); ctx.waitUntil(expirarCarrinhosVencidos(env).then(() => {})); ctx.waitUntil(processarAvisosReserva(env, (e, tel, texto) => enviarWhatsapp(e, tel, { tipo: "texto", texto })).then(() => {})); ctx.waitUntil(processarCarrinhoAbandonado(env, (e, tel, texto) => enviarWhatsapp(e, tel, { tipo: "texto", texto })).then(() => {})); return; }
+    if (event.cron === "*/5 * * * *") { ctx.waitUntil(processarCampanhas(env)); ctx.waitUntil(processarAgendamentos(env)); ctx.waitUntil(processarGruposPosts(env).then(() => {})); ctx.waitUntil(juntarDuplicadosAtend(env).then(() => {})); ctx.waitUntil(enriquecerClientesCnpj(env, 4).then(() => {})); ctx.waitUntil(expirarCarrinhosVencidos(env).then(() => {})); ctx.waitUntil(expirarConferenciasVencidas(env).then(() => {})); ctx.waitUntil(processarLembretes(env)); ctx.waitUntil(processarAvisosReserva(env, (e, tel, texto) => enviarWhatsapp(e, tel, { tipo: "texto", texto })).then(() => {})); ctx.waitUntil(processarCarrinhoAbandonado(env, (e, tel, texto) => enviarWhatsapp(e, tel, { tipo: "texto", texto })).then(() => {})); return; }
     ctx.waitUntil(lembreteReposicao(env));
     ctx.waitUntil(followupAtendimento(env)); // retomada 24h do robô de atendimento
     ctx.waitUntil(cruzarContatosBase(env)); // liga contatos à base de clientes (sozinho)

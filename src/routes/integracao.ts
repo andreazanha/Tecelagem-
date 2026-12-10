@@ -10,19 +10,36 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
+import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
+import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
+import { capacidades } from "../central-perm";
+import { registrar } from "../pedido-historico";
+import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
+import { ehDocDeBaixa, ehNomeDeBaixa, marcarPedidosDeBaixa } from "../baixa-cliente";
+import { gravarVendas, situacaoHistorico, type VendaIn } from "../carteira-historico";
 import { SYNC_JS, SYNC_VERSAO } from "../bridgeScript";
 import { SITE_ONLINE_HTML } from "../siteTemplate";
 import { SITE_FULL_HTML } from "../siteTemplateFull";
 import { SITE_LOJA_HTML } from "../siteLoja";
+// Identificador da VERSÃO da página da loja (muda a cada deploy que mexe na loja). A página carrega o dela e
+// pergunta ao servidor (/api/loja/versao) se ainda é a atual — assim ninguém fica com a loja antiga aberta.
+export const LOJA_BUILD = (() => { let h = 2166136261; for (let i = 0; i < SITE_LOJA_HTML.length; i++) { h ^= SITE_LOJA_HTML.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "-" + SITE_LOJA_HTML.length.toString(36); })();
+import { vitrineDaLoja } from "../loja-vitrine";
+import { modeloDe as modeloDoRef } from "../produto-visibilidade";
+import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
-import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
+import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
+import { temReceita as kitTemReceita } from "../estoque-etiqueta";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
+import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { exigeEtiqueta } from "../estoque-etiqueta";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
 import { ehClienteInterno } from "./funil";
+import { refsOcultos, refsAguardandoNoCompleto, refOculta, medidaGenerica, rotuloSemTamanho, carregarAgrupa, modeloCom } from "../produto-visibilidade";
 
 export const integracao = new Hono<{ Bindings: Env }>();
 
@@ -157,13 +174,18 @@ async function posProcessar(env: Env, pedidoId: string, autor?: Autor) {
 // VENDA (reposicao=0). O estoque não baixa errado: kit não tem ficha → consumo = 0.
 async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boolean> {
   const ped = await env.DB.prepare(
-    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(vendedor,'') AS vendedor, data_pedido FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
-  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; vendedor: string; data_pedido: string | null }>().catch(() => null);
+    "SELECT erp_numero, COALESCE(cliente_nome,'') AS cliente_nome, cliente_cnpj, COALESCE(vendedor,'') AS vendedor, data_pedido, COALESCE(created_at,'') AS criado, producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1"
+  ).bind(lojaId).first<{ erp_numero: number | null; cliente_nome: string; cliente_cnpj: string | null; vendedor: string; data_pedido: string | null; criado: string; producao_numero: string | null }>().catch(() => null);
   if (!ped || ped.erp_numero == null) return false;
+  // JÁ FOI PARA A PRODUÇÃO antes de ir ao Syntech: a aprovação que volta de lá não cria nada de novo.
+  if (ped.producao_numero) return false;
+  // PEDIDO DE BAIXA DE ESTOQUE: para no Syntech; não segue para conferência, produção nem separação.
+  if (await ehDocDeBaixa(env, ped.cliente_cnpj)) { await marcarPedidosDeBaixa(env); return false; }
   const num = String(ped.erp_numero);
   const existe = await env.DB.prepare(
-    "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 LIMIT 1"
-  ).bind(num).first().catch(() => null);
+    // o Syntech pode repetir um número já usado antes: só conta registro criado DEPOIS deste pedido
+    "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND COALESCE(created_at,'') >= ? LIMIT 1"
+  ).bind(num, ped.criado).first().catch(() => null);
   if (existe) return false;
   // BLINDAGEM (bug "o pedido explodido volta sozinho"): quando a venda da loja é EXPLODIDA, os
   // pedidos individuais somem e viram UMA OP consolidada cujo numero_erp é a lista juntada
@@ -174,8 +196,8 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
   // remove esses itens, então aí ele volta a aparecer — do jeito certo.
   const naExplosao = await env.DB.prepare(
     `SELECT 1 AS x FROM pedido_itens pi JOIN pedidos p ON p.id = pi.pedido_id
-      WHERE COALESCE(p.erp_integracao,0)=1 AND CAST(pi.origem AS TEXT)=CAST(? AS TEXT) LIMIT 1`
-  ).bind(num).first().catch(() => null);
+      WHERE COALESCE(p.erp_integracao,0)=1 AND CAST(pi.origem AS TEXT)=CAST(? AS TEXT) AND COALESCE(p.created_at,'') >= ? LIMIT 1`
+  ).bind(num, ped.criado).first().catch(() => null);
   if (naExplosao) return false;
   const itensRaw = (await env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
@@ -187,9 +209,10 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
       "INSERT INTO pedidos (id, numero_erp, cliente_nome, vendedor, tipo, data_pedido, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?,?, 'pedido', ?, 'aguardando_aprovacao', 1, 0, 0, datetime('now'))"
     ).bind(confId, num, ped.cliente_nome, ped.vendedor, ped.data_pedido),
   ];
+  const kitsRec = await consumoDosKits(env); // código de kit (MA/MC/QC/KC…) tem receita: é pronta entrega
   for (const it of itensRaw) {
     const sigla = String(it.ref || "").trim().toUpperCase();
-    const vaiSeparar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED");
+    const vaiSeparar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED") || kitTemReceita(kitsRec, sigla);
     stmts.push(env.DB.prepare(
       "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'unico')"
     ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, vaiSeparar ? 1 : 0, it.cod_cor, Number(it.valor_unit) || 0));
@@ -222,9 +245,16 @@ integracao.post("/pedido", async (c) => {
 
   // Idempotência: se já importamos esse número do ERP, não duplica (a ponte pode reenviar).
   const existe = await c.env.DB.prepare(
-    "SELECT id, status FROM pedidos WHERE numero_erp = ? AND COALESCE(erp_integracao,0) = 1"
-  ).bind(numero).first<{ id: string; status: string | null }>();
-  if (existe) return c.json({ ok: true, duplicado: true, pedido_id: existe.id, status: existe.status });
+    "SELECT id, status, COALESCE(created_at,'') AS criado, COALESCE(cliente_nome,'') AS cliente, COALESCE(data_pedido,'') AS data FROM pedidos WHERE numero_erp = ? AND COALESCE(erp_integracao,0) = 1 ORDER BY created_at DESC LIMIT 1"
+  ).bind(numero).first<{ id: string; status: string | null; criado: string; cliente: string; data: string }>();
+  if (existe) {
+    // NÚMERO REPETIDO no Syntech: se o registro que temos é ANTERIOR a um pedido do catálogo com esse número, ou é de outro
+    // cliente E de outra data, é outro pedido — não é reenvio.
+    const lojaDepois = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT) AND COALESCE(created_at,'') > ? LIMIT 1").bind(numero, existe.criado).first().catch(() => null);
+    const nomeIgual = existe.cliente.trim().toLowerCase() === clienteNome.trim().toLowerCase();
+    const dataIgual = !str(b.data) || !existe.data || existe.data.slice(0, 10) === String(str(b.data)).slice(0, 10);
+    if (!lojaDepois && (nomeIgual || dataIgual)) return c.json({ ok: true, duplicado: true, pedido_id: existe.id, status: existe.status });
+  }
 
   // CATÁLOGO/KITS NÃO PRODUZEM: se este número do ERP corresponde a um pedido da LOJA (canal
   // 'loja_b2b'), ele é VENDA DE ESTOQUE — NÃO pode virar pedido de produção (senão um kit/pedido do
@@ -232,10 +262,16 @@ integracao.post("/pedido", async (c) => {
   // (status do cliente vira "Confirmado") e soltamos a reserva (o Syntech já baixou o estoque).
   // Best-effort/idempotente: re-envio da ponte mantém a 1ª data e é no-op na reserva.
   const lojaPed = await c.env.DB.prepare(
-    `SELECT id FROM pedidos
+    `SELECT id, cliente_cnpj FROM pedidos
       WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT)
-        AND COALESCE(erp_sync_status,'')='enviado' LIMIT 1`
-  ).bind(numero).first<{ id: string }>().catch(() => null);
+        AND COALESCE(erp_sync_status,'')='enviado' ORDER BY created_at DESC LIMIT 1`
+  ).bind(numero).first<{ id: string; cliente_cnpj: string | null }>().catch(() => null);
+  // BAIXA DE ESTOQUE aprovada: só registra a aprovação. A peça segue segurada até faturar/cancelar (ver /loja-pedidos-status).
+  if (lojaPed?.id && (await ehDocDeBaixa(c.env, lojaPed.cliente_cnpj))) {
+    await marcarPedidosDeBaixa(c.env);
+    await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=?").bind(lojaPed.id).run();
+    return c.json({ ok: true, loja: true, baixa: true, pedido_loja_id: lojaPed.id, numero, produz: false, conferencia: false });
+  }
   if (lojaPed?.id) {
     try {
       await c.env.DB.batch([
@@ -252,6 +288,9 @@ integracao.post("/pedido", async (c) => {
     } catch { /* best-effort; nunca quebra a resposta pra ponte */ }
     return c.json({ ok: true, loja: true, pedido_loja_id: lojaPed.id, numero, produz: false, conferencia: true });
   }
+
+  // Pedido do cliente de baixa lançado direto no Syntech: também não entra na conferência nem na produção.
+  if (await ehNomeDeBaixa(c.env, clienteNome)) return c.json({ ok: true, baixa: true, numero, produz: false, conferencia: false });
 
   const pedidoId = uid();
   const stmts = [
@@ -456,6 +495,8 @@ integracao.post("/carteira-codigos", async (c) => {
 //   • se NÃO existe: CRIA o cliente marcado origem='syntech' (é o selo "veio do Syntech").
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
 type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string };
+// Se a sincronização de clientes quebrar, devolve o MOTIVO (a ponte grava no log) em vez de um "Internal Server Error" mudo.
+integracao.use("/clientes-sync", async (c, next) => { await next(); if (c.error) return c.json({ error: "falha_clientes_sync", msg: String(c.error.message || c.error).slice(0, 300) }, 500); });
 integracao.post("/clientes-sync", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
@@ -465,10 +506,21 @@ integracao.post("/clientes-sync", async (c) => {
   const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
   const txt = (v: unknown) => String(v ?? "").trim();
   // índice dos clientes atuais (por código e por CNPJ) — pra casar sem varrer a tabela por linha
-  type CliRow = { id: string; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
-  const todos = (await c.env.DB.prepare("SELECT id, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
+  type CliRow = { id: string; nome?: string | null; cnpj: string | null; codigo_erp: string; whatsapp: string; telefone: string; rep_codigo: string };
+  const todos = (await c.env.DB.prepare("SELECT id, nome, cnpj, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(rep_codigo,'') AS rep_codigo FROM clientes").all<CliRow>().catch(() => ({ results: [] as CliRow[] }))).results;
   const porCnpj = new Map<string, CliRow>(), porCod = new Map<string, CliRow>();
   for (const cli of todos) { const d = soDig(cli.cnpj); if (d.length >= 11) porCnpj.set(d, cli); if (cli.codigo_erp) porCod.set(cli.codigo_erp.trim(), cli); }
+  // Cadastro antigo (planilha) SEM CNPJ e SEM código: só dá para ligar ao Syntech pelo NOME exato, e só quando é o único com esse nome
+  // (senão cria um duplicado). Nome normalizado (sem acento/caixa/pontuação).
+  const nomeChave = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+  const porNomeSemDoc = new Map<string, CliRow | null>();
+  for (const cli of todos) {
+    if (soDig(cli.cnpj).length >= 11 || cli.codigo_erp) continue;
+    const k = nomeChave(cli.nome); if (!k) continue;
+    porNomeSemDoc.set(k, porNomeSemDoc.has(k) ? null : cli);   // null = nome repetido → ambíguo, não liga
+  }
+  const nomesNoSyntech = new Map<string, number>();
+  for (const r of lista) { const k = nomeChave(txt(r.nome) || txt(r.razao)); if (k) nomesNoSyntech.set(k, (nomesNoSyntech.get(k) || 0) + 1); }
   // Documentos dos REPRESENTANTES: quem é rep NÃO entra como cliente (mesmo que exista no Syntech).
   const repDocs = new Set<string>();
   try {
@@ -487,7 +539,9 @@ integracao.post("/clientes-sync", async (c) => {
     const guia = txt(r.guia);
     const fone = soDig(r.fone) || soDig(r.telefone);
     const wpp = soDig(r.celular) || soDig(r.whatsapp) || fone;      // WhatsApp preferido = celular
-    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined);
+    const kNome = nomeChave(nome);
+    const alvo = (cod && porCod.get(cod)) || (cnpjD.length >= 11 ? porCnpj.get(cnpjD) : undefined)
+      || ((cod || cnpjD.length >= 11) && nomesNoSyntech.get(kNome) === 1 ? (porNomeSemDoc.get(kNome) || undefined) : undefined);
     if (alvo) {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
@@ -498,6 +552,8 @@ integracao.post("/clientes-sync", async (c) => {
       if (ganhouRep) { sets.push("rep_codigo=?"); binds.push(guia); }
       if (!soDig(alvo.whatsapp) && wpp) { sets.push("whatsapp=?"); binds.push(wpp); }
       if (!soDig(alvo.telefone) && fone) { sets.push("telefone=?"); binds.push(fone); }
+      // CNPJ/CPF vazio no sistema → preenche com o do Syntech (o pedido da loja exige CNPJ). Nunca troca um que já existe.
+      if (soDig(alvo.cnpj).length < 11 && cnpjD.length >= 11 && !porCnpj.has(cnpjD)) { sets.push("cnpj=?"); binds.push(cnpjD); porCnpj.set(cnpjD, alvo); }
       // Ao ganhar código do Syntech ou representante, o cliente é real → APROVA (menos se recusado).
       if (ganhouCodigo || ganhouRep) sets.push("loja_status=CASE WHEN COALESCE(loja_status,'')='recusado' THEN loja_status ELSE 'aprovado' END");
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
@@ -510,9 +566,34 @@ integracao.post("/clientes-sync", async (c) => {
     }
   }
   let aplicados = 0;
-  for (let i = 0; i < stmts.length; i += 50) { const res = await c.env.DB.batch(stmts.slice(i, i + 50)); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+  const falhas: string[] = [];
+  for (let i = 0; i < stmts.length; i += 50) {
+    const parte = stmts.slice(i, i + 50);
+    try { const res = await c.env.DB.batch(parte); for (const x of res) aplicados += (x.meta?.changes ?? 0); }
+    catch {
+      // um registro ruim derrubava o lote todo (500) e ninguém mais era atualizado: tenta um a um e pula só o que falha
+      for (const st of parte) {
+        try { const x = await st.run(); aplicados += (x.meta?.changes ?? 0); }
+        catch (e) { if (falhas.length < 5) falhas.push(String((e as Error)?.message || e).slice(0, 120)); }
+      }
+    }
+  }
   const totSyntech = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE origem='syntech'").first<{ n: number }>().catch(() => null);
-  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0 });
+  return c.json({ ok: true, recebidos: lista.length, criados, atualizados, casados, pulados, aplicados, clientes_do_syntech: totSyntech?.n ?? 0, ...(falhas.length ? { falhas } : {}) });
+});
+
+// ── HISTÓRICO DE VENDAS FATURADAS (a ponte só LÊ no Syntech e manda o espelho pra cá) ──
+integracao.post("/historico-vendas", async (c) => {
+  if (!tokenPonteOk(c.env, c.req.header("X-Integracao-Token") || "")) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ pedidos?: VendaIn[]; completo?: boolean }>().catch(() => ({} as { pedidos?: VendaIn[]; completo?: boolean }));
+  const pedidos = Array.isArray(b.pedidos) ? b.pedidos : [];
+  if (pedidos.length > 500) return c.json({ error: "lote_grande" }, 413);
+  return c.json({ ok: true, ...(await gravarVendas(c.env, pedidos, b.completo === true)) });
+});
+// Acompanhar a carga (só leitura, totais).
+integracao.get("/historico-vendas-situacao", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  return c.json(await situacaoHistorico(c.env));
 });
 
 // ── LISTA os pedidos do ERP aguardando conferência ──────────────────────────────
@@ -536,6 +617,41 @@ integracao.get("/pendentes", async (c) => {
       ORDER BY p.created_at DESC, p.numero_erp DESC`
   ).all();
   return c.json(results);
+});
+
+// EXCLUIR pedido do Syntech (SÓ ADMIN). Exclusão LOCAL: o pedido vira status 'excluido' (some de todas as telas),
+// mas o registro FICA com o mesmo numero_erp — assim a porta de entrada (/pedido, idempotente por numero_erp) devolve
+// "duplicado" se a ponte reenviar e o pedido nunca volta. NADA é alterado dentro do Syntech.
+// Bloqueia se o pedido já tem produção, estoque/reserva, separação/expedição, romaneio ou faturamento.
+integracao.post("/pendentes/excluir", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ error: "somente_admin" }, 403);
+  const b = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = Array.from(new Set((Array.isArray(b.ids) ? b.ids : []).map((x) => String(x)).filter(Boolean))).slice(0, 200);
+  if (!ids.length) return c.json({ error: "sem_ids" }, 400);
+  const excluidos: string[] = [];
+  const bloqueados: { id: string; numero: string | null; motivo: string }[] = [];
+  const tem = async (sql: string, id: string) => { try { return !!(await c.env.DB.prepare(sql).bind(id).first()); } catch { return false; } };
+  for (const id of ids) {
+    const p = await c.env.DB.prepare("SELECT id, numero_erp, status, COALESCE(erp_integracao,0) AS erp, COALESCE(erp_sync_status,'') AS sync FROM pedidos WHERE id = ?")
+      .bind(id).first<{ id: string; numero_erp: string | null; status: string | null; erp: number; sync: string }>();
+    if (!p || !p.erp) { bloqueados.push({ id, numero: p?.numero_erp ?? null, motivo: "Não é um pedido do Syntech." }); continue; }
+    let motivo = "";
+    if (!["aguardando_aprovacao", "aguardando_explosao"].includes(String(p.status || ""))) motivo = "Já saiu da fila de conferência.";
+    else if (await tem("SELECT 1 FROM producao WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem produção.";
+    else if (await tem("SELECT 1 FROM producao_eventos WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem histórico de produção.";
+    else if (await tem("SELECT 1 FROM material_mov WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem movimento de estoque.";
+    else if (await tem("SELECT 1 FROM erp_reserva WHERE pedido_id = ? LIMIT 1", id)) motivo = "Tem reserva de estoque.";
+    else if (await tem("SELECT 1 FROM producao_op_estoque WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem movimento de estoque.";
+    else if (await tem("SELECT 1 FROM romaneios_costura WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já tem romaneio.";
+    else if (await tem("SELECT 1 FROM expedicao WHERE pedido_id = ? LIMIT 1", id)) motivo = "Já está na expedição/faturamento.";
+    if (motivo) { bloqueados.push({ id, numero: p.numero_erp, motivo }); continue; }
+    await stmtVoltaParaAprovacao(c.env, id).run(); // veio do catálogo → volta para "Aguardando aprovação"
+    await c.env.DB.prepare("UPDATE pedidos SET status='excluido', excluido_em=datetime('now'), excluido_por=? WHERE id=? AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')")
+      .bind(g.u.id, id).run();
+    excluidos.push(id);
+  }
+  return c.json({ ok: true, excluidos, bloqueados });
 });
 
 // Troca a DATA DE ENTREGA de um pedido do Syntech (é só um dado/metadado — NÃO move o pedido,
@@ -657,7 +773,7 @@ integracao.get("/pendentes/:id", async (c) => {
   ).bind(id).first();
   if (!ped) return c.json({ error: "nao_encontrado" }, 404);
   const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id = ? ORDER BY produto, tamanho"
+    "SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id = ? ORDER BY produto, tamanho"
   ).bind(id).all();
   return c.json({ pedido: ped, itens });
 });
@@ -701,9 +817,23 @@ integracao.post("/pendentes/:id/aprovar", async (c) => {
 // Junta vários pedidos do ERP numa OP só (código pai), pra render mais na tecelagem.
 // Cada item guarda a ORIGEM (pedido + loja/cliente), então depois o sistema desmembra
 // por pedido/loja (inclusive mesma empresa com CNPJs diferentes). Igual aos PDFs.
+// PRÉVIA (não grava nada): confere se os pedidos ainda podem ser explodidos e diz o código-pai que a explosão vai ter,
+// para as folhas já saírem com ele. A explosão só é CRIADA no "Finalizar" (aprovar-lote).
+integracao.post("/aprovar-lote/previa", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
+  if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
+  const ph = ids.map(() => "?").join(",");
+  const { results: peds } = await c.env.DB.prepare(
+    `SELECT id FROM pedidos WHERE id IN (${ph}) AND COALESCE(erp_integracao,0) = 1 AND status IN ('aguardando_aprovacao','aguardando_explosao')`
+  ).bind(...ids).all<{ id: string }>();
+  if (peds.length < 2) return c.json({ error: "pedidos_nao_encontrados" }, 400);
+  return c.json({ ok: true, codigo_pai: await proximoCodigoPai(c.env) });
+});
 integracao.post("/aprovar-lote", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string> }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string> }));
+  const b = await c.req.json<{ ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }>().catch(() => ({} as { ids?: string[]; entregas?: Record<string, string>; codigo_pai?: string }));
   const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === "string") : [];
   if (ids.length < 2) return c.json({ error: "selecione_dois_ou_mais" }, 400);
   const entregasEscolha = b.entregas && typeof b.entregas === "object" ? b.entregas : {};
@@ -728,7 +858,14 @@ integracao.post("/aprovar-lote", async (c) => {
   const clienteOP = clientesDistintos.length === 1 ? clientesDistintos[0] : "VÁRIOS CLIENTES";
   const dataPedido = peds.map((p) => p.data_pedido).filter(Boolean).sort()[0] || null;
   const dataEntrega = peds.map((p) => p.data_entrega).filter(Boolean).sort()[0] || null;
-  const codigoPai = await proximoCodigoPai(c.env);
+  // Usa o código que já saiu nas folhas impressas; se alguém já tomou esse número no meio tempo, pega o próximo.
+  const livre = await proximoCodigoPai(c.env);
+  const pedido = String(b.codigo_pai || "").replace(/\D/g, "").padStart(3, "0");
+  let codigoPai = livre;
+  if (/^\d{3}$/.test(pedido) && pedido !== "000") {
+    const usado = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE codigo_pai = ? OR codigo_pai = ? LIMIT 1").bind(pedido, "OP-" + pedido).first().catch(() => null);
+    if (!usado) codigoPai = pedido;
+  }
 
   // Envio da pronta entrega POR PEDIDO DE ORIGEM (tela de configuração do "Explodir"):
   // mapeia a escolha de cada pedido (por id) pro número de origem e guarda como JSON.
@@ -821,6 +958,9 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
   }
   let voltaram = 0;
   for (const [org, info] of porOrigem) {
+    // pedido do catálogo aprovado direto para a produção: recria com o mesmo número C…
+    const daLoja = await c.env.DB.prepare("SELECT id FROM pedidos WHERE canal='loja_b2b' AND producao_numero=? LIMIT 1").bind(org).first<{ id: string }>().catch(() => null);
+    if (daLoja?.id) { const s = await stmtsProducaoDaLoja(c.env, daLoja.id, org); if (s) { await c.env.DB.batch(s); voltaram++; continue; } }
     // VENDA DA LOJA: recria da FONTE (tem erp_tamanho/cod_cor/kit certinhos).
     const loja = await c.env.DB.prepare(
       "SELECT id FROM pedidos WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT) LIMIT 1"
@@ -838,9 +978,10 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
         "INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, status, erp_integracao, reposicao, bloqueado, created_at) VALUES (?,?,?, 'pedido', 'aguardando_aprovacao', 1, 0, 0, datetime('now'))"
       ).bind(confId, org, info.cliente),
     ];
+    const kitsRec = await consumoDosKits(c.env);
     for (const it of info.itens) {
       const sigla = String(it.ref || "").trim().toUpperCase();
-      const kit = sigla.startsWith("KT") || sigla.startsWith("ED") ? 1 : 0;
+      const kit = sigla.startsWith("KT") || sigla.startsWith("ED") || kitTemReceita(kitsRec, sigla) ? 1 : 0;
       rec.push(c.env.DB.prepare(
         "INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, kit, parte) VALUES (?,?,?,?,?,?,?,?, 'unico')"
       ).bind(uid(), confId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, kit));
@@ -945,7 +1086,7 @@ integracao.get("/estoque", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const ref = (c.req.query("ref") || "").trim();
   const busca = (c.req.query("busca") || "").trim().toLowerCase();
-  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, atualizado_em FROM erp_estoque";
+  let sql = "SELECT produto, ref, cor, tamanho, saldo, unidade, COALESCE(producao,0) AS producao, COALESCE(pedido,0) AS pedido, COALESCE(ped_compra,0) AS ped_compra, atualizado_em FROM erp_estoque";
   const cond: string[] = [], binds: unknown[] = [];
   if (ref) { cond.push("ref = ?"); binds.push(ref); }
   if (busca) { cond.push("(lower(produto) LIKE ? OR lower(ref) LIKE ?)"); binds.push(`%${busca}%`, `%${busca}%`); }
@@ -958,10 +1099,12 @@ integracao.get("/estoque", async (c) => {
   const rows = (results || []) as { produto?: string | null; ref?: string | null; cor?: string | null; tamanho?: string | null; saldo?: number; unidade?: string | null; producao?: number; atualizado_em?: string }[];
   const refs = [...new Set(rows.map((r) => String(r.ref || "").trim()).filter(Boolean))];
   const codToMed = new Map<string, string>(); // "ref|cod(lower)" -> medida
+  const nomeDaRef = new Map<string, string>(); // a coluna "produto" do espelho às vezes traz só o código
   for (let i = 0; i < refs.length; i += 100) {
     const lote = refs.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
-    const tr = ((await c.env.DB.prepare(`SELECT ref, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null }[] }))).results) || [];
+    const tr = ((await c.env.DB.prepare(`SELECT ref, nome, tamanhos FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; nome: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; tamanhos: string | null }[] }))).results) || [];
     for (const p of tr) {
+      if (p.nome) nomeDaRef.set(p.ref, String(p.nome).trim());
       try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) for (const t of a) {
         const cod = String((t && (t.tamanho ?? t.codigo)) || "").trim().toLowerCase();
         const med = String((t && (t.medida ?? t.tamanho)) || "").trim();
@@ -978,27 +1121,37 @@ integracao.get("/estoque", async (c) => {
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
       WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
   ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [];
-  for (const r of resRows) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of resRows) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const out = rows.map((r) => {
     const cod = String(r.tamanho || "").trim();
     const med = codToMed.get(String(r.ref || "") + "|" + cod.toLowerCase());
     const saldo = Number(r.saldo) || 0;
     const reservado = resMap.get(`${String(r.ref || "").toLowerCase()}|${String(r.cor || "").toLowerCase()}|${cod}`) || 0;
-    return { ...r, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
+    return { ...r, nome: nomeDaRef.get(String(r.ref || "").trim()) || null, codigo_tamanho: cod || null, medida: med ? fmtMed(med) : null, reservado, disponivel: Math.max(0, saldo - reservado) };
   });
-  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS, mesmo sem saldo
-  // no espelho (aparecem com 0). Assim a tela mostra todos os cadastrados no Syntech, não só os que
-  // já tiveram entrada. Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
+  // ?completo=1 → inclui TODOS os kits (KT…) e Edição Limitada (ED…) CADASTRADOS: cada cor × tamanho do cadastro
+  // que ainda não tem saldo no espelho aparece com 0 (assim cor nova lançada no Syntech já aparece na grade).
+  // Só na visão completa (sem filtro de ref/busca), pra não poluir outras telas.
   if ((c.req.query("completo") || "") === "1" && !ref && !busca) {
+    const chave = (r: unknown, co: unknown, t: unknown) => [r, co, t].map((x) => String(x ?? "").trim().toLowerCase()).join("|");
     const presentes = new Set(out.map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean));
+    const celulas = new Set(out.map((r) => chave(r.ref, r.cor, r.tamanho)));
     const regs = ((await c.env.DB.prepare(
-      "SELECT ref, nome FROM erp_produtos WHERE UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*' ORDER BY nome"
-    ).all<{ ref: string; nome: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null }[] }))).results) || [];
+      "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*') ORDER BY nome"
+    ).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }))).results) || [];
+    const lista = (j: string | null): Record<string, unknown>[] => { try { const a = JSON.parse(j || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
-      if (!rref || presentes.has(rref.toLowerCase())) continue;
-      presentes.add(rref.toLowerCase());
-      out.push({ produto: p.nome || rref, ref: rref, cor: null, tamanho: null, saldo: 0, unidade: null, producao: 0, atualizado_em: "", codigo_tamanho: null, medida: null, reservado: 0, disponivel: 0 });
+      if (!rref) continue;
+      const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, pedido: 0, ped_compra: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
+      let pos = 0;
+      for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
+        const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
+        if (!cor || !cod) continue;
+        pos++;
+        if (!celulas.has(chave(rref, cor, cod))) { celulas.add(chave(rref, cor, cod)); out.push({ ...base, cor, tamanho: cod, codigo_tamanho: cod, medida: med ? fmtMed(med) : null }); }
+      }
+      if (!pos && !presentes.has(rref.toLowerCase())) out.push({ ...base, cor: null, tamanho: null, codigo_tamanho: null, medida: null });
     }
   }
   return c.json(out);
@@ -1054,7 +1207,7 @@ integracao.get("/estoque-resumo", async (c) => {
 // NECESSIDADE DE PRODUÇÃO (Pronta Entrega): kits montados + avulsos, por cor, com disponível,
 // mínimo e status (zerado/abaixo). Ordenado do mais crítico pro menos (fila automática).
 integracao.get("/producao-necessidade", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   const todos = c.req.query("todos") === "1"; // ?todos=1 traz também os que estão OK
   const [unidades, ops] = await Promise.all([necessidadeProducao(c.env), listarOpsAbertas(c.env)]);
   // "precisa produzir" = falta algo, ainda não tem OP aberta (nossa) E não está em produção no Syntech.
@@ -1083,7 +1236,7 @@ type UnidadePEl = { status: string; op_aberta: boolean; tipo: string; ref: strin
 // cor) com saldo/reservado/disponível/em-produção/mínimo/ideal/necessidade — pra a página agrupar
 // por modelo. Inclui a data da última sincronização do Syntech e se está desatualizada.
 integracao.get("/estoque-reposicao", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   const unidades = await necessidadeProducao(c.env);
   const syncRow = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='estoque_sync_em'").first<{ valor: string }>().catch(() => null);
   const syncEm = syncRow?.valor || null;
@@ -1100,7 +1253,7 @@ integracao.get("/estoque-reposicao", async (c) => {
 
 // Salva o LIMITE de peças por ordem de reposição (pra ordens pequenas). 0 = sem limite.
 integracao.post("/reposicao-limite", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.sugestao"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ limite?: number | string }>().catch(() => ({} as { limite?: number | string }));
   const limite = Math.max(0, Math.round(Number(b.limite) || 0));
   await c.env.DB.prepare(
@@ -1168,7 +1321,7 @@ integracao.post("/reposicao-aprovar", async (c) => {
 // que entra na esteira Tecelagem→Corte→Revisão, igual às reposições que a fábrica já produz.
 // NÃO grava no Syntech (isso é a Etapa 4). Recusa se já houver OP aberta pra o mesmo modelo+cor.
 integracao.post("/producao-op", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string }>().catch(() => ({} as { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string }));
   const ref = String(b.ref ?? "").trim();
   const cor = String(b.cor ?? "").trim();
@@ -1209,7 +1362,7 @@ integracao.post("/producao-op", async (c) => {
 
 // CANCELA uma OP de estoque ainda não iniciada (apaga o pedido de reposição + cards intocados).
 integracao.post("/producao-op-cancelar", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
@@ -1234,7 +1387,7 @@ integracao.post("/producao-op-cancelar", async (c) => {
 // EXCLUIR de vez uma OP de estoque (inclusive se já tiver começado) — pra limpar OPs de TESTE.
 // Diferente do cancelar: não checa se a produção começou. Apaga pedido + itens + cards + a OP.
 integracao.post("/producao-op-excluir", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
@@ -1252,7 +1405,7 @@ integracao.post("/producao-op-excluir", async (c) => {
 // Define/atualiza o ESTOQUE MÍNIMO de um modelo+cor (gatilho do "precisa produzir").
 // minimo <= 0 remove o mínimo (volta a só alertar quando zerar).
 integracao.post("/estoque-min", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.minimos"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; minimo?: number | string; ideal?: number | string }>().catch(() => ({} as { ref?: string; cor?: string; minimo?: number | string; ideal?: number | string }));
   const ref = String(b.ref ?? "").trim();
   const cor = String(b.cor ?? "").trim().toLowerCase();
@@ -1317,7 +1470,7 @@ integracao.get("/estoque-baixa-lista", async (c) => {
   for (const r of (((await c.env.DB.prepare(
     `SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, COALESCE(rv.tamanho,'') AS tam, COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
-  ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const est = (((await c.env.DB.prepare(
     `SELECT e.ref, COALESCE(p.nome, e.produto, e.ref) AS nome, e.cor, e.tamanho, COALESCE(e.saldo,0) AS saldo, p.tamanhos
        FROM erp_estoque e LEFT JOIN erp_produtos p ON p.ref = e.ref
@@ -1563,7 +1716,7 @@ integracao.get("/inventario/:id", async (c) => {
   for (const it of itens) cont.set(`${String(it.ref).toLowerCase()}|${String(it.cor).toLowerCase()}|${String(it.tamanho).toLowerCase()}`, { contado: it.contado, motivo: it.motivo });
   // reservado por peça
   const resMap = new Map<string, number>();
-  for (const r of (((await c.env.DB.prepare(`SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of (((await c.env.DB.prepare(`SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results) || [])) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   const medMap = await medidasDeRefs(c.env, est.map((e) => String(e.ref || "")));
   let contados = 0, divergentes = 0, pecasMais = 0, pecasMenos = 0;
   const out = est.map((e) => {
@@ -1657,7 +1810,15 @@ integracao.get("/preparar-entrada", async (c) => {
       itens,
     };
   });
-  return c.json({ ops: out });
+  // Reposições JÁ LANÇADAS em lote (Pedido de Compra no Syntech) cujo card ainda está na esteira: o card mostra
+  // o nº do PC e o andamento em vez de ficar "esperando o que digitar". Só leitura.
+  const lancados = ((await c.env.DB.prepare(
+    `SELECT o.pedido_id, o.lancamento_id, COALESCE(l.syntech_pc_numero,'') AS pc, COALESCE(l.status,'') AS status
+       FROM producao_op_estoque o JOIN reposicao_lancamentos l ON l.id=o.lancamento_id
+      WHERE o.lancamento_id IS NOT NULL
+        AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id=o.pedido_id AND pr.setor='estoque')`
+  ).all<{ pedido_id: string; lancamento_id: string; pc: string; status: string }>().catch(() => ({ results: [] as { pedido_id: string; lancamento_id: string; pc: string; status: string }[] }))).results) || [];
+  return c.json({ ops: out, lancados });
 });
 // Marca a entrada da OP como FEITA (você já digitou no Syntech): fecha a OP e tira o card da esteira.
 integracao.post("/preparar-entrada/:id/feita", async (c) => {
@@ -1677,7 +1838,7 @@ integracao.post("/preparar-entrada/:id/feita", async (c) => {
 // reposicao_lancamentos pra, na R3, virar um Pedido de Compra no Syntech. NÃO mexe em estoque.
 // Só lote COMPLETO (a OP inteira). Idempotente: ignora OP já concluída/lançada.
 integracao.post("/reposicao-lancar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.lancar_pronto"); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
   const b = await c.req.json<{ op_ids?: string[] }>().catch(() => ({} as { op_ids?: string[] }));
   const ids = Array.isArray(b.op_ids) ? [...new Set(b.op_ids.filter(Boolean))] : [];
@@ -1713,7 +1874,7 @@ integracao.post("/reposicao-lancar", async (c) => {
 // HISTÓRICO dos lotes de lançamento, com os estados (aguardando integração / recebimento / entrada
 // confirmada / erro). Só leitura.
 integracao.get("/reposicao-lancamentos", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.historico"); if ("erro" in g) return g.erro;
   type LoteRow = { id: string; criado_em: string; criado_por: string | null; total_pecas: number; ops: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null };
   const { results } = await c.env.DB.prepare(
     `SELECT id, criado_em, criado_por, total_pecas, ops, status, syntech_pc_numero, integrado_em, erro
@@ -1883,29 +2044,57 @@ integracao.post("/reposicao-lote-recebido", async (c) => {
 //    passar pela produção → já cai em "Aguardando lançamento".
 // NÃO mexe em estoque e NÃO vai pro Syntech.
 integracao.post("/reposicao-produzir", async (c) => {
-  const g = await exigirAlgumaFuncao(c, ["pedidos", "estoque"]); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.nova", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
-  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string };
+  type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string; etiquetas?: string[] };
   const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
   const modo = b.modo === "pronto" ? "pronto" : "produzir";
+  { const gm = await exigirFuncao(c, modo === "pronto" ? "reposicao.lancar_pronto" : "reposicao.nova"); if ("erro" in gm) return gm.erro; }
   const bruto = Array.isArray(b.itens) ? b.itens : [];
   const itens = bruto.map((it) => ({
     ref: String(it.ref ?? "").trim(), cor: String(it.cor ?? "").trim(), tamanho: String(it.tamanho ?? "").trim(),
     tipo: it.tipo === "avulso" ? "avulso" : "kit", modelo: String(it.modelo ?? it.ref ?? "").trim(),
     qtd: Math.max(1, Math.round(Number(it.qtd) || 0)),
+    etiquetas: modo === "pronto" && Array.isArray(it.etiquetas) ? it.etiquetas.map(String) : [],
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // Com "Exigir etiqueta do estoque" ligada, estoque PRONTO só entra bipando: uma etiqueta (BT) por peça, nada digitado na mão.
+  if (modo === "pronto" && (await exigeEtiqueta(c.env))) {
+    const falta = itens.find((it) => it.etiquetas.length < it.qtd);
+    if (falta) return c.json({ error: "entrada_sem_etiqueta", msg: `Entrada só com a etiqueta bipada: ${falta.modelo} ${falta.cor} tem ${falta.etiquetas.length} de ${falta.qtd} etiquetas lidas. Bipe a etiqueta de cada peça.` }, 400);
+  }
+  // ETIQUETAS BIPADAS: cada uma tem que existir, ser deste item, aparecer uma vez só e nunca ter dado entrada.
+  const numeros = itens.flatMap((it) => it.etiquetas.map((e) => numeroEtiqueta(e) ?? -1));
+  if (numeros.length) {
+    if (new Set(numeros).size !== numeros.length) return c.json({ error: "etiqueta_repetida", msg: "A mesma etiqueta foi bipada mais de uma vez." }, 409);
+    const lidas = await lerEtiquetas(c.env, numeros.filter((n) => n > 0));
+    for (const it of itens) {
+      if (it.etiquetas.length > it.qtd) return c.json({ error: "etiqueta_a_mais", msg: "Há mais etiquetas bipadas do que peças no item " + it.modelo + "." }, 400);
+      for (const cod of it.etiquetas) {
+        const e = lidas.get(numeroEtiqueta(cod) ?? -1);
+        if (!e) return c.json({ error: "etiqueta_desconhecida", msg: "Etiqueta não encontrada: " + cod }, 400);
+        if (e.usada_em) return c.json({ error: "etiqueta_usada", msg: "A etiqueta " + cod + " já deu entrada no estoque. Remova o item e bipe de novo as outras." }, 409);
+        if (e.sku !== it.ref || e.cor !== it.cor.toLowerCase() || e.tamanho !== it.tamanho) return c.json({ error: "etiqueta_de_outro", msg: "A etiqueta " + cod + " é de outro produto." }, 400);
+      }
+    }
+  }
   // Edição Limitada (ED…) NUNCA é tecida — só entra como estoque pronto. Trava de servidor
   // (a tela já esconde ED no "Produzir", isto é a rede de segurança).
   if (modo === "produzir" && itens.some((it) => /^ED\d/i.test(it.ref))) {
     return c.json({ error: "ed_nao_produz", msg: "Edição Limitada não passa pela tecelagem. Use “Lançar estoque pronto”." }, 400);
   }
   const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
+  // Etiquetas de ordem cancelada voltam a valer: tira o registro antigo antes de gravar o novo.
+  for (const n of numeros) stmts.push(c.env.DB.prepare(
+    "DELETE FROM reposicao_etiqueta_uso WHERE numero=? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id=reposicao_etiqueta_uso.pedido_id AND COALESCE(p.status,'')<>'excluido')"
+  ).bind(n));
   for (const it of itens) {
     const pedidoId = uid();
     const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
     const desc = `${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd}`;
-    const bloq = modo === "pronto" ? 0 : 1; // produzir nasce travado (PCP libera); pronto não
+    const bloq = modo === "pronto" ? 0 : 1;
+    // A chave da tabela é o número: se outra pessoa aprovar a mesma etiqueta ao mesmo tempo, o lote inteiro falha.
+    for (const cod of it.etiquetas) stmts.push(c.env.DB.prepare("INSERT INTO reposicao_etiqueta_uso (numero, pedido_id, usada_por) VALUES (?,?,?)").bind(numeroEtiqueta(cod), pedidoId, u?.id || null)); // produzir nasce travado (PCP libera); pronto não
     stmts.push(c.env.DB.prepare(
       `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
        VALUES (?, ?, 'PRODUÇÃO ESTOQUE', 'auto', 1, date('now'), ?, 'novo', ?)`
@@ -1926,7 +2115,11 @@ integracao.post("/reposicao-produzir", async (c) => {
       ).bind(pedidoId, it.qtd));
     }
   }
-  await c.env.DB.batch(stmts);
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (String(e).includes("reposicao_etiqueta_uso")) return c.json({ error: "etiqueta_usada", msg: "Uma dessas etiquetas acabou de dar entrada em outra aprovação. Nada foi criado." }, 409);
+    throw e;
+  }
   return c.json({ ok: true, criadas: itens.length, modo });
 });
 
@@ -1989,7 +2182,7 @@ integracao.post("/preparar-entrada/:id/avisar-wpp", async (c) => {
 // sozinho quando o saldo sobe (entrada feita) — ou quando marcam "entrada feita" na Separação.
 // Carimba pronta_em/saldo_base na 1ª vez que vê cada OP pronta (base do relógio do aviso).
 integracao.get("/reposicao-aviso", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.consultar"); if ("erro" in g) return g.erro;
   type OpAviso = { id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; pronta_em: string | null; saldo_base: number | null; numero: string; em_estoque: number };
   const ops = ((await c.env.DB.prepare(
     `SELECT o.id, o.ref, LOWER(COALESCE(o.cor,'')) AS cor, COALESCE(o.tamanho,'') AS tamanho,
@@ -2301,6 +2494,33 @@ integracao.post("/diag-estoque", async (c) => {
 });
 // Diagnóstico da ORDEM DE PRODUÇÃO (OP) do Syntech: tabelas/colunas/procedures/geradores
 // de produção + amostra das OPs mais novas (pra mapear a OP criada lá). Lido via GET /diag?pedido=producao.
+// Diagnóstico FINANCEIRO/FISCAL do Syntech (SÓ LEITURA, feito pela ponte uma vez): colunas, chaves, contagens,
+// linhas de exemplo e o caminho pedido → nota → NF-e → títulos → baixas. Contém dados de clientes e valores:
+// o POST exige o token da ponte e a leitura (GET /diag-financeiro) é SÓ do admin (ou do token da ponte).
+integracao.post("/diag-financeiro", async (c) => {
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
+  const txt = await c.req.text();
+  await c.env.DB.prepare(
+    "INSERT INTO config (chave, valor, atualizado_em) VALUES ('erp_diag_financeiro', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')"
+  ).bind(txt.slice(0, 900000)).run();
+  return c.json({ ok: true, bytes: txt.length });
+});
+integracao.get("/diag-financeiro", async (c) => {
+  const rec = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, rec)) {
+    const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+    if (!g.u.admin && !g.u.ia) return c.json({ erro: "so_admin", msg: "Só o admin (ou o usuário Claude IA, só leitura) lê o diagnóstico financeiro." }, 403);
+  }
+  const r = await c.env.DB.prepare("SELECT valor, atualizado_em FROM config WHERE chave='erp_diag_financeiro'").first<{ valor: string | null; atualizado_em: string | null }>();
+  if (!r || !r.valor) return c.json({ vazio: true, msg: "A ponte ainda não mandou o diagnóstico financeiro." });
+  let d: Record<string, unknown> = {};
+  try { d = JSON.parse(r.valor); } catch { return c.json({ erro: "ilegivel" }); }
+  const parte = (c.req.query("parte") || "").trim();
+  if (!parte) return c.json({ quando: r.atualizado_em, versao: d.versao, partes: Object.keys(d), tabelas: Object.keys((d.tabelas as object) || {}) });
+  if (parte === "tabela") { const t = (c.req.query("nome") || "").toUpperCase(); return c.json({ tabela: t, dados: (d.tabelas as Record<string, unknown>)?.[t] ?? null, chaves: (d.chaves as Record<string, unknown>)?.[t] ?? null }); }
+  return c.json({ [parte]: d[parte] ?? null });
+});
 integracao.post("/diag-producao", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
@@ -2591,7 +2811,7 @@ function slugId(s: string, usados: Set<string>): string {
   usados.add(id);
   return id;
 }
-export async function gerarCatalogoSite(env: Env): Promise<{
+export async function gerarCatalogoSite(env: Env, interno = false, gestao = false): Promise<{
   banco_cores: { id: string; nome: string; hex: string; categoria: string; foto: string }[];
   banco_tamanhos: { id: string; nome: string; medida: string }[];
   produtos: unknown[];
@@ -2604,6 +2824,10 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   // DESCONTO MANUAL da Edição Limitada (%), escolhido na tela (chave desc_el_pct). Aplica-se a TODOS
   // os produtos EL (além de qualquer promoção do Syntech — vale o MAIOR). 0 = sem desconto manual.
   const descElManual = Math.max(0, Math.min(90, Math.round(Number(await cfg("desc_el_pct")) || 0)));
+  // DESCONTO POR MODELO (Gestão de Catálogos › Edição Limitada): { REF_MAIÚSCULA: % }. Se o modelo tem valor (inclusive 0 = sem
+  // desconto), ele vale NO LUGAR do geral e do Syntech; sem valor, segue a regra de sempre.
+  let descElModelo: Record<string, number> = {};
+  try { const o = JSON.parse((await cfg("desc_el_modelo")) || "{}"); if (o && typeof o === "object") descElModelo = o as Record<string, number>; } catch { /* sem descontos por modelo */ }
   // Qual preço o catálogo mostra: "atacado" (lojista, padrão) ou "varejo" (consumidor).
   // Os dois vêm por tamanho do ERP (TAMANHO_PROD.PRECO_VENDA / PRECO_VENDA_LJ).
   const campoPreco = (await cfg("catalogo_preco")) === "varejo" ? "varejo" : "atacado";
@@ -2611,7 +2835,7 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   // Produtos com código começando em "KT" são PEÇAS/COMPONENTES de kit — não entram
   // no catálogo (o kit "pai" aparece inteiro, com a composição no próprio nome).
   const { results: prodsRaw } = await env.DB.prepare(
-    "SELECT ref, nome, classe, grupo, preco_varejo, preco_atacado, preco_varejo_promo, preco_atacado_promo, COALESCE(desconto_pct,0) AS desconto_pct, estoque_geral, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND UPPER(COALESCE(ref,'')) NOT LIKE 'KT%' ORDER BY nome"
+    "SELECT ref, nome, classe, grupo, preco_varejo, preco_atacado, preco_varejo_promo, preco_atacado_promo, COALESCE(desconto_pct,0) AS desconto_pct, estoque_geral, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) NOT LIKE 'KT%' OR (UPPER(ref) GLOB 'KT[0-9]*' AND UPPER(ref) NOT LIKE '%-A' AND UPPER(COALESCE(grupo,'')) LIKE '%PRONTA%' AND ref NOT IN (SELECT componente_ref FROM erp_kit_receita WHERE componente_ref IS NOT NULL))) ORDER BY nome"
   ).all<{ ref: string; nome: string | null; classe: string | null; grupo: string | null; preco_varejo: number | null; preco_atacado: number | null; preco_varejo_promo: number | null; preco_atacado_promo: number | null; desconto_pct: number | null; estoque_geral: number | null; cores: string | null; tamanhos: string | null }>();
   // Ignora códigos bichados (com espaço/TAB no ref) — ex.: um duplicado "\tQC107855X35"
   // que o ERP gerou com um TAB grudado no código e polui o catálogo.
@@ -2664,7 +2888,8 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   // Títulos e ordem das seções iguais ao site: Mantas e Peseiras, Capas, Almofadas.
   const TIPO_NOME: Record<string, string> = { P: "Mantas e Peseiras", C: "Capas", A: "Almofadas", M: "Mantas", K: "Kits" };
   const TIPO_ORDEM: Record<string, number> = { P: 0, C: 1, A: 2, M: 3, K: 4 };
-  const baseCod = (ref: string) => (ref || "").replace(/[A-Za-z]+$/, "") || ref || "";
+  // Código AVULSO (ex.: CL1090-C / CL1090-P, exclusivos de cliente): cada código é um produto próprio (cartão próprio).
+  const baseCod = (ref: string) => (/^(ED|KT|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim()) ? ((ref || "").replace(/[A-Za-z]+$/, "") || ref || "") : (ref || ""));
   const tipoLetra = (ref: string) => { const m = (ref || "").match(/([A-Za-z])$/); return m ? m[1].toUpperCase() : ""; };
   // Tira só a palavra do TIPO no começo (ALMOFADA/CAPA/…) pra exibir o modelo limpo.
   // "KIT" é mantido de propósito: o nome do kit carrega a composição (ex.: "KIT ASPEN
@@ -2685,26 +2910,40 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   };
 
   type Linha = { id: string; cod: string; id_tamanho: string; sul: number; norte: number };
-  type Variacao = { ref: string; base: string; letra: string; nomeModelo: string; grupo: string; foto: string; estoque: number; cores: { id_cor: string; oculta: boolean }[]; linhas: Linha[] };
+  type Variacao = { ref: string; descricao: string; base: string; letra: string; nomeModelo: string; grupo: string; foto: string; estoque: number; cores: { id_cor: string; oculta: boolean }[]; linhas: Linha[] };
   // tamanho pode vir como texto antigo ("45X45") ou objeto novo com preço por tamanho.
   type TamIn = { medida: string; tamanho?: string; atacado?: number; varejo?: number };
   const normTam = (t: unknown): TamIn => (typeof t === "string"
     ? { medida: t }
     : { medida: String((t as TamIn)?.medida || (t as TamIn)?.tamanho || "").trim(), tamanho: (t as TamIn)?.tamanho, atacado: Number((t as TamIn)?.atacado) || 0, varejo: Number((t as TamIn)?.varejo) || 0 });
+  // AGRUPAMENTO MANUAL (Gestão de Catálogos): códigos escolhidos viram UM produto no catálogo (um cartão, com grupos por tipo).
+  const agrupaCat = new Map<string, { modelo: string; nome: string }>();
+  try { for (const r of (await env.DB.prepare("SELECT base, modelo, nome FROM catalogo_agrupa").all<{ base: string; modelo: string; nome: string | null }>()).results || []) agrupaCat.set(String(r.base).toLowerCase(), { modelo: String(r.modelo), nome: String(r.nome || "") }); } catch { /* sem agrupamento */ }
+  const letraDoProduto = (p: { nome?: string | null; classe?: string | null }): string => {
+    const n = String(p.nome || "").toUpperCase(), c = String(p.classe || "").toUpperCase();
+    if (/\bPES\b|PESEIRA|MANTA/.test(n)) return "P";
+    if (c.includes("CAPA") || /\bCAPA\b/.test(n)) return "C";
+    if (/\bALM\b|ALMOFADA/.test(n)) return "A";
+    return "";
+  };
   const variacoes: Variacao[] = prods.map((p) => {
     const cores = ((): { nome?: string; hex?: string }[] => { try { return JSON.parse(p.cores || "[]"); } catch { return []; } })();
     const tamanhos = ((): TamIn[] => { try { const a = JSON.parse(p.tamanhos || "[]"); return (Array.isArray(a) ? a : []).map(normTam).filter((x) => x.medida); } catch { return []; } })();
     // preço de fallback (nível do produto) — usado só se o tamanho não trouxer preço.
     const fb = Number(campoPreco === "varejo" ? p.preco_varejo : p.preco_atacado) || 0;
     const prodCores = cores.map((co) => ({ id_cor: idCor(co.nome || "", co.hex || "", p.grupo || ""), oculta: false }));
-    const linhas = (tamanhos.length ? tamanhos : [{ medida: "" } as TamIn]).map((t) => {
+    // Sem tamanho (ou genérico, ex.: "tam"): usa a medida da DESCRIÇÃO deste código (ou a própria descrição) — nunca "tam".
+    const rotSem = rotuloSemTamanho(p.nome || "");
+    const tamanhosOk = tamanhos.map((t) => (medidaGenerica(t.medida) ? { ...t, medida: rotSem } : t));
+    const linhas = (tamanhosOk.length ? tamanhosOk : [{ medida: rotSem } as TamIn]).map((t) => {
       const porTam = Number(campoPreco === "varejo" ? t.varejo : t.atacado) || 0;
       const base = porTam || fb; // preço por tamanho; cai no do produto se faltar
       const sul = Math.round(base * 100) / 100;
       const norte = Math.round(base * (1 + markupNorte / 100) * 100) / 100;
       return { id: `${p.ref}-${idTam(t.medida)}`, cod: p.ref, id_tamanho: idTam(t.medida), sul, norte };
     });
-    return { ref: p.ref, base: baseCod(p.ref), letra: tipoLetra(p.ref), nomeModelo: nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
+    const agr = agrupaCat.get(baseCod(p.ref).toLowerCase());
+    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
   });
 
   // agrupa as variações (A/C/P) por modelo (código base)
@@ -2759,13 +2998,14 @@ export async function gerarCatalogoSite(env: Env): Promise<{
     // não entra em Pronta Entrega nem nas linhas: vai só pra seção Edição Limitada.
     const isEL = vars.some((v) => /^ED\d/i.test((v.ref || "").trim()));
     // % de desconto do produto (maior entre as variações). SÓ aplicado na Edição Limitada.
-    const descPct = isEL ? Math.max(descElManual, vars.reduce((mx, v) => Math.max(mx, descPctPorRef.get(v.ref) || 0), 0)) : 0;
+    const porModelo = isEL ? vars.map((v) => descElModelo[String(v.ref || "").trim().toUpperCase()]).find((x) => typeof x === "number" && x >= 0 && x <= 90) : undefined;
+    const descPct = isEL ? (porModelo !== undefined ? porModelo : Math.max(descElManual, vars.reduce((mx, v) => Math.max(mx, descPctPorRef.get(v.ref) || 0), 0))) : 0;
     // Monta os grupos e, SÓ na Edição Limitada com desconto, embute o preço com desconto em
     // sul/norte (o preço que o carrinho usa e que vai pro pedido) e guarda o ORIGINAL em
     // sul0/norte0 (para o site mostrar riscado). Assim o cliente paga o valor com desconto.
-    const gruposBase: { id: string; titulo: string; ref: string; estoque: number; linhas: LinhaEL[]; compartilha: boolean }[] = isEL
+    const gruposBase: { id: string; titulo: string; desc?: string; ref: string; estoque: number; linhas: LinhaEL[]; compartilha: boolean }[] = isEL
       ? regroupEL(g.base, vars)
-      : vars.map((v) => ({ id: `${g.base}-${v.letra || "x"}`, titulo: TIPO_NOME[v.letra] || "", ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }));
+      : (() => { const usados = new Set<string>(); return vars.map((v) => { let id = `${g.base}-${v.letra || "x"}`; if (usados.has(id)) id = `${id}-${v.ref}`; usados.add(id); return { id, titulo: TIPO_NOME[v.letra] || "", desc: v.descricao, ref: v.ref, estoque: v.estoque, linhas: v.linhas.slice() as LinhaEL[], compartilha: false }; }); })();
     // DESCONTO EL: incide SÓ sobre a CAPA. O ENCHIMENTO (que no Syntech não tem valor próprio) é
     // derivado como (almofada − capa) e fica CHEIO. Ex.: capa 63, almofada 86 → enchimento 23; com
     // 50% → capa 31,50 e almofada = 86 − 63×50% = 54,50. Peseiras/mantas (peça única) levam o
@@ -2790,10 +3030,11 @@ export async function gerarCatalogoSite(env: Env): Promise<{
       linha: isEL ? "padrao" : sec.linha,
       pronta_entrega: isEL ? false : sec.pronta_entrega,
       _edicao_limitada: isEL,
+      _estoque_limitado: vars.some((v) => /^KT\d/i.test((v.ref || "").trim())), // peça KT avulsa de Pronta Entrega (ex.: Manta Lumi): estoque físico limitado, sem ser kit
       _desc_pct: descPct,
       _kit: false,
       _kitTitulo: "",
-      composicao: "100% Poliéster",
+      composicao: "", // o catálogo não mostra composição (só o PDF da Tecelagem); antes mostrava "100% Poliéster" fixo para todos
       tipo: "avulso",
       lancamento: false,
       foto: g.foto,
@@ -2838,13 +3079,13 @@ export async function gerarCatalogoSite(env: Env): Promise<{
   // Desligada (padrão em produção) → o catálogo mostra o SALDO cru do Syntech, exatamente como
   // antes do sistema de reservas. Não apaga nem libera reserva nenhuma — apenas deixa de descontar.
   if (await flagLigado(env, FLAG_RESERVAS)) try {
-    // Mesmo filtro da trava (FILTRO_RESERVA_ATIVA): enviado conta SEMPRE (não expira por tempo),
-    // rascunho só com a janela ativa. Sem teto de 7 dias e sem auto-liberação por sincronização.
+    // MESMO filtro da trava (FILTRO_RESERVA_ATIVA, não uma cópia): a vitrine e a trava têm que concordar.
+    // Antes a cópia daqui não contava pedido 'producao' nem rascunho devolvido: a peça aparecia livre e o
+    // carrinho dava "sem estoque" ao adicionar. Enviado conta SEMPRE; rascunho só com a janela ativa.
     const { results: rvs } = await env.DB.prepare(
       `SELECT rv.ref AS ref, rv.cor AS cor, rv.tamanho AS tamanho, SUM(rv.qtd) AS q
          FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
-        WHERE ( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado')
-             OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now')) )
+        WHERE ${FILTRO_RESERVA_ATIVA}
         GROUP BY rv.ref, rv.cor, rv.tamanho`
     ).all<{ ref: string; cor: string | null; tamanho: string | null; q: number }>();
     for (const rv of rvs || []) {
@@ -2913,7 +3154,7 @@ export async function gerarCatalogoSite(env: Env): Promise<{
         arr.push({ comp: r.componente_ref, qtd: Number(r.quantidade) || 1, tam: String(r.tamanho || "").trim() });
         recPorKit.set(r.kit_ref, arr);
       }
-      const tituloCaso = (s: string) => s.toLowerCase().replace(/\b[\p{L}]/gu, (ch) => ch.toUpperCase());
+      const tituloCaso = (s: string) => s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
       // Dimensão da PESEIRA/colcha pela variação (a dona confirmou as medidas).
       const DIM_VARIACAO: Record<string, string> = { QUEEN: "70×2,20", KING: "70×2,50", MANTA: "90×2,00", MANTAS: "90×2,00" };
       // Lê do NOME do kit a família ("Kit Balls"), a variação (QUEEN) e a medida da
@@ -2950,11 +3191,26 @@ export async function gerarCatalogoSite(env: Env): Promise<{
         if (/ENCHIMENTO/i.test(prod.nome)) continue;           // só o kit VAZIO carrega a capa
         const pk = parseKit(prod.nome);
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
-        if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao, { ref: capaIt.comp, tam: capaIt.tam });
+        if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao + "|" + pk.almofada, { ref: capaIt.comp, tam: capaIt.tam });
       }
+      // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
+      // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
+      const comCoresDasPecas = (cores: { id_cor: string; oculta: boolean }[], itensR: { comp: string }[]) => {
+        const tem = new Set(cores.map((c) => c.id_cor));
+        const porPeca = itensR.map((it) => new Set((compInfo.get(it.comp)?.cores || []).map((c) => String(c.nome || "").trim().toLowerCase())));
+        const novas: { id_cor: string; oculta: boolean }[] = [];
+        for (const c of compInfo.get(itensR[0]?.comp)?.cores || []) {
+          const nome = String(c.nome || "").trim();
+          if (!nome || !porPeca.every((s) => s.has(nome.toLowerCase()))) continue;
+          const id = idCor(nome, c.hex || "", "");
+          if (!tem.has(id)) { tem.add(id); novas.push({ id_cor: id, oculta: false }); }
+        }
+        return novas.length ? [...cores, ...novas] : cores;
+      };
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
+        prod.cores = comCoresDasPecas(prod.cores, itensR);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO/i.test(prod.nome);
         let vivo = Infinity;
@@ -3025,7 +3281,7 @@ export async function gerarCatalogoSite(env: Env): Promise<{
             // ALMOFADA (com enchimento) → lê o estoque DA CAPA da mesma variação (controle pela capa).
             let cRef = it.comp, cTam = it.tam, cInfo = compInfo.get(it.comp);
             if (tipoPeca(cInfo?.nome || "") === "almofada") {
-              const capa = capaDaVarKit.get(pk.familia + "|" + pk.variacao);
+              const capa = capaDaVarKit.get(pk.familia + "|" + pk.variacao + "|" + pk.almofada);
               if (capa) { cRef = capa.ref; cTam = capa.tam; cInfo = compInfo.get(capa.ref) || cInfo; }
             }
             return { qtd: Number(it.qtd) || 1, cs: corTamStock(cRef, cTam), info: cInfo };
@@ -3241,6 +3497,14 @@ export async function gerarCatalogoSite(env: Env): Promise<{
           estTotal += estAv;
         }
 
+        // Cor do anúncio que ESTE kit não tem (falta numa peça dele) = esgotada nesta linha. Sem o 0, a linha
+        // emprestava o saldo da opção ao lado e deixava montar um pedido que o servidor recusa.
+        for (const v of vars) {
+          if (!v.prod.cores.length) continue;
+          const doKit = itens[v.prod.id]?.[v.medida];
+          if (doKit) for (const cid of coresMap.keys()) if (doKit[cid] === undefined) doKit[cid] = 0;
+        }
+
         // EDIÇÃO LIMITADA em formato de KIT: toda ref com sigla ED é Edição Limitada (regra da
         // dona — vale pra almofada/capa/peseira/kit). Se as peças do kit (ou o ref do kit) forem
         // ED…, o kit é EL → vai pra Edição Limitada e NÃO é forçado pra Pronta Entrega (antes,
@@ -3251,7 +3515,7 @@ export async function gerarCatalogoSite(env: Env): Promise<{
         );
         unificados.push({
           id: "kit-" + grp.fam.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, ""),
-          nome: grp.fam, linha: isELkit ? "padrao" : prim.linha, pronta_entrega: isELkit ? false : true, _edicao_limitada: isELkit,
+          nome: grp.fam, linha: isELkit ? "padrao" : prim.linha, pronta_entrega: isELkit ? false : true, _edicao_limitada: isELkit, _estoque_limitado: false,
           _desc_pct: 0, // desconto por enquanto só nos avulsos EL; kits ficam sem riscado
           _kit: true, _kitTitulo: grp.fam, composicao: "", tipo: "avulso", lancamento: false,
           foto: prim.foto, video: "", blocos: {}, estoque_geral: estTotal,
@@ -3265,6 +3529,25 @@ export async function gerarCatalogoSite(env: Env): Promise<{
       for (const u of unificados) produtos.push(u);
     }
   } catch { /* kits: silencioso — nunca derruba o catálogo */ }
+
+  // VISIBILIDADE COMERCIAL (tabela local): modelos exclusivos / private label / uso interno NÃO saem nos catálogos
+  // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale
+  // também para chamadas diretas à API. Tabela vazia = nenhum efeito.
+  try {
+    // CATÁLOGO INTERNO (equipe): vê exclusivos e private label, mas não o que está aguardando liberação.
+    // gestao=true é só para as telas do Master (fotos, vídeos, textos), que precisam preparar o produto antes de liberar.
+    const ocultos = gestao ? new Set<string>() : interno ? await refsAguardandoNoCompleto(env) : await refsOcultos(env);
+    if (ocultos.size) {
+      type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
+      for (let i = produtos.length - 1; i >= 0; i--) {
+        const pv = produtos[i] as unknown as { grupos?: GrupoV[] };
+        const gs = (pv.grupos || []).map((g) => ({ ...g, linhas: (g.linhas || []).filter((l) => !refOculta(ocultos, String(l.cod || ""))) })).filter((g) => g.linhas.length > 0);
+        if (!gs.length) { produtos.splice(i, 1); continue; }
+        pv.grupos = gs as unknown as GrupoV[];
+      }
+      for (const k of Object.keys(itens)) if (refOculta(ocultos, k)) delete itens[k];
+    }
+  } catch { /* visibilidade: nunca derruba o catálogo */ }
 
   return {
     banco_cores: [...corPorChave.values()],
@@ -3283,8 +3566,8 @@ export async function gerarCatalogoSite(env: Env): Promise<{
 // casamos cada produto do ERP com a FOTO do catálogo atual pelo NOME do modelo
 // (as fotos continuam no Cloudinary; só o preço/estrutura vem do Syntech).
 const normNome = (s: string) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
-export async function gerarDocSite(env: Env): Promise<Record<string, unknown>> {
-  const cat = await gerarCatalogoSite(env);
+export async function gerarDocSite(env: Env, interno = false, gestao = false): Promise<Record<string, unknown>> {
+  const cat = await gerarCatalogoSite(env, interno, gestao);
   type Prod = { nome?: string; foto?: string; fotoDescricao?: string; blocos?: Record<string, unknown>; _edicao_limitada?: boolean;[k: string]: unknown };
   const prods = (cat.produtos as Prod[]) || [];
   let base: Record<string, unknown> = {};
@@ -3390,6 +3673,9 @@ export async function gerarDocSite(env: Env): Promise<Record<string, unknown>> {
     }
   } catch { /* overrides de imagem: silencioso */ }
 
+  // GALERIA publicada no painel (várias fotos/vídeos por produto e por cor): vale por cima do automático.
+  try { await aplicarMidias(env, prods as Record<string, unknown>[]); } catch { /* galeria: fica o automático */ }
+
   // Estoque REAL por cor/tamanho (espelho do erp_estoque), pra decidir o "sai quando zera"
   // da EL. NÃO usa estoque_geral do cadastro — esse costuma vir 0 mesmo com saldo por cor.
   const estItens = ((cat.estoque as { itens?: Record<string, Record<string, Record<string, number>>> } | undefined)?.itens) || {};
@@ -3444,22 +3730,46 @@ integracao.get("/catalogo-site", async (c) => {
 });
 
 
+// KIT: é um anúncio à parte, com cores e fotos próprias, mas é o MESMO modelo das peças. O modelo sai dos códigos
+// das linhas (o que mais aparece). Kit de Edição Limitada não se mistura com o modelo comum.
+function modeloDoKit(agr: Awaited<ReturnType<typeof carregarAgrupa>>, p: unknown): string {
+  const n = new Map<string, number>();
+  for (const g of (p as { grupos?: { linhas?: { cod?: string }[] }[] }).grupos || []) for (const l of g.linhas || []) { const m = l.cod ? modeloCom(agr, String(l.cod)) : ""; if (m) n.set(m, (n.get(m) || 0) + 1); }
+  return [...n.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+}
+// Mesma divisão de categorias que o catálogo da loja usa (SECOES em loja.html).
+function categoriaDaLoja(p: unknown): string {
+  const x = p as { pronta_entrega?: boolean; linha?: string };
+  return x.pronta_entrega ? "Pronta Entrega" : x.linha === "polisoft" ? "Linha Polisoft" : x.linha === "soft" ? "Linha Soft" : x.linha === "natal" ? "Natal" : "Outros";
+}
+// Quadros de texto que o anúncio já mostra no catálogo: [título, texto].
+function textosDoCatalogo(p: unknown): [string, string][] {
+  const b = (p as { blocos?: unknown }).blocos;
+  if (!b || typeof b !== "object") return [];
+  return Object.entries(b as Record<string, unknown>).map(([t, v]) => [t, String(v ?? "").trim()] as [string, string]).filter(([, v]) => v);
+}
+
 // Lista os produtos do catálogo (id, nome, se já tem vídeo) + o EXTRA salvo pela dona,
 // pra tela "Vídeos e textos" do admin escolher e editar.
 integracao.get("/catalogo-produtos", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env);
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando
   const normais = Array.isArray(doc.produtos) ? (doc.produtos as Record<string, unknown>[]) : [];
   const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
   const limitada = elDoc && Array.isArray(elDoc.produtos) ? (elDoc.produtos as Record<string, unknown>[]) : [];
   const todos = [...normais, ...limitada];
+  const agr = await carregarAgrupa(c.env);
+  const el = new Set<Record<string, unknown>>(limitada);
   const { results: ex } = await c.env.DB.prepare("SELECT ref, video, texto FROM loja_produto_extra").all<{ ref: string; video: string | null; texto: string | null }>().catch(() => ({ results: [] as { ref: string; video: string | null; texto: string | null }[] }));
   const exMap = new Map(ex.map((e) => [String(e.ref || "").trim(), e]));
   const lista = todos.map((p) => {
     const id = String(p.id || "");
     const e = exMap.get(id.trim());
+    const categoria = el.has(p) ? "Edição Limitada" : categoriaDaLoja(p);
     return {
       id, nome: String(p.nome || ""), pronta_entrega: !!p.pronta_entrega, kit: !!p._kit,
+      categoria, ...(p._kit && !el.has(p) ? { modelo: modeloDoKit(agr, p) } : {}),
+      textos: textosDoCatalogo(p).filter(([t]) => !(t === "Detalhes" && e?.texto)),
       tem_video: !!(p.video && String(p.video).trim()),
       extra_video: e?.video || "", extra_texto: e?.texto || "",
     };
@@ -3469,7 +3779,7 @@ integracao.get("/catalogo-produtos", async (c) => {
 
 // Salva (ou apaga) o vídeo/texto EXTRA de um produto do catálogo.
 integracao.post("/produto-extra", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string; video?: string; texto?: string }>().catch(() => ({} as { id?: string; video?: string; texto?: string }));
   const id = String(b.id || "").trim();
   if (!id) return c.json({ error: "sem_id" }, 400);
@@ -3485,11 +3795,20 @@ integracao.post("/produto-extra", async (c) => {
   return c.json({ ok: true });
 });
 
+// Fotos, vídeos e banners do catálogo: só o Master mexe (as telas já são só dele; a API agora também).
+const TIPOS_IMAGEM: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+async function soMasterCatalogo(c: Parameters<typeof usuarioLogado>[1]): Promise<{ u: unknown } | { erro: Response }> {
+  const u = await usuarioLogado(c.env as Env, c);
+  if (!u) return { erro: Response.json({ error: "sessao_invalida", relogar: true }, { status: 401 }) };
+  if (!u.admin) return { erro: Response.json({ error: "so_master", msg: "Só o Master mexe no catálogo." }, { status: 403 }) };
+  return { u };
+}
+
 // ── BANNERS da loja (cadastrados pela dona) ──────────────────────────────────
 // Lê/grava a lista de banners (config loja_banners). Cada banner:
 //   { id, img, kicker, titulo, sub, botao_texto, botao_link, ativo, ordem }
 integracao.get("/loja-banners", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const raw = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='loja_banners'").first<{ valor: string | null }>();
   let banners: unknown[] = [];
   try { const a = raw?.valor ? JSON.parse(raw.valor) : []; if (Array.isArray(a)) banners = a; } catch { banners = []; }
@@ -3498,7 +3817,7 @@ integracao.get("/loja-banners", async (c) => {
   return c.json({ banners, intervalo });
 });
 integracao.post("/loja-banners", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ banners?: unknown[]; intervalo?: number }>().catch(() => ({} as { banners?: unknown[]; intervalo?: number }));
   const lista = Array.isArray(b.banners) ? b.banners.slice(0, 30) : [];
   const intervalo = Math.max(2, Math.min(30, Number(b.intervalo) || 5));
@@ -3510,7 +3829,7 @@ integracao.post("/loja-banners", async (c) => {
 });
 // Upload da imagem do banner → R2 → devolve a URL pública nossa.
 integracao.post("/banner-upload", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const form = await c.req.formData().catch(() => null);
   const entry = form?.get("file");
   if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
@@ -3518,8 +3837,8 @@ integracao.post("/banner-upload", async (c) => {
   if (file.size === 0) return c.json({ error: "arquivo vazio" }, 400);
   if (file.size > 12 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 12MB)" }, 400);
   const ct = file.type || "image/jpeg";
-  if (!ct.startsWith("image/")) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
-  const ext = (String(file.name || "").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "jpg";
+  if (!TIPOS_IMAGEM[ct]) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
+  const ext = TIPOS_IMAGEM[ct];
   const nome = `banner-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   try { await c.env.BUCKET.put(`loja/${nome}`, await file.arrayBuffer(), { httpMetadata: { contentType: ct } }); }
   catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
@@ -3528,28 +3847,57 @@ integracao.post("/banner-upload", async (c) => {
 // Serve a imagem do banner (do R2).
 integracao.get("/loja-arquivo/:nome", async (c) => {
   const nome = c.req.param("nome").replace(/[^a-zA-Z0-9._-]/g, "");
-  const obj = await c.env.BUCKET.get(`loja/${nome}`);
+  // O iPhone só toca vídeo se o servidor entregar o arquivo em pedaços (cabeçalho Range).
+  const faixa = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("Range") || "");
+  const info = faixa && (faixa[1] || faixa[2]) ? await c.env.BUCKET.head(`loja/${nome}`) : null;
+  let ini = 0, fim = 0;
+  if (info && faixa) {
+    ini = faixa[1] ? Number(faixa[1]) : Math.max(0, info.size - Number(faixa[2]));
+    fim = faixa[1] && faixa[2] ? Math.min(Number(faixa[2]), info.size - 1) : info.size - 1;
+    if (ini > fim || ini >= info.size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${info.size}` } });
+  }
+  const obj = await c.env.BUCKET.get(`loja/${nome}`, info ? { range: { offset: ini, length: fim - ini + 1 } } : undefined);
   if (!obj) return c.text("não encontrado", 404);
   const h = new Headers();
   obj.writeHttpMetadata(h);
   h.set("Cache-Control", "public, max-age=31536000, immutable");
-  return new Response(obj.body, { headers: h });
+  h.set("Accept-Ranges", "bytes");
+  h.set("X-Content-Type-Options", "nosniff");
+  if (info) h.set("Content-Range", `bytes ${ini}-${fim}/${info.size}`);
+  return new Response(obj.body, { status: info ? 206 : 200, headers: h });
+});
+// Vídeo MP4 da galeria (até 60 MB) → R2.
+integracao.post("/loja-video-upload", async (c) => {
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
+  const form = await c.req.formData().catch(() => null);
+  const entry = form?.get("file");
+  if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
+  const file = entry as Blob;
+  if (file.size > 60 * 1024 * 1024) return c.json({ error: "vídeo muito grande (máx. 60MB)" }, 400);
+  const dados = await file.arrayBuffer();
+  const marca = new TextDecoder().decode(dados.slice(4, 8));
+  if (marca !== "ftyp") return c.json({ error: "envie um vídeo MP4" }, 400);
+  const nome = `vid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.mp4`;
+  try { await c.env.BUCKET.put(`loja/${nome}`, dados, { httpMetadata: { contentType: "video/mp4" } }); }
+  catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
+  return c.json({ ok: true, url: `${new URL(c.req.url).origin}/api/integracao/loja-arquivo/${nome}` });
 });
 
 // ── IMAGENS da loja (fotos de cor por modelo + foto do produto) ──────────────
 // Página "Imagens": a dona sobe/troca as fotos. Guarda em loja_imagem e serve do R2.
 // Upload da imagem → R2 → devolve a URL nossa (mesmo esquema do banner).
 integracao.post("/loja-imagem-upload", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const form = await c.req.formData().catch(() => null);
   const entry = form?.get("file");
   if (!entry || typeof entry === "string") return c.json({ error: "arquivo é obrigatório" }, 400);
   const file = entry as Blob & { name?: string };
   if (file.size === 0) return c.json({ error: "arquivo vazio" }, 400);
-  if (file.size > 12 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 12MB)" }, 400);
+  // foto de produto é guardada ORIGINAL (sem reduzir): limite alto
+  if (file.size > 60 * 1024 * 1024) return c.json({ error: "imagem muito grande (máx. 60MB)" }, 400);
   const ct = file.type || "image/jpeg";
-  if (!ct.startsWith("image/")) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
-  const ext = (String(file.name || "").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "jpg";
+  if (!TIPOS_IMAGEM[ct]) return c.json({ error: "envie uma imagem (jpg/png/webp)" }, 400);
+  const ext = TIPOS_IMAGEM[ct];
   const nome = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   try { await c.env.BUCKET.put(`loja/${nome}`, await file.arrayBuffer(), { httpMetadata: { contentType: ct } }); }
   catch (e) { return c.json({ error: "não consegui salvar (" + String((e as Error)?.message || e).slice(0, 100) + ")" }, 500); }
@@ -3558,34 +3906,30 @@ integracao.post("/loja-imagem-upload", async (c) => {
 // Lista os produtos do catálogo (com as cores) e a foto ATUAL de cada um — já com os
 // overrides aplicados — pra a dona ver e trocar. Inclui a Edição Limitada.
 integracao.get("/loja-imagens", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  const doc = await gerarDocSite(c.env);
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
+  const doc = await gerarDocSite(c.env, true, true); // gestão: vê também exclusivos e produtos aguardando (para pôr foto)
   type Cor = { id_cor?: string; foto?: string };
-  type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string };
+  type P = { id?: string; nome?: string; foto?: string; cores?: Cor[]; pronta_entrega?: boolean; linha?: string; _kit?: boolean; grupos?: { linhas?: { cod?: string }[] }[] };
+  const agr = await carregarAgrupa(c.env);
   const banco = Array.isArray((doc as { banco_cores?: unknown }).banco_cores) ? (doc as { banco_cores: { id?: string; nome?: string; hex?: string }[] }).banco_cores : [];
   const corInfo = new Map<string, { nome: string; hex: string }>();
   for (const c2 of banco) corInfo.set(String(c2.id || ""), { nome: String(c2.nome || ""), hex: String(c2.hex || "") });
   const normais = Array.isArray((doc as { produtos?: unknown }).produtos) ? (doc as { produtos: P[] }).produtos : [];
   const elDoc = (doc as { edicao_limitada?: { produtos?: P[] } }).edicao_limitada;
   const el = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
-  // Mesma divisão de categorias que o catálogo da loja usa (SECOES em loja.html).
-  const catOf = (p: P): string =>
-    p.pronta_entrega ? "Pronta Entrega"
-      : p.linha === "polisoft" ? "Linha Polisoft"
-        : p.linha === "soft" ? "Linha Soft"
-          : p.linha === "natal" ? "Natal"
-            : "Outros";
   const monta = (p: P, categoria: string) => ({
     id: String(p.id || ""), nome: String(p.nome || ""), foto: String(p.foto || ""), categoria,
+    texto_catalogo: textosDoCatalogo(p).length > 0,
+    ...(p._kit ? { kit: true, ...(categoria === "Edição Limitada" ? {} : { modelo: modeloDoKit(agr, p) }) } : {}),
     cores: (Array.isArray(p.cores) ? p.cores : []).map((c2) => { const ci = corInfo.get(String(c2.id_cor || "")) || { nome: "", hex: "" }; return { id_cor: String(c2.id_cor || ""), nome: ci.nome, hex: ci.hex, foto: String(c2.foto || "") }; }),
   });
-  const produtos = [...normais.map((p) => monta(p, catOf(p))), ...el.map((p) => monta(p, "Edição Limitada"))];
+  const produtos = [...normais.map((p) => monta(p, categoriaDaLoja(p))), ...el.map((p) => monta(p, "Edição Limitada"))];
   return c.json({ produtos });
 });
 // Salva (ou remove, se foto vazia) a foto de um produto (tipo=produto) ou de uma cor de
 // um modelo (tipo=cor). Chave: (tipo, modelo, cor).
 integracao.post("/loja-imagem", async (c) => {
-  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const g = await soMasterCatalogo(c); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; modelo?: string; cor?: string; foto?: string }>().catch(() => ({} as { tipo?: string; modelo?: string; cor?: string; foto?: string }));
   const tipo = b.tipo === "cor" ? "cor" : "produto";
   const modelo = String(b.modelo || "").trim();
@@ -3629,10 +3973,36 @@ integracao.get("/diag-el", async (c) => {
 // Monta o HTML da loja com os dados injetados. repPortal=true marca a página como
 // "portal do representante" (usado no subdomínio vendas.* pra abrir o login do rep
 // direto na raiz, sem ?rep=1 na URL). Lança erro se não conseguir montar os dados.
-export async function construirLojaHtml(env: Env, repPortal = false): Promise<string> {
-  let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string };
+// Tira preço e estoque (nunca vão no HTML/JSON público: vêm de /api/loja/precos e /disponibilidade, só com sessão).
+export function limparPrecosEstoque(produtos: unknown[]): void {
+  for (const p0 of produtos) {
+    const p = p0 as { grupos?: ({ linhas?: Record<string, unknown>[] } & Record<string, unknown>)[] } & Record<string, unknown>;
+    if (!p || typeof p !== "object") continue;
+    delete p.estoque_geral; delete p.estoque; delete p._desc_pct;
+    for (const g of (p.grupos || [])) {
+      if (g && typeof g === "object") delete g.estoque;
+      for (const l of (g.linhas || [])) { if (l && typeof l === "object") { delete l.sul; delete l.norte; delete l.sul0; delete l.norte0; } }
+    }
+  }
+}
+// Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno; aguardando NÃO) — para o representante autorizado
+// (representantes.ve_exclusivos=1) ver no portal. Só a diferença entre o catálogo completo e o público, sem preço nem estoque.
+export async function dadosExclusivosLoja(env: Env): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown }> {
+  const lista = (d: Record<string, unknown>) => {
+    const el = d.edicao_limitada as { produtos?: unknown[] } | undefined;
+    return [...(Array.isArray(d.produtos) ? (d.produtos as unknown[]) : []), ...(el && Array.isArray(el.produtos) ? el.produtos : [])] as { id?: string }[];
+  };
+  const publico = new Set(lista(await gerarDocSite(env, false)).map((p) => String(p.id)));
+  const cheio = await gerarDocSite(env, true);
+  const extras = lista(cheio).filter((p) => !publico.has(String(p.id)));
+  limparPrecosEstoque(extras);
+  return { produtos: extras, banco_cores: cheio.banco_cores, banco_tamanhos: cheio.banco_tamanhos };
+}
+
+export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
+  let dados: { produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
-    const doc = await gerarDocSite(env);
+    const doc = await gerarDocSite(env, interno);
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
@@ -3662,6 +4032,7 @@ export async function construirLojaHtml(env: Env, repPortal = false): Promise<st
       whatsapp = String(w?.valor || "").replace(/\D+/g, "");
     } catch { whatsapp = ""; }
     dados = { produtos: [...normais, ...limitada], banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
+    try { dados.vitrine = await vitrineDaLoja(env, doc as Record<string, unknown>, modeloDoRef); } catch { /* sem vitrine a loja usa o padrão */ }
     // 🔒 SEGURANÇA: preço e estoque NÃO vão no HTML público (qualquer visitante via as duas
     // regiões e o saldo no código-fonte). A estrutura (produtos/cores/tamanhos/seções/flags
     // _kit/_edicao_limitada) continua. O preço vem de /api/loja/precos e o estoque de
@@ -3682,8 +4053,8 @@ export async function construirLojaHtml(env: Env, repPortal = false): Promise<st
     dados.estoque = { atualizadoMs: 0, itens: {} };
   }
   const json = JSON.stringify(dados).split("<").join("\\u003c").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029");
-  let inject = `<script>window.__DADOS__=${json};</script>`;
-  if (repPortal) inject = `<script>window.__REP_PORTAL__=true;</script>` + inject;
+  let inject = `<script>window.__LOJA_BUILD__="${LOJA_BUILD}";window.__DADOS__=${json};</script>`;
+  if (repPortal) inject = `<script>window.__REP_PORTAL__=true;${interno ? "window.__INTERNO__=true;" : ""}</script>` + inject;
   return SITE_LOJA_HTML.includes("</head>") ? SITE_LOJA_HTML.replace("</head>", inject + "</head>") : inject + SITE_LOJA_HTML;
 }
 
@@ -3809,9 +4180,12 @@ integracao.get("/pedidos-para-erp", async (c) => {
   if (modo === "off") return c.json({ modo, pedidos: [] });
   // Pedido de REPRESENTANTE (tem vendedor) SEMPRE espera a aprovação da Big — mesmo no modo "on".
   // Pedido de cliente direto segue o modo (on = envia automático; teste = só liberados).
+  // Pedido do catálogo VENDA só vai ao Syntech depois de liberado (conferência completa na Expedição ou um administrador).
+  // Exceção que continua igual: a baixa de estoque (reposicao=1, sem representante) no modo automático.
   const filtroLiberado = modo === "on"
-    ? " AND (COALESCE(p.vendedor,'') = '' OR COALESCE(p.erp_liberado,0) = 1)"
+    ? " AND (COALESCE(p.erp_liberado,0) = 1 OR (COALESCE(p.reposicao,0) = 1 AND COALESCE(p.vendedor,'') = ''))"
     : " AND COALESCE(p.erp_liberado,0) = 1";
+  await marcarPedidosDeBaixa(c.env); // pedido do cliente de baixa segue marcado como "não é venda" (vai sem título)
   // REPOSIÇÃO: só entra na fila do Syntech quando o INTERRUPTOR estiver LIGADO (reposicao_syntech_ativo,
   // off por padrão). Os pedidos de reposição (canal='reposicao', cliente = Big Tricot) não passam pelo
   // filtroLiberado (não têm representante); a ponte grava com prazo 9 + forma 5.
@@ -3822,11 +4196,14 @@ integracao.get("/pedidos-para-erp", async (c) => {
   const { results: peds } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, cl.codigo_erp AS cod_cli,
             COALESCE(p.reposicao,0) AS reposicao,
-            (SELECT r.codigo_erp FROM representantes r
+            CASE WHEN EXISTS (SELECT 1 FROM representantes ri WHERE COALESCE(ri.interno,0)=1 AND LOWER(TRIM(ri.nome)) = LOWER(TRIM(COALESCE(p.vendedor,''))))
+                 THEN NULLIF(TRIM(COALESCE(cl.rep_codigo,'')),'')
+                 ELSE (SELECT r.codigo_erp FROM representantes r
               WHERE COALESCE(p.vendedor,'') <> '' AND COALESCE(r.codigo_erp,'') <> ''
-                AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) AS cod_guia
+                AND LOWER(TRIM(r.nome)) = LOWER(TRIM(p.vendedor)) LIMIT 1) END AS cod_guia
        FROM pedidos p LEFT JOIN clientes cl ON cl.id = p.cliente_id
       WHERE COALESCE(p.erp_sync_status,'pendente')='pendente'
+        AND COALESCE(p.idem,'') NOT LIKE 'sim:%'
         AND ( ((p.canal='loja_b2b' OR (p.canal='baixa' AND COALESCE(p.cliente_cnpj,'')<>''))${filtroLiberado})${canalRepo} )
       ORDER BY p.created_at LIMIT 20`
   ).all<{ id: string; cliente_nome: string | null; cliente_cnpj: string | null; valor_total: number | null; data_pedido: string | null; cod_cli: string | null; cod_guia: string | null; reposicao: number }>();
@@ -3838,7 +4215,8 @@ integracao.get("/pedidos-para-erp", async (c) => {
     ).bind(p.id).all<ItemLoja>();
     try {
       const itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
-      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
+      const deBaixa = await ehDocDeBaixa(c.env, p.cliente_cnpj); // sem representante = sem comissão
+      pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: deBaixa ? null : p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0, itens });
     } catch (e) {
       // Preço de peça não encontrado no Syntech: NÃO manda o pedido (nunca chuta). Fica pendente e avisa.
       erros.push({ id: p.id, cliente: p.cliente_nome, erro: (e as Error).message });
@@ -3971,8 +4349,9 @@ integracao.post("/loja-pedidos-status", async (c) => {
     // ENQUANTO ainda não entrou em produção (status aguardando_*). Se já foi produzido/explodido,
     // não mexe (não desfaz produção). Evita pedido fantasma em "Pedidos Syntech".
     if (cancelado && num) {
-      stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (SELECT id FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao'))").bind(num));
-      stmts.push(c.env.DB.prepare("DELETE FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(num));
+      const depois = "COALESCE(created_at,'') >= COALESCE((SELECT created_at FROM pedidos WHERE id=?),'9999')"; // número repetido: nunca apaga registro antigo
+      stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (SELECT id FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao') AND " + depois + ")").bind(num, id));
+      stmts.push(c.env.DB.prepare("DELETE FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao') AND " + depois).bind(num, id));
     }
   }
   if (stmts.length) await c.env.DB.batch(stmts);
@@ -4030,7 +4409,7 @@ integracao.post("/cliente-erp-erro", async (c) => {
 // A ponte espelha a tabela PRAZO do Syntech (formas de pagamento) pro nosso D1.
 integracao.post("/prazos", async (c) => {
   if (!tokenOk(c)) return c.json({ error: "nao_autorizado" }, 401);
-  const b = await c.req.json().catch(() => ({})) as { prazos?: { codigo?: unknown; descricao?: unknown }[] };
+  const b = await c.req.json().catch(() => ({})) as { prazos?: { codigo?: unknown; descricao?: unknown; juros?: unknown }[] };
   const lista = Array.isArray(b.prazos) ? b.prazos : [];
   if (!lista.length) return c.json({ ok: true, gravados: 0 });
   const stmts: D1PreparedStatement[] = [];
@@ -4038,32 +4417,159 @@ integracao.post("/prazos", async (c) => {
     const cod = String(p.codigo ?? "").trim();
     if (!cod) continue;
     stmts.push(c.env.DB.prepare(
-      "INSERT INTO erp_prazos (codigo, descricao, atualizado_em) VALUES (?, ?, datetime('now')) " +
-      "ON CONFLICT(codigo) DO UPDATE SET descricao=excluded.descricao, atualizado_em=datetime('now')"
-    ).bind(cod, String(p.descricao ?? "").trim() || null));
+      "INSERT INTO erp_prazos (codigo, descricao, juros, atualizado_em) VALUES (?, ?, ?, datetime('now')) " +
+      "ON CONFLICT(codigo) DO UPDATE SET descricao=excluded.descricao, juros=COALESCE(excluded.juros, erp_prazos.juros), atualizado_em=datetime('now')"
+    ).bind(cod, String(p.descricao ?? "").trim() || null, (p.juros == null || p.juros === "" || !Number.isFinite(Number(p.juros))) ? null : Number(p.juros)));
   }
   if (stmts.length) await c.env.DB.batch(stmts);
   return c.json({ ok: true, gravados: stmts.length });
 });
 
 // ── ADMIN (gestor): tela "Pedidos da Loja" ──────────────────────────────────
+// Ver a lista/os itens e liberar o envio: quem confere pedidos do catálogo (função marcada no Acessos) ou quem já podia.
+async function podeVerLoja(c: Parameters<typeof usuarioQueConfere>[0]): Promise<{ ok: true } | { erro: Response }> {
+  if (await usuarioQueConfere(c)) return { ok: true };
+  const g = await exigirFuncao(c, "relatorios"); return "erro" in g ? { erro: g.erro } : { ok: true };
+}
+const DEV = "FROM loja_pedido_devolucao d WHERE d.pedido_id=p.id";
 integracao.get("/loja-pedidos", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const modo = await modoEnvioLoja(c.env);
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, p.created_at,
             COALESCE(p.erp_sync_status,'pendente') AS erp_sync_status, COALESCE(p.erp_liberado,0) AS erp_liberado,
-            COALESCE(p.vendedor,'') AS vendedor,
+            COALESCE(p.vendedor,'') AS vendedor, COALESCE(p.data_entrega,'') AS data_entrega,
             p.erp_numero, p.erp_sync_erro, p.erp_status, p.erp_canc, p.erp_status_em,
             (SELECT COUNT(*) FROM pedido_itens WHERE pedido_id=p.id) AS itens,
-            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas
-       FROM pedidos p WHERE p.canal='loja_b2b' AND COALESCE(p.erp_sync_status,'')!='rascunho'
+            (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
+            (SELECT d.motivo ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_motivo,
+            (SELECT d.em ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_em,
+            (SELECT d.por ${DEV} AND d.encerrada_em IS NULL ORDER BY d.id DESC LIMIT 1) AS devolvido_por,
+            (SELECT d.motivo ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_motivo,
+            (SELECT d.pecas_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_pecas_antes,
+            (SELECT d.total_antes ${DEV} AND d.como='reenviado' ORDER BY d.id DESC LIMIT 1) AS ajuste_total_antes,
+            CASE WHEN COALESCE(p.idem,'') LIKE 'sim:%' THEN 1 ELSE 0 END AS teste,
+            p.producao_numero, p.producao_aprovada_em, COALESCE(p.reposicao,0) AS reposicao,
+            (SELECT COUNT(*) FROM pedido_lembretes l WHERE l.pedido_id=p.id AND l.situacao='pendente') AS lemb_pend,
+            (SELECT COUNT(*) FROM pedido_lembretes l WHERE l.pedido_id=p.id AND l.situacao='pendente' AND l.vence_em < datetime('now')) AS lemb_atras,
+            (SELECT x.id FROM pedidos x WHERE p.producao_numero IS NOT NULL AND COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=p.producao_numero AND x.status IN ('aguardando_aprovacao','aguardando_explosao') LIMIT 1) AS producao_id
+       FROM pedidos p WHERE p.canal='loja_b2b' AND (COALESCE(p.erp_sync_status,'')!='rascunho' OR ${sqlDevolvido("p.id")})
        ORDER BY p.created_at DESC LIMIT 200`
   ).all();
-  return c.json({ modo, pedidos: results });
+  // Situação REAL da produção (só leitura): aguardando início / iniciada / pausada + setor atual. A lista usa para cor e ordem.
+  const lista = (results || []) as Record<string, unknown>[];
+  const prodMap = await resumoProducaoLote(c.env, lista.map((r) => ({ id: String(r.id), producao_numero: (r.producao_numero as string) || null }))).catch(() => new Map());
+  const k = await capacidades(c);
+  const veValores = !k || k.cap.valores;
+  const pedidos = lista.map((r) => { const x = prodMap.get(String(r.id)); const b = x ? { ...r, prod_estado: x.estado, prod_setor: x.setor ? nomeSetor(x.setor) : "" } : r; return veValores ? b : { ...b, valor_total: null }; });
+  return c.json({ modo, pedidos, cap: k?.cap || null });
+});
+// MUDAR O REPRESENTANTE de um pedido do catálogo (só administrador). Se o pedido JÁ está no Syntech, a troca vale só no
+// nosso sistema (o GUIA/comissão enviado não muda). Se AINDA NÃO foi, ele irá ao Syntech com o novo representante (a tela avisa).
+// Pedido do cliente em conferência do representante e cancelado ficam de fora. Fica registrado quem trocou.
+integracao.get("/loja-representantes", async (c) => {
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.alterar_rep) return c.json({ error: "so_admin", msg: "Você não tem permissão para mudar o representante." }, 403);
+  const { results } = await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(ativo,1)=1 ORDER BY nome").all<{ id: string; nome: string }>();
+  return c.json({ representantes: results || [] });
+});
+integracao.post("/loja-pedidos/:id/representante", async (c) => {
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.alterar_rep) return c.json({ error: "so_admin", msg: "Você não tem permissão para mudar o representante." }, 403);
+  const u = kr.u;
+  const id = c.req.param("id");
+  const b = await c.req.json<{ rep_id?: string }>().catch(() => ({} as { rep_id?: string }));
+  const rep = b.rep_id ? await c.env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(ativo,1)=1").bind(String(b.rep_id)).first<{ id: string; nome: string }>() : null;
+  if (!rep) return c.json({ error: "rep_invalido", msg: "Escolha um representante ativo." }, 400);
+  const ped = await c.env.DB.prepare("SELECT COALESCE(vendedor,'') AS vendedor, COALESCE(erp_sync_status,'') AS sync, erp_numero FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ vendedor: string; sync: string; erp_numero: number | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (!["pendente", "erro", "producao", "enviado", "faturado"].includes(ped.sync)) return c.json({ error: "situacao", msg: "Nessa situação não dá para mudar o representante do pedido." }, 409);
+  const stmts = [
+    c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE id=? AND canal='loja_b2b'").bind(rep.nome, id),
+    c.env.DB.prepare("INSERT INTO loja_pedido_rep_troca (pedido_id, de, para, usuario) VALUES (?,?,?,?)").bind(id, ped.vendedor, rep.nome, u.id),
+  ];
+  // a cópia que já foi para a conferência ("Pedidos Syntech") acompanha o novo nome
+  if (ped.erp_numero != null) stmts.push(c.env.DB.prepare("UPDATE pedidos SET vendedor=? WHERE COALESCE(erp_integracao,0)=1 AND CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(vendedor,'')=?").bind(rep.nome, String(ped.erp_numero), ped.vendedor));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, vendedor: rep.nome });
+});
+// APROVAR: o pedido do catálogo entra em "Conferência e produção" com número próprio, SEM ir ao Syntech agora.
+integracao.post("/loja-pedidos/:id/aprovar-producao", async (c) => {
+  const quem = await usuarioQueConfere(c);
+  if (!quem) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para aprovar pedidos do catálogo." }, 403); // administrador ou função marcada
+  const id = c.req.param("id");
+  const p = await c.env.DB.prepare("SELECT COALESCE(erp_sync_status,'pendente') AS sync, COALESCE(idem,'') AS idem, cliente_cnpj, producao_numero, COALESCE(aprovado_erp_em,'') AS aprovado, COALESCE(reposicao,0) AS reposicao FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ sync: string; idem: string; cliente_cnpj: string | null; producao_numero: string | null; aprovado: string; reposicao: number }>();
+  if (!p) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (p.idem.startsWith("sim:")) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai para a produção." }, 409);
+  if (Number(p.reposicao) === 1 || (await ehDocDeBaixa(c.env, p.cliente_cnpj))) return c.json({ error: "baixa", msg: "Baixa de estoque não vai para a produção." }, 409);
+  const pode = !p.producao_numero && (p.sync === "pendente" || p.sync === "erro" || (p.sync === "enviado" && !p.aprovado.trim()));
+  if (!pode) return c.json({ error: "situacao", msg: p.producao_numero ? "Esse pedido já está na produção (" + p.producao_numero + ")." : "Nessa situação o pedido não pode ser aprovado." }, 409);
+  const numero = await proximoNumeroProducao(c.env);
+  const stmts = await stmtsProducaoDaLoja(c.env, id, numero);
+  if (!stmts) return c.json({ error: "sem_itens", msg: "O pedido está sem itens." }, 409);
+  // trava contra dois cliques: só um ganha o número
+  const r = await c.env.DB.prepare(
+    "UPDATE pedidos SET producao_numero=?, producao_aprovada_em=datetime('now'), aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')), erp_sync_erro=NULL, " +
+    "erp_liberado=CASE WHEN erp_sync_status='enviado' THEN erp_liberado ELSE 0 END, erp_sync_status=CASE WHEN erp_sync_status='enviado' THEN 'enviado' ELSE 'producao' END " +
+    "WHERE id=? AND canal='loja_b2b' AND producao_numero IS NULL AND COALESCE(erp_sync_status,'pendente') IN ('pendente','erro','enviado')"
+  ).bind(numero, id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ error: "situacao", msg: "Esse pedido mudou. Atualize a tela." }, 409);
+  await c.env.DB.batch(stmts);
+  await registrar(c.env, id, "aprovado_producao", "Aprovado para produção (" + numero + ")", quem.nome);
+  return c.json({ ok: true, numero });
+});
+// DEVOLVER AO REPRESENTANTE: só pedido com representante que ainda NÃO foi (nem está indo) ao Syntech.
+integracao.post("/loja-pedidos/:id/devolver", async (c) => {
+  const u = await usuarioQueConfere(c);
+  if (!u) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para devolver pedidos." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ motivo?: string }>().catch(() => ({} as { motivo?: string }));
+  const motivo = String(b.motivo || "").trim().slice(0, 400);
+  if (motivo.length < 3) return c.json({ error: "sem_motivo", msg: "Escreva o motivo da devolução." }, 400);
+  const ped = await c.env.DB.prepare(
+    `SELECT p.valor_total, (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=p.id) AS pecas,
+            EXISTS (SELECT 1 FROM representantes r WHERE COALESCE(r.ativo,1)=1 AND LOWER(TRIM(r.nome))=LOWER(TRIM(COALESCE(p.vendedor,'')))) AS tem_rep
+       FROM pedidos p WHERE p.id=? AND p.canal='loja_b2b'`
+  ).bind(id).first<{ valor_total: number | null; pecas: number; tem_rep: number }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (!Number(ped.tem_rep)) return c.json({ error: "sem_representante", msg: "Esse pedido não tem um representante ativo para receber a devolução." }, 409);
+  // troca atômica: só devolve se continuar fora do Syntech (se alguém liberou nesse meio tempo, não mexe)
+  const r = await c.env.DB.prepare(
+    "UPDATE pedidos SET erp_sync_status='rascunho', erp_liberado=0, loja_fase='em_espera', erp_sync_erro=NULL, reserva_iniciada_em=NULL, reserva_expira_em=NULL, reserva_expira_original=NULL, reserva_noturna=0, reserva_responsavel=NULL " +
+    "WHERE id=? AND canal='loja_b2b' AND erp_numero IS NULL AND COALESCE(aprovado_erp_em,'')='' AND ((COALESCE(erp_sync_status,'pendente')='pendente' AND COALESCE(erp_liberado,0)=0) OR erp_sync_status='erro')"
+  ).bind(id).run();
+  if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return c.json({ error: "ja_enviado", msg: "Esse pedido já foi liberado ou enviado ao Syntech e não pode mais ser devolvido." }, 409);
+  await c.env.DB.prepare("INSERT INTO loja_pedido_devolucao (pedido_id, motivo, por, total_antes, pecas_antes) VALUES (?,?,?,?,?)")
+    .bind(id, motivo, u.nome, Number(ped.valor_total) || 0, Number(ped.pecas) || 0).run();
+  return c.json({ ok: true });
+});
+// DESFAZER: o PCP traz o pedido de volta como estava (ex.: o representante não respondeu).
+integracao.post("/loja-pedidos/:id/desfazer-devolucao", async (c) => {
+  const u = await usuarioQueConfere(c);
+  if (!u) return c.json({ error: "sem_permissao", msg: "Você não tem permissão." }, 403);
+  const id = c.req.param("id");
+  if (!(await devolucaoAberta(c.env, id))) return c.json({ error: "nao_devolvido", msg: "Esse pedido não está devolvido." }, 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=0, loja_fase='enviado' WHERE id=? AND canal='loja_b2b' AND erp_sync_status='rascunho'").bind(id),
+    encerrarDevolucao(c.env, id, "desfeita"),
+  ]);
+  return c.json({ ok: true });
+});
+// DETALHE COMPLETO do pedido (janela da Central): abre em QUALQUER situação, só consulta — não muda nada.
+integracao.get("/loja-pedidos/:id/completo", async (c) => {
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  const d = await detalheCompleto(c.env, c.req.param("id"), k.cap);
+  if (!d) return c.json({ error: "nao_encontrado" }, 404);
+  return c.json(d);
 });
 integracao.get("/loja-pedidos/:id", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare(
     `SELECT id, cliente_nome, cliente_cnpj, valor_total, data_pedido, created_at,
@@ -4079,13 +4585,22 @@ integracao.get("/loja-pedidos/:id", async (c) => {
   return c.json({ pedido: ped, itens });
 });
 integracao.post("/loja-pedidos/:id/liberar", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const g = await podeVerLoja(c); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND COALESCE(idem,'') LIKE 'sim:%'").bind(id).first()) return c.json({ error: "teste", msg: "Pedido de teste do simulador não vai ao Syntech." }, 409);
+  const eu = await usuarioLogado(c.env, c);
+  const emProd = await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b' AND producao_numero IS NOT NULL").bind(id).first();
+  // pedido que está na produção vai ao Syntech sozinho (bipagem completa); fora disso, só um administrador força
+  if (emProd && !eu?.admin) return c.json({ error: "so_admin", msg: "Esse pedido vai ao Syntech quando todas as peças forem bipadas na Expedição." }, 403);
+  if (emProd) await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status IN ('producao','erro')").bind(id).run();
   await c.env.DB.prepare("UPDATE pedidos SET erp_liberado=1 WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'pendente')='pendente'").bind(id).run();
+  await registrar(c.env, id, "liberado", "Envio ao Syntech liberado", eu?.nome || null);
   return c.json({ ok: true });
 });
 integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const kr = await capacidades(c);
+  if (!kr) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!kr.cap.reenviar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para reenviar ao Syntech." }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ forcar?: boolean }>().catch(() => ({} as { forcar?: boolean }));
   if (b.forcar) {
@@ -4097,18 +4612,110 @@ integracao.post("/loja-pedidos/:id/reenviar", async (c) => {
     // volta pra 'pendente' (com liberado) pra ponte tentar de novo — só se deu erro.
     await c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', erp_liberado=1, erp_sync_erro=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status='erro'").bind(id).run();
   }
+  await registrar(c.env, id, "reenviado", b.forcar ? "Reenvio forçado ao Syntech" : "Novo envio ao Syntech solicitado", kr.u.nome);
   return c.json({ ok: true });
 });
-// Excluir UM pedido da loja (limpeza de testes). Apaga do NOSSO sistema — NÃO apaga do
-// Syntech (lá, se já entrou como orçamento, exclua por lá).
+// CANCELAR um pedido do catálogo. O pedido FICA no sistema como "Cancelado" (com quem, quando e o motivo) para poder ser aberto e consultado;
+// a reserva de estoque é solta. NÃO mexe no Syntech (lá, se já entrou como orçamento, exclua por lá). Pedido já na produção não cancela por aqui.
 integracao.delete("/loja-pedidos/:id", async (c) => {
-  const g = await exigirFuncao(c, "relatorios"); if ("erro" in g) return g.erro;
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.cancelar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para cancelar pedidos." }, 403);
   const id = c.req.param("id");
+  const b = await c.req.json<{ motivo?: string }>().catch(() => ({} as { motivo?: string }));
+  const motivo = String(b.motivo || "").trim().slice(0, 300);
+  const naFila = "SELECT id FROM pedidos WHERE COALESCE(erp_integracao,0)=1 AND numero_erp=(SELECT producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b')";
+  const prod = await c.env.DB.prepare("SELECT producao_numero AS n, COALESCE(erp_sync_status,'') AS sync, (SELECT status FROM pedidos x WHERE COALESCE(x.erp_integracao,0)=1 AND x.numero_erp=pedidos.producao_numero LIMIT 1) AS st FROM pedidos WHERE id=? AND canal='loja_b2b'")
+    .bind(id).first<{ n: string | null; sync: string; st: string | null }>().catch(() => null);
+  if (!prod) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (prod.sync === "cancelado") return c.json({ ok: true });
+  if (prod.sync === "faturado") return c.json({ error: "faturado", msg: "Pedido faturado não pode ser cancelado por aqui." }, 409);
+  if (prod.n && !["aguardando_aprovacao", "aguardando_explosao"].includes(String(prod.st || ""))) return c.json({ error: "em_producao", msg: "Esse pedido já entrou na produção (" + prod.n + ") e não pode ser cancelado por aqui." }, 409);
   await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id IN (" + naFila + ")").bind(id),
+    c.env.DB.prepare("DELETE FROM pedidos WHERE id IN (" + naFila + ")").bind(id),
     c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id), // solta a reserva de estoque
-    c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=? AND (SELECT canal FROM pedidos WHERE id=?)='loja_b2b'").bind(id, id),
-    c.env.DB.prepare("DELETE FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id),
+    c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='cancelado', erp_liberado=0, cancelado_em=datetime('now'), cancelado_por=?, cancelado_motivo=? WHERE id=? AND canal='loja_b2b'").bind(k.u.nome, motivo || null, id),
   ]);
+  await registrar(c.env, id, "cancelado", "Pedido cancelado" + (motivo ? ": " + motivo : ""), k.u.nome);
+  return c.json({ ok: true });
+});
+// ALTERAR A PREVISÃO DE ENTREGA do pedido do catálogo (e da cópia que está na conferência/produção). Fica no histórico (antes → depois).
+integracao.post("/loja-pedidos/:id/previsao", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.previsao) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para alterar a previsão de entrega." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ data?: string }>().catch(() => ({} as { data?: string }));
+  const data = String(b.data || "").trim();
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(data)) return c.json({ error: "data", msg: "Informe a data de entrega." }, 400);
+  const ped = await c.env.DB.prepare("SELECT data_entrega, producao_numero, COALESCE(erp_sync_status,'') AS sync FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ data_entrega: string | null; producao_numero: string | null; sync: string }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.sync === "cancelado" || ped.sync === "faturado") return c.json({ error: "situacao", msg: "Nessa situação a previsão não pode ser alterada." }, 409);
+  const st = [c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(data, id)];
+  if (ped.producao_numero) st.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE COALESCE(erp_integracao,0)=1 AND numero_erp=?").bind(data, ped.producao_numero));
+  await c.env.DB.batch(st);
+  await registrar(c.env, id, "previsao", "Previsão de entrega alterada", k.u.nome, ped.data_entrega || "—", data);
+  return c.json({ ok: true });
+});
+// CONDIÇÃO DE PAGAMENTO do pedido que NÃO veio do catálogo (sem forma escolhida): o PCP informa antes de aprovar. Não altera pedido que já tem forma.
+integracao.post("/loja-pedidos/:id/condicao", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.aprovar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para informar a condição de pagamento." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ texto?: string }>().catch(() => ({} as { texto?: string }));
+  const texto = String(b.texto || "").trim().slice(0, 80);
+  if (!texto) return c.json({ error: "texto", msg: "Informe a condição de pagamento." }, 400);
+  const ped = await c.env.DB.prepare("SELECT COALESCE(loja_forma_desc,'') AS forma, COALESCE(erp_sync_status,'') AS sync, producao_numero FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ forma: string; sync: string; producao_numero: string | null }>();
+  if (!ped) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  if (ped.forma.trim()) return c.json({ error: "ja_tem", msg: "Esse pedido já veio com a condição de pagamento escolhida na loja." }, 409);
+  if (ped.sync === "cancelado" || ped.sync === "faturado") return c.json({ error: "situacao", msg: "Nessa situação não dá para informar a condição." }, 409);
+  await c.env.DB.prepare("UPDATE pedidos SET loja_forma_desc=? WHERE id=? AND canal='loja_b2b'").bind(texto, id).run();
+  await registrar(c.env, id, "condicao", "Condição de pagamento informada", k.u.nome, "—", texto);
+  return c.json({ ok: true });
+});
+// LEMBRETES do pedido (nunca bloqueiam nada). Quem tem a função "gerenciar lembretes" cria, edita, conclui, reabre e cancela.
+const LEMB_PRIOR = ["baixa", "normal", "alta"];
+integracao.get("/loja-lembretes-usuarios", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  const { results } = await c.env.DB.prepare("SELECT nome FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 AND usuario <> 'setup' ORDER BY nome").all<{ nome: string }>();
+  return c.json({ usuarios: (results || []).map((r) => r.nome), eu: k.u.nome });
+});
+integracao.post("/loja-pedidos/:id/lembretes", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.lembretes) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para gerenciar lembretes." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }>().catch(() => ({} as Record<string, string>));
+  const titulo = String(b.titulo || "").trim().slice(0, 120);
+  const venceEm = String(b.vence_em || "").trim();
+  if (titulo.length < 2) return c.json({ error: "titulo", msg: "Escreva o título do lembrete." }, 400);
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$/.test(venceEm)) return c.json({ error: "data", msg: "Informe a data e a hora do lembrete." }, 400);
+  if (!(await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first())) return c.json({ error: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
+  const lid = crypto.randomUUID();
+  await c.env.DB.prepare("INSERT INTO pedido_lembretes (id, pedido_id, titulo, descricao, vence_em, responsavel, prioridade, criado_por) VALUES (?,?,?,?,?,?,?,?)")
+    .bind(lid, id, titulo, String(b.descricao || "").trim().slice(0, 500) || null, venceEm.length === 16 ? venceEm + ":00" : venceEm, String(b.responsavel || k.u.nome).trim(), LEMB_PRIOR.includes(String(b.prioridade)) ? String(b.prioridade) : "normal", k.u.nome).run();
+  return c.json({ ok: true, id: lid });
+});
+integracao.patch("/loja-lembretes/:lid", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.lembretes) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para gerenciar lembretes." }, 403);
+  const lid = c.req.param("lid");
+  const b = await c.req.json<{ acao?: string; titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }>().catch(() => ({} as Record<string, string>));
+  const l = await c.env.DB.prepare("SELECT id, situacao FROM pedido_lembretes WHERE id=?").bind(lid).first<{ id: string; situacao: string }>();
+  if (!l) return c.json({ error: "nao_encontrado", msg: "Lembrete não encontrado." }, 404);
+  if (b.acao === "concluir") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='concluido', concluido_em=datetime('now'), concluido_por=? WHERE id=?").bind(k.u.nome, lid).run();
+  else if (b.acao === "cancelar") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='cancelado', concluido_em=datetime('now'), concluido_por=? WHERE id=?").bind(k.u.nome, lid).run();
+  else if (b.acao === "reabrir") await c.env.DB.prepare("UPDATE pedido_lembretes SET situacao='pendente', concluido_em=NULL, concluido_por=NULL, avisado_em=NULL WHERE id=?").bind(lid).run();
+  else {
+    const venceEm = String(b.vence_em || "").trim();
+    if (venceEm && !/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?$/.test(venceEm)) return c.json({ error: "data", msg: "Data ou hora inválida." }, 400);
+    await c.env.DB.prepare("UPDATE pedido_lembretes SET titulo=COALESCE(NULLIF(?,''),titulo), descricao=COALESCE(?,descricao), vence_em=COALESCE(NULLIF(?,''),vence_em), responsavel=COALESCE(NULLIF(?,''),responsavel), prioridade=COALESCE(NULLIF(?,''),prioridade), avisado_em=CASE WHEN ? <> '' THEN NULL ELSE avisado_em END WHERE id=?")
+      .bind(String(b.titulo || "").trim().slice(0, 120), b.descricao == null ? null : String(b.descricao).slice(0, 500), venceEm.length === 16 ? venceEm + ":00" : venceEm, String(b.responsavel || "").trim(), LEMB_PRIOR.includes(String(b.prioridade)) ? String(b.prioridade) : "", venceEm, lid).run();
+  }
   return c.json({ ok: true });
 });
 // APROVAR manualmente um pedido da loja que ficou travado (ex.: o Syntech não devolveu a
@@ -4295,6 +4902,35 @@ integracao.get("/catalogo-preview", async (c) => {
 // A ponte manda os produtos (nome, preços, grupo, classe, cores, tamanhos). Read-only.
 // body: { itens: [{ ref, nome, unidade, classe, grupo, preco_atacado, preco_varejo,
 //   preco_atacado_promo, preco_varejo_promo, estoque_geral, inativo, cores:[...], tamanhos:[...] }] }
+// CONFERÊNCIA DE PRODUTOS (independe de data): a ponte manda TODOS os códigos que existem no Syntech; aqui comparamos
+// com o espelho (erp_produtos) e devolvemos os que FALTAM — a ponte então lê só esses e envia. Assim produto novo
+// chega mesmo se a data de alteração dele for vazia/antiga. Só LÊ e responde: não apaga nem altera nada
+// (códigos "fantasmas" — que estão aqui e já não existem no Syntech — só são contados e mostrados).
+integracao.post("/produtos-conferir", async (c) => {
+  const recebido = (c.req.header("X-Integracao-Token") || "").trim();
+  if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ codigos?: unknown[]; erro?: string; versao?: string }>().catch(() => ({} as { codigos?: unknown[]; erro?: string; versao?: string }));
+  const codigos = (Array.isArray(b.codigos) ? b.codigos : []).map((x) => String(x ?? "").trim()).filter(Boolean);
+  if (!codigos.length) return c.json({ error: "sem_codigos" }, 400);
+  const nossos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos").all<{ ref: string }>()).results || [];
+  const nossosSet = new Set(nossos.map((r) => String(r.ref || "").trim().toLowerCase()));
+  const deles = new Set(codigos.map((x) => x.toLowerCase()));
+  const faltando = codigos.filter((x) => !nossosSet.has(x.toLowerCase())).slice(0, 400);
+  const fantasmas = nossos.map((r) => String(r.ref || "").trim()).filter((r) => r && !deles.has(r.toLowerCase()));
+  // Produto APAGADO no Syntech: não some do banco (nada é excluído), mas é marcado INATIVO no espelho para sair do catálogo e da Gestão.
+  // Trava: só com poucos casos e com a lista do Syntech parecida com a nossa (uma leitura ruim nunca esconde tudo). Reversível: se
+  // o código voltar ao Syntech, a ponte o regrava com o estado de lá.
+  let inativados = 0;
+  if (fantasmas.length && fantasmas.length <= 20 && codigos.length >= nossos.length * 0.5) {
+    const brutos = nossos.map((r) => String(r.ref || "")).filter((r) => r.trim() && !deles.has(r.trim().toLowerCase()));
+    const res = await c.env.DB.batch(brutos.map((r) => c.env.DB.prepare("UPDATE erp_produtos SET inativo=1 WHERE ref=? AND COALESCE(inativo,0)=0").bind(r)));
+    inativados = res.reduce((a, x) => a + (x.meta?.changes ?? 0), 0);
+  }
+  const status = { quando: new Date().toISOString(), versao: String(b.versao || ""), total_syntech: codigos.length, total_nosso: nossos.length, faltando: faltando.slice(0, 50), n_faltando: faltando.length, fantasmas: fantasmas.slice(0, 20), n_fantasmas: fantasmas.length, inativados, erro: String(b.erro || "").slice(0, 200) };
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('ponte_produtos_conferencia', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(status)).run();
+  return c.json({ ok: true, faltando });
+});
+
 integracao.post("/produtos", async (c) => {
   const recebido = (c.req.header("X-Integracao-Token") || "").trim();
   if (!tokenPonteOk(c.env, recebido)) return c.json({ error: "nao_autorizado" }, 401);
@@ -4306,6 +4942,7 @@ integracao.post("/produtos", async (c) => {
     desconto_pct?: number | string;
     estoque_geral?: number | string; inativo?: number | string | boolean;
     cores?: unknown; tamanhos?: unknown; data_alt_reg?: string;
+    composicao?: string; tipo_composicao?: string; fios?: unknown; tem_compos?: number | boolean;
   };
   const b = await c.req.json<{ itens?: ProdIn[] }>().catch(() => ({} as { itens?: ProdIn[] }));
   const itens: ProdIn[] = Array.isArray(b.itens) ? b.itens : [];
@@ -4331,8 +4968,37 @@ integracao.post("/produtos", async (c) => {
       str(it.data_alt_reg)
     )
   );
+  // Composição/fio vindos do Syntech (ponte nova): só grava quando a ponte avisa (tem_compos) — ponte antiga não apaga nada.
+  for (const it of itens) {
+    if (!str(it.ref) || !it.tem_compos) continue;
+    const fios = Array.isArray(it.fios) ? it.fios : [];
+    stmts.push(c.env.DB.prepare("UPDATE erp_produtos SET composicao=?, composicao_tipo=?, fios=?, compos_em=datetime('now') WHERE ref=?")
+      .bind(str(it.composicao), str(it.tipo_composicao), JSON.stringify(fios), str(it.ref)));
+  }
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, n: stmts.length });
+});
+
+// RESUMO da composição/fio que a ponte trouxe do Syntech (SÓ LEITURA): quantos produtos têm, quais composições existem,
+// quais fios (código/nome) e a lista dos que ainda estão sem composição. Base do filtro "sem composição".
+integracao.get("/composicao-resumo", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["catalogo", "produtos", "comercial", "pedidos", "atendimento"]); if ("erro" in g) return g.erro;
+  const db = c.env.DB;
+  const um = async (sql: string) => (await db.prepare(sql).first<Record<string, number | string | null>>().catch(() => null)) || {};
+  const tot = await um("SELECT COUNT(*) AS n, SUM(CASE WHEN COALESCE(composicao,'')<>'' THEN 1 ELSE 0 END) AS com, SUM(CASE WHEN compos_em IS NOT NULL THEN 1 ELSE 0 END) AS lidos, MAX(compos_em) AS ultima FROM erp_produtos WHERE COALESCE(inativo,0)=0");
+  const { results: dist } = await db.prepare("SELECT composicao, COUNT(*) AS n FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')<>'' GROUP BY composicao ORDER BY n DESC LIMIT 40").all().catch(() => ({ results: [] }));
+  const { results: fioRows } = await db.prepare("SELECT fios FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(fios,'') NOT IN ('','[]')").all<{ fios: string }>().catch(() => ({ results: [] as { fios: string }[] }));
+  const fiosMap = new Map<string, { cod: string; nome: string; n: number; percs: Set<number> }>();
+  for (const r of fioRows || []) {
+    let arr: { cod?: string; nome?: string; perc?: number }[] = [];
+    try { arr = JSON.parse(r.fios); } catch { /* ignora */ }
+    for (const f of arr) { const k = String(f.cod || "") + "|" + String(f.nome || ""); const e = fiosMap.get(k) || { cod: String(f.cod || ""), nome: String(f.nome || ""), n: 0, percs: new Set<number>() }; e.n++; e.percs.add(Number(f.perc) || 0); fiosMap.set(k, e); }
+  }
+  const { results: sem } = await db.prepare("SELECT ref, nome, grupo, CASE WHEN compos_em IS NULL THEN 0 ELSE 1 END AS lido FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')='' ORDER BY grupo, ref LIMIT 60").all().catch(() => ({ results: [] }));
+  const { results: semPorGrupo } = await db.prepare("SELECT COALESCE(grupo,'') AS grupo, COUNT(*) AS n FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND COALESCE(composicao,'')='' GROUP BY grupo ORDER BY n DESC").all().catch(() => ({ results: [] }));
+  return c.json({ ativos: tot.n || 0, com_composicao: tot.com || 0, ja_lidos_da_ponte: tot.lidos || 0, ultima_leitura: tot.ultima || null,
+    composicoes: dist, fios: [...fiosMap.values()].map((e) => ({ cod: e.cod, nome: e.nome, produtos: e.n, percentuais: [...e.percs] })),
+    sem_composicao_por_grupo: semPorGrupo, sem_composicao_amostra: sem });
 });
 
 // LÊ o catálogo (pra exibir). Junta o saldo total (erp_estoque) e a base das fotos.
@@ -4362,6 +5028,7 @@ integracao.get("/produtos", async (c) => {
 integracao.post("/pendentes/:id/recusar", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM pedidos WHERE id=? AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(id).first()) await stmtVoltaParaAprovacao(c.env, id).run();
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ? AND (SELECT COALESCE(erp_integracao,0) FROM pedidos WHERE id = ?) = 1").bind(id, id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id = ? AND COALESCE(erp_integracao,0) = 1 AND status IN ('aguardando_aprovacao','aguardando_explosao')").bind(id),

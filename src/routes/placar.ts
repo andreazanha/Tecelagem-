@@ -59,7 +59,9 @@ placar.get("/", async (c) => {
   const dataExpr = "COALESCE(NULLIF(p.data_pedido,''), date(p.created_at))";
   const base =
     `FROM pedido_itens i JOIN pedidos p ON p.id = i.pedido_id ` +
-    `WHERE i.qtd > 0 AND ${dataExpr} >= ? AND ${dataExpr} <= ?`;
+    `WHERE i.qtd > 0 AND ${dataExpr} >= ? AND ${dataExpr} <= ? ` +
+    // pedido de baixa de estoque (cliente interno) não é venda
+    `AND NOT (COALESCE(p.canal,'') = 'loja_b2b' AND (COALESCE(p.reposicao,0) = 1 OR COALESCE(p.idem,'') LIKE 'sim:%'))`;
 
   const resumo = await c.env.DB.prepare(
     `SELECT SUM(i.qtd * i.valor_unit) AS vendido, SUM(i.qtd) AS pecas, COUNT(DISTINCT p.id) AS pedidos ${base}`

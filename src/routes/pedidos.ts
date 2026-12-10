@@ -1,8 +1,14 @@
+import { liberarNaExpedicao } from "../loja-producao";
+import { consumoDosKits, tipoPeca } from "../loja-estoque";
+import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
+import { registrar } from "../pedido-historico";
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
 import { parsePedido } from "../parser";
-import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, permissoesDoUsuario } from "../permissoes";
+import { conferirSenha, ehHash } from "../senha-hash";
+import { loginBloqueado, loginRegistrarFalha, loginLimpar } from "./loja";
 import { usuarioLogado } from "../sessao";
 
 // Funções que podem conferir/bipar a expedição: o operador da Expedição, quem
@@ -14,13 +20,18 @@ import {
   ehKit,
   agrupar,
   juntarCapaAlmofadaBlocos,
-  romaneioTassel,
+  conferirItens,
+  romaneioTassel, tabelaDeTasseis,
   norm,
+  resolverModelo,
   type ItemBase,
   type Catalogo,
 } from "../classificar";
-import { gerarPdfParte, gerarPdfCliente, mergePdfs, gerarRomaneioTassel, type PedidoInfo } from "../pdf";
-import { fotosProdutoDoPedido } from "../catalogo-fotos";
+import { carregarComposicoes, formatarComposicao } from "../composicao";
+import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
+import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
+import { gerarDocSite } from "./integracao";
+import { capacidades } from "../central-perm";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
 import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
@@ -43,7 +54,7 @@ function enderecoLinha(
   const rua = [cli.endereco, cli.numero].map((s) => (s || "").trim()).filter(Boolean).join(", ");
   return [rua, (cli.complemento || "").trim(), (cli.bairro || "").trim()].filter(Boolean).join(" - ");
 }
-async function catalogos(env: Env): Promise<Catalogo> {
+export async function catalogos(env: Env): Promise<Catalogo> {
   // Os 12 modelos base da Parte 1 entram sempre; o catálogo do banco (tela de Cadastros)
   // sobrescreve parte/composição/código. O código (ref) permite casar o modelo pela grade.
   const m = await env.DB.prepare(
@@ -56,7 +67,7 @@ async function catalogos(env: Env): Promise<Catalogo> {
     tassel_peseira: number | null;
     tassel_almofada: number | null;
   }>();
-  return criarCatalogo(m.results);
+  return criarCatalogo(m.results, await carregarComposicoes(env));
 }
 
 // Tabela de valores de tassel → `${COR}|${TAM}` -> valor (mão de obra por tassel).
@@ -66,9 +77,7 @@ async function tabelaTassel(env: Env): Promise<Record<string, number>> {
     tamanho: string;
     valor: number;
   }>();
-  const m: Record<string, number> = {};
-  for (const r of results) m[`${(r.cor || "").trim().toUpperCase()}|${(r.tamanho || "").trim().toUpperCase()}`] = Number(r.valor) || 0;
-  return m;
+  return tabelaDeTasseis(results);
 }
 
 // Cores cadastradas → mapa NOME(maiúsculo) -> { hex, foto } para a bolinha de cor do PDF.
@@ -412,7 +421,7 @@ pedidos.get("/", async (c) => {
             (SELECT COUNT(*)             FROM pedido_itens i WHERE i.pedido_id = p.id) AS itens,
             (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens i WHERE i.pedido_id = p.id) AS pecas
        FROM pedidos p
-      WHERE COALESCE(p.status, '') NOT IN ('aguardando_aprovacao', 'aguardando_explosao')
+      WHERE COALESCE(p.status, '') NOT IN ('aguardando_aprovacao', 'aguardando_explosao', 'excluido')
    ORDER BY p.created_at DESC`
   ).all();
   return c.json(results);
@@ -456,13 +465,14 @@ pedidos.post("/:id/codigo-terceiro", async (c) => {
 
 // Etiquetas de um ou mais pedidos (para impressão em A4): uma linha por item de
 // PRODUÇÃO (pronta-entrega/estoque fica de fora — kit=1). Cada item vale `qtd`
-// etiquetas (o front expande por peça). Composição vem do cadastro do modelo.
+// etiquetas (o front expande por peça). Composição: a do Syntech pelo CÓDIGO (mesma regra da ficha de
+// produção); só sem código no Syntech vale a do cadastro do modelo. Nunca se supõe um fio.
 pedidos.get("/etiquetas", async (c) => {
   const ids = (c.req.query("ids") || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!ids.length) return c.json([]);
   const ph = ids.map(() => "?").join(",");
   const { results } = await c.env.DB.prepare(
-    `SELECT i.pedido_id AS pedido_id, p.numero_erp AS pedido, p.cliente_nome AS cliente,
+    `SELECT i.pedido_id AS pedido_id, p.numero_erp AS pedido, p.cliente_nome AS cliente, p.cliente_cnpj AS doc,
             i.produto AS modelo, i.tamanho, i.cor_grade AS cor, i.qtd, m.composicao AS composicao,
             i.ref AS ref, COALESCE(i.kit, 0) AS kit
        FROM pedido_itens i
@@ -470,8 +480,16 @@ pedidos.get("/etiquetas", async (c) => {
        LEFT JOIN modelos m ON m.nome = i.produto
       WHERE i.pedido_id IN (${ph}) AND i.qtd > 0
       ORDER BY COALESCE(i.kit,0), p.numero_erp, i.produto, i.tamanho, i.cor_grade`
-  ).bind(...ids).all();
-  return c.json(results);
+  ).bind(...ids).all<{ ref: string | null; composicao: string | null }>();
+  const doSyntech = new Map<string, string>();
+  for (const r of await carregarComposicoes(c.env)) if (r.composicao) doSyntech.set(String(r.ref || "").trim().toUpperCase(), r.composicao);
+  const kitsRec = await consumoDosKits(c.env);
+  return c.json(results.map((r) => {
+    const syn = doSyntech.get(String(r.ref || "").trim().toUpperCase());
+    // KT/ED SEM receita de kit é peça AVULSA do estoque (ex.: ED1058-P): etiqueta com o nome do produto, nunca "Kit …"
+    const kit = (r as unknown as { kit?: number }).kit && ehKtEd(r.ref) && !temReceita(kitsRec, r.ref) ? 0 : (r as unknown as { kit?: number }).kit;
+    return { ...r, kit, composicao: formatarComposicao(syn ?? r.composicao) || null };
+  }));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -483,20 +501,20 @@ pedidos.get("/etiquetas", async (c) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
+// Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
 function pcTipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
+  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
   if (!m) return "Peça";
   const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
   const W = cm(m[1]), H = cm(m[2]);
   if (W <= 60 && H <= 60) return "Almofada";
-  if (W <= 75) return "Peseira";
-  return "Manta";
+  return W <= 100 ? "Peseira" : "Manta";
 }
 function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim(); }
 function pcKitNome(produto: string): string {
   const p = (produto || "").replace(/^\s*KIT\s+/i, "").trim();
   const nome = (p.match(/^([^\s+]+)/)?.[1] || p);
-  return "Kit " + nome.toLowerCase().replace(/\b\p{L}/gu, (ch) => ch.toUpperCase());
+  return "Kit " + nome.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
 }
 // Peças de um kit = 1 principal (peseira/manta) + N almofadas/capas ("+2-55X35").
 function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; tamanho: string }[] {
@@ -512,32 +530,57 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: pcFmt(mainSize) }];
 }
 
+// Peças de um kit pela receita do Syntech (capa, peseira, almofada…), com a medida de cada uma.
+async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string }[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
+  ).bind(kitRef).all<{ q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
+  const out: { tipo: string; tamanho: string }[] = [];
+  for (const r of results || []) {
+    const t = tipoPeca(r.nome || "");
+    const tipo = t === "outro" ? "Peça" : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
+    let medida = String(r.tam || "").trim();
+    try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
+    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
+  }
+  // Ordem fixa dos códigos do kit: a peça PRINCIPAL (peseira/manta) vem primeiro, depois almofadas/capas — a mesma ordem das
+  // etiquetas já impressas e coladas. NÃO mudar sem refazer as etiquetas (o código de cada peça depende desta ordem).
+  const principal = (t: string) => (t === "Peseira" || t === "Manta" ? 0 : 1);
+  out.sort((x, y) => principal(x.tipo) - principal(y.tipo));
+  return out;
+}
+
 type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
 
 // Monta as unidades do pedido para a bipagem (gera uma vez, serve às duas fases):
 //  • SEPARAÇÃO bipa o que SAI DO ESTOQUE: o KIT inteiro (1 unidade) + cada AVULSA.
 //  • EXPEDIÇÃO bipa cada PEÇA física (kit explodido em peseira/almofadas + avulsas).
 // Kit → 1 'kit' (separação) + N 'peca' (expedição). Avulsa → 1 'peca' (as duas fases).
-async function unidadesEsperadas(env: Env, pedidoId: string) {
+export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverride?: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }[]) {
   const ped = await env.DB.prepare(
     "SELECT id, numero_erp, cliente_nome FROM pedidos WHERE id = ?"
   ).bind(pedidoId).first<{ id: string; numero_erp: string | null; cliente_nome: string | null }>();
   if (!ped) return null;
-  const { results } = await env.DB.prepare(
+  const results = itensOverride || (await env.DB.prepare(
     `SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit
        FROM pedido_itens WHERE pedido_id = ? AND qtd > 0
       ORDER BY COALESCE(kit,0), produto, tamanho, cor_grade`
-  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>();
+  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>()).results;
   const unidades: Unidade[] = [];
   let kitN = 0;
+  const kits = await consumoDosKits(env);
   for (const it of results) {
     const q = Math.max(0, Math.trunc(Number(it.qtd) || 0));
-    if (it.kit) {
+    const daReceita = temReceita(kits, it.ref) ? await pecasDaReceita(env, String(it.ref)) : [];
+    // kit = tem receita no Syntech; sem receita, KT/ED é peça avulsa do estoque (uma etiqueta do começo ao fim)
+    if (daReceita.length || (it.kit && !ehKtEd(it.ref))) {
       const nome = pcKitNome(it.produto);
+      const pecas = daReceita.length ? daReceita : pcKitPecas(it.produto, it.tamanho);
+      const medida = daReceita.length ? daReceita.map((x) => x.tamanho).filter((v, i, a) => a.indexOf(v) === i).join(" + ") : pcFmt((it.tamanho || "").trim());
       for (let k = 0; k < q; k++) {
         kitN++;
-        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo: "Kit" });
-        for (const pc of pcKitPecas(it.produto, it.tamanho))
+        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit" });
+        for (const pc of pecas)
           unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
       }
     } else {
@@ -571,7 +614,7 @@ async function progresso(env: Env, pedidoId: string, fase: string) {
   return { total, bipados, completo: total > 0 && bipados >= total };
 }
 // Garante que os códigos do pedido já existem (gera na 1ª vez). Idempotente.
-async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
+export async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<boolean> {
   const atual = await env.DB.prepare(
     "SELECT COUNT(*) AS n, SUM(CASE WHEN bipado_em IS NOT NULL OR separado_em IS NOT NULL THEN 1 ELSE 0 END) AS usados FROM peca_codigo WHERE pedido_id = ?"
   ).bind(id).first<{ n: number; usados: number }>();
@@ -584,7 +627,9 @@ async function garantirCodigos(env: Env, id: string, regerar: boolean): Promise<
   if (n > 0) return true;
   const exp = await unidadesEsperadas(env, id);
   if (!exp) return false;
-  const pref = String(exp.ped.numero_erp || exp.ped.id.slice(0, 6));
+  let pref = String(exp.ped.numero_erp || exp.ped.id.slice(0, 6));
+  // número repetido (o Syntech pode reusar): se esse prefixo já é de outro pedido, usa um prefixo próprio
+  if (await env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE pedido_id<>? AND codigo IN (?, ?) LIMIT 1").bind(id, pref + "-001", pref + "-K1").first()) pref = pref + "." + id.slice(0, 4).toUpperCase();
   let pecaSeq = 0;
   const stmts = exp.unidades.map((unit, i) => {
     const seq = i + 1;
@@ -609,18 +654,29 @@ pedidos.get("/:id/conferencia", async (c) => {
   if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
   const e = colEstado(fase);
   const { results: cods } = await c.env.DB.prepare(
-    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, ${e.em} AS marcado_em, ${e.por} AS marcado_por
+    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
        FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} ORDER BY seq`
   ).bind(id).all<Record<string, unknown>>();
   const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
-  const pecas = cods.map((r) => ({ ...r, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por }));
+  const kits = await consumoDosKits(c.env);
+  const separados = new Set(((await c.env.DB.prepare("SELECT grupo FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND separado_em IS NOT NULL").bind(id).all<{ grupo: number }>()).results || []).map((x) => x.grupo));
+  const pecas = cods.map((r) => {
+    const grupo = r.grupo as number | null;
+    const doKit = r.nivel === "peca" && grupo != null;
+    const estoque = doKit ? temReceita(kits, r.ref as string) : saiDoEstoque(kits, r as unknown as { nivel: string; grupo: number | null; ref: string | null }, ped?.numero_erp || null);
+    return { ...r, etiqueta: r.etiqueta ? "BT" + String(r.etiqueta).padStart(6, "0") : null, estoque, kit_separado: doKit ? separados.has(grupo as number) : true, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por };
+  });
   return c.json({
+    exige_etiqueta: await exigeEtiqueta(c.env),
+    exige_bipagem: await exigeBipagemSeparacao(c.env),
     pedido_id: id, fase, numero_erp: ped?.numero_erp || null, cliente: ped?.cliente_nome || null,
     total: pecas.length, bipados: pecas.filter((p) => p.bipado).length, pecas,
   });
 });
 
 // Bipa um código numa FASE: valida pedido, nível (kit×peça) e repetição.
+// Conferência avançou: se TODAS as peças foram bipadas, o pedido do catálogo é liberado para a ponte enviar ao Syntech.
+const aoBipar = async (env: Env, id: string) => { try { await liberarNaExpedicao(env, id); } catch (e) { console.log("liberar na expedição:", (e as Error)?.message); } };
 pedidos.post("/:id/conferencia-bipar", async (c) => {
   const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
@@ -630,28 +686,41 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   if (!codigo) return c.json({ status: "vazio", ...(await progresso(c.env, id, fase)) }, 400);
   const u = await usuarioLogado(c.env, c);
   const e = colEstado(fase);
+  const etiqueta = numeroEtiqueta(codigo);
+  if (etiqueta != null) {
+    await garantirCodigos(c.env, id, false);
+    const r = await biparEtiqueta(c.env, id, etiqueta, fase, u?.nome || null);
+    if (r.status === "ok") await aoBipar(c.env, id);
+    return c.json({ status: r.status === "erro" ? "etiqueta_errada" : r.status, dica: r.dica, peca: r.peca, ...(await progresso(c.env, id, fase)) });
+  }
+  const exige = await exigeEtiqueta(c.env);
+  const kits = await consumoDosKits(c.env);
+  const numeroPed = (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null;
+  // Com a exigência ligada: o que sai do estoque só entra pela etiqueta; peça de kit só depois de o kit ser separado.
+  const barrado = async (x: { nivel: string; grupo: number | null; ref: string | null }, peloRef: boolean): Promise<string | null> => {
+    if (!exige) return null;
+    if (saiDoEstoque(kits, x, numeroPed)) return fase === "separacao" ? "Bipe a etiqueta do estoque (começa com BT) deste produto." : "Bipe a mesma etiqueta (BT) que foi separada.";
+    if (fase === "expedicao" && x.nivel === "peca" && x.grupo != null && temReceita(kits, x.ref)) {
+      if (peloRef) return "Para peça de kit, bipe a etiqueta individual da peça.";
+      const k = await c.env.DB.prepare("SELECT separado_em FROM peca_codigo WHERE pedido_id=? AND nivel='kit' AND grupo=?").bind(id, x.grupo).first<{ separado_em: string | null }>();
+      if (!k?.separado_em) return "Este kit ainda não foi separado. Separe com a etiqueta do estoque antes.";
+    }
+    return null;
+  };
   const row = await c.env.DB.prepare(
     `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
   ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; marcado_em: string | null }>();
   if (!row) {
-    // Não é um código ÚNICO de peça. Tenta casar pelo CÓDIGO DO PRODUTO (ref) da etiqueta:
-    // marca a 1ª peça AINDA não bipada desse ref, neste pedido e nesta fase. É o fluxo do André —
-    // a etiqueta de produto (ref) é impressa quando o pedido entra e bipada na expedição.
-    const refRow = await c.env.DB.prepare(
-      `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo
-         FROM peca_codigo
-        WHERE pedido_id = ? AND ${filtroFase(fase)} AND ${e.em} IS NULL AND upper(trim(ref)) = upper(trim(?))
-        ORDER BY seq LIMIT 1`
-    ).bind(id, codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null }>();
-    if (refRow) {
-      await c.env.DB.prepare(`UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`).bind(u?.nome || null, refRow.codigo).run();
-      return c.json({ status: "ok", peca: { ...refRow, marcado_em: null, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
-    }
-    // Tem peça desse ref neste pedido/fase, mas TODAS já foram bipadas → já contou tudo.
+    // NÃO é um código ÚNICO de peça (C…-013) nem etiqueta BT: código de PRODUTO (MA1076-2, KT…, ED…) NUNCA marca nada —
+    // a mesma etiqueta serve para várias peças e poderia ser bipada várias vezes. Regra do André.
     const temRef = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} AND upper(trim(ref)) = upper(trim(?))`
+      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ? AND upper(trim(ref)) = upper(trim(?))`
     ).bind(id, codigo).first<{ n: number }>();
-    if (Number(temRef?.n || 0) > 0) return c.json({ status: "ja_bipada", codigo, ...(await progresso(c.env, id, fase)) });
+    if (Number(temRef?.n || 0) > 0) {
+      const dica = `Esta etiqueta (${codigo}) não tem o código único da peça. Nada foi marcado. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: ${id ? ((await c.env.DB.prepare("SELECT codigo FROM peca_codigo WHERE pedido_id=? ORDER BY seq LIMIT 1").bind(id).first<{ codigo: string }>())?.codigo || "C1010-013") : "C1010-013"}).`;
+      await registrar(c.env, id, "bipagem_recusada", `Recusado ${codigo} (${fase}): código de produto, sem código único — por ${u?.nome || "—"}`, u?.nome || null);
+      return c.json({ status: "sem_codigo_unico", dica, codigo, ...(await progresso(c.env, id, fase)) });
+    }
     // Esse ref existe, mas em OUTRO pedido?
     const outro = await c.env.DB.prepare(
       `SELECT 1 AS x FROM peca_codigo WHERE pedido_id <> ? AND upper(trim(ref)) = upper(trim(?)) LIMIT 1`
@@ -666,10 +735,23 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
       : "Esse é o código do KIT. Na expedição, bipe as PEÇAS de dentro.";
     return c.json({ status: "nivel_errado", peca: row, dica, ...(await progresso(c.env, id, fase)) });
   }
-  if (row.marcado_em) return c.json({ status: "ja_bipada", peca: row, ...(await progresso(c.env, id, fase)) });
-  await c.env.DB.prepare(
-    `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ?`
+  if (row.marcado_em) {
+    const q = await c.env.DB.prepare(`SELECT ${e.por} AS por, ${e.em} AS em FROM peca_codigo WHERE codigo = ?`).bind(codigo).first<{ por: string | null; em: string | null }>();
+    await registrar(c.env, id, "bipagem_repetida", `Tentativa repetida de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
+    return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
+  }
+  const porque = await barrado(row, false);
+  if (porque) return c.json({ status: "etiqueta_errada", dica: porque, peca: row, ...(await progresso(c.env, id, fase)) });
+  // ATÔMICO: só marca se ainda NÃO estava marcada; duas bipagens simultâneas do mesmo código nunca marcam duas vezes.
+  const marca = await c.env.DB.prepare(
+    `UPDATE peca_codigo SET ${e.em} = datetime('now'), ${e.por} = ? WHERE codigo = ? AND ${e.em} IS NULL`
   ).bind(u?.nome || null, codigo).run();
+  if (!Number(marca.meta?.changes)) {
+    const q = await c.env.DB.prepare(`SELECT ${e.por} AS por, ${e.em} AS em FROM peca_codigo WHERE codigo = ?`).bind(codigo).first<{ por: string | null; em: string | null }>();
+    await registrar(c.env, id, "bipagem_repetida", `Bipagem simultânea de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
+    return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
+  }
+  await aoBipar(c.env, id);
   return c.json({ status: "ok", peca: { ...row, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
 });
 
@@ -681,10 +763,68 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
   const codigo = (b.codigo || "").trim();
   const fase = faseConf(b.fase);
   const e = colEstado(fase);
+  if (fase === "separacao") {
+    const x = await c.env.DB.prepare("SELECT nivel, grupo, etiqueta, bipado_em FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(codigo, id).first<{ nivel: string; grupo: number | null; etiqueta: number | null; bipado_em: string | null }>();
+    const saiu = x && x.etiqueta && (x.nivel === "kit"
+      ? await c.env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND grupo=? AND bipado_em IS NOT NULL LIMIT 1").bind(id, x.grupo).first()
+      : x.bipado_em);
+    if (saiu) return c.json({ ok: false, msg: "Já conferido na Expedição. Desfaça lá primeiro.", ...(await progresso(c.env, id, fase)) });
+  }
   await c.env.DB.prepare(
-    `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL WHERE codigo = ? AND pedido_id = ?`
+    `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL${fase === "separacao" ? ", etiqueta = NULL" : ""} WHERE codigo = ? AND pedido_id = ?`
   ).bind(codigo, id).run();
   return c.json({ ok: true, ...(await progresso(c.env, id, fase)) });
+});
+
+// PERÍODO DE IMPLANTAÇÃO: bipagem da Separação pode ser desligada (só administrador, vale para todos). Padrão: LIGADA.
+const CHAVE_BIP_SEP = "separacao_exige_bipagem";
+async function exigeBipagemSeparacao(env: Env): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(CHAVE_BIP_SEP).first<{ valor: string | null }>().catch(() => null);
+  return String(r?.valor ?? "1") !== "0";
+}
+pedidos.post("/exige-bipagem", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode mudar isso." }, 403);
+  const b = await c.req.json<{ ligado?: boolean }>().catch(() => ({} as { ligado?: boolean }));
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?,?,datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_BIP_SEP, b.ligado ? "1" : "0").run();
+  return c.json({ ok: true, exige_bipagem: !!b.ligado });
+});
+// Com a bipagem desligada: marca TODAS as peças da Separação como separadas pelo mesmo caminho da bipagem (separado_em/separado_por),
+// sem etiqueta BT (igual à bipagem com "exigir etiqueta" desligado) e guarda a auditoria "liberado sem bipar".
+pedidos.post("/:id/conferencia-liberar-sem-bipar", async (c) => {
+  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  if (await exigeBipagemSeparacao(c.env)) return c.json({ ok: false, error: "bipagem_obrigatoria", msg: "A bipagem da Separação está ligada. Bipe as peças." }, 409);
+  await garantirCodigos(c.env, id, false);
+  const u = await usuarioLogado(c.env, c);
+  const quem = u?.nome || null;
+  const pend = ((await c.env.DB.prepare(`SELECT codigo FROM peca_codigo WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL ORDER BY seq`).bind(id).all<{ codigo: string }>()).results) || [];
+  if (pend.length) {
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE peca_codigo SET separado_em=datetime('now'), separado_por=? WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL`).bind((quem || "—") + " (liberado sem bipar)", id),
+      c.env.DB.prepare("INSERT INTO separacao_sem_bipar (pedido_id, numero, usuario, pecas, codigos) VALUES (?,?,?,?,?)").bind(id, (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null, quem, pend.length, JSON.stringify(pend.map((x) => x.codigo))),
+    ]);
+    await registrar(c.env, id, "separacao_sem_bipar", `Separação liberada sem bipagem por ${quem || "—"} (${pend.length} peça(s))`, quem);
+  }
+  await aoBipar(c.env, id);
+  return c.json({ ok: true, liberadas: pend.length, ...(await progresso(c.env, id, "separacao")) });
+});
+
+// Ligar/desligar "só sai do estoque com a etiqueta" (só administrador).
+pedidos.post("/exige-etiqueta", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode mudar isso." }, 403);
+  const b = await c.req.json<{ ligado?: boolean }>().catch(() => ({} as { ligado?: boolean }));
+  await gravarExigeEtiqueta(c.env, !!b.ligado);
+  return c.json({ ok: true, exige_etiqueta: !!b.ligado });
+});
+
+// A etiqueta de uma peça avulsa já separada descolou: gera outra (novo número) para a mesma peça.
+pedidos.post("/:id/conferencia-substituir", async (c) => {
+  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ codigo?: string }>().catch(() => ({} as { codigo?: string }));
+  const r = await substituirNaUnidade(c.env, c.req.param("id"), String(b.codigo || ""), g.u.id);
+  return c.json(r);
 });
 
 // Prévia do número da OP (explosão): o menor número livre que a próxima explosão receberá.
@@ -802,6 +942,29 @@ pedidos.post("/", async (c) => {
 });
 
 // EDITA um pedido (datas, cliente, observação, itens) e atualiza os cards.
+// Atualiza as PEÇAS/resumo dos cards de produção já existentes (sem mover de setor) a partir dos itens atuais do pedido.
+export async function atualizarPecasDosCards(env: Env, id: string): Promise<void> {
+  const { results: itensNovos } = await env.DB.prepare(
+    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
+  )
+    .bind(id)
+    .all<ItemBase>();
+  const cl = classificar(itensNovos, await catalogos(env));
+  const upd = (parte: string, blocos: ReturnType<typeof classificar>["kits"]) =>
+    env.DB.prepare("UPDATE producao SET pecas = ?, resumo = ? WHERE pedido_id = ? AND parte = ?")
+      .bind(blocos.reduce((s, x) => s + x.total, 0), `${blocos.length} modelo(s)`, id, parte)
+      .run();
+  if (cl.modo === "unica") await upd("parte-unica", cl.parteUnica!);
+  else {
+    await upd("parte-1", cl.parte1!);
+    await upd("parte-2", cl.parte2!);
+  }
+  if (cl.temKit) {
+    const sep = await env.DB.prepare("SELECT 1 FROM producao WHERE pedido_id = ? AND parte = 'pronta-entrega-sep'").bind(id).first();
+    if (!sep) await upd("pronta-entrega", cl.kits);
+  }
+}
+
 pedidos.put("/:id", async (c) => {
   const g = await exigirFuncao(c, "pedido.editar"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
@@ -850,33 +1013,15 @@ pedidos.put("/:id", async (c) => {
   // com o consumo novo (ambos idempotentes/atômicos). Não trava a edição se falhar.
   try { await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }); await baixarPorPedido(c.env, id, await consumoDoPedido(c.env, id), { id: g.u.id, nome: g.u.nome }); } catch { /* ajusta depois */ }
 
-  // Atualiza as PEÇAS dos cards já existentes (sem mover de setor). Se mudou itens
-  // que alteram o split do kit, o ideal é Gerar PDFs de novo (refaz tudo).
-  const { results: itensNovos } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
-  )
-    .bind(id)
-    .all<ItemBase>();
-  const cl = classificar(itensNovos, await catalogos(c.env));
-  const upd = (parte: string, blocos: ReturnType<typeof classificar>["kits"]) =>
-    c.env.DB.prepare("UPDATE producao SET pecas = ?, resumo = ? WHERE pedido_id = ? AND parte = ?")
-      .bind(blocos.reduce((s, x) => s + x.total, 0), `${blocos.length} modelo(s)`, id, parte)
-      .run();
-  if (cl.modo === "unica") await upd("parte-unica", cl.parteUnica!);
-  else {
-    await upd("parte-1", cl.parte1!);
-    await upd("parte-2", cl.parte2!);
-  }
-  if (cl.temKit) {
-    const sep = await c.env.DB.prepare("SELECT 1 FROM producao WHERE pedido_id = ? AND parte = 'pronta-entrega-sep'").bind(id).first();
-    if (!sep) await upd("pronta-entrega", cl.kits);
-  }
+  await atualizarPecasDosCards(c.env, id);
   return c.json({ ok: true });
 });
 
 // EXCLUI um pedido lançado errado (e tudo que depende dele).
 pedidos.delete("/:id", async (c) => {
   const g = await exigirFuncao(c, "pedido.excluir"); if ("erro" in g) return g.erro;
+  // Excluir pedido é só do MASTER (admin) — mesmo que alguém tenha a função liberada em Acessos.
+  if (!g.u.admin) return c.json({ error: "so_master", msg: "Só o master pode excluir pedidos." }, 403);
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
@@ -895,22 +1040,50 @@ pedidos.delete("/:id", async (c) => {
 });
 
 // LIBERAR (PCP) — tira o cadeado do pedido para a Tecelagem poder começar. Exige a função
-// pcp.liberar (o admin decide quem pode) E confirmação com a senha do próprio usuário logado.
+// pcp.liberar (o admin decide quem pode) E confirmação com a senha de QUEM está liberando: o próprio
+// usuário logado ou outro, escolhido na janela, que também tenha a função (PC dividido pela equipe).
+type QuemLibera = { id: string; nome: string; admin: number; senha: string };
+async function usuariosQueLiberam(env: Env): Promise<QuemLibera[]> {
+  const { results } = await env.DB.prepare("SELECT id, nome, COALESCE(admin,0) AS admin, COALESCE(senha,'') AS senha FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 ORDER BY nome COLLATE NOCASE").all<QuemLibera>();
+  const pode: QuemLibera[] = [];
+  for (const x of results || []) {
+    if (x.admin) { pode.push(x); continue; }
+    const perm = await permissoesDoUsuario(env, x.id);
+    if (!perm.configurado || perm.funcoes.has("pcp.liberar")) pode.push(x);
+  }
+  return pode;
+}
+pedidos.get("/liberar/usuarios", async (c) => {
+  const g = await exigirFuncao(c, "pcp.liberar"); if ("erro" in g) return g.erro;
+  return c.json((await usuariosQueLiberam(c.env)).map((x) => ({ id: x.id, nome: x.nome })));
+});
+
 pedidos.post("/:id/liberar", async (c) => {
   const g = await exigirFuncao(c, "pcp.liberar"); if ("erro" in g) return g.erro;
   const u = g.u; // usuário já autenticado pelo guard (não precisa reconsultar a sessão)
   const id = c.req.param("id");
-  const b = await c.req.json<{ senha?: string; parte?: string }>().catch(() => ({}) as { senha?: string; parte?: string });
+  const b = await c.req.json<{ senha?: string; parte?: string; usuario_id?: string }>().catch(() => ({}) as { senha?: string; parte?: string; usuario_id?: string });
   const parte = (b.parte || "").trim(); // vazio = libera o pedido inteiro (todas as partes)
   const ex = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!ex) return c.json({ error: "pedido_nao_encontrado" }, 404);
-  // Admin (dono) libera direto. Usuário DELEGADO confirma a identidade com a própria senha —
-  // mas só quando ele realmente tem senha cadastrada (senha em branco = 1º acesso, não trava).
-  if (!u.admin) {
-    const row = await c.env.DB.prepare("SELECT senha FROM usuarios WHERE id = ?")
-      .bind(u.id).first<{ senha: string }>();
-    const stored = (row?.senha || "").trim();
-    if (stored && stored !== (b.senha || "").trim()) return c.json({ ok: false, error: "senha_incorreta" }, 401);
+  // Admin liberando como ele mesmo passa direto. Nos outros casos confere a senha de quem foi escolhido
+  // (a senha é guardada embaralhada: tem que conferir pelo hash, como no login).
+  const outro = !!b.usuario_id && b.usuario_id !== u.id;
+  if (outro || !u.admin) {
+    const quem = outro ? (await usuariosQueLiberam(c.env)).find((x) => x.id === b.usuario_id)
+      : await c.env.DB.prepare("SELECT id, COALESCE(senha,'') AS senha FROM usuarios WHERE id = ?").bind(u.id).first<{ id: string; senha: string }>();
+    if (!quem) return c.json({ ok: false, error: "usuario_sem_permissao" }, 403);
+    const guardada = String(quem.senha || "");
+    const senha = (b.senha || "").trim();
+    // senha em branco = 1º acesso: só vale para o próprio usuário logado, nunca para assinar por outro
+    if (outro && !guardada.trim()) return c.json({ ok: false, error: "usuario_sem_senha" }, 400);
+    if (guardada.trim()) {
+      const chave = "liberar:" + quem.id;
+      if (await loginBloqueado(c.env, chave)) return c.json({ ok: false, error: "muitas_tentativas" }, 429);
+      const certa = !!senha && (ehHash(guardada) ? await conferirSenha(senha, guardada) : guardada.trim() === senha);
+      if (!certa) { await loginRegistrarFalha(c.env, chave); return c.json({ ok: false, error: "senha_incorreta" }, 401); }
+      await loginLimpar(c.env, chave);
+    }
   }
   // Cadeado é POR PARTE: libera só a parte pedida. Sem parte → libera todas (compatibilidade).
   if (parte) {
@@ -926,6 +1099,25 @@ pedidos.post("/:id/liberar", async (c) => {
 });
 
 // UPLOAD dos PDFs originais (um ou vários — preserva todos no R2 sob orig/)
+// Conferência automática dos itens ANTES de mandar para a produção (só avisa; não grava nada).
+pedidos.post("/conferir-itens", async (c) => {
+  const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
+  const body = await c.req.json<{ ids?: string[] }>().catch(() => ({} as { ids?: string[] }));
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, 60);
+  if (!ids.length) return c.json({ avisos: [] });
+  const modelos = await catalogos(c.env);
+  const avisos: { pedido: string; item: string; texto: string }[] = [];
+  for (const id of ids) {
+    const ped = await c.env.DB.prepare("SELECT numero_erp, producao_numero FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; producao_numero: string | null }>();
+    const itens = (await c.env.DB.prepare(
+      "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit FROM pedido_itens WHERE pedido_id = ?"
+    ).bind(id).all<ItemBase>()).results;
+    const rotulo = String(ped?.producao_numero || ped?.numero_erp || id.slice(0, 8));
+    for (const a of conferirItens(itens, modelos)) avisos.push({ pedido: rotulo, ...a });
+  }
+  return c.json({ avisos });
+});
+
 pedidos.post("/:id/pdf", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?")
@@ -1004,11 +1196,11 @@ pedidos.get("/:id/classificar", async (c) => {
 // PEDIDOS QUE TÊM KIT — para perguntar junto/separado por pedido (OP que junta vários).
 pedidos.get("/:id/kits-pedidos", async (c) => {
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const modelos = await catalogos(c.env); // catálogo p/ reconhecer pronta entrega por modelo (ex.: Lumi)
   const { results } = await c.env.DB.prepare(
     "SELECT produto, ref, origem, qtd FROM pedido_itens WHERE pedido_id = ?"
@@ -1048,7 +1240,7 @@ pedidos.post("/:id/romaneio-tassel", async (c) => {
       400
     );
 
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
@@ -1096,7 +1288,7 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
   const modelos = await catalogos(c.env);
   const cl = classificar(itens, modelos);
 
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados do cliente (razão social, CNPJ, CEP, cidade/UF) para o cabeçalho da OP.
   const cli = ped.cliente_id
     ? await c.env.DB.prepare(
@@ -1247,21 +1439,60 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
 
 // PDF do CLIENTE (espelho do pedido): documento ÚNICO, sem Parte 1/2, com os
 // valores de venda por item e o total — para enviar ao cliente. Gerado na hora.
+// PRÉVIA DA EXPLOSÃO (nada é gravado): monta, só na memória, o pedido consolidado que a explosão vai criar,
+// a partir dos pedidos ainda em "A conferir/Aceito". Serve para imprimir as folhas ANTES de finalizar.
+// Chamada com /api/pedidos/previa/pdf-...?ids=a,b&pai=007.
+async function previaExplosao(env: Env, idsTxt: string, pai: string) {
+  const ids = idsTxt.split(",").map((s) => s.trim()).filter(Boolean).slice(0, 60);
+  if (ids.length < 2) return null;
+  const ph = ids.map(() => "?").join(",");
+  const { results: peds } = await env.DB.prepare(
+    `SELECT id, numero_erp, cliente_nome, data_pedido, data_entrega FROM pedidos WHERE id IN (${ph}) AND COALESCE(erp_integracao,0)=1 AND status IN ('aguardando_aprovacao','aguardando_explosao')`
+  ).bind(...ids).all<{ id: string; numero_erp: string; cliente_nome: string; data_pedido: string | null; data_entrega: string | null }>();
+  if (peds.length < 2) return null;
+  const { results: raw } = await env.DB.prepare(
+    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd, COALESCE(kit,0) AS kit, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id IN (${ph}) ORDER BY produto, tamanho`
+  ).bind(...ids).all<Record<string, unknown>>();
+  const porId = new Map(peds.map((p) => [p.id, p]));
+  const clientes = [...new Set(peds.map((p) => p.cliente_nome))];
+  const ped: Record<string, string> = {
+    id: "previa",
+    numero_erp: peds.map((p) => p.numero_erp).join(", "),
+    cliente_nome: clientes.length === 1 ? clientes[0] : "VÁRIOS CLIENTES",
+    codigo_pai: pai || "",
+    data_pedido: peds.map((p) => p.data_pedido).filter(Boolean).sort()[0] || "",
+    data_entrega: peds.map((p) => p.data_entrega).filter(Boolean).sort()[0] || "",
+  };
+  const itens = raw.map((r) => {
+    const o = porId.get(String(r.pedido_id));
+    return { ...r, parte: "unico", origem: o?.numero_erp || null, origem_cliente: o?.cliente_nome || null };
+  });
+  return { ped, itens };
+}
+
+// Pedido do CATÁLOGO guarda o nome do cartão da loja ("Casale"); o PDF precisa do nome do código no Syntech (tem PESEIRA/ALM e a
+// medida), igual ao que a produção (C…) recebe. Sem isto peseira e almofada saem numa linha só, com tamanho UN.
+const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal === "loja_b2b"
+  ? "COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto"
+  : "produto";
 pedidos.get("/:id/pdf-cliente", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  if (id === "previa" && !previa) return c.json({ error: "pedido não encontrado" }, 404);
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?"
+  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?`
   )
     .bind(id)
-    .all<ItemBase & { origem_cliente?: string | null }>();
+    .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   // Dados completos do cliente (cadastro) pro cabeçalho do Espelho do Pedido.
   const cli = ped.cliente_id
     ? await c.env.DB.prepare(
@@ -1287,6 +1518,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     endereco: enderecoLinha(cli),
     cep: cli?.cep || "",
     cidadeUf: [cli?.cidade, cli?.uf].map((s) => (s || "").trim()).filter(Boolean).join(" - "),
+    formaPagamento: String(ped.loja_forma_desc || ped.loja_cod_prazo || "").trim(), // só na via do cliente (a via da produção não leva)
   };
   // EXPLOSÃO + separar=1: uma cópia do cliente POR PEDIDO de origem (cada um com o cliente certo
   // e o preço real). Serve pra entregar a cópia certa pra cada cliente da explosão.
@@ -1300,6 +1532,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
       const infoOrg: PedidoInfo = { ...info, numero: org, pedidos: "", cliente: cliOrg };
       const coresOrg = await coresParaPdf(c.env, coresUsadas(sub));
       const fotosOrg = await fotosProdutoDoPedido(c.env, blocosOrg.map((b) => b.modelo));
+      if (blocosOrg.some((b) => !fotosOrg[(b.modelo || "").toUpperCase().trim()])) await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocosOrg, fotosOrg);
       partes.push(await gerarPdfCliente(infoOrg, blocosOrg, coresOrg, fotosOrg));
     }
     const pdf = await mergePdfs(partes);
@@ -1307,6 +1540,10 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   }
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
   const fotosProduto = await fotosProdutoDoPedido(c.env, blocos.map((b) => b.modelo));
+  // Foto que o cadastro antigo não tem: busca no catálogo atual da loja (fotos do painel, galeria e Syntech), igual ao PDF do portal.
+  if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
+    await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
+  }
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   return new Response(bytes, {
     headers: {
@@ -1320,17 +1557,27 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
 // (conferência ou explosão). ?separar=1 -> explosão sai UMA folha por pedido de origem
 // (pra saber de quem são as peças); padrão = tudo JUNTO (modelos em ordem alfabética, que o
 // agrupar já garante). Reaproveita a MESMA geração da prévia (gerarPdfParte), só lendo do banco.
+// Pedido de VENDA: item de ESTOQUE (código KT/ED ou kit com receita, ex.: MA1103-2) é pronta entrega e NUNCA vai para a tecelagem,
+// mesmo se o pedido foi gravado sem a marca de kit. Reposição não entra (nela a peça KT é produzida).
+async function marcarEstoqueVenda<T extends ItemBase>(env: Env, ped: Record<string, unknown>, itens: T[]): Promise<T[]> {
+  if (Number(ped?.reposicao) === 1 || String(ped?.reposicao) === "1") return itens;
+  const kits = await consumoDosKits(env);
+  return itens.map((it) => (it.kit || !(ehKtEd(it.ref) || temReceita(kits, it.ref))) ? it : { ...it, kit: 1 });
+}
 pedidos.get("/:id/pdf-producao", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
   const separar = c.req.query("separar") === "1";
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?"
-  ).bind(id).all<ItemBase & { origem_cliente?: string | null }>();
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?`
+  ).bind(id).all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
+  itens = await marcarEstoqueVenda(c.env, ped, itens);
   const modelos = await catalogos(c.env);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const partesDe = async (sub: (ItemBase & { origem_cliente?: string | null })[], numero: string, cliente: string): Promise<Uint8Array[]> => {
     const cl = classificar(sub, modelos);
     // SÓ a produção da tecelagem (o que vai ser tecido). A PRONTA ENTREGA NÃO passa pela tecelagem
@@ -1358,7 +1605,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
   } else {
     partes = await partesDe(itens, baseNum, ped.cliente_nome);
   }
-  if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use a folha de “Pronta entrega (separação)”." }, 400);
+  if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use o “Romaneio de separação”." }, 400);
   const pdf = await mergePdfs(partes);
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
@@ -1366,30 +1613,51 @@ pedidos.get("/:id/pdf-producao", async (c) => {
 // PDF da PRONTA ENTREGA (separação): SÓ os itens de pronta entrega (kits), pro pessoal do estoque
 // separar. No pedido misto, sai só a parte que vai antes. Avisa se o pedido não tiver pronta entrega.
 pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
+  { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
+  const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const { results: itens } = await c.env.DB.prepare(
-    "SELECT produto, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?"
-  ).bind(id).all<ItemBase>();
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
+    `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, COALESCE(kit,0) AS kit, origem FROM pedido_itens WHERE pedido_id = ?`
+  ).bind(id).all<ItemBase>()).results) as ItemBase[];
+  itens = await marcarEstoqueVenda(c.env, ped, itens);
   const modelos = await catalogos(c.env);
   const kitItens = itens.filter((it) => ehKit(it, modelos));
-  if (!kitItens.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  if (!kitItens.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
-  const temProd = itens.some((it) => !ehKit(it, modelos)); // misto? (tem item de produção além do kit)
-  const jobs = buildPEJobs(kitItens, {}, "junto", modelos, baseNum, temProd);
-  for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
-  const cores = await coresParaPdf(c.env, coresUsadas(itens));
-  const partes: Uint8Array[] = [];
-  for (const job of jobs) {
-    const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
-    const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
-    partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+  // ROMANEIO DE SEPARAÇÃO: cada kit com as peças que saem do estoque (receita do Syntech), uma linha por peça.
+  const grupos: SepGrupo[] = [];
+  for (const it of kitItens) {
+    const q = Math.max(1, Math.trunc(Number(it.qtd) || 1));
+    const ref = String(it.ref || "").trim();
+    const cor = String(it.cor_grade || "").trim();
+    const { results: rec } = await c.env.DB.prepare(
+      "SELECT r.componente_ref AS cref, r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?)"
+    ).bind(ref).all<{ cref: string; q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
+    const mi = resolverModelo(it, modelos);
+    if (rec && rec.length) {
+      const linhas: SepLinha[] = rec.map((r) => {
+        const t = tipoPeca(r.nome || "");
+        const produto = t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t === "outro" ? "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+        let medida = String(r.tam || "").trim();
+        try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* mantém o código */ }
+        return { produto, ref: r.cref, tamanho: pcFmt(medida), cor, qtd: Math.max(1, Math.trunc(Number(r.q) || 1)) * q };
+      }).sort((x, y) => (/^(Peseira|Manta)$/.test(x.produto) ? 0 : 1) - (/^(Peseira|Manta)$/.test(y.produto) ? 0 : 1) || x.ref.localeCompare(y.ref));
+      const porKit = linhas.reduce((n, l) => n + l.qtd, 0) / q;
+      const ench = /^[A-Z]A\d/i.test(ref) || (/ENCH/i.test(it.produto || "") && !/S\/\s*ENCH|SEM\s+ENCH/i.test(it.produto || ""));
+      grupos.push({ titulo: pcKitNome(it.produto), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}`, linhas });
+    } else {
+      // peça avulsa do estoque (KT/ED) ou kit sem receita: uma linha só
+      const t = tipoPeca(it.produto || "");
+      const produto = t === "outro" ? String(it.produto || "").trim().split(/\s+/)[0] || "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+      grupos.push({ titulo: String(it.produto || ref), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " peça" : " peças"), comp: mi?.composicao || "", nota: "Peça avulsa do estoque", linhas: [{ produto, ref, tamanho: pcFmt(String(it.tamanho || "").trim()), cor, qtd: q }] });
+    }
   }
-  if (!partes.length) return c.json({ error: "Este pedido não tem pronta entrega." }, 400);
-  const pdf = await mergePdfs(partes);
-  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="pronta-entrega-${baseNum}.pdf"` } });
+  if (!grupos.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
+  const pdf = await gerarPdfSeparacao(info, grupos);
+  return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="separacao-${baseNum}.pdf"` } });
 });
 
 // LISTA os PDFs de produção já gerados (persistente: lê do R2). Assim a tela do pedido
@@ -1423,10 +1691,10 @@ function tipoInfo(tipo: string): { nome: string; suf: string } | null {
 }
 pedidos.get("/:id/pdfs", async (c) => {
   const id = c.req.param("id");
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
-  const baseNum = ped?.codigo_pai || ped?.numero_erp || id.slice(0, 8);
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
+  const baseNum = ped?.codigo_pai || ped?.producao_numero || ped?.numero_erp || id.slice(0, 8);
   const list = await c.env.BUCKET.list({ prefix: `pedidos/${id}/` });
   const tipos = new Set(
     list.objects
@@ -1457,10 +1725,10 @@ pedidos.get("/:id/pdf/:tipo", async (c) => {
   const tipo = c.req.param("tipo");
   const obj = await c.env.BUCKET.get(`pedidos/${id}/${tipo}.pdf`);
   if (!obj) return c.json({ error: "PDF não gerado" }, 404);
-  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id = ?")
+  const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
-    .first<{ numero_erp: string | null; codigo_pai: string | null }>();
-  const baseNum = ped?.codigo_pai || ped?.numero_erp || id.slice(0, 8);
+    .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();
+  const baseNum = ped?.codigo_pai || ped?.producao_numero || ped?.numero_erp || id.slice(0, 8);
   const nome = codigoParte(baseNum, tipoInfo(tipo)?.suf ?? "");
   return new Response(obj.body, {
     headers: {
@@ -1486,7 +1754,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   if (!itens.length) return c.json({ error: "pedido sem itens" }, 400);
 
   const modelos = await catalogos(c.env);
-  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",

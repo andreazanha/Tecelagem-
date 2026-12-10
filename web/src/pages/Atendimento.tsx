@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
 import { getUser, pode, podeFuncao, type Usuario } from "../auth";
+import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
+import { dialog } from "../ds/dialog";
 
 // Etapas do funil (venda) mostradas dentro da conversa.
 const ETAPAS_FUNIL: { id: string; label: string }[] = [
@@ -147,6 +149,22 @@ function IcoAt({ n, size = 18 }: { n: string; size?: number }) {
     robo: (<><rect x="3" y="11" width="18" height="10" rx="2" /><circle cx="12" cy="5" r="2" /><path d="M12 7v4" /><path d="M8 16h.01" /><path d="M16 16h.01" /></>),
     relogio: (<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
     sino: (<><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>),
+    engrenagem: (<><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></>),
+    busca: (<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>),
+    baixo: (<path d="m6 9 6 6 6-6" />),
+    fechar: (<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>),
+    ok: (<path d="M20 6 9 17l-5-5" />),
+    loja: (<><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" /><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><path d="M2 7h20" /><path d="M10 22v-5h4v5" /></>),
+    mover: (<><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></>),
+    olho: (<><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></>),
+    olho_off: (<><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><path d="m2 2 20 20" /></>),
+    mic: (<><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><path d="M12 19v3" /></>),
+    imagem: (<><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></>),
+    arquivo: (<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /></>),
+    prancheta: (<><rect x="8" y="2" width="8" height="4" rx="1" /><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><path d="M12 11h4" /><path d="M12 16h4" /><path d="M8 11h.01" /><path d="M8 16h.01" /></>),
+    msg: (<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />),
+    juntar: (<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>),
+    elo: (<><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>),
     etapa: (<><path d="M12 2 2 7l10 5 10-5-10-5z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></>),
   };
   return (
@@ -156,7 +174,37 @@ function IcoAt({ n, size = 18 }: { n: string; size?: number }) {
   );
 }
 
+// Nome da etapa sem o emoji decorativo que vem no cadastro das colunas ("🤖 IA atende" → "IA atende").
+const semEmoji = (t: string) => String(t || "").replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "").trim() || String(t || "");
+
 // ── Página do robô de atendimento ────────────────────────────────────────────────
+// CELULAR: a conversa acompanha a área realmente visível (barras do navegador e teclado), para o cabeçalho e o campo
+// de mensagem ficarem sempre na tela. No computador não faz nada.
+const CELULAR = "(max-width: 759.98px)";
+function useTelaDoCelular() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let cheia = vv.height;
+    const ajustar = () => {
+      const el = ref.current; if (!el) return;
+      if (!window.matchMedia(CELULAR).matches) { el.style.removeProperty("--at-vvh"); el.style.removeProperty("--at-vvt"); el.classList.remove("teclado"); return; }
+      const msgs = el.querySelector<HTMLElement>(".at-msgs");
+      const noFim = !!msgs && msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+      cheia = Math.max(cheia, vv.height);
+      el.style.setProperty("--at-vvh", Math.round(vv.height) + "px");
+      el.style.setProperty("--at-vvt", Math.round(vv.offsetTop) + "px");
+      el.classList.toggle("teclado", cheia - vv.height > 150);
+      if (msgs && noFim) requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
+    };
+    ajustar();
+    vv.addEventListener("resize", ajustar); vv.addEventListener("scroll", ajustar); window.addEventListener("resize", ajustar);
+    return () => { vv.removeEventListener("resize", ajustar); vv.removeEventListener("scroll", ajustar); window.removeEventListener("resize", ajustar); };
+  }, []);
+  return ref;
+}
+
 export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; onCrmTab?: (t: "inbox" | "funil") => void } = {}) {
   const [board, setBoard] = useState<AtendBoard | null>(null);
   const [abrir, setAbrir] = useState<string | null>(null);
@@ -170,6 +218,8 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   const [reservasOpen, setReservasOpen] = useState(false);
   const [conectado, setConectado] = useState<boolean | null>(null);
   const [filtroAtend, setFiltroAtend] = useState<string>("todos"); // gestor: filtra por vendedor
+  const [operadores, setOperadores] = useState<string[]>([]); // usuários reais do setor (alimentam o seletor de atendentes)
+  useEffect(() => { if (!ehGestorAtend()) return; api.listarOperadores("atendimento", true).then((l) => setOperadores(l.map((x) => x.nome).filter(Boolean))).catch(() => { /* sem lista: usa quem tem conversa */ }); }, []);
   const [busca, setBusca] = useState<string>(""); // busca de conversa no quadro (nome/loja/telefone/cidade)
   const [buscaServ, setBuscaServ] = useState<{ id: string; telefone: string; nome: string | null; contato_nome: string | null; cidade: string | null; uf: string | null; coluna: string; ultima_msg: string | null }[] | null>(null);
   const [buscandoServ, setBuscandoServ] = useState(false);
@@ -287,7 +337,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     movePend.current.set(id, coluna); movePendSince.current.set(id, Date.now()); // segura o card no lugar até confirmar
     setBoard((b) => (b ? { ...b, conversas: b.conversas.map((x) => (x.id === id ? { ...x, coluna, coluna_manual: coluna } : x)) } : b));
     try { await api.atendMoverColuna(id, coluna); }
-    catch { movePend.current.delete(id); movePendSince.current.delete(id); alert("Não consegui mover o card agora. Verifique a conexão e tente de novo."); }
+    catch { movePend.current.delete(id); movePendSince.current.delete(id); dialog.alerta("Não consegui mover o card agora. Verifique a conexão e tente de novo."); }
     recarregar();
   }
   // Card "aguardando": cliente escreveu depois da nossa última resposta (ou nunca respondemos)
@@ -474,8 +524,8 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     recarregar();
   }
   async function reativarIaCard(id: string, nome: string) {
-    if (!confirm(`Ligar a Big (IA) na conversa com ${nome || "este contato"}?\n\nA Big vai mandar uma saudação e voltar a responder essa pessoa automaticamente (triagem + catálogo de varejo).`)) return;
-    try { await api.atendReativarIa([id]); recarregar(); } catch { alert("Não consegui ligar a IA agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto(`Ligar a Big (IA) na conversa com ${nome || "este contato"}?\n\nA Big vai mandar uma saudação e voltar a responder essa pessoa automaticamente (triagem + catálogo de varejo).`))) return;
+    try { await api.atendReativarIa([id]); recarregar(); } catch { dialog.alerta("Não consegui ligar a IA agora. Tente de novo."); }
   }
   // Botão "Fim" do card: ENCERRA o atendimento (move pra "Atendimento finalizado") em
   // QUALQUER coluna, inclusive "IA atende". Atualiza NA HORA e confirma por trás.
@@ -493,21 +543,21 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   // Tira o card e apaga as mensagens guardadas aqui (não mexe no WhatsApp).
   async function removerGrupo(c: AtendConversa) {
     const nome = c.nome || c.contato_nome || telBonito(c.telefone);
-    if (!confirm(`Remover o grupo "${nome}" do sistema?\n\nUse quando você saiu do grupo no WhatsApp. O card some daqui e as mensagens guardadas são apagadas — isso NÃO sai nem mexe no grupo no seu celular.`)) return;
+    if (!(await dialog.confirmarTexto(`Remover o grupo "${nome}" do sistema?\n\nUse quando você saiu do grupo no WhatsApp. O card some daqui e as mensagens guardadas são apagadas — isso NÃO sai nem mexe no grupo no seu celular.`))) return;
     setBoard((b) => (b ? { ...b, conversas: b.conversas.filter((x) => x.id !== c.id) } : b));
     try { await api.atendExcluirConversa(c.id); recarregar(); }
-    catch { alert("Não consegui remover o grupo agora. Tente de novo."); recarregar(); }
+    catch { dialog.alerta("Não consegui remover o grupo agora. Tente de novo."); recarregar(); }
   }
   async function reativarIaColuna(label: string, ids: string[]) {
     if (!ids.length) return;
-    if (!confirm(`Reativar a IA em ${ids.length} lead(s) da coluna "${label}"?\n\nA Big vai mandar uma saudação pra cada um e recomeçar o atendimento (triagem + catálogo de varejo). Use com leads PARADOS — não com quem já está sendo atendido por uma pessoa.`)) return;
-    try { const r = await api.atendReativarIa(ids); alert(`✅ IA reativada em ${r.reativados} lead(s). A Big já mandou a saudação e vai cuidar das respostas.`); recarregar(); }
-    catch { alert("Não consegui reativar a IA agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto(`Reativar a IA em ${ids.length} lead(s) da coluna "${label}"?\n\nA Big vai mandar uma saudação pra cada um e recomeçar o atendimento (triagem + catálogo de varejo). Use com leads PARADOS — não com quem já está sendo atendido por uma pessoa.`))) return;
+    try { const r = await api.atendReativarIa(ids); dialog.alerta(`✅ IA reativada em ${r.reativados} lead(s). A Big já mandou a saudação e vai cuidar das respostas.`); recarregar(); }
+    catch { dialog.alerta("Não consegui reativar a IA agora. Tente de novo."); }
   }
   async function juntarDuplicados() {
-    if (!confirm("Juntar os cards duplicados do mesmo contato (número com/sem o 9º dígito)?\n\nO histórico é preservado no card mais antigo e os repetidos são removidos.")) return;
-    try { const r = await api.atendJuntarDuplicados(); alert(r.mesclados ? `✓ ${r.mesclados} contato(s) juntados, ${r.removidos} card(s) duplicado(s) removido(s).` : "Nenhum duplicado encontrado. 👍"); recarregar(); }
-    catch { alert("Não consegui juntar os duplicados agora. Tente de novo."); }
+    if (!(await dialog.confirmarTexto("Juntar os cards duplicados do mesmo contato (número com/sem o 9º dígito)?\n\nO histórico é preservado no card mais antigo e os repetidos são removidos."))) return;
+    try { const r = await api.atendJuntarDuplicados(); dialog.alerta(r.mesclados ? `✓ ${r.mesclados} contato(s) juntados, ${r.removidos} card(s) duplicado(s) removido(s).` : "Nenhum duplicado encontrado. 👍"); recarregar(); }
+    catch { dialog.alerta("Não consegui juntar os duplicados agora. Tente de novo."); }
   }
   const [cruzando, setCruzando] = useState(false);
   async function cruzarBase() {
@@ -517,10 +567,10 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
       const p: string[] = [];
       if (r.ligados) p.push(`${r.ligados} ligado(s) à base de clientes (nome/CNPJ/cidade)`);
       if (r.nomes) p.push(`${r.nomes} nome(s) puxado(s) da agenda do WhatsApp`);
-      alert(p.length ? "✓ " + p.join("\n✓ ") : "Nada novo pra preencher — já está tudo cruzado. 👍");
+      dialog.alerta(p.length ? "✓ " + p.join("\n✓ ") : "Nada novo pra preencher — já está tudo cruzado. 👍");
       recarregar();
     }
-    catch { alert("Não consegui cruzar com a base agora. Tente de novo."); }
+    catch { dialog.alerta("Não consegui cruzar com a base agora. Tente de novo."); }
     finally { setCruzando(false); }
   }
   function checarConexao() { api.atendConfig().then((c) => setConectado(c.zapi_ativo && !!c.zapi_instance_configurado && !!c.zapi_token_configurado)).catch(() => setConectado(false)); }
@@ -604,7 +654,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
       ultimoInRef.current = maxIn;
       if (!mudoRef.current) tocarDing();
       const nova = board.conversas.find((c) => (c.ultima_in_em || "") === maxIn);
-      if (nova) { setToastMsg(nova); if (toastTimer.current) clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToastMsg(null), 9000); }
+      if (nova && nova.id !== abrir) { setToastMsg(nova); if (toastTimer.current) clearTimeout(toastTimer.current); toastTimer.current = window.setTimeout(() => setToastMsg(null), 9000); }
     }
   }, [board]);
 
@@ -646,9 +696,23 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     for (const id of Array.from(alertadosRef.current)) if (!ids.has(id)) alertadosRef.current.delete(id);
   }, [board]);
 
+  // Celular: aviso pequeno, dentro do fluxo da tela (nunca por cima da conversa, dos botões ou do campo).
+  const doAlerta = alerta && alerta.id !== abrir ? alerta : null;
+  const avisar = doAlerta || (toastMsg && toastMsg.id !== abrir ? toastMsg : null);
+  const avisoCel = avisar ? (
+    <div className="ds-aviso-msg" role="status">
+      <button type="button" className="ds-aviso-abrir" onClick={() => { setAbrir(avisar.id); setAlerta(null); setToastMsg(null); }}>
+        <b>{avisar.nome || avisar.contato_nome || telBonito(avisar.telefone)}</b>
+        <span>{doAlerta ? "Precisa de um atendente" : extrairIaNota(avisar.ultima_msg || "").visivel || "Mensagem nova"}</span>
+      </button>
+      <button type="button" className="ds-aviso-x" aria-label="Dispensar aviso" onClick={() => { if (doAlerta) setAlerta(null); else setToastMsg(null); }}>×</button>
+    </div>
+  ) : null;
+
   return (
-    <div className="quadro-page" style={{ maxWidth: "none" }}>
-      {alerta && (
+    <div className="quadro-page at-central-wa ds-at" style={{ maxWidth: "none" }}>
+      {!wide && !abrir && avisoCel}
+      {wide && alerta && alerta.id !== abrir && (
         <div onClick={() => { setAbrir(alerta.id); setAlerta(null); }} style={{ position: "fixed", top: 16, right: 16, zIndex: 200, background: "#dc2626", color: "#fff", borderRadius: 12, padding: "12px 16px", boxShadow: "0 10px 30px #0006", cursor: "pointer", maxWidth: 320, animation: "atpulse 1s ease-in-out infinite" }}>
           <div style={{ fontWeight: 800, fontSize: 14 }}>🔔 Atendimento humano!</div>
           <div style={{ fontSize: 13, marginTop: 2 }}>{alerta.nome || alerta.contato_nome || telBonito(alerta.telefone)} precisa de um atendente.</div>
@@ -656,7 +720,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </div>
       )}
       {/* AVISO GRANDE de mensagem nova (bem mais evidente que o pontinho) — some sozinho. */}
-      {toastMsg && (
+      {wide && toastMsg && toastMsg.id !== abrir && (
         <div onClick={() => { setAbrir(toastMsg.id); setToastMsg(null); }}
           style={{ position: "fixed", top: 18, left: "50%", transform: "translateX(-50%)", zIndex: 210, background: "#16a34a", color: "#fff", borderRadius: 14, padding: "13px 20px", boxShadow: "0 12px 34px #0007", cursor: "pointer", maxWidth: "92vw", display: "flex", alignItems: "center", gap: 12, animation: "atToastIn .25s ease-out" }}>
           {(() => {
@@ -675,88 +739,98 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
           <span onClick={(e) => { e.stopPropagation(); setToastMsg(null); }} style={{ marginLeft: 6, fontSize: 18, opacity: .85, padding: "0 4px" }}>✕</span>
         </div>
       )}
-      {/* Linha do topo: alternar Conversas/Funil + acompanhar por atendente (gestor), lado a lado. */}
-      <div className="at-toptabs">
-        {onCrmTab && (
-          <div className="crm-tabs crm-tabs-seg">
-            <button className={"crm-tab" + (crmTab !== "funil" ? " on" : "")} onClick={() => onCrmTab("inbox")}>💬 Conversas</button>
-            <button className={"crm-tab" + (crmTab === "funil" ? " on" : "")} onClick={() => onCrmTab("funil")}>🎯 Funil de Vendas</button>
+      {/* CABEÇALHO em 3 linhas compactas (padrão DS): título + conexão · abas + nova conversa · busca + atendentes + ações. */}
+      <div className="ds-at-hd">
+        <div className="ds-at-l1">
+          <div className="ds-at-tt"><h1>Atendimento</h1><span className="ds-crumb">Comercial › Atendimento</span></div>
+          <div className="ds-at-r">
+            <span className={"ds-at-st" + (conectado ? " ok" : conectado === false ? " off" : "")} title={conectado == null ? "" : conectado ? "WhatsApp conectado (Z-API)" : "Z-API desligada (simulação)"}>
+              <i />{conectado == null ? "Verificando…" : conectado ? (wide ? "WhatsApp conectado" : "Conectado") : (wide ? "Z-API desligada (simulação)" : "Simulação")}
+            </span>
+            <button className="ds-btn ds-sec ds-sm ds-at-ic" title={mudo ? "Som desligado — clique para ligar (toca um teste)" : "Som ligado: toca quando chega mensagem nova. Clique para desligar."} aria-label="Som"
+              onClick={() => setMudo((m) => { const n = !m; localStorage.setItem("atend-mudo", n ? "1" : "0"); if (!n) { try { if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); } catch { /* ok */ } audioRef.current?.resume?.(); setTimeout(() => tocarDing(), 60); } return n; })}>
+              <IcoAt n={mudo ? "mudo" : "som"} />
+            </button>
+            {wide && ehGestorAtend() && <button className="ds-btn ds-sec ds-sm ds-at-ic" title="Configurações da conexão (Z-API)" aria-label="Configurações" onClick={() => setCfgOpen(true)}><IcoAt n="engrenagem" /></button>}
           </div>
-        )}
-        {wide && board && ehGestorAtend() && (() => {
-          const atendentes = [...new Set(board.conversas.map((c) => c.responsavel).filter(Boolean) as string[])].sort();
-          if (atendentes.length === 0) return null;
-          return (
-            <div className="fx-filtros">
-              <span style={{ fontSize: 12, color: "var(--muted)", alignSelf: "center" }}>👀 Acompanhar:</span>
-              <span className={"fx-pill" + (filtroAtend === "todos" ? " on" : "")} onClick={() => setFiltroAtend("todos")}>Todos</span>
-              {atendentes.map((a) => (
-                <span key={a} className={"fx-pill" + (filtroAtend === a ? " on" : "")} onClick={() => setFiltroAtend(a)}>{a}</span>
-              ))}
-              <span className={"fx-pill" + (filtroAtend === "__robo" ? " on" : "")} onClick={() => setFiltroAtend("__robo")}>🤖 Só robô</span>
+        </div>
+        <div className="ds-at-l2">
+          {onCrmTab ? (
+            <div className="ds-at-tabs" role="tablist">
+              <button role="tab" aria-selected={crmTab !== "funil"} className={"ds-at-tab" + (crmTab !== "funil" ? " on" : "")} onClick={() => onCrmTab("inbox")}>Conversas</button>
+              <button role="tab" aria-selected={crmTab === "funil"} className={"ds-at-tab" + (crmTab === "funil" ? " on" : "")} onClick={() => onCrmTab("funil")}>Funil de vendas</button>
             </div>
-          );
-        })()}
-      </div>
-
-      <div className="page-head at-head">
-        <div><h1>Atendimento</h1><div className="breadcrumb">Comercial › Atendimento (robô do WhatsApp)</div></div>
-        <div className="row-gap at-actions at-actions-v2" style={{ display: "flex", gap: 9, alignItems: "center" }}>
-          <span className="at-status" title={conectado == null ? "" : conectado ? "WhatsApp conectado (Z-API)" : "Z-API desligada (simulação)"}>{conectado == null ? "…" : conectado ? (wide ? "🟢 WhatsApp conectado (Z-API)" : "🟢 Conectado") : (wide ? "🟡 Z-API desligada (simulação)" : "🟡 Simulação")}</span>
-          <button className="btn at-btn" onClick={() => setMudo((m) => { const n = !m; localStorage.setItem("atend-mudo", n ? "1" : "0"); if (!n) { try { if (!audioRef.current) audioRef.current = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); } catch { /* ok */ } audioRef.current?.resume?.(); setTimeout(() => tocarDing(), 60); } return n; })} title={mudo ? "Som desligado — clique para ligar (toca um teste)" : "Toca um som quando chega mensagem nova. Clique para desligar."}><IcoAt n={mudo ? "mudo" : "som"} />{mudo ? "Som off" : "Som on"}</button>
-          {podeFuncao(getUser(), "crm.nova") && <button className="btn btn-primary at-btn" onClick={() => setNovaConv(true)}><IcoAt n="nova" />Nova conversa</button>}
-          {wide && colGrupos && <button className="btn at-btn" onClick={() => setGruposColOpen(true)} title="Conversas de grupo"><IcoAt n="grupos" />Grupos{cardsGrupos.length ? ` (${cardsGrupos.length})` : ""}</button>}
-          {wide && ehGestorAtend() && <button className="btn at-btn" onClick={() => setEquipeOpen(true)}><IcoAt n="equipe" />Equipe</button>}
-          {wide && ehGestorAtend() && podeFuncao(getUser(), "crm.campanha") && <button className="btn at-btn" onClick={() => setCampanhaOpen(true)}><IcoAt n="campanha" />Campanha</button>}
-          {wide && ehGestorAtend() && (
-            <div ref={maisRef} style={{ position: "relative" }}>
-              <button ref={maisBtnRef} className={"btn at-btn" + (maisOpen ? " at-btn-on" : "")} onClick={abrirMais} title="Mais ações"><IcoAt n="mais" />Mais ações</button>
+          ) : <span />}
+          {podeFuncao(getUser(), "crm.nova") && <button className="ds-btn ds-pri" onClick={() => setNovaConv(true)}><IcoAt n="nova" />Nova conversa</button>}
+        </div>
+        <div className="ds-at-l3">
+          {/* Busca de conversa no quadro: filtra os cards por nome, loja, telefone ou cidade. */}
+          {board && (() => {
+            const q = busca.trim().toLowerCase();
+            const total = q ? board.conversas.filter((c) => casaBusca(c)).length : 0;
+            return (
+              <div className="ds-at-busca">
+                <IcoAt n="busca" size={16} />
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conversa por nome, loja, telefone ou cidade" aria-label="Buscar conversa" />
+                {busca && <button className="ds-at-x" onClick={() => setBusca("")} title="Limpar a busca" aria-label="Limpar"><IcoAt n="fechar" size={15} /></button>}
+                {q && (
+                  <div className="ds-at-busca-n">{total} no quadro ·{" "}
+                    <button onClick={buscarNoServidor} disabled={buscandoServ || busca.trim().length < 2}>{buscandoServ ? "buscando…" : "buscar em todas as conversas"}</button>
+                  </div>
+                )}
+                {buscaServ && (
+                  <div className="ds-at-res">
+                    <div className="ds-at-res-hd"><b>{buscaServ.length} resultado(s) no servidor</b>
+                      <button onClick={() => setBuscaServ(null)} title="Fechar" aria-label="Fechar"><IcoAt n="fechar" size={15} /></button>
+                    </div>
+                    {buscaServ.length === 0 && <div className="ds-at-res-vz">Nada encontrado. Confere o nome ou o número.</div>}
+                    {buscaServ.map((r) => {
+                      const lbl = semEmoji(board.colunas.find((x) => x.id === r.coluna)?.label || r.coluna);
+                      return (
+                        <button key={r.id} className="ds-at-res-it" onClick={() => { setAbrir(r.id); setBuscaServ(null); }}>
+                          <div className="nm">{r.contato_nome || r.nome || telBonito(r.telefone)} <span>· {telBonito(r.telefone)}</span></div>
+                          <div className="sb">{lbl}{r.ultima_msg ? " · " + r.ultima_msg : ""}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          {/* Acompanhar por atendente: UM seletor (lista dinâmica: quem tem conversa + usuários reais do setor). */}
+          {wide && board && ehGestorAtend() && (() => {
+            const nomes = [...new Set([...board.conversas.map((c) => c.responsavel).filter(Boolean) as string[], ...operadores])].sort((x, y) => x.localeCompare(y, "pt"));
+            return (
+              <label className="ds-at-sel" title="Mostrar só as conversas de um atendente">
+                <select value={filtroAtend} onChange={(e) => setFiltroAtend(e.target.value)} aria-label="Atendentes">
+                  <option value="todos">Todos os atendentes</option>
+                  {nomes.map((a) => <option key={a} value={a}>{a}</option>)}
+                  <option value="__robo">Somente robô</option>
+                </select>
+                <IcoAt n="baixo" size={16} />
+              </label>
+            );
+          })()}
+          {/* Ações: todas as funções secundárias num só botão (sem duplicar). */}
+          {wide && (colGrupos || ehGestorAtend()) && (
+            <div ref={maisRef} className="ds-at-acoes">
+              <button ref={maisBtnRef} className={"ds-btn ds-sec" + (maisOpen ? " ds-at-on" : "")} onClick={abrirMais} title="Ações da central de atendimento" aria-haspopup="menu" aria-expanded={maisOpen}>Ações<IcoAt n="baixo" size={16} /></button>
               {maisOpen && maisRect && createPortal(
-                <div ref={maisPopRef} className="at-mais-pop" style={{ position: "fixed", top: maisRect.top, right: maisRect.right, left: "auto", minWidth: 230, zIndex: 1000 }}>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setReservasOpen(true); }}>📋 Reservas</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setCfgOpen(true); }}>⚙️ Conexão</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); setSim(true); }}>💬 Simular cliente</button>
-                  <button className="at-mais-item" onClick={() => { setMaisOpen(false); juntarDuplicados(); }} title="Junta cards repetidos do mesmo contato (número com/sem o 9º dígito) num só, preservando o histórico">🧹 Juntar duplicados</button>
-                  <button className="at-mais-item" disabled={cruzando} onClick={() => { setMaisOpen(false); cruzarBase(); }} title="Liga os contatos à base de clientes E puxa os nomes salvos na sua agenda do WhatsApp (preenche nome/CNPJ/cidade/UF sozinho). O sistema também faz isso automático 3x/dia.">{cruzando ? "🔗 Cruzando…" : "🔗 Cruzar com a base"}</button>
+                <div ref={maisPopRef} className="ds-at-menu" role="menu" style={{ position: "fixed", top: maisRect.top, right: maisRect.right, left: "auto", zIndex: 1000 }}>
+                  {colGrupos && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setGruposColOpen(true); }} title="Conversas de grupo"><IcoAt n="grupos" size={16} />Grupos{cardsGrupos.length ? <em>{cardsGrupos.length}</em> : null}</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setEquipeOpen(true); }}><IcoAt n="equipe" size={16} />Equipe</button>}
+                  {ehGestorAtend() && podeFuncao(getUser(), "crm.campanha") && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setCampanhaOpen(true); }}><IcoAt n="campanha" size={16} />Campanhas</button>}
+                  {ehGestorAtend() && <div className="ds-at-sep" />}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setReservasOpen(true); }}><IcoAt n="prancheta" size={16} />Reservas</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); setSim(true); }}><IcoAt n="msg" size={16} />Simular cliente</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" onClick={() => { setMaisOpen(false); juntarDuplicados(); }} title="Junta cards repetidos do mesmo contato (número com/sem o 9º dígito) num só, preservando o histórico"><IcoAt n="juntar" size={16} />Juntar duplicados</button>}
+                  {ehGestorAtend() && <button role="menuitem" className="ds-at-mi" disabled={cruzando} onClick={() => { setMaisOpen(false); cruzarBase(); }} title="Liga os contatos à base de clientes E puxa os nomes salvos na sua agenda do WhatsApp (preenche nome/CNPJ/cidade/UF sozinho). O sistema também faz isso automático 3x/dia."><IcoAt n="elo" size={16} />{cruzando ? "Cruzando…" : "Cruzar com a base"}</button>}
                 </div>, document.body)}
             </div>
           )}
         </div>
       </div>
-
-      {/* Busca de conversa no quadro: filtra os cards por nome, loja, telefone ou cidade. */}
-      {board && (() => {
-        const q = busca.trim().toLowerCase();
-        const dig = q.replace(/\D/g, "");
-        const total = q ? board.conversas.filter((c) => casaBusca(c)).length : 0;
-        return (
-          <div style={{ position: "relative", marginBottom: 10, maxWidth: 460 }}>
-            <span style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", fontSize: 14, opacity: 0.6, pointerEvents: "none" }}>🔎</span>
-            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar conversa por nome, loja, telefone ou cidade…"
-              style={{ width: "100%", padding: "9px 34px 9px 32px", borderRadius: 10, border: "1px solid var(--line)", fontSize: 13.5 }} />
-            {busca && <button onClick={() => setBusca("")} title="Limpar" style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "transparent", border: 0, cursor: "pointer", fontSize: 15, opacity: 0.6, lineHeight: 1 }}>✕</button>}
-            {q && <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>{total} conversa(s) no quadro{dig.length >= 3 ? "" : ""} — <button onClick={buscarNoServidor} disabled={buscandoServ || busca.trim().length < 2} style={{ background: "transparent", border: 0, color: "var(--accent,#2563eb)", fontWeight: 700, cursor: "pointer", fontSize: 11.5, padding: 0, textDecoration: "underline" }}>{buscandoServ ? "procurando…" : "🔎 procurar em TODAS as conversas"}</button></div>}
-            {buscaServ && (
-              <div style={{ position: "absolute", left: 0, right: 0, top: "100%", marginTop: 6, background: "var(--card,#fff)", border: "1px solid var(--line)", borderRadius: 12, boxShadow: "0 12px 32px #0003", zIndex: 30, maxHeight: 380, overflowY: "auto" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderBottom: "1px solid var(--line)", fontSize: 12 }}>
-                  <b>{buscaServ.length} resultado(s) no servidor</b>
-                  <button onClick={() => setBuscaServ(null)} style={{ background: "transparent", border: 0, cursor: "pointer", fontSize: 15, opacity: 0.6 }}>✕</button>
-                </div>
-                {buscaServ.length === 0 && <div className="muted2" style={{ padding: 12, fontSize: 12.5 }}>Nada encontrado. Confere o nome ou o número.</div>}
-                {buscaServ.map((r) => {
-                  const lbl = board.colunas.find((x) => x.id === r.coluna)?.label || r.coluna;
-                  return (
-                    <button key={r.id} onClick={() => { setAbrir(r.id); setBuscaServ(null); }} style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: 0, borderTop: "1px solid var(--line)", background: "transparent", cursor: "pointer" }}>
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{r.contato_nome || r.nome || telBonito(r.telefone)} <span className="muted" style={{ fontWeight: 400 }}>· {telBonito(r.telefone)}</span></div>
-                      <div className="muted2" style={{ fontSize: 11.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>📍 {lbl}{r.ultima_msg ? " · " + r.ultima_msg : ""}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        );
-      })()}
 
       {!board ? (
         <div className="card pad muted">Carregando…</div>
@@ -770,12 +844,14 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         const mostrarPag = wide && totalPags > 1;
         return (
         <>
-        {mostrarPag && (
-          <div className="at-pagbar">
-            <button className="at-pag-seta" disabled={pagAtual <= 0} onClick={() => setPag(Math.max(0, pagAtual - 1))} title="Etapas anteriores"><IcoAt n="seta_e" /></button>
-            <span className="at-pag-ind">Página {pagAtual + 1} de {totalPags}</span>
-            <button className="at-pag-seta" disabled={pagAtual >= totalPags - 1} onClick={() => setPag(Math.min(totalPags - 1, pagAtual + 1))} title="Próximas etapas"><IcoAt n="seta_d" /></button>
-            <span className="at-pag-dica">4 etapas por página · {colsTodas.length} no total</span>
+        {wide && (
+          <div className="ds-at-etapas">
+            <span className="ds-at-et-t">Etapas de atendimento <em>{colsTodas.length} etapas</em></span>
+            <div className="ds-at-pag">
+              <button className="ds-btn ds-sec ds-sm ds-at-ic" disabled={pagAtual <= 0} onClick={() => setPag(Math.max(0, pagAtual - 1))} title="Etapas anteriores" aria-label="Etapas anteriores"><IcoAt n="seta_e" /></button>
+              <span className="ds-at-pg">Página {pagAtual + 1} de {totalPags}</span>
+              <button className="ds-btn ds-sec ds-sm ds-at-ic" disabled={pagAtual >= totalPags - 1} onClick={() => setPag(Math.min(totalPags - 1, pagAtual + 1))} title="Próximas etapas" aria-label="Próximas etapas"><IcoAt n="seta_d" /></button>
+            </div>
           </div>
         )}
         {/* Atalho de colunas (só no celular): toque num chip pra pular direto pra coluna. */}
@@ -785,7 +861,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
             const ativa = colVisivel ? col.id === colVisivel : col.id === colsTodas[0]?.id;
             return (
               <button key={col.id} className={"fx-colnav-chip" + (ativa ? " on" : "")} onClick={() => { setColVisivel(col.id); colRefs.current[col.id]?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" }); }}>
-                <span className="fx-dot" style={{ background: col.cor }} />{col.label}{n > 0 && <b>{n}</b>}
+                <span className="fx-dot" style={{ background: col.cor }} />{semEmoji(col.label)}{n > 0 && <b>{n}</b>}
               </button>
             );
           })}
@@ -795,15 +871,14 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
             const cs = gruposPorColuna.get(col.id) || [];
             return (
               <div className={"fx-col" + (sobre === col.id ? " drag-over" : "")} key={col.id} data-coluna={col.id} ref={(el) => { colRefs.current[col.id] = el; }}>
-                <div className="fx-hd fx-hd-cor" style={{ background: col.cor }}>
-                  <span className="fx-hd-ic"><IcoAt n="etapa" size={18} /></span>
-                  <span className="fx-hd-nm">{col.label}</span>
+                <div className="fx-hd fx-hd-cor ds-at-colhd">
+                  <span className="fx-hd-nm" title={semEmoji(col.label)}>{semEmoji(col.label)}</span>
                   <span className="ct">{cs.length}</span>
                   <span className="fx-hd-act">
                     {ehGestorAtend() && cs.length > 0 && (
-                      <button title="Reativar a IA nesses leads: manda uma saudação e a Big recomeça o atendimento (triagem + catálogo de varejo). Use com leads parados."
+                      <button title="Automação da etapa: reativar a IA nesses leads (manda uma saudação e a Big recomeça o atendimento: triagem + catálogo de varejo). Use com leads parados." aria-label="Automação da etapa"
                         onClick={(e) => { e.stopPropagation(); reativarIaColuna(col.label, cs.map((x) => x.id)); }}
-                        className="fx-hd-robo"><IcoAt n="robo" size={18} /></button>
+                        className="fx-hd-robo"><IcoAt n="robo" size={17} /></button>
                     )}
                   </span>
                 </div>
@@ -826,7 +901,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </>
         );
       })()}
-      {ehGestorAtend() && board && <div style={{ marginTop: 10 }}><button className="btn btn-soft" onClick={() => setGerColunas(true)}>➕ Criar / organizar colunas</button></div>}
+      {ehGestorAtend() && board && <div style={{ marginTop: 10 }}><button className="ds-btn ds-sec ds-sm" onClick={() => setGerColunas(true)}><IcoAt n="nova" size={15} />Criar / organizar colunas</button></div>}
       {gerColunas && <ColunasModal onFechar={() => setGerColunas(false)} onSalvo={() => { setGerColunas(false); recarregar(); }} />}
 
       {sim && <Simulador onFechar={() => setSim(false)} onMudou={recarregar} />}
@@ -863,7 +938,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
         </div>
       )}
       {reservasOpen && <ReservasModal onFechar={() => setReservasOpen(false)} />}
-      {abrir && <ConversaModal id={abrir} onFechar={() => setAbrir(null)} onMudou={recarregar} />}
+      {abrir && <ConversaModal key={abrir} id={abrir} onFechar={() => setAbrir(null)} onMudou={recarregar} aviso={!wide ? avisoCel : null} />}
       {cfgOpen && <ConfigZapi onFechar={() => setCfgOpen(false)} onMudou={checarConexao} />}
     </div>
   );
@@ -1366,29 +1441,25 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
   // piscando/lembrete, que já têm cor própria de destaque).
   const corColuna = colunas?.find((col) => col.id === c.coluna)?.cor;
   const cidadeUf = [c.cidade, c.uf].filter(Boolean).join("/");
-  const linhaLoja = [loja ? `🏬 ${loja}` : "", cidadeUf].filter(Boolean).join(" · ");
+  const linhaLoja = [loja, cidadeUf].filter(Boolean).join(" · ");
+  // Prévia da última mensagem: reconhece áudio, imagem e documento pelo marcador que o sistema grava no texto.
+  const pv = extrairIaNota(c.ultima_msg || "");
+  const brutoPv = (pv.visivel || "").trim();
+  const tipoPv: "audio" | "imagem" | "arquivo" | "" = /^🎤/.test(brutoPv) ? "audio" : /^📷/.test(brutoPv) || (!brutoPv && pv.iaNota) ? "imagem" : /^(📄|📎|📒)/.test(brutoPv) ? "arquivo" : "";
+  const textoPv = tipoPv === "audio" ? (brutoPv.replace(/^🎤\s*/, "").replace(/^\(áudio\)$/i, "") || "Áudio")
+    : tipoPv === "imagem" ? (brutoPv.replace(/^📷\s*/, "").replace(/^\(foto\)$/i, "") || "Foto")
+    : tipoPv === "arquivo" ? (brutoPv.replace(/^(📄|📎|📒)\s*/, "") || "Documento") : brutoPv;
+  const naIa = c.coluna === "ia-atende";
+  const ultimoEm = [c.ultima_in_em, c.ultima_out_em].filter(Boolean).map(String).sort().pop() || c.atualizado_em;
   return (
-    <div className={"fx-card" + (pulsando || lembrete ? " pulsando" : "") + (lembrete ? " lembrete" : "") + (selecionado ? " sel" : "")}
-      style={{ ...(arrastando ? { opacity: 0.5 } : {}), ...(corColuna ? { "--cor-etapa": corColuna } as any : {}), ...(selecionado && corColuna ? { outline: `2px solid ${corColuna}`, outlineOffset: 2 } : {}) }}
+    <div className={"fx-card ds-at-card" + (pulsando || lembrete ? " pulsando" : "") + (lembrete ? " lembrete" : "") + (selecionado ? " sel" : "")}
+      style={arrastando ? { opacity: 0.5 } : undefined}
       onClick={onAbrir} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+      <div className="ds-at-c1">
         <div className="conv-av" style={foto ? { backgroundImage: `url(${foto})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{foto ? "" : iniciais(pessoa)}</div>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="fx-nm">{pessoa}</div>
-          {linhaLoja && <div className="fx-sub">{linhaLoja}</div>}
-          <div className="fx-tel"><IcoAt n="tel" size={14} /> {telBonito(c.telefone)}</div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "row", gap: 5, flex: "0 0 auto" }}>
-          {onAgendar && (
-            <button onClick={(e) => { e.stopPropagation(); const base = c.agendado_ia || (Date.now() + 3600e3); setAgDia(dataLocalStr(base)); setAgHora(c.agendado_ia ? horaLocalStr(base) : "09:00"); setAgMsg(c.agendado_msg || ""); setAgOpen((v) => !v); }} onPointerDown={(e) => e.stopPropagation()}
-              title={c.agendado_ia ? (c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`) : "Chamar IA — agendar uma saudação (bom dia/boa tarde) pra um dia e horário"}
-              className="card-ic-btn" style={{ background: c.agendado_ia ? "#dbeafe" : "transparent", borderColor: c.agendado_ia ? "#60a5fa" : "#e5eaf2", color: c.agendado_ia ? "#1d4ed8" : "var(--muted)" }}><IcoAt n="relogio" size={18} /></button>
-          )}
-          {onLembrete && (
-            <button onClick={(e) => { e.stopPropagation(); onLembrete(); }} onPointerDown={(e) => e.stopPropagation()}
-              title={lembrete ? "Lembrete ativo — clique pra tirar (o card para de pulsar)" : "Lembrar de falar com esse lead (deixa o card pulsando)"}
-              className="card-ic-btn" style={{ background: lembrete ? "#fef3c7" : "transparent", borderColor: lembrete ? "#eab308" : "#e5eaf2", color: lembrete ? "#713f12" : "var(--muted)" }}><IcoAt n="sino" size={18} /></button>
-          )}
+        <div className="ds-at-id">
+          <div className="fx-nm" title={telBonito(c.telefone)}>{pessoa}</div>
+          {linhaLoja && <div className="fx-sub" title={linhaLoja}>{loja ? <IcoAt n="loja" size={12} /> : null}{linhaLoja}</div>}
         </div>
       </div>
       {onAgendar && agOpen && (() => {
@@ -1403,7 +1474,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
             <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
               style={{ width: "100%", maxWidth: 340, padding: 14, border: "1px solid var(--line)", borderRadius: 12, background: "var(--card, #fff)", color: "var(--ink)", display: "grid", gap: 10, boxShadow: "0 12px 32px rgba(0,0,0,.3)" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700 }}>⏰ Quando a IA deve chamar {pessoa}?</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700 }}>Quando a IA deve chamar {pessoa}?</div>
                 <button onClick={() => setAgOpen(false)} title="Fechar"
                   style={{ background: "transparent", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 2 }}>✕</button>
               </div>
@@ -1424,7 +1495,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
               {agRespostas.length > 0 && (
                 <select defaultValue="" onChange={(e) => { const r = agRespostas[Number(e.target.value)]; if (r) setAgMsg(r.texto); e.currentTarget.selectedIndex = 0; }}
                   style={{ width: "100%", fontSize: 13, padding: "7px 9px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg-soft,#fff)", color: "var(--ink)", fontFamily: "inherit", boxSizing: "border-box" }}>
-                  <option value="">📋 Usar uma resposta pronta…</option>
+                  <option value="">Usar uma resposta pronta…</option>
                   {agRespostas.map((r, i) => <option key={i} value={i}>{r.titulo || r.texto.slice(0, 40)}</option>)}
                 </select>
               )}
@@ -1435,7 +1506,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <button disabled={!valido} onClick={() => { if (!valido) return; onAgendar(ms, agMsg.trim() || undefined); setAgOpen(false); }}
                   style={{ flex: 1, background: valido ? "#2563eb" : "#93c5fd", color: "#fff", border: "none", borderRadius: 8, padding: "9px", cursor: valido ? "pointer" : "default", fontSize: 13, fontWeight: 700 }}>
-                  {valido ? `📅 Chamar IA — ${agendadoLabel(ms)}` : "Escolha dia e horário"}</button>
+                  {valido ? `Chamar IA — ${agendadoLabel(ms)}` : "Escolha dia e horário"}</button>
                 {c.agendado_ia && (
                   <button onClick={() => { onAgendar(null); setAgOpen(false); }}
                     style={{ background: "transparent", color: "#b91c1c", border: "1px solid #fca5a5", borderRadius: 8, padding: "9px 12px", cursor: "pointer", fontSize: 13 }}>Cancelar</button>
@@ -1445,39 +1516,51 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
           </div>
         ), document.body);
       })()}
-      {c.ultima_msg && (() => { const p = extrairIaNota(c.ultima_msg); const t = MSG_PLACEHOLDER.test((p.visivel || "").trim()) ? "" : p.visivel; return <div className="at-prev">{t || (p.iaNota ? "📷 foto" : c.ultima_msg)}</div>; })()}
-      <div className="fx-div" />
-      <div className="fx-foot">
-        {/* Card LIMPO (a pedido): sem tags/selos. Fica só a hora da última mensagem + o mover coluna. */}
-        <span className="fx-sub" style={{ marginLeft: "auto" }}>{horaData([c.ultima_in_em, c.ultima_out_em].filter(Boolean).map(String).sort().pop() || c.atualizado_em)}</span>
-        {/* Botão de LIGAR A IA (Big) nesta conversa — ao lado da data. */}
-        {onReativarIa && (
-          <button className="card-fx-btn" title="Ligar a Big (IA) nesta conversa: manda uma saudação e recomeça o atendimento automático." onClick={(e) => { e.stopPropagation(); onReativarIa(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ background: "#e8f0ff", color: "#1a56db", border: "1px solid #bcd3ff", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 7px", lineHeight: 1.4, letterSpacing: 0.3 }}>IA</button>
-        )}
-        {/* Botão PISCAR: para de piscar (silenciar) — clica de novo pra voltar a piscar.
-            Mesma altura do IA/Fim, só mais largo, com o quadrado de "parar" (opção 1 do mockup).
-            Silenciado = cinza/apagado; piscando = amarelo de destaque. */}
-        {onSilenciar && (
-          <button className="card-fx-btn" title={c.silenciado ? "Voltar a piscar este card" : "Parar de piscar este card (silenciar)"} onClick={(e) => { e.stopPropagation(); onSilenciar(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ display: "inline-flex", alignItems: "center", gap: 4, background: c.silenciado ? "transparent" : "#fef3c7", border: c.silenciado ? "1px solid #e2e8f0" : "1px solid #fcd34d", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 800, letterSpacing: 0.3, padding: "1px 8px", lineHeight: 1.4, color: c.silenciado ? "#94a3b8" : "#b45309", opacity: c.silenciado ? 0.75 : 1 }}>
-            <svg width="11" height="11" viewBox="0 0 24 24" style={{ display: "block" }}><rect x="5" y="5" width="14" height="14" rx="3" fill={c.silenciado ? "#94a3b8" : "#b45309"} /></svg>PISCAR</button>
-        )}
-        {/* Botão FIM: se a IA estiver atendendo (varejo) só para de piscar (IA continua); se for
-            lojista/fila humana, encerra a conversa (vai pra "Atendimento finalizado"). */}
-        {onFim && (
-          <button className="card-fx-btn" title="Encerrar: manda a conversa para 'Atendimento finalizado'." onClick={(e) => { e.stopPropagation(); onFim(); }} onPointerDown={(e) => e.stopPropagation()}
-            style={{ background: "#fee2e2", color: "#b91c1c", border: "1px solid #fecaca", borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 7px", lineHeight: 1.4, letterSpacing: 0.3 }}>Fim</button>
-        )}
-        {/* Mover pra outra coluna sem arrastar: clica e escolhe o nome da coluna */}
-        {colunas && onMover && (
-          <select className="fx-mover-sel" title="Mover para outra coluna" value=""
-            onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => { if (e.target.value) onMover(e.target.value); e.currentTarget.value = ""; }}>
-            <option value="">↔️</option>
-            {colunas.filter((col) => col.id !== c.coluna).map((col) => <option key={col.id} value={col.id}>{col.label}</option>)}
-          </select>
-        )}
+      {(textoPv || tipoPv) && (
+        <div className="ds-at-c2" title={textoPv}>
+          {tipoPv && <IcoAt n={tipoPv === "audio" ? "mic" : tipoPv === "imagem" ? "imagem" : "arquivo"} size={14} />}
+          <span>{textoPv}</span>
+        </div>
+      )}
+      <div className="ds-at-c3">
+        <span className="ds-at-hr" title="Data e hora da última mensagem">{horaData(ultimoEm)}</span>
+        {naIa && <span className="ds-at-tag" title="A IA (Big) está atendendo esta conversa">IA</span>}
+        {c.agendado_ia ? <span className="ds-at-tag az" title={c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`}>Agendada</span> : null}
+        {c.silenciado ? <span className="ds-at-tag mudo" title="Este card não pisca (silenciado)">Sem piscar</span> : null}
+        <span className="sp" />
+        <div className="ds-at-acs" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          {onAgendar && (
+            <button className={"ds-at-ab" + (c.agendado_ia ? " on" : "")} aria-label="Chamar IA"
+              title={c.agendado_ia ? (c.agendado_enviado ? "IA já chamou — aguardando o cliente responder" : `IA vai chamar em ${agendadoLabel(c.agendado_ia)}`) : "Chamar IA: agendar uma saudação (bom dia/boa tarde) para um dia e horário"}
+              onClick={(e) => { e.stopPropagation(); const base = c.agendado_ia || (Date.now() + 3600e3); setAgDia(dataLocalStr(base)); setAgHora(c.agendado_ia ? horaLocalStr(base) : "09:00"); setAgMsg(c.agendado_msg || ""); setAgOpen((v) => !v); }}><IcoAt n="relogio" size={16} /></button>
+          )}
+          {onLembrete && (
+            <button className={"ds-at-ab" + (lembrete ? " alerta" : "")} aria-label="Lembrete"
+              title={lembrete ? "Lembrete ativo — clique para tirar (o card para de pulsar)" : "Lembrar de falar com esse lead (deixa o card pulsando)"}
+              onClick={(e) => { e.stopPropagation(); onLembrete(); }}><IcoAt n="sino" size={16} /></button>
+          )}
+          {onReativarIa && (
+            <button className="ds-at-ab" aria-label="Ligar a IA" title="Ligar a Big (IA) nesta conversa: manda uma saudação e recomeça o atendimento automático."
+              onClick={(e) => { e.stopPropagation(); onReativarIa(); }}><IcoAt n="robo" size={16} /></button>
+          )}
+          {onSilenciar && (
+            <button className={"ds-at-ab" + (c.silenciado ? " mudo" : "")} aria-label="Piscar" title={c.silenciado ? "Voltar a piscar este card" : "Parar de piscar este card (silenciar)"}
+              onClick={(e) => { e.stopPropagation(); onSilenciar(); }}><IcoAt n={c.silenciado ? "olho_off" : "olho"} size={16} /></button>
+          )}
+          {onFim && (
+            <button className="ds-at-ab" aria-label="Finalizar atendimento" title="Finalizar: manda a conversa para 'Atendimento finalizado'."
+              onClick={(e) => { e.stopPropagation(); onFim(); }}><IcoAt n="ok" size={16} /></button>
+          )}
+          {colunas && onMover && (
+            <label className="ds-at-ab ds-at-mv" title="Mover para outra etapa">
+              <IcoAt n="mover" size={16} />
+              <select className="fx-mover-sel" aria-label="Mover para outra etapa" value="" onChange={(e) => { if (e.target.value) onMover(e.target.value); e.currentTarget.value = ""; }}>
+                <option value="">Mover para…</option>
+                {colunas.filter((col) => col.id !== c.coluna).map((col) => <option key={col.id} value={col.id}>{semEmoji(col.label)}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1485,7 +1568,9 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
 
 
 // ── Conversa (thread estilo WhatsApp + contexto + ações do atendente) ──────────────
-export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar: () => void; onMudou: () => void }) {
+export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; onFechar: () => void; onMudou: () => void; aviso?: ReactNode }) {
+  const [menuCel, setMenuCel] = useState(false); // menu de três pontos do cabeçalho no celular
+  const janela = useTelaDoCelular();
   const [d, setD] = useState<AtendConversaDetalhe | null>(null);
   const [texto, setTexto] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1506,10 +1591,10 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   async function reservarPeca(pecaId: string) {
     try {
       const r = await api.atendReservar({ peca_id: pecaId, conversa_id: id, telefone: d?.telefone, cliente_nome: d?.contato_nome || d?.nome || undefined });
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setReservarOpen(false);
-      alert("✅ Peça reservada pra este cliente! Entrou na fila (na ordem de chegada). Veja em 📋 Reservas.");
-    } catch { alert("Não consegui reservar agora."); }
+      dialog.alerta("✅ Peça reservada pra este cliente! Entrou na fila (na ordem de chegada). Veja em 📋 Reservas.");
+    } catch { dialog.alerta("Não consegui reservar agora."); }
   }
   const [arqRapidoOpen, setArqRapidoOpen] = useState(false);
   const [transfOpen, setTransfOpen] = useState(false); // picker do botão "Transferir para outro vendedor"
@@ -1560,7 +1645,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     const MAX_MB = 40;
     if (file.size > MAX_MB * 1024 * 1024) {
       const mb = (file.size / 1024 / 1024).toFixed(1);
-      alert(`Esse arquivo tem ${mb} MB — acima do limite de ${MAX_MB} MB.\n\nPra CATÁLOGO, o melhor é enviar o LINK do catálogo (botão 📖), que abre na hora e não tem limite de tamanho.\n\nSe for outro arquivo, comprima o PDF (ex.: ilovepdf.com/pt/comprimir_pdf) e reenvie.`);
+      dialog.alerta(`Esse arquivo tem ${mb} MB — acima do limite de ${MAX_MB} MB.\n\nPra CATÁLOGO, o melhor é enviar o LINK do catálogo (botão 📖), que abre na hora e não tem limite de tamanho.\n\nSe for outro arquivo, comprima o PDF (ex.: ilovepdf.com/pt/comprimir_pdf) e reenvie.`);
       if (arqRef.current) arqRef.current.value = "";
       return;
     }
@@ -1601,7 +1686,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
       rec.start(); // sem timeslice: entrega tudo de uma vez ao parar (menos chance de picotar)
       gravRef.current = { rec, stream, chunks, mime: rec.mimeType || mime || "audio/webm" };
       setGravando(true);
-    } catch { alert("Não consegui acessar o microfone. Autorize o microfone no navegador e tente de novo."); }
+    } catch { dialog.alerta("Não consegui acessar o microfone. Autorize o microfone no navegador e tente de novo."); }
   }
   function pararGravacao() {
     const g = gravRef.current; gravRef.current = null; setGravando(false);
@@ -1629,7 +1714,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
           const mm = (g.mime || "").toLowerCase();
           const ext = mm.includes("mp4") ? "m4a" : mm.includes("ogg") ? "ogg" : mm.includes("mpeg") ? "mp3" : "webm";
           escolherAnexo(new File([blob], `audio-${Date.now()}.${ext}`, { type: blob.type || "audio/webm" }));
-          if (ext === "webm") alert("⚠️ Áudio longo: enviei no formato leve, mas neste aparelho ele pode não tocar no WhatsApp do cliente. Se puder, grave pelo computador.");
+          if (ext === "webm") dialog.alerta("⚠️ Áudio longo: enviei no formato leve, mas neste aparelho ele pode não tocar no WhatsApp do cliente. Se puder, grave pelo computador.");
         } else {
           escolherAnexo(new File([wav], `audio-${Date.now()}.wav`, { type: "audio/wav" }));
         }
@@ -1644,9 +1729,9 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
             escolherAnexo(new File([blob], `audio-${Date.now()}.${ext}`, { type: blob.type || "audio/webm" }));
             // webm é o único formato que o WhatsApp NÃO toca como nota de voz. Avisa (mesmo tocando aqui
             // na prévia, pode não tocar no celular do cliente) pra o atendente regravar pelo computador.
-            if (ext === "webm") alert("⚠️ Consegui gravar, mas neste aparelho o áudio pode NÃO tocar no WhatsApp do cliente.\n\nSe puder, grave pelo computador — lá ele sai no formato certo.");
-          } else { alert("Não consegui gravar o áudio. Tente de novo."); }
-        } catch { alert("Não consegui gravar o áudio. Tente de novo."); }
+            if (ext === "webm") dialog.alerta("⚠️ Consegui gravar, mas neste aparelho o áudio pode NÃO tocar no WhatsApp do cliente.\n\nSe puder, grave pelo computador — lá ele sai no formato certo.");
+          } else { dialog.alerta("Não consegui gravar o áudio. Tente de novo."); }
+        } catch { dialog.alerta("Não consegui gravar o áudio. Tente de novo."); }
       } finally {
         try { ctx?.close(); } catch { /* ok */ }
         g.stream.getTracks().forEach((t) => t.stop());
@@ -1668,10 +1753,10 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     const ctrl = new AbortController(); uploadAbort.current = ctrl;
     try {
       const r = await api.atendEnviarArquivo(id, anexo.file, d?.responsavel || "Big Tricot", legendaAnexo.trim() || undefined, ctrl.signal);
-      if (!r.enviado && r.motivo && r.motivo !== "desligado") alert("Arquivo salvo na conversa, mas não foi enviado ao cliente: " + r.motivo);
+      if (!r.enviado && r.motivo && r.motivo !== "desligado") dialog.alerta("Arquivo salvo na conversa, mas não foi enviado ao cliente: " + r.motivo);
       cancelarAnexo(); carregar(); onMudou();
     } catch (e) {
-      if (!ctrl.signal.aborted) alert("Não consegui enviar o arquivo: " + ((e as Error)?.message || "erro") + "\n\nSe o arquivo for muito grande (acima de 40MB), tente um menor.");
+      if (!ctrl.signal.aborted) dialog.alerta("Não consegui enviar o arquivo: " + ((e as Error)?.message || "erro") + "\n\nSe o arquivo for muito grande (acima de 40MB), tente um menor.");
       // se foi cancelado pelo usuário (aborted), não mostra erro — o cancelarAnexo já limpou tudo.
     }
     finally {
@@ -1685,8 +1770,8 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     if (enviandoRef.current) return;
     const validos = files.filter((f) => f.size <= 40 * 1024 * 1024);
     const grandes = files.length - validos.length;
-    if (!validos.length) { alert("Todos os arquivos passam de 40 MB. Comprima e tente de novo."); return; }
-    if (!confirm(`Enviar ${validos.length} arquivo(s) para o cliente?` + (grandes ? `\n\n(${grandes} ignorado(s) por passar de 40 MB)` : ""))) return;
+    if (!validos.length) { dialog.alerta("Todos os arquivos passam de 40 MB. Comprima e tente de novo."); return; }
+    if (!(await dialog.confirmarTexto(`Enviar ${validos.length} arquivo(s) para o cliente?` + (grandes ? `\n\n(${grandes} ignorado(s) por passar de 40 MB)` : "")))) return;
     enviandoRef.current = true; setBusy(true);
     try {
       for (const f of validos) { try { await api.atendEnviarArquivo(id, f, d?.responsavel || "Big Tricot"); } catch { /* segue os próximos */ } }
@@ -1704,22 +1789,22 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   async function salvarDados() {
     setBusy(true);
     try { await api.atendSalvarDados(id, formD); setEditDados(false); carregar(); onMudou(); }
-    catch { alert("Não consegui salvar os dados."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui salvar os dados."); } finally { setBusy(false); }
   }
   // Varredura pelo CNPJ: digita o CNPJ (num lead vazio) e busca nome/cidade/UF na BASE própria
   // e, se não achar, na RECEITA. Preenche só os campos vazios do formulário — depois é só Salvar.
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   async function buscarPorCnpj() {
     const cnpj = formD.cnpj.replace(/\D/g, "");
-    if (cnpj.length !== 14) { alert("Digite o CNPJ completo (14 dígitos) antes de buscar."); return; }
+    if (cnpj.length !== 14) { dialog.alerta("Digite o CNPJ completo (14 dígitos) antes de buscar."); return; }
     setBuscandoCnpj(true);
     try {
       const r = await api.atendConsultarCnpj(cnpj);
-      if (!r.achou) { alert(r.erro_rede ? "Não consegui consultar a Receita agora. Tente de novo em instantes." : "CNPJ não encontrado — nem na sua base, nem na Receita."); return; }
+      if (!r.achou) { dialog.alerta(r.erro_rede ? "Não consegui consultar a Receita agora. Tente de novo em instantes." : "CNPJ não encontrado — nem na sua base, nem na Receita."); return; }
       setFormD((f) => ({ ...f, nome: f.nome || r.nome || "", cidade: f.cidade || r.cidade || "", uf: f.uf || r.uf || "", lojista: f.lojista || "1" }));
       const onde = r.na_base ? "sua base de clientes" : "Receita Federal";
-      alert(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${r.representante ? "\nRepresentante: " + r.representante : ""}.${r.ativa === false ? "\n\n⚠️ Atenção: consta INATIVO/baixado na Receita." : ""}\n\nConfira e clique em Salvar.`);
-    } catch { alert("Não consegui buscar agora. Tente de novo."); }
+      dialog.alerta(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${r.representante ? "\nRepresentante: " + r.representante : ""}.${r.ativa === false ? "\n\n⚠️ Atenção: consta INATIVO/baixado na Receita." : ""}\n\nConfira e clique em Salvar.`);
+    } catch { dialog.alerta("Não consegui buscar agora. Tente de novo."); }
     finally { setBuscandoCnpj(false); }
   }
   // Botão de 1 clique: marca/desmarca o PERFIL lojista (revende/atacado). Com isso a Big trata
@@ -1729,7 +1814,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     const novo = d?.lojista === 1 ? "0" : "1";
     setBusy(true);
     try { await api.atendSalvarDados(id, { lojista: novo }); carregar(); onMudou(); }
-    catch { alert("Não consegui marcar."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui marcar."); } finally { setBusy(false); }
   }
 
   function carregarRespostas() {
@@ -1751,10 +1836,10 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   async function escolherResposta(r: RespostaPronta) {
     setMostrarResp(false);
     if (r.arquivo_key) {
-      if (!confirm(`Enviar "${r.titulo || r.arquivo_nome || "anexo"}" para o cliente agora?`)) return;
+      if (!(await dialog.confirmarTexto(`Enviar "${r.titulo || r.arquivo_nome || "anexo"}" para o cliente agora?`))) return;
       setBusy(true);
       try { await api.atendEnviarResposta(id, { arquivo_key: r.arquivo_key, arquivo_nome: r.arquivo_nome, texto: r.texto, autor: d?.responsavel || "Big Tricot" }); carregar(); onMudou(); }
-      catch { alert("Não consegui enviar a resposta com anexo. Confira a conexão do WhatsApp."); }
+      catch { dialog.alerta("Não consegui enviar a resposta com anexo. Confira a conexão do WhatsApp."); }
       finally { setBusy(false); }
     } else {
       setTexto(r.texto);
@@ -1791,7 +1876,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   async function enviarSetor(setorId: string, nome: string) {
     if (busy) return;
     setBusy(true);
-    try { await api.atendEnviarSetor(id, setorId); setSetorOpen(false); carregar(); onMudou(); alert(`✓ Conversa enviada para o setor ${nome}. Ela cai em "Aguardando atendimento humano" e o pessoal do setor é avisado.`); }
+    try { await api.atendEnviarSetor(id, setorId); setSetorOpen(false); carregar(); onMudou(); dialog.alerta(`✓ Conversa enviada para o setor ${nome}. Ela cai em "Aguardando atendimento humano" e o pessoal do setor é avisado.`); }
     finally { setBusy(false); }
   }
   useEffect(() => { fim.current?.scrollIntoView(); }, [d?.mensagens.length]);
@@ -1835,9 +1920,9 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     setBusy(true);
     try {
       const r = await api.atendIaAssumir(id);
-      if (r && r.ia_ligada === false) alert("A conversa voltou pra Big, mas a IA de atendimento está DESLIGADA em Configurações → Conexão. Ligue-a pra ela responder.");
+      if (r && r.ia_ligada === false) dialog.alerta("A conversa voltou pra Big, mas a IA de atendimento está DESLIGADA em Configurações → Conexão. Ligue-a pra ela responder.");
       carregar(); onMudou();
-    } catch { alert("Não consegui devolver pra IA."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui devolver pra IA."); } finally { setBusy(false); }
   }
   // Menu de excluir mensagem (para mim / para todos).
   const [menuMsg, setMenuMsg] = useState<string | null>(null);
@@ -1848,39 +1933,39 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   const toggleSelMsg = (mid: string) => setSelMsgs((s) => { const n = new Set(s); n.has(mid) ? n.delete(mid) : n.add(mid); return n; });
   const sairSelecao = () => { setSelMode(false); setSelMsgs(new Set()); };
   async function excluirMsg(msgId: string, paraTodos: boolean) {
-    if (paraTodos && !confirm("Apagar esta mensagem PARA TODOS? Ela some também no WhatsApp do cliente.")) return;
+    if (paraTodos && !(await dialog.confirmarTexto("Apagar esta mensagem PARA TODOS? Ela some também no WhatsApp do cliente."))) return;
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendExcluirMsg(id, msgId, paraTodos);
-      if (paraTodos && r && r.revogada === false) alert("Apaguei aqui no CRM, mas não consegui apagar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". Pode ser que já tenha passado o tempo que o WhatsApp permite apagar.");
+      if (paraTodos && r && r.revogada === false) dialog.alerta("Apaguei aqui no CRM, mas não consegui apagar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". Pode ser que já tenha passado o tempo que o WhatsApp permite apagar.");
       carregar(); onMudou();
-    } catch { alert("Não consegui excluir a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui excluir a mensagem."); } finally { setBusy(false); }
   }
   async function editarMsg(msgId: string, textoAtual: string) {
-    const novo = prompt("Corrigir a mensagem (o WhatsApp permite editar por ~15 min depois de enviada):", textoAtual);
+    const novo = (await dialog.perguntar("Corrigir a mensagem (o WhatsApp permite editar por ~15 min depois de enviada):", textoAtual));
     if (novo == null) return;
     const t = novo.trim();
     if (!t || t === textoAtual.trim()) { setMenuMsg(null); return; }
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendEditarMsg(id, msgId, t);
-      if (r && r.editadoZap === false) alert("Corrigi aqui no CRM, mas não consegui editar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". O WhatsApp só deixa editar por cerca de 15 minutos.");
+      if (r && r.editadoZap === false) dialog.alerta("Corrigi aqui no CRM, mas não consegui editar no WhatsApp do cliente" + (r.motivo ? ` (${r.motivo})` : "") + ". O WhatsApp só deixa editar por cerca de 15 minutos.");
       carregar(); onMudou();
-    } catch { alert("Não consegui editar a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui editar a mensagem."); } finally { setBusy(false); }
   }
   async function reenviarMsg(msgId: string) {
     setMenuMsg(null); setBusy(true);
     try {
       const r = await api.atendReenviarMsg(id, msgId);
-      if (!r.enviado) alert("Ainda não consegui enviar" + (r.motivo ? ` (${r.motivo})` : "") + ".\n\nConfira se o WhatsApp está conectado (selo 🟢 verde lá em cima) e tente de novo.");
+      if (!r.enviado) dialog.alerta("Ainda não consegui enviar" + (r.motivo ? ` (${r.motivo})` : "") + ".\n\nConfira se o WhatsApp está conectado (selo 🟢 verde lá em cima) e tente de novo.");
       carregar(); onMudou();
-    } catch { alert("Não consegui reenviar a mensagem."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui reenviar a mensagem."); } finally { setBusy(false); }
   }
   const [sugerindo, setSugerindo] = useState(false);
   async function sugerir() {
     setSugerindo(true);
     try { const r = await api.atendSugerir(id); setTexto(r.sugestao); }
-    catch { alert("Não consegui sugerir uma resposta agora."); }
+    catch { dialog.alerta("Não consegui sugerir uma resposta agora."); }
     finally { setSugerindo(false); }
   }
   async function toggleNaoPerturbe() {
@@ -1915,16 +2000,16 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     try {
       const r = await api.atendCatalogoTexto(id);
       const cat = (r.texto || "").trim();
-      if (!cat) { alert("O catálogo ainda não está configurado (link/mensagem). Preencha em Configurações → Catálogo."); return; }
+      if (!cat) { dialog.alerta("O catálogo ainda não está configurado (link/mensagem). Preencha em Configurações → Catálogo."); return; }
       setTexto((t) => t.trim() ? (t.replace(/\s+$/, "") + "\n\n" + cat) : cat);
       setTimeout(() => { const t = inputRef.current; if (t) { t.focus(); ajustarAltura(); } }, 0);
-    } catch { alert("Não consegui montar o texto do catálogo agora."); }
+    } catch { dialog.alerta("Não consegui montar o texto do catálogo agora."); }
     finally { setBusy(false); }
   }
   async function autorizar() {
     const rep = repSel.trim();
-    if (!rep) { alert("Escolha o representante."); return; }
-    if (!confirm(`Autorizar o encaminhamento para ${rep}? O cliente será avisado.`)) return;
+    if (!rep) { dialog.alerta("Escolha o representante."); return; }
+    if (!(await dialog.confirmarTexto(`Autorizar o encaminhamento para ${rep}? O cliente será avisado.`))) return;
     setBusy(true);
     try { await api.atendAutorizar(id, rep); carregar(); onMudou(); } finally { setBusy(false); }
   }
@@ -1952,7 +2037,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
         // não atropelar algo que a pessoa já começou a digitar).
         setD((cur) => cur ? { ...cur, mensagens: cur.mensagens.filter((m) => m.id !== tmpId) } : cur);
         setTexto((t) => t || msg); setRespondendo((r) => r || respA);
-        alert("Não consegui enviar a mensagem agora. Verifique a conexão e tente de novo (seu texto voltou pro campo).");
+        dialog.alerta("Não consegui enviar a mensagem agora. Verifique a conexão e tente de novo (seu texto voltou pro campo).");
       })
       .finally(() => { enviandoRef.current = false; });
   }
@@ -1961,7 +2046,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   async function agendarMensagem(quando: number | null, mensagem?: string) {
     setBusy(true);
     try { await api.atendAgendarIa(id, quando, mensagem); setTexto(""); setAgOpen(false); carregar(); onMudou(); }
-    catch { alert("Não consegui agendar a mensagem agora. Verifique a conexão e tente de novo."); }
+    catch { dialog.alerta("Não consegui agendar a mensagem agora. Verifique a conexão e tente de novo."); }
     finally { setBusy(false); }
   }
   // Envia o contato do cliente pro WhatsApp de um representante (ele atende pelo número dele).
@@ -1969,10 +2054,10 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     setBusy(true);
     try {
       const r = await api.atendEnviarRepresentante(id, repId);
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setRepEnvOpen(false); carregar(); onMudou();
-      alert(`✓ Contato enviado pro representante ${r.representante}. Ele vai falar com o cliente pelo número dele.`);
-    } catch { alert("Não consegui enviar agora. Verifique a conexão e tente de novo."); }
+      dialog.alerta(`✓ Contato enviado pro representante ${r.representante}. Ele vai falar com o cliente pelo número dele.`);
+    } catch { dialog.alerta("Não consegui enviar agora. Verifique a conexão e tente de novo."); }
     finally { setBusy(false); }
   }
   // Nota interna: recado da equipe DENTRO da conversa — o cliente NÃO recebe.
@@ -1980,7 +2065,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
     if (!texto.trim() || enviandoRef.current) return; // mesma trava anti-duplicado da mensagem
     enviandoRef.current = true; setBusy(true);
     try { await api.atendNota(id, { texto: texto.trim(), autor: getUser()?.nome || "Equipe" }); setTexto(""); carregar(); onMudou(); }
-    catch { alert("Não consegui salvar a nota agora. Tente de novo (seu texto continua no campo)."); }
+    catch { dialog.alerta("Não consegui salvar a nota agora. Tente de novo (seu texto continua no campo)."); }
     finally { setBusy(false); enviandoRef.current = false; }
   }
   // Insere o emoji no ponto do cursor (ou no fim) e mantém o foco no campo.
@@ -2012,19 +2097,40 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
   }, [humano, bloqueado]);
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card at-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={janela} className="modal-card at-modal" onClick={(e) => e.stopPropagation()}>
         <div className="at-thd">
+          <button type="button" className="at-m at-m-voltar" onClick={onFechar} aria-label="Voltar para as conversas"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 6l-6 6 6 6" /></svg></button>
           <div className="at-av" style={fotoPerfil ? { backgroundImage: `url(${fotoPerfil})`, backgroundSize: "cover", backgroundPosition: "center", color: "transparent" } : undefined}>{fotoPerfil ? "" : iniciais(d?.nome || d?.contato_nome || d?.telefone)}</div>
-          <div className="info">
+          <div className="info" onClick={() => { if (window.matchMedia(CELULAR).matches) setCtxOpen(true); }}>
             <div className="nm">{d?.nome || d?.contato_nome || (d ? telBonito(d.telefone) : "…")}</div>
             <div className="sub">{d ? telBonito(d.telefone) : ""}{d?.cidade ? ` · ${d.cidade}/${d.uf || ""}` : ""}</div>
           </div>
           {d && <span className="at-chip" style={{ background: "#eef2ff", color: "#4338ca" }}>{d.coluna.replace(/-/g, " ")}</span>}
           {bloqueado && <span className="at-chip" style={{ background: "#fee2e2", color: "#b91c1c" }} title="Mensagens bloqueadas para este cliente">🚫 bloqueado</span>}
+          {/* Catálogo ao lado: ler o que o cliente pediu e montar o pedido na mesma tela. */}
+          {podeFuncao(getUser(), "pedido.criar") && (
+            <button type="button" className="ds-btn ds-sm ds-sec" title="Abrir o Catálogo Interno ao lado da conversa" onClick={() => abrirCatalogoInterno().then((erro) => { if (erro) dialog.erro("Catálogo Interno", erro); })}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></svg>Catálogo ao lado
+            </button>
+          )}
           {/* Celular: abre os "Dados coletados" (vendedor, funil, ações) numa aba que desliza. */}
           <button className="at-thd-info" onClick={() => setCtxOpen(true)} title="Dados do cliente" aria-label="Dados do cliente">ℹ️</button>
           <button className="modal-x" onClick={onFechar}>✕</button>
+          {/* Celular: as ações secundárias ficam no menu de três pontos. */}
+          <div className="at-m at-m-mais">
+            <button type="button" onClick={() => setMenuCel((v) => !v)} aria-label="Mais opções" aria-expanded={menuCel}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></button>
+            {menuCel && (<>
+              <div className="at-m-fundo" onClick={() => setMenuCel(false)} />
+              <div className="at-m-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenuCel(false); setCtxOpen(true); }}>Dados do cliente e ações</button>
+                {podeFuncao(getUser(), "pedido.criar") && <button type="button" role="menuitem" onClick={() => { setMenuCel(false); abrirCatalogoInterno().then((erro) => { if (erro) dialog.erro("Catálogo Interno", erro); }); }}>Abrir o catálogo</button>}
+                {humano && d && d.coluna !== "efetuou-pedido" && <button type="button" role="menuitem" disabled={busy} onClick={() => { setMenuCel(false); moverColuna("efetuou-pedido"); }}>Cliente comprou (Efetuou pedido)</button>}
+                {d && <p>Etapa: {d.coluna.replace(/-/g, " ")}{bloqueado ? " · mensagens bloqueadas" : ""}</p>}
+              </div>
+            </>)}
+          </div>
         </div>
+        {aviso}
 
         <div className="at-body">
           <div className="at-msgs">
@@ -2212,7 +2318,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
               <div style={{ marginTop: 6, border: "1px solid var(--line)", borderRadius: 10, padding: 6, display: "flex", flexDirection: "column", gap: 4, maxHeight: 240, overflowY: "auto" }}>
                 {usuarios.filter((u) => u.nome !== d?.responsavel && !u.bloqueado && pode(u, "atendimento")).map((u) => (
                   <button key={u.usuario} className="btn btn-soft" style={{ fontSize: 12.5, textAlign: "left", padding: "7px 10px" }} disabled={busy}
-                    onClick={async () => { await transferir(u.nome); setTransfOpen(false); alert(`✓ Conversa transferida para ${u.nome}. Ela aparece pra ${u.nome} em "Aguardando atendimento humano".`); }}>
+                    onClick={async () => { await transferir(u.nome); setTransfOpen(false); dialog.alerta(`✓ Conversa transferida para ${u.nome}. Ela aparece pra ${u.nome} em "Aguardando atendimento humano".`); }}>
                     👤 {u.nome}
                   </button>
                 ))}
@@ -2306,7 +2412,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
         <div className="at-compose" style={{ position: "relative" }}>
           {/* Prévia do anexo (foto colada ou escolhida) com legenda antes de enviar */}
           {anexo && (
-            <div style={{ position: "absolute", left: 8, right: 8, bottom: "100%", marginBottom: 8, background: "var(--card,#fff)", border: "1px solid var(--line,#e2e8f0)", borderRadius: 12, boxShadow: "0 12px 32px #0002", padding: 12, zIndex: 26 }}>
+            <div className="at-anexo-previa" style={{ position: "absolute", left: 8, right: 8, bottom: "100%", marginBottom: 8, background: "var(--card,#fff)", border: "1px solid var(--line,#e2e8f0)", borderRadius: 12, boxShadow: "0 12px 32px #0002", padding: 12, zIndex: 26 }}>
               <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
                 {anexo.ehImg
                   ? <img src={anexo.url} alt="prévia" style={{ maxWidth: 130, maxHeight: 130, borderRadius: 8, objectFit: "cover" }} />
@@ -2394,7 +2500,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
           {/* Input de arquivo ÚNICO — fica sempre no DOM pra os dois modos (robô e humano) acionarem. */}
           <input ref={arqRef} type="file" multiple accept="image/*,audio/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.xml,.csv,.txt,.zip,text/xml,application/xml" style={{ display: "none" }} onChange={(e) => { const fs = Array.from(e.target.files || []); if (fs.length === 1) escolherAnexo(fs[0]); else if (fs.length > 1) enviarVarios(fs); e.currentTarget.value = ""; }} />
           {/* Alternar: falar com o CLIENTE (WhatsApp) ou deixar NOTA INTERNA (só a equipe vê) */}
-          <div style={{ flexBasis: "100%", display: "flex", gap: 6, marginBottom: 4 }}>
+          <div className="at-modos" style={{ flexBasis: "100%", display: "flex", gap: 6, marginBottom: 4 }}>
             <button className="at-modo-pill" style={modo === "cliente" ? { background: "#25d366", color: "#fff", borderColor: "#25d366" } : {}} onClick={() => setModo("cliente")}>💬 Cliente</button>
             {podeFuncao(getUser(), "crm.nota") && <button className="at-modo-pill" style={modo === "interno" ? { background: "#f59e0b", color: "#fff", borderColor: "#f59e0b" } : {}} onClick={() => setModo("interno")}>📝 Nota interna</button>}
           </div>
@@ -2429,7 +2535,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
                   </>)}
                 </div>
                 {/* Emojis (😊): abre um painel pra clicar, como no WhatsApp do computador. */}
-                <div style={{ position: "relative", flex: "0 0 auto" }}>
+                <div className="at-emoji" style={{ position: "relative", flex: "0 0 auto" }}>
                   <button className="at-send" style={{ background: emojiOpen ? "rgba(0,128,105,.12)" : "transparent" }} disabled={busy} onClick={() => setEmojiOpen((v) => !v)} title="Emojis">
                     <svg viewBox="0 0 24 24" width="23" height="23" fill="#54656f"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 18a8 8 0 110-16 8 8 0 010 16zm-3.5-9a1.5 1.5 0 100-3 1.5 1.5 0 000 3zm7 0a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM12 17.5c2.03 0 3.8-1.11 4.74-2.75a.75.75 0 00-1.3-.75A3.98 3.98 0 0112 16a3.98 3.98 0 01-3.44-1.99.75.75 0 10-1.3.74A5.48 5.48 0 0012 17.5z"/></svg>
                   </button>
@@ -2446,7 +2552,7 @@ export function ConversaModal({ id, onFechar, onMudou }: { id: string; onFechar:
                 {gravando && <span style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#ef4444", fontWeight: 800, fontSize: 13, fontVariantNumeric: "tabular-nums", flex: "0 0 auto" }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: "#ef4444", animation: "atpulse 1s ease-in-out infinite" }} />{mmss(gravSeg)}</span>}
                 {/* Cliente COMPROU → move a conversa pra "Efetuou pedido" (botão ao lado do microfone). */}
                 {d && d.coluna !== "efetuou-pedido" && !gravando && (
-                  <button className="at-send" style={{ background: "#059669", flex: "0 0 auto" }} disabled={busy} onClick={() => moverColuna("efetuou-pedido")} title="Cliente comprou — mover pra 'Efetuou pedido'">
+                  <button className="at-send at-comprou" style={{ background: "#059669", flex: "0 0 auto" }} disabled={busy} onClick={() => moverColuna("efetuou-pedido")} title="Cliente comprou — mover pra 'Efetuou pedido'">
                     <span style={{ fontSize: 18 }}>🛒</span>
                   </button>
                 )}
@@ -2764,20 +2870,20 @@ function ArquivosRapidosModal({ convId, autor, onFechar, onEnviado }: { convId: 
   const upRef = useRef<HTMLInputElement>(null);
   useEffect(() => { api.atendArquivosRapidos().then((r) => setLista(r.arquivos || [])).catch(() => {}).finally(() => setCarregando(false)); }, []);
   async function subir(f: File) {
-    if (f.size > 40 * 1024 * 1024) { alert(`Esse arquivo tem ${(f.size / 1024 / 1024).toFixed(1)} MB — acima de 40 MB.`); return; }
+    if (f.size > 40 * 1024 * 1024) { dialog.alerta(`Esse arquivo tem ${(f.size / 1024 / 1024).toFixed(1)} MB — acima de 40 MB.`); return; }
     setBusy(true);
-    try { const r = await api.atendSalvarArquivoRapido(f); if (r.error) alert(r.error); else setLista(r.arquivos || []); }
-    catch { alert("Não consegui salvar o arquivo."); } finally { setBusy(false); if (upRef.current) upRef.current.value = ""; }
+    try { const r = await api.atendSalvarArquivoRapido(f); if (r.error) dialog.alerta(r.error); else setLista(r.arquivos || []); }
+    catch { dialog.alerta("Não consegui salvar o arquivo."); } finally { setBusy(false); if (upRef.current) upRef.current.value = ""; }
   }
   async function excluir(aid: string, nome: string) {
-    if (!confirm(`Remover "${nome}" dos arquivos rápidos?`)) return;
+    if (!(await dialog.confirmarTexto(`Remover "${nome}" dos arquivos rápidos?`))) return;
     setBusy(true);
     try { const r = await api.atendExcluirArquivoRapido(aid); setLista(r.arquivos || []); } catch { /* ignora */ } finally { setBusy(false); }
   }
   async function enviar(aid: string) {
     if (busy) return; setBusy(true);
-    try { const r = await api.atendEnviarRapido(convId, aid, autor); if (r.error) { alert(r.error); return; } onEnviado(); }
-    catch { alert("Não consegui enviar."); } finally { setBusy(false); }
+    try { const r = await api.atendEnviarRapido(convId, aid, autor); if (r.error) { dialog.alerta(r.error); return; } onEnviado(); }
+    catch { dialog.alerta("Não consegui enviar."); } finally { setBusy(false); }
   }
   const icone = (ct: string) => ct.startsWith("image/") ? "🖼️" : ct.startsWith("audio/") ? "🎵" : "📄";
   return (
@@ -2832,13 +2938,13 @@ function RespostasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
   const add = () => setLista((l) => [...l, { titulo: "", texto: "" }]);
   const remover = (i: number) => setLista((l) => l.filter((_, j) => j !== i));
   async function anexar(i: number, file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Esse arquivo passa de 40 MB. Comprima e tente de novo."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Esse arquivo passa de 40 MB. Comprima e tente de novo."); return; }
     setSubindoIdx(i);
     try {
       const r = await api.atendRespostaUpload(file);
-      if (r.error || !r.key) { alert("Não consegui subir o anexo: " + (r.error || "erro")); return; }
+      if (r.error || !r.key) { dialog.alerta("Não consegui subir o anexo: " + (r.error || "erro")); return; }
       setArq(i, { arquivo_key: r.key, arquivo_nome: r.nome, arquivo_ct: r.ct });
-    } catch { alert("Não consegui subir o anexo."); } finally { setSubindoIdx(null); }
+    } catch { dialog.alerta("Não consegui subir o anexo."); } finally { setSubindoIdx(null); }
   }
   async function salvar() {
     setBusy(true);
@@ -2848,7 +2954,7 @@ function RespostasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: 
       if (empresaMode) await api.atendSalvarRespostasEmpresa(limpar(empresa));
       else await api.atendSalvarRespostas(limpar(minhas));
       onSalvo();
-    } catch { alert("Não consegui salvar as respostas."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as respostas."); } finally { setBusy(false); }
   }
   const tabBtn = (id: "minhas" | "empresa", label: string) => (
     <button className={"crm-tab" + (aba === id ? " on" : "")} style={{ fontSize: 12.5 }} onClick={() => setAba(id)}>{label}</button>
@@ -2909,7 +3015,7 @@ function EquipeModal({ onFechar }: { onFechar: () => void }) {
   async function salvar() {
     setBusy(true);
     try { await api.atendSalvarEquipe(numeros); setSalvou(true); setTimeout(() => setSalvou(false), 2200); }
-    catch { alert("Não consegui salvar."); } finally { setBusy(false); }
+    catch { dialog.alerta("Não consegui salvar."); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2951,7 +3057,7 @@ function ColunasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: ()
       const ordem = colunas.map((c) => c.id);
       await api.atendSalvarColunas(extra, ordem);
       onSalvo();
-    } catch { alert("Não consegui salvar as colunas."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as colunas."); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -3041,8 +3147,8 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
 
   async function enviar() {
     const tel = (sel?.telefone || telManual).replace(/\D/g, "");
-    if (tel.length < 10) { alert("Escolha um contato ou digite um número válido (com DDD)."); return; }
-    if (!texto.trim() && !anexo && !respAnexo) { alert("Escreva a primeira mensagem ou anexe um arquivo."); return; }
+    if (tel.length < 10) { dialog.alerta("Escolha um contato ou digite um número válido (com DDD)."); return; }
+    if (!texto.trim() && !anexo && !respAnexo) { dialog.alerta("Escreva a primeira mensagem ou anexe um arquivo."); return; }
     setBusy(true);
     try {
       const u = getUser();
@@ -3052,15 +3158,15 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
       const r = await api.atendNovaConversa({ telefone: tel, texto: respAnexo ? undefined : (texto.trim() || undefined), nome: sel?.nome, responsavel: autor });
       if (respAnexo) {
         try { await api.atendEnviarResposta(r.conversa_id, { arquivo_key: respAnexo.arquivo_key, arquivo_nome: respAnexo.arquivo_nome, texto: texto.trim(), autor }); }
-        catch (e) { alert("Conversa criada, mas não consegui enviar o anexo da resposta: " + ((e as Error)?.message || "erro")); }
+        catch (e) { dialog.alerta("Conversa criada, mas não consegui enviar o anexo da resposta: " + ((e as Error)?.message || "erro")); }
       }
       if (anexo) {
         try { await api.atendEnviarArquivo(r.conversa_id, anexo, autor); }
-        catch (e) { alert("Conversa criada, mas não consegui enviar o anexo: " + ((e as Error)?.message || "erro")); }
+        catch (e) { dialog.alerta("Conversa criada, mas não consegui enviar o anexo: " + ((e as Error)?.message || "erro")); }
       }
       onMudou();
       onAbrir(r.conversa_id);
-    } catch (e) { alert((e as Error).message || "Não consegui enviar."); }
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui enviar."); }
     finally { setBusy(false); }
   }
 
@@ -3119,7 +3225,7 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
               </span>
             : <label className="btn btn-soft" style={{ fontSize: 12.5, cursor: "pointer" }}>📎 Anexar foto/arquivo
                 <input type="file" accept="image/*,video/*,application/pdf,.pdf,.doc,.docx,.xls,.xlsx,audio/*,.xml,.csv,.txt,.zip,text/xml,application/xml" style={{ display: "none" }}
-                  onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > 40 * 1024 * 1024) { alert("Arquivo acima de 40 MB. Comprima e tente de novo."); } else setAnexo(f); } e.currentTarget.value = ""; }} />
+                  onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo acima de 40 MB. Comprima e tente de novo."); } else setAnexo(f); } e.currentTarget.value = ""; }} />
               </label>}
         </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -3149,23 +3255,23 @@ function ReservasModal({ onFechar }: { onFechar: () => void }) {
   function carregar() { api.atendReservaPecas().then((r) => setPecas(r.pecas)).catch(() => {}).finally(() => setCarregando(false)); }
   useEffect(() => { carregar(); }, []);
   async function subir(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Imagem muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Imagem muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setFoto(r.url); }
-    catch { alert("Não consegui subir a arte."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setFoto(r.url); }
+    catch { dialog.alerta("Não consegui subir a arte."); } finally { setSubindo(false); }
   }
   function limparForm() { setForm(false); setEditId(null); setNome(""); setCor(""); setTam(""); setQtd("1"); setFoto(null); }
   async function salvar() {
-    if (!nome.trim()) { alert("Dê um nome pra peça."); return; }
+    if (!nome.trim()) { dialog.alerta("Dê um nome pra peça."); return; }
     setBusy(true);
     try {
       const r = await api.atendReservaSalvarPeca({ id: editId || undefined, nome: nome.trim(), cor: cor.trim() || undefined, tamanho: tam.trim() || undefined, quantidade: Math.max(1, Number(qtd) || 1), foto_url: foto || undefined });
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       limparForm(); carregar();
-    } catch { alert("Não consegui salvar a peça."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar a peça."); } finally { setBusy(false); }
   }
   function editar(p: ReservaPeca) { setEditId(p.id); setNome(p.nome); setCor(p.cor || ""); setTam(p.tamanho || ""); setQtd(String(p.quantidade)); setFoto(p.foto_url); setForm(true); }
-  async function apagar(p: ReservaPeca) { if (!confirm(`Apagar a peça "${p.nome}" e todas as reservas dela?`)) return; await api.atendReservaDelPeca(p.id).catch(() => {}); carregar(); }
+  async function apagar(p: ReservaPeca) { if (!(await dialog.confirmarTexto(`Apagar a peça "${p.nome}" e todas as reservas dela?`))) return; await api.atendReservaDelPeca(p.id).catch(() => {}); carregar(); }
   async function abrirFila(id: string) {
     if (aberta === id) { setAberta(null); return; }
     setAberta(id);
@@ -3173,7 +3279,7 @@ function ReservasModal({ onFechar }: { onFechar: () => void }) {
   }
   async function recFila(pecaId: string) { try { const r = await api.atendReservaFila(pecaId); setFila((f) => ({ ...f, [pecaId]: r.fila })); } catch { /* ok */ } carregar(); }
   async function mudarStatus(pecaId: string, rid: string, st: string) { await api.atendReservaStatus(rid, st).catch(() => {}); recFila(pecaId); }
-  async function delReserva(pecaId: string, rid: string) { if (!confirm("Remover esta reserva da fila?")) return; await api.atendReservaDel(rid).catch(() => {}); recFila(pecaId); }
+  async function delReserva(pecaId: string, rid: string) { if (!(await dialog.confirmarTexto("Remover esta reserva da fila?"))) return; await api.atendReservaDel(rid).catch(() => {}); recFila(pecaId); }
   const dtBr = (s: string) => { try { return new Date(s.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return s; } };
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -3293,77 +3399,77 @@ function GruposModal({ onFechar }: { onFechar: () => void }) {
     setBuscando(true);
     try {
       const r = await api.atendGruposBuscar();
-      if (r.error) { alert(r.error); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
       setGrupos(r.grupos);
-      alert(r.achados > 0 ? `✓ Encontrei ${r.achados} grupo(s) novo(s)!` : (r.grupos.length ? "Nenhum grupo novo — os que apareceram já estavam na lista." : "Não encontrei grupos. Confirme que o número da Big está nos grupos e tente de novo."));
-    } catch { alert("Não consegui buscar os grupos agora."); } finally { setBuscando(false); }
+      dialog.alerta(r.achados > 0 ? `✓ Encontrei ${r.achados} grupo(s) novo(s)!` : (r.grupos.length ? "Nenhum grupo novo — os que apareceram já estavam na lista." : "Não encontrei grupos. Confirme que o número da Big está nos grupos e tente de novo."));
+    } catch { dialog.alerta("Não consegui buscar os grupos agora."); } finally { setBuscando(false); }
   }
   async function verDiagnostico() {
     try {
       const r = await api.atendGruposDiagnostico();
-      if (r.error) { alert(r.error); return; }
-      if (!r.ultimo) { alert("Ainda não há registro de envio. Faça um post primeiro, depois clique aqui."); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
+      if (!r.ultimo) { dialog.alerta("Ainda não há registro de envio. Faça um post primeiro, depois clique aqui."); return; }
       let txt = r.ultimo; try { txt = JSON.stringify(JSON.parse(r.ultimo), null, 2); } catch { /* mostra cru */ }
-      alert("🔧 Resposta do WhatsApp no último envio:\n\n" + txt);
-    } catch { alert("Não consegui ler o diagnóstico agora."); }
+      dialog.alerta("🔧 Resposta do WhatsApp no último envio:\n\n" + txt);
+    } catch { dialog.alerta("Não consegui ler o diagnóstico agora."); }
   }
   useEffect(() => {
     api.atendGruposLista().then((r) => { setGrupos(r.grupos); setNumeroBig(r.numero_big || ""); }).catch(() => {});
     carregarAgendados();
   }, []);
   async function subirAnexo(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Arquivo muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
-    catch { alert("Não consegui subir o arquivo."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
+    catch { dialog.alerta("Não consegui subir o arquivo."); } finally { setSubindo(false); }
   }
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   function payloadBase() {
     return { grupos: grupos.filter((g) => sel.has(g.id)).map((g) => ({ id: g.id, nome: g.nome })), mensagem: mensagem.trim(), comLink, linkTexto: linkTexto.trim(), arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext };
   }
-  function validar(): boolean {
-    if (sel.size === 0) { alert("Escolha pelo menos um grupo."); return false; }
+  async function validar(): Promise<boolean> {
+    if (sel.size === 0) { dialog.alerta("Escolha pelo menos um grupo."); return false; }
     // Precisa ter ALGO pra postar: uma mensagem, um anexo, OU o link "chamar no privado" (que já tem texto).
     const temLink = comLink && !!numeroBig;
-    if (!mensagem.trim() && !anexo && !temLink) { alert("✍️ Escreva a mensagem no campo MENSAGEM (é o que vai ser postado no grupo). Ou anexe uma foto/arquivo."); return false; }
-    if (comLink && !numeroBig) { if (!confirm("⚠️ Ainda não sei o número da Big pra montar o link 'chamar no privado' (ele aparece depois que chegar uma mensagem no WhatsApp, ou você preenche na Config). Postar mesmo assim, SEM o link?")) return false; }
+    if (!mensagem.trim() && !anexo && !temLink) { dialog.alerta("✍️ Escreva a mensagem no campo MENSAGEM (é o que vai ser postado no grupo). Ou anexe uma foto/arquivo."); return false; }
+    if (comLink && !numeroBig) { if (!(await dialog.confirmarTexto("⚠️ Ainda não sei o número da Big pra montar o link 'chamar no privado' (ele aparece depois que chegar uma mensagem no WhatsApp, ou você preenche na Config). Postar mesmo assim, SEM o link?"))) return false; }
     return true;
   }
   async function postarAgora() {
-    if (!validar()) return;
-    if (!confirm(`Postar agora em ${sel.size} grupo(s)?`)) return;
+    if (!(await validar())) return;
+    if (!(await dialog.confirmarTexto(`Postar agora em ${sel.size} grupo(s)?`))) return;
     setBusy(true);
     try {
       const r = await api.atendGrupoPostar(payloadBase());
-      if (r.error) { alert(r.error); return; }
-      alert(`✓ Postado em ${r.enviados} grupo(s).` + (r.falhas?.length ? `\n\nNão foi em: ${r.falhas.join(", ")}` : ""));
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(`✓ Postado em ${r.enviados} grupo(s).` + (r.falhas?.length ? `\n\nNão foi em: ${r.falhas.join(", ")}` : ""));
       if (r.enviados > 0) { setMensagem(""); setAnexo(null); setSel(new Set()); }
-    } catch { alert("Não consegui postar agora."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui postar agora."); } finally { setBusy(false); }
   }
   async function agendar() {
-    if (!validar()) return;
+    if (!(await validar())) return;
     const b: Parameters<typeof api.atendGrupoAgendar>[0] = payloadBase();
     if (quando === "agendar") {
-      if (!dataHora) { alert("Escolha a data e a hora."); return; }
+      if (!dataHora) { dialog.alerta("Escolha a data e a hora."); return; }
       const ts = new Date(dataHora).getTime();
-      if (!ts || ts <= Date.now()) { alert("Escolha uma data/hora futura."); return; }
+      if (!ts || ts <= Date.now()) { dialog.alerta("Escolha uma data/hora futura."); return; }
       b.quando = ts;
     } else {
       b.recorrencia = quando; b.hora = hora;
       if (quando === "semanal") b.dia_semana = Number(diaSemana);
     }
     const quandoTxt = quando === "agendar" ? `em ${new Date(dataHora).toLocaleString("pt-BR")}` : quando === "diaria" ? `todo dia às ${hora}` : `toda ${DIAS[Number(diaSemana)]} às ${hora}`;
-    if (!confirm(`Agendar post em ${sel.size} grupo(s) — ${quandoTxt}?`)) return;
+    if (!(await dialog.confirmarTexto(`Agendar post em ${sel.size} grupo(s) — ${quandoTxt}?`))) return;
     setBusy(true);
     try {
       const r = await api.atendGrupoAgendar(b);
-      if (r.error) { alert(r.error); return; }
-      alert(`✓ Agendado! (${r.criados} grupo[s])`);
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(`✓ Agendado! (${r.criados} grupo[s])`);
       setMensagem(""); setAnexo(null); setSel(new Set()); carregarAgendados();
-    } catch { alert("Não consegui agendar."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui agendar."); } finally { setBusy(false); }
   }
   async function toggleAtivo(id: string, on: boolean) { await api.atendGrupoAgendadoAtivo(id, on).catch(() => {}); carregarAgendados(); }
-  async function apagar(id: string) { if (!confirm("Apagar este agendamento?")) return; await api.atendGrupoAgendadoDel(id).catch(() => {}); carregarAgendados(); }
+  async function apagar(id: string) { if (!(await dialog.confirmarTexto("Apagar este agendamento?"))) return; await api.atendGrupoAgendadoDel(id).catch(() => {}); carregarAgendados(); }
   const descAgendado = (p: typeof agendados[number]) =>
     p.recorrencia === "semanal" ? `🔁 toda ${DIAS[Number(p.dia_semana ?? 1)]} às ${p.hora}`
     : p.recorrencia === "diaria" ? `🔁 todo dia às ${p.hora}`
@@ -3485,10 +3591,10 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   const [aba, setAba] = useState<"criar" | "historico">("criar");
   const arqRef = useRef<HTMLInputElement>(null);
   async function subirAnexo(file: File) {
-    if (file.size > 40 * 1024 * 1024) { alert("Arquivo muito grande (máx. 40MB)."); return; }
+    if (file.size > 40 * 1024 * 1024) { dialog.alerta("Arquivo muito grande (máx. 40MB)."); return; }
     setSubindo(true);
-    try { const r = await api.atendCampanhaUpload(file); if (r.error) { alert(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
-    catch { alert("Não consegui subir o arquivo."); } finally { setSubindo(false); }
+    try { const r = await api.atendCampanhaUpload(file); if (r.error) { dialog.alerta(r.error); return; } setAnexo({ url: r.url, tipo: r.tipo, nome: r.nome, ext: r.ext }); }
+    catch { dialog.alerta("Não consegui subir o arquivo."); } finally { setSubindo(false); }
   }
   const [campanhas, setCampanhas] = useState<{ id: string; nome: string | null; mensagem: string; status: string; total: number; enviados: number; pendentes: number; falhas: number; iniciar_em: string | null; no_quadro: number | null; arquivo_url: string | null; arquivo_tipo: string | null; arquivo_nome: string | null; arquivo_ext: string | null }[]>([]);
   function carregarCampanhas() { api.atendCampanhas().then(setCampanhas).catch(() => {}); }
@@ -3554,7 +3660,7 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   function selecionarColuna(colId: string) {
     if (!colId) return;
     const alvos = contatos.filter((c) => c.coluna === colId);
-    if (!alvos.length) { alert("Ninguém nessa coluna no momento (ou os cards ainda não carregaram)."); return; }
+    if (!alvos.length) { dialog.alerta("Ninguém nessa coluna no momento (ou os cards ainda não carregaram)."); return; }
     setSel((s) => { const n = new Set(s); alvos.forEach((c) => n.add(c.telefone)); return n; });
     setColFiltro((s) => { const n = new Set(s); n.add(colId); return n; });   // ADICIONA (não substitui)
   }
@@ -3618,11 +3724,11 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       novos.push({ nome: nm || telBonito(tel), telefone: tel, origem: "colado" });
       selNovos.add(tel); add++;
     }
-    if (!add && !jaTinha) { alert("Não encontrei números válidos (precisa de DDD + número, ex.: (11) 99999-8888)."); return; }
+    if (!add && !jaTinha) { dialog.alerta("Não encontrei números válidos (precisa de DDD + número, ex.: (11) 99999-8888)."); return; }
     if (novos.length) setContatos((cs) => [...novos, ...cs]);
     setSel((s) => { const n = new Set(s); selNovos.forEach((t) => n.add(t)); return n; });
     setColar(""); setModo("tipo"); setFonte("colado");   // mostra os colados na lista
-    alert(`✓ ${add} número(s) novo(s) adicionado(s)` + (jaTinha ? ` e ${jaTinha} que já estava(m) na base foram selecionados.` : "."));
+    dialog.alerta(`✓ ${add} número(s) novo(s) adicionado(s)` + (jaTinha ? ` e ${jaTinha} que já estava(m) na base foram selecionados.` : "."));
   }
   // CATÁLOGO: puxa quem VISUALIZOU o catálogo (últimos N dias) e adiciona à lista, já selecionados.
   // O backend já tira bloqueados e descadastrados. Nome do vendedor/região vão pra busca (palavras).
@@ -3630,8 +3736,8 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
     setPuxando(true);
     try {
       const r = await api.atendFonteCatalogo(Math.max(1, Number(diasCat) || 60));
-      if (r.error) { alert(r.error); return; }
-      if (!r.viewers?.length) { alert(`Ninguém visualizou o catálogo nos últimos ${r.dias} dias (ou o log está vazio).`); return; }
+      if (r.error) { dialog.alerta(r.error); return; }
+      if (!r.viewers?.length) { dialog.alerta(`Ninguém visualizou o catálogo nos últimos ${r.dias} dias (ou o log está vazio).`); return; }
       const idx = new Map(contatos.map((c) => [nucleoTel(c.telefone), c] as const));
       const novos: Contato[] = []; const selNovos = new Set<string>();
       for (const v of r.viewers) {
@@ -3647,42 +3753,42 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       setSel((s) => { const n = new Set(s); selNovos.forEach((t) => n.add(t)); return n; });
       setModo("tipo"); setFonte("catalogo");
       const extra = (r.bloqueados || r.optout) ? ` (pulei ${r.bloqueados} bloqueado[s] e ${r.optout} descadastrado[s])` : "";
-      alert(`✓ ${selNovos.size} contato(s) que viram o catálogo nos últimos ${r.dias} dias, já selecionados${extra}. Escreva a mensagem e crie a campanha.`);
-    } catch (e) { alert((e as Error).message || "Não consegui puxar a lista do catálogo."); } finally { setPuxando(false); }
+      dialog.alerta(`✓ ${selNovos.size} contato(s) que viram o catálogo nos últimos ${r.dias} dias, já selecionados${extra}. Escreva a mensagem e crie a campanha.`);
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui puxar a lista do catálogo."); } finally { setPuxando(false); }
   }
   const toggle = (tel: string) => setSel((s) => { const n = new Set(s); if (n.has(tel)) n.delete(tel); else n.add(tel); return n; });
   const marcarFiltrados = () => setSel((s) => { const n = new Set(s); filtrados.forEach((c) => n.add(c.telefone)); return n; });
   const limpar = () => setSel(new Set());
   async function criar(rascunho = false) {
-    if (!mensagem.trim() && !anexo) { alert("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
-    if (sel.size === 0) { alert("Selecione pelo menos um contato."); return; }
+    if (!mensagem.trim() && !anexo) { dialog.alerta("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
+    if (sel.size === 0) { dialog.alerta("Selecione pelo menos um contato."); return; }
     const jaEmCamp = contatos.filter((c) => sel.has(c.telefone) && c.emCamp).length;
-    if (jaEmCamp && !confirm(`⚠️ ${jaEmCamp} contato(s) selecionado(s) JÁ estão em outra campanha. Quer incluir mesmo assim?`)) return;
+    if (jaEmCamp && !(await dialog.confirmarTexto(`⚠️ ${jaEmCamp} contato(s) selecionado(s) JÁ estão em outra campanha. Quer incluir mesmo assim?`))) return;
     // Aviso: contatos que JÁ receberam mensagem sua nos últimos N dias (pra não parecer spam).
     const recentes = contatos.filter((c) => sel.has(c.telefone) && ehRecente(c)).length;
-    if (recentes && !confirm(`⚠️ ${recentes} contato(s) selecionado(s) JÁ receberam uma mensagem sua nos últimos ${diasRecente} dia(s). Mandar a campanha pra eles também?`)) return;
+    if (recentes && !(await dialog.confirmarTexto(`⚠️ ${recentes} contato(s) selecionado(s) JÁ receberam uma mensagem sua nos últimos ${diasRecente} dia(s). Mandar a campanha pra eles também?`))) return;
     // Agendamento do início (opcional). Se ligado, calcula o horário e valida que é no futuro.
     let iniciarEm: number | undefined;
     if (!rascunho && agendarCamp) {
-      if (!campData) { alert("Escolha a data do agendamento."); return; }
+      if (!campData) { dialog.alerta("Escolha a data do agendamento."); return; }
       const ts = new Date(`${campData}T${campHora || "09:00"}`).getTime();
-      if (!ts || isNaN(ts) || ts <= Date.now()) { alert("Escolha uma data e hora FUTURAS pro agendamento."); return; }
+      if (!ts || isNaN(ts) || ts <= Date.now()) { dialog.alerta("Escolha uma data e hora FUTURAS pro agendamento."); return; }
       iniciarEm = ts;
     }
-    if (!rascunho && !iniciarEm && !confirm(`Criar e ENVIAR AGORA a campanha para ${sel.size} contato(s)? A Big vai enviando 1 a cada ${intervalo}s pra não bloquear o número.`)) return;
-    if (!rascunho && iniciarEm && !confirm(`Agendar a campanha para ${new Date(iniciarEm).toLocaleString("pt-BR")} — ${sel.size} contato(s)?`)) return;
+    if (!rascunho && !iniciarEm && !(await dialog.confirmarTexto(`Criar e ENVIAR AGORA a campanha para ${sel.size} contato(s)? A Big vai enviando 1 a cada ${intervalo}s pra não bloquear o número.`))) return;
+    if (!rascunho && iniciarEm && !(await dialog.confirmarTexto(`Agendar a campanha para ${new Date(iniciarEm).toLocaleString("pt-BR")} — ${sel.size} contato(s)?`))) return;
     setBusy(true);
     try {
       const alvos = contatos.filter((c) => sel.has(c.telefone)).map((c) => ({ telefone: c.telefone, nome: c.nome }));
       const r = await api.atendCriarCampanha({ nome: nome.trim() || undefined, mensagem: mensagem.trim(), intervalo_seg: Number(intervalo) || 120, alvos, rascunho, iniciar_em: iniciarEm, arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext });
-      if (r.error) { alert(r.error); return; }
-      alert(rascunho
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta(rascunho
         ? `Campanha salva como rascunho (${r.total} contato[s]). Ela NÃO envia até você clicar em "▶️ Ativar" na lista abaixo.`
         : iniciarEm
         ? `Campanha agendada para ${new Date(iniciarEm).toLocaleString("pt-BR")}! (${r.total} contato[s]) A Big começa a enviar nesse horário.`
         : `Campanha criada! ${r.total} contato(s). A Big começa a enviar aos poucos.`);
       setSel(new Set()); setNome(""); setAnexo(null); setAgendarCamp(false); carregarCampanhas();
-    } catch (e) { alert((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
+    } catch (e) { dialog.alerta((e as Error).message || "Não consegui criar a campanha."); } finally { setBusy(false); }
   }
   async function mudarStatus(id: string, status: string) { await api.atendStatusCampanha(id, status).catch(() => {}); carregarCampanhas(); }
   function editar(cmp: typeof campanhas[number]) {
@@ -3697,22 +3803,22 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
   function cancelarEdicao() { setEditandoId(null); setNome(""); setMensagem(""); setAnexo(null); }
   async function salvarEdicao() {
     if (!editandoId) return;
-    if (!mensagem.trim() && !anexo) { alert("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
+    if (!mensagem.trim() && !anexo) { dialog.alerta("Escreva a mensagem ou anexe uma foto/arquivo."); return; }
     setBusy(true);
     try {
       const r = await api.atendEditarCampanha(editandoId, { nome: nome.trim() || undefined, mensagem: mensagem.trim(), intervalo_seg: Number(intervalo) || 120, arquivo_url: anexo?.url, arquivo_tipo: anexo?.tipo, arquivo_nome: anexo?.nome, arquivo_ext: anexo?.ext });
-      if (r.error) { alert(r.error); return; }
-      alert("✓ Campanha atualizada! (o texto/foto novos valem pros contatos que ainda não receberam)");
+      if (r.error) { dialog.alerta(r.error); return; }
+      dialog.alerta("✓ Campanha atualizada! (o texto/foto novos valem pros contatos que ainda não receberam)");
       cancelarEdicao(); carregarCampanhas();
-    } catch { alert("Não consegui salvar as alterações."); } finally { setBusy(false); }
+    } catch { dialog.alerta("Não consegui salvar as alterações."); } finally { setBusy(false); }
   }
   async function dispararAgora(id: string) {
     try {
       const r = await api.atendDispararCampanha(id);
-      if (r.enviado) alert("✓ Enviei já a próxima mensagem! O resto segue sozinho, 1 a cada X segundos.");
-      else alert("Não enviou agora — motivo: " + (r.motivo || "desconhecido") + ".");
+      if (r.enviado) dialog.alerta("✓ Enviei já a próxima mensagem! O resto segue sozinho, 1 a cada X segundos.");
+      else dialog.alerta("Não enviou agora — motivo: " + (r.motivo || "desconhecido") + ".");
       carregarCampanhas();
-    } catch { alert("Não consegui disparar agora."); }
+    } catch { dialog.alerta("Não consegui disparar agora."); }
   }
   // Reusar uma campanha: carrega a MESMA lista de contatos e pré-preenche texto/foto pra você
   // só alterar e disparar de novo (sem re-selecionar tudo).
@@ -3735,8 +3841,8 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
       setMensagem(cmp.mensagem || "");
       setAnexo(cmp.arquivo_url ? { url: cmp.arquivo_url, tipo: cmp.arquivo_tipo || "arquivo", nome: cmp.arquivo_nome || "anexo", ext: cmp.arquivo_ext || "bin" } : null);
       setAba("criar"); setEtapa(1);
-      alert(`Lista da campanha carregada (${selNovos.size} contato[s]). Altere o texto/foto e clique em "📣 Criar e enviar".`);
-    } catch { alert("Não consegui carregar a lista dessa campanha."); } finally { setBusy(false); }
+      dialog.alerta(`Lista da campanha carregada (${selNovos.size} contato[s]). Altere o texto/foto e clique em "📣 Criar e enviar".`);
+    } catch { dialog.alerta("Não consegui carregar a lista dessa campanha."); } finally { setBusy(false); }
   }
   // Estimativa e resumo (só apresentação).
   const nSel = sel.size;

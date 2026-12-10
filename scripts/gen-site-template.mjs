@@ -10,7 +10,11 @@ import { fileURLToPath } from "node:url";
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 function gerar(arquivoHtml, arquivoTs, nomeConst) {
-  const html = fs.readFileSync(path.join(raiz, "site", arquivoHtml), "utf8");
+  let html = fs.readFileSync(path.join(raiz, "site", arquivoHtml), "utf8");
+  // o catálogo novo fica em arquivos próprios e é colado dentro da loja (mesmos dados, carrinho e regras)
+  for (const [marca, arq] of [["/*__LOJA_NOVA_JS__*/", "loja-nova.js"], ["/*__LOJA_NOVA_CSS__*/", "loja-nova.css"]]) {
+    if (html.includes(marca)) { const parte = fs.readFileSync(path.join(raiz, "site", arq), "utf8"); html = html.replace(marca, () => parte); }
+  }
   const out =
     `// GERADO por scripts/gen-site-template.mjs a partir de site/${arquivoHtml} — NÃO edite à mão.\n` +
     `export const ${nomeConst} = ${JSON.stringify(html)};\n`;

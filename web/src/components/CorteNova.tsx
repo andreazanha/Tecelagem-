@@ -23,7 +23,8 @@ import {
   type Acao, type QuadroCfg, podeAcao,
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
-import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, efetivoJunto, type CardJunto, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -60,7 +61,7 @@ const I = {
 const Icon = ({ i, s = 16 }: { i: (s: number) => ReactNode; s?: number }) => <>{i(s)}</>;
 
 /* ── tipos de demonstração (só no modo demo) ─────────────────────────────── */
-type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string };
+type ItemDemo = { ref: string; desc: string; cor: string; hex: string; tam: string; qtd: number; loc?: string; espera?: boolean; chave?: string };
 type DemoCard = CardProducao & { _itens?: ItemDemo[]; _reunidos?: { num: string; cli: string }[] };
 
 /* ── simulação (modo demonstração): cobre os estados reais. NUNCA grava. ──── */
@@ -163,7 +164,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   onRecarregar?: () => void;
 }) {
   const demo = isDemo();
-  const cards = demo ? (demoCards() as CardProducao[]) : propCards;
+  const cards = juntarPartes(demo ? (demoCards() as CardProducao[]) : propCards) as CardProducao[]; // Parte 1 + Parte 2 do mesmo pedido = UMA linha
   const [busca, setBusca] = useState("");
   const [tab, setTab] = useState<"todas" | "p1" | "p2" | "kit">("todas");
   const [filtro, setFiltro] = useState<null | "lib" | "prod" | "pronto" | "urg">(null);
@@ -200,9 +201,15 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
       : basePart(c.parte) === "parte-1" ? "p1"
       : galgaDe(c) === 7 ? "p2" : "p1";
   // Fluxo real do CORTE: aguardando (A cortar) → fazendo (Cortando) → pronto (Cortado → gera romaneio p/ costura).
-  const estado = (c: CardProducao): GKey => c.status === "pronto" ? "pronto" : c.status === "fazendo" ? "prod" : "lib";
-  const ehAtrasado = (c: CardProducao) => c.status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
-  const ehUrgente = (c: CardProducao) => c.status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
+  // LINHA ÚNICA: se já há peças cortadas (linha "pronto") e chegou mais peça (espera_*), a linha continua UMA só.
+  // Quem manda na situação/ação é o lote que falta cortar; o romaneio das já cortadas fica como ação secundária.
+  const ef = (c: CardProducao): CardProducao => efetivoJunto(c as CardJunto)?.card ?? ef1(c);
+  const ef1 = (c: CardProducao): CardProducao => c.espera_pecas && c.status === "pronto"
+    ? ({ ...c, parte: String(c.parte).split("@")[0] + "@corte~e", fatia: "corte~e", status: c.espera_status || "aguardando", pecas: c.espera_pecas, iniciado_em: c.espera_iniciado_em ?? null, operador: c.espera_operador ?? null } as unknown as CardProducao)
+    : c;
+  const estado = (c: CardProducao): GKey => { const s = ef(c).status; return s === "pronto" ? "pronto" : s === "fazendo" ? "prod" : "lib"; };
+  const ehAtrasado = (c: CardProducao) => ef(c).status === "aguardando" && !!prazoDe(c) && (prazoDe(c) as string) < hoje;
+  const ehUrgente = (c: CardProducao) => ef(c).status === "aguardando" && (!!c.prioridade || ehAtrasado(c));
   // PCP: retido + ainda NÃO iniciado → some da lista (e dos contadores). Já iniciado → fica, com sinal.
   const iniciado = (c: CardProducao) => c.status !== "aguardando";
   const retidoOculto = (c: CardProducao) => !!c.bloqueado && !iniciado(c);
@@ -279,16 +286,16 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const dc = c as DemoCard;
     if (estavaAberto || dc._itens || prodCache[k]) return;
     setProdCache((p) => ({ ...p, [k]: "loading" }));
-    api.detalheProducao(c.pedido_id, c.parte).then((d) => {
-      const flat: ItemDemo[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+    Promise.all(((c as CardJunto).juntas || [c]).map((x) => api.detalheProducao(x.pedido_id, x.parte))).then((ds) => {
+      const flat: ItemDemo[] = ds.flatMap((d) => d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
       setProdCache((p) => ({ ...p, [k]: flat }));
     }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
 
   function tempoCel(c: CardProducao) {
     const st = estado(c);
-    if (st === "prod") return <span className="tnv-tempo run"><Icon i={I.play} s={13} /><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
-    if (st === "pronto") return <span className="tnv-tempo off"><span className="tnv-num">{c.iniciado_em ? hhmm(efetivoMs(c)) : "—"}</span></span>;
+    if (st === "prod") return <span className="tnv-tempo run"><Icon i={I.play} s={13} /><span className="tnv-num">{ef(c).iniciado_em ? hhmm(efetivoMs(ef(c))) : "—"}</span></span>;
+    if (st === "pronto") return <span className="tnv-tempo off"><span className="tnv-num">{ef(c).iniciado_em ? hhmm(efetivoMs(ef(c))) : "—"}</span></span>;
     return <span className="tnv-tempo off">—</span>;
   }
   function situBase(c: CardProducao) {
@@ -303,19 +310,25 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   }
   function acoesCel(c: CardProducao) {
     const st = estado(c); let right: ReactNode = null;
-    if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
-    else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao([c], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
-    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(c)}>Gerar romaneio</button>;
-    return <div className="tnv-acts"><span className="tnv-slot" />{right}</div>;
+    const a = ef(c); // linha única: a ação principal vale para o lote que falta cortar
+    const jj = efetivoJunto(c as CardJunto); // Parte 1 + Parte 2: age só nas partes que estão naquela situação
+    if (st === "lib" && podeAcao("fazer")) right = <button className="tnv-ab pri" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "aguardando") : [a], "fazer")}><Icon i={I.play} s={13} />Cortar</button>;
+    else if (st === "prod" && podeAcao("finalizar")) right = <button className="tnv-ab pri" title="Marcar esta parte como cortada" onClick={() => onAcao(jj ? jj.ativas.filter((x) => x.status === "fazendo") : [a], "finalizar")}><Icon i={I.check} s={13} />Finalizar</button>;
+    else if (st === "pronto" && podeAcao("enviar")) right = <button className="tnv-ab pri" title="Gerar o romaneio de costura e enviar p/ a costureira" onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Gerar romaneio</button>;
+    // Já há peças cortadas e outras ainda por cortar: o romaneio das cortadas fica ao lado, como ação secundária.
+    const sec = (jj ? jj.prontas.length > 0 && jj.ativas.length > 0 : a !== c) && podeAcao("enviar")
+      ? <button className="tnv-ab" title={`Gerar o romaneio de costura só das ${c.pecas} peças já cortadas`} onClick={() => onRomaneio(jj ? jj.prontas[0] : c)}>Romaneio ({jj ? jj.prontas.reduce((t, x) => t + (Number(x.pecas) || 0), 0) : c.pecas})</button>
+      : <span className="tnv-slot" />;
+    return <div className="tnv-acts">{sec}{right}</div>;
   }
 
   function linhaCells(c: CardProducao) {
     const dd = diasRest(prazoDe(c));
     const expl = ehConsolidada(c) || !!c.codigo_pai;
-    const parteLabel = ehRep(c) ? "Reposição" : basePart(c.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(c.parte) === "parte-2" ? "Parte 2" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1";
+    const parteLabel = (c as CardJunto).juntas ? "Parte 1 + Parte 2" : ehRep(c) ? "Reposição" : basePart(c.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(c.parte) === "parte-2" ? "Parte 2" : basePart(c.parte) === "parte-unica" ? "Única · Galga " + galgaDe(c) : "Parte 1";
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
-      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
+      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
       cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parteLabel: <td><span className="tnv-parte">{parteLabel}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
@@ -335,9 +348,8 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
       <div className="tnv-faixa">
         <span className="tnv-fic"><Icon i={I.scissors} s={20} /></span>
         <h1>Corte</h1>
-        <span className="tnv-exp-badge"><span className="dot" />{demo ? "AMBIENTE EXPERIMENTAL · dados fictícios" : "VISUAL EXPERIMENTAL"}</span>
+        {demo && <span className="tnv-exp-badge"><span className="dot" />AMBIENTE EXPERIMENTAL · dados fictícios</span>}
         <span className="tnv-fsp" />
-        {onVoltar && <button className="tnv-ftbtn" onClick={onVoltar} title="voltar ao visual atual"><Icon i={I.back} s={15} />Voltar ao atual</button>}
       </div>
 
       {/* barra de ferramentas */}
@@ -439,31 +451,36 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onRomaneio={onRomaneio} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao) => void; onClose: () => void }) {
+function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onRomaneio?: (c: CardProducao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
+  // Parte 1 + Parte 2 do mesmo pedido: a janela mostra as duas juntas e as ações valem só para as partes naquela situação.
+  const juntas = (card as CardJunto).juntas;
+  const jj = efetivoJunto(card as CardJunto);
+  const stJ = jj ? jj.card.status : card.status;
   function cortar() {
     if (!onAcao) return;
-    onAcao([card], "fazer");
+    onAcao(jj ? jj.ativas.filter((x) => x.status === "aguardando") : [card], "fazer");
     onClose();
   }
   function finalizar() {
     if (!onAcao) return;
-    onAcao([card], "finalizar");
+    onAcao(jj ? jj.ativas.filter((x) => x.status === "fazendo") : [card], "finalizar");
     onClose();
   }
   function gerarRomaneio() {
     if (!onRomaneio) return;
-    onRomaneio(card);
+    onRomaneio(jj ? jj.prontas[0] : card);
     onClose();
   }
   const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
   const [aba, setAba] = useState(0);
+  const [sel, setSel] = useState<Set<string>>(new Set()); // linhas marcadas para "Cortar selecionadas"
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
   const [pos, setPos] = useState({ x: Math.max(40, (typeof window !== "undefined" ? window.innerWidth : 1280) / 2 - 420), y: 150 });
@@ -494,31 +511,48 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; o
       return;
     }
     let vivo = true; setCarregandoItens(true);
-    api.detalheProducao(card.pedido_id, card.parte)
-      .then((d) => {
+    const partes = juntas && juntas.length > 1 ? juntas : [card as CardProducao];
+    const mista = partes.length > 1 && partes.some((x) => x.status === "pronto") && partes.some((x) => x.status !== "pronto");
+    Promise.all(partes.map((x) => api.detalheProducao(x.pedido_id, x.parte)))
+      .then((ds) => {
         if (!vivo) return;
-        const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: b.localizacao })));
+        const flat: ItemDemo[] = ds.flatMap((d, i) => (d.blocos || []).flatMap((b) =>
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, espera: !!s.em_espera || (mista && partes[i].status !== "pronto"), chave: s.chave }))));
+        const d = ds[0];
         setItensReais(flat);
-        setLocData((d.localizacoes && d.localizacoes.length)
+        setLocData(ds.length === 1 && (d.localizacoes && d.localizacoes.length)
           ? { aqui: String(d.aqui || card.setor || "corte"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }
           : null);
       })
       .catch(() => { if (vivo) { setItensReais([]); setLocData(null); } })
       .finally(() => { if (vivo) setCarregandoItens(false); });
     return () => { vivo = false; };
-  }, [card.pedido_id, card.parte, card._itens]);
+  }, [card.pedido_id, card.parte, card._itens, juntas]);
 
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
-  const situ = card.status === "pronto" ? { t: "Cortado", c: "tec" } : card.status === "fazendo" ? { t: "Cortando", c: "prod" } : card.bloqueado ? { t: "Retido (PCP)", c: "lock" } : { t: "Aguardando corte", c: "lib" };
+  const situ = stJ === "pronto" ? { t: "Cortado", c: "tec" } : stJ === "fazendo" ? { t: "Cortando", c: "prod" } : card.bloqueado ? { t: "Retido (PCP)", c: "lock" } : { t: "Aguardando corte", c: "lib" };
   const itens: ItemDemo[] = card._itens || itensReais || [];
-  const parteLabel = ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
+  const parteLabel = juntas && juntas.length > 1 ? "Parte 1 + Parte 2" : ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
   const aqui = locData?.aqui || String(card.setor || "corte");
   const showLoc = temLocalizacoes(locData?.localizacoes);
+  // Pedido com parte já cortada e parte ainda por cortar (lote em espera): a coluna "Situação" mostra qual é qual.
+  const showSit = !showLoc && itens.some((x) => x.espera);
+  // Escolher o que cortar: só quando o Corte ainda tem peças aguardando (pedido inteiro aguardando, ou lote que chegou depois).
+  const podeEscolher = !juntas && !card.fatia && !expl && !card.bloqueado && !!onAcao && podeAcao("fazer");
+  const selecionavel = (it: ItemDemo) => podeEscolher && !!it.chave && (showSit ? !!it.espera : stJ === "aguardando");
+  const nSel = itens.filter((it) => selecionavel(it) && sel.has(it.chave as string)).length;
+  const comSel = podeEscolher && itens.some(selecionavel);
+  function alternarLinha(k: string) { setSel((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; }); }
+  function alternarTodas() { const ks = itens.filter(selecionavel).map((it) => it.chave as string); setSel((p) => (ks.every((k) => p.has(k)) ? new Set() : new Set(ks))); }
+  function cortarSelecionadas() {
+    if (!onAcao || !nSel) return;
+    onAcao([{ ...card, _linhas: [...sel].filter((k) => itens.some((it) => it.chave === k && selecionavel(it))) } as unknown as CardProducao], "fazer");
+    onClose();
+  }
   const tabelaProdutos = (
-    <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
-      <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
-      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
+    <div className={"tnv-ptbl" + (showLoc ? " loc" : showSit ? " sit" : "") + (comSel ? " sel" : "")}>
+      <div className="ph">{comSel && <span><input type="checkbox" title="Marcar todas" checked={nSel > 0 && nSel === itens.filter(selecionavel).length} onChange={alternarTodas} /></span>}<span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}{showSit && <span>Situação</span>}</div>
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}>{comSel && <span>{selecionavel(it) ? <input type="checkbox" checked={sel.has(it.chave as string)} onChange={() => alternarLinha(it.chave as string)} /> : null}</span>}<span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}{showSit && <span><span className={"tnv-loc " + (it.espera ? "atras" : "aqui")}>{it.espera ? "Aguardando corte" : "Cortada"}</span></span>}</div>)}
     </div>
   );
 
@@ -579,14 +613,18 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose }: { card: DemoCard; o
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
-          {card.status === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
+          {nSel > 0 ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            <button className="tnv-b pri" title="Corta só as peças marcadas; o resto continua aguardando." onClick={cortarSelecionadas}><Icon i={I.play} s={13} />Cortar selecionadas ({nSel})</button>
+          </>) : stJ === "aguardando" && onAcao && podeAcao("fazer") && !card.bloqueado ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Começa a cortar esta parte." onClick={cortar}><Icon i={I.play} s={13} />Cortar</button>
-          </>) : card.status === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
+          </>) : stJ === "fazendo" && onAcao && podeAcao("finalizar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Cancelar</button>
             <button className="tnv-b pri" title="Marca esta parte como cortada." onClick={finalizar}><Icon i={I.check} s={14} />Finalizar</button>
-          </>) : card.status === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
+          </>) : stJ === "pronto" && onRomaneio && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Gera o romaneio de costura e envia p/ a costureira." onClick={gerarRomaneio}>Gerar romaneio</button>
           </>) : (

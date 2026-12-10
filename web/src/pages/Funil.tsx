@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, type FunilCard, type FunilBoard, type FunilCardDetalhe, type FunilEtapa } from "../api";
-import { ConversaModal } from "./Atendimento";
+import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
+
 
 const brl = (n?: number | null) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 function dataBr(d?: string | null): string {
@@ -136,8 +137,8 @@ export function Funil({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; onCrmT
         r.criados ? `${r.criados} cliente(s) trazido(s)` : "",
         r.removidos ? `${r.removidos} interno(s) removido(s)` : "",
       ].filter(Boolean);
-      alert(partes.length ? partes.join(" · ") + "." : "Todos os clientes já estão no funil.");
-    } catch (e) { alert((e as Error).message); } finally { setSincronizando(false); }
+      dialog.alerta(partes.length ? partes.join(" · ") + "." : "Todos os clientes já estão no funil.");
+    } catch (e) { dialog.alerta((e as Error).message); } finally { setSincronizando(false); }
   }
 
   // Arrastar cartão para outra etapa. Etapas que exigem dado extra (Perdido →
@@ -147,7 +148,7 @@ export function Funil({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; onCrmT
     if (!c || c.etapa === etapaAlvo) return;
     if (etapaAlvo === "perdido" || etapaAlvo === "aguardando-retorno") { setAbrir(id); return; }
     try { await api.atualizarCard(id, { etapa: etapaAlvo }); recarregar(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
 
   async function reativar() {
@@ -155,8 +156,8 @@ export function Funil({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; onCrmT
     try {
       const r = await api.reativarFunil();
       recarregar();
-      alert(r.criados ? `${r.criados} cliente(s) sem faturar há +${r.dias} dias foram para a coluna “Reativar”.` : "Nenhum cliente novo para reativar (todos já estão no funil ou faturaram recentemente).");
-    } catch (e) { alert((e as Error).message); } finally { setReativando(false); }
+      dialog.alerta(r.criados ? `${r.criados} cliente(s) sem faturar há +${r.dias} dias foram para a coluna “Reativar”.` : "Nenhum cliente novo para reativar (todos já estão no funil ou faturaram recentemente).");
+    } catch (e) { dialog.alerta((e as Error).message); } finally { setReativando(false); }
   }
 
   const responsaveis = useMemo(
@@ -295,13 +296,13 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
   useEffect(() => { carregar(); /* eslint-disable-next-line */ }, [id]);
 
   async function moverEtapa() {
-    if (etapa === "perdido" && !motivo) { alert("Escolha o motivo da perda."); return; }
-    if (etapa === "aguardando-retorno" && !retorno) { alert("Defina a data de retorno."); return; }
+    if (etapa === "perdido" && !motivo) { dialog.alerta("Escolha o motivo da perda."); return; }
+    if (etapa === "aguardando-retorno" && !retorno) { dialog.alerta("Defina a data de retorno."); return; }
     setBusy(true);
     try {
       await api.atualizarCard(id, { etapa, motivo_perdido: motivo || undefined, retorno_em: retorno || undefined });
       carregar(); onMudou();
-    } catch (e) { alert((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }
   }
   async function salvarValor(campo: "valor_estimado" | "probabilidade", v: string) {
     await api.atualizarCard(id, { [campo]: v }); carregar(); onMudou();
@@ -315,10 +316,10 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
   async function concluir(tid: string) { await api.concluirTarefaFunil(tid); carregar(); onMudou(); }
   async function excluir() {
     if (!d) return;
-    if (!confirm(`Excluir o cartão "${d.nome}" do funil? (não apaga o cliente da base)`)) return;
+    if (!(await dialog.confirmarTexto(`Excluir o cartão "${d.nome}" do funil? (não apaga o cliente da base)`))) return;
     setBusy(true);
     try { await api.excluirCard(id); onFechar(); onMudou(); }
-    catch (e) { alert((e as Error).message); } finally { setBusy(false); }
+    catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }
   }
   async function addEvento() {
     if (!evTexto.trim()) return;
@@ -349,7 +350,7 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
               {/* WhatsApp: abre (ou inicia) a conversa completa deste cliente */}
               {onAbrirConversa && (
                 <button className="btn btn-primary" style={{ width: "100%", marginBottom: 12, background: "#25d366", border: "none" }}
-                  onClick={async () => { try { const r = await api.abrirConversaDoCard({ telefone: d.whatsapp, nome: d.nome, card_id: id }); if (r.id) onAbrirConversa(r.id); else alert(r.error || "Não consegui abrir a conversa."); } catch { alert("Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo."); } }}>
+                  onClick={async () => { try { const r = await api.abrirConversaDoCard({ telefone: d.whatsapp, nome: d.nome, card_id: id }); if (r.id) onAbrirConversa(r.id); else dialog.alerta(r.error || "Não consegui abrir a conversa."); } catch { dialog.alerta("Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo."); } }}>
                   💬 Abrir conversa no WhatsApp
                 </button>
               )}
@@ -357,10 +358,10 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
               {d.responsavel && (
                 <button className="btn" style={{ width: "100%", marginBottom: 12 }} disabled={busy}
                   onClick={async () => {
-                    if (!confirm(`Assumir o cliente "${d.nome}"? Ele sai do representante ${d.responsavel} e passa a ser atendido pela loja.`)) return;
+                    if (!(await dialog.confirmarTexto(`Assumir o cliente "${d.nome}"? Ele sai do representante ${d.responsavel} e passa a ser atendido pela loja.`))) return;
                     setBusy(true);
-                    try { const r = await api.assumirCliente(id); if (r.error) alert(r.error); else { carregar(); onMudou(); } }
-                    catch (e) { alert((e as Error).message); } finally { setBusy(false); }
+                    try { const r = await api.assumirCliente(id); if (r.error) dialog.alerta(r.error); else { carregar(); onMudou(); } }
+                    catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }
                   }}>
                   🤝 Assumir cliente (tirar do representante)
                 </button>
@@ -453,11 +454,11 @@ function NovoLead({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: () => 
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   async function salvar() {
-    if (!f.nome.trim()) { alert("Informe o nome."); return; }
-    if (!f.whatsapp.trim()) { alert("Informe o telefone/WhatsApp."); return; }
+    if (!f.nome.trim()) { dialog.alerta("Informe o nome."); return; }
+    if (!f.whatsapp.trim()) { dialog.alerta("Informe o telefone/WhatsApp."); return; }
     setBusy(true);
     try { await api.criarCard(f); onSalvo(); }
-    catch (e) { alert((e as Error).message); } finally { setBusy(false); }
+    catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>

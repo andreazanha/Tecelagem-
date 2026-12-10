@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
 import { verPdf } from "../ds/pdfView";
+import { conferirAntesDeEnviar } from "../ds/conferirAntes";
+import { getUser } from "../auth";
+import { RomaneioModal } from "./Romaneios";
 
-type Versao = "producao" | "cliente" | "romaneio" | "pronta";
+type Versao = "producao" | "cliente" | "pronta";
 
 const dataBR = (s: string | null) => {
   if (!s) return "—";
@@ -78,39 +81,39 @@ function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
   return out.map(({ _n, ...r }) => ({ ...r, _junta: _n > 1 }));
 }
 // KT/ED = pronta entrega (separação); demais = produção (tecelagem). Regra do CLAUDE.md §3.2.
-function classificaItens(itens: { ref: string | null }[]): { prod: boolean; pe: boolean; both: boolean } {
+function classificaItens(itens: { ref: string | null; kit?: number | null }[]): { prod: boolean; pe: boolean; both: boolean } {
   let prod = false, pe = false;
-  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
+  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (Number(it.kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
   return { prod, pe, both: prod && pe };
 }
-function destinoRef(ref: string | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
+// Código de kit do Syntech (MA1076-2, QC…, KC…) = pronta entrega, como o servidor já marca (item.kit=1). KT/ED continua valendo.
+function destinoRef(ref: string | null, kit?: number | boolean | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (Number(kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
+// Tamanho como aparece no catálogo (ex.: 50x50 cm). Se vier só o código do Syntech (UN, 2, P…), tira a medida do nome do produto.
+function tamanhoCatalogo(tam: string | null, produto: string | null): string {
+  const t = limparEnch(tam);
+  if (/\d\s*[xX]\s*\d/.test(t)) return t;
+  const m = String(produto || "").match(/(\d+(?:[.,]\d+)?\s*[xX]\s*\d+(?:[.,]\d+)?(?:\s*cm)?)/i);
+  if (m) return m[1].replace(/\s+/g, "").toLowerCase();
+  return /^[A-Za-z]{1,2}$|^\d{1,2}$/.test(t) ? "" : t;
+}
 
-export function PedidosErp() {
-  const [lista, setLista] = useState<ErpPendente[]>([]);
-  const [carregando, setCarregando] = useState(true);
+// JANELA PRODUZIR / EXPLODIR (uma só, usada na Central de Pedidos e Produção): 1 pedido = produzir; 2 ou mais = explodir juntos.
+// Escolhe junto/separado (quando tem produção e pronta entrega), mostra as folhas pra imprimir e SÓ no "Finalizar" envia/cria.
+export function JanelaProduzirExplodir({ pedidos, onFechar, onMudou }: { pedidos: ErpPendente[]; onFechar: () => void; onMudou: (ids: string[], msg?: string) => void }) {
+  const cidadeUf = (p: ErpPendente) => { const c = (p.cidade || "").trim(); const u = (p.uf || "").trim(); return c || u ? `${c}${c && u ? "/" : ""}${u}` : "—"; };
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [msg, setMsg] = useState("");
-  const [sel, setSel] = useState<Set<string>>(new Set());
   const [explodindo, setExplodindo] = useState(false);
-  const [preparando, setPreparando] = useState(false);
-  // filtros
-  const [busca, setBusca] = useState("");
-  const [fSit, setFSit] = useState<"todas" | "aguardando_aprovacao" | "aguardando_explosao">("todas");
-  const [fRep, setFRep] = useState("todos");
-  const [fPer, setFPer] = useState<"todos" | "30" | "mes">("todos");
-  // janelas
-  const [confWin, setConfWin] = useState<ErpPendente | null>(null);
-  const [estWin, setEstWin] = useState(false);
-  const [prodView, setProdView] = useState(true);
+  const [tassel, setTassel] = useState<{ id: string; numero: string; cliente: string; entrega: string | null } | null>(null);
   // config produzir/explodir
   type ConfigTela = { modo: "produzir" | "explodir"; pedidos: ErpPendente[]; temBoth: Record<string, boolean>; escolha: Record<string, "junto" | "separado">; temProd: boolean; temPE: boolean };
   const [config, setConfig] = useState<ConfigTela | null>(null);
   // Depois de explodir/produzir, a janela vira a tela de IMPRIMIR (o PCP imprime tudo ali).
   // comitado=false: a tela de impressão abriu mas o pedido AINDA está em "A conferir" (pedido único).
-  // Só "Finalizar" comita. comitado=true: explosão (já foi criada ao explodir).
-  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean; comitado: boolean; escolha?: "junto" | "separado" } | null>(null);
+  // Só "Finalizar" comita (pedido único E explosão). Na explosão, id="previa": as folhas saem de uma PRÉVIA (nada gravado);
+  // os pedidos só viram explosão no Finalizar. comitado=true: já foi criada/enviada.
+  const [feito, setFeito] = useState<{ id: string; numero: string; expl: boolean; temProd: boolean; temPE: boolean; comitado: boolean; escolha?: "junto" | "separado"; ids?: string[]; pai?: string; entregas?: Record<string, string> } | null>(null);
   const [imprimiu, setImprimiu] = useState(false);
-  const fecharConfig = () => { setConfig(null); setFeito(null); setImprimiu(false); };
+  const fecharConfig = () => onFechar();
   // Fechar com confirmação: se explodiu/produziu e NÃO imprimiu nada, pergunta antes (na explosão,
   // oferece desfazer pra voltar pra "A conferir"). Evita ir pro PCP sem imprimir sem querer.
   async function tentarFechar() {
@@ -122,7 +125,7 @@ export function PedidosErp() {
       // Explosão já criada, sem imprimir nada.
       if (feito.expl) {
         const desfazer = await dialog.confirmar({ titulo: "Você não imprimiu nenhuma folha", texto: "Quer DESFAZER a explosão? Os pedidos voltam pra “A conferir”. Se preferir deixar no PCP mesmo assim (dá pra reimprimir lá depois), clique em “Deixar no PCP”.", okLabel: "Desfazer", cancelLabel: "Deixar no PCP", perigo: true });
-        if (desfazer) { try { await api.erpDesfazerExplosao(feito.id); } catch { /* best-effort */ } carregar(); }
+        if (desfazer) { try { await api.erpDesfazerExplosao(feito.id); } catch { /* best-effort */ } }
       } else {
         if (!(await dialog.confirmar({ titulo: "Fechar sem imprimir?", texto: "O pedido já está no PCP (Aguardando PCP). Dá pra reimprimir lá depois.", okLabel: "Fechar assim mesmo", cancelLabel: "Voltar" }))) return;
       }
@@ -130,95 +133,21 @@ export function PedidosErp() {
     fecharConfig();
   }
 
-  function carregar() { setCarregando(true); api.erpPendentes().then(setLista).catch(() => setLista([])).finally(() => { setCarregando(false); setSel(new Set()); }); }
-  useEffect(carregar, []);
-  function toast(t: string) { setMsg(t); setTimeout(() => setMsg(""), 4000); }
-
-  // sincronização do espelho de estoque do Syntech
-  const [sync, setSync] = useState<{ estoque: { itens: number; atualizado_em: string | null }; diag?: { proc?: string; com_cor?: number; sem_detalhe?: number; itens?: number; produtos?: number; erro?: string; em?: string } | null; agora: string } | null>(null);
-  const carregarSync = () => api.erpSyncStatus().then(setSync).catch(() => setSync(null));
-  useEffect(() => { carregarSync(); }, []);
-
-  // busca / diagnóstico de estoque
-  const [estBusca, setEstBusca] = useState("");
-  const [estRows, setEstRows] = useState<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; saldo: number; atualizado_em: string }[] | null>(null);
-  const [estLoad, setEstLoad] = useState(false);
-  function buscarEstoque() { const b = estBusca.trim(); if (!b) { setEstRows(null); return; } setEstLoad(true); api.erpEstoque({ busca: b }).then(setEstRows).catch(() => setEstRows([])).finally(() => setEstLoad(false)); }
-  const [diag, setDiag] = useState<Awaited<ReturnType<typeof api.erpDiagProduto>> | null>(null);
-  const [diagLoad, setDiagLoad] = useState(false);
-  function rodarDiag() { const b = estBusca.trim() || "balls"; setDiagLoad(true); api.erpDiagProduto(b).then(setDiag).catch(() => setDiag(null)).finally(() => setDiagLoad(false)); }
-  async function zerarEspelho() {
-    if (!(await dialog.confirmar({ titulo: "Zerar o espelho de estoque?", texto: "O espelho de estoque do Syntech será apagado. Em ~2 minutos a ponte repõe tudo automaticamente, já com a correção de cor. Durante esse tempo o catálogo pode mostrar produtos como indisponíveis.", okLabel: "Zerar espelho", perigo: true }))) return;
-    try { await api.erpEstoqueReset(); setTimeout(carregarSync, 500); dialog.sucesso("Estoque zerado.", "Em ~2 min a ponte repõe tudo."); }
-    catch { dialog.erro("Não consegui zerar o espelho."); }
-  }
-
-  const toggleSel = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const removeSel = (id: string) => setSel((s) => { if (!s.has(id)) return s; const n = new Set(s); n.delete(id); return n; });
-
-  // ── derivados ──
-  const pendentes = lista.filter((p) => p.status === "aguardando_aprovacao");
-  const aceitos = lista.filter((p) => p.status === "aguardando_explosao");
-  const totPecasFila = lista.reduce((s, p) => s + (Number(p.pecas) || 0), 0);
-  const representantes = useMemo(() => Array.from(new Set(lista.map((p) => (p.representante || "").trim()).filter(Boolean))).sort(), [lista]);
-  const temFiltro = busca.trim() !== "" || fSit !== "todas" || fRep !== "todos" || fPer !== "todos";
-  const filtrados = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const agora = Date.now();
-    return lista.filter((p) => {
-      if (fSit !== "todas" && p.status !== fSit) return false;
-      if (fRep !== "todos" && (p.representante || "") !== fRep) return false;
-      if (q && !(`${p.numero_erp}`.toLowerCase().includes(q) || (p.cliente_nome || "").toLowerCase().includes(q))) return false;
-      if (fPer !== "todos") {
-        const d = p.data_pedido ? new Date(p.data_pedido.replace(" ", "T")).getTime() : NaN;
-        if (!Number.isFinite(d)) return false;
-        if (fPer === "30" && agora - d > 30 * 86400000) return false;
-        if (fPer === "mes") { const dt = new Date(d), n = new Date(); if (dt.getMonth() !== n.getMonth() || dt.getFullYear() !== n.getFullYear()) return false; }
-      }
-      return true;
-    });
-  }, [lista, busca, fSit, fRep, fPer]);
-
-  const selecionados = lista.filter((p) => sel.has(p.id));
-  const totPecasSel = selecionados.reduce((s, p) => s + (Number(p.pecas) || 0), 0);
-  const podeAceitar = selecionados.some((p) => p.status === "aguardando_aprovacao");
-  const limparFiltros = () => { setBusca(""); setFSit("todas"); setFRep("todos"); setFPer("todos"); };
-
-  function toggleSitKpi(v: "aguardando_aprovacao" | "aguardando_explosao") { setFSit((cur) => (cur === v ? "todas" : v)); }
-
-  // ── ações (regras preservadas) ──
-  async function aceitarUm(p: ErpPendente) { await api.erpAceitar(p.id); setLista((xs) => xs.map((x) => x.id === p.id ? { ...x, status: "aguardando_explosao" } : x)); }
-  async function aceitarSel() {
-    const alvo = selecionados.filter((p) => p.status === "aguardando_aprovacao");
-    if (!alvo.length) return;
-    setOcupado("__sel__");
-    try { for (const p of alvo) await aceitarUm(p); toast(`${alvo.length} pedido(s) aceito(s) — guardado(s) pra explodir depois.`); }
-    catch { dialog.erro("Não consegui aceitar."); }
-    finally { setOcupado(null); }
-  }
-  async function recusarSel() {
-    if (!selecionados.length) return;
-    const nums = selecionados.map((p) => p.numero_erp).join(", ");
-    if (!(await dialog.confirmar({ titulo: selecionados.length === 1 ? `Recusar o pedido ${nums}?` : `Recusar ${selecionados.length} pedidos?`, texto: `${selecionados.length === 1 ? "Ele" : "Eles"} NÃO ${selecionados.length === 1 ? "entra" : "entram"} na produção e ${selecionados.length === 1 ? "será removido" : "serão removidos"} da fila. (${nums})`, okLabel: "Recusar", perigo: true }))) return;
-    setOcupado("__sel__");
-    try { for (const p of selecionados) { await api.erpRecusar(p.id); } const ids = new Set(selecionados.map((p) => p.id)); setLista((xs) => xs.filter((x) => !ids.has(x.id))); setSel(new Set()); toast(`${selecionados.length} pedido(s) recusado(s).`); }
-    catch { dialog.erro("Não consegui recusar."); }
-    finally { setOcupado(null); }
-  }
-
   // Abre a config (junto/separado) — NÃO grava nada. Só lê os itens pra saber se tem os 2 tipos.
-  async function abrirProduzir(peds: ErpPendente[]) {
-    if (!peds.length) return;
-    setPreparando(true);
-    try {
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const peds = pedidos;
       const dets = await Promise.all(peds.map((p) => api.erpPendenteDetalhe(p.id).catch(() => null)));
       const temBoth: Record<string, boolean> = {};
       const escolha: Record<string, "junto" | "separado"> = {};
       let temProd = false, temPE = false;
       peds.forEach((p, i) => { const cl = classificaItens(dets[i]?.itens || []); if (cl.prod) temProd = true; if (cl.pe) temPE = true; if (cl.both) { temBoth[p.id] = true; escolha[p.id] = "junto"; } });
-      setConfig({ modo: peds.length === 1 ? "produzir" : "explodir", pedidos: peds, temBoth, escolha, temProd, temPE });
-    } finally { setPreparando(false); }
-  }
+      if (vivo) setConfig({ modo: peds.length === 1 ? "produzir" : "explodir", pedidos: peds, temBoth, escolha, temProd, temPE });
+    })().catch(() => { if (vivo) { dialog.erro("Não consegui abrir os pedidos."); onFechar(); } });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const setEscolha = (id: string, v: "junto" | "separado") => setConfig((c) => c && { ...c, escolha: { ...c.escolha, [id]: v } });
   const totConfig = config ? config.pedidos.reduce((s, p) => s + (Number(p.pecas) || 0), 0) : 0;
   async function confirmarConfig() {
@@ -234,9 +163,11 @@ export function PedidosErp() {
       const ids = cfg.pedidos.map((p) => p.id);
       const entregas: Record<string, string> = {};
       for (const p of cfg.pedidos) if (cfg.temBoth[p.id]) entregas[p.id] = cfg.escolha[p.id];
+      // NÃO cria a explosão ainda: só reserva o código-pai pras folhas e abre a tela de impressão. Os pedidos continuam em
+      // "A conferir"; a explosão só nasce no "Finalizar".
       setExplodindo(true);
-      try { const r = await api.erpAprovarLote(ids, entregas); const s = new Set(ids); setLista((xs) => xs.filter((x) => !s.has(x.id))); setSel(new Set()); setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE, comitado: true }); }
-      catch { dialog.erro("Não consegui explodir juntos."); }
+      try { const r = await api.erpPreverExplosao(ids); setFeito({ id: "previa", numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: cfg.temProd, temPE: cfg.temPE, comitado: false, ids, pai: r.codigo_pai, entregas }); }
+      catch { dialog.erro("Não consegui preparar a explosão. Confira se os pedidos ainda estão em “A conferir”."); }
       finally { setExplodindo(false); }
     }
   }
@@ -245,14 +176,22 @@ export function PedidosErp() {
   // da tela de impressão. Antes disso o pedido fica em "A conferir" na lista.
   async function finalizarProduzir() {
     if (!feito || feito.comitado) return;
+    if (!(await conferirAntesDeEnviar(feito.expl && feito.ids ? feito.ids : [feito.id]))) return;
     setOcupado(feito.id);
+    if (feito.expl && feito.ids) {
+      try {
+        const r = await api.erpAprovarLote(feito.ids, feito.entregas, feito.pai);
+        setFeito({ id: r.pedido_id, numero: `Explosão ${r.codigo_pai}`, expl: true, temProd: feito.temProd, temPE: feito.temPE, comitado: true });
+        onMudou(feito.ids, `Explosão ${r.codigo_pai} criada.`);
+      } catch { dialog.erro("Não consegui criar a explosão. Os pedidos continuam em “A conferir”."); }
+      finally { setOcupado(null); }
+      return;
+    }
     try {
       await api.erpAprovar(feito.id, feito.escolha);
-      setLista((xs) => xs.filter((x) => x.id !== feito.id));
-      removeSel(feito.id);
       const msgOk = feito.temProd ? "Pedido enviado para produção." : "Pedido enviado para separação.";
-      fecharConfig();
-      toast(msgOk);
+      onMudou([feito.id], msgOk);
+      onFechar();
     } catch { dialog.erro(feito.temProd ? "Não consegui enviar pra produção." : "Não consegui enviar pra separação."); }
     finally { setOcupado(null); }
   }
@@ -260,157 +199,18 @@ export function PedidosErp() {
   // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
   async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
     setImprimiu(true);
+    const previa = id === "previa" && feito?.ids ? `ids=${feito.ids.map(encodeURIComponent).join(",")}&pai=${encodeURIComponent(feito.pai || "")}` : undefined;
     try {
-      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(id)
-        : tipo === "pronta" ? await api.pdfProntaEntrega(id)
-        : tipo === "producao" ? await api.pdfProducao(id, separar)
-        : await api.pdfCliente(id, separar);
+      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(id, previa)
+        : tipo === "producao" ? await api.pdfProducao(id, separar, previa)
+        : await api.pdfCliente(id, separar, previa);
       verPdf(blob, `${tipo}-${numero}.pdf`);
-    } catch (e) { const titulo = tipo === "romaneio" ? "Romaneio de tassel" : tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
+    } catch (e) { const titulo = tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
   }
 
-  const situacaoBadge = (status: string) => status === "aguardando_explosao"
-    ? <span className="ds-chip-expl"><IcoExpl s={11} />Aceito</span>
-    : <span className="ds-badge ds-tec">A conferir</span>;
-  const cidadeUf = (p: ErpPendente) => { const c = (p.cidade || "").trim(); const u = (p.uf || "").trim(); return c || u ? `${c}${c && u ? "/" : ""}${u}` : "—"; };
-  // Tipo do pedido (identificado pelos itens): Pronta entrega (só KT/ED) · Produção (sem KT/ED) · Misto.
-  const tipoPedido = (p: ErpPendente): "Pronta entrega" | "Produção" | "Misto" => {
-    const pe = p.tem_pe ?? (p.so_pe ? 1 : 0);
-    const prod = p.tem_prod ?? (p.so_pe ? 0 : 1);
-    return pe && prod ? "Misto" : pe ? "Pronta entrega" : "Produção";
-  };
-  const tipoBadge = (p: ErpPendente) => {
-    const t = tipoPedido(p);
-    const cls = t === "Misto" ? "ds-badge ds-paus" : t === "Produção" ? "ds-badge ds-prod" : "ds-badge ds-tec";
-    return <span className={cls}>{t}</span>;
-  };
-
-  const cabecalho = (
-    <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: GRID_COLS }}>
-      <span className="ds-c"><button type="button" title="Selecionar todos" style={{ width: 20, height: 20 }}
-        className={"ds-chk" + (filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)) ? " ds-on" : "")}
-        onClick={() => { const all = filtrados.length > 0 && filtrados.every((p) => sel.has(p.id)); setSel(all ? new Set() : new Set(filtrados.map((p) => p.id))); }} /></span>
-      <span>Nº</span><span>Cliente</span><span>Tipo</span><span>Cidade/UF</span><span>Representante</span><span>Emissão</span><span>Entrega</span><span className="ds-r">Peças</span><span>Situação</span><span className="ds-c">Ações</span>
-    </div>
-  );
-
+  if (!config) return <Backdrop onFechar={onFechar}><div className="ds-win" style={{ width: "min(420px,96vw)" }} onMouseDown={(e) => e.stopPropagation()}><div className="ds-win-body"><div className="ds-muted" style={{ padding: 18 }}>Carregando os pedidos…</div></div></div></Backdrop>;
   return (
     <>
-      <div className="ds-pagehd">
-        <div><div className="ds-crumb">PCP › Pedidos Syntech</div><h1 className="ds-title">Pedidos Syntech</h1></div>
-        <span className="ds-sp" />
-      </div>
-
-      {/* indicadores (A conferir / Aceitos funcionam como filtro) */}
-      <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-        <button className={"ds-kpi" + (fSit === "aguardando_aprovacao" ? " ds-on" : "")} onClick={() => toggleSitKpi("aguardando_aprovacao")}>
-          <span className="ds-ic ds-ic-blue"><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M9 11l3 3 8-8" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg></span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">A conferir</span><span className="ds-kn" style={{ color: "var(--ds-blue)" }}>{pendentes.length}</span></span>
-        </button>
-        <button className={"ds-kpi" + (fSit === "aguardando_explosao" ? " ds-on" : "")} onClick={() => toggleSitKpi("aguardando_explosao")}>
-          <span className="ds-ic" style={{ background: "var(--ds-amber-soft)", color: "var(--ds-amber)" }}><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M10 9v6M14 9v6" /><rect x="3" y="4" width="18" height="16" rx="2" /></svg></span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Aceitos</span><span className="ds-kn" style={{ color: "var(--ds-amber)" }}>{aceitos.length}</span></span>
-        </button>
-        <div className="ds-kpi" style={{ cursor: "default" }}>
-          <span className="ds-ic ds-ic-teal"><svg width={22} height={22} fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /><path d="M8 6v12" /></svg></span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Selecionados</span><span className="ds-kn" style={{ color: "var(--ds-teal)" }}>{sel.size}</span></span>
-        </div>
-        <div className="ds-kpi" style={{ cursor: "default" }}>
-          <span className="ds-ic ds-ic-green"><IcoYarn s={22} /></span>
-          <span style={{ display: "flex", flexDirection: "column", gap: 5 }}><span className="ds-kl">Peças na fila</span><span className="ds-kn" style={{ color: "var(--ds-green)" }}>{totPecasFila}</span></span>
-        </div>
-      </div>
-
-      {/* barra compacta de integração */}
-      {(() => { const s = sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null; return (
-        <div className="ds-syncbar">
-          <span className="ds-sdot" style={{ background: s?.cor || "var(--ds-faint)", boxShadow: "0 0 0 3px rgba(23,37,63,.06)" }} />
-          <span><b>Integração Syntech</b> {sync ? <span className="ds-sk">· última sincronização {s?.txt}</span> : <span className="ds-sk">· carregando…</span>}</span>
-          {sync ? <span className="ds-sk">· espelho de estoque: <b className="ds-num">{sync.estoque.itens.toLocaleString("pt-BR")}</b> itens{sync.estoque.atualizado_em ? <> · {dataBR(sync.estoque.atualizado_em)}</> : null}</span> : null}
-          <span className="ds-sp" />
-          <button className="ds-btn ds-sm ds-sec" onClick={carregarSync}><IcoRefresh s={14} />Checar agora</button>
-          <button className="ds-btn ds-sm ds-sec" onClick={() => setEstWin(true)}><IcoBox s={14} />Consultar estoque</button>
-        </div>
-      ); })()}
-
-      {/* toolbar de filtros */}
-      <div className="ds-toolbar">
-        <div className="ds-field ds-grow"><label>Pesquisar por número ou cliente</label>
-          <div className="ds-search"><IcoSearch /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Ex.: 10482 ou Casa Bella" /></div>
-        </div>
-        <div className="ds-field" style={{ width: 160 }}><label>Situação</label>
-          <select value={fSit} onChange={(e) => setFSit(e.target.value as typeof fSit)}><option value="todas">Todas</option><option value="aguardando_aprovacao">A conferir</option><option value="aguardando_explosao">Aceito</option></select>
-        </div>
-        <div className="ds-field" style={{ width: 180 }}><label>Representante</label>
-          <select value={fRep} onChange={(e) => setFRep(e.target.value)}><option value="todos">Todos</option>{representantes.map((r) => <option key={r} value={r}>{r}</option>)}</select>
-        </div>
-        <div className="ds-field" style={{ width: 160 }}><label>Período (emissão)</label>
-          <select value={fPer} onChange={(e) => setFPer(e.target.value as typeof fPer)}><option value="todos">Todos</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option></select>
-        </div>
-        <span className="ds-sp" />
-        <button className="ds-btn ds-sec" onClick={carregar}><IcoRefresh />Atualizar</button>
-        <button className="ds-btn ds-ghost" onClick={limparFiltros} disabled={!temFiltro}>Limpar filtros</button>
-      </div>
-
-      {msg && <div className="ds-badge ds-prod" style={{ marginBottom: 12 }}><IcoCheck />{msg}</div>}
-
-      {/* tabela */}
-      {carregando ? <div className="ds-table"><div className="ds-muted" style={{ padding: 18 }}>Carregando…</div></div> : (
-        <div className="ds-table">
-          <div style={{ overflowX: "auto" }}>
-          <div style={{ minWidth: GRID_MINW }}>
-          {cabecalho}
-          {filtrados.length === 0 ? (
-            <div className="ds-muted" style={{ padding: "22px 16px" }}>{lista.length === 0 ? "Nenhum pedido do Syntech na fila. 👍" : "Nenhum pedido com esses filtros."}</div>
-          ) : filtrados.map((p, i) => {
-            const marc = sel.has(p.id);
-            const held = p.status === "aguardando_explosao";
-            return (
-              <div key={p.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "") + (held ? " ds-urg" : " ds-run")}
-                style={{ gridTemplateColumns: GRID_COLS }} onDoubleClick={() => setConfWin(p)}>
-                <span className="ds-c"><button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleSel(p.id)} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
-                <span className="ds-num" style={{ fontWeight: 700, color: "var(--ds-ink)" }}>{p.numero_erp}</span>
-                <span className="ds-dt-cli"><span className="ds-cn">{p.cliente_nome}</span><span className="ds-cs">{p.linhas} linha(s) · {p.pecas} peças</span></span>
-                <span>{tipoBadge(p)}</span>
-                <span>{cidadeUf(p)}</span>
-                <span>{p.representante || "—"}</span>
-                <span className="ds-num">{dataBR(p.data_pedido)}</span>
-                <span className="ds-num">{dataBR(p.data_entrega)}</span>
-                <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{p.pecas}</span>
-                <span>{situacaoBadge(p.status)}</span>
-                <span className="ds-c"><button className="ds-btn ds-sm ds-sec" onClick={() => setConfWin(p)}>Abrir</button></span>
-              </div>
-            );
-          })}
-          </div>
-          </div>
-          {/* barra de ações (seleção) */}
-          {sel.size >= 1 && (
-            <div className="ds-actbar">
-              <span className="ds-ai"><b>{sel.size}</b> pedido{sel.size > 1 ? "s" : ""} selecionado{sel.size > 1 ? "s" : ""} · <b className="ds-num">{totPecasSel}</b> peças</span>
-              <button className="ds-btn ds-ghost" onClick={() => setSel(new Set())}>Limpar seleção</button>
-              <span className="ds-sp" />
-              {sel.size === 1 ? (
-                <>
-                  <button className="ds-btn ds-sec" onClick={() => setConfWin(selecionados[0])}><IcoEye />Visualizar</button>
-                  <button className="ds-btn ds-out" disabled={!podeAceitar || ocupado === "__sel__"} onClick={aceitarSel}><IcoCheck />Aceitar</button>
-                  <button className="ds-btn ds-danger" disabled={ocupado === "__sel__"} onClick={recusarSel}><IcoX />Recusar</button>
-                  <button className="ds-btn ds-pri" disabled={!!ocupado} onClick={() => setConfWin(selecionados[0])}><IcoYarn />{selecionados[0]?.so_pe ? "Separação" : "Produzir"}</button>
-                </>
-              ) : (
-                <button className="ds-btn ds-pri" disabled={explodindo || preparando} onClick={() => abrirProduzir(selecionados)}><IcoExpl />Explodir ({sel.size} pedidos)</button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── JANELA: Conferência ── */}
-      {confWin && <JanelaPedido p={confWin}
-        onFechar={() => setConfWin(null)}
-        onConcluido={(msg) => { const id = confWin.id; setConfWin(null); removeSel(id); carregar(); if (msg) toast(msg); }}
-        toast={toast} />}
-
       {/* ── JANELA: Produzir / Explodir ── */}
       {config && (
         <Backdrop onFechar={tentarFechar}>
@@ -421,13 +221,13 @@ export function PedidosErp() {
               {feito ? (
                 <>
                   <div className="ds-seclab">{feito.comitado ? "Pronto! O que você quer imprimir?" : "Imprima as folhas"}</div>
-                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
+                  <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : feito.expl ? "Imprima as folhas desta explosão. Os pedidos continuam em “A conferir” — a explosão só é criada quando você clicar em Finalizar." : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
                   <div style={{ display: "grid", gap: 10 }}>
                     {feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>}
                     {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
                     {feito.temPE && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta")}><IcoPrinter />Pronta entrega — separação no estoque</button>}
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
-                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "romaneio")}><IcoPrinter />Romaneio de tassel</button>
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { if (feito.id === "previa") { dialog.avisar("Romaneio de tassel", "Clique em Finalizar para criar a explosão; o romaneio de tassel sai na tela seguinte."); return; } setImprimiu(true); setTassel({ id: feito.id, numero: String(feito.numero), cliente: feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome, entrega: null }); }}><IcoPrinter />Romaneio de tassel</button>
                   </div>
                 </>
               ) : (<>
@@ -460,7 +260,7 @@ export function PedidosErp() {
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-pri" onClick={tentarFechar}>Fechar</button>
               </>) : (<>
-                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima as folhas e clique em <b>Finalizar</b> pra enviar{feito.temProd ? " pra produção" : " pra separação"}.</span>
+                <span className="ds-muted" style={{ fontSize: 12.5 }}>Imprima as folhas e clique em <b>Finalizar</b> {feito.expl ? "pra criar a explosão." : <>pra enviar{feito.temProd ? " pra produção" : " pra separação"}.</>}</span>
                 <span className="ds-sp" />
                 <button className="ds-btn ds-sm ds-sec" onClick={tentarFechar}>Cancelar</button>
                 <button className="ds-btn ds-sm ds-pri" disabled={!!ocupado} onClick={finalizarProduzir}><IcoCheck />Finalizar</button>
@@ -475,12 +275,35 @@ export function PedidosErp() {
         </Backdrop>
       )}
 
-      {/* ── JANELA: Estoque Syntech ── */}
-      {estWin && <JanelaEstoque onFechar={() => setEstWin(false)} sync={sync} syncFresco={sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null}
-        estBusca={estBusca} setEstBusca={setEstBusca} estRows={estRows} estLoad={estLoad} buscarEstoque={buscarEstoque}
-        diag={diag} diagLoad={diagLoad} rodarDiag={rodarDiag} onChecar={carregarSync} onZerar={zerarEspelho} />}
+      {tassel && <RomaneioModal tipo="tassel" onFechar={() => setTassel(null)} pedido={{ pedido_id: tassel.id, numero: tassel.numero, cliente_nome: tassel.cliente, data_pedido: null, data_entrega: tassel.entrega, reposicao: false, peseirasMantas: 0, almofadasCapas: 0, outros: 0, totalPecas: 0 }} />}
     </>
   );
+}
+
+// JANELA DO ESTOQUE DO SYNTECH (consultar, diagnóstico e zerar o espelho) — antes ficava dentro da Conferência.
+export function JanelaEstoqueSyntech({ onFechar }: { onFechar: () => void }) {
+  // sincronização do espelho de estoque do Syntech
+  const [sync, setSync] = useState<{ estoque: { itens: number; atualizado_em: string | null }; diag?: { proc?: string; com_cor?: number; sem_detalhe?: number; itens?: number; produtos?: number; erro?: string; em?: string } | null; agora: string } | null>(null);
+  const carregarSync = () => api.erpSyncStatus().then(setSync).catch(() => setSync(null));
+  useEffect(() => { carregarSync(); }, []);
+
+  // busca / diagnóstico de estoque
+  const [estBusca, setEstBusca] = useState("");
+  const [estRows, setEstRows] = useState<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; saldo: number; atualizado_em: string }[] | null>(null);
+  const [estLoad, setEstLoad] = useState(false);
+  function buscarEstoque() { const b = estBusca.trim(); if (!b) { setEstRows(null); return; } setEstLoad(true); api.erpEstoque({ busca: b }).then(setEstRows).catch(() => setEstRows([])).finally(() => setEstLoad(false)); }
+  const [diag, setDiag] = useState<Awaited<ReturnType<typeof api.erpDiagProduto>> | null>(null);
+  const [diagLoad, setDiagLoad] = useState(false);
+  function rodarDiag() { const b = estBusca.trim() || "balls"; setDiagLoad(true); api.erpDiagProduto(b).then(setDiag).catch(() => setDiag(null)).finally(() => setDiagLoad(false)); }
+  async function zerarEspelho() {
+    if (!(await dialog.confirmar({ titulo: "Zerar o espelho de estoque?", texto: "O espelho de estoque do Syntech será apagado. Em ~2 minutos a ponte repõe tudo automaticamente, já com a correção de cor. Durante esse tempo o catálogo pode mostrar produtos como indisponíveis.", okLabel: "Zerar espelho", perigo: true }))) return;
+    try { await api.erpEstoqueReset(); setTimeout(carregarSync, 500); dialog.sucesso("Estoque zerado.", "Em ~2 min a ponte repõe tudo."); }
+    catch { dialog.erro("Não consegui zerar o espelho."); }
+  }
+
+  return <JanelaEstoque onFechar={onFechar} sync={sync} syncFresco={sync ? haQuanto(sync.estoque.atualizado_em, sync.agora) : null}
+    estBusca={estBusca} setEstBusca={setEstBusca} estRows={estRows} estLoad={estLoad} buscarEstoque={buscarEstoque}
+    diag={diag} diagLoad={diagLoad} rodarDiag={rodarDiag} onChecar={carregarSync} onZerar={zerarEspelho} />;
 }
 
 // ───────────── JANELA ÚNICA DO PEDIDO (etapas) ─────────────
@@ -496,13 +319,14 @@ function DocLinha({ titulo, onAbrir }: { titulo: string; onAbrir: () => void }) 
     </div>
   );
 }
-function JanelaPedido({ p, onFechar, onConcluido, toast }: {
+export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   p: ErpPendente; onFechar: () => void; onConcluido: (msg: string) => void; toast: (t: string) => void;
 }) {
   const [det, setDet] = useState<ErpPendenteDetalhe | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState(false);
   const [passo, setPasso] = useState<PassoPedido>("conferencia");
+  const [verTassel, setVerTassel] = useState(false);
   const [escolha, setEscolha] = useState<"junto" | "separado">("junto");
   const [dataEntrega, setDataEntrega] = useState<string>((p.data_entrega || "").slice(0, 10));
   const [ocupado, setOcupado] = useState(false);
@@ -510,9 +334,9 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   useEffect(carregar, [p.id]);
 
   const held = p.status === "aguardando_explosao";
-  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0 })) : [];
+  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, kit: it.kit })) : [];
   const total = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
-  const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
+  const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref, it.kit) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nProd = total - nPe;
   const temProd = nProd > 0, temPE = nPe > 0, temBoth = temProd && temPE;
   const pronto = !!det && !carregando && !erro;
@@ -526,8 +350,7 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   async function salvarData(iso: string) { setDataEntrega(iso); try { await api.erpSetDataEntrega(p.id, iso || null); } catch { /* best-effort, não bloqueia */ } }
   async function imprimir(tipo: Versao) {
     try {
-      const blob = tipo === "romaneio" ? await api.romaneioTasselPdf(p.id)
-        : tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
+      const blob = tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
         : tipo === "producao" ? await api.pdfProducao(p.id)
         : await api.pdfCliente(p.id);
       verPdf(blob, `${tipo}-${p.numero_erp}.pdf`);
@@ -540,13 +363,15 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
     try { await api.erpRecusar(p.id); onConcluido(`Pedido ${p.numero_erp} recusado.`); } catch { dialog.erro("Não consegui recusar."); setOcupado(false); }
   }
   async function aprovar() {
+    if (!(await conferirAntesDeEnviar([p.id]))) return;
     setOcupado(true);
     try { await api.erpAprovar(p.id, temBoth ? escolha : undefined); onConcluido(temProd ? `Pedido ${p.numero_erp} aprovado — foi para a produção.` : `Pedido ${p.numero_erp} aprovado — foi para a separação.`); }
     catch { dialog.erro("Não consegui aprovar o pedido."); setOcupado(false); }
   }
   const destinoTxt = temBoth ? "Misto (produção + separação)" : temProd ? "Produção (tecelagem)" : "Separação (estoque / pronta entrega)";
 
-  return (
+  return (<>
+    {verTassel && <RomaneioModal tipo="tassel" onFechar={() => setVerTassel(false)} pedido={{ pedido_id: p.id, numero: String(p.numero_erp), cliente_nome: p.cliente_nome, data_pedido: p.data_pedido, data_entrega: dataEntrega || null, reposicao: false, peseirasMantas: 0, almofadasCapas: 0, outros: 0, totalPecas: 0 }} />}
     <Backdrop onFechar={onFechar}>
       <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Pedido {p.numero_erp} — {p.cliente_nome}</span>
@@ -570,9 +395,9 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             <table className="ds-itab">
               <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
               <tbody>{itens.map((it, i) => (
-                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{it.tamanho ? ` · ${limparEnch(it.tamanho)}` : ""}</td><td>{it.cor || "—"}</td>
+                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}</td><td>{it.cor || "—"}</td>
                   <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
-                  <td>{destinoRef(it.ref) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
+                  <td>{destinoRef(it.ref, it.kit) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
               ))}</tbody>
             </table>
           </>) : passo === "configuracao" ? (<>
@@ -589,7 +414,7 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
               {temProd && <DocLinha titulo="Ordem de Produção (tecelagem)" onAbrir={() => imprimir("producao")} />}
               {temPE && <DocLinha titulo="Romaneio de Separação (pronta entrega)" onAbrir={() => imprimir("pronta")} />}
               <DocLinha titulo="Cópia do cliente (com valores)" onAbrir={() => imprimir("cliente")} />
-              <DocLinha titulo="Romaneio de tassel" onAbrir={() => imprimir("romaneio")} />
+              <DocLinha titulo="Romaneio de tassel" onAbrir={() => setVerTassel(true)} />
             </div>
           </>) : (<>
             <div className="ds-seclab">Aprovação do pedido</div>
@@ -625,7 +450,7 @@ function JanelaPedido({ p, onFechar, onConcluido, toast }: {
         </div>
       </div>
     </Backdrop>
-  );
+  </>);
 }
 
 // ───────────────────────────── JANELA DE ESTOQUE SYNTECH ─────────────────────────────

@@ -21,7 +21,7 @@ async function retrato(env: Env): Promise<string> {
   const atr = await env.DB.prepare(
     `SELECT p.numero_erp, COALESCE(NULLIF(pr.cliente,''), p.cliente_nome) AS cliente, p.data_entrega, pr.setor
        FROM producao pr JOIN pedidos p ON p.id = pr.pedido_id
-      WHERE p.data_entrega IS NOT NULL AND p.data_entrega < date('now')
+      WHERE p.data_entrega IS NOT NULL AND p.data_entrega < date('now') AND COALESCE(p.status,'') <> 'excluido'
       ORDER BY p.data_entrega LIMIT 12`
   ).all<{ numero_erp: string | null; cliente: string; data_entrega: string; setor: string }>();
   linhas.push(`PEDIDOS ATRASADOS: ${atr.results.length}` + (atr.results.length ? " — " + atr.results.map((r) => `#${r.numero_erp || "?"} ${r.cliente} (entrega ${r.data_entrega}, em ${r.setor})`).join("; ") : ""));

@@ -35,7 +35,16 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
       { key: "estoque.saida", label: "Dar saída / baixa" },
       { key: "estoque.ajuste", label: "Ajustar estoque" },
       { key: "estoque.aprovar_reposicao", label: "Aprovar reposição (gerar OP)" },
-      { key: "estoque.criar_reposicao", label: "Criar reposição de estoque" },
+      { key: "estoque.criar_reposicao", label: "Reposição: criar reposição (aba Criar reposição)" },
+      { key: "reposicao.acompanhar", label: "Reposição: acompanhar reposições (aba Acompanhar)" },
+      { key: "reposicao.consultar", label: "Reposição: consultar estoque, necessidade e o que precisa produzir" },
+      { key: "reposicao.minimos", label: "Reposição: definir estoque mínimo e ideal" },
+      { key: "reposicao.sugestao", label: "Reposição: gerar sugestão de reposição" },
+      { key: "reposicao.nova", label: "Reposição: nova reposição (ordem de produção do estoque)" },
+      { key: "reposicao.lancar_pronto", label: "Reposição: lançar estoque pronto" },
+      { key: "reposicao.etiquetas", label: "Reposição: imprimir etiquetas de kit" },
+      { key: "reposicao.historico", label: "Reposição: consultar histórico de lançamentos" },
+      { key: "reposicao.syntech", label: "Reposição: administrar a integração com o Syntech (ligar/desligar)" },
     ],
   },
   {
@@ -83,6 +92,17 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   {
     id: "pcp", titulo: "PCP", icon: "📋", funcoes: [
       { key: "pcp.liberar", label: "Liberar pedido bloqueado", desc: "tirar o cadeado p/ a Tecelagem" },
+      { key: "pedido.trocar_item", label: "Trocar item de pedido já impresso (Separação)", desc: "trocar um item do pedido do catálogo que ainda não foi ao Syntech; desfaz a bipagem e pede nova etiqueta" },
+      { key: "loja.conferir", label: "Pedidos do catálogo: conferir, devolver e liberar", desc: "abre PCP › Pedidos Catálogo para ver, devolver ao representante e liberar o envio ao Syntech" },
+      { key: "central.valores", label: "Central de Pedidos: ver valores", desc: "valores dos pedidos, preços e totais na lista e na janela do pedido" },
+      { key: "central.financeiro", label: "Central de Pedidos: ver o financeiro do pedido", desc: "aba Financeiro da janela do pedido (nota fiscal, faturamento, pagamento)" },
+      { key: "central.historico", label: "Central de Pedidos: consultar o histórico", desc: "linha do tempo do pedido" },
+      { key: "central.lembretes", label: "Central de Pedidos: gerenciar lembretes", desc: "criar, editar, concluir e reabrir lembretes do pedido" },
+      { key: "central.imprimir", label: "Central de Pedidos: imprimir documentos", desc: "PDF de produção e PDF do cliente" },
+      { key: "central.cancelar", label: "Central de Pedidos: cancelar pedido", desc: "cancela o pedido do catálogo (ele continua visível como cancelado)" },
+      { key: "central.reenviar", label: "Central de Pedidos: reenviar ao Syntech", desc: "tentar de novo / reenviar o pedido ao Syntech" },
+      { key: "central.alterar_rep", label: "Central de Pedidos: mudar o representante", desc: "troca o representante do pedido" },
+      { key: "central.previsao", label: "Central de Pedidos: alterar a previsão de entrega", desc: "muda a data de entrega do pedido" },
       { key: "compras.ordem", label: "Criar ordem de compra de insumos", desc: "ver as compras sugeridas e criar a ordem (entra como 'aguardando aprovação')" },
       { key: "compras.aprovar", label: "Aprovar ordem de compra", desc: "o gestor edita, aprova e aí a ordem é enviada pro fornecedor no WhatsApp" },
     ],
@@ -135,4 +155,61 @@ export const TELAS_GERAIS: { key: string; label: string; tv?: boolean }[] = [
   { key: "tv-costura", label: "TV Costura", tv: true },
   { key: "tv-revisao", label: "TV Revisão", tv: true },
   { key: "tv-novo-pedido", label: "TV Novo Pedido", tv: true },
+];
+
+// ── TELAS organizadas na MESMA ORDEM do menu do sistema (tela Usuários e acessos › Acesso às telas) ──
+// Cada chave aparece UMA vez (uma tela com vários atalhos no menu vale uma permissão só); "abre" lista o que ela abre.
+// `setor`: a tela vem do ACESSO AO SETOR (Visualizar) e não de um marcador avulso — mesma regra de src/permissoes.ts.
+export interface TelaDef { key: string; label: string; abre?: string; setor?: string }
+export interface GrupoTelas { id: string; titulo: string; telas: TelaDef[] }
+export const TELAS_POR_MENU: GrupoTelas[] = [
+  { id: "crm", titulo: "CRM", telas: [
+    { key: "atendimento", label: "Atendimento (CRM)", abre: "CRM Funil + WhatsApp, Navegador CRM", setor: "crm" },
+    { key: "atendimento-gestor", label: "Atendimento — Gestor", abre: "Painel do Gestor, Setores do Atendimento" },
+    { key: "treinar-ia", label: "Treinar a Big (IA)" },
+    { key: "vendas-dashboard", label: "Vendas (Dashboard)" },
+  ] },
+  { id: "comercial", titulo: "Comercial", telas: [
+    { key: "comercial", label: "Comercial", abre: "Clientes, Lojas Parceiras, Cadastros da Loja, Representantes", setor: "crm" },
+    { key: "representantes", label: "Representantes", abre: "Representantes, Cadastros da Loja, Área do representante" },
+  ] },
+  { id: "producao", titulo: "Produção", telas: [
+    { key: "producao", label: "Tecelagem", abre: "Tecelagem, Ficha Técnica de Programa", setor: "tecelagem" },
+    { key: "passadoria", label: "Passadoria", setor: "passadoria" },
+    { key: "corte", label: "Corte", setor: "corte" },
+    { key: "costura", label: "Costura", setor: "costura" },
+    { key: "revisao", label: "Revisão", setor: "revisao" },
+    { key: "expedicao", label: "Expedição", abre: "Expedição, Impressão de etiquetas", setor: "expedicao" },
+    { key: "fiscal", label: "Fiscal", setor: "fiscal" },
+    { key: "transporte", label: "Transporte" },
+    { key: "estoque", label: "Estoque / Separação Pronta Entrega", abre: "Separação, Matéria-prima, Entrada e saída", setor: "estoque" },
+    { key: "todos-pedidos", label: "Todos os Pedidos", abre: "Todos os Pedidos, Relatório de vendas" },
+  ] },
+  { id: "pcp", titulo: "PCP e Estoque", telas: [
+    { key: "pedidos", label: "Pedidos", abre: "Central de Pedidos e Produção, Aprovação Tecelagem, Criar pedido, Visão de estoque, Estoque Syntech, Inventário, Reposição, Catálogo Interno" },
+    { key: "romaneios", label: "Romaneios" },
+  ] },
+  { id: "produtos", titulo: "Produtos e Cadastros", telas: [
+    { key: "cadastros", label: "Cadastros", abre: "Cadastro de produtos e tamanhos, Fios, Materiais, Fornecedores, Central de Produtos, Matéria-prima" },
+    { key: "produtos", label: "Produtos", abre: "Central de Produtos, Ficha Técnica, Histórico" },
+    { key: "catalogo", label: "Catálogo de produtos", abre: "Usado só pelo servidor (catálogo)" },
+  ] },
+  { id: "tv", titulo: "Painéis de TV", telas: [
+    { key: "tv-dashboard", label: "Painel TV (Dashboard)" },
+    { key: "tv-tecelagem", label: "TV Tecelagem" },
+    { key: "tv-costura", label: "TV Costura" },
+    { key: "tv-revisao", label: "TV Revisão" },
+    { key: "tv-novo-pedido", label: "TV Novo Pedido" },
+  ] },
+];
+
+// Funções que merecem confirmação extra quando concedidas em massa.
+export const FUNCOES_SENSIVEIS = new Set<string>([
+  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar",
+]);
+
+// Funções da Reposição de estoque (menu aparece para quem tiver QUALQUER uma; cada aba/botão exige a sua).
+export const FUNCOES_REPOSICAO = [
+  "reposicao.acompanhar", "reposicao.consultar", "reposicao.minimos", "reposicao.sugestao", "reposicao.nova",
+  "estoque.criar_reposicao", "estoque.aprovar_reposicao", "reposicao.lancar_pronto", "reposicao.etiquetas", "reposicao.historico", "reposicao.syntech",
 ];

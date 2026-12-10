@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type LojaParceira } from "../api";
+import { api, type LojaParceira } from "../api";import { dialog } from "../ds/dialog";
+
 
 const VAZIA: Partial<LojaParceira> = { nome: "", endereco: "", cidade: "", uf: "", whatsapp: "", instagram: "", site: "", ativo: 1 };
 
@@ -34,19 +35,19 @@ export function LojasParceiras() {
   }
   async function aprovarTodos() {
     const alvo = filtrando ? `as ${pendentes.length} lojas pendentes do filtro` : `todas as ${pendentes.length} lojas pendentes`;
-    if (!confirm(`Aprovar ${alvo} de uma vez?`)) return;
+    if (!(await dialog.confirmarTexto(`Aprovar ${alvo} de uma vez?`))) return;
     setMsg("Aprovando…");
     try { const r = await api.aprovarTodosParceiros(filtrando ? { uf: fUf, cidade: fCidade } : undefined); setMsg(`✓ ${r.aprovadas} loja(s) aprovadas. As que estão sem estado (UF) só aparecem na vitrine depois de preencher.`); carregar(); setTimeout(() => setMsg(""), 4000); }
     catch { setMsg("Não consegui aprovar em lote."); }
   }
-  async function recusar(l: LojaParceira) { if (confirm(`Recusar "${l.nome}"? (some da fila e não vai pra vitrine)`)) { await api.recusarParceiro(l.id); carregar(); } }
+  async function recusar(l: LojaParceira) { if ((await dialog.confirmarTexto(`Recusar "${l.nome}"? (some da fila e não vai pra vitrine)`))) { await api.recusarParceiro(l.id); carregar(); } }
   async function importar() {
     setMsg("Importando clientes da base…");
     try { const r = await api.importarClientesParceiros(); setMsg(`✓ ${r.criados} cliente(s) adicionados como pendentes de aprovação.`); carregar(); setTimeout(() => setMsg(""), 4000); }
     catch { setMsg("Erro ao importar os clientes."); }
   }
   async function alternar(l: LojaParceira) { await api.salvarParceiro({ ...l, ativo: l.ativo ? 0 : 1 }); carregar(); }
-  async function excluir(l: LojaParceira) { if (confirm(`Excluir "${l.nome}"?`)) { await api.excluirParceiro(l.id); carregar(); } }
+  async function excluir(l: LojaParceira) { if ((await dialog.confirmarTexto(`Excluir "${l.nome}"?`))) { await api.excluirParceiro(l.id); carregar(); } }
   // Esconde da vitrine as lojas sem compra desde 2024 (inclui sem data). Reversível.
   // Mostra uma prévia (quantas e quais) antes de aplicar.
   async function limparSemCompra() {
@@ -56,12 +57,10 @@ export function LojasParceiras() {
       if (!n) { setMsg("Nenhuma loja sem compra desde 2024 na vitrine. 👍"); setTimeout(() => setMsg(""), 3500); return; }
       const amostra = (r.exemplos || []).slice(0, 12)
         .map((e) => `• ${e.nome}${e.cidade ? ` (${e.cidade}/${e.uf || ""})` : ""} — ${e.ultima ? "última: " + e.ultima : "sem data"}`).join("\n");
-      const ok = confirm(
-        `Esconder ${n} de ${r.total_vitrine} loja(s) da vitrine?\n` +
+      const ok = (await dialog.confirmarTexto(`Esconder ${n} de ${r.total_vitrine} loja(s) da vitrine?\n` +
         `(clientes sem compra desde 2024, incluindo os sem data)\n\n` +
         `É REVERSÍVEL — elas ficam como "despublicadas" e dá pra reativar.\n\n` +
-        `Exemplos:\n${amostra}${n > 12 ? `\n… e mais ${n - 12}` : ""}`
-      );
+        `Exemplos:\n${amostra}${n > 12 ? `\n… e mais ${n - 12}` : ""}`));
       if (!ok) return;
       const ap = await api.esconderLojasSemCompra({ ano: 2024, semData: true, aplicar: true });
       setMsg(`✓ ${ap.escondidas} loja(s) escondidas da vitrine.`); carregar(); setTimeout(() => setMsg(""), 4000);

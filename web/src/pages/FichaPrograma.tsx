@@ -20,6 +20,7 @@ import {
   type FichaTakeDown,
   type FichaVelocidade,
 } from "../api";
+import { dialog } from "../ds/dialog";
 
 // Rótulos fixos da coluna N da VELOCIDADE (iguais ao PDF).
 const VELOC_N = ["H", "M", "L", "2", "2", "3", "4", "5", "6", "7"];
@@ -406,8 +407,8 @@ export function FichaPrograma() {
   function abrirNova() { setErro(""); setEditando(normalizar(novaFicha())); setImgBust(0); }
   function abrir(id: string) { setErro(""); api.fichaObter(id).then((f) => { setEditando(normalizar(f)); setImgBust(Date.now()); }).catch((e) => setErro((e as Error).message)); }
   async function excluir(id: string, nome: string) {
-    if (!confirm(`Excluir a ficha ${nome || ""}? Esta ação não pode ser desfeita.`)) return;
-    try { await api.fichaExcluir(id); carregarLista(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a ficha ${nome || ""}? Esta ação não pode ser desfeita.`))) return;
+    try { await api.fichaExcluir(id); carregarLista(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   function set<K extends keyof TFicha>(k: K, v: TFicha[K]) { setEditando((f) => (f ? { ...f, [k]: v } : f)); }
@@ -440,7 +441,7 @@ export function FichaPrograma() {
     let f = editando; if (!f) return;
     if (!f.id) { f = await salvar(); if (!f) return; }
     try { await api.fichaImagemUpload(f.id, file); setEditando((cur) => (cur ? { ...cur, imagem_key: `ficha/${f!.id}` } : cur)); setImgBust(Date.now()); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
 
   // ── LISTA ─────────────────────────────────────────────────────────────
@@ -699,8 +700,8 @@ function GerenciarListas({ maquinas, galgas, onChange }: { maquinas: FichaItemLi
   const [nm, setNm] = useState(""); const [ng, setNg] = useState("");
   async function addM() { const n = nm.trim(); if (!n) return; await api.fichaMaquinaAdd(n); setNm(""); onChange(); }
   async function addG() { const n = ng.trim(); if (!n) return; await api.fichaGalgaAdd(n); setNg(""); onChange(); }
-  async function delM(id: string) { if (confirm("Remover máquina?")) { await api.fichaMaquinaDel(id); onChange(); } }
-  async function delG(id: string) { if (confirm("Remover galga?")) { await api.fichaGalgaDel(id); onChange(); } }
+  async function delM(id: string) { if ((await dialog.confirmarTexto("Remover máquina?"))) { await api.fichaMaquinaDel(id); onChange(); } }
+  async function delG(id: string) { if ((await dialog.confirmarTexto("Remover galga?"))) { await api.fichaGalgaDel(id); onChange(); } }
   const col = (titulo: string, itens: FichaItemLista[], val: string, setVal: (s: string) => void, add: () => void, del: (id: string) => void, ph: string) => (
     <div style={{ flex: 1, minWidth: 230 }}>
       <div style={{ fontWeight: 800, marginBottom: 8 }}>{titulo}</div>

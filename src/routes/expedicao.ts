@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirAlgumaFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
+import { garantirCodigos } from "./pedidos";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -36,23 +37,35 @@ async function registrarEvento(env: Env, pedido_id: string, fase: string, status
 expedicao.get("/", async (c) => {
   await garantirExpedicao(c.env);
   const fase = c.req.query("fase") || "expedicao";
+  // Transporte › Histórico: os já despachados há MAIS de 15 dias (os que a lista normal deixa de mostrar). Só leitura.
+  const historico = fase === "transporte" && c.req.query("historico") === "1";
   const { results } = await c.env.DB.prepare(
     `SELECT e.pedido_id, e.fase, e.status, e.volumes, e.nf_numero, e.frete, e.transportadora, e.entrou_em,
             p.numero_erp, p.codigo_pai, p.cliente_nome, p.data_pedido, p.data_entrega, p.observacao,
             p.cliente_cnpj, p.valor_total, p.vendedor,
+            (SELECT SUM(COALESCE(i.valor_unit,0) * COALESCE(i.qtd,0)) FROM pedido_itens i WHERE i.pedido_id = p.id) AS valor_itens,
             cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade,
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS pecas,
+            (SELECT COUNT(*) FROM peca_codigo pc WHERE pc.pedido_id = e.pedido_id AND pc.nivel = 'peca') AS pecas_fisicas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS partes,
             (SELECT GROUP_CONCAT(DISTINCT resumo) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS resumos
        FROM expedicao e JOIN pedidos p ON p.id = e.pedido_id
-       LEFT JOIN clientes cl ON cl.id = p.cliente_id
+       -- Cliente: pelo vínculo do pedido; se não tiver, pelo CNPJ do pedido ou pelo NOME quando só há UM cliente com esse nome
+       -- (dados reais do cadastro — nada inventado). Pedido criado à mão costuma ficar sem vínculo.
+       LEFT JOIN clientes cl ON cl.id = COALESCE(
+         p.cliente_id,
+         CASE WHEN COALESCE(p.cliente_cnpj,'') <> '' THEN (SELECT c2.id FROM clientes c2 WHERE c2.cnpj = p.cliente_cnpj LIMIT 1) END,
+         CASE WHEN (SELECT COUNT(*) FROM clientes c3 WHERE lower(trim(c3.nome)) = lower(trim(p.cliente_nome))) = 1
+              THEN (SELECT c4.id FROM clientes c4 WHERE lower(trim(c4.nome)) = lower(trim(p.cliente_nome))) END)
       WHERE e.fase = ?
         -- Transporte: cards já despachados numa transportadora somem após 15 dias.
-        AND NOT (e.fase = 'transporte' AND e.transportadora IS NOT NULL
-                 AND e.entrou_em < datetime('now', '-15 days'))
-   ORDER BY (p.data_entrega IS NULL), p.data_entrega, p.numero_erp`
+        AND ((? = 0 AND NOT (e.fase = 'transporte' AND e.transportadora IS NOT NULL
+                 AND e.entrou_em < datetime('now', '-15 days')))
+             OR (? = 1 AND e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days')))
+   ORDER BY CASE WHEN ? = 1 THEN e.entrou_em END DESC, (p.data_entrega IS NULL), p.data_entrega, p.numero_erp
+   LIMIT CASE WHEN ? = 1 THEN 1000 ELSE -1 END`
   )
-    .bind(fase)
+    .bind(fase, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0)
     .all();
   return c.json(results);
 });
@@ -104,6 +117,12 @@ expedicao.post("/:pedido_id", async (c) => {
   let novaFase = atual.fase;
   let novoStatus = atual.status;
 
+  // NÃO sai da Expedição enquanto houver peça sem bipar (regra no SERVIDOR, não só na tela).
+  if (b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
+    try { await garantirCodigos(c.env, pedido_id, false); } catch { /* sem itens: nada a conferir */ }
+    const pend = await c.env.DB.prepare("SELECT COUNT(*) AS n, MIN(codigo) AS ex FROM peca_codigo WHERE pedido_id = ? AND nivel = 'peca' AND bipado_em IS NULL").bind(pedido_id).first<{ n: number; ex: string | null }>();
+    if (Number(pend?.n || 0) > 0) return c.json({ error: "pecas_pendentes", pendentes: Number(pend?.n), msg: `Faltam bipar ${pend?.n} peça(s) na Conferência da Expedição (ex.: ${pend?.ex}). Bipe todas antes de expedir.` }, 409);
+  }
   if (b.fase && FASES.includes(b.fase)) {
     novaFase = b.fase;
     sets.push("fase = ?", "entrou_em = datetime('now')");
@@ -154,7 +173,7 @@ expedicao.get("/todos", async (c) => {
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = p.id) AS pecas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = p.id) AS partes
        FROM pedidos p
-      WHERE EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = p.id)`
+      WHERE EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = p.id) AND COALESCE(p.status,'') <> 'excluido'`
   ).all<{
     pedido_id: string;
     numero_erp: string | null;

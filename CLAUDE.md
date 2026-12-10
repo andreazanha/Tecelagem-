@@ -208,6 +208,16 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 
 ## 4. Como VOCÊ (Claude) deve trabalhar neste projeto
 
+### 4.0 ⚠️ ANTES DE CRIAR QUALQUER COISA: REAPROVEITE O QUE JÁ EXISTE (regra do André, INQUEBRÁVEL)
+> Regra criada em dez/2026 depois que foram criadas telas e tabelas novas sem entender o que o sistema já tinha (ex.: um "cadastro" de produto paralelo ao que o Syntech já entrega).
+
+- **Antes de criar** tela, rota, tabela, cadastro, campo ou função: **verifique, lendo o código e os dados reais, se já existe estrutura que sirva** (tabela, tela, API, regra) e **reaproveite**. Só crie algo novo para o que **realmente não existe**.
+- **Os dados do Syntech já chegam prontos** (produtos, códigos, cores, tamanhos, preços por tamanho, composição, estoque) em `erp_produtos`/`erp_estoque`/`erp_kit_receita` (ver `docs/18-AUDITORIA-GERAL-DO-SISTEMA.md`). **Nunca** peça para cadastrar de novo o que já vem do Syntech e **nunca** crie cadastro paralelo.
+- **Ao propor algo, mostre primeiro**: o que já existe, o que será reaproveitado, o que de fato é novo e por quê. Use dados **reais** (ex.: o modelo ALANA), nunca dados fictícios, para justificar.
+- **Antes de criar tabela/tela/API nova**, consulte a auditoria (`docs/18`) e a seção 6 deste manual; se houver sobreposição, **pergunte ao André** em vez de criar.
+- **Telas/tabelas antigas não são apagadas** sem validação; mas **não crie versões novas ao lado das antigas** sem plano de unificar.
+- **Produtos — diretriz do André (ainda NÃO implementada, depende de aprovação do plano):** a listagem principal mostra **UMA linha por MODELO** (ALANA uma vez só, com todos os códigos/variações dentro, organizados por tipo), com **uma regra única de agrupamento** usada por TODAS as telas (hoje existem 6 jeitos diferentes — ver auditoria seção 4.2). Preservar sempre os códigos originais do Syntech, preços, estoques, fichas e a visibilidade individual de cada código; exclusivos de cliente nunca se juntam a produtos públicos por regra automática; o que não for identificável com segurança é agrupado **à mão**. **Não corrija isso tela por tela.**
+
 1. **Nada vai pro ar sem o André ver e aprovar.** Trabalhe sempre numa **cópia segura** (branch),
    em **mudanças pequenas e reversíveis**. **Teste e mostre** antes de publicar.
 2. **Descubra o técnico lendo o código.** O André não programa — **não faça perguntas técnicas a
@@ -275,159 +285,21 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 
 ---
 
-## 6. Estado atual (em que estamos trabalhando)
+## 6. Estado atual das frentes de trabalho
 
-Frentes abertas / em evolução (atualizar conforme avança):
+> **Está em [`docs/ESTADO-ATUAL.md`](docs/ESTADO-ATUAL.md)** (as regras de negócio de cada frente: catálogo, loja, Central de Produtos, etiquetas, bipagem, envio parcial etc.). **Não leia o arquivo inteiro:** use `grep -n "tema" docs/ESTADO-ATUAL.md` e leia só a frente que você vai mexer. Registre lá o que concluir.
+> **Mapa técnico (onde está cada rota/tela/componente):** [`docs/MAPA-TECNICO.md`](docs/MAPA-TECNICO.md), gerado por `node scripts/gerar-mapa.mjs` (rode ao criar rota/tela nova).
 
-- **Envio parcial POR COR (PUBLICADO em produção em 30/nov/2026 — v3.1700.0)** — regra e detalhes
-  em `docs/14-ENVIO-PARCIAL-POR-PECAS.md` (fonte da verdade). Passos 2 e 3 **feitos em 29/nov, só no
-  visual experimental**: a Tecelagem manda uma **cor pronta** pra frente e a **Passadoria recebe** a
-  remessa, trabalha nela (Passar/Pausar/Enviar) sem mexer no resto do pedido, e tudo **soma numa
-  linha só** quando o restante chega. Chave técnica: `producao` = card "mestre" (total, no setor mais
-  atrás); `producao_pecas` = peças por setor (só vale com envio registrado — senão é ignorada);
-  `producao_envios` = histórico com a **cor**. A cor que chega antes vira uma "fatia" com a parte
-  `"<parte>@<setor>"`; ações dela mexem SÓ nela (back em `src/routes/producao.ts`: `acaoNaFatia`,
-  `anexarFatias`, `sincronizarFichaAposMover`, `separarFatia`). Na tela: etiqueta azul **PARCIAL** +
-  "de N" (`ehParcial`/`dicaParcial` no `Quadro.tsx`; `.tnv-parcial`/`.tnv-pcs-de` no `tecelagem-nova.css`).
-  Pedido que não usa parcial fica **idêntico a antes**. **Passo 4a feito em 29/nov**: a fatia agora
-  também é processada no **Corte** e na **Costura** (`SETORES_FATIA_ATIVA` += corte/costura/revisao) e
-  SEGUE sozinha de passadoria/corte/costura (novo `SETORES_FATIA_AVANCA`); a **Revisão** virou o
-  ponto de JUNÇÃO — a fatia é revisada mas só vai à Expedição quando o restante chega e junta numa
-  linha só (o pedido nunca sai pela metade). **Romaneio parcial — passo 1 (backend) feito e publicado**:
-  o romaneio de costura sai **PARCIAL** quando há cor no Corte (só as cores que estão lá, com o valor
-  certo) e **recusa edição manual** da quantidade — "nada na mão" (`src/routes/romaneios.ts` +
-  `coresNoSetorDoPedido` em `src/routes/producao.ts`; migração `0241_envio_rotulo.sql` guarda a cor de
-  cada envio). **Falta** (próximos passos, ver `docs/15-movimentacao-parcial.md`): mostrar **PARCIAL na
-  tela de Romaneios** + **carimbo PARCIAL no PDF**; permitir **vários romaneios/costureiras por OP**
-  (dividir por cor, com trava da soma — nunca repartir além do que a produção entregou); e a
-  **visão consolidada + expandir** (uma linha por setor, detalhe ao expandir).
+### 6.1 MÉTODO DE TRABALHO proporcional (regra do André, 09/12/2026 — obrigatório)
+- **Simples** (botão, coluna, texto, posição, cor): ache o arquivo direto (MAPA-TECNICO + `grep`), edite, rode só o `tsc` do lado mexido, mostre. **Sem auditoria geral, sem subagente, sem ler arquivo fora do assunto.**
+- **Intermediária:** liste os arquivos envolvidos, confira só as dependências relevantes, implemente, teste só os setores afetados.
+- **Crítica** (banco, estoque, movimentação, integração Syntech, bipagem, dados reais): analise impacto, proteja os dados, faça em cópia segura, teste completo.
+- **Subagentes:** só com benefício claro (trabalho independente e longo). Nunca dois sobre os mesmos arquivos. Acompanhe: se não houver progresso real, pare.
+- **Worktrees:** apague a do PR já publicado; nunca trabalhe em cópia desatualizada (`git fetch` antes).
+- **Ferramenta de comando:** barras invertidas (`\s`, `\d`) somem em comando de shell/heredoc — para editar código com regex use a ferramenta Edit/Write (ou `String.fromCharCode(92)`), e confira o diff.
+- **Pasta de trabalho pronta (dependências já instaladas):** use uma pasta/worktree com `npm ci` feito UMA vez (raiz e `web/`); não reinstale a cada pedido. Antes de começar: `git fetch origin` e parta de `origin/claude/rolagem-fase-architecture-s47d3e` (já houve cópia 136 commits atrasada). Verificação rápida da tela: `cd web && npm run check` (1ª vez ~68 s, depois ~12 s). Servidor: `npx tsc --noEmit` (~26 s).
+- **Consulta SQL nova:** texto entre aspas ('peca'), nunca solto; teste a rota depois de publicar.
 
-- **Lote em espera no Corte (30/nov/2026)** — quando chega mais peças ao Corte e a remessa que já está lá está
-  "cortando" ou "cortada" (aguardando romaneio), a parte nova NÃO se mistura: vira linha separada "A cortar"
-  (tabela `producao_espera`, migração 0242; envio marcado `producao_envios.espera=1`; parte `<parte>@corte~e`).
-  Ao **finalizar** o corte dela, soma na remessa já cortada (`fundirEspera`). O romaneio parcial só leva as
-  cores já cortadas (`coresNoSetorDoPedido`). Só vale para o **Corte** (outros setores seguem somando). Código
-  em `src/routes/producao.ts` (`acaoNaEspera`, `anexarFatias`, `sincronizarFichaAposMover`, `enviar-parcial`).
-
-- **Tecelagem — visual NOVO reformulado (tabela única, aprovado pelo André)** —
-  `web/src/components/TecelagemNova.tsx` + `web/src/tecelagem-nova.css`. **Só aparência**:
-  reaproveita 100% dos dados e das AÇÕES reais (via props do `Quadro`: onAcao fazer/finalizar/enviar,
-  onPausar, onRetomar, onPrioridade, onLiberar), NÃO muda regra, cronômetro, histórico, PCP nem
-  permissão. Fica **atrás do botão experimental** (`tec_visual_v2`, padrão LIGADO só p/ **admin**;
-  botão "Voltar ao atual" chama `alternarVisual` no `Quadro`) — a equipe continua no visual antigo
-  (`PainelTecelagem`). Estrutura: faixa + barra de ferramentas (busca, **Aguardando PCP** com
-  contador+popover que **Libera** via `onLiberar`, Filtros, Atualizar, Maximizar) + **abas de
-  divisão em botões** (Todas/Parte 1/Parte 2/Reposição, contadores; fora de "Todas" oculta a coluna
-  Parte/Finura) + **6 indicadores que filtram** (contam conforme a aba) + **TABELA ÚNICA** (sem
-  grupos expansíveis): cabeçalho fixo, zebra, divisórias, **colunas redimensionáveis e ordenáveis**,
-  faixa lateral de situação, **expandir a linha** p/ ver os produtos (lazy `api.detalheProducao`),
-  **Situação em texto colorido+ícone** (Produzindo verde / Liberado azul / Pausado laranja + motivo /
-  Tecido verde-petróleo), **coluna Ações padronizada em 2 posições fixas** (secundária branca à
-  esquerda, principal verde-petróleo à direita; botões 100×28) + rodapé com totais. **Regra do PCP
-  (só visibilidade):** pedido retido **e ainda não iniciado** some da lista e dos contadores; ao
-  liberar reaparece; se **já estiver em produção**, fica visível com o sinal "Retido no PCP" (faixa
-  vermelha) — não oculta nem interrompe. A **janela interna do pedido** (`JanelaPedido`) é a mesma.
-  Protótipo navegável de referência: `prototipo/tecelagem-experimental.html` (standalone, só p/
-  avaliação — NÃO é servido nem entra no deploy).
-- **Passadoria — MESMO visual NOVO (tabela única, aprovado pelo André)** —
-  `web/src/components/PassadoriaNova.tsx` (reaproveita a folha `tecelagem-nova.css` e os componentes
-  `tnv-*` da Tecelagem). **Só aparência**, com os **dados e o FLUXO REAIS da Passadoria**:
-  **Aguardando → (Passar) → Passando → (Enviar p/ corte) → Corte**. Reaproveita 100% das AÇÕES reais
-  (props do `Quadro`: onAcao **fazer**/**enviar**, onPrioridade, onLiberar, onPausar, onRetomar).
-  Fica **atrás do botão experimental** próprio (`pass_visual_v2`, chave separada da Tecelagem, padrão
-  LIGADO só p/ **admin**; "Voltar ao atual" volta ao `PainelTec`). Estrutura igual à Tecelagem: faixa
-  + barra de ferramentas + **abas de divisão** (Todas / Parte 1 / Parte 2 / Kits — **sem Finura**, que
-  é da Tecelagem) + **5 indicadores que filtram** (Todos / Aguardando / Passando / Pausados /
-  Urgentes) + **TABELA ÚNICA** (colunas reais: Nº/Explosão, Cliente/Reposição, Parte, Peças, Entrega,
-  Dias, Prior., Tempo, Situação/Motivo, Ações) + rodapé. Ações: **Passar** (aguardando) · **Pausar** +
-  **Enviar p/ corte** (passando) · **Retomar** (pausado); seleção em lote envia Passando ao Corte.
-  ⚠️ **DECISÃO do André (28/nov):** o sistema hoje **não conta peça a peça** (recebidas/passadas/
-  faltam da Tecelagem) — trabalha por **parte inteira**. Por isso a tela **não** tem as colunas
-  Recebidas/Passadas/Faltam do protótipo (seriam número inventado); se um dia criarmos essa contagem
-  de verdade (back + Tecelagem mandando parcial), aí essas colunas ganham dado real. Wiring no
-  `Quadro.tsx` (branch `cfg.setor === "passadoria"`; `podeVisualNovo`/`visualKey` agora servem os dois
-  setores). Protótipo de referência: `prototipo/passadoria-experimental.html` (standalone, NÃO deploy).
-- **Motivos de pausa na produção (componente compartilhado — começa na Tecelagem)** — ao clicar em
-  **Pausar** abre a janela `web/src/ds/JanelaPausa.tsx` (DS): escolhe o **motivo** (obrigatório),
-  observação opcional, e só então o cronômetro para (cancelar/fechar NÃO pausa). A **linha pausada**
-  fica laranja, mostra o **motivo** embaixo do nome, o **tempo de pausa correndo** e **Retomar**
-  (`web/src/components/TecelagemNova.tsx`). Backend em `src/routes/producao.ts` (pausar exige motivo
-  válido p/ o setor + **impede pausa duplicada**; retomar fecha a pausa; finalizar/reiniciar também
-  fecham) e `src/routes/pausas.ts` (catálogo de motivos + histórico). Dados em
-  **migração 0238→0239**: `pausa_motivos` (catálogo) e `producao_pausas` (histórico: 1 linha por
-  pausa — ordem, setor, motivo, observação, quem/quando pausou e retomou, duração; `motivo_nome` é
-  retrato, não muda se editarem o cadastro). O cronômetro em curso continua em
-  `producao.pausado_em`/`pausa_seg` (não mudou). Tela do **Master** (só admin) em Configurações ›
-  **Motivos de pausa** (`web/src/pages/MotivosPausa.tsx`, rota `/config-pausas`): cadastrar/editar,
-  ativar/desativar e escolher setores. Relatórios (pausas por motivo, tempo perdido etc.) ficam pra
-  depois — o histórico já está estruturado pra isso. Uma ordem pode ter **várias pausas** sem perder
-  registros. Endpoints: `GET/POST/PATCH /api/pausas/motivos*`, `GET /api/pausas/historico`,
-  `POST /api/producao/:pedido_id/:parte/pausar` (com `{motivo_id, observacao}`) e `.../retomar`.
-- **Cabeçalho global novo — padrão de navegação (em etapas)** — `web/src/components/Layout.tsx` + CSS
-  em `web/src/styles.css` (bloco "NOVO CABEÇALHO GLOBAL"). **Etapa 1 (feita):** cabeçalho em 2 linhas —
-  linha 1 azul-marinho (marca + controles da direita: **sino** push, **TV**, **Ferramentas** ⚙ e
-  **perfil**) e linha 2 cinza com os módulos em menus suspensos (texto, sem emoji). **Ferramentas**
-  reúne Desfazer/Refazer, Ambiente de demonstração (ex-botão roxo "Testar"), Protetor de tela e
-  Bloquear tela (os 2 controles que ficam "off"), Atualizar e Instalar app. **Menu do perfil:**
-  identificação + **Alterar senha** (self-service novo, `POST /api/usuarios/trocar-senha`) + Sair;
-  Meu perfil/Preferências/Sobre/Personalizar atalhos aparecem como "em breve". **Rodapé de status**
-  (24px): conexão (Ponte) à esquerda, **Big Tricot + versão** à direita (a versão saiu do topo).
-  Mesmas rotas/permissões/atalhos de teclado. **Etapa 2 (feita):** barra de **atalhos
-  personalizados** no centro da linha azul, salvos **no banco** por usuário (`usuario_atalhos`;
-  padrão por setor em `setor_atalhos` — migração 0238). Endpoints em `catalogo.ts` (Hono `usuarios`):
-  `GET/POST /api/usuarios/atalhos`, `/atalhos/restaurar`, `/atalhos-setor/:setor` e `/atalhos-setor`
-  (os de setor só admin). O front resolve a chave (rota) → item do menu e **filtra por permissão**
-  (tirar permissão some o atalho). Barra com **excedentes (»)**, botão **+** e **botão direito**
-  (adicionar/remover). Janela de personalização (`JanelaAtalhos`): buscar, módulos com checkbox,
-  prévia, reordenar (arrastar ou ↑↓), restaurar padrão, esconder a barra, e — pro admin — aba
-  **"Padrão do setor"**. ⚠️ **Toda chamada `fetch` crua do Layout precisa do header `authH()`** (o
-  wrapper de token do `api.ts` só vale dentro do `api.ts`).
-- **Etiquetas de código de barras / impressão térmica** (`src/routes/etiquetas.ts`).
-- **Expedição e estoque por bipagem** (ler código de barras pra dar entrada/saída) — `expedicao.ts`.
-- **Central de avisos no WhatsApp** (notificações pra equipe/cliente).
-- **Chat interno por setor** (`chat.ts`, `setores.ts`).
-
-Já no ar recentemente:
-- **Pedidos Syntech no Design System** (`web/src/pages/PedidosErp.tsx`): tela reescrita no padrão DS
-  — indicadores (A conferir / Aceitos filtram), barra de integração compacta com "Consultar estoque",
-  toolbar de filtros (número/cliente, situação, representante, período), tabela em grade (cabeçalho
-  escuro, divisórias verticais, zebra, faixa de situação) e barra de ações da seleção (Visualizar,
-  Aceitar, Recusar, Produzir, Explodir). Janelas internas: Conferência, Produzir/Explodir (escolha
-  junto/separado preservada) e Estoque Syntech (abas Buscar/Diagnóstico de kit/Espelho + Zerar).
-  **Janela de confirmação padrão** do ERP: `web/src/ds/dialog.tsx` (`dialog.confirmar/.avisar/.erro/
-  .sucesso` + `<DialogHost/>` em `main.tsx`), centralizada e sem desfoque, no lugar de
-  `alert()/confirm()`. Só aparência + LEITURA de Cidade/UF e Representante (join `clientes` em
-  `/api/integracao/pendentes`) — nenhuma regra/integração/permissão/movimentação mudou. Componentes
-  novos no `ds.css` (ver `DESIGN_SYSTEM.md`).
-- **Volta do pedido da loja consertada** (`integracao.ts` `/loja-pedidos-status` + `web/src/pages/LojaPedidos.tsx`):
-  a ponte lê o status pelo **NÚMERO** (não por data — fim do furo do carimbo de meia-noite); o cliente
-  passa a ver "Aprovado"/"Faturado"/"Cancelado" e a tela "Pedidos da Loja" mostra o status real com a
-  hora (status oficiais 1/5/10/20/30 — ver 3.5).
-- **Venda da loja → "Pedidos Syntech" já na APROVAÇÃO:** quando a Big **aprova** a venda no Syntech
-  (status 10), ela **já** aparece em "Pedidos Syntech" pra conferência/separação — não espera mais o
-  faturamento. Criada por `garantirConferenciaVenda` (`integracao.ts`), chamada na **porta de entrada
-  `/pedido`** (aprovação) e no **`/loja-pedidos-status`** em TODO status aprovado (10/20/30) — este é
-  lido **por NÚMERO** pela ponte (`rodadaStatusPedidos`), então **pega até pedido que já estava
-  aprovado/separado antes** (não depende da marca `DATA_ALT_REG`). Idempotente (não duplica).
-  Roteia pela regra do **código** (3.2): `KT`/`ED` → separação (kit=1); número → tecelagem.
-  **NÃO baixa estoque na aprovação** — só quando o PCP aprovar/produzir. Se o pedido for **cancelado**
-  no Syntech antes de entrar em produção, o registro de conferência é removido (via
-  `/loja-pedidos-status`). As 2 travas antigas que apagavam a venda ao aprovar foram removidas.
-- **Menus reorganizados** (`web/src/components/Layout.tsx` + guards de rota em `web/src/main.tsx`):
-  - Novo menu **"Comercial"** (equipe): Cadastros da Loja, Abrir a loja, Representantes, Abrir área
-    do representante. Liberado por permissão `comercial` **ou** `representantes` (tela Acessos).
-  - Menu **"Gestão" trancado só pro admin** — o grupo some pra equipe no menu, e as rotas do Gestão
-    são `admin` (nem pela URL a equipe entra). Quem é admin = 👑 na tela **Acessos**.
-  - **PCP**: "Criar pedido" no topo; "Pedidos do ERP" → **"Pedidos Syntech"**. **Produção**:
-    "Separação Pronta Entrega" em 2º. CRM, Estoque e Configurações: não mexidos.
-- **Placar de vendas pra fora** (`src/routes/placar.ts`): `GET /api/placar` **só-de-leitura** (total
-  de vendas/pedidos rumo à meta), com **chave própria** (só o hash SHA-256 fica no código). Feito pra
-  uma ferramenta externa (ex.: Ryze) ler o placar sem acessar o resto. Nunca dar a chave da ponte.
-- **Loja**: botão do cliente "📤 Enviar para a Big"; Enviar/Cancelar **somem** depois que o pedido
-  vai pro Syntech ("Enviado para a Big Tricot") — no cliente e no representante.
-- **Ponte** lendo os status **10/20/30** e com **auto-atualização** mais confiável.
-
----
 
 ## 7. Como manter este manual em dia
 

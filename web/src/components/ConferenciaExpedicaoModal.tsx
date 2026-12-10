@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } from "../api";
-import { getUser } from "../auth";
+import { getUser, podeFuncao } from "../auth";
+import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica } from "../etiquetaKit";
 import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
 import { LeitorCamera } from "./LeitorCamera";
+import { dialog } from "../ds/dialog";
+import { tocarSom } from "../ds/som";
+import "../tecelagem-nova.css";
 
 // Conferência por bipagem — serve às DUAS fases (a `fase` decide os textos):
 //  • separacao = bipa o que sai do ESTOQUE (kit inteiro + avulsa) — só pronta entrega,
@@ -12,27 +16,27 @@ import { LeitorCamera } from "./LeitorCamera";
 // Cada código conta UMA vez só; o botão de concluir só libera quando tudo foi
 // bipado. Controle 100% interno — NADA é escrito no Syntech.
 
-type Feedback = { tipo: "ok" | "aviso" | "erro"; msg: string } | null;
+type Feedback = { tipo: "ok" | "aviso" | "erro"; msg: string; sub?: string; forte?: boolean } | null;
 
 const CFG: Record<FaseConf, {
   pill: string; unidade: string; acao: string; etiqueta: string;
   sucesso: (n: number) => string; semItens: string; faltaLiberar: string;
 }> = {
   expedicao: {
-    pill: "📦 Conferência de Expedição",
+    pill: "Conferência de Expedição",
     unidade: "peças",
-    acao: "✅ Expedir",
-    etiqueta: "🖨️ Etiquetas das peças",
-    sucesso: (n) => `✅ Todas as ${n} peças foram conferidas. Pode expedir!`,
+    acao: "Expedir",
+    etiqueta: "Etiquetas das peças",
+    sucesso: (n) => `Todas as ${n} peças foram conferidas. Pode expedir.`,
     semItens: "Este pedido não tem peças para conferir. Você pode expedir normalmente.",
     faltaLiberar: "Bipe todas as peças para liberar",
   },
   separacao: {
-    pill: "📋 Separação (bipar estoque)",
+    pill: "Separação (bipar estoque)",
     unidade: "itens",
-    acao: "✅ Separado ▶ Revisão",
-    etiqueta: "🖨️ Etiquetas (kit / avulso)",
-    sucesso: (n) => `✅ Tudo separado (${n}). Pode mandar pra Revisão!`,
+    acao: "Separado — enviar à Revisão",
+    etiqueta: "Etiquetas (kit / avulso)",
+    sucesso: (n) => `Tudo separado (${n}). Pode mandar para a Revisão.`,
     semItens: "Este pedido não tem itens de estoque para separar.",
     faltaLiberar: "Bipe todos os itens para liberar",
   },
@@ -66,11 +70,15 @@ export function ConferenciaBipagemModal({
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [valor, setValor] = useState("");
-  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [feedback, setFeedbackRaw] = useState<Feedback>(null);
+  // Todo aviso da bipagem toca o SOM do seu tipo (ok / aviso / erro — sons diferentes, em ds/som.ts).
+  const setFeedback = (f: Feedback) => { if (f) tocarSom(f.tipo); setFeedbackRaw(f); };
   const [ocupado, setOcupado] = useState(false);
   const [camera, setCamera] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const admin = !!getUser()?.admin;
+  const podeSubstituir = podeFuncao(getUser(), "estoque.criar_reposicao");
+  const [abertos, setAbertos] = useState<Set<string>>(new Set()); // grupos com as peças individuais abertas
 
   function carregar(regerar?: boolean) {
     setCarregando(true);
@@ -97,10 +105,11 @@ export function ConferenciaBipagemModal({
     );
   }
 
-  async function bipar(bruto: string) {
-    const codigo = bruto.trim();
+  async function bipar(bruto: string, forcar = false) {
+    const lido = normalizarLeitura(bruto);
+    const codigo = ehEtiquetaUnica(lido) ? lido : bruto.trim(); // leitor com Caps Lock ou espaço não atrapalha a etiqueta
     setValor("");
-    if (!codigo || ocupado) { foco(); return; }
+    if (!codigo || (ocupado && !forcar)) { foco(); return; }
     setOcupado(true);
     try {
       const r = await api.biparConferencia(pedidoId, fase, codigo);
@@ -108,15 +117,23 @@ export function ConferenciaBipagemModal({
         // o código lido pode ser o do PRODUTO (ref): marca a peça que o backend confirmou.
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
         const p = r.peca;
-        setFeedback({ tipo: "ok", msg: `✓ Bipado: ${p ? `${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
+        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.ref ? p.ref + " · " : ""}${(p.produto || "").toUpperCase()} · ${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
+        if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
-        setFeedback({ tipo: "aviso", msg: `⚠ Esse item já foi bipado (${codigo}). Não conta de novo.` });
+        { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "erro", forte: true, msg: "PRODUTO JÁ BIPADO", sub: `${codigo}${r.por ? ` · bipado por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
+      } else if (r.status === "sem_codigo_unico") {
+        // Código de produto (MA…, KT…, ED…): NUNCA marca. Popup central claro.
+        const msg = r.dica || "Esta etiqueta não tem o código único da peça. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: C1010-013).";
+        setFeedback({ tipo: "erro", msg });
+        dialog.erro("Etiqueta sem código único", msg);
+      } else if (r.status === "etiqueta_errada") {
+        setFeedback({ tipo: "erro", msg: r.dica || "Essa etiqueta não serve para este pedido." });
       } else if (r.status === "nivel_errado") {
-        setFeedback({ tipo: "aviso", msg: `⚠ ${r.dica || "Código do nível errado para esta tela."}` });
+        setFeedback({ tipo: "aviso", msg: `${r.dica || "Código do nível errado para esta tela."}` });
       } else if (r.status === "outro_pedido") {
-        setFeedback({ tipo: "erro", msg: `✗ O código ${codigo} NÃO é deste pedido.` });
+        setFeedback({ tipo: "erro", msg: `O código ${codigo} NÃO é deste pedido.` });
       } else if (r.status === "desconhecido") {
-        setFeedback({ tipo: "erro", msg: `✗ Código ${codigo} não reconhecido. Confira a etiqueta.` });
+        setFeedback({ tipo: "erro", msg: `Código ${codigo} não reconhecido. Confira a etiqueta.` });
       } else {
         setFeedback({ tipo: "erro", msg: "Código vazio." });
       }
@@ -132,7 +149,8 @@ export function ConferenciaBipagemModal({
     if (!p.bipado) return;
     try {
       const r = await api.desbiparConferencia(pedidoId, fase, p.codigo);
-      aplicar(p.codigo, false, r.total, r.bipados);
+      if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui desfazer." }); foco(); return; }
+      setConf((c) => c ? { ...c, total: r.total, bipados: r.bipados, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, bipado: false, etiqueta: fase === "separacao" ? null : x.etiqueta } : x)) } : c);
       setFeedback({ tipo: "aviso", msg: `Desfeito: ${p.tipo} ${p.tamanho} voltou para "falta bipar".` });
     } catch { /* ok */ }
     foco();
@@ -148,17 +166,67 @@ export function ConferenciaBipagemModal({
     return [...m.values()];
   }, [conf]);
 
+  const exige = !!conf?.exige_etiqueta;
+  // Quais etiquetas DESTE PEDIDO dá para imprimir: o que sai do estoque leva a etiqueta do estoque;
+  // peça de kit ganha a etiqueta individual (com a exigência ligada, só depois de o kit ser separado).
+  const imprimiveis = (conf?.pecas || []).filter((p) => {
+    if (!p.estoque) return true;
+    if (p.nivel === "peca" && p.grupo != null) return !exige || p.kit_separado !== false;
+    return !exige && !p.etiqueta;
+  });
+
+  async function substituir(p: PecaExpedicao) {
+    try {
+      const r = await api.substituirEtiqueta(pedidoId, p.codigo);
+      if (!r.ok || !r.etiqueta) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui gerar a substituta." }); return; }
+      const e = r.etiqueta;
+      imprimirEtiquetasKit([{ modelo: e.modelo, linha: p.tamanho, cor: e.cor, barra: e.codigo }], rolosalvo());
+      setConf((c) => c ? { ...c, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, etiqueta: e.codigo } : x)) } : c);
+      setFeedback({ tipo: "ok", msg: `Etiqueta nova ${e.codigo} gerada. Cole na peça e jogue a antiga fora.` });
+    } catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao gerar a substituta." }); }
+    foco();
+  }
+
+  async function mudarBipagem(ligado: boolean) {
+    if (!(await dialog.confirmar({
+      titulo: ligado ? "Voltar a exigir a bipagem na Separação?" : "Desligar a bipagem na Separação?",
+      texto: ligado ? "A Separação volta a exigir que cada peça seja bipada. Pedidos já liberados sem bipar continuam valendo." : "Período de implantação: o botão \"Separado — enviar à Revisão\" passa a valer sem bipar. As peças são marcadas como separadas e fica registrado quem liberou. Vale para todos os pedidos.",
+      okLabel: ligado ? "Exigir bipagem" : "Desligar bipagem",
+    }))) return;
+    try { await api.exigirBipagem(ligado); setConf(await api.conferencia(pedidoId, fase)); }
+    catch { setFeedback({ tipo: "erro", msg: "Não consegui mudar essa opção." }); }
+  }
+  async function concluirSemBipar() {
+    if (!(await dialog.confirmar({ titulo: "Enviar à Revisão sem bipar?", texto: "Bipagem desligada na implantação — as " + (total - bipados) + " peça(s) serão marcadas como separadas, em seu nome, e o pedido segue.", okLabel: "Marcar como separadas e enviar" }))) return;
+    try { const r = await api.liberarSemBipar(pedidoId); if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui liberar." }); return; } onConcluir(); }
+    catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao liberar sem bipar." }); }
+  }
+
+  async function mudarExigencia(ligado: boolean) {
+    if (!(await dialog.confirmar({
+      titulo: ligado ? "Exigir a etiqueta do estoque?" : "Parar de exigir a etiqueta?",
+      texto: ligado
+        ? "O que sai do estoque só poderá ser separado com a etiqueta do estoque (BT), e o pedido só vai ao Syntech depois da Expedição. Vale para todos os pedidos."
+        : "A Separação volta a aceitar os outros códigos. Vale para todos os pedidos.",
+      okLabel: ligado ? "Exigir etiqueta" : "Parar de exigir",
+    }))) return;
+    try { await api.exigirEtiqueta(ligado); setConf(await api.conferencia(pedidoId, fase)); }
+    catch { setFeedback({ tipo: "erro", msg: "Não consegui mudar essa opção." }); }
+  }
+
   const total = conf?.total ?? 0;
   const bipados = conf?.bipados ?? 0;
   const semItens = !carregando && !erro && total === 0;
   const completo = semItens || (total > 0 && bipados >= total);
+  // implantação: bipagem da Separação desligada pelo administrador → o botão libera sem bipar (o servidor marca as peças e grava a auditoria)
+  const semBipar = fase === "separacao" && conf?.exige_bipagem === false && !completo && total > 0;
   const pct = total ? Math.round((bipados / total) * 100) : 0;
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
   // USB) + QR (câmera do celular) — rolo térmico 50×30mm.
   function imprimirEtiquetas() {
-    const pecas = conf?.pecas || [];
-    if (!pecas.length) { alert("Nada para etiquetar neste pedido."); return; }
+    const pecas = imprimiveis;
+    if (!pecas.length) { setFeedback({ tipo: "aviso", msg: fase === "separacao" ? "O que sai do estoque usa a etiqueta que já está no produto." : "Separe o kit com a etiqueta do estoque para liberar as etiquetas das peças." }); return; }
     const W = 50, H = 30; // mm
     const et = (p: PecaExpedicao) => `
       <div class="et">
@@ -189,123 +257,142 @@ export function ConferenciaBipagemModal({
     if (w) { w.document.write(html); w.document.close(); }
   }
 
+  const alternar = (k: string) => setAbertos((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+
   return (
-    <div className="modal-bg cexp-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card cexp-full" style={{ padding: 0 }} onClick={(e) => e.stopPropagation()}>
-        <div className={"modal-hd " + (completo ? "kit" : "unica")}>
-          <div className="modal-hd-top">
-            <span className="modal-pills">
-              <span className="modal-pill">{codigoPedido}</span>
-              <span className="modal-pill">{t.pill}</span>
-            </span>
-            <button className="modal-x" onClick={onFechar}>✕</button>
-          </div>
-          <div className="modal-hd-row">
-            <span className="modal-cli">{cliente || "—"}</span>
-            <span className={"conf-chip " + (completo ? "ok" : "")}>{bipados} / {total} {t.unidade}</span>
-          </div>
-          {info && (info.cnpj || info.representante || info.cepCidade || info.entrega) && (
-            <div className="cexp-info">
-              {info.cnpj && <span><b>CNPJ</b> {info.cnpj}</span>}
-              {info.representante && <span><b>Representante</b> {info.representante}</span>}
-              {info.cepCidade && <span><b>CEP / Cidade</b> {info.cepCidade}</span>}
-              {info.entrega && <span><b>Entrega</b> {info.entrega}</span>}
-            </div>
-          )}
+    <div className="tnv tnv-cx" role="dialog" aria-modal="true">
+      {/* cabeçalho azul-marinho */}
+      <div className="cx-hd">
+        <div className="cx-hd-l">
+          <span className="cx-num">{codigoPedido}</span>
+          <span className="cx-cli">{cliente || "—"}</span>
+          <span className="cx-fase">{t.pill}</span>
         </div>
+        <div className="cx-prog">
+          <span className={"cx-cont" + (completo ? " ok" : "")}>{bipados} / {total} {t.unidade} conferidas</span>
+          <div className="cx-bar"><div className={"cx-fill" + (completo ? " ok" : "")} style={{ width: pct + "%" }} /></div>
+        </div>
+        <button className="cx-x" title="Fechar" onClick={onFechar}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+        </button>
+      </div>
+      {info && (info.cnpj || info.representante || info.cepCidade || info.entrega) && (
+        <div className="cx-info">
+          {info.cnpj && <span><b>CNPJ</b> {info.cnpj}</span>}
+          {info.representante && <span><b>Representante</b> {info.representante}</span>}
+          {info.cepCidade && <span><b>CEP / Cidade</b> {info.cepCidade}</span>}
+          {info.entrega && <span><b>Entrega</b> {info.entrega}</span>}
+        </div>
+      )}
 
-        <div className="modal-bd">
-          {carregando ? (
-            <div className="card pad">Carregando itens…</div>
-          ) : erro ? (
-            <div className="conf-fb erro">{erro}</div>
-          ) : (
-            <>
-              <div className="conf-barra"><div className="conf-barra-fill" style={{ width: pct + "%" }} /></div>
-
-              {feedback && <div className={"conf-fb " + feedback.tipo}>{feedback.msg}</div>}
-
-              {semItens ? (
-                <div className="conf-fb aviso">{t.semItens}</div>
-              ) : !completo ? (
-                <div className="conf-scan">
-                  <div className="conf-scan-row">
-                    <input
-                      ref={inputRef}
-                      className="conf-input"
-                      placeholder="Bipe o código (leitor USB) e aperte Enter…"
-                      value={valor}
-                      autoFocus
-                      disabled={ocupado}
-                      onChange={(e) => setValor(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); bipar(valor); } }}
-                      onBlur={() => { if (!completo && !camera) foco(); }}
-                    />
-                    <button
-                      className={"conf-cam-btn" + (camera ? " on" : "")}
-                      onClick={() => setCamera((v) => !v)}
-                      title="Ler o QR com a câmera do celular"
-                    >
-                      📷 {camera ? "Fechar câmera" : "Câmera"}
-                    </button>
-                  </div>
-                  {camera && (
-                    <LeitorCamera
-                      onCodigo={(txt) => bipar(txt)}
-                      onErro={(m) => { setFeedback({ tipo: "erro", msg: m }); setCamera(false); }}
-                    />
-                  )}
-                  <div className="conf-dica">Leia pelo <b>celular (câmera, QR)</b> ou pelo <b>leitor USB</b> (código de barras). <b>Cada código vale uma vez</b> — bipar o mesmo de novo avisa “já bipado”.</div>
-                </div>
-              ) : (
-                <div className="conf-fb ok" style={{ fontSize: 15 }}>{t.sucesso(total)}</div>
-              )}
-
-              <div className="conf-grupos">
-                {grupos.map((g) => {
-                  const tot = g.pecas.length;
-                  const bip = g.pecas.filter((p) => p.bipado).length;
-                  const full = bip >= tot;
-                  return (
-                    <div className={"conf-grp " + (full ? "full" : "")} key={chaveGrupo(g.amostra)}>
-                      <div className="conf-grp-hd">
-                        <div className="conf-grp-nome">
-                          <b>{g.amostra.tipo} {g.amostra.tamanho}</b>
-                          <span className="conf-grp-sub">{g.amostra.produto}{g.amostra.cor ? ` · ${g.amostra.cor}` : ""}{g.amostra.ref ? ` · ${g.amostra.ref}` : ""}</span>
-                        </div>
-                        <span className={"conf-grp-cont " + (full ? "ok" : "")}>{bip}/{tot}</span>
-                      </div>
-                      <div className="conf-dots">
-                        {g.pecas.map((p) => (
-                          <button
-                            key={p.codigo}
-                            className={"conf-dot " + (p.bipado ? "on" : "")}
-                            title={p.bipado ? `Bipado (${p.codigo}) — clique p/ desfazer` : `Falta bipar (${p.codigo})`}
-                            onClick={() => p.bipado && desbipar(p)}
-                          >
-                            {p.bipado ? "✓" : "○"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
+      <div className="cx-body">
+        {carregando ? (
+          <div className="cx-msg">Carregando itens…</div>
+        ) : erro ? (
+          <div className="cx-fb erro">{erro}</div>
+        ) : (
+          <>
+            {semItens ? (
+              <div className="cx-fb aviso">{t.semItens}</div>
+            ) : !completo ? (
+              <div className="cx-scan">
+                <input
+                  ref={inputRef}
+                  className="cx-input"
+                  placeholder="Bipe o código (leitor USB) e aperte Enter…"
+                  value={valor}
+                  autoFocus
+                  disabled={ocupado}
+                  onChange={(e) => setValor(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); bipar(valor); } }}
+                  onBlur={() => { if (!completo && !camera) foco(); }}
+                />
+                <button className={"cx-cam" + (camera ? " on" : "")} onClick={() => setCamera((v) => !v)} title="Ler o QR com a câmera do celular">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+                  {camera ? "Fechar câmera" : "Câmera"}
+                </button>
               </div>
-            </>
-          )}
-        </div>
+            ) : (
+              <div className="cx-fb ok">{t.sucesso(total)}</div>
+            )}
+            {camera && !completo && (
+              <div className="cx-camera">
+                <LeitorCamera onCodigo={(txt) => bipar(txt)} onErro={(m) => { setFeedback({ tipo: "erro", msg: m }); setCamera(false); }} />
+              </div>
+            )}
+            {feedback && <div className={"cx-fb " + feedback.tipo} style={feedback.forte ? { fontSize: 18, fontWeight: 800 } : undefined}>{feedback.msg}{feedback.sub ? <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{feedback.sub}</div> : null}</div>}
+            {exige && !semItens && !completo && <div className="cx-dica"><b>{fase === "separacao" ? "Saída do estoque só com a etiqueta (BT) do mesmo produto, cor e tamanho." : "Peça de kit: bipe a etiqueta individual. Peça avulsa: a mesma etiqueta (BT) separada."}</b></div>}
+            {!semItens && !completo && <div className="cx-dica">Leia pelo celular (câmera, QR) ou pelo leitor USB (código de barras). Cada código vale uma vez — bipar o mesmo de novo avisa "já bipado".</div>}
 
-        <div className="modal-ft">
-          <button className="btn btn-soft" onClick={imprimirEtiquetas}>{t.etiqueta}</button>
-          {admin && !carregando && bipados === 0 && (
-            <button className="btn btn-soft" onClick={() => carregar(true)} title="Refaz os códigos deste pedido (só enquanto nada foi bipado)">↻ Refazer códigos</button>
-          )}
-          <div style={{ flex: 1 }} />
-          <button className="btn" onClick={onFechar}>Fechar</button>
-          <button className="kbtn tecer" disabled={!completo} onClick={onConcluir} title={completo ? "" : t.faltaLiberar}>
-            {t.acao}
-          </button>
-        </div>
+            {!semItens && (
+              <table className="cx-tbl">
+                <thead>
+                  <tr><th style={{ width: 34 }} /><th style={{ width: 110 }}>Ref.</th><th>Produto</th><th style={{ width: 160 }}>Cor</th><th style={{ width: 110 }}>Tamanho</th><th className="r" style={{ width: 90 }}>Qtd total</th><th className="r" style={{ width: 100 }}>Conferida</th><th style={{ width: 130 }}>Situação</th></tr>
+                </thead>
+                <tbody>
+                  {grupos.map((g, gi) => {
+                    const k = chaveGrupo(g.amostra);
+                    const tot = g.pecas.length;
+                    const bip = g.pecas.filter((p) => p.bipado).length;
+                    const full = bip >= tot;
+                    const open = abertos.has(k);
+                    return (
+                      <Fragment key={k}>
+                        <tr className={(gi % 2 ? "alt " : "") + (full ? "full" : "pend")} onClick={() => alternar(k)} title="clique para ver as peças e os códigos">
+                          <td className="ch"><span className={"cx-chev" + (open ? " open" : "")}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span></td>
+                          <td className="mono">{g.amostra.ref || "—"}</td>
+                          <td className="b">{g.amostra.tipo} · {g.amostra.produto}</td>
+                          <td>{g.amostra.cor || "—"}</td>
+                          <td>{g.amostra.tamanho}</td>
+                          <td className="r">{tot}</td>
+                          <td className="r b">{bip}</td>
+                          <td><span className={"cx-sit " + (full ? "ok" : "pend")}>{full ? "Completo" : "Pendente"}</span></td>
+                        </tr>
+                        {open && (
+                          <tr className="cx-det"><td colSpan={8}>
+                            <div className="cx-pecas">
+                              {g.pecas.map((p, pi) => (
+                                <div key={p.codigo} className={"cx-peca " + (p.bipado ? "on" : "off")}>
+                                  <span className="n">#{pi + 1}</span>
+                                  <span className="cod">{p.etiqueta || p.codigo}</span>
+                                  <span className="st">{p.bipado ? "Conferida" : "Falta bipar"}</span>
+                                  {p.bipado && <button className="und" onClick={(e) => { e.stopPropagation(); desbipar(p); }} title="Desfazer a conferência desta peça">Desfazer</button>}
+                                  {p.etiqueta && p.nivel === "peca" && p.grupo == null && podeSubstituir && <button className="und" onClick={(e) => { e.stopPropagation(); substituir(p); }} title="A etiqueta descolou ou se perdeu: gera e imprime outra para esta peça">Imprimir substituta</button>}
+                                </div>
+                              ))}
+                            </div>
+                          </td></tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* rodapé fixo */}
+      <div className="cx-ft">
+        <button className="tnv-b sec" onClick={imprimirEtiquetas}>{t.etiqueta}</button>
+        {admin && !carregando && conf && fase === "separacao" && (
+          <label className="cx-opt" title="Só administrador. Vale para todos os pedidos.">
+            <input type="checkbox" checked={exige} onChange={(e) => mudarExigencia(e.target.checked)} /> Exigir etiqueta do estoque
+          </label>
+        )}
+        {admin && !carregando && conf && fase === "separacao" && (
+          <label className="cx-opt" title="Só administrador. Desligada = período de implantação (libera sem bipar). Vale para todos os pedidos.">
+            <input type="checkbox" checked={conf.exige_bipagem !== false} onChange={(e) => mudarBipagem(e.target.checked)} /> Exigir bipagem na Separação
+          </label>
+        )}
+        {admin && !carregando && bipados === 0 && (
+          <button className="tnv-b sec" onClick={() => carregar(true)} title="Refaz os códigos deste pedido (só enquanto nada foi bipado)">Refazer códigos</button>
+        )}
+        <span className="sp" />
+        <button className="tnv-b sec" onClick={onFechar}>Fechar</button>
+        {semBipar && <span className="ds-muted" style={{ fontSize: 12 }}>Bipagem desligada na implantação — as peças serão marcadas como separadas</span>}
+        <button className="tnv-b pri" disabled={!completo && !semBipar} onClick={completo ? onConcluir : concluirSemBipar} title={completo || semBipar ? "" : t.faltaLiberar}>{t.acao}</button>
       </div>
     </div>
   );

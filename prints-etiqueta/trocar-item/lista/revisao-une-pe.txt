@@ -1,0 +1,3 @@
+[ { parte: 'pronta-entrega', setor: 'revisao', status: 'aguardando' } ]
+revisao cards tst-pI: [ { parte: 'pronta-entrega', une_pe: undefined } ]
+MISTO (com parte-1): [ { parte: 'pronta-entrega', une_pe: 1 } ]

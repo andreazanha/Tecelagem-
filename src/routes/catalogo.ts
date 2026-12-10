@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
-import { permissoesDoUsuario, exigirFuncao } from "../permissoes";
+import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
@@ -647,7 +647,31 @@ operadores.get("/", async (c) => {
     binds.push(setor);
   }
   sql += " ORDER BY nome";
-  const { results } = await c.env.DB.prepare(sql).bind(...binds).all();
+  const { results: ops } = await c.env.DB.prepare(sql).bind(...binds).all<{ id: string; nome: string; setor: string | null }>();
+  const results = [...(ops || [])];
+  // Quem já foi criado em Acessos (usuário ativo do setor) também pode operar, com a PRÓPRIA senha de login —
+  // sem precisar ser cadastrado de novo em Operadores. O id vem como "u:<id>"; /validar confere a senha do login.
+  if (setor) {
+    const us = await c.env.DB.prepare(
+      `SELECT u.id, u.nome FROM usuarios u WHERE COALESCE(u.bloqueado,0)=0 AND COALESCE(u.ia,0)=0 AND u.usuario <> 'setup'
+       AND (LOWER(COALESCE(u.setor_principal,''))=LOWER(?) OR EXISTS (SELECT 1 FROM usuario_setores s WHERE s.usuario_id=u.id AND s.setor_id=? AND s.editar=1))`
+    ).bind(setor, setor).all<{ id: string; nome: string }>().catch(() => ({ results: [] as { id: string; nome: string }[] }));
+    // UMA entrada por pessoa (sem acento/maiúscula): se há usuário (login) e operador antigo homônimos, vale o USUÁRIO.
+    const sa = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+    const nomesUsuarios = new Set((us.results || []).map((u) => sa(u.nome || "")));
+    for (let i = results.length - 1; i >= 0; i--) if (nomesUsuarios.has(sa(results[i].nome))) results.splice(i, 1);
+    for (const u of us.results || []) results.push({ id: "u:" + u.id, nome: u.nome, setor });
+    results.sort((x, y) => x.nome.localeCompare(y.nome));
+  }
+  // equipe=1: quem é DO setor só aparece se estiver cadastrado e ativo em Usuários (Acessos). Sobra de cadastro
+  // antigo (sem usuário, ou usuário bloqueado) não aparece em lugar nenhum. Operador de "todos os setores" passa.
+  if (setor && c.req.query("equipe") === "1") {
+    const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const us = await c.env.DB.prepare("SELECT nome, usuario FROM usuarios WHERE COALESCE(bloqueado,0)=0").all<{ nome: string; usuario: string }>();
+    const ok = new Set<string>();
+    for (const u of us.results || []) { ok.add(norm(u.nome || "")); ok.add(norm(u.usuario || "")); }
+    return c.json((results || []).filter((o) => !o.setor || ok.has(norm(o.nome))));
+  }
   return c.json(results);
 });
 
@@ -726,6 +750,7 @@ usuarios.get("/", async (c) => {
 });
 
 usuarios.post("/", async (c) => {
+  const gU = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gU) return gU.erro;
   const b = await c.req.json<{ id?: string; nome?: string; usuario?: string; senha?: string; admin?: boolean; paginas?: string[]; email?: string }>();
   const nome = (b.nome || "").trim();
   const usuario = (b.usuario || "").trim().toLowerCase();
@@ -740,12 +765,28 @@ usuarios.post("/", async (c) => {
   const id = ex?.id || b.id || crypto.randomUUID();
   const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
   const admin = b.admin ? 1 : 0;
+  // Só administrador concede admin ou mexe em conta de administrador (quem só tem a função não vira nem rebaixa admin).
+  if (!gU.u.admin) {
+    const alvo = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ admin: number }>();
+    if (admin || alvo?.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
+  }
   const email = (b.email || "").trim() || null;
   // Se o admin digitou uma senha aqui, ela já vale (senha_definida=1). Se deixou em branco num
   // usuário novo, senha_definida=0 → a própria pessoa cria a senha no 1º acesso. Em usuário que já
   // existe, deixar em branco NÃO reseta o que já estava.
   const definiuSenha = !!(b.senha && b.senha.trim());
   const senhaDef = definiuSenha ? 1 : 0;
+  // Editando alguém que já existe (veio o id) e o LOGIN mudou: atualiza a MESMA conta pelo id.
+  // (Antes tentava criar outra linha com o mesmo id e dava Erro 500.)
+  const porId = b.id ? await c.env.DB.prepare("SELECT id, usuario, senha FROM usuarios WHERE id = ?").bind(b.id).first<{ id: string; usuario: string; senha: string }>() : null;
+  if (porId && porId.usuario !== usuario) {
+    if (ex && ex.id !== porId.id) return c.json({ error: "Esse login já é de outra pessoa. Escolha outro." }, 409);
+    const senhaN = definiuSenha ? senha : porId.senha;
+    await c.env.DB.prepare(
+      `UPDATE usuarios SET nome=?, usuario=?, senha=?, admin=?, paginas=?, email=?, senha_definida = CASE WHEN ?=1 THEN 1 ELSE senha_definida END WHERE id=?`
+    ).bind(nome, usuario, senhaN, admin, paginas, email, senhaDef, porId.id).run();
+    return c.json({ id: porId.id, nome, usuario, admin: !!admin, paginas: JSON.parse(paginas), email }, 201);
+  }
   await c.env.DB.prepare(
     `INSERT INTO usuarios (id, nome, usuario, senha, admin, paginas, email, senha_definida) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(usuario) DO UPDATE SET nome = excluded.nome, senha = excluded.senha, admin = excluded.admin,
@@ -758,6 +799,9 @@ usuarios.post("/", async (c) => {
 });
 
 usuarios.delete("/:id", async (c) => {
+  const gD = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gD) return gD.erro;
+  const alvoD = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(c.req.param("id")).first<{ admin: number }>();
+  if (alvoD?.admin && !gD.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
   await c.env.DB.prepare("DELETE FROM usuarios WHERE id = ? AND usuario <> 'admin'").bind(c.req.param("id")).run();
   return c.json({ ok: true });
 });
@@ -765,6 +809,9 @@ usuarios.delete("/:id", async (c) => {
 // Bloquear / desbloquear acesso (ex-funcionário). Bloquear também APAGA as sessões dele — assim ele
 // é deslogado NA HORA, não só no próximo login. O usuário 'admin' nunca pode ser bloqueado.
 usuarios.post("/:id/bloquear", async (c) => {
+  const gB = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in gB) return gB.erro;
+  const alvoB = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(c.req.param("id")).first<{ admin: number }>();
+  if (alvoB?.admin && !gB.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
   const id = c.req.param("id");
   const b = await c.req.json<{ bloqueado?: boolean }>().catch(() => ({}) as { bloqueado?: boolean });
   const bloq = b.bloqueado ? 1 : 0;
@@ -777,7 +824,7 @@ usuarios.post("/:id/bloquear", async (c) => {
 // login ela digita só o usuário e o sistema pede pra CRIAR uma senha nova. Derruba as sessões ativas.
 // O usuário 'admin' fixo não pode ser resetado (não se tranca fora o acesso raiz).
 usuarios.post("/:id/resetar-senha", async (c) => {
-  const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
@@ -854,6 +901,26 @@ usuarios.post("/logout", async (c) => {
   if (token) await c.env.DB.prepare("DELETE FROM sessoes WHERE token = ?").bind(token).run().catch(() => {});
   c.header("Set-Cookie", apagarCookieSessao(), { append: true });
   return c.json({ ok: true });
+});
+
+// SAIR POR INATIVIDADE (PC compartilhado): minutos sem uso até sair sozinho. Padrão 3; 0 = desligado.
+// Lido pelo navegador ao iniciar a sessão. Só o administrador muda (Ferramentas no cabeçalho).
+const SESSAO_INATIVA_PADRAO = 3;
+usuarios.get("/sessao-inativa", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='sessao_inativa_min'").first<{ valor: string | null }>().catch(() => null);
+  const n = r?.valor == null || r.valor === "" ? SESSAO_INATIVA_PADRAO : Number(r.valor);
+  return c.json({ min: Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 240) : SESSAO_INATIVA_PADRAO });
+});
+usuarios.put("/sessao-inativa", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  if (!u.admin) return c.json({ error: "Só o administrador muda isto." }, 403);
+  const b = await c.req.json<{ min?: number }>().catch(() => ({}) as { min?: number });
+  const n = Math.max(0, Math.min(240, Math.floor(Number(b.min)) || 0));
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('sessao_inativa_min', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em").bind(String(n)).run();
+  return c.json({ ok: true, min: n });
 });
 
 // PRIMEIRO ACESSO: a pessoa define a própria senha. Só funciona enquanto senha_definida=0 (o admin
@@ -955,6 +1022,12 @@ usuarios.post("/atalhos-setor", async (c) => {
 // Valida a senha do operador selecionado (usado ao iniciar produção).
 operadores.post("/validar", async (c) => {
   const b = await c.req.json<{ id?: string; senha?: string }>();
+  if ((b.id || "").startsWith("u:")) {   // usuário do Acessos: vale a senha do login (mesmo hash do /login)
+    const ur = await c.env.DB.prepare("SELECT nome, senha FROM usuarios WHERE id = ? AND COALESCE(bloqueado,0)=0").bind((b.id || "").slice(2)).first<{ nome: string; senha: string }>();
+    const g = String(ur?.senha || ""), inf = String(b.senha || "").trim();
+    if (!ur || !g || !inf || !(ehHash(g) ? await conferirSenha(inf, g) : g === inf)) return c.json({ ok: false }, 401);
+    return c.json({ ok: true, nome: ur.nome });
+  }
   const row = await c.env.DB.prepare("SELECT nome, senha FROM operadores WHERE id = ?")
     .bind(b.id || "")
     .first<{ nome: string; senha: string }>();

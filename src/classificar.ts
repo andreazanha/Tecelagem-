@@ -8,6 +8,9 @@
 //  • O modelo de cada item é resolvido por CÓDIGO (grade) primeiro — bem mais confiável que o
 //    nome — e só então pelo nome (prefixo PES/MAN/ALMOFADA + modelo, ou nome contido no texto).
 
+import { formatarComposicao } from "./composicao";
+import { valorDoTassel, type TabelaTassel } from "./tassel";
+
 export interface ItemBase {
   produto: string;
   ref?: string | null;
@@ -26,7 +29,7 @@ export interface Bloco {
   comp: string;
   cor: string;
   // cada linha traz o TIPO junto do tamanho (ex.: "Almofada 55X35", "Peseira 70X250")
-  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number }[];
+  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string; tassel?: boolean }[];
   total: number;
   valorTotal?: number; // soma de qtd × valor_unit das linhas (espelho do cliente)
   // Combinação de cores casada (nome do pedido = nome da combinação): as guias de fio GFx → cor.
@@ -86,6 +89,19 @@ const TAMANHO_PADRAO: Record<string, string> = {
   "90X200": "Manta",
   "120X180": "Manta",
 };
+// Ficha de produção: produto no formato "TRICOT PESEIRA 70X2.60 CM ..." (o Syntech manda o tamanho só como "UN").
+// Sem isso, peseira e almofada da mesma cor caíam numa linha só ("UN — 45 peças"). Só vale para a ficha.
+function tipoDoNome(produto: string): string {
+  const m = (produto || "").toUpperCase().match(/(?:^|[^A-Z])(PESEIRA|MANTA|ALMOFADA|ALM|CAPA)(?![A-Z])/);
+  if (!m) return "";
+  return m[1] === "PESEIRA" ? "Peseira" : m[1] === "MANTA" ? "Manta" : m[1] === "CAPA" ? "Capa" : "Almofada";
+}
+function medidaDaFicha(tamanho: string | null | undefined, produto: string): string {
+  const t = (tamanho || "").trim();
+  if (/[0-9] *[xX] *[0-9]/.test(t)) return t;
+  const m = (produto || "").match(/([0-9]+(?:[.,][0-9]+)?) *[xX] *([0-9]+(?:[.,][0-9]+)?)/);
+  return m ? `${m[1]}X${m[2]}`.toUpperCase() : (t || "—");
+}
 export function tipoDe(produto: string, tamanho?: string | null): string {
   const m = produto.trim().match(/^(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\b/i);
   if (m) {
@@ -123,7 +139,7 @@ export function ehKit(it: ItemBase, cat?: Catalogo): boolean {
   return false;
 }
 
-// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura): ~70 → Peseira; 90+ → Manta; pequeno → Almofada.
+// Tipo da PEÇA PRINCIPAL do kit pelo tamanho (largura) — regra da FICHA DE PRODUÇÃO (corte 75). A etiqueta usa o corte de 100 (pedidos.ts).
 function tipoPorMedida(tamanho: string): string {
   const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
   if (!m) return "";
@@ -140,17 +156,19 @@ function tipoPorMedida(tamanho: string): string {
 
 // Composição do kit lida do NOME do ERP: "KIT ASPEN +2- 55X35 C/ ENCHIMENTO" + tamanho da peça
 // principal (ex.: 70X2.50) → "Peseira 70X2.50 + 2 Almofada 55X35 c/ ench.".
-function composicaoKit(produto: string, tamanho: string): string {
+function composicaoKit(produto: string, tamanho: string, ref = ""): string {
   const nome = (produto || "").toUpperCase();
   const main = tipoPorMedida(tamanho) || "Peça";
   let label = `${main} ${tamanho}`.trim();
-  const count = nome.match(/\+\s*(\d+)/)?.[1];
+  // "+2- 55X35" → 2 peças; "+ 55X35" (sem hífen) NÃO é quantidade, é a medida.
+  const count = nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1];
   const almSize = (
-    nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
+    nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] ||
     nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1]
   )?.replace(/\s+/g, "");
-  const almTipo = /\bCAPA\b/.test(nome) ? "Capa" : "Almofada";
-  if (almSize) label += ` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
+  const almTipo = /\bCAPA\b/.test(nome) || /^[A-Z]C\d/i.test((ref || "").trim()) ? "Capa" : "Almofada"; // KC/QC/MC… = kit de CAPAS (receita)
+  // Se o tamanho do item já traz a composição ("Peça 1- Peseira 90×200 + 2- Almofadas 50×50"), não repete a medida.
+  if (almSize && !/\+/.test(tamanho || "")) label +=` + ${count ? count + " " : ""}${almTipo} ${almSize}`;
   if (/ENCH/.test(nome)) label += " c/ ench.";
   return label;
 }
@@ -169,6 +187,8 @@ export interface Catalogo {
   porNome: Map<string, ModeloInfo>; // norm(nome) -> info
   porCodigo: Map<string, ModeloInfo>; // norm(codigo) -> info
   lista: ModeloInfo[];
+  composPorRef?: Map<string, string>; // REF (Syntech, exato) -> composição bruta do Syntech
+  nomeTasselPorRef?: Map<string, string>; // REF -> nome no Syntech, só para produtos que citam TASSEL
 }
 
 export interface CatalogoRow {
@@ -183,7 +203,7 @@ export interface CatalogoRow {
 
 // Monta o catálogo: começa com os 12 modelos base da Parte 1 e deixa as linhas do banco
 // (tela de Cadastros) sobrescreverem nome/parte/composição/código.
-export function criarCatalogo(rows: CatalogoRow[]): Catalogo {
+export function criarCatalogo(rows: CatalogoRow[], compos?: { ref: string; composicao: string | null; nome?: string | null }[]): Catalogo {
   const porNome = new Map<string, ModeloInfo>();
   const set = (info: ModeloInfo) => porNome.set(norm(info.nome), info);
 
@@ -207,7 +227,11 @@ export function criarCatalogo(rows: CatalogoRow[]): Catalogo {
   for (const info of porNome.values()) {
     if (info.codigo) porCodigo.set(norm(info.codigo), info);
   }
-  return { porNome, porCodigo, lista: [...porNome.values()] };
+  const composPorRef = new Map<string, string>();
+  for (const r of compos || []) { const k = String(r.ref || "").trim().toUpperCase(); if (k && r.composicao) composPorRef.set(k, r.composicao); }
+  const nomeTasselPorRef = new Map<string, string>();
+  for (const r of compos || []) { const k = String(r.ref || "").trim().toUpperCase(); if (k && /TASSEL/i.test(String(r.nome || ""))) nomeTasselPorRef.set(k, String(r.nome)); }
+  return { porNome, porCodigo, lista: [...porNome.values()], composPorRef, nomeTasselPorRef };
 }
 
 // Resolve qual modelo do catálogo corresponde ao item: código (grade) → nome (prefixo) →
@@ -227,6 +251,16 @@ export function resolverModelo(it: ItemBase, cat: Catalogo): ModeloInfo | undefi
       if (!best || n.length > norm(best.nome).length) best = info;
     }
   }
+  if (best) return best;
+  // Nome do modelo digitado com 1 letra a menos no Syntech (ex.: "DAYTON" em vez de "DAYTONA"): sem isto a peça cai
+  // num modelo "Tricot" avulso, vai pra Parte 2 e some da folha do modelo. Só vale p/ palavras com 5+ letras.
+  const palavras = alvo.trim().split(/\s+/).filter((w) => w.length >= 5);
+  for (const info of cat.lista) {
+    const n = norm(info.nome);
+    if (n.length >= 6 && palavras.some((w) => w.length === n.length - 1 && n.startsWith(w))) {
+      if (!best || n.length > norm(best.nome).length) best = info;
+    }
+  }
   return best;
 }
 
@@ -239,28 +273,37 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const modelo = info?.nome || modeloDe(it.produto);
     // Para KIT a linha mostra a COMPOSIÇÃO (peseira/manta + almofada/capa); para os demais, o tipo.
     const kit = ehKit(it, cat);
-    const tipo = kit ? "" : tipoDe(it.produto, it.tamanho);
+    const tipo = kit ? "" : (tipoDe(it.produto, it.tamanho) || tipoDoNome(it.produto));
+    const tassel = !kit && tasseisPorPeca(it, cat) > 0; // peça com e sem tassel ficam em linhas separadas
     // código do MODELO (cadastro) — ignora a grade do ERP quando o modelo é conhecido;
     // assim os produtos do mesmo modelo/cor ficam num bloco só (ex.: Aspen Almofada + Manta).
     // KIT (pronta entrega): mantém o prefixo KT/ED no código (o código do modelo é só "1082";
     // o pessoal da produção distingue pronta entrega × produção pelo KT/ED).
-    const refBase = info?.codigo || (it.ref || "").trim();
+    // Modelo NÃO cadastrado: o Syntech manda o código com a letra do tipo (1106P manta/peseira, 1106A almofada).
+    // Mostra só o número do modelo (1106), igual aos modelos cadastrados e ao PDF (codigoBase).
+    const refBruto = (it.ref || "").trim();
+    const refBase = info?.codigo || refBruto.replace(/^(\d+)[A-Za-z]$/, "$1");
     const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
-    const ref = kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase;
+    // KIT: mostra o CÓDIGO REAL vendido (KT1078, MA1078-2, ED1058-P…), como no Syntech — não só o número do modelo.
+    const codigoReal = kit && /^[A-Za-z]{2}d/.test(refBruto) ? refBruto.toUpperCase() : "";
+    const ref = codigoReal || (kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase);
     const cor = (it.cor_grade || "").trim();
+    // COMPOSIÇÃO do fio: do cadastro do produto no Syntech (por código). 'DIVERSOS'/vazio → "A definir" (nunca suposição).
+    const rawSyn = cat.composPorRef?.get(String(it.ref || "").trim().toUpperCase());
+    const cItem = rawSyn != null ? (formatarComposicao(rawSyn) || "A definir") : (info?.composicao || "");
     // Bloco = modelo + cor; o TIPO vai na linha do tamanho (Almofada 55X35, Peseira 70X250).
     const key = `${modelo}|${cor}`;
     let b = map.get(key);
     if (!b) {
-      b = { modelo, ref, cor, comp: info?.composicao || "", sizes: [], total: 0 };
+      b = { modelo, ref, cor, comp: cItem, sizes: [], total: 0 };
       map.set(key, b);
       sizeIdx.set(key, new Map());
       ordem.push(key);
     }
     const tamanho = kit
-      ? composicaoKit(it.produto, (it.tamanho || "").trim())
-      : (it.tamanho || "—").trim() || "—";
-    const sk = `${tipo}|${tamanho}`;
+      ? composicaoKit(it.produto, (it.tamanho || "").trim(), String(it.ref || ""))
+      : medidaDaFicha(it.tamanho, it.produto);
+    const sk = `${tipo}|${tamanho}|${tassel}`;
     const idxMap = sizeIdx.get(key)!;
     const valor = Number(it.valor_unit) || 0;
     // Consolida: mesmo tipo+medida soma a quantidade (junta pedidos repetidos numa OP).
@@ -270,10 +313,15 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       if (!sz.valorUnit && valor) sz.valorUnit = valor;
     } else {
       idxMap.set(sk, b.sizes.length);
-      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor });
+      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem, ...(tassel ? { tassel } : {}) });
     }
     b.total += it.qtd;
     b.valorTotal = (b.valorTotal || 0) + it.qtd * valor;
+  }
+  // composições diferentes no mesmo modelo/cor: cada linha mostra a sua e o cabeçalho não escolhe uma só
+  for (const b of map.values()) {
+    const cs = new Set(b.sizes.map((s) => s.comp || ""));
+    if (cs.size > 1) b.comp = ""; else for (const s of b.sizes) delete s.comp;
   }
   // dentro do bloco: ordena as linhas por tipo e depois por tamanho
   for (const b of map.values()) {
@@ -286,24 +334,24 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
 }
 
 // TECELAGEM: capa e almofada do mesmo modelo/cor/tamanho são a MESMA peça tricotada
-// (a almofada é a capa com enchimento). Junta as linhas numa só, com o nome "Almofada",
-// somando a quantidade (valor = média ponderada). Só pra produção — NÃO altera o
+// (a almofada é a capa com enchimento). Quando há as duas, junta numa linha "Almofada",
+// somando a quantidade; só capa continua "Capa". Com e sem tassel nunca se juntam (valor = média ponderada). Só pra produção — NÃO altera o
 // documento do cliente (lá capa e almofada ficam separadas).
 export function juntarCapaAlmofadaBlocos(blocos: Bloco[]): Bloco[] {
   return blocos.map((b) => {
     const idx = new Map<string, number>();
     const sizes: Bloco["sizes"] = [];
     for (const s of b.sizes) {
-      const tipo = s.tipo === "Capa" ? "Almofada" : s.tipo;
-      const sk = `${tipo}|${s.tamanho}`;
+      const sk = `${s.tipo === "Capa" ? "Almofada" : s.tipo}|${s.tamanho}|${!!s.tassel}`;
       if (idx.has(sk)) {
         const z = sizes[idx.get(sk)!];
+        if (z.tipo !== s.tipo) z.tipo = "Almofada";
         const tot = (z.valorUnit || 0) * z.qtd + (s.valorUnit || 0) * s.qtd;
         z.qtd += s.qtd;
         if (tot > 0) z.valorUnit = Math.round((tot / z.qtd) * 100) / 100;
       } else {
         idx.set(sk, sizes.length);
-        sizes.push({ tipo, tamanho: s.tamanho, qtd: s.qtd, valorUnit: s.valorUnit });
+        sizes.push({ ...s });
       }
     }
     sizes.sort((a, c) => a.tipo.localeCompare(c.tipo, "pt") || a.tamanho.localeCompare(c.tamanho, "pt"));
@@ -387,7 +435,23 @@ export function romaneioCostura(itens: ItemBase[], reposicao: boolean, cat: Cata
 // Regra: peseira → tassel tamanho G; almofada → tassel tamanho P. A quantidade por peça
 // vem do MODELO (tasselPeseira/tasselAlmofada). O valor (mão de obra) vem da tabela de
 // Tasseis por (cor, tamanho). Tudo somado automaticamente.
-export type TabelaTassel = Record<string, number>; // `${COR}|${TAM}` -> valor unit
+export const TASSEIS_POR_PECA = 4;
+
+// Nome que vale para tipo/tassel: o do CÓDIGO no Syntech quando ele cita tassel (pedido do catálogo traz o nome do cartão).
+const nomeParaTassel = (it: ItemBase, cat: Catalogo) => cat.nomeTasselPorRef?.get(String(it.ref || "").trim().toUpperCase()) || it.produto;
+
+// Quantos tasseis UMA peça leva: vale o cadastro do modelo (Peseira/Manta ou Almofada/Capa);
+// sem ele, o próprio nome dizendo "COM TASSEL" já conta (4 por peça). "SEM TASSEL" nunca conta.
+export function tasseisPorPeca(it: ItemBase, cat: Catalogo): number {
+  const nome = nomeParaTassel(it, cat);
+  const tipo = tipoDe(nome, it.tamanho);
+  const grande = tipo === "Peseira" || tipo === "Manta";
+  if (!grande && tipo !== "Almofada" && tipo !== "Capa") return 0;
+  if (/\bSEM\s+TASS?EL/i.test(nome)) return 0;
+  const info = resolverModelo(it, cat);
+  return (grande ? info?.tasselPeseira : info?.tasselAlmofada) || (/(\bCOM\s+|\bC\/\s*)TASS?EL/i.test(nome) ? TASSEIS_POR_PECA : 0);
+}
+export { tabelaDeTasseis, valorDoTassel, type TabelaTassel } from "./tassel";
 
 export interface TasselLinha {
   cor: string;
@@ -408,14 +472,13 @@ export function romaneioTassel(itens: ItemBase[], cat: Catalogo, valores: Tabela
   const ordem: string[] = [];
   for (const it of itens) {
     if (ehKit(it, cat)) continue;
-    const tipo = tipoDe(it.produto, it.tamanho);
-    if (tipo !== "Peseira" && tipo !== "Almofada") continue;
-    const info = resolverModelo(it, cat);
-    const porPeca = tipo === "Peseira" ? info?.tasselPeseira || 0 : info?.tasselAlmofada || 0;
+    const porPeca = tasseisPorPeca(it, cat);
     if (porPeca <= 0) continue;
+    const tipo = tipoDe(nomeParaTassel(it, cat), it.tamanho);
+    const grande = tipo === "Peseira" || tipo === "Manta"; // tassel G; almofada/capa: P
     const cor = (it.cor_grade || "").trim();
-    const tam: "G" | "P" = tipo === "Peseira" ? "G" : "P";
-    const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+    const tam: "G" | "P" = grande ? "G" : "P";
+    const valorUnit = valorDoTassel(valores, cor, tam);
     const key = `${cor}|${tam}`;
     let l = map.get(key);
     if (!l) {
@@ -433,4 +496,38 @@ export function romaneioTassel(itens: ItemBase[], cat: Catalogo, valores: Tabela
   const totalTasseis = linhas.reduce((s, l) => s + l.tasseis, 0);
   const totalValor = linhas.reduce((s, l) => s + l.total, 0);
   return { linhas, totalTasseis, totalValor };
+}
+
+// ── CONFERÊNCIA AUTOMÁTICA antes de mandar para a produção ───────────────────────────────
+// Aponta itens que podem sair errados na ficha (sem tipo, sem medida, sem cor, quantidade estranha
+// ou peças diferentes que seriam SOMADAS na mesma linha). Só avisa — quem decide é o PCP.
+export interface AvisoConferencia { item: string; texto: string }
+export function conferirItens(itens: ItemBase[], cat: Catalogo): AvisoConferencia[] {
+  const out: AvisoConferencia[] = [];
+  const vistos = new Set<string>();
+  const add = (item: string, texto: string) => { const k = item + "|" + texto; if (!vistos.has(k)) { vistos.add(k); out.push({ item, texto }); } };
+  const grupos = new Map<string, { refs: Set<string>; nomes: Set<string> }>();
+  for (const it of itens) {
+    const nome = (it.produto || "").trim() || "(sem nome)";
+    const cor = (it.cor_grade || "").trim();
+    const rot = cor ? `${nome} · ${cor}` : nome;
+    const q = Number(it.qtd);
+    if (!(q > 0)) add(rot, "quantidade zerada ou inválida");
+    else if (Math.floor(q) !== q) add(rot, "quantidade com vírgula (peça não pode ser fracionada)");
+    if (ehKit(it, cat)) continue; // kit sai na separação, não na ficha da tecelagem
+    const tipo = tipoDe(it.produto, it.tamanho) || tipoDoNome(it.produto);
+    const medida = medidaDaFicha(it.tamanho, it.produto);
+    if (!cor) add(rot, "sem cor");
+    if (!tipo) add(rot, "o sistema não reconheceu se é manta, peseira, almofada ou capa");
+    if (!/[0-9]/.test(medida)) add(rot, "sem medida/tamanho na ficha");
+    const info = resolverModelo(it, cat);
+    const chave = `${info?.nome || modeloDe(it.produto)}|${cor}|${tipo}|${medida}`;
+    const g = grupos.get(chave) || { refs: new Set<string>(), nomes: new Set<string>() };
+    g.refs.add(String(it.ref || "").trim().toUpperCase()); g.nomes.add(nome);
+    grupos.set(chave, g);
+  }
+  for (const g of grupos.values()) {
+    if (g.refs.size > 1) add([...g.nomes].join(" + "), "peças de códigos diferentes (" + [...g.refs].join(", ") + ") ficariam SOMADAS na mesma linha da ficha");
+  }
+  return out;
 }

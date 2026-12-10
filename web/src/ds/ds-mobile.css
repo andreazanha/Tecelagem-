@@ -1,0 +1,342 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   DESIGN SYSTEM — MOBILE (celular ≤ 760px). Parte do DS: ver DESIGN_SYSTEM.md › "Mobile".
+   Carregado DEPOIS de ds.css e styles.css (main.tsx). Só aparência: nenhuma regra de negócio.
+   Computador e tablet (> 760px) NÃO mudam: tudo abaixo vive dentro de @media (max-width:760px),
+   exceto os itens que ficam escondidos no computador (.ds-m-mais).
+   Ponto de corte único: MQ_MOBILE em ds/useMobile.ts.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* Tablet (761–1280px): o botão do menu cabe dentro da faixa cinza, sem flutuar por cima do cabeçalho. */
+@media (min-width:761px) and (max-width:1280px){
+  .app.topnav-app .topnav-burger{ height:30px; margin:2px 8px; padding:0 12px; box-shadow:none; }
+}
+
+/* Tablet e celular: a barra de ferramentas dos setores quebra linha em vez de passar da tela. */
+@media (max-width:1024px){ .tnv-tools{ flex-wrap:wrap; } }
+
+/* No computador o menu "Mais" não existe (as ações aparecem lado a lado). */
+.ds-m-mais{ display:none; }
+.ds-m-so{ display:none; }                       /* conteúdo só do celular (ex.: cartão da lista) */
+
+@media (max-width:760px){
+  :root{
+    --m-top:env(safe-area-inset-top,0px);
+    --m-bot:env(safe-area-inset-bottom,0px);
+    --m-esq:env(safe-area-inset-left,0px);
+    --m-dir:env(safe-area-inset-right,0px);
+    --m-barra:52px;                              /* altura do cabeçalho (sem a área de segurança) */
+    --m-status:26px;                             /* altura do rodapé de status */
+  }
+  html, body{ overscroll-behavior:none; }
+  .ds-m-so{ display:revert; }
+  .ds-m-desk{ display:none !important; }
+
+  /* ───────── 1. ESTRUTURA: nada passa da largura; uma rolagem só (a do conteúdo) ───────── */
+  .app{ max-width:100vw; height:100dvh; }
+  .app.topnav-app{
+    grid-template-rows:calc(var(--m-barra) + var(--m-top)) minmax(0,1fr) auto;
+    grid-template-areas:"top" "main" "status";
+    position:relative;
+  }
+  .app.topnav-app .content{
+    padding:12px calc(12px + var(--m-dir)) 78px calc(12px + var(--m-esq));
+    overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+  }
+  .app.topnav-app .content > *{ max-width:100%; }
+  .app.topnav-app .content img, .app.topnav-app .content video, .app.topnav-app .content canvas{ max-width:100%; }
+
+  /* ───────── 2. CABEÇALHO COMPACTO: ☰ · logo · … · sino · ferramentas · perfil ───────── */
+  .app.topnav-app .topbar{
+    height:auto; min-height:0; box-sizing:border-box; align-items:center; gap:0;
+    padding:var(--m-top) calc(6px + var(--m-dir)) 0 calc(6px + var(--m-esq));
+  }
+  .app.topnav-app .topbar .hdr-div, .app.topnav-app .topbar .hdr-center, .app.topnav-app .topbar .tvmenu{ display:none; }
+  .app.topnav-app .topbar .brand{ margin-left:46px; padding:0 6px 0 4px; }
+  .app.topnav-app .topbar .brand-logo{ height:40px; }
+  .app.topnav-app .hdr-right{ margin-left:auto; padding-left:0; gap:0; }
+  .app.topnav-app .hdr-ctrl, .app.topnav-app .hdr-user{ height:var(--m-barra); min-width:44px; }
+  .app.topnav-app .hdr-user{ padding:0 4px 0 2px; gap:2px; min-width:48px; }
+  .app.topnav-app .hdr-user .hdr-ic{ display:none; }
+  /* menus suspensos do cabeçalho: ocupam a largura da tela (nunca saem pelos lados) */
+  .app.topnav-app .hdr-right .hdr-dd{
+    position:fixed; left:calc(8px + var(--m-esq)); right:calc(8px + var(--m-dir)); top:calc(var(--m-barra) + var(--m-top) + 4px);
+    width:auto; min-width:0; max-height:calc(var(--vvh,100dvh) - var(--m-barra) - var(--m-top) - 16px); overflow:auto; z-index:300;
+  }
+  .app.topnav-app .hdr-right .hdr-dd-i{ min-height:46px; font-size:14.5px; }
+  .app.topnav-app .hdr-right .hdr-dd .hdr-edit{ padding-left:38px; }
+
+  /* A faixa cinza do menu some: o ☰ passa a morar DENTRO do cabeçalho azul e a gaveta abre por cima */
+  .app.topnav-app .topmenu{ position:absolute; top:0; left:0; width:0; height:0; border:0; background:none; z-index:50; overflow:visible; }
+  .app.topnav-app .topmenu .topnav{ height:0; }
+  .app.topnav-app .topnav-burger{
+    position:absolute; top:var(--m-top); left:calc(4px + var(--m-esq)); width:44px; height:var(--m-barra); padding:0;
+    background:transparent; box-shadow:none; border-radius:8px; color:#fff;
+  }
+  .app.topnav-app .topnav-burger:active{ background:#ffffff1f; }
+  .app.topnav-app .topnav-burger .tn-burger-lbl{ display:none; }
+  .app.topnav-app .topnav-burger .tn-burger-ic{ display:inline-flex; }
+
+  /* GAVETA LATERAL: abre sobre o conteúdo, sem deslocar nem deformar a página */
+  .app.topnav-app .topnav-backdrop{ z-index:2000; background:#0f172a73; }
+  .app.topnav-app .topnav-groups{
+    z-index:2001; width:min(86vw,340px); max-width:none; height:100dvh; bottom:auto; box-sizing:border-box;
+    padding:0 8px calc(12px + var(--m-bot)); overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+  }
+  .app.topnav-app .topnav-drawer-head{ padding:calc(8px + var(--m-top)) 6px 8px 12px; min-height:52px; box-sizing:border-box; z-index:2; }
+  .app.topnav-app .topnav-drawer-x{ width:44px; height:44px; }
+  .app.topnav-app .topnav-groups .topnav-btn{ min-height:48px; }
+  .app.topnav-app .topnav-groups .topnav-dd{ padding-left:14px; }
+  .app.topnav-app .topnav-groups .topnav-dd-i{ min-height:46px; white-space:normal; font-size:14.5px; }
+  .app.topnav-app .topnav-groups .topnav-cat-h{ min-height:44px; }
+  /* com a gaveta aberta nada flutua por cima dela */
+  body:has(.topnav.open) .chatfab, body:has(.topnav.open) .ia-fab{ display:none !important; }
+
+  /* rodapé de status: respeita a barra inferior do iPhone */
+  .app.topnav-app .statusbar{ height:auto; min-height:var(--m-status); padding:0 calc(10px + var(--m-dir)) var(--m-bot) calc(10px + var(--m-esq)); box-sizing:border-box; font-size:11px; }
+  .app.topnav-app .statusbar .st-left{ min-width:0; overflow:hidden; }
+
+  /* ───────── 9. CHAT INTERNO: pequeno, acima do rodapé; nunca cobre o conteúdo útil ───────── */
+  .chatfab{
+    width:46px; height:46px; right:calc(12px + var(--m-dir)) !important; left:auto !important; top:auto !important;
+    bottom:calc(var(--m-status) + var(--m-bot) + 12px) !important; opacity:.92; z-index:60;
+  }
+  .chatfab svg{ width:24px; height:24px; }
+  /* tela com barra de ações fixa embaixo: o botão sobe e fica acima dela */
+  .app:has(.ds-actbar) .chatfab, .app:has(.rp-bip) .chatfab{ bottom:calc(var(--m-status) + var(--m-bot) + 76px) !important; }
+  /* nas telas de atendimento do WhatsApp o chat interno fica OCULTO */
+  body:has(.at-central-wa) .chatfab, body:has(.at-modal) .chatfab, body:has(.at-central-wa) .chat-aviso{ display:none !important; }
+  .chatpane{ inset:0 !important; transform:none; width:100vw; height:var(--vvh,100dvh); top:var(--vvt,0) !important; border-radius:0; box-shadow:none; padding-top:var(--m-top); padding-bottom:var(--m-bot); z-index:3000; }
+  .chat-aviso{ left:8px !important; right:8px !important; bottom:calc(var(--m-status) + var(--m-bot) + 70px) !important; width:auto !important; max-width:none !important; }
+
+  /* ───────── 3. TELAS: título inteiro, botões abaixo, indicadores 2 colunas, abas em faixa ───────── */
+  .ds-pagehd{ flex-wrap:wrap; align-items:stretch; gap:8px; margin:0 0 12px; }
+  .ds-pagehd > div:first-child{ flex:1 1 100%; min-width:0; }
+  .ds-pagehd .ds-title{ font-size:20px; line-height:1.25; overflow-wrap:break-word; }
+  .ds-pagehd .ds-crumb{ font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ds-pagehd > .ds-sp{ display:none; }
+  .ds-pagehd > .ds-btn, .ds-pagehd > .ds-m-mais{ flex:1 1 0; min-width:0; }
+  .ds-pagehd > .ds-btn.ds-pri{ flex:2 1 0; }
+  .ds-pagehd > .ds-m-mais{ display:block; position:relative; flex:0 0 auto; }
+  .ds-pagehd > .ds-m-mais .ds-m-mais-b{ width:100%; }
+
+  /* botões com área de toque confortável (44px) */
+  .ds-btn{ min-height:44px; padding:0 16px; font-size:14px; }
+  .ds-btn.ds-sm{ min-height:40px; font-size:13.5px; }
+  .ds-btn.ds-ghost{ min-height:40px; }
+
+  /* menu "Mais" (ações secundárias agrupadas) */
+  .ds-m-mais-l{ position:absolute; right:0; top:calc(100% + 6px); z-index:70; min-width:min(260px,calc(100vw - 24px)); background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); box-shadow:0 8px 24px rgba(18,28,48,.2); padding:4px; display:flex; flex-direction:column; }
+  .ds-m-mais-l button{ display:flex; align-items:center; gap:10px; min-height:46px; padding:0 12px; border:0; border-radius:var(--ds-radius-xs); background:transparent; font:inherit; font-size:14.5px; color:var(--ds-ink); text-align:left; cursor:pointer; }
+  .ds-m-mais-l button:active{ background:var(--ds-raised); }
+  .ds-m-mais-l button:disabled{ opacity:.5; }
+  .ds-m-mais-l button svg{ color:var(--ds-teal-ink); flex:0 0 auto; }
+
+  /* indicadores (KPIs) sempre em 2 colunas */
+  .ds-kpis{ grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:8px; margin-bottom:12px; }
+  .ds-kpi{ padding:10px; gap:9px; min-width:0; }
+  .ds-kpi .ds-ic{ width:34px !important; height:34px !important; border-radius:8px !important; }
+  .ds-kpi .ds-ic svg{ width:18px; height:18px; }
+  .ds-kpi .ds-kl{ font-size:12px; line-height:1.25; overflow-wrap:anywhere; }
+  .ds-kpi .ds-kn{ font-size:21px; }
+
+  /* faixa de situação da integração */
+  .ds-syncbar{ flex-wrap:wrap; gap:6px 10px; padding:10px 12px; }
+  .ds-syncbar > span:not(.ds-sdot):not(.ds-sp){ flex:1 1 calc(100% - 30px); min-width:0; }
+  .ds-syncbar > .ds-sp{ display:none; }
+  .ds-syncbar > .ds-btn{ flex:1 1 0; }
+
+  /* abas: UMA faixa que rola só por dentro, sem quebrar em várias linhas */
+  .ds-tabs2{
+    flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; gap:6px; max-width:none !important; margin:0 calc(-12px - var(--m-dir)) 12px calc(-12px - var(--m-esq)) !important;
+    padding:0 calc(12px + var(--m-dir)) 2px calc(12px + var(--m-esq)); scrollbar-width:none; -webkit-overflow-scrolling:touch;
+  }
+  .ds-tabs2::-webkit-scrollbar{ display:none; }
+  .ds-tab2{ flex:0 0 auto; min-height:40px; padding:0 14px; font-size:13.5px; }
+
+  /* busca/filtros: largura total; barra de filtros empilhada */
+  .ds-filter, .ds-tb, .ds-fbar{ flex-wrap:wrap; }
+  .ds-field input:not([type=checkbox]):not([type=radio]), .ds-field select, .ds-field textarea{ width:100%; box-sizing:border-box; }
+  .ds-fgrid.ds-c2, .ds-fgrid.ds-c3, .ds-fgrid.ds-c4{ grid-template-columns:minmax(0,1fr); }
+
+  .ds-chk{ position:relative; } .ds-chk::after{ content:""; position:absolute; inset:-12px; }   /* alvo de toque maior que o desenho */
+
+  /* formulários: 16px evita o zoom automático do iPhone ao tocar no campo */
+  .app input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .app select, .app textarea,
+  .ds-dlg input, .ds-dlg select, .ds-dlg textarea{ font-size:16px; }
+  .app input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), .app select{ min-height:42px; }
+
+  /* barra de ações fixa embaixo da tela */
+  .ds-actbar{ flex-wrap:wrap; gap:8px; padding:10px 12px calc(10px + var(--m-bot)); }
+  .ds-actbar .ds-sp{ display:none; }
+  .ds-actbar .ds-ai{ flex:1 1 100%; }
+  .ds-actbar > .ds-btn{ flex:1 1 auto; }
+
+  /* ───────── 4. TABELAS ───────── */
+  /* (a) Tabela do DS em LISTA de cartões: a tabela leva .ds-m-lista e cada célula data-label (rótulo),
+         data-t (título do cartão) ou data-b (selo à direita). Toque no cartão = mesmo clique da linha. */
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-colh{ display:none; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row:not(.ds-h){
+    display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; height:auto !important; min-height:56px; padding:10px 12px 10px 16px; font-size:14px;
+  }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span{ display:inline-flex !important; width:auto; height:auto; padding:0; border:0; min-width:0; overflow:visible; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span.ds-c{ order:-2; margin-right:-2px; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-t]{ order:0; flex:1 1 0; font-weight:700; color:var(--ds-ink); font-size:15px; overflow-wrap:anywhere; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-b]{ order:1; margin-left:auto; flex:0 0 auto; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row::after{ content:""; order:1; flex:1 0 100%; height:0; }   /* quebra: título e selo na 1ª linha, detalhes na 2ª */
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-label]{ order:2; flex:0 1 auto; font-size:13.5px; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-label]::before{ content:attr(data-label) ": "; color:var(--ds-muted); font-size:12px; margin-right:4px; white-space:nowrap; }
+  .ds-table:is(.ds-m-lista,[data-m-lista]) .ds-dt-row > span[data-quebra]{ flex:1 1 100%; }
+  .ds-table[data-m-lista] [style*="min-width"]{ min-width:0 !important; }
+  .ds-table[data-m-lista] .ds-fx-scroll{ overflow:visible; }
+  .ds-table[data-m-lista] .ds-dt-row:not(.ds-h) > span[data-acoes]{ flex:1 1 100%; order:3; gap:8px; flex-wrap:wrap; }
+
+  /* Barra de filtros recolhível (marcada por tabelaLista.ts): só a pesquisa + "Mais filtros" */
+  .ds-toolbar[data-m-filtros]{ display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; }
+  .ds-toolbar[data-m-filtros]:not([data-m-aberto]) > :not(:first-child){ display:none; }
+  .ds-toolbar[data-m-filtros] > .ds-field{ flex:1 1 calc(50% - 8px) !important; width:auto !important; min-width:0 !important; }
+  .ds-toolbar[data-m-filtros] > .ds-field.ds-grow{ flex:1 1 100% !important; }
+  .ds-toolbar[data-m-filtros] > .ds-sp{ display:none; }
+  .ds-toolbar[data-m-filtros] > .ds-btn{ flex:1 1 auto; }
+  .ds-toolbar[data-m-filtros]::after{ content:"Mais filtros"; order:99; flex:1 1 100%; display:flex; align-items:center; justify-content:center; min-height:40px; border:1px dashed var(--ds-line); border-radius:var(--ds-radius-sm); color:var(--ds-teal-ink); font-weight:600; font-size:13.5px; cursor:pointer; }
+  .ds-toolbar[data-m-filtros][data-m-aberto]::after{ content:"Ocultar filtros"; }
+
+  /* telas de altura fixa (.ds-fx): no celular seguem o fluxo normal e a barra de ações gruda embaixo */
+  .ds-fx{ height:auto; min-height:0; }
+  .ds-fx > .ds-fx{ height:auto; }
+  .ds-fx-tab .ds-fx-scroll{ overflow:visible; }
+  .ds-fx-tab .ds-colh{ position:static; }
+  .ds-fx-tab > .ds-actbar, .ds-fx > .ds-actbar{ position:sticky; bottom:0; z-index:6; }
+  .ds-fx > .ds-fx .ds-actbar{ padding-right:12px; }
+
+  /* (a2) Tabela HTML dos setores (table.tnv-grid): o mesmo cartão, lendo o cabeçalho (<th>) */
+  table.tnv-grid[data-m-lista]{ display:block; width:100% !important; min-width:0 !important; table-layout:auto; }
+  table.tnv-grid[data-m-lista] colgroup, table.tnv-grid[data-m-lista] thead{ display:none; }
+  table.tnv-grid[data-m-lista] tbody{ display:block; }
+  table.tnv-grid[data-m-lista] tbody tr{ display:flex; flex-wrap:wrap; align-items:center; gap:3px 12px; padding:10px 12px 10px 14px; border-bottom:1px solid var(--ds-rowline); min-height:56px; height:auto; }
+  table.tnv-grid[data-m-lista] tbody tr::after{ content:""; order:1; flex:1 0 100%; height:0; }
+  table.tnv-grid[data-m-lista] tbody td{ display:inline-flex; align-items:center; border:0 !important; height:auto !important; padding:0 !important; width:auto !important; max-width:100%; overflow:visible !important; white-space:normal !important; text-overflow:clip !important; font-size:13.5px; }
+  table.tnv-grid[data-m-lista] tbody td[data-t]{ order:0; flex:1 1 0; font-size:15px; font-weight:700; overflow-wrap:anywhere; }
+  table.tnv-grid[data-m-lista] tbody td[data-b]{ order:1; margin-left:auto; flex:0 0 auto; }
+  table.tnv-grid[data-m-lista] tbody td[data-label]{ order:2; }
+  table.tnv-grid[data-m-lista] tbody td[data-label]::before{ content:attr(data-label) ": "; color:var(--ds-muted); font-size:12px; margin-right:4px; white-space:nowrap; }
+  table.tnv-grid[data-m-lista] tbody td[data-acoes]{ order:3; flex:1 1 100%; gap:8px; flex-wrap:wrap; }
+  table.tnv-grid[data-m-lista] tbody td[colspan]{ display:block; flex:1 1 100%; width:100% !important; padding:6px 0 !important; }
+  table.tnv-grid[data-m-lista] tbody tr:has(> td[colspan])::after{ display:none; }
+
+  /* Telas dos setores (tnv-*: Tecelagem, Passadoria, Todos os pedidos, Expedição, Transporte…) */
+  .tnv-faixa{ min-height:46px; height:auto; padding:0 12px; }
+  .tnv-tools{ display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px; }
+  .tnv-tools .tnv-search{ flex:1 1 100%; min-width:0; max-width:none; }
+  .tnv-search input{ height:44px; font-size:16px; }
+  .tnv-tools .tnv-tbtn{ flex:1 1 calc(50% - 8px); min-height:44px; justify-content:center; font-size:14px; }
+  .tnv-tools .tnv-fsp{ display:none; }
+  .tnv-dtabs-wrap{ padding:8px 12px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .tnv-dtabs-wrap::-webkit-scrollbar{ display:none; }
+  .tnv-dtabs, .tnv-dtabs.cmp{ flex-wrap:nowrap; width:max-content; }
+  .tnv-dtabs.cmp .tnv-dtab, .tnv-dtab{ flex:0 0 auto; min-height:40px; }
+  .tnv-foot{ flex-wrap:wrap; gap:4px 14px; padding-bottom:calc(8px + 0px); }
+  .tnv-foot .sp{ display:none; }
+
+  /* faixas de abas de outras telas (Acessos, Kanban do Atendimento): rolam só por dentro */
+  .acx-abas, .fx-colnav{ overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; max-width:100%; }
+  .acx-abas::-webkit-scrollbar, .fx-colnav::-webkit-scrollbar{ display:none; }
+  .acx-aba{ flex:0 0 auto; min-height:44px; white-space:nowrap; }
+  .acx-tab{ max-width:100%; max-height:none; }
+
+  /* (b) Tabela do DS SEM adaptação: rola só por dentro dela, nunca a página */
+  .ds-table:not(.ds-m-lista):not([data-m-lista]){ overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .ds-table:not(.ds-m-lista):not([data-m-lista]) > .ds-dt-row{ min-width:max-content; }
+  .ds-win-body table, .ds-itab{ max-width:100%; }
+  .ds-win-body .ds-itab{ display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+
+  /* ───────── 5. JANELAS EM TELA CHEIA (título fixo · rolagem própria · rodapé fixo · teclado) ───────── */
+  .ds-win, .ds-pj, .ds-pw.ds-pw-lg, .ds-pw.ec-win, .ds-pw.ev-win, .ds-pw.bl-win, .ds-enc{
+    position:fixed !important; left:0 !important; right:0 !important; top:var(--vvt,0px) !important; bottom:auto !important;
+    width:100% !important; max-width:none !important; height:var(--vvh,100dvh) !important; max-height:none !important;
+    margin:0 !important; border:0 !important; border-radius:0 !important; transform:none !important; box-shadow:none;
+    display:flex; flex-direction:column; z-index:200;
+  }
+  /* janelas do cadastro (rj-*), dos setores (tnv-win) e modais antigos (modal-card): mesma regra */
+  .rj-bg, .modal-bg{ padding:0 !important; z-index:200; place-items:stretch; align-items:stretch; }
+  .rj, .tnv-win, .modal-card{
+    position:fixed !important; left:0 !important; right:0 !important; top:var(--vvt,0px) !important; bottom:auto !important;
+    width:100% !important; max-width:none !important; height:var(--vvh,100dvh) !important; max-height:none !important;
+    margin:0 !important; border:0 !important; border-radius:0 !important; transform:none !important; box-shadow:none;
+    display:flex; flex-direction:column; z-index:200; box-sizing:border-box;
+  }
+  .modal-card{ overflow-y:auto; overflow-x:hidden; padding:0; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  .modal-card > .modal-hd{ position:sticky; top:0; z-index:3; padding-top:calc(14px + var(--m-top)); }
+  .modal-card > .modal-bd{ flex:1 1 auto; padding-left:calc(14px + var(--m-esq)); padding-right:calc(14px + var(--m-dir)); }
+  .modal-card > .modal-ft{ position:sticky; bottom:0; z-index:3; background:#fff; border-top:1px solid var(--line); flex-wrap:wrap; gap:8px; padding:10px 12px calc(10px + var(--m-bot)); }
+  .modal-card > .modal-ft .btn, .modal-card > .modal-ft button{ min-height:44px; }
+  .modal-x{ width:44px; height:44px; font-size:16px; }
+  .rj-h{ height:auto; min-height:48px; padding:var(--m-top) calc(10px + var(--m-dir)) 0 calc(14px + var(--m-esq)); flex:0 0 auto; }
+  .rj-h button{ height:40px; min-width:44px; }
+  .rj-b{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:12px calc(12px + var(--m-dir)) 12px calc(12px + var(--m-esq)); }
+  .rj-f{ flex:0 0 auto; flex-wrap:wrap; gap:8px; padding:10px calc(12px + var(--m-dir)) calc(10px + var(--m-bot)) calc(12px + var(--m-esq)); }
+  .rj-f .sp{ flex:1 0 100%; height:0; }
+  .rj-f > .rj-btn, .rj-f > button{ flex:1 1 auto; }
+  .rj-btn{ min-height:44px; font-size:14px; }
+  .rj-c input, .rj-c select{ height:44px; font-size:16px; } .rj-c textarea{ font-size:16px; }
+  .rj-g, .rj-g.c2{ grid-template-columns:minmax(0,1fr); } .rj-g .s2, .rj-g .s3{ grid-column:auto; }
+  .rj-b .rj-tb{ display:block; overflow-x:auto; max-width:100%; }
+  .tnv-win-t{ height:auto; min-height:48px; padding-top:var(--m-top); cursor:default; flex:0 0 auto; }
+  /* com uma janela em tela cheia aberta, o botão do chat sai de cima do rodapé dela */
+  body:has(.ds-win, .ds-pw, .ds-pj, .rj-bg, .modal-bg, .tnv-win, .ds-enc) .chatfab{ display:none !important; }
+  .ds-win-t, .ds-pw-t{ height:auto; min-height:48px; box-sizing:border-box; padding-top:var(--m-top); padding-left:calc(14px + var(--m-esq)); padding-right:calc(6px + var(--m-dir)); flex:0 0 auto; cursor:default; }
+  .ds-win-t .ds-tt{ font-size:15.5px; }
+  .ds-win-t .ds-wc, .ds-pw-x{ width:44px; height:44px; }
+  .ds-win-t .ds-wc[title="Maximizar"], .ds-win-t .ds-wc[title="Restaurar"]{ display:none; }
+  .ds-win-body, .ds-pw-b, .ds-pw-lg .ds-pw-b{ flex:1 1 0; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:12px calc(12px + var(--m-dir)) 12px calc(12px + var(--m-esq)); }
+  .ds-win-foot, .ds-pw .ds-df, .ds-pw-lg .ds-df{
+    flex:0 0 auto; flex-wrap:wrap; gap:8px; padding:10px calc(12px + var(--m-dir)) calc(10px + var(--m-bot)) calc(12px + var(--m-esq));
+  }
+  .ds-win-foot .ds-sp{ flex:1 0 100%; height:0; }
+  .ds-win-foot > .ds-btn, .ds-pw .ds-df > .ds-btn{ flex:1 1 auto; }
+  .ds-win-foot > .ds-pri, .ds-pw .ds-df > .ds-pri{ flex:2 1 40%; }
+  .ds-win-foot .rp-tt{ font-size:12.5px; }
+  /* teclado aberto: o rodapé fica colado ao teclado, sem a área de segurança de baixo */
+  html.ds-teclado .ds-win-foot, html.ds-teclado .ds-pw .ds-df{ padding-bottom:10px; }
+  .ds-steps{ padding:8px 12px; gap:4px; flex-wrap:nowrap; overflow-x:auto; flex:0 0 auto; }
+  .ds-step{ white-space:nowrap; font-size:12.5px; }
+  .ds-win-tabs{ flex:0 0 auto; }
+  /* Reposição / Estoque: a área de 3 painéis (modelos · grade · resumo) vira UMA coluna que rola; a grade rola só por dentro */
+  .rp-op.rp-fill, .rp-op.rp-est{ display:flex; flex-direction:column; height:auto; min-height:0; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; border:0; border-radius:0; }
+  .rp-op > .rp-col{ flex:0 0 auto; min-width:0; }
+  .rp-col.mid{ border:0; border-top:1px solid var(--ds-line); border-bottom:1px solid var(--ds-line); }
+  .rp-op > .rp-col > .rp-body{ overflow:auto; max-height:none; }
+  .rp-op > .rp-col:first-child > .rp-body{ max-height:210px; }
+  .rp-op > .rp-col.mid > .rp-body{ max-height:none; overflow-x:auto; overflow-y:visible; -webkit-overflow-scrolling:touch; }
+  .rp-est > .rp-col:last-child{ display:flex; }
+  .rp-ch{ position:sticky; top:0; z-index:3; }
+  .rp-lf{ padding:8px 12px; }
+  .rp-lf select, .rp-lf input{ height:42px; font-size:16px; }
+  .rp-mrow{ height:44px; font-size:14.5px; }
+  .rp-grid td.cor{ position:sticky; left:0; z-index:1; background:#fff; box-shadow:1px 0 0 var(--ds-line); }
+  .rp-grid thead th.corh{ min-width:104px; position:sticky; left:0; z-index:4; }
+  .rp-grid td.cell input{ width:58px; height:40px; font-size:16px; }
+  .rp-si{ padding:8px 0; } .rp-si input{ width:64px; height:40px; font-size:16px; } .rp-si .rx{ min-width:40px; min-height:40px; font-size:16px; }
+  .rp-bip input{ width:100%; height:44px; font-size:16px; }
+  .rp-bip{ padding:8px 12px; }
+
+  /* Criar reposição (tela antiga rpx-*): título, abas e botão de modo empilhados, ocupando a largura */
+  .app .rpx-top{ flex-wrap:wrap; gap:8px; padding:10px 12px; }
+  .app .rpx-title{ flex:1 1 100%; font-size:20px; font-weight:700; }
+  .app .rpx-tabs{ flex:1 1 100%; gap:6px; }
+  .app .rpx-tab{ flex:1 1 0; min-height:44px; font-size:13.5px; }
+  .app .rpx-top > button, .app .rpx-top > .rpx-mode{ flex:1 1 100%; min-height:44px; justify-content:center; white-space:normal !important; text-align:center; }
+  .app .rpx-inp, .app .rpx-qi{ font-size:16px; min-height:42px; }
+  .app .rpx-qi{ width:76px; }
+  .app .rpx-stp, .app .rpx-rm{ min-width:40px; min-height:40px; }
+  .app .rpx-prow{ min-height:44px; }
+  .app .rpx-plist, .app .rpx-items{ max-height:none; }
+  .app .rpx-plist{ max-height:34vh; }
+  .app .rpx-tblwrap{ max-height:none; }
+
+  /* caixa de aviso/confirmação (alert/confirm do sistema): continua pequena, botões grandes */
+  .ds-dlg-bg{ padding:16px calc(14px + var(--m-dir)) 16px calc(14px + var(--m-esq)); }
+  .ds-dlg{ width:100%; max-width:440px; }
+  .ds-dlg .ds-db{ padding-left:18px; }
+  .ds-dlg .ds-df{ flex-wrap:wrap; }
+  .ds-dlg .ds-df > .ds-btn{ flex:1 1 auto; }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Quadro, type QuadroCfg, type ColCfg } from "../components/Quadro";
 import { api } from "../api";
+import { lerCache, gravarCache } from "../cacheTela";
 
 // Revisão é organizada por REVISADORA: cada coluna é uma revisadora interna
 // (Cadastros › Operadores, setor Revisão). Operadores de "Todos os setores" não
@@ -31,13 +32,13 @@ const BASE: Omit<QuadroCfg, "colunas"> = {
 };
 
 export function Revisao() {
-  const [revisadoras, setRevisadoras] = useState<string[]>([]);
+  const [revisadoras, setRevisadoras] = useState<string[]>(() => lerCache<string[]>("pessoas:revisao") ?? []);
 
   useEffect(() => {
     // Só operadores do setor EXATO "revisao" (exclui os de "Todos os setores").
     api
-      .listarOperadores("revisao")
-      .then((l) => setRevisadoras(l.filter((o) => (o.setor || "") === "revisao").map((o) => o.nome)))
+      .listarOperadores("revisao", true)
+      .then((l) => { const n = l.filter((o) => (o.setor || "") === "revisao").map((o) => o.nome); setRevisadoras(n); gravarCache("pessoas:revisao", n); })
       .catch(() => {});
   }, []);
 

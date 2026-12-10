@@ -1,0 +1,3 @@
+pecas: C9030-001|ED9001-P|CACAU|90X200 ; C9030-003|ED1058-P|CACAU|120×180
+ambiguo: 200 {"status":"ambiguo","opcoes":[{"codigo":"C9030-001","cor":"BROW","tamanho":"50×50"},{"codigo":"C9030-003","cor":"ROMENIA","tamanho":"90×200"}],"dica":"O código MA9999-2 serve para mais de uma linha pendente deste pedido: BROW 50×50 (C9030-001); ROMENIA 90×200 (C9030-003). Nada foi marcado. Bipe o código único da linha (entre parênteses) ou a etiqueta BT da peça.","codigo":"MA9999-2","total":2,"bipados":0,"completo":f
+escolhida C9030-003 -> ok 1/2

@@ -1,8 +1,10 @@
+import { FUNCOES_REPOSICAO } from "../permissoes";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
 import { historico } from "../historico";
-import { getUser, setUser, pode, podeAlgum, podeFuncao, getToken } from "../auth";
+import { getUser, setUser, pode, podeAlgum, podeFuncao, funcaoMarcada, podeConferirLoja, getToken } from "../auth";
 import { api, type MaterialCategoriaDef } from "../api";
 import { pushSuportado, pushAtivo, ativarPush, desativarPush } from "../push";
 import { Icon } from "./Icon";
@@ -11,7 +13,8 @@ import { DemoMode } from "./DemoMode";
 import { isDemo, setDemo } from "../demo";
 import { PcpNovoPedidoPopup } from "./PcpNovoPedidoPopup";
 import { CrmPedidoPopup } from "./CrmPedidoPopup";
-import { ChatWidget } from "./ChatWidget";
+import { ChatWidget } from "./ChatWidget";import { dialog } from "../ds/dialog";
+
 
 // Ícones de chrome do cabeçalho (monocromáticos, estilo Lucide, herdam a cor via currentColor).
 const HICONS: Record<string, string> = {
@@ -76,15 +79,28 @@ function AvisoNovaVersao() {
         if (vivo && novo && novo !== hashCarregado) {
           // Ao VOLTAR pra aba (entre tarefas) atualiza sozinho — não interrompe quem está digitando.
           // Na checagem periódica, só mostra o aviso pra a pessoa decidir a hora.
-          if (autoSeVoltouAba) forcarAtualizar(); else setNova(true);
+          // Janela ESCONDIDA (ninguém olhando, aba em segundo plano, app minimizado) também atualiza sozinha:
+          // assim nenhum computador fica com tela antiga esperando alguém clicar no aviso.
+          if (autoSeVoltouAba || document.hidden) forcarAtualizar(); else setNova(true);
         }
       } catch { /* offline / rede — ignora, tenta de novo depois */ }
     };
     const t = setInterval(() => checar(false), 60000);
     const onFoco = () => checar(true);
+    // Voltar para a aba/janela por QUALQUER caminho (foco, aba visível, app restaurado, volta do repouso/rede).
+    // Dentro do aplicativo de Windows o sistema roda num quadro interno e o evento "focus" nem sempre chega;
+    // "visibilitychange" e "pageshow" cobrem esse caso.
+    const onVisivel = () => { if (!document.hidden) checar(true); };
     window.addEventListener("focus", onFoco);
+    window.addEventListener("pageshow", onFoco);
+    window.addEventListener("online", onFoco);
+    document.addEventListener("visibilitychange", onVisivel);
     checar(false);
-    return () => { vivo = false; clearInterval(t); window.removeEventListener("focus", onFoco); };
+    return () => {
+      vivo = false; clearInterval(t);
+      window.removeEventListener("focus", onFoco); window.removeEventListener("pageshow", onFoco); window.removeEventListener("online", onFoco);
+      document.removeEventListener("visibilitychange", onVisivel);
+    };
   }, []);
   async function atualizar() {
     // Limpa service worker/caches (PWA) pra garantir que vem o arquivo NOVO, não o do cache.
@@ -122,7 +138,7 @@ function SinoPush() {
       } else {
         const r = await ativarPush();
         if (r.ok) setAtivo(true);
-        else alert(r.erro || "Não foi possível ativar os avisos.");
+        else dialog.alerta(r.erro || "Não foi possível ativar os avisos.");
       }
     } finally {
       setOcupado(false);
@@ -153,10 +169,10 @@ function UndoRedo() {
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
         e.preventDefault();
-        historico.desfazer().catch((err) => alert((err as Error).message));
+        historico.desfazer().catch((err) => dialog.alerta((err as Error).message));
       } else if ((key === "z" && e.shiftKey) || key === "y") {
         e.preventDefault();
-        historico.refazer().catch((err) => alert((err as Error).message));
+        historico.refazer().catch((err) => dialog.alerta((err as Error).message));
       }
     }
     window.addEventListener("keydown", k);
@@ -168,7 +184,7 @@ function UndoRedo() {
         className="ur-btn ur-ico"
         disabled={!historico.podeDesfazer()}
         title={historico.podeDesfazer() ? `Desfazer ${historico.rotuloDesfazer()} (Ctrl+Z)` : "Nada para desfazer"}
-        onClick={() => historico.desfazer().catch((e) => alert((e as Error).message))}
+        onClick={() => historico.desfazer().catch((e) => dialog.alerta((e as Error).message))}
       >
         ↶
       </button>
@@ -176,7 +192,7 @@ function UndoRedo() {
         className="ur-btn ur-ico"
         disabled={!historico.podeRefazer()}
         title={historico.podeRefazer() ? `Refazer ${historico.rotuloRefazer()} (Ctrl+Y)` : "Nada para refazer"}
-        onClick={() => historico.refazer().catch((e) => alert((e as Error).message))}
+        onClick={() => historico.refazer().catch((e) => dialog.alerta((e as Error).message))}
       >
         ↷
       </button>
@@ -187,7 +203,7 @@ function UndoRedo() {
 // Item do menu. `page` = permissão da tela (se ausente e sem `soon`, é livre).
 // `soon` = página ainda não existe → aparece só para admin, desabilitada (sem 404).
 // `admin` = link REAL visível só para o dono (admin). Diferente de `soon` (que aparece desabilitado).
-interface MenuItem { to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean }
+interface MenuItem { anyFunc?: string[]; to?: string; icon: string; label: string; page?: string; pages?: string[]; func?: string; orFunc?: string; orFuncMarcada?: string[]; orAdmin?: boolean; soon?: boolean; admin?: boolean; ext?: boolean; children?: MenuItem[]; dyn?: string; acc?: boolean; conferir?: boolean; orConferir?: boolean }
 interface MenuGrupo { id: string; icon: string; label: string; itens: MenuItem[] }
 
 // Menu em grupos sanfonados. Itens existentes apontam para rotas reais (alguns
@@ -199,7 +215,6 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/navegador-crm", icon: "🌐", label: "Navegador CRM", page: "atendimento" },
       { to: "/painel-atendimento", icon: "📊", label: "Painel do Gestor", page: "atendimento-gestor" },
       { to: "/clientes", icon: "👥", label: "Clientes", page: "comercial" },
-      { to: "/catalogo", icon: "🛍️", label: "Catálogo de produtos", pages: ["catalogo", "atendimento"] },
       { to: "/lojas-parceiras", icon: "🏬", label: "Lojas Parceiras", page: "comercial" },
       { to: "/treinar-bia", icon: "🎓", label: "Treinar a Big (IA)", page: "treinar-ia" },
       { to: "/setores-atendimento", icon: "🏢", label: "Setores do Atendimento", page: "atendimento-gestor" },
@@ -211,14 +226,14 @@ const GRUPOS: MenuGrupo[] = [
     // "comercial" OU "representantes" (marcar na tela Acessos). Não é só do dono.
     id: "comercial", icon: "💼", label: "Comercial", itens: [
       { to: "/cadastros-loja", icon: "🆕", label: "Cadastros da Loja", pages: ["comercial", "representantes"] },
-      { to: "https://pedidos.bigtricot.com.br", icon: "🏪", label: "Abrir a loja (catálogo)", ext: true, pages: ["comercial", "representantes"] },
       { to: "/comercial", icon: "👤", label: "Representantes", pages: ["representantes", "comercial"] },
+      { to: "/catalogo-interno", icon: "🛍", label: "Catálogo Interno (montar pedido)", page: "pedidos" },
+      { to: "/gestao-catalogos", icon: "📚", label: "Gestão de Catálogos", admin: true },
       { to: "https://vendas.bigtricot.com.br", icon: "🪪", label: "Abrir área do representante", ext: true, pages: ["representantes", "comercial"] },
     ],
   },
   {
     id: "producao", icon: "🏭", label: "Produção", itens: [
-      { to: "/todos-pedidos", icon: "📋", label: "Pedidos", page: "todos-pedidos" },
       { to: "/estoque", icon: "⚡", label: "Separação Pronta Entrega", page: "estoque" },
       { to: "/producao", icon: "🧶", label: "Tecelagem", page: "producao" },
       { to: "/passadoria", icon: "🔥", label: "Passadoria", page: "passadoria" },
@@ -228,48 +243,56 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/expedicao", icon: "📮", label: "Expedição", page: "expedicao" },
       { to: "/fiscal", icon: "🧾", label: "Fiscal", page: "fiscal" },
       { to: "/transporte", icon: "🚚", label: "Transporte", page: "transporte" },
+      { to: "/todos-pedidos", icon: "📋", label: "Todos os Pedidos", page: "todos-pedidos" },
     ],
   },
   {
     id: "estoque", icon: "📊", label: "Estoque", itens: [
-      // Fios + insumos (matéria prima) foram movidos para o PCP › Estoque de matéria prima.
+      // Reorganização do menu (etapa 1): só muda o AGRUPAMENTO; rotas, ícones e permissões de cada item são os mesmos.
       { to: "/estoque-visao", icon: "📊", label: "Visão do Estoque", page: "pedidos" },
-      { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
-      { to: "/estoque-reposicao", icon: "📦", label: "Estoque & Reposição", page: "pedidos" },
-      { to: "/reposicao", icon: "🧶", label: "Reposição (novo)", func: "estoque.criar_reposicao" },
-      { to: "/criar-reposicao", icon: "➕", label: "Criar reposição", func: "estoque.criar_reposicao" },
       { to: "/estoque-syntech", icon: "🔎", label: "Estoque do Syntech", page: "pedidos" },
-      { to: "/precisa-produzir", icon: "🏭", label: "Precisa Produzir", page: "pedidos" },
+      { to: "/estoque-inventario", icon: "🔢", label: "Inventário", page: "pedidos" },
       // "Preparar Entrada" virou a cola embutida DENTRO da Separação Pronta Entrega (Produção),
       // onde o estoquista dá a entrada. A rota /preparar-entrada ainda existe (acesso direto).
-      { to: "/estoque-baixa", icon: "📉", label: "Baixa de Estoque", page: "pedidos" },
-      { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
-      { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
+      // REPOSIÇÃO UNIFICADA: uma entrada só, com abas (Acompanhar · Necessidade e mínimos · Criar · Precisa produzir).
+      // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram do menu).
+      { to: "/reposicao", icon: "📦", label: "Reposição", anyFunc: FUNCOES_REPOSICAO },
+      // MATÉRIA-PRIMA (antes dentro do PCP): fios + materiais + entrada/saída.
+      // MATÉRIA-PRIMA UNIFICADA: uma entrada só, com abas (Estoque de fios · Entrada/Saída · Materiais e compras).
+      // Cada aba respeita a permissão da tela antiga; as rotas antigas continuam existindo (só saíram deste menu).
+      { to: "/materia-prima", icon: "🧱", label: "Matéria-prima", pages: ["estoque", "cadastros"] },
+      // RESERVAS DE ESTOQUE: consulta (só leitura) de quem segura cada peça — só Master.
+      { to: "/reservas-estoque", icon: "🔒", label: "Reservas de estoque", admin: true },
+    ],
+  },
+  {
+    // PRODUTOS — Central de Produtos (uma linha por modelo) + os cadastros ATUAIS, que continuam no menu
+    // até a Central estar completa e validada (só então cada um sai do menu).
+    id: "produtos", icon: "📦", label: "Produtos", itens: [
+      { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
+      {
+        icon: "🗂️", label: "Cadastros atuais", children: [
+          { to: "/cadastros?aba=produtos", icon: "📦", label: "Cadastro de Produtos", page: "cadastros" },
+          { to: "/cadastros?aba=tamanhos", icon: "📏", label: "Cadastro de Tamanhos", page: "cadastros" },
+          { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
+          { to: "/ficha-programa", icon: "📐", label: "Ficha Técnica de Programa", page: "producao" },
+          { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
+        ],
+      },
     ],
   },
   {
     id: "pcp", icon: "📋", label: "PCP", itens: [
-      { to: "/pedidos/novo", icon: "➕", label: "Criar pedido", page: "pedidos" },
-      { to: "/pcp", icon: "📦", label: "Pedidos", page: "pedidos" },
-      { to: "/pedidos-erp", icon: "🔗", label: "Pedidos Syntech", page: "pedidos" },
+      // PEDIDOS direto na lista do PCP (pedido do André; sem a tela de abas), na ordem do fluxo. Mesmas telas e permissões.
+      { to: "/pedidos-erp", icon: "📋", label: "Central de Pedidos e Produção", page: "pedidos", orConferir: true },
+      // "Criar pedido" saiu do menu (André: não vamos mais usar). A rota continua existindo; nada foi apagado.
+      { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
-      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao" },
+      { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao", orFuncMarcada: ["pedido.etiquetas", "expedicao.etiquetas"] },
       { to: "/ordens-compra", icon: "📝", label: "Ordens de compra", func: "compras.ordem" },
-      // ESTOQUE DE MATÉRIA PRIMA dentro do PCP: fios + insumos (materiais) + atalho de cadastro.
-      {
-        icon: "🧱", label: "Estoque de matéria prima", page: "estoque", children: [
-          { to: "/fio-por-cor", icon: "🧵", label: "Estoque de fios", page: "estoque" },
-          // Tela dedicada de movimentação: botões Entrada (verde) / Saída (vermelho) por item + QR.
-          { to: "/estoque-materiais", icon: "📦", label: "Entrada / Saída de materiais", page: "estoque" },
-          // Materiais = tela única (estoque + cadastro). Submenu dinâmico: Fios + insumos + Compras.
-          { to: "/cadastros?aba=materiais", icon: "🧷", label: "Materiais (estoque + cadastro)", page: "cadastros", dyn: "materiais", children: [] },
-        ],
-      },
-      // CADASTROS dentro do PCP — submenu com um "Cadastro de ..." por tipo.
+      // CADASTROS que continuam no PCP: materiais e fornecedores.
       {
         icon: "🗂️", label: "Cadastros", page: "cadastros", children: [
-          { to: "/cadastros?aba=produtos", icon: "📦", label: "Cadastro de Produtos", page: "cadastros" },
-          { to: "/cadastros?aba=tamanhos", icon: "📏", label: "Cadastro de Tamanhos", page: "cadastros" },
           // Materiais: submenu dinâmico (Fios + insumos cadastrados + Compras).
           { icon: "🧷", label: "Cadastro de Materiais", page: "cadastros", dyn: "materiais", children: [] },
           { to: "/cadastros?aba=fornecedores", icon: "🚛", label: "Cadastro de Fornecedores", page: "cadastros" },
@@ -283,13 +306,9 @@ const GRUPOS: MenuGrupo[] = [
     // A equipe NÃO vê nem acessa. Controle de quem é admin = tela "Acessos".
     id: "gestao", icon: "🗝️", label: "Gestão", itens: [
       { icon: "📊", label: "Painéis e vendas", acc: true, children: [
+        { to: "/simulador-loja-tela", icon: "📱", label: "Simulador celular e tablet", admin: true },
         { to: "/dashboard", icon: "📺", label: "Painel Geral", admin: true },
         { to: "/relatorio-vendas", icon: "🏆", label: "Vendas (o que vende mais)", admin: true },
-      ] },
-      { icon: "🛍️", label: "Loja e catálogo", acc: true, children: [
-        { to: "/loja-pedidos", icon: "🛒", label: "Pedidos da Loja (B2B)", admin: true },
-        { to: "/config-loja", icon: "🖼️", label: "Configurar catálogo (banner, vídeos)", admin: true },
-        { to: "/imagens-loja", icon: "🎨", label: "Imagens (fotos de cor e produto)", admin: true },
       ] },
       { icon: "🎛️", label: "Controle", acc: true, children: [
         { to: "/reservas-protegidas", icon: "🔒", label: "Reservas protegidas", admin: true },
@@ -298,28 +317,22 @@ const GRUPOS: MenuGrupo[] = [
       ] },
       { icon: "📈", label: "Relatórios", acc: true, children: [
         { to: "/relatorio-producao", icon: "🏭", label: "Relatório de Produção", admin: true },
-        { icon: "⏰", label: "Relatório de Atrasos", soon: true },
-        { icon: "🔍", label: "Relatório de Revisão", soon: true },
-        { icon: "🪡", label: "Relatório de Costureiras", soon: true },
         { to: "/relatorio-estoque", icon: "📦", label: "Relatório de Estoque", admin: true },
       ] },
       { icon: "🧵", label: "Técnico", acc: true, children: [
-        { to: "/ficha-programa", icon: "📐", label: "Ficha Técnica de Programa", page: "producao" },
         { to: "/auditoria-catalogo", icon: "🔎", label: "Auditoria do catálogo (Syntech)", admin: true },
         { to: "/diag-syntech", icon: "🔧", label: "Diagnóstico do Syntech (estoque)", admin: true },
       ] },
       { icon: "🔐", label: "Acessos", acc: true, children: [
         { to: "/acessos", icon: "🔐", label: "Usuários e acessos", admin: true },
+        { to: "/ia-acessos", icon: "🤖", label: "Usuário IA", admin: true },
+        { to: "/acessos-loja", icon: "🔑", label: "Acessos das lojas", admin: true },
       ] },
     ],
   },
   {
     id: "config", icon: "⚙️", label: "Configurações", itens: [
       { to: "/config-pausas", icon: "⏸️", label: "Motivos de pausa", admin: true },
-      { icon: "🎛️", label: "Parâmetros", soon: true },
-      { icon: "💤", label: "Proteção de Tela", soon: true },
-      { icon: "🔌", label: "Integrações", soon: true },
-      { icon: "🕑", label: "Histórico do Sistema", soon: true },
     ],
   },
 ];
@@ -335,7 +348,13 @@ const TVS = [
 // apenas para admin — desabilitado, sem 404.
 function itemVisivel(u: ReturnType<typeof getUser>, it: MenuItem): boolean {
   if (it.soon) return !!u?.admin;
+  if (it.anyFunc) return it.anyFunc.some((k) => podeFuncao(u, k)); // vê se tiver QUALQUER função da lista
   if (it.admin) return !!u?.admin;          // só o dono vê (menu Gestão)
+  if (it.conferir) return podeConferirLoja(u); // administrador ou função marcada no Acessos
+  if (it.orConferir) return pode(u, it.page || "") || podeConferirLoja(u); // vê quem tem a tela OU confere pedidos do catálogo
+  if (it.orAdmin && u?.admin) return true;
+  if (it.page && it.orFuncMarcada) return pode(u, it.page) || it.orFuncMarcada.some((k) => funcaoMarcada(u, k)); // a tela OU a função marcada
+  if (it.page && it.orFunc) return pode(u, it.page) || podeFuncao(u, it.orFunc); // vê se tem a tela OU a função
   if (it.func) return podeFuncao(u, it.func); // tela liberada por FUNÇÃO (ex.: ordem de compra)
   if (it.pages) return podeAlgum(u, it.pages); // tela liberada por QUALQUER UMA de várias permissões
   if (it.page) return pode(u, it.page);
@@ -415,7 +434,18 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
         .map((it) => (it.children ? { ...it, children: it.children.filter((ch) => itemVisivel(u, ch)) } : it))
         .filter((it) => (it.children ? it.children.length > 0 : itemVisivel(u, it)));
     } else {
-      itens = itens.filter((it) => itemVisivel(u, it));
+      // Submenus (qualquer nível): cada FILHO só aparece para quem tem a permissão DELE; o submenu some se ficar vazio
+      // e, se o próprio submenu tem regra (page/func/admin), ela também vale. Nunca amplia o acesso de ninguém.
+      const visivelArvore = (it: MenuItem): MenuItem | null => {
+        if (it.children && it.children.length) {
+          const ch = it.children.map(visivelArvore).filter((x): x is MenuItem => !!x);
+          if (!ch.length) return null;
+          if ((it.page || it.pages || it.func || it.admin || it.conferir) && !itemVisivel(u, it)) return null;
+          return { ...it, children: ch };
+        }
+        return itemVisivel(u, it) ? it : null;
+      };
+      itens = itens.map(visivelArvore).filter((x): x is MenuItem => !!x);
     }
     return { ...g, itens };
   }).filter((g) => g.itens.length);
@@ -493,7 +523,7 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
 
   return (
     <nav className={"topnav" + (mobileOpen ? " open" : "")}>
-      <button className="topnav-burger" onClick={() => setMobileOpen(true)} title="Menu" aria-label="Abrir menu"><span className="tn-burger-ic">☰</span><span className="tn-burger-lbl">Menu</span></button>
+      <button className="topnav-burger" onClick={() => setMobileOpen(true)} title="Menu" aria-label="Abrir menu"><span className="tn-burger-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></span><span className="tn-burger-lbl">Menu</span></button>
       {mobileOpen && <div className="topnav-backdrop" onClick={() => setMobileOpen(false)} />}
       <div className="topnav-groups" onClick={(e) => { const t = e.target as HTMLElement; if (t.closest(".topnav-dd-i") && !t.closest(".disabled")) setMobileOpen(false); }}>
         <div className="topnav-drawer-head">
@@ -652,7 +682,12 @@ function TvMenu({ tvs }: { tvs: typeof TVS }) {
 // Bloquear tela, Atualizar, Instalar app. Reúne o que antes ficava solto na barra do topo.
 function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: { ssMin: number; mudarSs: (v: number) => void; lockMin: number; mudarLock: (v: number) => void; onTestarLock: () => void }) {
   const [open, setOpen] = useState(false);
-  const [edit, setEdit] = useState<"" | "ss" | "lock">("");
+  const [edit, setEdit] = useState<"" | "ss" | "lock" | "inat">("");
+  const ehAdmin = !!getUser()?.admin;
+  const [manter, setManter] = useState<boolean>(() => { try { return localStorage.getItem("bt_manter_conectado") === "1"; } catch { return false; } });
+  const [inatMin, setInatMin] = useState<number | null>(null); // sair por inatividade (todos os usuários; só o administrador muda)
+  useEffect(() => { if (open && ehAdmin) api.sessaoInativaMin().then((r) => setInatMin(r.min)).catch(() => {}); }, [open, ehAdmin]);
+  function mudarInat(v: number) { const n = Math.max(0, Math.min(240, Math.floor(v) || 0)); setInatMin(n); api.sessaoInativaSalvar(n).catch((e) => dialog.erro("Não consegui salvar", (e as Error).message)); }
   const [demo, setDemoOn] = useState(isDemo());
   const [, forcar] = useReducer((x) => x + 1, 0);
   useEffect(() => historico.subscribe(forcar), []);
@@ -669,8 +704,8 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
       {open && (
         <div className="hdr-dd hdr-dd-r">
           <div className="hdr-dd-grp">Edição</div>
-          <button className="hdr-dd-i" disabled={!historico.podeDesfazer()} onClick={() => historico.desfazer().catch((e) => alert((e as Error).message))}><HIc n="undo" />Desfazer<span className="hdr-dd-rt">Ctrl+Z</span></button>
-          <button className="hdr-dd-i" disabled={!historico.podeRefazer()} onClick={() => historico.refazer().catch((e) => alert((e as Error).message))}><HIc n="redo" />Refazer<span className="hdr-dd-rt">Ctrl+Y</span></button>
+          <button className="hdr-dd-i" disabled={!historico.podeDesfazer()} onClick={() => historico.desfazer().catch((e) => dialog.alerta((e as Error).message))}><HIc n="undo" />Desfazer<span className="hdr-dd-rt">Ctrl+Z</span></button>
+          <button className="hdr-dd-i" disabled={!historico.podeRefazer()} onClick={() => historico.refazer().catch((e) => dialog.alerta((e as Error).message))}><HIc n="redo" />Refazer<span className="hdr-dd-rt">Ctrl+Y</span></button>
           <div className="hdr-dd-sep" />
           <div className="hdr-dd-grp">Ambiente</div>
           <button className="hdr-dd-i" onClick={() => setDemo(!demo)}><HIc n="play" />Ambiente de demonstração<span className={"hdr-tog" + (demo ? " on" : "")}>{demo ? "ligado" : "off"}</span></button>
@@ -678,6 +713,9 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
           {edit === "ss" && <div className="hdr-edit"><input type="number" min={0} max={240} value={ssMin} onChange={(e) => mudarSs(Number(e.target.value))} autoFocus /><span>min sem uso · 0 = desligado. Abre o Painel TV.</span></div>}
           <button className="hdr-dd-i" onClick={() => setEdit(edit === "lock" ? "" : "lock")}><HIc n="lock" />Bloquear tela<span className={"hdr-tog" + (lockMin > 0 ? " on" : "")}>{lockMin > 0 ? `${lockMin} min` : "off"}</span></button>
           {edit === "lock" && <div className="hdr-edit"><input type="number" min={0} max={120} value={lockMin} onChange={(e) => mudarLock(Number(e.target.value))} autoFocus /><span>min sem uso · tranca e pede a senha. <button type="button" className="hdr-link" onClick={() => { setOpen(false); onTestarLock(); }}>Testar agora</button></span></div>}
+          {ehAdmin && <button className="hdr-dd-i" onClick={() => setEdit(edit === "inat" ? "" : "inat")}><HIc n="lock" />Sair por inatividade<span className={"hdr-tog" + ((inatMin ?? 3) > 0 ? " on" : "")}>{inatMin === null ? "…" : inatMin > 0 ? `${inatMin} min` : "off"}</span></button>}
+          {ehAdmin && edit === "inat" && inatMin !== null && <div className="hdr-edit"><input type="number" min={0} max={240} value={inatMin} onChange={(e) => mudarInat(Number(e.target.value))} autoFocus /><span>min sem uso · vale para TODOS os usuários · 0 = desligado.</span></div>}
+          {ehAdmin && <button className="hdr-dd-i" onClick={() => { const v = !manter; setManter(v); try { if (v) localStorage.setItem("bt_manter_conectado", "1"); else localStorage.removeItem("bt_manter_conectado"); } catch { /* ok */ } }}><HIc n="lock" />Manter este computador conectado<span className={"hdr-tog" + (manter ? " on" : "")}>{manter ? "ligado" : "off"}</span></button>}
           <div className="hdr-dd-sep" />
           <div className="hdr-dd-grp">Sistema</div>
           <button className="hdr-dd-i" onClick={() => window.location.reload()}><HIc n="refresh" />Atualizar (recarregar)</button>
@@ -782,6 +820,10 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
 }
 
 // ═══ ATALHOS personalizados (Etapa 2) ════════════════════════════════════════
+// Telas SUBSTITUÍDAS: o atalho antigo passa a abrir a função equivalente na nova estrutura (nada é apagado do banco; a lista
+// é corrigida ao carregar e regravada na próxima vez que o usuário salvar os atalhos).
+const ATALHO_SUBSTITUIDO: Record<string, string> = { "/config-loja": "/gestao-catalogos", "/imagens-loja": "/gestao-catalogos", "/estoque-reposicao": "/reposicao", "/central-pedidos": "/pedidos-erp", "/loja-pedidos": "/pedidos-erp", "/fio-por-cor": "/materia-prima", "/estoque-materiais": "/materia-prima", "/criar-reposicao": "/reposicao", "/precisa-produzir": "/reposicao" };
+const aliasAtalhos = (l: string[]): string[] => { const out: string[] = []; for (const k of l) { const n = ATALHO_SUBSTITUIDO[k] || k; if (!out.includes(n)) out.push(n); } return out; };
 interface AtalhoDef { key: string; label: string; icon: string; to: string; ext?: boolean; modulo: string }
 // Catálogo do que pode virar atalho: achatado dos GRUPOS, SÓ o que o usuário pode acessar.
 function catalogoAtalhos(u: NonNullable<ReturnType<typeof getUser>>): AtalhoDef[] {
@@ -802,10 +844,11 @@ const ATALHO_CURTO: Record<string, string> = {
   "Ordens de compra": "Compras", "Reposição (novo)": "Reposição", "Criar reposição": "Criar rep.",
   "Visão do Estoque": "Estoque", "Impressão de etiquetas": "Etiquetas", "Cadastros da Loja": "Cadastros",
   "Estoque & Reposição": "Est.+Rep.", "Estoque do Syntech": "Est. ERP", "Precisa Produzir": "Produzir",
-  "Baixa de Estoque": "Baixa", "Ficha Técnica": "Ficha", "Separação Pronta Entrega ": "Separação",
+  "Ficha Técnica": "Ficha", "Separação Pronta Entrega ": "Separação",
   "CRM (Funil + WhatsApp)": "CRM", "Catálogo de produtos": "Catálogo", "Painel do Gestor": "Painel",
-  "Abrir a loja (catálogo)": "Loja", "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
+  "Abrir área do representante": "Rep.", "Lojas Parceiras": "Parceiras",
   "Treinar a Big (IA)": "Treinar", "Setores do Atendimento": "Setores", "Vendas (Dashboard)": "Vendas",
+  "Da Loja B2B": "Pedidos", "Pedidos Catálogo": "Pedidos", "Conferência Syntech": "Syntech", "Central de Pedidos e Produção": "Central", "Todos os Pedidos": "Pedidos",
 };
 const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
 
@@ -895,7 +938,7 @@ function JanelaAtalhos({ u, atalhosAtuais, setores, onSalvar, onRestaurar, onFec
   const onDrop = (i: number) => setLista((l) => { if (dragIx === null || dragIx === i) return l; const n = l.slice(); const [x] = n.splice(dragIx, 1); n.splice(i, 0, x); return n; });
   function salvar() {
     if (modo === "setor") {
-      fetch("/api/usuarios/atalhos-setor", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ setor: setorSel, atalhos: lista }) }).then(() => onFechar()).catch(() => alert("Não consegui salvar o padrão do setor."));
+      fetch("/api/usuarios/atalhos-setor", { method: "POST", headers: { "Content-Type": "application/json", ...authH() }, body: JSON.stringify({ setor: setorSel, atalhos: lista }) }).then(() => onFechar()).catch(() => dialog.alerta("Não consegui salvar o padrão do setor."));
     } else { onSalvar(lista, oculto); onFechar(); }
   }
   const listaDefs = lista.map((k) => catMap.get(k)).filter(Boolean) as AtalhoDef[];
@@ -1006,7 +1049,7 @@ export function Layout() {
   // Carrega os atalhos do usuário (do banco) e, se admin, a lista de setores (pro padrão do Master).
   useEffect(() => {
     if (!u) return;
-    fetch("/api/usuarios/atalhos", { headers: authH() }).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(j.atalhos); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
+    fetch("/api/usuarios/atalhos", { headers: authH() }).then((r) => r.json()).then((j) => { if (j && Array.isArray(j.atalhos)) { setAtalhos(aliasAtalhos(j.atalhos)); setAtalhosOcultos(!!j.oculto); } }).catch(() => {});
     if (u.admin) fetch("/api/setores", { headers: authH() }).then((r) => r.json()).then((j) => { const arr = (Array.isArray(j) ? j : (j?.setores || j?.lista || [])) as { id: string; nome: string }[]; setSetoresLista(arr.filter((s) => s && s.id).map((s) => ({ id: s.id, nome: s.nome || s.id }))); }).catch(() => {});
   }, [u?.id]);
   function salvarAtalhos(lista: string[], oculto: boolean) {
@@ -1102,6 +1145,7 @@ export function Layout() {
         </div>
       </footer>
       <AvisoNovaVersao />
+      <CatalogoLado />
       {pode(u, "pedidos") && <PcpNovoPedidoPopup />}
       <CrmPedidoPopup />
       <ChatWidget />

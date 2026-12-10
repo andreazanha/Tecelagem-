@@ -77,6 +77,14 @@ export function podeAlgum(u: Usuario | null, keys: string[]): boolean {
   if (u.admin) return true;
   return keys.some((k) => u.paginas.includes(k));
 }
+// Pedidos do catálogo (conferir/devolver/liberar): administrador ou função MARCADA no Acessos (usuário antigo não ganha sozinho).
+export function podeConferirLoja(u: Usuario | null): boolean {
+  return !!u && (!!u.admin || (u.funcoes || []).includes("loja.conferir"));
+}
+// Trocar item de pedido já impresso (Separação): administrador ou função MARCADA no Acessos (usuário antigo não ganha sozinho).
+export function podeTrocarItem(u: Usuario | null): boolean {
+  return !!u && (!!u.admin || (u.funcoes || []).includes("pedido.trocar_item"));
+}
 // ── Controle fino de FUNÇÕES (esconde botões) ────────────────────────────────────────
 // Regra: admin pode tudo; usuário LEGADO (perm_configurado=false) mantém tudo que já fazia (nada
 // some no deploy); usuário configurado só vê o botão se a função estiver liberada.
@@ -85,6 +93,10 @@ export function podeFuncao(u: Usuario | null, chave: string): boolean {
   if (u.admin) return true;
   if (!u.perm_configurado) return true;      // legado: não esconde nada até o gestor configurar
   return (u.funcoes || []).includes(chave);
+}
+// Função MARCADA de verdade no Acessos (sem a regra do legado, que libera tudo): só amplia acesso a quem foi marcado.
+export function funcaoMarcada(u: Usuario | null, chave: string): boolean {
+  return !!u && !!u.perm_configurado && (u.funcoes || []).includes(chave);
 }
 // Pode EDITAR dentro de um setor? (ver vs editar). Mesma regra de legado.
 export function podeEditarSetor(u: Usuario | null, setorId: string): boolean {

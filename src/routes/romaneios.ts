@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { romaneioCostura, romaneioTassel, criarCatalogo, type ItemBase, type RomaneioCostura } from "../classificar";
+import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
+import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
-import { coresNoSetorDoPedido } from "./producao";
+import { linhasForaDoSetor } from "./producao";
+import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
@@ -11,7 +13,7 @@ async function catalogoDe(env: Env) {
   const m = await env.DB.prepare(
     "SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos"
   ).all();
-  return criarCatalogo(m.results as never[]);
+  return criarCatalogo(m.results as never[], await carregarComposicoes(env));
 }
 function br(iso?: string | null): string {
   if (!iso) return "—";
@@ -36,9 +38,7 @@ async function tabelaTassel(env: Env): Promise<Record<string, number>> {
     tamanho: string;
     valor: number;
   }>();
-  const m: Record<string, number> = {};
-  for (const r of results) m[`${(r.cor || "").trim().toUpperCase()}|${(r.tamanho || "").trim().toUpperCase()}`] = Number(r.valor) || 0;
-  return m;
+  return tabelaDeTasseis(results);
 }
 
 // Monta as linhas do romaneio: cada serviço cadastrado cobra a família dele
@@ -79,17 +79,22 @@ async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: strin
       const cor = (l.cor || "").trim();
       const tam: "G" | "P" = (l.tamanho || "G").trim().toUpperCase() === "P" ? "P" : "G";
       const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+      const valorUnit = valorDoTassel(valores, cor, tam);
       return { cor, tamanho: tam, tasseis: qtd, valorUnit, total: qtd * valorUnit };
     });
 }
+
+// Excluídos e os pedidos ORIGINAIS do catálogo/reposição não são ordens de produção (a produção deles é outro
+// registro): romaneio neles pagaria a mesma peça duas vezes.
+const SO_PRODUCAO = "COALESCE(status,'') <> 'excluido' AND NOT (COALESCE(canal,'') IN ('loja_b2b','reposicao') AND COALESCE(erp_integracao,0) = 0)";
+const ehDeProducao = async (env: Env, id: string) => !!(await env.DB.prepare(`SELECT 1 AS x FROM pedidos WHERE id = ? AND ${SO_PRODUCAO}`).bind(id).first());
 
 // LISTA dos pedidos que vão para produção (têm peças a costurar), com o romaneio já somado.
 romaneios.get("/pedidos", async (c) => {
   const cat = await catalogoDe(c.env);
   const { results: peds } = await c.env.DB.prepare(
     `SELECT id, numero_erp, codigo_pai, cliente_nome, data_pedido, data_entrega, reposicao, created_at
-       FROM pedidos ORDER BY created_at DESC`
+       FROM pedidos WHERE ${SO_PRODUCAO} ORDER BY created_at DESC`
   ).all<{
     id: string;
     numero_erp: string | null;
@@ -144,13 +149,21 @@ async function dadosPedido(env: Env, id: string) {
     .bind(id)
     .all<ItemBase>();
   const cat = await catalogoDe(env);
-  // ROMANEIO PARCIAL: se o pedido mandou cores pra frente e há cor(es) no CORTE, o romaneio sai
-  // só com essas cores (o que vai pra costureira), com o valor certo. Sem cor no Corte → inteiro.
-  const coresCorte = await coresNoSetorDoPedido(env, id, "corte");
-  const parcial = coresCorte.size > 0;
-  const itensRom = parcial ? itens.filter((it) => coresCorte.has(String((it as { cor_grade?: string }).cor_grade || "").trim())) : itens;
+  // ROMANEIO PARCIAL: parte do pedido está em outro setor (ou aguardando corte) → o romaneio leva só o que está no CORTE.
+  // Tira do pedido, quantidade a quantidade, o que está fora; nada fora → romaneio inteiro.
+  const loc = await linhasForaDoSetor(env, id, "corte");
+  const falta = new Map(loc?.fora || []);
+  const itensRom: ItemBase[] = [];
+  for (const it of itens) {
+    const ch = falta.size ? chaveDoItem(it, cat) : "";
+    const tirar = Math.min(falta.get(ch) || 0, Number(it.qtd) || 0);
+    if (tirar > 0) falta.set(ch, (falta.get(ch) || 0) - tirar);
+    if ((Number(it.qtd) || 0) - tirar > 0) itensRom.push(tirar ? { ...it, qtd: Number(it.qtd) - tirar } : it);
+  }
+  const parcial = !!loc && loc.fora.size > 0;
+  const coresParciais = parcial ? [...new Set(loc!.dentro.map((l) => nomeDoRotulo(l.chave)))] : [];
   const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  return { ped, rom, itens: itensRom, cat, parcial, coresParciais: [...coresCorte] };
+  return { ped, rom, itens: itensRom, cat, parcial, temLinhaNoCorte: !!loc, coresParciais };
 }
 
 // Mapeamento por tipo (costura | tassel) para reuso nos endpoints de emitidos.
@@ -476,7 +489,7 @@ romaneios.post("/avulso", async (c) => {
       const cor = (l.cor || "").trim();
       const tam = (l.tamanho || "G").trim().toUpperCase() === "P" ? "P" : "G";
       const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const valorUnit = valores[`${cor.toUpperCase()}|${tam}`] || 0;
+      const valorUnit = valorDoTassel(valores, cor, tam);
       return { cor, tamanho: tam as "G" | "P", tasseis: qtd, valorUnit, total: qtd * valorUnit };
     });
     const totalTasseis = linhas.reduce((s, l) => s + l.tasseis, 0);
@@ -548,6 +561,10 @@ romaneios.post("/:id", async (c) => {
   const d = await dadosPedido(c.env, id);
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, rom } = d;
+  // Regra do André: romaneio de costura só nasce no CORTE (parte já cortada, ou cores do parcial que estão no Corte).
+  const noCorte = d.temLinhaNoCorte || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
+  if (!noCorte || !(await ehDeProducao(c.env, id)))
+    return c.json({ error: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado.", msg: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado." }, 409);
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] }>()
@@ -618,6 +635,8 @@ romaneios.post("/:id/tassel", async (c) => {
   const d = await dadosPedido(c.env, id);
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, itens, cat } = d;
+  if (!(await ehDeProducao(c.env, id)))
+    return c.json({ error: "Este não é um pedido de produção (excluído ou pedido original do catálogo/reposição)." }, 409);
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] });

@@ -1,0 +1,5 @@
+relatorio 200 {"total":1,"itens":[{"pedido_id":"tst-LH","numero":"C9020","cliente":"tst SILVA E ALVES","situacao":"producao","ref":"ED9001-P","cor":"CACAU","tamanho":"90×200","reservado":1,"esperado":0,"sobra":1}],"como_corrigir":"POST /api/pedidos/<pedido_id>/trocar-item/refazer-reserva (refaz a reserva só pelos itens atuais do pedido; nada é apagado à mão)"}
+refazer 200 {"ok":true,"antes":2,"depois":1}
+relatorio depois 200 0
+ED9001-P CACAU saldo 2 reservado 0 disp 2
+ED1058-P CACAU saldo 1 reservado 1 disp 0

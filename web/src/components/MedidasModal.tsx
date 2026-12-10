@@ -4,7 +4,8 @@ import { opCodigo, parseVolumes, totalPeso } from "../expedicaoUtil";
 
 const VAZIO: Volume = { tipo: "Caixa", altura: "", largura: "", comprimento: "", peso: "" };
 
-// Formulário de Medidas e Pesos (Expedição). Cada linha = 1 volume (caixa/fardo).
+// Formulário de Medidas, Pesos e Volumes (Expedição/Fiscal). Cada linha = 1 volume (caixa/fardo).
+// Visual no padrão do sistema (janela interna): cabeçalho azul-marinho, tabela compacta, rodapé cinza.
 export function MedidasModal({
   card,
   onFechar,
@@ -26,14 +27,6 @@ export function MedidasModal({
   const removeLinha = (i: number) => setVols((vs) => (vs.length > 1 ? vs.filter((_, idx) => idx !== i) : vs));
 
   const peso = totalPeso(vols);
-  const inputCss: React.CSSProperties = {
-    width: "100%",
-    padding: "9px 10px",
-    fontSize: 15,
-    borderRadius: 8,
-    border: "1px solid #e2e8f0",
-    textAlign: "center",
-  };
 
   async function salvar() {
     // Mantém só linhas com algum dado preenchido.
@@ -48,69 +41,51 @@ export function MedidasModal({
   }
 
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 720 }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-hd kit">
-          <div className="modal-hd-top">
-            <span className="modal-pills">
-              <span className="modal-pill">{opCodigo(card)}</span>
-              <span className="modal-pill">📐 Medidas e Pesos</span>
-            </span>
-            <button className="modal-x" onClick={onFechar}>
-              ✕
-            </button>
-          </div>
-          <div className="modal-hd-row">
-            <span className="modal-cli">{card.cliente_nome}</span>
-            <span className="kstatus fazendo">Expedição</span>
-          </div>
+    <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
+      <div className="ds-pw" style={{ width: 760 }} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <div className="ds-pw-t">
+          <span className="ds-pw-tt">Medidas, pesos e volumes — {opCodigo(card)}</span>
+          <button className="ds-pw-x" title="fechar" disabled={salvando} onClick={onFechar}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
+        </div>
+        <div className="ds-pw-sub">{card.cliente_nome} · o Fiscal visualiza este formulário para cotar o frete e emitir a NF.</div>
+
+        <div className="ds-pw-b">
+          <table className="ds-rt">
+            <thead>
+              <tr><th style={{ width: 130 }}>Caixa / Fardo</th><th className="n">Altura (cm)</th><th className="n">Largura (cm)</th><th className="n">Comprim. (cm)</th><th className="n">Peso (kg)</th><th style={{ width: 40 }} /></tr>
+            </thead>
+            <tbody>
+              {vols.map((v, i) => (
+                <tr key={i}>
+                  <td>
+                    <select value={v.tipo} onChange={(e) => set(i, "tipo", e.target.value)}>
+                      <option value="Caixa">Caixa</option>
+                      <option value="Fardo">Fardo</option>
+                    </select>
+                  </td>
+                  <td className="n"><input className="n" style={{ width: "100%" }} inputMode="decimal" value={v.altura} onChange={(e) => set(i, "altura", e.target.value)} placeholder="—" /></td>
+                  <td className="n"><input className="n" style={{ width: "100%" }} inputMode="decimal" value={v.largura} onChange={(e) => set(i, "largura", e.target.value)} placeholder="—" /></td>
+                  <td className="n"><input className="n" style={{ width: "100%" }} inputMode="decimal" value={v.comprimento} onChange={(e) => set(i, "comprimento", e.target.value)} placeholder="—" /></td>
+                  <td className="n"><input className="n" style={{ width: "100%" }} inputMode="decimal" value={v.peso} onChange={(e) => set(i, "peso", e.target.value)} placeholder="—" /></td>
+                  <td><button className="ds-rx" title="Remover linha" onClick={() => removeLinha(i)}>✕</button></td>
+                </tr>
+              ))}
+              <tr className="ds-tot">
+                <td>Totais</td>
+                <td colSpan={3}>Volumes: {vols.length}</td>
+                <td className="n">{peso ? `${peso.toString().replace(".", ",")} kg` : "—"}</td>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+          <button className="ds-btn ds-sm ds-out" style={{ marginTop: 10 }} onClick={addLinha}>+ Adicionar linha</button>
         </div>
 
-        <div className="modal-bd">
-          <div className="med-info">👁 O Fiscal visualiza este formulário para cotar o frete e emitir a NF.</div>
-
-          <div className="med-tab-head">
-            <span>CAIXA / FARDO</span>
-            <span>ALTURA (cm)</span>
-            <span>LARGURA (cm)</span>
-            <span>COMPRIM. (cm)</span>
-            <span>PESO (kg)</span>
-            <span />
-          </div>
-          {vols.map((v, i) => (
-            <div className="med-row" key={i}>
-              <select value={v.tipo} onChange={(e) => set(i, "tipo", e.target.value)} style={{ ...inputCss, textAlign: "left" }}>
-                <option value="Caixa">Caixa</option>
-                <option value="Fardo">Fardo</option>
-              </select>
-              <input style={inputCss} inputMode="decimal" value={v.altura} onChange={(e) => set(i, "altura", e.target.value)} placeholder="—" />
-              <input style={inputCss} inputMode="decimal" value={v.largura} onChange={(e) => set(i, "largura", e.target.value)} placeholder="—" />
-              <input style={inputCss} inputMode="decimal" value={v.comprimento} onChange={(e) => set(i, "comprimento", e.target.value)} placeholder="—" />
-              <input style={inputCss} inputMode="decimal" value={v.peso} onChange={(e) => set(i, "peso", e.target.value)} placeholder="—" />
-              <button className="med-del" title="Remover linha" onClick={() => removeLinha(i)}>
-                ✕
-              </button>
-            </div>
-          ))}
-
-          <button className="btn btn-soft" style={{ marginTop: 10 }} onClick={addLinha}>
-            ＋ Adicionar linha
-          </button>
-
-          <div className="med-totais">
-            <span className="med-tot-l">TOTAIS</span>
-            <span>📦 Volumes: <strong>{vols.length}</strong></span>
-            <span>⚖ Peso total: <strong>{peso ? `${peso.toString().replace(".", ",")} kg` : "—"}</strong></span>
-          </div>
-        </div>
-
-        <div className="modal-ft">
-          <button className="btn" onClick={onFechar}>
-            Cancelar
-          </button>
-          <button className="kbtn final" disabled={salvando} onClick={salvar}>
-            {salvando ? "Salvando…" : "💾 Salvar medidas"}
-          </button>
+        <div className="ds-df">
+          <button className="ds-btn ds-sec" disabled={salvando} onClick={onFechar}>Cancelar</button>
+          <button className="ds-btn ds-pri" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar medidas"}</button>
         </div>
       </div>
     </div>

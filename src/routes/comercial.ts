@@ -23,7 +23,7 @@ representantes.get("/", async (c) => {
   // Carteira: conta por CÓDIGO (clientes.rep_codigo = codigo_erp) quando o cliente já
   // veio ligado do Syntech; senão cai no casamento por nome (clientes sem código).
   const { results } = await c.env.DB.prepare(
-    `SELECT r.id, r.nome, r.whatsapp, r.email, r.ativo, r.observacao, r.ufs, r.instagram, r.cidades, r.comissao, r.codigo_erp, COALESCE(r.meta_pecas,0) AS meta_pecas, COALESCE(r.ve_todos,0) AS ve_todos,
+    `SELECT r.id, r.nome, r.whatsapp, r.email, r.ativo, r.observacao, r.ufs, r.instagram, r.cidades, r.comissao, r.codigo_erp, COALESCE(r.meta_pecas,0) AS meta_pecas, COALESCE(r.ve_todos,0) AS ve_todos, COALESCE(r.ve_exclusivos,0) AS ve_exclusivos, COALESCE(r.interno,0) AS interno,
             (SELECT COUNT(*) FROM clientes c
               WHERE (COALESCE(r.codigo_erp,'') <> '' AND c.rep_codigo = r.codigo_erp)
                  OR (COALESCE(c.rep_codigo,'') = '' AND TRIM(LOWER(COALESCE(c.representante,''))) = TRIM(LOWER(r.nome)))) AS carteira
@@ -42,15 +42,17 @@ representantes.post("/", async (c) => {
   const ufs = (b.ufs || "").split(/[,;\s]+/).map((u) => u.trim().toUpperCase()).filter((u) => /^[A-Z]{2}$/.test(u)).join(",") || null;
   const cidades = (b.cidades || "").split(/[;\n]+/).map((s) => s.trim()).filter(Boolean).join(", ") || null;
   const comissao = b.comissao != null && String(b.comissao).trim() !== "" ? Number(String(b.comissao).replace(",", ".")) : null;
-  const existe = b.id ? await c.env.DB.prepare("SELECT id FROM representantes WHERE id = ?").bind(b.id).first() : null;
+  const existe = b.id ? await c.env.DB.prepare("SELECT id, COALESCE(ve_exclusivos,0) AS ve_exclusivos FROM representantes WHERE id = ?").bind(b.id).first<{ id: string; ve_exclusivos: number }>() : null;
+  // vê exclusivos/private label no portal: só muda quando a tela manda; senão mantém o que já está
+  const veEx = (b as { ve_exclusivos?: unknown }).ve_exclusivos == null ? Number(existe?.ve_exclusivos || 0) : ((b as { ve_exclusivos?: unknown }).ve_exclusivos === true || (b as { ve_exclusivos?: unknown }).ve_exclusivos === 1 ? 1 : 0);
   const id = b.id || uid();
   await c.env.DB.prepare(
-    `INSERT INTO representantes (id, nome, whatsapp, email, ativo, observacao, ufs, instagram, cidades, comissao, meta_pecas, ve_todos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO representantes (id, nome, whatsapp, email, ativo, observacao, ufs, instagram, cidades, comissao, meta_pecas, ve_todos, ve_exclusivos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET nome = excluded.nome, whatsapp = excluded.whatsapp, email = excluded.email,
        ativo = excluded.ativo, observacao = excluded.observacao, ufs = excluded.ufs, instagram = excluded.instagram,
-       cidades = excluded.cidades, comissao = excluded.comissao, meta_pecas = excluded.meta_pecas, ve_todos = excluded.ve_todos`
+       cidades = excluded.cidades, comissao = excluded.comissao, meta_pecas = excluded.meta_pecas, ve_todos = excluded.ve_todos, ve_exclusivos = excluded.ve_exclusivos`
   )
-    .bind(id, nome, (b.whatsapp || "").trim() || null, (b.email || "").trim() || null, b.ativo === false || b.ativo === 0 ? 0 : 1, (b.observacao || "").trim() || null, ufs, (b.instagram || "").trim() || null, cidades, Number.isFinite(comissao as number) ? comissao : null, metaPecas, veTodos)
+    .bind(id, nome, (b.whatsapp || "").trim() || null, (b.email || "").trim() || null, b.ativo === false || b.ativo === 0 ? 0 : 1, (b.observacao || "").trim() || null, ufs, (b.instagram || "").trim() || null, cidades, Number.isFinite(comissao as number) ? comissao : null, metaPecas, veTodos, veEx)
     .run();
   return c.json({ id, nome }, existe ? 200 : 201);
 });
@@ -74,7 +76,7 @@ export const comercial = new Hono<{ Bindings: Env }>();
 comercial.get("/vendas", async (c) => {
   const de = (c.req.query("de") || "").trim();
   const ate = (c.req.query("ate") || "").trim();
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0"];
+  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }
@@ -109,7 +111,7 @@ comercial.get("/vendas/detalhe", async (c) => {
   const ate = (c.req.query("ate") || "").trim();
   if (!vend) return c.json({ error: "vendedor é obrigatório" }, 400);
 
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0"];
+  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }

@@ -51,19 +51,16 @@ export function EstoqueScanner({ onFechar }: { onFechar: () => void }) {
   }, [nav, onFechar]);
 
   return (
-    <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
-      <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <div className="pad">
-          <div className="row-gap" style={{ alignItems: "center", marginBottom: 8 }}>
-            <strong>📷 Escanear item</strong>
-            <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={onFechar}>Fechar</button>
-          </div>
-          {erro ? <p className="erro">{erro}</p> : (
+    <div className="rj-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="rj" style={{ width: "min(460px, 96vw)", height: "auto", maxHeight: "94vh" }}>
+        <div className="rj-h"><b>Escanear item</b><button type="button" onClick={onFechar}>Fechar</button></div>
+        <div className="rj-b">
+          {erro ? <p className="rj-er">{erro}</p> : (
             <>
-              <p className="muted" style={{ marginTop: 0 }}>Aponte a câmera para o <strong>QR do item</strong> (na caixa/prateleira). Abre a tela pra digitar a quantidade.</p>
-              <div style={{ position: "relative", borderRadius: 10, overflow: "hidden", background: "#000" }}>
+              <p style={{ margin: "0 0 8px", fontSize: 13 }}>Aponte a câmera para o <strong>QR do item</strong> (na caixa/prateleira). Abre a tela pra digitar a quantidade.</p>
+              <div style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#000" }}>
                 <video ref={videoRef} playsInline muted style={{ width: "100%", display: "block" }} />
-                <div style={{ position: "absolute", inset: "18% 22%", border: "3px solid #c2a05a", borderRadius: 12, pointerEvents: "none" }} />
+                <div style={{ position: "absolute", inset: "18% 22%", border: "3px solid var(--ds-teal)", borderRadius: 8, pointerEvents: "none" }} />
               </div>
             </>
           )}

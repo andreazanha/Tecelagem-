@@ -326,7 +326,7 @@ export async function gerarPdfParte(
     // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
     const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
-    if (b.comp) T("· " + b.comp, tx, y + 17, 8.5, bld, REDC);
+    if (b.comp) T(b.comp, tx, y + 17, 8.5, bld, REDC);
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);
     if (foto) {
@@ -368,11 +368,25 @@ export async function gerarPdfParte(
     ry += 18;
     for (const s of b.sizes) {
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
-      T(prodTxt, ix + 10, ry + 14, 10, bld);
+      // A composição fica logo depois do NOME do produto (Peseira 100% Acrílico 70X250), não depois do tamanho.
+      // Composições diferentes no mesmo modelo/cor: mostra a de CADA linha (sem valores financeiros).
+      const tipoTxt = (s.tipo || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
+      if (s.comp && tipoTxt && prodTxt.startsWith(tipoTxt)) {
+        const resto = prodTxt.slice(tipoTxt.length).trim();
+        let x = ix + 10;
+        T(tipoTxt, x, ry + 14, 10, bld);
+        x += bld.widthOfTextAtSize(tipoTxt, 10) + 6;
+        T(s.comp, x, ry + 14, 8, bld, REDC);
+        x += bld.widthOfTextAtSize(s.comp, 8) + 6;
+        if (resto) T(resto, x, ry + 14, 10, bld);
+      } else {
+        T(prodTxt, ix + 10, ry + 14, 10, bld);
+        if (s.comp) T(s.comp, ix + 10 + bld.widthOfTextAtSize(prodTxt, 10) + 8, ry + 14, 8, bld, REDC);
+      }
       RB(qpx, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Quantidade pedida
       T(`${s.qtd} ${s.qtd === 1 ? "peça" : "peças"}`, qpx + 18, ry + 14, 10, bld, QBLUE);
       RB(cEnv - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2);  // ☐ Enviado
@@ -652,7 +666,8 @@ export async function gerarPdfCliente(
     T(b.modelo, tx, linhaModelo, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
     T("Ref:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
     T(b.ref || "—", tx, linhaModelo, 10, bld); tx += bld.widthOfTextAtSize(b.ref || "—", 10) + 10;
-    if (b.comp) T("· " + b.comp, tx, linhaModelo, 8.5, bld, REDC);
+    // Composição do fio NÃO aparece na via do cliente (pedido do André).
+    // if (b.comp) T("· " + b.comp, tx, linhaModelo, 8.5, bld, REDC);
     // Cor: bolinha com a FOTO + nome. Quando tem foto do produto, vai na 2ª linha do card.
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);
@@ -675,7 +690,7 @@ export async function gerarPdfCliente(
     for (const s of b.sizes) {
       const vu = s.valorUnit || 0;
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}`
+      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -719,7 +734,7 @@ export async function gerarRomaneioTassel(
   const M = 34;
   const ix = M;
   const iw = A4W - 2 * M;
-  const page = doc.addPage([A4W, A4H]);
+  let page = doc.addPage([A4W, A4H]);
 
   const T = (s: string, x: number, yTop: number, size: number, f: PDFFont, c = INK) =>
     page.drawText(s, { x, y: A4H - yTop, size, font: f, color: c });
@@ -739,8 +754,12 @@ export async function gerarRomaneioTassel(
   const SLATE = hx("#334155");
   // 5 colunas: Cor | Tam | Tasseis | Vl Unit | Vl Total
   const colX = [ix, ix + iw * 0.40, ix + iw * 0.53, ix + iw * 0.69, ix + iw * 0.85, ix + iw];
-  const viaH = (A4H - 16) / 3;
+  const TOPO = 26; // margem superior (a impressora costuma cortar o topo)
   const nRows = rom.linhas.length || 1;
+  // Vias por folha (regra do André): até 10 linhas, as 3 na mesma folha; até 21, duas numa folha e a 3ª na outra;
+  // acima disso, uma por folha (nada se sobrepõe nem fica ilegível).
+  const porFolha = nRows <= 10 ? 3 : nRows <= 21 ? 2 : 1;
+  const viaH = (A4H - 16 - (TOPO - 8)) / porFolha;
 
   function drawVia(top: number, n: number) {
     // Cabeçalho branco compacto: logo à esquerda, ROMANEIO Nº à direita.
@@ -775,7 +794,7 @@ export async function gerarRomaneioTassel(
 
     // Tabela com grade — altura da linha adaptada para caber as 3 vias.
     const ty = iy + 14;
-    const headH = 15, totH = 18, footH = 26;
+    const headH = 15, totH = 18, footH = 40; // espaço das assinaturas sem invadir a linha de corte
     const avail = viaH - (ty - top) - headH - totH - footH - 6;
     const rowH = Math.max(11, Math.min(16, avail / nRows));
     const tableH = headH + nRows * rowH + totH;
@@ -788,7 +807,7 @@ export async function gerarRomaneioTassel(
     TR("Vl Total", colX[5] - 7, ty + 11, 8, bld, SLATE);
     let ry = ty + headH;
     for (const l of rom.linhas) {
-      const yb = ry + rowH - 5;
+      const yb = ry + rowH / 2 + 3.2; // texto no meio da linha, mesmo com linha baixa
       T(fit(l.cor || "—", reg, 9, colX[1] - colX[0] - 12), colX[0] + 7, yb, 9, reg);
       T(l.tamanho, colX[1] + 5, yb, 9, bld);
       TR(String(l.tasseis), colX[3] - 7, yb, 9.5, bld, QBLUE);
@@ -807,25 +826,29 @@ export async function gerarRomaneioTassel(
 
     // Só a 1ª via (Empresa) tem assinatura — dois campos (IDA / RETORNO), igual à costura.
     // 2ª (Prestador) e 3ª (Caixa) são controle, sem assinatura.
-    const fy = ty + tableH + 14;
+    const fy = ty + tableH + 10;
     if (n === 1) {
       seg(ix, fy, ix + iw * 0.45, fy, LINEC2, 0.8);
       seg(ix + iw * 0.53, fy, ix + iw, fy, LINEC2, 0.8);
-      T("Conferido na IDA", ix, fy + 11, 8, bld, SLATE);
-      T("Assinatura / Data", ix, fy + 20, 7, reg, MUTE);
-      T("Conferido no RETORNO", ix + iw * 0.53, fy + 11, 8, bld, SLATE);
-      T("Assinatura / Data", ix + iw * 0.53, fy + 20, 7, reg, MUTE);
+      T("Conferido na IDA", ix, fy + 10, 8, bld, SLATE);
+      T("Assinatura / Data", ix, fy + 18, 7, reg, MUTE);
+      T("Conferido no RETORNO", ix + iw * 0.53, fy + 10, 8, bld, SLATE);
+      T("Assinatura / Data", ix + iw * 0.53, fy + 18, 7, reg, MUTE);
     }
   }
 
-  for (let i = 0; i < 3; i++) drawVia(8 + i * viaH, i + 1);
-  for (let i = 1; i < 3; i++) {
-    const cutY = i * viaH + 4;
-    seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
-    const ct = "CORTAR AQUI";
-    const ctw = bld.widthOfTextAtSize(ct, 7.5) + 22;
-    R(A4W / 2 - ctw / 2, cutY - 5, ctw, 10, WHITE);
-    TC(ct, A4W / 2, cutY + 2.5, 7.5, bld, hx("#64748b"));
+  for (let i = 0; i < 3; i++) {
+    const naFolha = i % porFolha;
+    if (i > 0 && naFolha === 0) page = doc.addPage([A4W, A4H]);
+    drawVia(TOPO + naFolha * viaH, i + 1);
+    if (naFolha > 0) { // linha de corte entre vias da mesma folha
+      const cutY = TOPO + naFolha * viaH - 4;
+      seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
+      const ct = "CORTAR AQUI";
+      const ctw = bld.widthOfTextAtSize(ct, 7.5) + 22;
+      R(A4W / 2 - ctw / 2, cutY - 5, ctw, 10, WHITE);
+      TC(ct, A4W / 2, cutY + 2.5, 7.5, bld, hx("#64748b"));
+    }
   }
   return await doc.save();
 }
@@ -964,11 +987,12 @@ export async function gerarRomaneioCostura(
     T("Assinatura / Data", ix + iw * 0.53, fy + 22, 7.5, reg, MUTE);
   }
 
-  const viaH = (A4H - 16) / 2;
-  drawVia(20);
-  drawVia(20 + viaH);
+  const TOPO = 34; // margem superior (a impressora costuma cortar o topo)
+  const viaH = (A4H - 16 - (TOPO - 20)) / 2;
+  drawVia(TOPO);
+  drawVia(TOPO + viaH);
   // linha de corte entre as vias
-  const cutY = viaH + 12;
+  const cutY = TOPO + viaH - 8;
   seg(ix, cutY, ix + iw, cutY, hx("#9aa3b2"), 0.7, [4, 3]);
   const ct = "CORTAR AQUI";
   const ctw = bld.widthOfTextAtSize(ct, 8) + 26;
@@ -1706,3 +1730,95 @@ export async function gerarPdfPedidoLoja(
   return await doc.save();
 }
 
+
+// ── ROMANEIO DE SEPARAÇÃO (pronta entrega): cada KIT aparece com as peças que saem do estoque, uma linha por peça
+// (cada peça vai em embalagem própria, com sua etiqueta de código de barras). Colunas Sep./Rev. para ticar.
+export interface SepLinha { produto: string; ref: string; tamanho: string; cor: string; qtd: number }
+export interface SepGrupo { titulo: string; ref: string; cor: string; qtdRotulo: string; comp: string; nota: string; linhas: SepLinha[] }
+
+export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const reg = await doc.embedFont(StandardFonts.Helvetica);
+  const bld = await doc.embedFont(StandardFonts.HelveticaBold);
+  let logoImg: PDFImage | null = null;
+  try { logoImg = await doc.embedPng(LOGO_BT_PNG); } catch { logoImg = null; }
+  const M = 34, ix = M, iw = A4W - 2 * M;
+  let page = doc.addPage([A4W, A4H]);
+  const T = (s: string, x: number, yTop: number, size: number, f: PDFFont, c = INK) => page.drawText(s, { x, y: A4H - yTop, size, font: f, color: c });
+  const TR = (s: string, xr: number, yTop: number, size: number, f: PDFFont, c = INK) => page.drawText(s, { x: xr - f.widthOfTextAtSize(s, size), y: A4H - yTop, size, font: f, color: c });
+  const R = (x: number, yTop: number, w: number, h: number, c = INK) => page.drawRectangle({ x, y: A4H - yTop - h, width: w, height: h, color: c });
+  const L = (x1: number, y1: number, x2: number, c: ReturnType<typeof rgb>, th = 1) => page.drawLine({ start: { x: x1, y: A4H - y1 }, end: { x: x2, y: A4H - y1 }, thickness: th, color: c });
+  const box = (cx: number, yTop: number) => page.drawRectangle({ x: cx - 7, y: A4H - yTop - 7, width: 14, height: 14, borderColor: hx("#94a3b8"), borderWidth: 1 });
+
+  // Cabeçalho
+  const bh = 88;
+  R(0, 0, A4W, bh, NAVY);
+  if (logoImg) { const lh = 40; page.drawImage(logoImg, { x: ix, y: A4H - (bh - lh) / 2 - lh, width: lh * LOGO_BT_ASPECT, height: lh }); }
+  else { T("BIG TRICOT", ix, 44, 24, bld, WHITE); }
+  T("Romaneio de Separação", ix + 230, 40, 16, bld, WHITE);
+  T("Pronta entrega · estoque", ix + 230, 58, 10, reg, hx("#c7d2e0"));
+  const sw = 16 + bld.widthOfTextAtSize("PRONTA ENTREGA", 9);
+  R(ix + iw - sw, 42, sw, 20, GREEN);
+  T("PRONTA ENTREGA", ix + iw - sw + 8, 56, 9, bld, WHITE);
+  TR(`Gerado em ${geradoEm()}`, ix + iw, 80, 8, reg, hx("#8fa0b8"));
+  let y = bh + 26;
+  const info = (k: string, v: string, vc = INK) => { T(k, ix, y, 8.5, bld, MUTE); T(fit(v, bld, 10, iw - 144), ix + 140, y, 10, bld, vc); y += 20; };
+  info("CLIENTE", ped.razaoSocial && ped.razaoSocial.trim() ? ped.razaoSocial : ped.cliente);
+  if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
+  info("PEDIDO", ped.numero);
+  T("DATAS", ix, y, 8.5, bld, MUTE);
+  T("Emissão: " + (ped.emissao || "—"), ix + 140, y, 10, bld); T("Entrega: " + (ped.entrega || "—"), ix + 140 + iw * 0.36, y, 10, bld); y += 22;
+  if (ped.observacao && ped.observacao.trim()) {
+    T("OBSERVAÇÃO", ix, y, 8.5, bld, MUTE);
+    for (const ln of wrap(ped.observacao.trim().toUpperCase(), bld, 10, iw - 144)) { T(ln, ix + 140, y, 10, bld, REDC); y += 14; }
+    y += 4;
+  }
+  y += 6;
+  const barra = () => { R(ix, y, iw, 26, NAVY); T("ITENS • PRONTA ENTREGA", ix + 10, y + 17, 12, bld, WHITE); y += 26 + 10; };
+  barra();
+
+  const cProd = ix + 10, cRef = ix + iw * 0.2, cTam = ix + iw * 0.4, cCor = ix + iw * 0.56, cQtd = ix + iw * 0.76, cSep = ix + iw * 0.85, cRev = ix + iw * 0.95;
+  const swatch = (cor: string) => {
+    const k = (cor || "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+    const h = SW[k] || SW[(cor || "").trim().toUpperCase()] || "#cbd5e1";
+    return hx(h);
+  };
+  let total = 0;
+  for (const g of grupos) {
+    const nL = g.linhas.length;
+    const alt = 32 + 22 + 20 + nL * 26 + 30 + 14;
+    if (y + alt > A4H - 50) { page = doc.addPage([A4W, A4H]); y = 40; }
+    // título do kit
+    R(ix, y, iw, 32, GREY);
+    let tx = ix + 10;
+    T(g.titulo, tx, y + 21, 12.5, bld); tx += bld.widthOfTextAtSize(g.titulo, 12.5) + 8;
+    if (g.ref) { T("Ref. " + g.ref, tx, y + 21, 8.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref. " + g.ref, 8.5) + 12; }
+    page.drawRectangle({ x: tx, y: A4H - y - 24, width: 11, height: 11, color: swatch(g.cor) });
+    T(fit(g.cor || "—", bld, 12, iw * 0.4), tx + 17, y + 21, 12, bld);
+    TR(g.qtdRotulo, ix + iw - 10, y + 21, 12.5, bld);
+    y += 32;
+    const sub = [g.comp, g.nota].filter(Boolean).join(" • ");
+    if (sub) T(fit(sub, reg, 9.5, iw - 20), ix + 10, y + 16, 9.5, reg, hx("#4b5563"));
+    y += 22;
+    T("Produto", cProd, y + 8, 8, bld, INK); T("Referência", cRef, y + 8, 8, bld, INK); T("Tamanho", cTam, y + 8, 8, bld, INK); T("Cor", cCor, y + 8, 8, bld, INK);
+    TR("Qtd.", cQtd + 14, y + 8, 8, bld, INK); T("Sep.", cSep - 8, y + 8, 8, bld, INK); T("Rev.", cRev - 8, y + 8, 8, bld, INK);
+    y += 12; L(ix, y, ix + iw, LINEC, 1); y += 4;
+    for (const ln of g.linhas) {
+      T(fit(ln.produto, reg, 10, cRef - cProd - 6), cProd, y + 17, 10, reg);
+      T(fit(ln.ref || "—", bld, 10, cTam - cRef - 6), cRef, y + 17, 10, bld);
+      T(ln.tamanho || "—", cTam, y + 17, 10, reg);
+      T(fit(ln.cor || "—", reg, 8, cQtd - cCor - 20), cCor, y + 15, 8, reg);
+      TR(String(ln.qtd), cQtd + 14, y + 17, 12, bld);
+      box(cSep, y + 7); box(cRev, y + 7);
+      total += ln.qtd;
+      y += 26; L(ix, y - 3, ix + iw, LINEC, 0.8);
+    }
+    const tg = g.linhas.reduce((s, l) => s + l.qtd, 0);
+    R(ix, y, iw, 28, GREY);
+    T("Total do kit", ix + 10, y + 18, 11, bld, hx("#374151"));
+    TR(tg + (tg === 1 ? " peça" : " peças"), ix + iw - 10, y + 18, 11, bld);
+    y += 28 + 14;
+  }
+  T(`TOTAL A SEPARAR: ${total} ${total === 1 ? "peça" : "peças"}`, ix, y + 8, 10, bld, hx("#374151"));
+  return doc.save();
+}

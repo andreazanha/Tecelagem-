@@ -1,4 +1,5 @@
-import qrcode from "qrcode-generator";
+import qrcode from "qrcode-generator";import { dialog } from "./ds/dialog";
+
 
 // Gera o SVG (escalável) de um QR a partir de um texto/URL.
 export function svgQR(text: string): string {
@@ -11,7 +12,7 @@ export function svgQR(text: string): string {
 // Abre uma folha de impressão com um QR por item (para colar na caixa/prateleira).
 // Cada QR guarda a URL da tela de escaneamento do item.
 export function imprimirEtiquetasQR(itens: { url: string; titulo: string; sub?: string }[]) {
-  if (!itens.length) { alert("Nada para imprimir."); return; }
+  if (!itens.length) { dialog.alerta("Nada para imprimir."); return; }
   const cards = itens.map((it) =>
     `<div class="q"><div class="qr">${svgQR(it.url)}</div><div class="t">${it.titulo}</div>${it.sub ? `<div class="s">${it.sub}</div>` : ""}</div>`
   ).join("");

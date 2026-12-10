@@ -1,0 +1,372 @@
+import { Hono } from "hono";
+import type { Env } from "../index";
+import { usuarioLogado } from "../sessao";
+import { gerarDocSite } from "./integracao";
+import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, type Midia } from "../loja-midia";
+import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine } from "../loja-vitrine";
+import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
+import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados, foraPadrao, modeloDe } from "../produto-visibilidade";
+
+// PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
+// externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
+// tabela (produto_visibilidade) é nossa e a sincronização nunca escreve nela. O filtro em si mora em
+// produto-visibilidade.ts + gerarCatalogoSite. Chave = código-pai (8019 vale para 8019A/8019C/8019P).
+export const visibilidade = new Hono<{ Bindings: Env }>();
+
+const VALIDAS = new Set(["publico", "exclusivo", "private_label", "interno"]);
+// MODELO = o número do modelo no CÓDIGO do Syntech (vínculo real, não por nome): tira o prefixo de 1–2 letras
+// (ED = edição limitada, KT = insumo de kit, KC/KA/QC/QA/MC/MA = kits prontos) e fica com o número.
+// 1092A / 1092C / ED1092-A / KT1092-A / KC1092-1 → modelo "1092". Sem número no começo → o próprio código.
+const limpaNome = (n: string) => String(n || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|PESEIRA E MANTA|KITS?)\s+/i, "").replace(/\s+(KING|QUEEN|MANTA)\b.*$/i, "").replace(/\s*\+.*$/, "").trim();
+const baseDe = (ref: string) => baseDoRef(ref);
+
+async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return { erro: c.json({ error: "sessao_invalida", relogar: true }, 401) };
+  if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos produtos exclusivos." }, 403) };
+  return { u };
+}
+
+// ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
+type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
+async function produtoDoCatalogo(env: Env, id: string) {
+  const doc = await gerarDocSite(env, true, true) as { produtos?: ProdDoc[]; edicao_limitada?: { produtos?: ProdDoc[] }; banco_cores?: { id?: string; nome?: string; foto?: string; hex?: string }[] };
+  const p = [...(doc.produtos || []), ...(doc.edicao_limitada?.produtos || [])].find((x) => String(x.id) === id);
+  if (!p) return null;
+  const banco = new Map((doc.banco_cores || []).map((x) => [String(x.id), x]));
+  const cores = (p.cores || []).map((x) => { const b = banco.get(String(x.id_cor)); return { id: String(x.id_cor || ""), nome: String(b?.nome || x.id_cor || ""), amostra: String((x as { foto?: string }).foto || b?.foto || ""), hex: String(b?.hex || "") }; });
+  return { p, cores };
+}
+visibilidade.get("/midia/:modelo", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const id = c.req.param("modelo");
+  const achado = await produtoDoCatalogo(c.env, id);
+  if (!achado) return c.json({ error: "produto_nao_encontrado", msg: "Este produto não está no catálogo." }, 404);
+  let itens: Midia[] = await midiasDoProduto(c.env, id);
+  const publicada = itens.length > 0;
+  if (!publicada) {
+    // Ainda sem galeria: parte das fotos e do vídeo que o produto JÁ mostra (nada precisa ser recadastrado).
+    const m = (tipo: "foto" | "video", url?: string): Midia[] => (url ? [{ cor: "", tipo, url, media: "", mini: "", oculta: false }] : []);
+    itens = [...m("foto", achado.p.foto), ...(achado.p.fotoDescricao && achado.p.fotoDescricao !== achado.p.foto ? m("foto", achado.p.fotoDescricao) : []), ...m("video", achado.p.video)];
+  }
+  return c.json({ nome: String(achado.p.nome || id), publicada, itens, cores: achado.cores, max: { fotos: MAX_FOTOS, videos: MAX_VIDEOS } });
+});
+visibilidade.put("/midia/:modelo", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const id = c.req.param("modelo");
+  const body = await c.req.json<{ itens?: unknown }>().catch(() => ({} as { itens?: unknown }));
+  const r = validarMidias(body.itens);
+  if ("erro" in r) return c.json({ error: "galeria_invalida", msg: r.erro }, 400);
+  if (r.itens.length && !(await produtoDoCatalogo(c.env, id))) return c.json({ error: "produto_nao_encontrado", msg: "Este produto não está no catálogo." }, 404);
+  await publicarMidias(c.env, id, r.itens, String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || ""));
+  return c.json({ ok: true, publicada: r.itens.length > 0 });
+});
+
+// ── PÁGINA INICIAL E PÁGINAS DE CATEGORIA (catálogo novo) ──
+const catalogoPublico = async (env: Env) => catalogoDaVitrine(env, await gerarDocSite(env) as Record<string, unknown>, (id) => modeloDe(id));
+visibilidade.get("/vitrine", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const cat = await catalogoPublico(c.env);
+  return c.json({ vitrine: completar(await lerVitrine(c.env), cat.categorias), ...cat });
+});
+visibilidade.put("/vitrine", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ vitrine?: unknown }>().catch(() => ({} as { vitrine?: unknown }));
+  if (!b.vitrine || typeof b.vitrine !== "object") return c.json({ error: "invalido", msg: "Nada para salvar." }, 400);
+  return c.json({ ok: true, vitrine: await salvarVitrine(c.env, b.vitrine) });
+});
+
+// Prazos da classificação comercial da carteira dos representantes (só Master).
+visibilidade.get("/carteira-regras", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  return c.json({ regras: await regrasCarteira(c.env) });
+});
+visibilidade.post("/carteira-regras", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const regras = await salvarRegrasCarteira(c.env, await c.req.json<Partial<Regras>>().catch(() => ({})));
+  if (!regras) return c.json({ error: "invalido", msg: "Preencha números inteiros: dias de 1 a 3650, meses de 1 a 120 e compras de 2 a 100." }, 400);
+  return c.json({ ok: true, regras });
+});
+
+// Lista os MODELOS (agrupados pelo código-pai) com a visibilidade atual. Inclui marcações sem produto correspondente.
+visibilidade.get("/", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const prods = (await c.env.DB.prepare("SELECT ref, nome, grupo, classe, tamanhos, CASE WHEN " + SQL_EXCLUSIVO_AUTO + " THEN 1 ELSE 0 END AS auto FROM erp_produtos WHERE COALESCE(inativo,0)=0 ORDER BY nome").all<{ ref: string; nome: string | null; grupo: string | null; classe: string | null; tamanhos: string | null; auto: number }>()).results || [];
+  const marcas = (await c.env.DB.prepare("SELECT ref, visibilidade, obs FROM produto_visibilidade").all<{ ref: string; visibilidade: string; obs: string | null }>().catch(() => ({ results: [] as { ref: string; visibilidade: string; obs: string | null }[] }))).results || [];
+  const marca = new Map(marcas.map((m) => [String(m.ref).toLowerCase(), m]));
+  const mapa = new Map<string, { base: string; nome: string; grupo: string; refs: string[]; auto?: boolean; modelo: string; classes: Set<string>; tamanhos: Set<string>; plain?: string; fora?: boolean; det: { ref: string; nome: string; classe: string; tamanhos: string[] }[] }>();
+  const fotosBase = String((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='erp_fotos_base'").first<{ valor: string | null }>().catch(() => null))?.valor || "https://bigtricot.syntechsistemas.com").replace(/\/+$/, "");
+  for (const p of prods) {
+    const b = baseDe(p.ref);
+    const nome = String(p.nome || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|KITS?)\s+/i, "").trim() || String(p.nome || p.ref);
+    const x = mapa.get(b) || { base: b, nome, grupo: String(p.grupo || ""), refs: [], modelo: modeloDe(p.ref), classes: new Set<string>(), tamanhos: new Set<string>(), det: [] };
+    if (p.classe) x.classes.add(String(p.classe));
+    const tamRef: string[] = [];
+    try { for (const t of JSON.parse(p.tamanhos || "[]")) { const md = typeof t === "string" ? t : String(t?.medida || t?.tamanho || ""); if (md) { x.tamanhos.add(md); tamRef.push(md); } } } catch { /* sem tamanhos */ }
+    if (!tamRef.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) { tamRef.push(md); x.tamanhos.add(md); } } // sem tamanho no Syntech: medida da descrição
+    x.det.push({ ref: String(p.ref).trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || ""), tamanhos: tamRef });
+    if (/^\d+[A-Za-z]$/.test(String(p.ref))) x.plain = limpaNome(String(p.nome || ""));
+    x.refs.push(String(p.ref));
+    if (p.auto) x.auto = true;
+    if (foraPadrao(p.ref)) x.fora = true;
+    if (nome.length < x.nome.length) x.nome = nome;
+    mapa.set(b, x);
+  }
+  for (const m of marcas) { const b = String(m.ref).toLowerCase(); if (!mapa.has(b)) mapa.set(b, { base: b, nome: "(código sem produto no Syntech)", grupo: "", refs: [], modelo: modeloDe(b), classes: new Set<string>(), tamanhos: new Set<string>(), det: [] }); }
+  const aguard = new Set(await refsAguardando(c.env));
+  const agrupa = await carregarAgrupa(c.env);
+  const itens = [...mapa.values()].map((x) => {
+    const ag = agrupa.get(x.base);
+    const m = marca.get(x.base);
+    const vis = m ? m.visibilidade : (x.auto ? "exclusivo" : "publico");
+    return { base: x.base, nome: x.nome, grupo: x.grupo, refs: x.refs.map((r) => r.trim()).sort(), modelo: ag ? ag.modelo : x.modelo, agrupado: !!ag, detalhe: x.det.sort((a, b) => a.ref.localeCompare(b.ref, "pt", { numeric: true })).map((d) => ({ ...d, aguardando: aguard.has(d.ref.toLowerCase()) })), classes: [...x.classes].sort(), tamanhos: [...x.tamanhos].sort(), nome_curto: x.fora ? "Código fora do padrão: " + x.refs[0].trim() : (ag && ag.nome ? ag.nome : (x.plain || limpaNome(x.nome) || x.nome)), fora_padrao: !!x.fora, aguardando: vis === "publico" && x.refs.some((r) => aguard.has(r.trim().toLowerCase())), visibilidade: vis, obs: m?.obs || (!m && x.auto ? MOTIVO_EXCLUSIVO_AUTO : "") };
+  }).sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
+  // Situação da ficha comercial por MODELO (foto, texto, categoria, coleção) + listas de categorias/coleções.
+  const fichas: Record<string, { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null }> = {};
+  const ficha = (m: string) => (fichas[m] ||= { foto: false, texto: false, categoria_id: null, colecao_id: null });
+  try {
+    const agrMod = new Set([...(await carregarAgrupa(c.env)).values()].map((v) => v.modelo.toLowerCase()));
+    const chaveId = (id: string) => (agrMod.has(String(id).trim().toLowerCase()) ? String(id).trim().toLowerCase() : modeloDe(id));
+    for (const r of (await c.env.DB.prepare("SELECT DISTINCT modelo FROM loja_imagem UNION SELECT DISTINCT modelo FROM loja_midia WHERE tipo='foto' AND oculta=0").all<{ modelo: string }>()).results || []) ficha(chaveId(r.modelo)).foto = true;
+    for (const r of (await c.env.DB.prepare("SELECT ref FROM loja_produto_extra WHERE COALESCE(texto,'') <> ''").all<{ ref: string }>()).results || []) ficha(chaveId(r.ref)).texto = true;
+    for (const r of (await c.env.DB.prepare("SELECT modelo, categoria_id, colecao_id FROM catalogo_modelo").all<{ modelo: string; categoria_id: number | null; colecao_id: number | null }>()).results || []) { const f = ficha(String(r.modelo)); f.categoria_id = r.categoria_id; f.colecao_id = r.colecao_id; }
+  } catch { /* tabelas novas ainda não existem: sem ficha */ }
+  const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
+  let ponte: unknown = null;
+  try { const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='ponte_produtos_conferencia'").first<{ valor: string | null }>(); ponte = r?.valor ? JSON.parse(r.valor) : null; } catch { ponte = null; }
+  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+});
+
+// AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
+// (ou o grupo que um deles já tenha). Só organização: não altera cadastros do Syntech, fotos, descrições nem visibilidade.
+visibilidade.post("/agrupar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ bases?: string[]; nome?: string }>().catch(() => ({} as { bases?: string[]; nome?: string }));
+  const bases = [...new Set((Array.isArray(b.bases) ? b.bases : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))];
+  const nome = String(b.nome || "").trim().slice(0, 80);
+  if (bases.length < 1) return c.json({ error: "poucos", msg: "Escolha pelo menos 1 produto." }, 400);
+  if (!nome) return c.json({ error: "nome", msg: "Dê um nome ao modelo agrupado." }, 400);
+  if (bases.some((x) => x.startsWith("fora:") || /\s/.test(x))) return c.json({ error: "fora_padrao", msg: "Código fora do padrão não pode ser agrupado." }, 400);
+  const atual = await carregarAgrupa(c.env);
+  const existente = bases.map((x) => atual.get(x)?.modelo).find(Boolean);
+  const alvo = existente || [...bases].sort((x, y) => x.localeCompare(y, "pt", { numeric: true }))[0];
+  const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
+  // quem já estava num grupo com o mesmo alvo mantém; os de OUTRO grupo também passam para o alvo
+  const juntar = new Set(bases);
+  for (const [bs, v] of atual) if (bases.some((x) => atual.get(x)?.modelo === v.modelo)) juntar.add(bs);
+  const stmts = [...juntar].map((x) => c.env.DB.prepare("INSERT INTO catalogo_agrupa (base, modelo, nome, criado_em, criado_por) VALUES (?,?,?,datetime('now'),?) ON CONFLICT(base) DO UPDATE SET modelo=excluded.modelo, nome=excluded.nome").bind(x, alvo, nome, quem));
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, modelo: alvo, n: juntar.size });
+});
+visibilidade.post("/desagrupar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ base?: string }>().catch(() => ({} as { base?: string }));
+  const base = String(b.base || "").trim().toLowerCase();
+  if (!base) return c.json({ error: "base_invalida" }, 400);
+  await c.env.DB.prepare("DELETE FROM catalogo_agrupa WHERE base=?").bind(base).run();
+  return c.json({ ok: true });
+});
+
+// ─────────── EDIÇÃO LIMITADA: o Master decide quando entra no catálogo ───────────
+const ehED = (ref: string) => /^ED\d/i.test(String(ref || "").trim());
+async function modelosED(env: Env) {
+  const prods = ((await env.DB.prepare("SELECT ref, nome, classe, tamanhos, inativo FROM erp_produtos WHERE UPPER(TRIM(COALESCE(ref,''))) GLOB 'ED[0-9]*'").all<{ ref: string; nome: string | null; classe: string | null; tamanhos: string | null; inativo: number | null }>()).results || []).filter((p) => ehED(p.ref) && !p.inativo);
+  const agr = await carregarAgrupa(env);
+  const m = new Map<string, { modelo: string; refs: string[]; nome: string; tamanhos: Set<string>; detalhe: { ref: string; nome: string; classe: string; tamanhos: string[] }[] }>();
+  for (const p of prods) {
+    const k = agr.get(baseDoRef(p.ref))?.modelo ?? modeloDe(p.ref);
+    const x = m.get(k) || { modelo: k, refs: [], nome: "", tamanhos: new Set<string>(), detalhe: [] };
+    x.refs.push(p.ref);
+    const tamsDoCodigo: string[] = [];
+    try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) tamsDoCodigo.push(md); } } catch { /* sem tamanhos */ }
+    x.detalhe.push({ ref: p.ref.trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || "").trim(), tamanhos: tamsDoCodigo });
+    const nm = limpaNome(String(p.nome || "")).trim(); if (nm && (!x.nome || nm.length < x.nome.length)) x.nome = nm;
+    try { for (const t of JSON.parse(p.tamanhos || "[]") as unknown[]) { const md = typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""); if (md) x.tamanhos.add(md); } } catch { /* sem tamanhos */ }
+    m.set(k, x);
+  }
+  return m;
+}
+async function descontosED(env: Env): Promise<Record<string, number>> {
+  const v = (await env.DB.prepare("SELECT valor FROM config WHERE chave='desc_el_modelo'").first<{ valor: string | null }>().catch(() => null))?.valor || "{}";
+  try { const o = JSON.parse(v); return o && typeof o === "object" ? (o as Record<string, number>) : {}; } catch { return {}; }
+}
+visibilidade.get("/edicao-limitada", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  await promoverEdAgendados(c.env);
+  const mapa = await modelosED(c.env);
+  const descM = await descontosED(c.env);
+  const descGeral = Math.max(0, Math.min(90, Math.round(Number((await c.env.DB.prepare("SELECT valor FROM config WHERE chave='desc_el_pct'").first<{ valor: string | null }>().catch(() => null))?.valor) || 0)));
+  const lib = new Map(((await c.env.DB.prepare("SELECT ref, liberado_em, liberado_por FROM catalogo_liberado_ref WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*'").all<{ ref: string; liberado_em: string | null; liberado_por: string | null }>()).results || []).map((r) => [r.ref, r]));
+  const dec = new Map(((await c.env.DB.prepare("SELECT ref, estado, entra_em, por, em FROM catalogo_ed").all<{ ref: string; estado: string; entra_em: string | null; por: string | null; em: string | null }>()).results || []).map((r) => [r.ref, r]));
+  const est = (await c.env.DB.prepare("SELECT ref, SUM(saldo) AS s FROM erp_estoque WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*' GROUP BY ref").all<{ ref: string; s: number }>().catch(() => ({ results: [] as { ref: string; s: number }[] }))).results || [];
+  const res = (await c.env.DB.prepare("SELECT ref, SUM(qtd) AS q FROM erp_reserva WHERE UPPER(TRIM(ref)) GLOB 'ED[0-9]*' GROUP BY ref").all<{ ref: string; q: number }>().catch(() => ({ results: [] as { ref: string; q: number }[] }))).results || [];
+  const fotos = ((await c.env.DB.prepare("SELECT DISTINCT UPPER(TRIM(modelo)) AS m FROM loja_imagem WHERE UPPER(TRIM(modelo)) GLOB 'ED[0-9]*'").all<{ m: string }>().catch(() => ({ results: [] as { m: string }[] }))).results || []).map((r) => r.m);
+  const soma = (lista: { ref: string; s?: number; q?: number }[], refs: string[], k: "s" | "q") => lista.filter((r) => refs.some((x) => x.trim().toUpperCase() === String(r.ref).trim().toUpperCase())).reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const itens = [...mapa.values()].map((x) => {
+    const liberados = x.refs.filter((r) => lib.has(r));
+    const ds = x.refs.map((r) => dec.get(r)).filter(Boolean) as { estado: string; entra_em: string | null; por: string | null; em: string | null }[];
+    const prog = ds.find((d) => d.estado === "programado");
+    const estado = liberados.length === x.refs.length ? "publicado" : prog ? "programado" : ds.some((d) => d.estado === "retirado") ? "retirado" : "aguardando";
+    const d = prog || ds[0];
+    const quem = estado === "publicado" && !d ? (lib.get(x.refs[0])?.liberado_por || "") : (d?.por || "");
+    // estoque: capa e almofada ED são a mesma peça (controle pela CAPA) — soma só a capa quando existir
+    const capas = x.refs.filter((r) => /C$/i.test(r.trim()));
+    const baseEst = capas.length ? x.refs.filter((r) => !/A$/i.test(r.trim())) : x.refs;
+    const dm = x.refs.map((r) => descM[r.trim().toUpperCase()]).find((n) => typeof n === "number");
+    return { desconto: typeof dm === "number" ? dm : null, modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), detalhe: x.detalhe.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true })), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
+      foto_propria: x.refs.some((r) => fotos.some((f) => r.trim().toUpperCase().startsWith(f))), estado, parcial: liberados.length > 0 && liberados.length < x.refs.length,
+      entra_em: estado === "programado" ? prog?.entra_em || null : null, quem: /^migracao/.test(quem) ? "" : quem };
+  }).sort((a, z) => a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
+  return c.json({ itens, desconto_geral: descGeral });
+});
+// DESCONTO POR MODELO da Edição Limitada. pct = número 0–90 (0 = sem desconto) ou null/"" (volta a valer o desconto geral). Só Master.
+visibilidade.post("/edicao-limitada/desconto", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelos?: string[]; pct?: number | string | null }>().catch(() => ({} as { modelos?: string[]; pct?: number | string | null }));
+  const vazio = b.pct === null || b.pct === undefined || String(b.pct).trim() === "";
+  const pct = vazio ? null : Number(String(b.pct).replace(",", "."));
+  if (!vazio && (!Number.isFinite(pct as number) || (pct as number) < 0 || (pct as number) > 90)) return c.json({ error: "pct_invalido", msg: "Informe um desconto de 0 a 90%." }, 400);
+  const mapa = await modelosED(c.env);
+  const atual = await descontosED(c.env);
+  let n = 0;
+  for (const mod of (Array.isArray(b.modelos) ? b.modelos : []).slice(0, 500)) {
+    const x = mapa.get(String(mod)); if (!x) continue; n++;
+    for (const ref of x.refs) { const k = ref.trim().toUpperCase(); if (pct === null) delete atual[k]; else atual[k] = Math.round(pct as number); }
+  }
+  if (!n) return c.json({ error: "nenhum_modelo" }, 400);
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('desc_el_modelo', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(JSON.stringify(atual)).run();
+  return c.json({ ok: true, n });
+});
+visibilidade.post("/edicao-limitada/acao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelos?: string[]; acao?: string; data?: string; hora?: string }>().catch(() => ({} as { modelos?: string[]; acao?: string; data?: string; hora?: string }));
+  const acao = String(b.acao || "");
+  if (!["publicar", "programar", "aguardar", "retirar"].includes(acao)) return c.json({ error: "acao_invalida" }, 400);
+  let entra: string | null = null;
+  if (acao === "programar") {
+    const m = String(b.data || "").trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/); const h = String(b.hora || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m || !h) return c.json({ error: "data_invalida", msg: "Informe a data como DD/MM/AAAA e a hora como HH:MM." }, 400);
+    const [d, mes, a, hh, mi] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(h[1]), Number(h[2])];
+    const dt = new Date(Date.UTC(a, mes - 1, d, hh + 3, mi)); // horário de Brasília (UTC-3) → UTC
+    const volta = new Date(Date.UTC(a, mes - 1, d));
+    if (hh > 23 || mi > 59 || volta.getUTCDate() !== d || volta.getUTCMonth() !== mes - 1) return c.json({ error: "data_invalida", msg: "Data ou hora que não existe." }, 400);
+    if (dt.getTime() <= Date.now()) return c.json({ error: "data_passada", msg: "Escolha uma data e hora no futuro (ou use Publicar agora)." }, 400);
+    entra = dt.toISOString().slice(0, 19).replace("T", " ");
+  }
+  const mapa = await modelosED(c.env);
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "Master");
+  const estado = acao === "publicar" ? "publicado" : acao === "programar" ? "programado" : acao === "retirar" ? "retirado" : "aguardando";
+  const stm = []; let n = 0;
+  for (const mod of (Array.isArray(b.modelos) ? b.modelos : []).slice(0, 500)) {
+    const x = mapa.get(String(mod)); if (!x) continue; n++;
+    for (const ref of x.refs) {
+      stm.push(acao === "publicar"
+        ? c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_liberado_ref (ref, liberado_em, liberado_por) VALUES (?, datetime('now'), ?)").bind(ref, quem)
+        : c.env.DB.prepare("DELETE FROM catalogo_liberado_ref WHERE ref=?").bind(ref));
+      stm.push(c.env.DB.prepare("INSERT INTO catalogo_ed (ref, estado, entra_em, por, em) VALUES (?,?,?,?,datetime('now')) ON CONFLICT(ref) DO UPDATE SET estado=excluded.estado, entra_em=excluded.entra_em, por=excluded.por, em=excluded.em").bind(ref, estado, entra, quem));
+    }
+  }
+  if (!n) return c.json({ error: "nenhum_modelo" }, 400);
+  for (let i = 0; i < stm.length; i += 90) await c.env.DB.batch(stm.slice(i, i + 90));
+  return c.json({ ok: true, n });
+});
+
+// LIBERAR / VOLTAR A AGUARDAR um MODELO (todos os códigos dele) para os catálogos externos. Só Master.
+async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo: string): Promise<string[]> {
+  const todos = (await c.env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || [];
+  const agr = await carregarAgrupa(c.env);
+  return todos.map((r) => String(r.ref)).filter((r) => !ehED(r) && (agr.get(baseDoRef(r))?.modelo ?? modeloDe(r)) === modelo);
+}
+visibilidade.post("/liberar", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; aguardar?: boolean; sem_kt?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean; sem_kt?: boolean }));
+  const modelo = String(b.modelo || "").trim().toLowerCase();
+  if (!modelo || modelo.startsWith("fora:")) return c.json({ error: "modelo_invalido", msg: "Esse código está fora do padrão e não pode ser liberado." }, 400);
+  let refs = await refsDoModelo(c, modelo);
+  // "Só os normais": os códigos de kit (KT) ficam como estão (aguardando).
+  if (b.sem_kt) refs = refs.filter((r) => !/^KT/i.test(r.trim()));
+  if (!refs.length) return c.json({ error: "modelo_sem_codigos" }, 404);
+  const quem = String((g.u as { usuario?: string; nome?: string }).usuario || (g.u as { nome?: string }).nome || "master");
+  const stmts = refs.map((r) => b.aguardar
+    ? c.env.DB.prepare("DELETE FROM catalogo_liberado_ref WHERE ref=?").bind(r)
+    : c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_liberado_ref (ref, liberado_em, liberado_por) VALUES (?, datetime('now'), ?)").bind(r, quem));
+  for (let i = 0; i < stmts.length; i += 90) await c.env.DB.batch(stmts.slice(i, i + 90));
+  return c.json({ ok: true, n: refs.length });
+});
+
+// CLIENTES AUTORIZADOS a comprar um modelo exclusivo / private label (catálogo interno). Só Master.
+visibilidade.get("/restricao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const modelo = String(c.req.query("modelo") || "").trim().toLowerCase();
+  if (!modelo) return c.json({ error: "modelo_obrigatorio" }, 400);
+  const { results } = await c.env.DB.prepare("SELECT r.cliente_id AS id, COALESCE(cl.nome, '(cliente removido)') AS nome, COALESCE(cl.cnpj,'') AS cnpj FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id = r.cliente_id WHERE r.modelo = ? ORDER BY nome")
+    .bind(modelo).all<{ id: string; nome: string; cnpj: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string }[] }));
+  return c.json({ clientes: results });
+});
+visibilidade.post("/restricao", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; cliente_id?: string; remover?: boolean }>().catch(() => ({} as { modelo?: string; cliente_id?: string; remover?: boolean }));
+  const modelo = String(b.modelo || "").trim().toLowerCase(), cid = String(b.cliente_id || "").trim();
+  if (!modelo || !cid) return c.json({ error: "dados_invalidos" }, 400);
+  if (b.remover) await c.env.DB.prepare("DELETE FROM catalogo_restricao_cliente WHERE modelo=? AND cliente_id=?").bind(modelo, cid).run();
+  else await c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_restricao_cliente (modelo, cliente_id, criado_em) VALUES (?,?,datetime('now'))").bind(modelo, cid).run();
+  return c.json({ ok: true });
+});
+// Busca de clientes (nome/CNPJ) para autorizar.
+visibilidade.get("/clientes", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const q = String(c.req.query("q") || "").trim().toLowerCase();
+  if (q.length < 2) return c.json({ clientes: [] });
+  const dig = q.replace(/\D+/g, "");
+  const { results } = await c.env.DB.prepare("SELECT id, nome, COALESCE(cnpj,'') AS cnpj, COALESCE(cidade,'') AS cidade, COALESCE(uf,'') AS uf FROM clientes WHERE LOWER(nome) LIKE ? OR LOWER(COALESCE(fantasia,'')) LIKE ? OR (? <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?) ORDER BY nome LIMIT 15")
+    .bind("%" + q + "%", "%" + q + "%", dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string; cidade: string; uf: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }));
+  return c.json({ clientes: results });
+});
+
+// CATEGORIAS e COLEÇÕES (organização comercial). tipo = 'categoria' | 'colecao'. Só Master.
+visibilidade.post("/lista", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }>().catch(() => ({} as { tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }));
+  const t = b.tipo === "colecao" ? "catalogo_colecao" : b.tipo === "categoria" ? "catalogo_categoria" : "";
+  if (!t) return c.json({ error: "tipo_invalido" }, 400);
+  if (b.excluir && b.id) {
+    await c.env.DB.batch([
+      c.env.DB.prepare("DELETE FROM " + t + " WHERE id=?").bind(b.id),
+      c.env.DB.prepare("UPDATE catalogo_modelo SET " + (t === "catalogo_colecao" ? "colecao_id" : "categoria_id") + "=NULL WHERE " + (t === "catalogo_colecao" ? "colecao_id" : "categoria_id") + "=?").bind(b.id),
+    ]);
+    return c.json({ ok: true });
+  }
+  const nome = String(b.nome || "").trim().slice(0, 80);
+  if (!nome) return c.json({ error: "nome_obrigatorio" }, 400);
+  if (b.id) await c.env.DB.prepare("UPDATE " + t + " SET nome=?, ordem=COALESCE(?, ordem), ativa=COALESCE(?, ativa) WHERE id=?").bind(nome, b.ordem ?? null, b.ativa == null ? null : (b.ativa ? 1 : 0), b.id).run();
+  else await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+  return c.json({ ok: true });
+});
+// Categoria/coleção de um MODELO.
+visibilidade.post("/modelo-cfg", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ modelo?: string; categoria_id?: number | null; colecao_id?: number | null }>().catch(() => ({} as { modelo?: string; categoria_id?: number | null; colecao_id?: number | null }));
+  const modelo = String(b.modelo || "").trim().toLowerCase();
+  if (!modelo || modelo.length > 40) return c.json({ error: "modelo_invalido" }, 400);
+  await c.env.DB.prepare("INSERT INTO catalogo_modelo (modelo, categoria_id, colecao_id, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(modelo) DO UPDATE SET categoria_id=excluded.categoria_id, colecao_id=excluded.colecao_id, atualizado_em=datetime('now')")
+    .bind(modelo, b.categoria_id ?? null, b.colecao_id ?? null).run();
+  return c.json({ ok: true });
+});
+
+// Define a visibilidade de um modelo. 'publico' = remove a marcação (volta a aparecer).
+visibilidade.post("/", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ base?: string; visibilidade?: string; obs?: string }>().catch(() => ({} as { base?: string; visibilidade?: string; obs?: string }));
+  const base = String(b.base || "").trim().toLowerCase();
+  const vis = String(b.visibilidade || "").trim();
+  if (!base || base.length > 40) return c.json({ error: "base_invalida" }, 400);
+  if (!VALIDAS.has(vis)) return c.json({ error: "visibilidade_invalida", msg: "Opção inválida." }, 400);
+  if (vis === "publico") {
+    await c.env.DB.prepare("DELETE FROM produto_visibilidade WHERE lower(ref)=?").bind(base).run();
+  } else {
+    await c.env.DB.prepare(
+      "INSERT INTO produto_visibilidade (ref, visibilidade, obs, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(ref) DO UPDATE SET visibilidade=excluded.visibilidade, obs=excluded.obs, atualizado_em=datetime('now')"
+    ).bind(base, vis, String(b.obs || "").trim().slice(0, 200) || null).run();
+  }
+  return c.json({ ok: true });
+});

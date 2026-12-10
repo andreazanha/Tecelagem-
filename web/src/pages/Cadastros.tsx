@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { api, type Modelo, type Cor, type TipoFio, type Tamanho, type Fornecedor, type FormaPagamento, type Material, type MaterialCategoriaDef, type CompraSugestao, type Colecao, type ColecaoProduto, type BulkResult } from "../api";
 import { getUser, PAGINAS, type Usuario } from "../auth";
+import { dialog } from "../ds/dialog";
 import { CATEGORIAS_FUNCAO, TODAS_FUNCOES, TELAS_GERAIS, SETOR_PAGINAS } from "../permissoes";
 
 type AbaCad = "produtos" | "tipos-fio" | "tamanhos" | "materiais" | "fornecedores" | "operadores" | "setores" | "usuarios";
@@ -47,24 +48,24 @@ function ColarEmMassa({ titulo, colunas, exemplo, onColar, onUndo, onFechar, onS
   const linhas = texto.split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean).length;
 
   async function salvar() {
-    if (!linhas) return alert("Cole ao menos uma linha.");
+    if (!linhas) return dialog.alerta("Cole ao menos uma linha.");
     setSalvando(true);
     try {
       const r = await onColar(texto);
       setRes(r);        // fica no modal mostrando o resultado + Desfazer
       onSalvo();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
     finally { setSalvando(false); }
   }
   async function desfazer() {
     if (!res?.ids.length) return;
-    if (!confirm(`Desfazer? Isso apaga os ${res.ids.length} registro(s) que esta colagem criou.`)) return;
+    if (!(await dialog.confirmarTexto(`Desfazer? Isso apaga os ${res.ids.length} registro(s) que esta colagem criou.`))) return;
     setDesfazendo(true);
     try {
       await onUndo(res.ids);
       setDesfeito(true);
       onSalvo();        // atualiza a lista atrás do modal
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
     finally { setDesfazendo(false); }
   }
 
@@ -200,22 +201,22 @@ function AbaProdutos() {
     if (id !== "__todos__" && !prods[id]) carregarProds(id);
   }
   async function novaColecao() {
-    const nome = prompt("Nome da nova coleção:");
+    const nome = (await dialog.perguntar("Nome da nova coleção:"));
     if (!nome || !nome.trim()) return;
-    try { await api.salvarColecao({ nome: nome.trim(), ordem: colecoes.length + 1 }); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarColecao({ nome: nome.trim(), ordem: colecoes.length + 1 }); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function renomearColecao(col: Colecao) {
-    const nome = prompt("Novo nome da coleção:", col.nome);
+    const nome = (await dialog.perguntar("Novo nome da coleção:", col.nome));
     if (!nome || !nome.trim()) return;
-    try { await api.salvarColecao({ id: col.id, nome: nome.trim(), ordem: col.ordem }); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarColecao({ id: col.id, nome: nome.trim(), ordem: col.ordem }); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirColecao(col: Colecao) {
-    if (!confirm(`Excluir a coleção "${col.nome}"? Os produtos NÃO são apagados, só saem da coleção.`)) return;
-    try { await api.excluirColecao(col.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a coleção "${col.nome}"? Os produtos NÃO são apagados, só saem da coleção.`))) return;
+    try { await api.excluirColecao(col.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirProduto(m: { nome: string }) {
-    if (!confirm(`Excluir o produto "${m.nome}"? (sai de todas as coleções)`)) return;
-    try { await api.excluirModelo(m.nome); recarregar(); if (aberta && aberta !== "__todos__") carregarProds(aberta); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o produto "${m.nome}"? (sai de todas as coleções)`))) return;
+    try { await api.excluirModelo(m.nome); recarregar(); if (aberta && aberta !== "__todos__") carregarProds(aberta); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   const filtro = busca.trim().toLowerCase();
@@ -350,7 +351,7 @@ function GerenciarProdutosModal({ colecao, produtos, tipos, atuais, onFechar, on
   function toggle(nome: string) { setSel((s) => { const n = { ...s }; if (nome in n) delete n[nome]; else n[nome] = ""; return n; }); }
   async function salvar() {
     const arr = Object.entries(sel).map(([modelo_nome, fio_id]) => ({ modelo_nome, fio_id: fio_id || null }));
-    try { await api.salvarProdutosColecao(colecao.id, arr); onSalvo(); } catch (e) { alert((e as Error).message); }
+    try { await api.salvarProdutosColecao(colecao.id, arr); onSalvo(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   const filtro = busca.trim().toLowerCase();
   const lista = produtos.filter((m) => `${m.nome} ${m.ref || ""}`.toLowerCase().includes(filtro));
@@ -605,7 +606,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
   }
 
   async function novoTamanho() {
-    const nm = prompt("Nome do novo tamanho (ex.: 50X50):");
+    const nm = (await dialog.perguntar("Nome do novo tamanho (ex.: 50X50):"));
     if (!nm || !nm.trim()) return;
     const nomeTam = nm.trim().toUpperCase();
     const ordem = tamCat.reduce((mx, t) => Math.max(mx, t.ordem), 0) + 1;
@@ -615,7 +616,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
       setTamCat(ts);
       setSelTam((s) => ({ ...s, [nomeTam]: true }));
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -1273,9 +1274,9 @@ function AbaFiosCores() {
       const r = await api.bulkCores(colar, fioId || null);
       setColar("");
       recarregar();
-      alert(`${r.criados} cor(es) adicionada(s).${r.ignorados ? ` ${r.ignorados} já existia(m) e foram atualizadas.` : ""}`);
+      dialog.alerta(`${r.criados} cor(es) adicionada(s).${r.ignorados ? ` ${r.ignorados} já existia(m) e foram atualizadas.` : ""}`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setProcessando(false);
     }
@@ -1285,19 +1286,19 @@ function AbaFiosCores() {
   const coresDoFio = (fioId: string) => cores.filter((c) => (fioId === "" ? !c.fio_id : c.fio_id === fioId));
 
   async function removerCor(c: Cor) {
-    if (!confirm(`Excluir a cor "${c.nome}"?`)) return;
-    try { await api.excluirCor(c.nome); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a cor "${c.nome}"?`))) return;
+    try { await api.excluirCor(c.nome); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function salvarFio() {
-    if (!fioForm || !fioForm.nome.trim()) return alert("Informe o nome do tipo de fio.");
+    if (!fioForm || !fioForm.nome.trim()) return dialog.alerta("Informe o nome do tipo de fio.");
     try {
       await api.salvarTipoFio({ id: fioForm.id || undefined, nome: capFirst(fioForm.nome), fornecedor_id: fioForm.fornId || null, cor: fioForm.cor });
       setFioForm(null); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function removerFio(t: TipoFio) {
-    if (!confirm(`Excluir o tipo de fio "${t.nome}"? As cores dele ficam sem tipo de fio.`)) return;
-    try { await api.excluirTipoFio(t.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o tipo de fio "${t.nome}"? As cores dele ficam sem tipo de fio.`))) return;
+    try { await api.excluirTipoFio(t.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   // ── DETALHE: dentro de um tipo de fio → suas cores ──
@@ -1440,14 +1441,14 @@ function AgruparFioModal({ cores, onFechar, onSalvo }: { cores: Cor[]; onFechar:
   const toggle = (nome: string) => setSel((s) => { const n = new Set(s); n.has(nome) ? n.delete(nome) : n.add(nome); return n; });
 
   async function salvar() {
-    if (!fioId) return alert("Escolha o tipo de fio.");
-    if (!sel.size) return alert("Selecione ao menos uma cor.");
+    if (!fioId) return dialog.alerta("Escolha o tipo de fio.");
+    if (!sel.size) return dialog.alerta("Selecione ao menos uma cor.");
     setSalvando(true);
     try {
       const r = await api.atribuirFioCores(fioId, [...sel]);
       onSalvo();
-      alert(`${r.atualizadas} cor(es) movida(s) para o tipo de fio.`);
-    } catch (e) { alert((e as Error).message); setSalvando(false); }
+      dialog.alerta(`${r.atualizadas} cor(es) movida(s) para o tipo de fio.`);
+    } catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
 
   return (
@@ -1504,7 +1505,7 @@ function CorModal({ cor, fioInicial, onFechar, onSalvo }: { cor: Cor | null; fio
   useEffect(carregarTipos, []);
 
   async function addTipoFio() {
-    const nm = prompt("Nome do novo tipo de fio:");
+    const nm = (await dialog.perguntar("Nome do novo tipo de fio:"));
     if (!nm || !nm.trim()) return;
     try {
       const t = await api.salvarTipoFio({ nome: nm.trim(), fornecedor_id: null });
@@ -1512,7 +1513,7 @@ function CorModal({ cor, fioInicial, onFechar, onSalvo }: { cor: Cor | null; fio
       setTipos(ts);
       if (t?.id) setFioId(t.id);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
 
@@ -1588,16 +1589,16 @@ function AbaTamanhos() {
       const r = await api.bulkTamanhos(colar);
       setColar("");
       recarregar();
-      alert(`${r.criados} tamanho(s) adicionado(s) e ordenado(s).${r.ignorados ? ` ${r.ignorados} já existia(m).` : ""}`);
+      dialog.alerta(`${r.criados} tamanho(s) adicionado(s) e ordenado(s).${r.ignorados ? ` ${r.ignorados} já existia(m).` : ""}`);
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     } finally {
       setProcessando(false);
     }
   }
   async function remover(t: Tamanho) {
-    if (!confirm(`Excluir o tamanho "${t.nome}"?`)) return;
-    try { await api.excluirTamanho(t.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o tamanho "${t.nome}"?`))) return;
+    try { await api.excluirTamanho(t.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -1764,7 +1765,7 @@ const capFirst = (s: string) => { const t = (s || "").trim(); return t ? t.charA
 const nBR = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 const rBR = (v: number) => "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function AbaMateriais() {
+export function AbaMateriais() {
   // Insumos CADASTRÁVEIS: cada categoria é uma sub-aba (dinâmica) com sua própria
   // tela e controle de estoque. O submenu do topo faz deep-link via ?mat=<slug>.
   // ?mat=__compras abre a lista de compras (saldo abaixo do mínimo).
@@ -1813,7 +1814,7 @@ function AbaMateriais() {
       </div>
 
       {cat === "__compras" ? (
-        <ComprasMateriais />
+        <ComprasMateriais embutido />
       ) : cat === "__etiquetas" ? (
         <EtiquetasColar />
       ) : meta ? (
@@ -1821,9 +1822,9 @@ function AbaMateriais() {
           key={meta.slug} cat={meta} onMudou={recarregarKpis}
           onEditarCat={() => setModal(meta)}
           onExcluirCat={async () => {
-            if (!confirm(`Excluir o material "${meta.nome}"? (só se estiver vazio)`)) return;
+            if (!(await dialog.confirmarTexto(`Excluir o material "${meta.nome}"? (só se estiver vazio)`))) return;
             try { await api.excluirCategoriaMaterial(meta.id); const cs = await recarregarCats(); setCat(cs[0]?.slug || ""); }
-            catch (e) { alert((e as Error).message); }
+            catch (e) { dialog.alerta((e as Error).message); }
           }}
         />
       ) : (
@@ -1848,9 +1849,9 @@ function InsumoModal({ cat, onFechar, onSalvo }: { cat: MaterialCategoriaDef | n
   const [icone, setIcone] = useState(cat?.icone || "");
   const [usaCor, setUsaCor] = useState<boolean>(!!cat?.usa_cor);
   async function salvar() {
-    if (!nome.trim()) return alert("Informe o nome do material.");
+    if (!nome.trim()) return dialog.alerta("Informe o nome do material.");
     try { const r = await api.salvarCategoriaMaterial({ id: cat?.id, nome: nome.trim(), cor, icone: icone.trim() || null, usa_cor: usaCor }); onSalvo(r.slug); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -1947,15 +1948,15 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
   function limparUndo() { setUndoIds([]); localStorage.removeItem(undoKey); }
   async function desfazerImport() {
     if (!undoIds.length) return;
-    if (!confirm(`Desfazer a última importação? Isso apaga os ${undoIds.length} ${label.toLowerCase()}(s) que ela criou.`)) return;
+    if (!(await dialog.confirmarTexto(`Desfazer a última importação? Isso apaga os ${undoIds.length} ${label.toLowerCase()}(s) que ela criou.`))) return;
     try { await Promise.all(undoIds.map((id) => api.excluirMaterial(id))); limparUndo(); recarregar(); onMudou?.(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   async function excluirTodos() {
     if (!itens.length) return;
-    if (!confirm(`Excluir TODOS os ${itens.length} ${label.toLowerCase()}(s) deste tipo? Não dá pra desfazer.`)) return;
+    if (!(await dialog.confirmarTexto(`Excluir TODOS os ${itens.length} ${label.toLowerCase()}(s) deste tipo? Não dá pra desfazer.`))) return;
     try { await api.excluirTodosMateriais(categoria); limparUndo(); recarregar(); onMudou?.(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
 
   function parseExtra(m: Material): Record<string, string> {
@@ -1997,7 +1998,7 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
   }
   async function salvar() {
     const nomeM = nomeFinal();
-    if (!nomeM) return alert(semNome ? `Preencha os campos do ${label.toLowerCase()}.` : "Informe o nome do material.");
+    if (!nomeM) return dialog.alerta(semNome ? `Preencha os campos do ${label.toLowerCase()}.` : "Informe o nome do material.");
     // extra: só as chaves de coluna deste tipo, sem valores vazios.
     const extraLimpo: Record<string, string> = {};
     for (const k of extraKeys) { const v = (extra[k] || "").trim(); if (v) extraLimpo[k] = v; }
@@ -2010,11 +2011,11 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
         extra: JSON.stringify(extraLimpo),
       });
       limpar(); setFormOpen(false); recarregar(); onMudou?.();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(m: Material) {
-    if (!confirm(`Excluir "${m.nome}${m.tamanho ? " " + m.tamanho : ""}"?`)) return;
-    try { await api.excluirMaterial(m.id); if (editId === m.id) limpar(); recarregar(); onMudou?.(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir "${m.nome}${m.tamanho ? " " + m.tamanho : ""}"?`))) return;
+    try { await api.excluirMaterial(m.id); if (editId === m.id) limpar(); recarregar(); onMudou?.(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   // Duplicar: carrega os dados no modal como um NOVO cadastro (editId nulo).
   function duplicar(m: Material) {
@@ -2151,7 +2152,7 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
       {alterar && <AlterarMassaModal
         colunas={colunas} ids={[...sel]} fornecedores={fornecedores}
         onFechar={() => setAlterar(false)}
-        onSalvo={(n) => { setAlterar(false); setSel(new Set()); recarregar(); onMudou?.(); alert(`${n} item(ns) alterado(s).`); }}
+        onSalvo={(n) => { setAlterar(false); setSel(new Set()); recarregar(); onMudou?.(); dialog.alerta(`${n} item(ns) alterado(s).`); }}
       />}
       {colar && <ColarEmMassa
         titulo={`Colar ${label.toLowerCase()} em massa`}
@@ -2171,9 +2172,9 @@ function FornecedorRapido({ onFechar, onSalvo }: { onFechar: () => void; onSalvo
   const [nome, setNome] = useState("");
   const [contato, setContato] = useState("");
   async function salvar() {
-    if (!nome.trim()) return alert("Informe o nome do fornecedor.");
+    if (!nome.trim()) return dialog.alerta("Informe o nome do fornecedor.");
     try { const r = await api.salvarFornecedor({ nome: nome.trim(), contato: contato.trim() || null, ativo: 1 }); onSalvo(r.id); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2202,9 +2203,9 @@ function MovEstoqueModal({ material, inicial, onFechar, onSalvo }: { material: M
   const unAlvo = alvo === "caixas" ? "caixas" : (un || "un");
   async function salvar() {
     const q = Number(qtd.replace(",", "."));
-    if ((!q || isNaN(q)) && tipo !== "ajuste") return alert("Informe a quantidade.");
+    if ((!q || isNaN(q)) && tipo !== "ajuste") return dialog.alerta("Informe a quantidade.");
     try { await api.movMaterial(material.id, { tipo, quantidade: isNaN(q) ? 0 : q, motivo: motivo.trim() || undefined, alvo }); onSalvo(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2297,7 +2298,7 @@ function AlterarMassaModal({ colunas, ids, fornecedores, onFechar, onSalvo }: {
   async function aplicar() {
     setSalvando(true);
     try { const r = await api.alterarMassaMateriais(ids, campo, valor); onSalvo(r.alterados); }
-    catch (e) { alert((e as Error).message); setSalvando(false); }
+    catch (e) { dialog.alerta((e as Error).message); setSalvando(false); }
   }
   return (
     <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
@@ -2408,7 +2409,7 @@ function imprimirOrdemCompra(emp: Empresa, forn: Fornecedor | null, fornNome: st
     <div class="noprint" style="margin-top:24px;text-align:center"><button onclick="window.print()" style="padding:10px 18px;font-size:14px;background:#4338ca;color:#fff;border:none;border-radius:8px;cursor:pointer">🖨️ Imprimir / Salvar PDF</button></div>
   </body></html>`;
   const w = window.open("", "_blank");
-  if (!w) { alert("Permita pop-ups para gerar a ordem de compra."); return; }
+  if (!w) { dialog.alerta("Permita pop-ups para gerar a ordem de compra."); return; }
   w.document.write(html); w.document.close(); w.focus();
   if (autoPrint) setTimeout(() => { try { w.print(); } catch { /* ignore */ } }, 400);
 }
@@ -2500,14 +2501,14 @@ function EtiquetasColar() {
   const combos = tams.flatMap((t) => coresP.map((c) => ({ t, c, q: qDe(t, c) }))).filter((x) => x.q > 0);
   const total = combos.reduce((s, x) => s + x.q, 0);
 
-  function addCor() { const c = prompt("Nova cor para as etiquetas:"); const nc = (c || "").trim(); if (nc && !coresP.includes(nc)) setCoresP((cs) => [...cs, nc]); }
-  function addTam() { const t = prompt("Novo tamanho para as etiquetas:"); const nt = (t || "").trim().toUpperCase(); if (nt && !tams.includes(nt)) { setTams((ts) => [...ts, nt]); setAberto((s) => new Set(s).add(nt)); } }
+  async function addCor() { const c = (await dialog.perguntar("Nova cor para as etiquetas:")); const nc = (c || "").trim(); if (nc && !coresP.includes(nc)) setCoresP((cs) => [...cs, nc]); }
+  async function addTam() { const t = (await dialog.perguntar("Novo tamanho para as etiquetas:")); const nt = (t || "").trim().toUpperCase(); if (nt && !tams.includes(nt)) { setTams((ts) => [...ts, nt]); setAberto((s) => new Set(s).add(nt)); } }
   const preencherTudo = () => { const m: Record<string, number> = {}; for (const t of tams) for (const c of coresP) m[chave(t, c)] = nPadrao; setQtdMap(m); };
 
   async function darEntrada() {
     const itens = combos.map((x) => ({ tamanho: x.t, cor: x.c, quantidade: x.q }));
     if (!itens.length) { setMsg("Preencha as quantidades para dar entrada."); return; }
-    if (!confirm(`Dar entrada de ${total} etiqueta(s) no estoque (recebido da gráfica)?`)) return;
+    if (!(await dialog.confirmarTexto(`Dar entrada de ${total} etiqueta(s) no estoque (recebido da gráfica)?`))) return;
     try { const r = await api.entradaEtiquetas(nome, itens); setMsg(`✓ Entrada de ${total} etiqueta(s) em ${r.itens} combinação(ões).`); carregarSaldos(nome); }
     catch (e) { setMsg("Erro: " + (e as Error).message); }
   }
@@ -2628,19 +2629,26 @@ function medidaMaterial(m: CompraSugestao): string | null {
   } catch { return null; }
 }
 
-export function ComprasMateriais() {
+export function ComprasMateriais({ embutido = false }: { embutido?: boolean } = {}) {
   const [itens, setItens] = useState<CompraSugestao[]>([]);
   const [carregou, setCarregou] = useState(false);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [busca, setBusca] = useState("");
+  const [maxi, setMaxi] = useState(false);
+  const [cfgAberta, setCfgAberta] = useState(false);          // janela de configurações (Testar WhatsApp · Nossos dados)
   const [empresaModal, setEmpresaModal] = useState(false);
   const [qtd, setQtd] = useState<Record<string, string>>({}); // "comprar" editável por item
   const [fora, setFora] = useState<Set<string>>(new Set());   // itens desmarcados (não comprar)
-  const [enviar, setEnviar] = useState<{ forn: string; itens: CompraSugestao[] } | null>(null); // popup "enviar p/ gestor?"
+  const [fechados, setFechados] = useState<Set<string>>(new Set()); // fornecedores recolhidos
+  const [enviar, setEnviar] = useState<{ forn: string; itens: CompraSugestao[] } | null>(null); // janela "criar ordem p/ aprovação"
   const [enviando, setEnviando] = useState(false);
-  const [testarPop, setTestarPop] = useState(false); // popup "testar WhatsApp" (escolher o que enviar)
+  const [testarPop, setTestarPop] = useState(false); // janela "testar WhatsApp" (escolher o que enviar)
   const [testando, setTestando] = useState(false);
-  useEffect(() => {
+  function carregar() {
     api.comprasMateriais().then((r) => { setItens(r); setCarregou(true); }).catch(() => setCarregou(true));
+  }
+  useEffect(() => {
+    carregar();
     api.listarFornecedores().then(setFornecedores).catch(() => {});
   }, []);
 
@@ -2652,21 +2660,27 @@ export function ComprasMateriais() {
     return isNaN(n) ? 0 : n;
   };
   const custoItem = (m: CompraSugestao) => incluido(m) ? (m.preco || 0) * qtdDe(m) : 0;
+  const nomeMat = (m: CompraSugestao) => `${m.nome}${m.tamanho ? ` · ${m.tamanho}` : ""}${m.cor ? ` · ${m.cor}` : ""}`;
 
-  // agrupa por fornecedor (mantém ordem de chegada, que já vem ordenada)
+  // agrupa por fornecedor (mantém ordem de chegada, que já vem ordenada); a busca filtra material OU fornecedor
+  const q = busca.trim().toLowerCase();
+  const visiveis = q ? itens.filter((m) => nomeMat(m).toLowerCase().includes(q) || (m.fornecedor_nome || "Sem fornecedor").toLowerCase().includes(q)) : itens;
   const grupos: { forn: string; itens: CompraSugestao[] }[] = [];
-  for (const m of itens) {
+  for (const m of visiveis) {
     const forn = m.fornecedor_nome || "Sem fornecedor";
     let g = grupos.find((x) => x.forn === forn);
     if (!g) { g = { forn, itens: [] }; grupos.push(g); }
     g.itens.push(m);
   }
-  const totalGeral = itens.reduce((s, m) => s + custoItem(m), 0);
+  // Rodapé: o que está marcado (com quantidade > 0) em TODA a lista
+  const marcados = itens.filter((m) => incluido(m) && qtdDe(m) > 0);
+  const totalGeral = marcados.reduce((s, m) => s + custoItem(m), 0);
+  const fornSel = new Set(marcados.map((m) => m.fornecedor_nome || "Sem fornecedor")).size;
 
   // Monta a ordem do grupo com o que está marcado e a quantidade editada.
   function gerar(g: { forn: string; itens: CompraSugestao[] }, autoPrint: boolean) {
     const escolhidos = g.itens.filter(incluido).map((m) => ({ ...m, faltam: qtdDe(m) })).filter((m) => m.faltam > 0);
-    if (!escolhidos.length) { alert("Marque ao menos um item (com quantidade maior que zero)."); return; }
+    if (!escolhidos.length) { dialog.avisar("Marque ao menos um item (com quantidade maior que zero)."); return; }
     const fid = g.itens[0]?.fornecedor_id;
     const f = fid ? fornecedores.find((x) => x.id === fid) || null : null;
     imprimirOrdemCompra(getEmpresa(), f, g.forn, escolhidos, autoPrint);
@@ -2676,7 +2690,7 @@ export function ComprasMateriais() {
   // WhatsApp agora: quem envia é o gestor, na tela "Ordens de compra", depois de aprovar.
   async function criarOrdem(g: { forn: string; itens: CompraSugestao[] }) {
     const escolhidos = g.itens.filter(incluido).map((m) => ({ ...m, faltam: qtdDe(m) })).filter((m) => m.faltam > 0);
-    if (!escolhidos.length) { alert("Marque ao menos um item (com quantidade maior que zero)."); return; }
+    if (!escolhidos.length) { dialog.avisar("Marque ao menos um item (com quantidade maior que zero)."); return; }
     setEnviando(true);
     try {
       const emp = getEmpresa();
@@ -2690,137 +2704,182 @@ export function ComprasMateriais() {
         itens: escolhidos.map((m) => ({ nome: m.nome, tamanho: medidaMaterial(m), cor: m.cor, codigo: m.codigo || m.codigo_interno, unidade: m.unidade, saldo: m.saldo, minimo: m.minimo, material_id: m.id, qtd: m.faltam, preco: m.preco })),
       });
       setEnviar(null);
-      alert(r.ok
-        ? `✅ Ordem ${r.numero} criada e enviada para APROVAÇÃO do gestor.\n${r.aviso ? "📲 O gestor foi avisado no WhatsApp." : "⚠️ (Não consegui avisar no WhatsApp — confira o número do gestor e a conexão.)"}\nEla aparece em "Ordens de compra". Ao aprovar, o PDF vai pro WhatsApp.`
-        : `⚠️ Não consegui criar a ordem.`);
+      if (r.ok) dialog.sucesso(`Ordem ${r.numero} criada para aprovação do gestor.`, `${r.aviso ? "O gestor foi avisado no WhatsApp." : "Não consegui avisar no WhatsApp — confira o número do gestor e a conexão."} Ela aparece em Ordens de Compra; ao aprovar, o PDF vai para o WhatsApp.`);
+      else dialog.erro("Não consegui criar a ordem.");
     } catch (e) {
-      alert((e as Error).message);
+      dialog.erro("Não consegui criar a ordem.", (e as Error).message);
     } finally {
       setEnviando(false);
     }
   }
 
-  if (carregou && itens.length === 0)
-    return (
-      <>
-        <div className="row-gap" style={{ alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-          <h2 style={{ margin: 0 }}>Compras sugeridas</h2>
-          <Link to="/ordens-compra" className="btn btn-soft" style={{ marginLeft: "auto" }}>📝 Ver ordens de compra</Link>
-        </div>
-        <div className="card pad empty">Nenhum material abaixo do estoque mínimo. Tudo em dia. ✅</div>
-      </>
-    );
+  const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">{d.split("|").map((p, i) => <path key={i} d={p} />)}</svg>
+  );
+  const DI = {
+    search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z|M20 20l-3.2-3.2", refresh: "M21 12a9 9 0 1 1-2.6-6.4|M21 3v6h-6",
+    max: "M8 3H5a2 2 0 0 0-2 2v3|M16 3h3a2 2 0 0 1 2 2v3|M8 21H5a2 2 0 0 1-2-2v-3|M16 21h3a2 2 0 0 0 2-2v-3",
+    gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M12 3v3|M12 18v3|M3 12h3|M18 12h3|M5.6 5.6l2.1 2.1|M16.3 16.3l2.1 2.1|M5.6 18.4l2.1-2.1|M16.3 7.7l2.1-2.1",
+    x: "M18 6 6 18|M6 6l12 12", chev: "M9 6l6 6-6 6", eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    cart: "M6 6h15l-1.5 9h-12z|M6 6 5 3H2|M9 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z|M18 20a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  };
 
   return (
-    <>
-      <div className="row-gap" style={{ alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
-        <h2 style={{ margin: 0 }}>Compras sugeridas</h2>
-        <span className="muted" style={{ fontSize: 12 }}>Edite as quantidades e marque o que comprar.</span>
-        <Link to="/ordens-compra" className="btn btn-soft" style={{ marginLeft: "auto" }} title="Abrir a lista de ordens de compra">📝 Ver ordens de compra</Link>
-        <button className="btn btn-soft" title="Enviar teste no WhatsApp só com os itens marcados" onClick={() => setTestarPop(true)}>📲 Testar WhatsApp</button>
-        <button className="btn btn-soft" title="Editar os dados que aparecem no cabeçalho da ordem" onClick={() => setEmpresaModal(true)}>✎ Nossos dados</button>
-        <span className="muted">Estimativa total: <strong>{rBR(totalGeral)}</strong></span>
-      </div>
-      {grupos.map((g) => {
-        const total = g.itens.reduce((s, m) => s + custoItem(m), 0);
-        const nSel = g.itens.filter(incluido).length;
-        return (
-          <div className="card" key={g.forn} style={{ marginBottom: 14 }}>
-            <div className="row-gap" style={{ alignItems: "center", gap: 10, padding: "10px 12px", flexWrap: "wrap" }}>
-              <span className="chip chip-kit">🚛 {g.forn}</span>
-              <span className="muted" style={{ fontSize: 12, marginLeft: "auto" }}>{nSel}/{g.itens.length} item(ns) · {rBR(total)}</span>
-              <button className="btn btn-soft" title="Abrir sem imprimir (pré-visualizar)" onClick={() => gerar(g, false)}>👁 Visualizar</button>
-              <button className="btn btn-primary" title="Criar a ordem e enviar para o gestor aprovar" onClick={() => setEnviar(g)}>🧾 Criar ordem (p/ aprovação)</button>
-            </div>
-            <table className="table">
-              <thead><tr>
-                <th style={{ width: 30 }}>
-                  <input type="checkbox" title="Marcar / desmarcar todos" checked={g.itens.every(incluido)}
-                    onChange={(e) => setFora((s) => { const n = new Set(s); g.itens.forEach((m) => e.target.checked ? n.delete(m.id) : n.add(m.id)); return n; })} />
-                </th>
-                <th>Material</th><th className="num">Saldo</th><th className="num">Mínimo</th><th className="num">Comprar</th><th className="num">Custo est.</th>
-              </tr></thead>
-              <tbody>
-                {g.itens.map((m) => {
-                  const on = incluido(m);
-                  return (
-                    <tr key={m.id} style={on ? undefined : { opacity: 0.5 }}>
-                      <td><input type="checkbox" checked={on} onChange={() => toggle(m.id)} /></td>
-                      <td className="strong">{m.nome}{m.tamanho ? ` · ${m.tamanho}` : ""}{m.cor ? ` · ${m.cor}` : ""}</td>
-                      <td className="num"><span className="mat-saldo-baixo">{nBR(m.saldo || 0)} {m.unidade || ""}</span></td>
-                      <td className="num">{nBR(m.minimo || 0)}</td>
-                      <td className="num">
-                        <input value={qtd[m.id] ?? String(m.faltam ?? 0)} onChange={(e) => setQtd((q) => ({ ...q, [m.id]: e.target.value }))}
-                          inputMode="decimal" disabled={!on} style={{ width: 64, textAlign: "right" }} /> <span className="muted" style={{ fontSize: 11 }}>{m.unidade || ""}</span>
-                      </td>
-                      <td className="num">{m.preco != null ? rBR(custoItem(m)) : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+    <div className={embutido ? "cmp-embed" : "cmp-pg"} style={embutido ? { height: "calc(100vh - 230px)", minHeight: 420, display: "flex", flexDirection: "column" } : { flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column" }}>
+      <div className={"tnv" + (embutido ? " tnv-app" : "")} style={embutido ? undefined : { display: "contents" }}>
+        <div className={"cmp-root" + (maxi ? " cmp-max" : "")} style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0 }}>
+          <div className="tnv-tools">
+            <label className="tnv-search"><Ic d={DI.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por material ou fornecedor…" /></label>
+            <button className="tnv-tbtn ic" onClick={carregar} title="Atualizar"><Ic d={DI.refresh} />Atualizar</button>
+            <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Ic d={DI.max} />Maximizar</button>
+            <button className="tnv-tbtn ic" onClick={() => setCfgAberta(true)} title="Testar WhatsApp e dados da empresa"><Ic d={DI.gear} />Configurações</button>
+            <span className="rm-hint">Edite as quantidades e marque o que comprar. Cada fornecedor recebe uma ordem individual.</span>
           </div>
-        );
-      })}
+
+          <div className="tnv-tblbox" style={{ borderTop: "1px solid var(--line)" }}>
+            <div className="tnv-scroll">
+              <table className="tnv-grid cmp-tbl" style={{ width: "100%" }}>
+                <colgroup><col style={{ width: "44px" }} /><col /><col style={{ width: "130px" }} /><col style={{ width: "130px" }} /><col style={{ width: "140px" }} /><col style={{ width: "70px" }} /><col style={{ width: "140px" }} /><col style={{ width: "150px" }} /></colgroup>
+                <thead>
+                  <tr>
+                    <th /><th><div className="thin">Material</div></th><th className="r"><div className="thin">Saldo atual</div></th><th className="r"><div className="thin">Estoque mínimo</div></th>
+                    <th className="r"><div className="thin">Quantidade a comprar</div></th><th><div className="thin">Unid.</div></th><th className="r"><div className="thin">Custo unit. est.</div></th><th className="r"><div className="thin">Custo total est.</div></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!carregou ? (
+                    <tr><td colSpan={8}><div className="tnv-vaz2">Carregando…</div></td></tr>
+                  ) : grupos.length === 0 ? (
+                    <tr><td colSpan={8}><div className="tnv-vaz2">{itens.length === 0 ? "— nenhum material abaixo do estoque mínimo: tudo em dia" : "— nenhum resultado para a busca"}</div></td></tr>
+                  ) : grupos.map((g) => {
+                    const total = g.itens.reduce((s, m) => s + custoItem(m), 0);
+                    const sel = g.itens.filter((m) => incluido(m) && qtdDe(m) > 0).length;
+                    const todos = g.itens.every(incluido);
+                    const aberto = !fechados.has(g.forn);
+                    return (
+                      <Fragment key={g.forn}>
+                        <tr className="cmp-grp">
+                          <td colSpan={8}>
+                            <div className="cmp-grp-in">
+                              <button className={"cmp-chev" + (aberto ? " open" : "")} title={aberto ? "Recolher" : "Expandir"} onClick={() => setFechados((s) => { const n = new Set(s); n.has(g.forn) ? n.delete(g.forn) : n.add(g.forn); return n; })}><Ic d={DI.chev} s={15} /></button>
+                              <input type="checkbox" title="Marcar / desmarcar todos os materiais deste fornecedor" checked={todos}
+                                onChange={(e) => setFora((s) => { const n = new Set(s); g.itens.forEach((m) => e.target.checked ? n.delete(m.id) : n.add(m.id)); return n; })} />
+                              <span className="nm">{g.forn}</span>
+                              <span className="rs">{sel} de {g.itens.length} item(ns) selecionado(s) · <b>{rBR(total)}</b></span>
+                              <span className="sp" />
+                              <button className="ds-btn ds-sm ds-sec" title="Abrir sem imprimir (pré-visualizar)" onClick={() => gerar(g, false)}><Ic d={DI.eye} s={14} />Visualizar</button>
+                              <button className="ds-btn ds-sm ds-pri" title="Criar a ordem e enviar para o gestor aprovar" onClick={() => setEnviar(g)}>Criar ordem para aprovação</button>
+                            </div>
+                          </td>
+                        </tr>
+                        {aberto && g.itens.map((m, i) => {
+                          const on = incluido(m);
+                          const baixo = m.minimo != null && (m.saldo || 0) < (m.minimo || 0);
+                          return (
+                            <tr key={m.id} className={(i % 2 ? "alt" : "") + (on ? "" : " cmp-off")}>
+                              <td className="ck"><input type="checkbox" checked={on} onChange={() => toggle(m.id)} /></td>
+                              <td><span className="tnv-cli" title={nomeMat(m)}>{nomeMat(m)}</span></td>
+                              <td className="r"><span className={"tnv-num" + (baixo ? " cmp-baixo" : "")}>{nBR(m.saldo || 0)}</span></td>
+                              <td className="r"><span className="tnv-num">{nBR(m.minimo || 0)}</span></td>
+                              <td className="r"><input className="cmp-in" value={qtd[m.id] ?? String(m.faltam ?? 0)} onChange={(e) => setQtd((qq) => ({ ...qq, [m.id]: e.target.value }))} inputMode="decimal" disabled={!on} /></td>
+                              <td><span className="tnv-parte">{m.unidade || "—"}</span></td>
+                              <td className="r"><span className="tnv-num">{m.preco != null ? rBR(m.preco) : "—"}</span></td>
+                              <td className="r"><span className="tnv-num cmp-tot">{m.preco != null ? rBR(custoItem(m)) : "—"}</span></td>
+                            </tr>
+                          );
+                        })}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="tnv-foot cmp-foot">
+            <span>Fornecedores selecionados: <b>{fornSel}</b></span>
+            <span>Materiais selecionados: <b>{marcados.length}</b></span>
+            <span className="sp" />
+            <span className="cmp-total">Valor total estimado: <b>{rBR(totalGeral)}</b></span>
+          </div>
+        </div>
+      </div>
+
+      {/* Janela: Configurações (Testar WhatsApp · Nossos dados) */}
+      {cfgAberta && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setCfgAberta(false); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Configurações de compras</span><button className="ds-pw-x" title="fechar" onClick={() => setCfgAberta(false)}><Ic d={DI.x} s={14} /></button></div>
+            <div className="ds-pw-sub">Opções auxiliares das compras sugeridas.</div>
+            <div className="ds-pw-b cmp-cfg">
+              <div className="cmp-cfg-i">
+                <div><b>Testar WhatsApp</b><span>Envia um teste no WhatsApp só com os itens marcados na lista.</span></div>
+                <button className="ds-btn ds-sm ds-out" onClick={() => { setCfgAberta(false); setTestarPop(true); }}>Testar WhatsApp</button>
+              </div>
+              <div className="cmp-cfg-i">
+                <div><b>Nossos dados</b><span>Dados da empresa que aparecem no cabeçalho da ordem de compra.</span></div>
+                <button className="ds-btn ds-sm ds-out" onClick={() => { setCfgAberta(false); setEmpresaModal(true); }}>Nossos dados</button>
+              </div>
+            </div>
+            <div className="ds-df"><button className="ds-btn ds-sec" onClick={() => setCfgAberta(false)}>Fechar</button></div>
+          </div>
+        </div>
+      )}
       {empresaModal && <EmpresaModal onFechar={() => setEmpresaModal(false)} />}
       {enviar && (
-        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) setEnviar(null); }}>
-          <div className="aviso-pop" style={{ borderTopColor: "#4338ca", maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="aviso-pop-ic">🧾</div>
-            <h2 className="aviso-pop-tit" style={{ color: "#3730a3" }}>Criar ordem de compra</h2>
-            <div className="aviso-pop-sub">
-              A ordem entra como <strong>“aguardando aprovação”</strong> na tela <strong>Ordens de compra</strong>.
-              O gestor revisa, pode ajustar e, ao <strong>aprovar</strong>, o sistema envia o PDF no WhatsApp.<br />
-              🚛 {enviar.forn} · {enviar.itens.filter(incluido).filter((m) => qtdDe(m) > 0).length} item(ns)
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !enviando) setEnviar(null); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Criar ordem de compra</span><button className="ds-pw-x" title="fechar" disabled={enviando} onClick={() => setEnviar(null)}><Ic d={DI.x} s={14} /></button></div>
+            <div className="ds-pw-sub">{enviar.forn} · {enviar.itens.filter(incluido).filter((m) => qtdDe(m) > 0).length} item(ns)</div>
+            <div className="ds-pw-b">
+              <p style={{ margin: 0, fontSize: 13.5, color: "var(--ds-ink-2)", lineHeight: 1.5 }}>
+                A ordem entra como <b>“aguardando aprovação”</b> em <b>Ordens de Compra</b>. O gestor revisa, pode ajustar e, ao <b>aprovar</b>, o sistema envia o PDF no WhatsApp. Nada é enviado ao fornecedor agora.
+              </p>
             </div>
-            <div className="aviso-pop-acts">
-              <button className="btn btn-soft" disabled={enviando} onClick={() => { const g = enviar; setEnviar(null); gerar(g, false); }}>Só visualizar</button>
-              <button className="btn btn-primary" disabled={enviando} onClick={() => criarOrdem(enviar)}>{enviando ? "Criando…" : "✅ Criar p/ aprovação"}</button>
+            <div className="ds-df">
+              <button className="ds-btn ds-sec" disabled={enviando} onClick={() => { const g = enviar; setEnviar(null); gerar(g, false); }}>Só visualizar</button>
+              <button className="ds-btn ds-pri" disabled={enviando} onClick={() => criarOrdem(enviar)}>{enviando ? "Criando…" : "Criar para aprovação"}</button>
             </div>
           </div>
         </div>
       )}
       {testarPop && (() => {
-        const marcados = itens.filter(incluido);
-        const ids = marcados.map((m) => m.id);
+        const idsT = itens.filter(incluido).map((m) => m.id);
         const porForn = grupos.map((g) => ({ forn: g.forn, n: g.itens.filter(incluido).length })).filter((x) => x.n > 0);
         async function enviarTeste() {
           setTestando(true);
           try {
-            const r = await api.testarAvisoEstoque(ids);
+            const r = await api.testarAvisoEstoque(idsT);
             setTestarPop(false);
-            alert(r.ok ? `✅ Enviado pro WhatsApp ${r.numero} (${r.materiais} item(ns)).` : `⚠️ Não enviou (${r.motivo || "falha"}). Confira o número e a conexão do WhatsApp.`);
-          } catch (e) { alert((e as Error).message); }
+            if (r.ok) dialog.sucesso(`Enviado para o WhatsApp ${r.numero}.`, `${r.materiais} item(ns).`);
+            else dialog.avisar("Não enviou.", `${r.motivo || "falha"}. Confira o número e a conexão do WhatsApp.`);
+          } catch (e) { dialog.erro("Não consegui enviar o teste.", (e as Error).message); }
           finally { setTestando(false); }
         }
         return (
-          <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !testando) setTestarPop(false); }}>
-            <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-              <h2 style={{ marginTop: 0 }}>📲 Testar WhatsApp</h2>
-              <p className="muted" style={{ marginTop: -4 }}>Vai enviar só os itens <strong>marcados</strong> (as caixinhas ✓). Desmarque na lista o que não quer no teste.</p>
-              {ids.length === 0 ? (
-                <div className="card pad" style={{ background: "#fef2f2", borderColor: "#fecaca", color: "#b91c1c", fontSize: 13 }}>
-                  Nenhum item marcado. Marque ao menos um na lista para testar.
-                </div>
-              ) : (
-                <div className="card" style={{ padding: "10px 12px", background: "#f8fafc" }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6 }}>{ids.length} item(ns) marcado(s):</div>
-                  {porForn.map((x) => (
-                    <div key={x.forn} style={{ fontSize: 13, display: "flex", justifyContent: "space-between", padding: "2px 0" }}>
-                      <span>🚛 {x.forn}</span><span className="muted">{x.n} item(ns)</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 16, gap: 10 }}>
-                <button className="btn btn-soft" disabled={testando} onClick={() => setTestarPop(false)}>Cancelar</button>
-                <button className="btn btn-primary" disabled={testando || ids.length === 0} onClick={enviarTeste}>{testando ? "Enviando…" : "📲 Enviar teste"}</button>
+          <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !testando) setTestarPop(false); }}>
+            <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+              <div className="ds-pw-t"><span className="ds-pw-tt">Testar WhatsApp</span><button className="ds-pw-x" title="fechar" disabled={testando} onClick={() => setTestarPop(false)}><Ic d={DI.x} s={14} /></button></div>
+              <div className="ds-pw-sub">Envia só os itens <b>marcados</b> na lista. Desmarque o que não quer no teste.</div>
+              <div className="ds-pw-b">
+                {idsT.length === 0 ? (
+                  <div className="ds-pw-erro" style={{ marginTop: 0 }}>Nenhum item marcado. Marque ao menos um na lista para testar.</div>
+                ) : (
+                  <table className="ds-rt"><thead><tr><th>Fornecedor</th><th className="n">Itens marcados</th></tr></thead><tbody>
+                    {porForn.map((x) => <tr key={x.forn}><td className="b">{x.forn}</td><td className="n">{x.n}</td></tr>)}
+                    <tr className="ds-tot"><td>Total</td><td className="n">{idsT.length}</td></tr>
+                  </tbody></table>
+                )}
+              </div>
+              <div className="ds-df">
+                <button className="ds-btn ds-sec" disabled={testando} onClick={() => setTestarPop(false)}>Cancelar</button>
+                <button className="ds-btn ds-pri" disabled={testando || idsT.length === 0} onClick={enviarTeste}>{testando ? "Enviando…" : "Enviar teste"}</button>
               </div>
             </div>
           </div>
         );
       })()}
-    </>
+    </div>
   );
 }
 
@@ -2838,8 +2897,8 @@ function AbaFornecedores() {
   useEffect(recarregar, []);
 
   async function remover(f: Fornecedor) {
-    if (!confirm(`Excluir o fornecedor "${f.nome}"?`)) return;
-    try { await api.excluirFornecedor(f.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir o fornecedor "${f.nome}"?`))) return;
+    try { await api.excluirFornecedor(f.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   const filtro = busca.trim().toLowerCase();
@@ -2964,19 +3023,19 @@ function FormasPagamentoModal({ onFechar }: { onFechar: () => void }) {
     if (!nome) return;
     setBusy(true);
     try { await api.salvarFormaPagamento({ nome, ordem: (itens[itens.length - 1]?.ordem || itens.length) + 1 }); setNova(""); recarregar(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
     finally { setBusy(false); }
   }
   async function renomear(f: FormaPagamento) {
-    const nome = prompt("Nome da forma de pagamento:", f.nome);
+    const nome = (await dialog.perguntar("Nome da forma de pagamento:", f.nome));
     if (nome === null) return;
     const n = nome.trim(); if (!n) return;
     try { await api.salvarFormaPagamento({ id: f.id, nome: n, ordem: f.ordem, ativo: f.ativo }); recarregar(); }
-    catch (e) { alert((e as Error).message); }
+    catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(f: FormaPagamento) {
-    if (!confirm(`Excluir a forma de pagamento "${f.nome}"?`)) return;
-    try { await api.excluirFormaPagamento(f.id); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (!(await dialog.confirmarTexto(`Excluir a forma de pagamento "${f.nome}"?`))) return;
+    try { await api.excluirFormaPagamento(f.id); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -3034,7 +3093,7 @@ function OperadoresCadastro() {
 
   async function adicionar() {
     if (!nome.trim() || !senha.trim()) {
-      alert("Informe nome e senha.");
+      dialog.alerta("Informe nome e senha.");
       return;
     }
     try {
@@ -3044,7 +3103,7 @@ function OperadoresCadastro() {
       setSetor("");
       recarregar();
     } catch (e) {
-      alert((e as Error).message);
+      dialog.alerta((e as Error).message);
     }
   }
   async function remover(id: string) {
@@ -3141,23 +3200,23 @@ function SetoresCadastro() {
 
   async function salvar() {
     const n = nome.trim();
-    if (!n) return alert("Informe o nome do setor.");
+    if (!n) return dialog.alerta("Informe o nome do setor.");
     try {
       await api.salvarSetor({ id: editId || undefined, nome: n });
       setNome(""); setEditId(null); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function ativar(s: SetorRow) {
-    try { await api.ativarSetor(s.id, !s.ativo); recarregar(); } catch (e) { alert((e as Error).message); }
+    try { await api.ativarSetor(s.id, !s.ativo); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(s: SetorRow) {
-    if (s.usuarios > 0) return alert(`"${s.nome}" tem ${s.usuarios} usuário(s) vinculado(s). Setor com usuários/histórico não pode ser apagado — apenas desativado.`);
-    if (!confirm(`Apagar o setor "${s.nome}"? (sem usuários vinculados)`)) return;
+    if (s.usuarios > 0) return dialog.alerta(`"${s.nome}" tem ${s.usuarios} usuário(s) vinculado(s). Setor com usuários/histórico não pode ser apagado — apenas desativado.`);
+    if (!(await dialog.confirmarTexto(`Apagar o setor "${s.nome}"? (sem usuários vinculados)`))) return;
     try {
       const r = await api.excluirSetor(s.id);
-      if (r.error) return alert(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s). Desative em vez de apagar.` : r.error);
+      if (r.error) return dialog.alerta(r.desativar ? `Setor em uso por ${r.usuarios} usuário(s). Desative em vez de apagar.` : r.error);
       recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (
@@ -3306,8 +3365,8 @@ function UsuariosCadastro() {
   function marcarTudo(on: boolean) { setFuncoes(on ? new Set(TODAS_FUNCOES) : new Set()); }
 
   async function salvar() {
-    if (!nome.trim() || !usuario.trim()) return alert("Informe nome e usuário.");
-    if (!editId && !senha.trim()) return alert("Informe uma senha.");
+    if (!nome.trim() || !usuario.trim()) return dialog.alerta("Informe nome e usuário.");
+    if (!editId && !senha.trim()) return dialog.alerta("Informe uma senha.");
     try {
       const saved = await api.salvarUsuario({ id: editId || undefined, nome: nome.trim(), usuario: usuario.trim(), senha: senha.trim() || undefined, admin, paginas: [] });
       const uid = saved.id || editId;
@@ -3323,18 +3382,18 @@ function UsuariosCadastro() {
         });
       }
       limpar(); recarregar();
-    } catch (e) { alert((e as Error).message); }
+    } catch (e) { dialog.alerta((e as Error).message); }
   }
   async function remover(u: Usuario) {
-    if (u.usuario === "admin") return alert("O usuário admin não pode ser removido.");
-    if (!confirm(`Remover ${u.nome}?`)) return;
+    if (u.usuario === "admin") return dialog.alerta("O usuário admin não pode ser removido.");
+    if (!(await dialog.confirmarTexto(`Remover ${u.nome}?`))) return;
     await api.removerUsuario(u.id); recarregar();
   }
   async function bloquear(u: Usuario) {
-    if (u.usuario === "admin") return alert("O usuário admin não pode ser bloqueado.");
+    if (u.usuario === "admin") return dialog.alerta("O usuário admin não pode ser bloqueado.");
     const vai = !u.bloqueado;
-    if (vai && !confirm(`Bloquear o acesso de ${u.nome}?\n\nEle é deslogado na hora e não consegue mais entrar (o cadastro continua salvo).`)) return;
-    try { await api.bloquearUsuario(u.id, vai); recarregar(); } catch (e) { alert((e as Error).message); }
+    if (vai && !(await dialog.confirmarTexto(`Bloquear o acesso de ${u.nome}?\n\nEle é deslogado na hora e não consegue mais entrar (o cadastro continua salvo).`))) return;
+    try { await api.bloquearUsuario(u.id, vai); recarregar(); } catch (e) { dialog.alerta((e as Error).message); }
   }
 
   return (

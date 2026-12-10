@@ -23,7 +23,8 @@ import {
   type Acao, type QuadroCfg, podeAcao,
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
 } from "./Quadro";
-import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
+import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -325,7 +326,7 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
       _exp: <td className="tnv-ce">{st === "prod"
         ? <span className="tnv-c0wrap"><span className={"tnv-ck" + (sel.has(k) ? " on" : "")} onClick={(e) => { e.stopPropagation(); toggle(setSel, k); }} title="selecionar p/ envio em lote ao corte" /><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }}><Icon i={I.chevR} s={14} /></span></span>
         : <span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span>}</td>,
-      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}</span></td>,
+      numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
       cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parteLabel: <td><span className="tnv-parte">{parteLabel}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
@@ -345,9 +346,8 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
       <div className="tnv-faixa">
         <span className="tnv-fic"><Icon i={I.iron} s={20} /></span>
         <h1>Passadoria</h1>
-        <span className="tnv-exp-badge"><span className="dot" />{demo ? "AMBIENTE EXPERIMENTAL · dados fictícios" : "VISUAL EXPERIMENTAL"}</span>
+        {demo && <span className="tnv-exp-badge"><span className="dot" />AMBIENTE EXPERIMENTAL · dados fictícios</span>}
         <span className="tnv-fsp" />
-        {onVoltar && <button className="tnv-ftbtn" onClick={onVoltar} title="voltar ao visual atual"><Icon i={I.back} s={15} />Voltar ao atual</button>}
       </div>
 
       {/* barra de ferramentas */}
@@ -459,13 +459,13 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
         {demo ? <span className="env">demonstração — nada é salvo</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onClose={() => setJanela(null)} />}
+      {janela && <JanelaPedido card={janela as DemoCard} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
 
 /* ── JANELA INTERNA (MDI): arrastável, redimensionável, não escurece o fundo ─ */
-function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void }) {
+function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: DemoCard; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
   // Enviar ao corte é SEMPRE um ato deliberato (botão + confirmação). Fechar a janela NUNCA envia.
   async function enviar() {
@@ -510,7 +510,7 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
       .then((d) => {
         if (!vivo) return;
         const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: b.localizacao })));
+          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
         setItensReais(flat);
         setLocData((d.localizacoes && d.localizacoes.length)
           ? { aqui: String(d.aqui || card.setor || "passadoria"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }
@@ -591,6 +591,7 @@ function JanelaPedido({ card, onAcao, onClose }: { card: DemoCard; onAcao?: (car
           )}
         </div>
         <div className="tnv-win-f">
+          <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           {card.status === "fazendo" && onAcao && podeAcao("enviar") ? (<>
             {card.pausado_em && <span className="tnv-win-ph"><Icon i={I.pause} s={13} />Retome antes de enviar</span>}

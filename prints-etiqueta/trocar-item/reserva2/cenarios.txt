@@ -1,0 +1,10 @@
+opcoes ed1058-p [{"cod":"ED1058-P","tam":["120X180"],"cores":["CACAU"],"combos":[{"tamanho_id":"120x180","cor_id":"cacau","qtd":1}]}] []
+opcoes ed9005 [] ["Existe no Syntech (ED9005-P · ZERO) mas está sem saldo disponível em estoque."]
+  [antes] ED1058-P 60 × 150: saldo 0 res 0 disp 0 | ED1058-P 120 × 180: saldo 1 res 0 disp 1 | ED9003-P 90 × 200: saldo 3 res 1 disp 2
+  [depois de 3 conferencias (nada muda)] ED1058-P 60 × 150: saldo 0 res 0 disp 0 | ED1058-P 120 × 180: saldo 1 res 0 disp 1 | ED9003-P 90 × 200: saldo 3 res 1 disp 2
+A outro pedido reservou antes 409 {"ok":false,"erro":"sem_estoque","msg":"Sem estoque para o item novo. Nada foi alterado. PESEIRA DALIA CACAU 120×180: precisa de 1, disponível 0. 1 reservado(s) para outro pedido: C9031 (tst OUTRO CLIENTE) 1.","faltas":["PESEIRA DALIA CACAU 120×180: precisa de 1, disponível 0. 1 reservado(s) para outro pedido: C9031 (tst OUTRO CLIENTE) 1"]}
+B saldo 1, duplo clique (1) 200 {"ok":true,"repetido":true,"troca_id":"989992b0-f111-4673-a354-f8cbc0b0837e","msg":"Essa troca já tinha sido feita."}
+B (2) 200 {"ok":true,"troca_id":"989992b0-f111-4673-a354-f8cbc0b0837e","numero":"C9030","msg":"Item trocado.","reimprimir":1,"etiquetas_anuladas":["C9030-002"],"etiquetas_novas":["C9030-003"],"etiquetas_devolvidas":[],"desbipadas":0,"valor_antes":320,"valor_depois":350}
+  [depois da troca (outro item do pedido, com saldo 0, continua reservado)] ED1058-P 60 × 150: saldo 0 res 0 disp 0 | ED1058-P 120 × 180: saldo 1 res 1 disp 0 | ED9003-P 90 × 200: saldo 3 res 0 disp 3
+relatorio orfas: 0
+C saldo 0 agora 422 {"ok":false,"erro":"bloqueado","msg":"Esse produto nessa cor já está neste pedido. Já foi trocado por esse item em 09/12 por tst Admin; a peça está reservada para este pedido. Aumente a quantidade dele em vez de trocar."}

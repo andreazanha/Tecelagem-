@@ -1,146 +1,195 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type CardExpedicao } from "../api";
-import { br, opCodigo, tipoDe, resumoVolumes, parseVolumes, TRANSPORTADORAS, transpNome } from "../expedicaoUtil";
+import { dialog } from "../ds/dialog";
+import { brLong, opCodigo, tipoDe, parseVolumes, totalPeso, TRANSPORTADORAS, transpNome, slugTransp } from "../expedicaoUtil";
+import "../tecelagem-nova.css";
 
-// Transporte: pedidos com NF emitida entram em "Aguardando". As transportadoras ficam FECHADAS
-// (tiles com a contagem); clicar abre e mostra os pedidos dela. Cada pedido aguardando tem um botão
-// "Enviar" com a LISTA de transportadoras. Cards numa transportadora somem após 15 dias (backend).
+// TRANSPORTE — visual padrão dos setores (faixa azul-marinho, abas compactas com contadores, tabela única, rodapé de ações fixo).
+// Regras preservadas: pedidos com NF entram em "Aguardando transportadora"; "Enviar" atribui a transportadora (status enviado);
+// "Voltar" devolve ao aguardando; o que foi despachado há mais de 15 dias sai das transportadoras e vai para o HISTÓRICO (backend).
+// Nada de dados novos: tudo vem da expedição/pedido/cliente que já existem.
+type Aba = "aguardando" | "historico" | string; // string = slug da transportadora
+
+const IcoTruck = () => <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h11v10H3z" /><path d="M14 9h4l3 3v4h-7" /><circle cx="7" cy="18" r="2" /><circle cx="17" cy="18" r="2" /></svg>;
+const IcoSearch = () => <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z" /><path d="M20 20l-3.2-3.2" /></svg>;
+const IcoRefresh = () => <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></svg>;
+const IcoMax = () => <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" /></svg>;
+const IcoSend = () => <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7" /></svg>;
+const IcoBack = () => <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-1" /></svg>;
+
+// larguras (a coluna Cliente fica com o que sobrar); cabe em notebook sem rolagem lateral
+const COLS = "40px 108px auto 124px 92px 66px 80px 78px 140px 168px 108px";
+const GRID_MINW = 1220;
+const DIAS = 15;
+
+// dias que faltam para o card sair da transportadora e ir ao histórico (a partir de "entrou_em", UTC)
+function diasRestantes(entrou: string | null): number | null {
+  if (!entrou) return null;
+  const t = new Date(entrou.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(entrou) ? "" : "Z")).getTime();
+  if (!Number.isFinite(t)) return null;
+  return Math.max(0, DIAS - Math.floor((Date.now() - t) / 86400000));
+}
+
 export function Transporte() {
   const [cards, setCards] = useState<CardExpedicao[]>([]);
+  const [hist, setHist] = useState<CardExpedicao[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState("");
-  const [aberta, setAberta] = useState<string | null>(null);   // transportadora expandida
-  const [enviar, setEnviar] = useState<string | null>(null);    // pedido com o menu "Enviar" aberto
+  const [aba, setAba] = useState<Aba>("aguardando");
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [menu, setMenu] = useState<string | null>(null);      // "lote" ou id do pedido (menu Enviar aberto)
+  const [ocupado, setOcupado] = useState(false);
+  const [maxi, setMaxi] = useState(false);
+  const [msg, setMsg] = useState("");
 
   function recarregar() {
-    api
-      .listarExpedicao("transporte")
-      .then((d) => Array.isArray(d) && setCards(d))
-      .catch(() => {})
-      .finally(() => setCarregando(false));
+    Promise.all([
+      api.listarExpedicao("transporte").then((d) => Array.isArray(d) && setCards(d)).catch(() => {}),
+      api.listarTransporteHistorico().then((d) => Array.isArray(d) && setHist(d)).catch(() => {}),
+    ]).finally(() => { setCarregando(false); setSel(new Set()); });
   }
   useEffect(() => { setCarregando(true); recarregar(); }, []);
-
-  async function atribuir(c: CardExpedicao, slug: string) {
-    setEnviar(null);
-    try { await api.atualizarExpedicao(c.pedido_id, { status: "enviado", transportadora: slug }); }
-    catch { alert("Não foi possível atribuir. Tente novamente."); }
-    finally { recarregar(); }
-  }
-  async function voltarAguardando(c: CardExpedicao) {
-    try { await api.atualizarExpedicao(c.pedido_id, { status: "aguardando", transportadora: null }); }
-    catch { alert("Não foi possível voltar. Tente novamente."); }
-    finally { recarregar(); }
-  }
+  function aviso(t: string) { setMsg(t); setTimeout(() => setMsg(""), 4000); }
 
   const q = busca.trim().toLowerCase();
-  const filtrados = useMemo(
-    () => q
-      ? cards.filter((c) =>
-          (c.numero_erp || "").toLowerCase().includes(q) ||
-          (c.codigo_pai || "").toLowerCase().includes(q) ||
-          (c.cliente_nome || "").toLowerCase().includes(q) ||
-          (c.nf_numero || "").toLowerCase().includes(q))
-      : cards,
-    [cards, q]
-  );
+  const passa = (c: CardExpedicao) => !q
+    || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q)
+    || (c.cliente_nome || "").toLowerCase().includes(q) || (c.nf_numero || "").toLowerCase().includes(q);
+  const filtrados = useMemo(() => cards.filter(passa), [cards, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const histF = useMemo(() => hist.filter(passa), [hist, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const aguardando = filtrados.filter((c) => !c.transportadora);
-  const daTransp = (slug: string) => filtrados.filter((c) => c.transportadora === slug);
+  const daTransp = (slug: string) => filtrados.filter((c) => slugTransp(c.transportadora) === slug);
+
+  const linhas: CardExpedicao[] = aba === "aguardando" ? aguardando : aba === "historico" ? histF : daTransp(aba);
+  const selecionados = linhas.filter((c) => sel.has(c.pedido_id));
+  const totPecas = linhas.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  const totPecasSel = selecionados.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  const trocarAba = (a: Aba) => { setAba(a); setSel(new Set()); setMenu(null); };
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.has(c.pedido_id));
+
+  async function atribuir(lista: CardExpedicao[], slug: string) {
+    setMenu(null); setOcupado(true);
+    try {
+      for (const c of lista) await api.atualizarExpedicao(c.pedido_id, { status: "enviado", transportadora: slug });
+      aviso(`${lista.length} pedido(s) enviado(s) para ${transpNome(slug)}.`);
+    } catch { dialog.erro("Não foi possível enviar. Tente novamente."); }
+    finally { setOcupado(false); recarregar(); }
+  }
+  async function voltar(lista: CardExpedicao[]) {
+    setOcupado(true);
+    try {
+      for (const c of lista) await api.atualizarExpedicao(c.pedido_id, { status: "aguardando", transportadora: null });
+      aviso(`${lista.length} pedido(s) devolvido(s) para Aguardando transportadora.`);
+    } catch { dialog.erro("Não foi possível voltar. Tente novamente."); }
+    finally { setOcupado(false); recarregar(); }
+  }
+
+  const menuTransp = (lista: CardExpedicao[]) => (
+    <div className="tnv-menu-up" onMouseDown={(e) => e.stopPropagation()}>
+      {TRANSPORTADORAS.map((tr) => <button key={tr.slug} onClick={() => atribuir(lista, tr.slug)}>{tr.nome}</button>)}
+    </div>
+  );
+
+  const abas: { k: Aba; nome: string; n: number }[] = [
+    { k: "aguardando", nome: "Aguardando transportadora", n: aguardando.length },
+    ...TRANSPORTADORAS.map((t) => ({ k: t.slug, nome: t.nome, n: daTransp(t.slug).length })),
+    { k: "historico", nome: "Histórico", n: histF.length },
+  ];
 
   return (
-    <div className="quadro-page">
-      <div className="page-head">
-        <div>
-          <h1>Transporte</h1>
-          <div className="breadcrumb">Produção › Transporte</div>
-        </div>
-        <div className="row-gap">
-          <input className="busca-ped" placeholder="🔎 Pedido, cliente, NF…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          <button className="btn" onClick={recarregar}>↻ Atualizar</button>
+    <div className={"tnv tnv-app" + (maxi ? " tnv-max" : "")} onMouseDown={() => setMenu(null)}>
+      <div className="tnv-faixa">
+        <span className="tnv-fic"><IcoTruck /></span>
+        <h1>Transporte</h1>
+        <span className="tnv-fsp" />
+      </div>
+
+      <div className="tnv-tools">
+        <label className="tnv-search"><IcoSearch /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente ou nota fiscal…" /></label>
+        <button className="tnv-tbtn ic" onClick={recarregar} title="Atualizar"><IcoRefresh />Atualizar</button>
+        <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><IcoMax />Maximizar</button>
+        {msg && <span className="tnv-demo" style={{ color: "var(--teal-ink)" }}>{msg}</span>}
+      </div>
+
+      <div className="tnv-dtabs-wrap">
+        <div className="tnv-dtabs cmp">
+          {abas.map((a) => (
+            <button key={a.k} className={"tnv-dtab" + (aba === a.k ? " on" : "")} onClick={() => trocarAba(a.k)}>
+              <span className="main"><span className="nm">{a.nome}</span></span><span className="ct">{a.n}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      {carregando ? (
-        <div className="card pad">Carregando…</div>
-      ) : (
-        <>
-          {/* Transportadoras FECHADAS — clicar abre o conteúdo */}
-          <div className="tr2-tiles">
-            {TRANSPORTADORAS.map((tr) => {
-              const n = daTransp(tr.slug).length;
-              const on = aberta === tr.slug;
-              return (
-                <button key={tr.slug} className={"tr2-tile" + (on ? " on" : "")} style={on ? { borderColor: tr.cor } : undefined} onClick={() => setAberta(on ? null : tr.slug)}>
-                  <span className="tr2-ini" style={{ background: tr.cor }}>{tr.ini}</span>
-                  <span className="tr2-nome">{tr.nome}</span>
-                  <span className="tr2-n" style={n ? { background: tr.cor } : undefined}>{n}</span>
-                  <span className="tr2-car">{on ? "▲" : "▼"}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Conteúdo da transportadora aberta */}
-          {aberta && (
-            <div className="tr2-painel">
-              <div className="tr2-painel-h">🚚 {transpNome(aberta)} <span className="tr2-painel-n">{daTransp(aberta).length} pedido(s)</span>
-                <button className="btn" style={{ marginLeft: "auto" }} onClick={() => setAberta(null)}>Fechar ✕</button>
-              </div>
-              <div className="tr2-painel-b">
-                {daTransp(aberta).length === 0 && <div className="kcol-vazio">Nenhum pedido nesta transportadora.</div>}
-                {daTransp(aberta).map((c) => {
-                  const t = tipoDe(c.partes);
+      <div className="tnv-tblbox">
+        <div className="tnv-scroll">
+          {carregando ? <div className="tnv-vaz2">Carregando…</div> : (
+            <table className="tnv-grid" style={{ minWidth: GRID_MINW, width: "100%" }}>
+              <colgroup>{COLS.split(" ").map((w, i) => <col key={i} style={{ width: w === "auto" ? undefined : w }} />)}</colgroup>
+              <thead><tr>
+                <th><span className={"tnv-ck" + (todosMarcados ? " on" : "")} onClick={() => setSel(todosMarcados ? new Set() : new Set(linhas.map((c) => c.pedido_id)))} title="Selecionar todos" /></th>
+                <th>Pedido</th><th>Cliente</th><th>Cidade/UF</th><th>Nota fiscal</th><th className="r">Peças</th><th className="r">Volumes</th><th className="r">Peso</th><th>Transportadora</th><th>Situação</th><th className="c">Ações</th>
+              </tr></thead>
+              <tbody>
+                {linhas.length === 0 ? <tr><td colSpan={11}><div className="tnv-vaz2">— nenhum pedido {aba === "aguardando" ? "aguardando transportadora" : aba === "historico" ? "no histórico" : "nesta transportadora"}{q ? " para esta busca" : ""}</div></td></tr> : linhas.map((c, i) => {
                   const vols = parseVolumes(c.volumes);
+                  const peso = totalPeso(vols);
+                  const t = tipoDe(c.partes);
+                  const marc = sel.has(c.pedido_id);
+                  const cidade = [c.cliente_cidade, c.cliente_uf].filter(Boolean).join("/");
+                  const resta = diasRestantes(c.entrou_em);
                   return (
-                    <div className="tr2-row" key={c.pedido_id}>
-                      <span className={"exp-tp " + t.cls}>{t.label}</span>
-                      <div className="tr2-idcli"><span className="tr2-num">{opCodigo(c)}</span><span className="tr2-cli">{c.cliente_nome}</span></div>
-                      <span className="tr2-meta">{c.pecas || 0} pç · {resumoVolumes(vols)}{c.nf_numero ? ` · NF ${c.nf_numero}` : ""}</span>
-                      <span className="tr2-meta">despachado {br(c.entrou_em)} · some em 15 dias</span>
-                      <button className="kbtn" style={{ background: "#e2e8f0", color: "#475569" }} onClick={() => voltarAguardando(c)}>↩ Voltar</button>
-                    </div>
+                    <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (marc ? " open" : "")} onClick={() => toggle(c.pedido_id)} style={{ cursor: "pointer" }}>
+                      <td onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (marc ? " on" : "")} onClick={() => toggle(c.pedido_id)} /></td>
+                      <td><b className="tnv-num">{opCodigo(c)}</b>{t.label !== "—" && <div style={{ fontSize: 11, color: "var(--muted)" }}>{t.label}</div>}</td>
+                      <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={c.cliente_nome}>{c.cliente_nome}</td>
+                      <td>{cidade || "—"}</td>
+                      <td className="tnv-num">{c.nf_numero || "—"}</td>
+                      <td className="r tnv-num" style={{ fontWeight: 700 }}>{c.pecas || 0}</td>
+                      <td className="r tnv-num">{vols.length || "—"}</td>
+                      <td className="r tnv-num">{peso ? peso.toLocaleString("pt-BR") + " kg" : "—"}</td>
+                      <td>{c.transportadora ? transpNome(c.transportadora) : "—"}</td>
+                      <td>
+                        {!c.transportadora ? <span style={{ color: "var(--orange)", fontWeight: 700 }}>Aguardando</span>
+                          : aba === "historico" ? <span style={{ color: "var(--muted)", fontWeight: 600 }}>Despachado {brLong(c.entrou_em)}</span>
+                          : <span style={{ color: "var(--teal-ink)", fontWeight: 700 }}>Despachado {brLong(c.entrou_em)}{resta != null && <div style={{ color: "var(--muted)", fontWeight: 500, fontSize: 11 }}>histórico em {resta} dia(s)</div>}</span>}
+                      </td>
+                      <td className="c" onClick={(e) => e.stopPropagation()}>
+                        {!c.transportadora ? (
+                          <span className="tnv-rel" style={{ display: "inline-block" }}>
+                            <button className="tnv-ab pri sm" disabled={ocupado} onClick={() => setMenu(menu === c.pedido_id ? null : c.pedido_id)}><IcoSend />Enviar ▾</button>
+                            {menu === c.pedido_id && menuTransp([c])}
+                          </span>
+                        ) : aba === "historico" ? <span style={{ color: "var(--faint)" }}>—</span>
+                          : <button className="tnv-ab sec sm" disabled={ocupado} onClick={() => voltar([c])}><IcoBack />Voltar</button>}
+                      </td>
+                    </tr>
                   );
                 })}
-              </div>
-            </div>
+              </tbody>
+            </table>
           )}
+        </div>
+      </div>
 
-          {/* Aguardando — full width + botão Enviar (lista de transportadoras) */}
-          <div className="card" style={{ marginTop: 14 }}>
-            <div className="exp-colh" style={{ background: "linear-gradient(90deg,#f59e0b,#d97706)" }}><span>⏳ Aguardando transportadora</span><span className="exp-c">{aguardando.length}</span></div>
-            <div className="exp-list">
-              {aguardando.length === 0 && <div className="kcol-vazio">Nenhum pedido aguardando.</div>}
-              {aguardando.map((c) => {
-                const t = tipoDe(c.partes);
-                const vols = parseVolumes(c.volumes);
-                return (
-                  <div className="tr2-wrow" key={c.pedido_id}>
-                    <span className={"exp-tp " + t.cls}>{t.label}</span>
-                    <div className="tr2-idcli"><span className="tr2-num">{opCodigo(c)}</span><span className="tr2-cli">{c.cliente_nome}</span></div>
-                    <span className="tr2-meta">{c.pecas || 0} pç · {resumoVolumes(vols)}</span>
-                    <span className="tr2-meta">{c.nf_numero ? `NF ${c.nf_numero}` : "—"}{c.frete ? ` · 💰 ${c.frete}` : ""}</span>
-                    <div className="tr2-enviar">
-                      <button className="kbtn tecer" onClick={() => setEnviar(enviar === c.pedido_id ? null : c.pedido_id)}>Enviar ▾</button>
-                      {enviar === c.pedido_id && (
-                        <div className="tr2-menu">
-                          {TRANSPORTADORAS.map((tr) => (
-                            <button key={tr.slug} className="tr2-mi" style={{ borderColor: tr.cor, color: tr.cor }} onClick={() => atribuir(c, tr.slug)}>
-                              <span className="tr2-mi-ini" style={{ background: tr.cor }}>{tr.ini}</span>{tr.nome}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </>
-      )}
-      <p className="muted" style={{ marginTop: 14, fontSize: 12 }}>
-        As transportadoras ficam fechadas — clique numa para ver os pedidos dela. Em "Aguardando", use <b>Enviar ▾</b> e escolha a transportadora. Pedidos despachados somem automaticamente após 15 dias (ficam no histórico).
-      </p>
+      {/* rodapé de ações — sempre visível */}
+      <div className="tnv-foot acoes">
+        <span>Pedidos exibidos: <b>{linhas.length}</b></span>
+        <span>Peças exibidas: <b className="tnv-num">{totPecas}</b></span>
+        <span className="selinfo">{selecionados.length} selecionado(s) · {totPecasSel} peça(s)</span>
+        <span className="sp" />
+        <button className="tnv-ab sec sm" disabled={selecionados.length === 0} onClick={() => setSel(new Set())}>Limpar seleção</button>
+        {aba === "aguardando" && (
+          <span className="tnv-rel" style={{ display: "inline-block" }} onMouseDown={(e) => e.stopPropagation()}>
+            <button className="tnv-ab pri sm" disabled={selecionados.length === 0 || ocupado} onClick={() => setMenu(menu === "lote" ? null : "lote")}><IcoSend />Enviar selecionados para ▾</button>
+            {menu === "lote" && menuTransp(selecionados)}
+          </span>
+        )}
+        {aba !== "aguardando" && aba !== "historico" && (
+          <button className="tnv-ab pri sm" disabled={selecionados.length === 0 || ocupado} onClick={() => voltar(selecionados)}><IcoBack />Voltar para aguardando</button>
+        )}
+      </div>
     </div>
   );
 }

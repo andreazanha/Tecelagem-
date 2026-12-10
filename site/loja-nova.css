@@ -1,0 +1,144 @@
+/* CATÁLOGO NOVO: só vale com a classe nv no body (a loja atual não muda). */
+body.nv{font-family:'Figtree','Montserrat',system-ui,sans-serif}
+body.nv .serif{font-family:"Cormorant Garamond",Georgia,serif}
+body.nv .buscafaixa, body.nv .abas, body.nv .cats-bar{display:none !important}
+.nv-ic{width:20px; height:20px; flex:0 0 auto; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+#nvTopo{position:sticky; top:0; z-index:40}
+#nvTopo .consulta-bar{position:static; border-bottom:1px solid rgba(255,255,255,.14)}
+#nvTopo .cb-in{max-width:none; margin:0; padding:8px max(20px,calc((100% - 1360px)/2))}
+@media(max-width:760px){ #nvTopo .cb-in{padding:8px 14px} }
+.nv-h1{display:flex; align-items:center; gap:28px; padding:10px max(20px,calc((100% - 1360px)/2)); background:var(--t-cab); color:#fff}
+.nv-logo{flex:0 0 auto} .nv-logo img{height:40px; display:block}
+#nvMenuBt{display:none; background:none; border:0; color:#fff; padding:8px 4px; cursor:pointer}
+.nv-busca{flex:1 1 auto; max-width:620px; display:flex; align-items:center; gap:10px; height:44px; padding:0 14px; background:#fff; border-radius:6px; color:var(--t-texto2)}
+.nv-busca input{border:0; outline:0; width:100%; font:15px inherit; background:transparent; color:var(--t-texto)}
+.nv-acoes{margin-left:auto; display:flex; align-items:center; gap:22px}
+.nv-acoes button{display:flex; align-items:center; gap:8px; background:none; border:0; color:#fff; font:600 14px inherit; cursor:pointer; padding:6px 0; position:relative}
+#nvCartN{background:var(--accent); border-radius:999px; min-width:21px; height:21px; display:inline-flex; align-items:center; justify-content:center; font-size:11.5px; padding:0 5px}
+.nv-conta{display:flex; align-items:center; gap:8px; font-size:13px}
+#nvConta .saud{color:var(--t-sobre-cab); max-width:260px}
+body.rep-sover #nvCart, body.rep-sover #nvMeus{display:none}
+body.consulta .nv-conta{display:none}
+.nv-menu{display:flex; justify-content:center; gap:32px; background:var(--bg); border-bottom:1px solid var(--line); padding:0 20px; overflow-x:auto; scrollbar-width:none}
+.nv-menu::-webkit-scrollbar{display:none}
+.nv-menu a{flex:0 0 auto; padding:13px 0 11px; font-size:14px; font-weight:600; color:var(--ink); text-decoration:none; border-bottom:2px solid transparent; white-space:nowrap}
+.nv-menu a.on{color:var(--accent); border-color:var(--accent)}
+body.nv #app{max-width:none; margin:0; padding:0; min-height:60vh}
+body.nv #banner{display:none !important}
+body.nv #nvBanner #banner{display:block !important; aspect-ratio:1920/600}
+body.nv.nv-aberto .wa-float{display:none !important}
+body.nv:has(#cart.show) .wa-float, body.nv:has(#meus.show) .wa-float{display:none !important}
+body.nv .nv-sec{padding:34px max(20px,calc((100% - 1360px)/2)); margin:0}
+body.nv .nv-sec.alt{background:var(--t-fundo-alt)}
+.nv-th{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:18px}
+.nv-th h2{margin:0; font-size:36px; font-weight:600}
+.nv-th a{color:var(--accent); font-size:14px; font-weight:600}
+.nv-cats{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:20px}
+.nv-cats a{aspect-ratio:16/9; border-radius:4px; background:var(--t-cab) center/cover no-repeat; color:#fff; text-decoration:none; display:flex; flex-direction:column; justify-content:flex-end; padding:14px}
+.nv-ct{align-self:flex-start; max-width:100%; display:flex; flex-direction:column; gap:2px; background:#fff; color:var(--t-texto); border-radius:4px; padding:10px 16px; font-style:normal} .nv-ct span{color:var(--t-texto2)}
+.nv-cats b{font-size:30px; font-weight:600; line-height:1.05} .nv-cats span{font-size:13px; font-weight:600}
+.nv-grade{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:26px 20px}
+.nv-card{text-decoration:none; color:var(--ink); min-width:0}
+.nv-foto{position:relative; aspect-ratio:1/1; background:var(--t-fundo-alt); border-radius:4px; overflow:hidden}
+.nv-foto img{position:absolute; inset:0; width:100%; height:100%; object-fit:contain}
+.nv-foto.enc img{object-fit:cover}
+.nv-sem{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:60px; color:var(--t-borda-forte)}
+.nv-foto.ok .nv-sem{display:none}
+.nv-foto em{position:absolute; left:10px; top:10px; background:#fff; color:var(--ink); font:700 11.5px inherit; font-style:normal; border-radius:3px; padding:5px 8px}
+.nv-nome{font-size:24px; font-weight:600; margin-top:10px; line-height:1.1; text-transform:capitalize; overflow-wrap:anywhere}
+.nv-linha{font-size:12.5px; color:var(--muted)}
+.nv-preco{font-size:14px; margin-top:5px} .nv-preco b{font-size:17px} .nv-preco s{color:var(--t-texto2); margin-right:4px}
+.nv-trava{color:var(--accent); font-size:13px; font-weight:600}
+.nv-bolas{display:flex; align-items:center; gap:6px; margin-top:8px; font-size:12px; color:var(--muted)}
+.nv-bolas i{width:18px; height:18px; border-radius:50%; background-size:cover; border:1px solid rgba(0,0,0,.12)}
+.nv-migalha{padding:14px max(20px,calc((100% - 1360px)/2)); font-size:13px; color:var(--muted)} .nv-migalha a{color:inherit; text-decoration:none}
+.nv-cban{display:block} .nv-cban img{display:block; width:100%; max-height:420px; object-fit:cover}
+.nv-chead{display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; padding:18px max(20px,calc((100% - 1360px)/2)) 0}
+.nv-chead h1{margin:0; font-size:46px; font-weight:600; line-height:1.05} .nv-chead p{margin:6px 0 0; color:var(--muted); max-width:720px}
+.nv-bt{display:inline-block; margin-top:12px; background:var(--accent); color:#fff; text-decoration:none; border-radius:4px; padding:12px 22px; font-weight:700; font-size:14px}
+.nv-bt2{display:inline-flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:4px; padding:10px 14px; font:500 14px inherit; color:var(--ink); cursor:pointer}
+.nv-filtros{display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:16px max(20px,calc((100% - 1360px)/2)); border-bottom:1px solid var(--line)}
+.nv-sel select{height:44px; border:1px solid var(--line); border-radius:4px; background:#fff; padding:0 12px; font:500 14px inherit; color:var(--ink); max-width:220px}
+#nvQtd{margin-left:auto; font-size:13.5px; color:var(--muted)}
+.nv-outras{display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:0 max(20px,calc((100% - 1360px)/2)) 40px; font-size:14px}
+.nv-outras a{background:#fff; border:1px solid var(--line); border-radius:4px; padding:10px 14px; color:var(--ink); text-decoration:none}
+body.nv footer{background:var(--t-cab); color:var(--t-sobre-cab); border:0} body.nv footer .nm{color:#fff}
+/* área do representante e Catálogo Interno */
+body.nv.rep-mode #nvBanner{display:none}
+.nv-h1 .bf-voltar{flex:0 0 auto}
+body.nv #nvConta .saud-rep{align-items:flex-end; text-align:right}
+#nvGaveta{display:none; position:fixed; inset:0; z-index:910; background:rgba(15,23,42,.55)}
+#nvGaveta.show{display:block}
+.nv-gav{width:min(360px,86%); height:100%; overflow:auto; background:var(--bg); padding:16px 18px}
+.nv-gh{display:flex; justify-content:space-between; align-items:center} .nv-gh b{font-size:30px; font-weight:600} .nv-gh button{background:none; border:0; color:var(--ink); padding:8px; cursor:pointer}
+.nv-gav>a{display:flex; align-items:center; gap:14px; min-height:60px; padding:8px 0; border-bottom:1px solid var(--line); color:var(--ink); text-decoration:none; font-weight:600}
+.nv-gav>a i{width:52px; height:52px; border-radius:4px; background:var(--t-fundo-alt) center/cover; flex:0 0 auto} .nv-gav>a .nv-ic{margin-left:auto}
+
+/* tela do produto: página inteira abaixo do cabeçalho */
+body.nv .modal.pg{top:var(--nv-topo,110px); z-index:39; background:var(--bg); overflow:auto; overscroll-behavior:contain}
+body.nv .modal.pg .sheet{position:static; display:block; max-width:none; min-height:100%; border-radius:0; box-shadow:none; background:var(--bg); overflow:visible}
+.nv-pbar{display:flex; align-items:center; gap:16px; padding:10px max(20px,calc((100% - 1360px)/2)); background:#fff; border-bottom:1px solid var(--line)}
+.nv-pbar>span{margin-left:auto; font-size:13px; color:var(--muted)}
+.nv-volta{display:flex; align-items:center; gap:6px; background:none; border:0; padding:8px 0; font:600 14.5px inherit; color:var(--ink); cursor:pointer}
+.nv-viz{display:flex; gap:10px}
+.nv-viz button{display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:4px; padding:6px 12px; cursor:pointer; color:var(--ink); font-family:inherit; text-align:left; max-width:220px}
+.nv-viz button.d{text-align:right} .nv-viz small{display:block; font-size:11.5px; color:var(--muted)} .nv-viz b{display:block; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:150px; text-transform:capitalize}
+.nv-prod{display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:44px; padding:26px max(20px,calc((100% - 1360px)/2)) 50px; align-items:start}
+/* quadros QUADRADOS, o mesmo formato do encaixe feito no painel; --nv-lado = maior quadrado que cabe na tela */
+.nv-gal{--nv-lado:max(320px, calc(100vh - var(--nv-topo,110px) - 118px)); display:flex; justify-content:center; gap:14px; position:sticky; top:16px; min-width:0}
+.nv-thumbs{flex:0 0 auto; display:flex; flex-direction:column; gap:10px; max-height:var(--nv-lado); overflow:auto; scrollbar-width:none} .nv-thumbs:empty{display:none}
+.nv-thumbs button{width:84px; height:84px; flex:0 0 auto; padding:0; border:2px solid transparent; border-radius:4px; background:var(--t-fundo-alt); overflow:hidden; cursor:pointer}
+.nv-thumbs button.on{border-color:var(--accent)} .nv-thumbs img{width:100%; height:100%; object-fit:contain} .nv-thumbs span{display:flex; flex-direction:column; align-items:center; gap:7px; font:700 12px inherit}
+.nv-thumbs span::before{content:""; border-left:16px solid var(--t-primaria); border-top:10px solid transparent; border-bottom:10px solid transparent}
+.nv-grande{position:relative; flex:0 1 var(--nv-lado); align-self:flex-start; min-width:0; aspect-ratio:1/1; background:var(--t-fundo-alt); border-radius:4px; overflow:hidden}
+.nv-grande>img, .nv-grande>video{z-index:1; position:absolute; inset:0; width:100%; height:100%; object-fit:contain} .nv-grande>img{cursor:zoom-in}
+.nv-seta{z-index:2; position:absolute; top:50%; margin-top:-22px; width:44px; height:44px; border-radius:50%; border:0; background:#fff; color:var(--ink); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.nv-seta.e{left:14px} .nv-seta.d{right:14px}
+.nv-cont{z-index:2; position:absolute; left:12px; bottom:12px; max-width:62%; background:rgba(15,23,42,.78); color:#fff; font-size:12px; border-radius:14px; padding:6px 12px}
+.nv-grande>video~.nv-cont{bottom:auto; top:12px}
+.nv-amp{z-index:2; position:absolute; right:12px; bottom:12px; display:flex; align-items:center; gap:7px; background:#fff; border:0; border-radius:4px; padding:10px 14px; font:600 13px inherit; color:var(--ink); cursor:pointer}
+.nv-info{min-width:0}
+.nv-ph{display:flex; justify-content:space-between; align-items:center; gap:12px} .nv-ph .nv-linha{color:var(--accent); font-weight:700; font-size:13.5px}
+.nv-info h1{margin:4px 0 6px; font-size:46px; font-weight:600; line-height:1.05; text-transform:capitalize}
+.nv-comp{color:var(--muted); font-size:14px}
+body.nv .nv-info .prazo{margin:8px 0; padding:0; background:none; border:0; text-align:left; font-size:13.5px; color:var(--muted)}
+body.nv .nv-info .montar{border:0; padding:0; margin:14px 0 0; background:none}
+body.nv .nv-info .cores{display:flex; flex-wrap:wrap; justify-content:flex-start; gap:10px; margin:8px 0}
+body.nv .nv-info .sw-dot{width:48px; height:48px}
+body.nv .nv-info .lbl{text-align:left}
+body.nv .nv-info .tamrow .pr{font-size:16px; font-weight:700}
+.nv-comprar{position:sticky; bottom:0; z-index:5; display:flex; align-items:center; gap:14px; background:var(--bg); border-top:1px solid var(--line); padding:12px 0}
+body.nv .nv-comprar .resumo{flex:0 1 auto; margin:0; padding:0; border:0; background:none; display:flex; flex-direction:column; align-items:flex-start; gap:0}
+body.nv .nv-comprar .addcart{flex:1 1 auto; margin:0; width:auto; min-height:54px; border-radius:4px; background:var(--accent)}
+.nv-aviso{border:1px dashed var(--line); border-radius:6px; padding:12px; text-align:center; color:var(--muted); font-size:13.5px; background:#fff}
+/* computador: a barra "Voltar" e a foto ficam paradas; só o lado das informações rola */
+@media(min-width:1001px){ .nv-pbar{position:sticky; top:0; z-index:6; box-sizing:border-box; height:72px} .nv-gal{--nv-lado:max(320px, calc(100vh - var(--nv-topo,110px) - 118px)); top:98px} }
+.nv-dobra{border-top:1px solid var(--line)} .nv-dobra summary{cursor:pointer; padding:15px 0; font-weight:600; text-transform:capitalize} .nv-dobra ul{margin:0 0 14px; padding-left:18px; font-size:14px; line-height:1.6}
+
+@media(max-width:1000px){ .nv-grade{grid-template-columns:repeat(3,minmax(0,1fr))} .nv-acoes button span{display:none} .nv-acoes{gap:16px} .nv-prod{grid-template-columns:1fr; gap:18px} .nv-gal{position:static; flex-direction:column-reverse} .nv-thumbs{flex-direction:row; max-height:none} .nv-thumbs button{width:62px; height:62px} .nv-grande{flex:0 0 auto; align-self:center; width:100%; max-width:60vh} .nv-info h1{font-size:36px} }
+@media(max-width:760px){
+  #nvMenuBt{display:block}
+  .nv-h1{flex-wrap:wrap; gap:10px; padding:10px 14px} .nv-logo img{height:34px} .nv-busca{order:5; flex:1 1 100%; max-width:none}
+  .nv-h1 .bf-voltar{height:36px; padding:0 10px; font-size:13px} body.nv.rep-mode .nv-h1{gap:8px}
+  .nv-acoes{gap:14px} .nv-conta>.nv-ic{display:none} #nvConta .saud{max-width:150px; font-size:11.5px}
+  .nv-menu{justify-content:flex-start; gap:8px; padding:9px 14px} .nv-menu a{padding:9px 15px; border:1px solid var(--line); border-radius:999px; background:#fff; font-size:13px} .nv-menu a.on{background:var(--t-primaria); border-color:var(--t-primaria); color:#fff}
+  body.nv #nvBanner #banner{aspect-ratio:4/3}
+  body.nv.nv-aberto .nv-menu, body.nv.nv-aberto .nv-busca{display:none}
+  body.nv .banner .b-in{padding:0 20px} body.nv .banner .b-tit{font-size:30px}
+  body.nv .nv-sec{padding:24px 14px} .nv-th h2{font-size:28px}
+  .nv-cats{grid-template-columns:1fr; gap:12px} .nv-cats a{aspect-ratio:21/9; padding:14px} .nv-cats b{font-size:24px}
+  .nv-grade{grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px} .nv-nome{font-size:20px}
+  .nv-migalha{padding:10px 14px} .nv-chead{padding:12px 14px 0} .nv-chead h1{font-size:32px}
+  .nv-filtros{padding:12px 14px; flex-wrap:nowrap; overflow-x:auto} .nv-sel select{max-width:160px} #nvQtd{margin-left:0; white-space:nowrap}
+  .nv-outras{padding:0 14px 30px}
+  .nv-pbar{padding:0; flex-wrap:wrap; gap:0} .nv-pbar>span{display:none} .nv-volta{display:none}
+  .nv-viz{width:100%; gap:0} .nv-viz button{flex:1; max-width:none; border:0; border-right:1px solid var(--line); border-radius:0; min-height:50px} .nv-viz button.d{justify-content:flex-end}
+  .nv-prod{padding:0 14px 30px} .nv-gal{margin:0 -14px; gap:8px} .nv-thumbs{padding:0 14px} .nv-seta{width:40px; height:40px; margin-top:-20px}
+  body.nv .nv-comprar{margin:0 -14px; padding:10px 14px calc(10px + env(safe-area-inset-bottom)); box-shadow:0 -6px 16px rgba(0,0,0,.08)}
+  body.nv.nv-aberto .wa-float{display:none !important}
+}
+/* produto KT/ED sem estoque (aberto por link direto) */
+body.nv .nv-info .nv-esg{display:none}
+body.nv .nv-info.nv-fora .montar>*{display:none}
+body.nv .nv-info.nv-fora .montar>.nv-esg{display:block}
+body.nv .nv-info.nv-fora .prazo{display:none}

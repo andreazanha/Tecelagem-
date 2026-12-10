@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { repResponsavel, linkCodigoDoRep } from "../loja-rep-conferencia";
 import type { Env } from "../index";
 import { limparVendedor } from "./comercial";
 import { ehClienteInterno } from "./funil";
@@ -100,7 +101,7 @@ async function fichaDoCliente(env: Env, cli: ClienteRow) {
     `SELECT p.id, p.numero_erp, p.data_pedido, p.status,
             COALESCE(SUM(i.qtd * i.valor_unit), 0) AS valor
        FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE p.cliente_nome = ? AND COALESCE(p.reposicao,0)=0
+      WHERE p.cliente_nome = ? AND COALESCE(p.reposicao,0)=0 AND COALESCE(p.status,'') <> 'excluido'
       GROUP BY p.id
       ORDER BY (p.data_pedido IS NULL), p.data_pedido DESC`
   ).bind(cli.nome).all<{ id: string; numero_erp: string | null; data_pedido: string | null; status: string; valor: number }>();
@@ -197,7 +198,7 @@ clientes.get("/pendentes-loja", async (c) => {
 });
 clientes.get("/prazos-erp", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT codigo, descricao FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
+    "SELECT codigo, descricao, juros FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
   ).all();
   return c.json(results);
 });
@@ -301,6 +302,19 @@ clientes.post("/vendedor-lote", async (c) => {
     if (stmts.length) await c.env.DB.batch(stmts);
   }
   return c.json({ ok: true, mudados });
+});
+
+// LINK do catálogo do cliente (modo pedido), já com o código do REPRESENTANTE responsável (o cliente fica vinculado a ele).
+// Sem representante responsável (vendedor interno/inativo) → link simples da loja. Só leitura; não revela CNPJ nem senha.
+clientes.get("/:id/link-catalogo", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_logado" }, 401);
+  const cli = await c.env.DB.prepare("SELECT id, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante FROM clientes WHERE id=? LIMIT 1")
+    .bind(c.req.param("id")).first<{ id: string; rep_codigo: string; representante: string }>();
+  if (!cli) return c.json({ error: "cliente_nao_encontrado" }, 404);
+  const rep = await repResponsavel(c.env, cli.rep_codigo, cli.representante);
+  const cod = rep ? await linkCodigoDoRep(c.env, rep.id).catch(() => "") : "";
+  return c.json({ ok: true, link: "https://pedidos.bigtricot.com.br/" + (cod ? "?r=" + encodeURIComponent(cod) + "&m=pedido" : ""), rep_nome: rep?.nome || "" });
 });
 
 clientes.get("/:id", async (c) => {
@@ -411,6 +425,8 @@ clientes.post("/", async (c) => {
   )
     .bind(id, nome, str(b.contato), str(b.whatsapp), str(b.email), str(b.cidade), str(b.uf), str(b.cnpj), str(b.representante), str(b.instagram), str(b.observacao), bloqueado, str((b as { nascimento?: string }).nascimento), lojaRegiao)
     .run();
+  // Bloqueado pela ficha: encerra quem estiver conectado no catálogo com esse CNPJ.
+  if (bloqueado) await c.env.DB.prepare("DELETE FROM loja_sessoes WHERE tipo='cliente' AND LTRIM(ref,'0') = (SELECT LTRIM(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ',''),'0') FROM clientes WHERE id=?)").bind(id).run().catch(() => {});
   // Cliente novo/atualizado na base → garante uma loja parceira PENDENTE pra aprovação.
   await garantirParceiroPendente(c.env, id).catch(() => {});
   return c.json({ id, nome });

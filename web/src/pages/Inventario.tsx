@@ -2,7 +2,8 @@
 // Mostra divergências (contado × sistema) com motivo provável. O ajuste no Syntech depende da
 // escrita (pendente); por ora o inventário conta, aponta divergências e registra.
 import { useEffect, useMemo, useState } from "react";
-import { api, type InventarioItem } from "../api";
+import { api, type InventarioItem } from "../api";import { dialog } from "../ds/dialog";
+
 
 type Dados = {
   inventario: { id: string; nome: string; criado_em: string; fechado_em: string | null };
@@ -31,7 +32,7 @@ export function Inventario() {
     try { const r = await api.inventarioCriar(); carregarLista(); setSel(r.id); } catch (e) { setErro((e as Error).message); }
   }
   async function fechar() {
-    if (!sel || !window.confirm("Fechar este inventário? Ele fica salvo como histórico.")) return;
+    if (!sel || !(await dialog.confirmarTexto("Fechar este inventário? Ele fica salvo como histórico."))) return;
     try { await api.inventarioFechar(sel); carregarLista(); carregar(sel); } catch (e) { setErro((e as Error).message); }
   }
   const key = (it: InventarioItem) => `${it.ref}|${it.cor}|${it.tamanho}`.toLowerCase();

@@ -21,8 +21,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { saldoDoMonte } from "../estoque-etiqueta";
+import { consumoDosKits } from "../loja-estoque";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
+import { corNasPecas } from "../loja-estoque";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
 
@@ -61,11 +65,11 @@ type Prod = {
 
 // ── CATÁLOGO pra montar a tela (categoria → produto/modelo → cores → variações) ─
 reposicao.get("/catalogo", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["estoque.criar_reposicao", "reposicao.nova", "reposicao.lancar_pronto", "reposicao.etiquetas"]); if ("erro" in g) return g.erro;
   const { results } = await c.env.DB.prepare(
-    "SELECT ref, nome, COALESCE(inativo,0) AS inativo, cores, tamanhos FROM erp_produtos ORDER BY nome"
-  ).all<{ ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
-    .catch(() => ({ results: [] as { ref: string; nome: string | null; inativo: number; cores: string | null; tamanhos: string | null }[] }));
+    "SELECT ref, nome, grupo, COALESCE(inativo,0) AS inativo, cores, tamanhos FROM erp_produtos ORDER BY nome"
+  ).all<{ ref: string; nome: string | null; grupo: string | null; inativo: number; cores: string | null; tamanhos: string | null }>()
+    .catch(() => ({ results: [] as { ref: string; nome: string | null; grupo: string | null; inativo: number; cores: string | null; tamanhos: string | null }[] }));
 
   // SALDO do Syntech por SKU: por (ref|cor|tamanho) E o total por (ref|cor) — o kit (QC/QA) é
   // um SKU próprio no Syntech, então o saldo dele sai direto, somando os tamanhos dele na cor.
@@ -148,22 +152,21 @@ reposicao.get("/catalogo", async (c) => {
     }
     return [...pecas.values()].sort((a, b) => (a.tipo + a.medida).localeCompare(b.tipo + b.medida, "pt-BR"));
   };
-  // Nome da variação do kit = o que vem DEPOIS de "KIT <modelo>" no nome (Queen/King/Manta).
-  const esc = (s: string) => String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const nomeVariacao = (nomeKit: string, modelo: string) =>
-    String(nomeKit || "").replace(/^KITS?\s+/i, "").replace(new RegExp("^" + esc(modelo) + "\\s*", "i"), "").trim();
+  // Variação do kit mostrada em NÚMEROS (regra do André: nada de "KING + 55X35"): medida da
+  // peseira/manta primeiro e depois a(s) da(s) capa(s). Vale para a grade e para a etiqueta.
+  const medidasKit = (pecas: { tipo: string; medida: string }[]) =>
+    [...pecas].sort((a, b) => Number(a.tipo === "Capa") - Number(b.tipo === "Capa")).map((p) => p.medida).join(" + ");
 
   // OPÇÕES de um modelo de kit: cada SKU (QC/KC/MC) vira um KIT inteiro (queen/king/manta, com a
   // composição no "sub") + as CAPAS como peça AVULSA. Kit → guarda o ref do kit (vai DESMEMBRADO no
   // envio, igual ao catálogo). Capa avulsa → guarda a peça. Estoque pela CAPA; almofada fica de fora.
-  const itensDoModelo = (skus: string[], nomeModelo: string, cc: { nome: string; numero: number | null }): Item[] => {
+  const itensDoModelo = (skus: string[], cc: { nome: string; numero: number | null }): Item[] => {
     const kits: Item[] = [];
     const capas = new Map<string, Item>();
     for (const sku of skus) {
       const pecas = montarPecas([sku]);
       if (!pecas.length) continue;
-      const nomeK = prodByRef.get(up(sku))?.nome || sku;
-      const label = nomeVariacao(nomeK, nomeModelo) || nomeK;
+      const label = medidasKit(pecas);
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
@@ -172,6 +175,25 @@ reposicao.get("/catalogo", async (c) => {
         if (capaAvulsaOff.has(soDig(p.medida))) continue;   // capa avulsa desligada por config (ex.: 55×35)
         const k = up(p.comp) + "|" + up(p.tam);
         if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
+      }
+    }
+    // GRADE CHEIA (igual à Edição Limitada): além do que as receitas dos kits citam, oferece TODOS os tamanhos cadastrados
+    // no Syntech das PEÇAS do modelo (capa, peseira, manta), com ou sem estoque. Kit sem receita no Syntech não consegue ser
+    // explodido, então ele segue fora — mas dá pra repor as peças dele (capa 50X50, peseira King…) direto. Almofada NUNCA.
+    const refsPeca = new Set<string>();
+    for (const sku of skus) for (const comp of recPorKit.get(sku) || []) if (tipoPeca(comp.comp)) refsPeca.add(up(comp.comp));
+    for (const sku of skus) { const num = modeloNum(sku); for (const l of ["C", "P", "M"]) { const r = "KT" + num + "-" + l; if (prodByRef.has(r)) refsPeca.add(r); } }
+    for (const compRef of refsPeca) {
+      const tp = tipoPeca(compRef); const pr = prodByRef.get(compRef); if (!tp || !pr) continue;
+      if (/^PESEIRA/i.test(pr.nome)) continue; // peseira KT não é estocada (só kit com peseira)
+      if (pr.cores.length && !pr.cores.some((x) => up(x.nome) === up(cc.nome))) continue; // a peça não existe nessa cor
+      for (const t of pr.tamanhos) {
+        const cod = String(t.tamanho || "").trim(); let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = cod;
+        if (!cod) continue;
+        if (tp === "Capa" && capaAvulsaOff.has(soDig(medida))) continue;
+        const k = compRef + "|" + up(cod); if (capas.has(k)) continue;
+        const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
+        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}`, sub: tp.toLowerCase() + " avulsa", codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
       }
     }
     return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];
@@ -191,12 +213,28 @@ reposicao.get("/catalogo", async (c) => {
     kitsPorModelo.set(mod, g2);
   }
 
+  // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece: o pedido
+  // vai ao Syntech peça por peça. O kit só é oferecido na cor se TODAS as peças dele tiverem a cor;
+  // a capa avulsa, se a própria capa tiver. Cores registradas no kit continuam como antes.
+  const corDaPeca = (ref: string, nome: string) => (prodByRef.get(up(ref))?.cores || []).find((x) => up(x.nome) === nome);
   for (const [, grp] of kitsPorModelo) {
     const nomeModelo = grp.nome || "";
-    if (!grp.cores.size) continue;
-    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, nomeModelo, cc) })).filter((c) => c.itens.length);
-    if (!cores.length) continue;
-    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores });
+    const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, cc) }));
+    const novas = new Map<string, { nome: string; numero: number | null }>();
+    for (const sku of grp.skus) for (const comp of recPorKit.get(sku) || []) {
+      for (const x of prodByRef.get(up(comp.comp))?.cores || []) {
+        const n = String(x.nome || "").trim();
+        if (n && !grp.cores.has(up(n)) && !novas.has(up(n))) novas.set(up(n), { nome: n, numero: x.numero != null ? Number(x.numero) : null });
+      }
+    }
+    for (const [chave, cc] of novas) {
+      const kitsOk = grp.skus.filter((sku) => (recPorKit.get(sku) || []).every((comp) => corDaPeca(comp.comp, chave)));
+      const capasOk = itensDoModelo(grp.skus, cc).filter((i) => i.tipo === "avulso" && corDaPeca(i.sku, chave));
+      cores.push({ ...cc, itens: [...itensDoModelo(kitsOk, cc).filter((i) => i.tipo === "kit"), ...capasOk] });
+    }
+    const comItens = cores.filter((c) => c.itens.length);
+    if (!comItens.length) continue;
+    produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores: comItens });
   }
 
   // ── EDIÇÃO LIMITADA (ED): entra na reposição SÓ como ENTRADA DE SOBRAS — NUNCA é tecida. Cada
@@ -204,10 +242,25 @@ reposicao.get("/catalogo", async (c) => {
   //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
-  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1);
+  const medidaDoCodigo = new Map<string, string>(); // código do tamanho (2P, 1C…) → medida real vista em qualquer produto do Syntech
+  for (const pr of prodByRef.values()) for (const t of pr.tamanhos) {
+    const cod = norm(t.tamanho), med = String(t.medida || "").trim();
+    if (cod && med && norm(med) !== cod && !medidaDoCodigo.has(cod)) medidaDoCodigo.set(cod, med);
+  }
+  const ehKitEdCapa = (r: unknown) => /^ED\d+-KC\d+$/i.test(String(r || "").trim()); // KIT de CAPAS da Edição Limitada (ex.: ED9901-KC01): dá entrada com a medida do kit; o kit com enchimento (-KA) nunca
+  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && (ehKitEdCapa(p.ref) || (!/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())))); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
+  // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
+  // (CAPA 45X45, ALMOFADA 50X50…) que existem no Syntech. Junta os códigos ED pelo nome sem a palavra do tipo.
+  const edModelos = new Map<string, Prod>();
   for (const p of edProds) {
     const ref = String(p.ref || "").trim();
     const nome = String(p.nome || ref).trim();
+    const kitEd = ehKitEdCapa(ref);
+    const mk = kitEd ? nome.match(/^KITS?\s+(\S+)\s*(.*)$/i) : null; // kit: 1ª palavra = modelo, o resto = medida do kit
+    const mt = kitEd ? null : nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
+    const tipoPeca = kitEd ? "KIT" : (mt ? mt[1].toUpperCase() : "");
+    if (tipoPeca === "ALMOFADA" || /-A$/i.test(ref)) continue; // almofada NUNCA dá entrada (igual à Pronta Entrega): repõe só capa e peseira
+    const modeloNome = (mk ? mk[1] : (mt ? mt[2] : nome)).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
     const cores = parseJsonArr<CorErp>(p.cores);
     if (!tams.length || !cores.length) continue;
@@ -216,14 +269,59 @@ reposicao.get("/catalogo", async (c) => {
       const itens: Item[] = tams.map((t) => {
         const codigo = String(t.tamanho || t.medida || "").trim();
         let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
+        // Peça ED cujo cadastro só traz o CÓDIGO no lugar da medida (ex.: peseira "2P"): usa a medida real desse mesmo código nas outras peças do Syntech (2P = 70X220).
+        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        return { sku: ref, tipo: "avulso" as const, label: medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+        return { sku: ref, tipo: "avulso" as const, label: kitEd ? ("KIT " + ((mk && mk[2]) || medida)).trim() : (tipoPeca ? tipoPeca + " " + medida : medida), sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
+      }).filter((it) => it.codigo); // tudo o que o cadastro do Syntech tem (cor × tamanho), com ou sem estoque — igual à Pronta Entrega
+      return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
+    }).filter((c) => c.nome && c.itens.length);
+    if (!coresItens.length) continue;
+    const chaveModelo = nk(modeloNome);
+    const ja = edModelos.get(chaveModelo);
+    if (!ja) { edModelos.set(chaveModelo, { ref: "ED-" + chaveModelo.replace(/\s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens }); continue; }
+    for (const cn of coresItens) {
+      const igual = ja.cores.find((x) => nk(x.nome) === nk(cn.nome));
+      if (igual) igual.itens.push(...cn.itens); else ja.cores.push(cn);
+    }
+  }
+  for (const m of edModelos.values()) produtos.push(m);
+
+  // ── PRONTA ENTREGA AVULSA: peça KT cadastrada no Syntech no grupo PRONTA ENTREGA que NÃO é peça de nenhum kit
+  //    listado acima (ex.: MANTA LUMI = KT1107-P, sem kit). Entra como modelo avulso, grade cor × tamanho do cadastro
+  //    (igual à Edição Limitada). Almofada nunca; capa/peseira de kit já aparecem dentro do kit (não duplica).
+  const pecasDeKit = new Set<string>();
+  for (const arr of recPorKit.values()) for (const x of arr) pecasDeKit.add(up(x.comp));
+  const peAvulsos = new Map<string, Prod>();
+  for (const p of results || []) {
+    const ref = String(p.ref || "").trim();
+    if (!/^KT\d/i.test(ref) || Number(p.inativo) === 1 || !/PRONTA/i.test(String(p.grupo || ""))) continue;
+    if (pecasDeKit.has(up(ref)) || /-A$/i.test(ref) || ehKitPE(ref)) continue;   // peça de kit já listada; almofada nunca
+    const nome = String(p.nome || ref).trim();
+    const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
+    const tipoP = mt ? mt[1].toUpperCase() : "";
+    if (tipoP === "ALMOFADA") continue;
+    const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
+    const tams = parseJsonArr<TamErp>(p.tamanhos), cores = parseJsonArr<CorErp>(p.cores);
+    if (!tams.length || !cores.length) continue;
+    const coresItens = cores.map((cc) => {
+      const corNome = String(cc.nome || "").trim();
+      const itens: Item[] = tams.map((t) => {
+        const codigo = String(t.tamanho || t.medida || "").trim();
+        let medida = String(t.medida || t.tamanho || "").trim(); if (!medida || medida.length > 14) medida = codigo;
+        if (norm(medida) === norm(codigo)) medida = medidaDoCodigo.get(norm(codigo)) || medida;   // 9EP = 120X180
+        const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
+        return { sku: ref, tipo: "avulso" as const, label: tipoP ? tipoP.charAt(0) + tipoP.slice(1).toLowerCase() + " " + medida : medida, sub: "", codigo, preco, saldo: saldoPeca(ref, corNome, codigo, medida) };
       }).filter((it) => it.codigo);
       return { nome: corNome, numero: cc.numero != null ? Number(cc.numero) : null, itens };
     }).filter((c) => c.nome && c.itens.length);
     if (!coresItens.length) continue;
-    produtos.push({ ref: "ED-" + ref, nome, tipo: "avulso", categoria: "Edição Limitada", cores: coresItens });
+    const chave = nk(modeloNome);
+    const ja = peAvulsos.get(chave);
+    if (!ja) { peAvulsos.set(chave, { ref: "PEA-" + chave.replace(/\s+/g, "-"), nome: modeloNome, tipo: "avulso", categoria: "Pronta Entrega", cores: coresItens }); continue; }
+    for (const cn of coresItens) { const igual = ja.cores.find((x) => nk(x.nome) === nk(cn.nome)); if (igual) igual.itens.push(...cn.itens); else ja.cores.push(cn); }
   }
+  for (const m of peAvulsos.values()) produtos.push(m);
 
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   const ordem = ["Pronta Entrega", "Edição Limitada"];
@@ -231,11 +329,47 @@ reposicao.get("/catalogo", async (c) => {
   return c.json({ produtos, categorias, total: produtos.length });
 });
 
+// ── ETIQUETAS ÚNICAS: cria um número para cada etiqueta que vai ser impressa (na ordem pedida).
+reposicao.post("/etiquetas", async (c) => {
+  const g = await exigirFuncao(c, "reposicao.etiquetas"); if ("erro" in g) return g.erro;
+  type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
+  const b = await c.req.json<{ itens?: It[]; substituta?: boolean }>().catch(() => ({} as { itens?: It[]; substituta?: boolean }));
+  const substituta = b.substituta ? 1 : 0; // etiqueta no lugar de uma perdida: não soma estoque
+  const itens = (Array.isArray(b.itens) ? b.itens : []).map((i) => ({
+    sku: String(i.sku ?? "").trim(), cor: String(i.cor ?? "").trim().toLowerCase(), tamanho: String(i.tamanho ?? "").trim(),
+    tipo: i.tipo === "avulso" ? "avulso" : "kit", modelo: String(i.modelo ?? "").trim(), qtd: Math.max(0, Math.trunc(Number(i.qtd) || 0)),
+  })).filter((i) => i.sku && i.cor && i.qtd > 0);
+  const total = itens.reduce((s, i) => s + i.qtd, 0);
+  if (!total) return c.json({ error: "sem_itens", msg: "Escolha ao menos uma etiqueta." }, 400);
+  if (total > 500) return c.json({ error: "muitas", msg: "Imprima no máximo 500 etiquetas por vez." }, 400);
+  if (substituta) {
+    const kits = await consumoDosKits(c.env);
+    for (const i of itens) {
+      const s = await saldoDoMonte(c.env, kits, i);
+      if (i.qtd > s.entradas - s.saidas) return c.json({ error: "sem_estoque_para_substituir", msg: `${i.modelo || i.sku} · ${i.cor.toUpperCase()}: só há ${Math.max(0, s.entradas - s.saidas)} no estoque com entrada por etiqueta.` }, 400);
+    }
+  }
+  const stmts = itens.flatMap((i) => Array.from({ length: i.qtd }, () => c.env.DB.prepare(
+    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta) VALUES (?,?,?,?,?,?,?) RETURNING numero"
+  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id, substituta)));
+  const res = await c.env.DB.batch<{ numero: number }>(stmts);
+  return c.json({ ok: true, codigos: res.map((r) => codigoEtiqueta(Number(r.results[0].numero))) });
+});
+
+// Leitura de uma etiqueta: de que produto é e se já deu entrada.
+reposicao.get("/etiquetas/:codigo", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["reposicao.etiquetas", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
+  const n = numeroEtiqueta(c.req.param("codigo"));
+  const e = n == null ? null : (await lerEtiquetas(c.env, [n])).get(n);
+  if (!e) return c.json({ ok: false, error: "nao_encontrada", msg: "Etiqueta não encontrada." }); // 200: a tela mostra o aviso
+  return c.json({ ok: true, codigo: codigoEtiqueta(e.numero), sku: e.sku, cor: e.cor, tamanho: e.tamanho, usada_em: e.usada_em, usada_por: e.usada_por });
+});
+
 // ── DETALHE de um lote de lançamento — pra CONFERIR o que tem no Pedido de Compra ────────────
 // Explode os kits nas peças (igual a ponte manda pro Syntech) e resolve o preço por tamanho.
 // Só leitura.
 reposicao.get("/lancamento/:id", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.historico", "reposicao.acompanhar"]); if ("erro" in g) return g.erro;
   const loteId = String(c.req.param("id") || "").trim();
   if (!loteId) return c.json({ erro: "id_invalido" }, 400);
   const lote = await c.env.DB.prepare(
@@ -341,6 +475,7 @@ reposicao.post("/criar", async (c) => {
     let cod_cor: number | null = null;
     const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
     if (cor && cor.numero != null) cod_cor = Number(cor.numero);
+    if (cod_cor == null && isKit) cod_cor = await corNasPecas(c.env, ref, corNome); // cor nova só nas peças do kit
     if (cod_cor == null) { erros.push(`Cor "${corNome || "(vazia)"}" do produto ${ref} não encontrada.`); continue; }
 
     if (isKit) {
@@ -394,7 +529,7 @@ reposicao.post("/criar", async (c) => {
 
 // ── LISTA das reposições (pra conferir) ──────────────────────────────────────
 reposicao.get("/lista", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.acompanhar"); if ("erro" in g) return g.erro;
   const { results: peds } = await c.env.DB.prepare(
     `SELECT id, COALESCE(erp_sync_status,'pendente') AS sync, erp_numero, valor_total, observacao,
             created_at, erp_sync_erro
@@ -464,7 +599,7 @@ reposicao.post("/cancelar", async (c) => {
 // reposições PENDENTES no Syntech (prazo 9 / forma 5, cliente Big Tricot) na próxima rodada (~2 min).
 // Só o admin (👑) controla. Guardado na tabela config (liga só quando valor == "1").
 reposicao.post("/syntech-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
   if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar o envio ao Syntech." }, 403);
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";
@@ -479,11 +614,11 @@ reposicao.post("/syntech-flag", async (c) => {
 // rodada (~2 min), pega os lotes em "Aguardando integração" e cria um Pedido de Compra pra cada
 // no Syntech. Só o admin (👑) liga/desliga. GET devolve o estado atual (pro botão da tela).
 reposicao.get("/compra-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, ["reposicao.acompanhar", "reposicao.syntech"]); if ("erro" in g) return g.erro;
   return c.json({ ligado: await flagLigado(c.env, FLAG_REPOSICAO_COMPRA) });
 });
 reposicao.post("/compra-flag", async (c) => {
-  const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncao(c, "reposicao.syntech"); if ("erro" in g) return g.erro;
   if (!g.u.admin) return c.json({ erro: "so_admin", msg: "Só o admin pode ligar ou desligar a criação do Pedido de Compra no Syntech." }, 403);
   const b = await c.req.json<{ ligar?: boolean }>().catch(() => ({} as { ligar?: boolean }));
   const valor = b.ligar ? "1" : "0";

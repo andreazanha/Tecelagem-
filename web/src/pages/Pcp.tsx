@@ -1,6 +1,4 @@
 import { Quadro, type QuadroCfg } from "../components/Quadro";
-import { AvisoEstoqueBaixo } from "../components/AvisoEstoqueBaixo";
-import { AvisoEntradaPendente } from "../components/AvisoEntradaPendente";
 
 // PCP › Pedidos — mesma grade da Tecelagem (Parte 1 · Parte 2 · Únicos · Reposição), mas é aqui que
 // o PCP LIBERA os pedidos. Todo pedido nasce bloqueado 🔒; enquanto preso ele aparece com cadeado na
@@ -10,7 +8,7 @@ const PCP: QuadroCfg = {
   setor: "tecelagem",
   pcp: true,
   painel: true,
-  titulo: "PCP · Pedidos",
+  titulo: "Aprovação Tecelagem",
   fazerLabel: "Tecer",
   fazendoLabel: "Tecendo",
   proxSetor: "passadoria",
@@ -28,5 +26,5 @@ const PCP: QuadroCfg = {
 };
 
 export function Pcp() {
-  return <><AvisoEstoqueBaixo /><AvisoEntradaPendente /><Quadro cfg={PCP} /></>;
+  return <Quadro cfg={PCP} />;
 }

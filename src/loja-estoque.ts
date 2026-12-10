@@ -65,12 +65,16 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
     for (const r of rows) nome.set(r.ref, String(r.nome || r.ref));
   }
   // capa de cada (família|variação), tirada dos kits VAZIOS (que têm a capa na receita)
+  // A chave leva também a MEDIDA do kit ("+ 55X35" × "+ 50X50"): a mesma variação (KING) tem kits com capas de
+  // tamanhos diferentes, e sem a medida um kit de 55X35 passava a consumir a capa 50X50 (e vice-versa).
+  const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
+  const chaveVar = (kitRef: string) => { const n = nome.get(kitRef) || kitRef; const pk = parseKit(n); return pk.familia + "|" + pk.variacao + "|" + medidaDoKit(n); };
   const capaDaVar = new Map<string, Fisico>();
   for (const [kitRef, comps] of recPorKit) {
     const pk = parseKit(nome.get(kitRef) || kitRef);
     if (pk.temEnch) continue;
     const capa = comps.find((c) => tipoPeca(nome.get(c.ref) || "") === "capa");
-    if (capa) capaDaVar.set(pk.familia + "|" + pk.variacao, capa);
+    if (capa) capaDaVar.set(chaveVar(kitRef), capa);
   }
   // monta o consumo físico de cada kit (almofada → capa da mesma variação)
   for (const [kitRef, comps] of recPorKit) {
@@ -79,7 +83,7 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
     for (const c of comps) {
       const tp = tipoPeca(nome.get(c.ref) || "");
       if (tp === "almofada") {
-        const capa = capaDaVar.get(pk.familia + "|" + pk.variacao);
+        const capa = capaDaVar.get(chaveVar(kitRef));
         if (capa) fis.push({ ref: capa.ref, tam: capa.tam, qtd: c.qtd });
         else fis.push({ ref: c.ref, tam: c.tam, qtd: c.qtd }); // sem capa correspondente → peça original
       } else {
@@ -89,6 +93,24 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
     out.set(kitRef, fis);
   }
   return out;
+}
+
+/** COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit): devolve o código dela quando
+ *  TODAS as peças do kit têm a cor (o número da cor é o mesmo no Syntech inteiro). Senão, null. */
+export async function corNasPecas(env: Env, kitRef: string, corNome: string): Promise<number | null> {
+  const { results } = await env.DB.prepare(
+    "SELECT p.cores AS cores FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE r.kit_ref=?"
+  ).bind(kitRef).all<{ cores: string | null }>();
+  const alvo = String(corNome ?? "").trim().toLowerCase();
+  let numero: number | null = null;
+  for (const r of results || []) {
+    let cores: { nome?: string; numero?: number }[] = [];
+    try { const a = JSON.parse(r.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* sem cores */ }
+    const cor = cores.find((x) => String(x.nome ?? "").trim().toLowerCase() === alvo);
+    if (!cor || cor.numero == null) return null;
+    numero = Number(cor.numero);
+  }
+  return numero;
 }
 
 export type ItemConsumo = { ref: string; cor: string; tam: string; qtd: number };
@@ -124,12 +146,13 @@ export async function explodirPedido(env: Env, itens: { ref: string; cor: string
 //  • rascunho (carrinho) conta só enquanto a janela de 12h está ativa.
 // (Mesmo filtro é usado no desconto do catálogo e na trava atômica.)
 export const FILTRO_RESERVA_ATIVA =
-  "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado') " +
-  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now')) )";
+  "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado','producao') " +
+  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now'))" +
+  "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL)) )";
 
 // Quanto já está RESERVADO de uma peça por OUTROS pedidos ATIVOS (sem teto de 7 dias: um pedido
 // recebido no Syntech segura a peça indefinidamente até ser liberado de verdade).
-async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedidoId: string): Promise<number> {
+export async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedidoId: string): Promise<number> {
   const r = await env.DB.prepare(
     `SELECT COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id
@@ -139,7 +162,7 @@ async function reservadoDe(env: Env, ref: string, cor: string, tam: string, pedi
   return Number(r?.q) || 0;
 }
 
-async function saldoDe(env: Env, ref: string, cor: string, tam: string): Promise<number> {
+export async function saldoDe(env: Env, ref: string, cor: string, tam: string): Promise<number> {
   const r = await env.DB.prepare(
     "SELECT COALESCE(SUM(saldo),0) AS s FROM erp_estoque WHERE lower(ref)=lower(?) AND lower(COALESCE(cor,''))=lower(?) AND COALESCE(tamanho,'')=?"
   ).bind(ref, cor, tam).first<{ s: number }>();
@@ -159,7 +182,7 @@ export const ehRefReservavel = (ref: string): boolean => ehRefEL(ref) || /^KT/i.
 // Explode o pedido nas PEÇAS FÍSICAS e mantém só as que RESERVAM: rastreadas (têm saldo no espelho)
 // E reserváveis (Edição Limitada ED… ou peça de kit KT…). Produto SOB ENCOMENDA (sem linha no
 // espelho) e produto de OUTRA categoria ficam de fora — não travam estoque.
-async function explodirAlvo(env: Env, itens: { ref: string; cor: string; tam: string; qtd: number }[]): Promise<ItemConsumo[]> {
+export async function explodirAlvo(env: Env, itens: { ref: string; cor: string; tam: string; qtd: number }[]): Promise<ItemConsumo[]> {
   const consumo = await explodirPedido(env, itens);
   if (!consumo.size) return [];
   const refs = [...new Set([...consumo.values()].map((c) => c.ref))];
@@ -201,13 +224,13 @@ export async function montarReservaAtomica(env: Env, pedidoId: string, itens: { 
 
 // Depois do batch, confere O QUE REALMENTE ficou reservado. Devolve as faltas (peças que não
 // couberam) — vazio = tudo reservado. `tem` = disponível real (SALDO − reservas de outros).
-export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemConsumo[]): Promise<{ ref: string; cor: string; tam: string; pede: number; tem: number }[]> {
+export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemConsumo[]): Promise<{ ref: string; cor: string; tam: string; pede: number; tem: number; nome?: string; medida?: string }[]> {
   if (!alvo.length) return [];
   const got = new Map<string, number>();
   const rows = (await env.DB.prepare("SELECT lower(ref) AS ref, lower(COALESCE(cor,'')) AS cor, COALESCE(tamanho,'') AS tam, SUM(qtd) AS q FROM erp_reserva WHERE pedido_id=? GROUP BY 1,2,3")
     .bind(pedidoId).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results || [];
-  for (const r of rows) got.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
-  const faltas: { ref: string; cor: string; tam: string; pede: number; tem: number }[] = [];
+  for (const r of rows) got.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0); // lower() do SQLite NÃO baixa acento (Ê); o JS baixa — igualar aqui
+  const faltas: { ref: string; cor: string; tam: string; pede: number; tem: number; nome?: string; medida?: string }[] = [];
   for (const c of alvo) {
     const key = `${c.ref.toLowerCase()}|${(c.cor || "").toLowerCase()}|${c.tam || ""}`;
     if ((got.get(key) || 0) < c.qtd) {
@@ -215,6 +238,19 @@ export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemCons
       const outros = await reservadoDe(env, c.ref, c.cor, c.tam, pedidoId);
       faltas.push({ ref: c.ref, cor: c.cor, tam: c.tam, pede: c.qtd, tem: Math.max(0, saldo - outros) });
     }
+  }
+  // Nome e medida da peça (pra mensagem em português claro, sem só código interno).
+  for (const f of faltas) {
+    try {
+      const p = await env.DB.prepare("SELECT nome, tamanhos FROM erp_produtos WHERE lower(ref)=lower(?) LIMIT 1").bind(f.ref).first<{ nome: string | null; tamanhos: string | null }>();
+      if (p?.nome) f.nome = String(p.nome).trim();
+      const arr = p?.tamanhos ? JSON.parse(p.tamanhos) : [];
+      if (Array.isArray(arr)) {
+        const hit = arr.find((x: { tamanho?: string; medida?: string }) => String(x?.tamanho || "").trim().toLowerCase() === String(f.tam || "").toLowerCase());
+        const m = hit?.medida ? String(hit.medida).trim() : "";
+        if (/\d\s*[x×]\s*\d/i.test(m)) f.medida = m.replace(/x/gi, "×").replace(/\s+/g, "");
+      }
+    } catch { /* sem nome/medida: a loja cai no código */ }
   }
   return faltas;
 }
@@ -346,7 +382,7 @@ export async function necessidadeProducao(env: Env): Promise<UnidadePE[]> {
     `SELECT lower(rv.ref) AS ref, lower(COALESCE(rv.cor,'')) AS cor, lower(COALESCE(rv.tamanho,'')) AS tam, COALESCE(SUM(rv.qtd),0) AS q
        FROM erp_reserva rv JOIN pedidos p ON p.id = rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA} GROUP BY 1,2,3`
   ).all<{ ref: string; cor: string; tam: string; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; q: number }[] }))).results || [];
-  for (const r of resRows) resMap.set(`${r.ref}|${r.cor}|${r.tam}`, Number(r.q) || 0);
+  for (const r of resRows) resMap.set(`${r.ref}|${String(r.cor).toLowerCase()}|${r.tam}`, Number(r.q) || 0);
   // 4) nomes + grupo dos produtos (pra nome do modelo e achar os avulsos de pronta entrega)
   const nomes = new Map<string, string>(); const grupos = new Map<string, string>();
   const prod = (await env.DB.prepare("SELECT ref, nome, grupo FROM erp_produtos WHERE COALESCE(inativo,0)=0").all<{ ref: string; nome: string | null; grupo: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; grupo: string | null }[] }))).results || [];
@@ -485,7 +521,8 @@ export async function limparReservasRefletidas(env: Env): Promise<number> {
         WHERE p.id IS NULL
            OR COALESCE(p.erp_sync_status,'') IN ('recusado','cancelado')
            OR (COALESCE(p.erp_sync_status,'')='rascunho'
-               AND (p.reserva_expira_em IS NULL OR p.reserva_expira_em <= datetime('now')))
+               AND (p.reserva_expira_em IS NULL OR p.reserva_expira_em <= datetime('now'))
+               AND NOT EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL))
      )`
   ).run().catch(() => ({ meta: { changes: 0 } }));
   // BAIXA DE ESTOQUE: a reserva segura a peça só até o Syntech refletir a saída. Quando o saldo

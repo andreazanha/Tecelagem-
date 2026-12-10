@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, tipoLabel, type Pedido } from "../api";
-import { getUser, podeFuncao } from "../auth";
+import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+
 
 export function Pedidos() {
   const u = getUser();
@@ -22,12 +23,12 @@ export function Pedidos() {
 
   async function excluir(p: Pedido) {
     const cod = p.codigo_pai || p.numero_erp || "";
-    if (!confirm(`Excluir o pedido ${cod} de ${p.cliente_nome}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`)) return;
+    if (!(await dialog.confirmarTexto(`Excluir o pedido ${cod} de ${p.cliente_nome}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`))) return;
     try {
       await api.excluirPedido(p.id);
       setPedidos((prev) => prev.filter((x) => x.id !== p.id));
     } catch (e) {
-      alert("Não foi possível excluir: " + (e as Error).message);
+      dialog.alerta("Não foi possível excluir: " + (e as Error).message);
     }
   }
 

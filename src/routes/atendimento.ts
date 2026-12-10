@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { Env } from "../index";
 import { processar, colunaDe, ATEND_COLUNAS, BOAS_VINDAS, montarCatalogo, type Conversa, type Deps, type LojaParceira, type Saida, type EstadoAtend } from "../atendimento_bot";
+import { deveMandarVitrine, mensagemVitrine } from "../vitrine-regras";
 import { ehClienteInterno } from "./funil";
 import { enviarPush, enviarPushPara } from "../push-send";
 import { tratarRespostaProrrogacao } from "../reserva-avisos";
@@ -40,6 +41,7 @@ const pareceIdDeGrupo = (tel: unknown) => { const d = digitos(tel); return d.sta
 // permissões, sem import circular). Importa para uso local e reexporta para não quebrar quem
 // já importa daqui.
 import { usuarioLogado, type UsuarioAuth } from "../sessao";
+import { ehConversaDeCodigo } from "../loja-acesso-codigo";
 export { usuarioLogado, type UsuarioAuth };
 import { exigirFuncao } from "../permissoes";
 // Gestor de atendimento = admin OU tem a permissão "atendimento-gestor" (vê tudo). Os demais
@@ -507,7 +509,7 @@ REGRAS IMPORTANTES:
 - 🔎 DESCUBRA DE VERDADE se é LOJISTA ou CONSUMIDOR — NÃO confie no que a pessoa diz nem na opção que ela escolheu (muita gente marca a opção errada, ex.: diz que "já é cliente" ou que "é lojista" sem ser). Você tem que INVESTIGAR gentilmente: pergunte se é pra *revender na loja dela* (lojista) ou pra *uso pessoal/presente* (consumidor). Se a pessoa AFIRMAR que é lojista / que já é cliente, CONFIRME pedindo o *CNPJ* (acao "coletar_lojista") — só trate como lojista DEPOIS que o CNPJ for confirmado. Se ela disser que é pra USO PRÓPRIO/presente → é CONSUMIDOR FINAL: use acao "indicar_parceiro" (o sistema manda o link das lojas parceiras da região). ⚠️ MAS atenção: "não ter CNPJ" NÃO quer dizer consumidor — se a pessoa quer REVENDER / usar no negócio dela e só não tem CNPJ, use acao "humano" (ver a regra "REVENDA SEM CNPJ" abaixo), NÃO mande pra loja parceira.
 - Se perceber que é LOJISTA (quer comprar/revender/fazer cadastro, ou afirma ser lojista/cliente): use acao "coletar_lojista" e, na sua resposta CURTA, peça o *CNPJ* da loja pra confirmar o cadastro. O sistema confirma o CNPJ e passa pro *vendedor humano* — você NÃO continua vendendo nem manda catálogo. ⚠️ Falar que "compra no atacado" ou "já sou cliente" NÃO prova que é lojista — só o CNPJ confirma; então peça o CNPJ.
 - 🚫 CATÁLOGO DE ATACADO (lojista): VOCÊ NUNCA envia o catálogo de atacado nem promete mandar. Ele tem *PREÇOS DE ATACADO* e quem envia é o *VENDEDOR humano*. Se a pessoa quer comprar/revender (lojista), peça o *CNPJ* (acao "coletar_lojista") — o sistema confirma e passa pro vendedor. NUNCA use a acao "enviar_catalogo".
-- 🛍️ CONSUMIDOR FINAL — pessoa física comprando pra USO PRÓPRIO: "pra mim", "uso pessoal", "presente", veio de anúncio/Instagram pra uso pessoal, NÃO pra revender: a Big NÃO vende no varejo. (⚠️ só NÃO ter CNPJ NÃO faz alguém consumidor — quem REVENDE sem CNPJ é "humano", ver a regra REVENDA SEM CNPJ.) Assim que perceber que é uso pessoal, use acao "indicar_parceiro" — o sistema manda o link das *lojas parceiras* da região dela pra ela comprar. Se você ainda NÃO sabe o *estado* da pessoa, pergunte gentilmente de qual estado ela é (o sistema precisa disso pra achar a loja mais perto); assim que ela disser, use "indicar_parceiro". NÃO fale de PREÇO/VALOR, NÃO mande catálogo, NÃO tente vender você mesma — quem atende o consumidor é a loja parceira.
+- 🛍️ CONSUMIDOR FINAL — pessoa física comprando pra USO PRÓPRIO: "pra mim", "uso pessoal", "presente", veio de anúncio/Instagram pra uso pessoal, NÃO pra revender: a Big NÃO vende no varejo. (⚠️ só NÃO ter CNPJ NÃO faz alguém consumidor — quem REVENDE sem CNPJ é "humano", ver a regra REVENDA SEM CNPJ.) Assim que perceber que é uso pessoal, use acao "indicar_parceiro" — o sistema manda o link das *lojas parceiras* da região dela pra ela comprar. NÃO precisa esperar saber o estado: use "indicar_parceiro" na hora (a página do link deixa a pessoa escolher o estado e a cidade). Perguntou onde comprar? Use "indicar_parceiro". NUNCA diga que vai passar o link sem usar essa ação. NÃO fale de PREÇO/VALOR, NÃO mande catálogo, NÃO tente vender você mesma — quem atende o consumidor é a loja parceira.
 - 🚦 NUNCA CHUTE "consumidor" (REGRA FORTE): só use "indicar_parceiro"/intencao "consumidor" quando a pessoa DER um SINAL CLARO de uso pessoal — ela disse "pra mim", "uso pessoal", "presente", "não sou lojista", "pessoa física", "não é pra revender" ou parecido. ⚠️ A pessoa só perguntar PREÇO, pedir pra ver MODELOS/MANTAS, dizer que NÃO tem CNPJ/loja, ou simplesmente NÃO dizer que tem loja NÃO é sinal de consumidor — isso é "indefinido" (e se ela REVENDE sem CNPJ, é "humano" — ver a regra REVENDA SEM CNPJ). Nesse caso NÃO mande pra loja parceira: continue com "conversar" e faça no MÁXIMO UMA pergunta pra qualificar. Mandar alguém pra loja parceira sem ela ter confirmado uso pessoal é ERRO GRAVE (perde venda de lojista).
 - 🧵 REVENDA SEM CNPJ → HUMANO (REGRA NOVA, FORTE): se a pessoa quer comprar pra REVENDER ou pro NEGÓCIO dela (ex.: revende enxovais / roupa de cama, faz composições pra vender, tem ateliê, atende clientes / atendimento domiciliar, "pra montar kit pra vender") MAS diz que NÃO tem CNPJ (ou só CPF) → ela NÃO é consumidor final; é um possível cliente de atacado. NÃO use "indicar_parceiro" e NÃO fale preço/pedido mínimo. Use acao "humano": numa resposta curta e calorosa, reconheça o trabalho dela e diga que quem cuida disso é um vendedor, que você já vai chamar. Lembre: consumidor final é quem compra pra USO PRÓPRIO/presente — revenda/negócio sem CNPJ é "humano", uso pessoal sem CNPJ é "indicar_parceiro".
 - 🙋 PESSOA INSISTINDO EM SER ATENDIDA → HUMANO: se a pessoa pede pra ser atendida, quer falar com alguém, pede ligação ou *vídeo chamada*, diz "me atende", "quero atendimento", "preciso que me atenda", ou repete o pedido — e você AINDA não sabe se é lojista ou uso pessoal — use acao "humano" e diga que já vai chamar um atendente pra ajudar. NÃO fique empurrando loja parceira, NÃO repita a pergunta de qualificação. Um contato insistente pode ser um lojista: não vale a pena arriscar perder a venda.
@@ -1264,6 +1266,14 @@ async function receberMensagem(env: Env, telRaw: unknown, textoRaw: unknown, ori
       // else (consumidor OU ainda só conversando): NÃO sobrescreve — a IA cuida (converse de forma
       // humana e, quando fizer sentido, INDICA a loja parceira da região).
     }
+    // 🔗 Prometeu o link, perguntaram onde comprar ou a IA só perguntou o estado → manda o link das lojas parceiras AGORA.
+    if (!ia.consultarPedido && deveMandarVitrine({
+      texto, respostaIa: ia.saidas.map((s) => s.texto).join(" "), novoEstado: ia.novoEstado, lojistaConfirmado,
+      consumidor: conv.tipo === "consumidor" || ia.tipo === "consumidor" || conv.lojista === 0 || CONSUMIDOR_FINAL_RE.test(texto),
+    })) {
+      ia.saidas = [{ tipo: "texto", texto: mensagemVitrine(vitrineDe(cfgAt.vitrine_url).replace(/\/+$/, ""), ia.dados?.uf || ufDe(conv.uf), ia.dados?.cidade || conv.cidade) }];
+      ia.novoEstado = "indicado-parceiro"; ia.tipo = "consumidor"; ia.notificarHumano = false;
+    }
     // Se a IA (por hábito) tentou "enviar_catalogo" — inclusive pra lojista já confirmado — a gente
     // NÃO manda o catálogo; passa pro VENDEDOR (senão a resposta ficaria vazia).
     if (ia.novoEstado === "catalogo-enviado" && !ia.saidas.length) {
@@ -1435,6 +1445,8 @@ atendimento.post("/webhook", async (c) => {
     try { await salvarConfigJson(c.env, "webhook_status_ultimo", { status_bruto: st, novo, ids, existe, casou, casouLid, raw: JSON.stringify(b).slice(0, 1500) }); } catch { /* ok */ }
     return c.json({ ok: true, status: novo, n: ids.length, existe, casou, casouLid });
   }
+  // CÓDIGO DE ACESSO DO CATÁLOGO: a mensagem do código e a resposta só com o número não são guardadas nem abrem atendimento.
+  if (await ehConversaDeCodigo(c.env, b)) return c.json({ ignorado: "codigo-de-acesso" });
   // Interruptor mestre: se o atendimento automático estiver desligado, NÃO responde
   // clientes reais (fica em modo teste interno pelo Simulador). Ignora silenciosamente.
   const cfg = await lerConfig(c.env);

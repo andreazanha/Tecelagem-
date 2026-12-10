@@ -431,6 +431,7 @@ export interface CardProducao {
   est_rank?: number; // 1 = fazer primeiro (mais em falta)
   est_urgencia?: "critico" | "baixo" | "atencao" | "ok";
   galga?: 3 | 7; // máquina (galga) sugerida pelo produto — só na Tecelagem
+  tem_producao?: number; // Separação: 1 = o pedido tem parte de produção (misto de verdade)
   une_pe?: number; // 1 = pedido misto que se une ao kit de pronta-entrega (junto) na Revisão
   pe_tipo?: string; // "separado" = kit de pronta-entrega vindo do estoque (menu Pronta entrega)
   bloqueado?: boolean | number; // 1 = pedido preso no PCP (cadeado); a Tecelagem não pode mexer
@@ -441,6 +442,11 @@ export interface CardProducao {
   parcial_setores?: { setor: string; pecas: number }[]; // onde está o restante
   fatia?: string; // remessa que chegou antes: setor dela (a parte vem como "<parte>@<setor>")
   fatia_aguarda_restante?: number; // 1 = neste setor a remessa espera o restante do pedido
+  // LINHA ÚNICA no Corte: lote que chegou depois da remessa já cortada vem ANEXADO à linha principal (não é mais linha separada).
+  espera_pecas?: number; // peças que ainda não foram cortadas (chegaram depois)
+  espera_status?: string; // "aguardando" | "fazendo"
+  espera_iniciado_em?: string | null;
+  espera_operador?: string | null;
 }
 
 export interface AvisoPedido { id: string; setor: string; texto: string; criado_em?: string }
@@ -469,11 +475,13 @@ export interface CardExpedicao {
   data_entrega: string | null;
   observacao: string | null;
   pecas: number | null;
+  pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
   partes: string | null;
   resumos: string | null;
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
   cliente_cnpj?: string | null;
   valor_total?: number | string | null;
+  valor_itens?: number | null; // soma (valor unitário × qtd) dos itens do pedido — usado quando o pedido não tem valor_total
   vendedor?: string | null;
   cliente_razao?: string | null;
   cliente_cnpj_cad?: string | null;
@@ -524,11 +532,16 @@ export interface PecaExpedicao {
   kit: number;
   nivel: "kit" | "peca";
   grupo: number | null;
+  etiqueta?: string | null;      // etiqueta de estoque (BT…) que saiu nesta unidade
+  estoque?: boolean;             // sai do estoque (precisa de etiqueta quando a exigência está ligada)
+  kit_separado?: boolean;
   bipado: boolean;
   bipado_em?: string | null;
   bipado_por?: string | null;
 }
 export interface ConferenciaExpedicao {
+  exige_etiqueta?: boolean;
+  exige_bipagem?: boolean;
   pedido_id: string;
   fase: FaseConf;
   numero_erp: string | null;
@@ -538,7 +551,9 @@ export interface ConferenciaExpedicao {
   pecas: PecaExpedicao[];
 }
 export interface BipagemResultado {
-  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio";
+  status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada" | "ambiguo" | "sem_codigo_unico";
+  por?: string | null; em?: string | null;
+  opcoes?: { codigo: string; cor: string; tamanho: string }[];
   codigo?: string;
   peca?: PecaExpedicao;
   dica?: string;
@@ -762,6 +777,13 @@ function relogar() {
 // recarrega a cada 4s) zera o contador. Antes, um único 401 já redirecionava pro login ("desconectou").
 let relogar401 = 0;
 
+export type TrocaItemLinha = { id: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit: number | null; estoque: boolean; pecas: number; separadas: number; etiquetas: string[]; bloqueio: string; leve?: boolean };
+export type TrocaHistorico = { id: string; criado_em: string; usuario_nome: string | null; motivo: string; item_antigo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; item_novo: { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number }; valor_antes: number | null; valor_depois: number | null; pecas_novas: { codigo: string }[]; etiquetas_devolvidas: string[] };
+export type TrocaSituacao = { permitido: boolean; bloqueio: string; numero?: string | null; itens: TrocaItemLinha[]; motivos: string[]; leve?: boolean };
+export type TrocaOpcoes = { itens: TrocaOpcao[]; oculto: boolean; motivos?: string[] };
+export type TrocaOpcao = { tipo?: string; saldo?: number | null; saldos?: { cor: string; tamanho: string; qtd: number }[]; cod: string; nome: string; grupo: string; kit: boolean; limitado: boolean; combos?: { tamanho_id: string; cor_id: string; qtd: number }[]; tamanhos: { id: string; medida: string; preco: number; disp?: number | null }[]; cores: { id: string; nome: string }[] };
+export type TrocaResultado = { ok: boolean; repetido?: boolean; verificado?: boolean; msg?: string; troca_id?: string; numero?: string; reimprimir?: number; etiquetas_anuladas?: string[]; etiquetas_novas?: string[]; etiquetas_devolvidas?: string[]; desbipadas?: number; valor_antes?: number; valor_depois?: number; preco?: number; produto?: string; cor?: string; tamanho?: string };
+
 async function j<T>(res: Response): Promise<T> {
   if (res.ok) relogar401 = 0;
   if (res.status === 401) {
@@ -830,15 +852,38 @@ export interface PcpNotificacao {
 }
 export interface ErpPendenteDetalhe {
   pedido: { id: string; numero_erp: string; cliente_nome: string; data_pedido: string | null; data_entrega: string | null };
-  itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; valor_unit?: number }[];
+  itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit?: number; valor_unit?: number }[];
 }
 export interface LojaPedido {
   id: string; cliente_nome: string | null; cliente_cnpj: string | null;
   valor_total: number | null; data_pedido: string | null; created_at: string | null;
   erp_sync_status: string; erp_liberado: number; erp_numero: number | null; erp_sync_erro: string | null;
   erp_status?: number | null; erp_canc?: string | null; erp_status_em?: string | null;
-  vendedor?: string | null;
-  itens?: number; pecas?: number;
+  vendedor?: string | null; loja_forma_desc?: string | null; data_entrega?: string | null;
+  itens?: number; pecas?: number; teste?: number;
+  producao_numero?: string | null; producao_aprovada_em?: string | null; reposicao?: number; producao_id?: string | null;
+  devolvido_motivo?: string | null; devolvido_em?: string | null; devolvido_por?: string | null;
+  ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
+  prod_estado?: "" | "aguardando_inicio" | "iniciada" | "pausada"; prod_setor?: string; lemb_pend?: number; lemb_atras?: number; cancelado_em?: string | null;
+}
+export interface CapCentral { valores: boolean; financeiro: boolean; historico: boolean; lembretes: boolean; imprimir: boolean; cancelar: boolean; reenviar: boolean; alterar_rep: boolean; previsao: boolean; aprovar: boolean }
+export interface LembretePedido { id: string; titulo: string; descricao: string | null; vence_em: string; responsavel: string | null; prioridade: string; criado_por: string | null; criado_em: string; situacao: string; concluido_em: string | null; concluido_por: string | null; atrasado: number }
+export interface LojaPedidoCompleto {
+  pedido: Record<string, unknown>; cliente: Record<string, unknown> | null;
+  itens: { produto: string | null; nome_loja: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number; valor_unit: number | null; kit: number }[];
+  producao: {
+    numero: string | null; pedidos: { id: string; numero_erp: string | null; codigo_pai: string | null; status: string }[];
+    partes: { pedido_id: string; parte: string; setor: string; status: string; pecas: number; maquina: string | null; operador: string | null; prioridade: number; bloqueado: number; iniciado_em: string | null; finalizado_em: string | null; pausado_em: string | null; pausa_seg: number }[];
+    envios: { parte: string; de_setor: string; para_setor: string; pecas: number; parcial: number; por: string | null; em: string }[];
+    pausas: { parte: string; setor: string; motivo_nome: string; observacao: string | null; iniciada_em: string; retomada_em: string | null; duracao_seg: number | null }[];
+    expedicao: { fase: string; status: string; nf_numero: string | null; frete: string | null; transportadora: string | null; entrou_em: string }[];
+    pecas: { total: number; bipadas: number } | null;
+    resumo: { estado: string; setor: string } | null;
+  };
+  lembretes: LembretePedido[];
+  historico: { em: string; tipo: string; descricao: string; usuario: string | null; antes?: string | null; depois?: string | null }[] | null;
+  financeiro: { valor_original: number | null; valor_atual: number | null; condicao: string | null; erp_numero: number | string | null; erp_status: number | null; faturado: boolean; faturado_em: string | null; nf: string | null; frete: string | null } | null;
+  cap: CapCentral;
 }
 export interface LojaPedidoItem {
   produto: string | null; ref: string | null; cor_grade: string | null; cod_cor: number | null;
@@ -856,18 +901,21 @@ export interface LojaBanner {
   botao_texto?: string; botao_link?: string; ativo?: boolean; ordem?: number;
   nome?: string; inicio?: string; fim?: string;  // agendamento (datas em horário de Brasília; vazio = sem limite)
   produto_id?: string;  // ao clicar, abre esse produto do catálogo (em vez de um link externo)
+  categoria?: string;   // ao clicar, abre essa categoria (vale na loja nova)
 }
 export interface CatalogoProdutoExtra {
   id: string; nome: string; pronta_entrega: boolean; kit: boolean;
   tem_video: boolean; extra_video: string; extra_texto: string;
+  categoria?: string; modelo?: string; textos?: [string, string][];
 }
 export interface LojaImagemCor { id_cor: string; nome: string; hex: string; foto: string }
-export interface LojaImagemProduto { id: string; nome: string; foto: string; categoria: string; cores: LojaImagemCor[] }
+export interface LojaImagemProduto { id: string; nome: string; foto: string; categoria: string; cores: LojaImagemCor[]; kit?: boolean; modelo?: string; texto_catalogo?: boolean }
 export interface EstoqueResumoLinha { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number }
 export interface UnidadePE { tipo: "kit" | "avulso"; ref: string; modelo: string; cor: string; disponivel: number; saldo: number; reservado: number; minimo: number; ideal: number; falta: number; necessidade: number; limitante: string; status: "zerado_pedido" | "zerado" | "abaixo" | "ok"; op_aberta: boolean; op_numero: string; op_qtd: number; em_producao: number }
 export interface NecessidadeResumo { zerado_pedido: number; zerado: number; abaixo: number; em_producao: number; em_producao_erp: number; ok: number; kits: number; avulsos: number }
 export interface OpAberta { id: string; pedido_id: string; ref: string; cor: string; tamanho: string; tipo: string; modelo: string; qtd: number; numero: string; criado_em: string; bloqueado: number }
 export interface ProdutoBusca { ref: string; nome: string; cores: string[]; tamanhos: { codigo: string; medida: string }[] }
+export interface LimpezaPedido { id: string; numero: string; cliente: string; obs: string; criado: string | null; situacao: string; grupo: "catalogo" | "reposicao" | "syntech" | "outros"; pecas: number; reservado: number }
 export interface InventarioItem { produto: string | null; ref: string; cor: string; tamanho: string; medida: string | null; sistema: number; contado: number | null; diferenca: number | null; reservado: number; motivo_provavel: string; motivo: string }
 export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number }
 export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[] }
@@ -908,7 +956,21 @@ export interface FichaPrograma extends FichaProgramaResumo {
   velocidade?: FichaVelocidade[];
 }
 
+// Parâmetros dos PDFs: separar (1 folha por pedido de origem) e a PRÉVIA da explosão ("ids=a,b&pai=007", nada gravado).
+const qsPdf = (separar?: boolean, previa?: string) => { const q: string[] = []; if (separar) q.push("separar=1"); if (previa) q.push(previa); return q.length ? "?" + q.join("&") : ""; };
 export const api = {
+  // ── Usuário IA (só administrador) ──
+  iaPoliticas: () => fetch('/api/ia/politicas', { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; padrao: string; modo: string; nota: string | null }[]>(r)),
+  iaSalvarPolitica: (b: { metodo: string; padrao: string; modo: string; nota?: string }) => fetch('/api/ia/politicas', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(b) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  iaExcluirPolitica: (id: number) => fetch('/api/ia/politicas/' + id, { method: 'DELETE', headers: authHeaders() }).then((r) => j<{ ok?: boolean }>(r)),
+  iaAprovacoes: (status = 'pendente') => fetch('/api/ia/aprovacoes?status=' + status, { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; caminho: string; corpo: string | null; status: string; criado_em: string }[]>(r)),
+  iaDecidir: (id: number, aprovar: boolean) => jsonPost('/api/ia/aprovacoes/' + id + '/decidir', { aprovar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  iaAuditoria: () => fetch('/api/ia/auditoria?limit=100', { headers: authHeaders() }).then((r) => j<{ id: number; em: string; metodo: string; caminho: string; modo: string | null; status: number | null; aprovacao_id: number | null; idem: string | null }[]>(r)),
+  iaUsuario: () => fetch('/api/ia/usuario', { headers: authHeaders() }).then((r) => j<{ id: string; nome: string; usuario: string; bloqueado: number } | null>(r)),
+  iaCriarUsuario: () => jsonPost('/api/ia/usuario', {}).then((r) => j<{ ok?: boolean }>(r)),
+  iaToken: () => jsonPost('/api/ia/token', {}).then((r) => j<{ ok?: boolean; token?: string; error?: string; msg?: string }>(r)),
+  iaDesligar: () => jsonPost('/api/ia/desligar', {}).then((r) => j<{ ok?: boolean }>(r)),
+  iaReligar: () => jsonPost('/api/ia/religar', {}).then((r) => j<{ ok?: boolean }>(r)),
   // ── Ficha Técnica de Programa ───────────────────────────────────────────
   fichasMaquinas: () => fetch("/api/fichas/maquinas").then((r) => j<FichaItemLista[]>(r)),
   fichaMaquinaAdd: (nome: string) => jsonPost("/api/fichas/maquinas", { nome }).then((r) => j<{ ok: boolean; id: string }>(r)),
@@ -954,6 +1016,8 @@ export const api = {
   listarPedidos: () => fetch("/api/pedidos").then((r) => j<Pedido[]>(r)),
   proximoCodigoPai: () => fetch("/api/pedidos/proximo-codigo-pai").then((r) => j<{ codigo_pai: string }>(r)),
   obterPedido: (id: string) => fetch(`/api/pedidos/${id}`).then((r) => j<Pedido>(r)),
+  limpezaLista: () => fetch("/api/limpeza").then((r) => j<{ pedidos: LimpezaPedido[] }>(r)),
+  limpezaApagar: (ids: string[], confirmo: string) => jsonPost("/api/limpeza/apagar", { ids, confirmo }).then((r) => j<{ ok?: boolean; apagados?: number; msg?: string }>(r)),
   excluirPedido: (id: string) =>
     fetch(`/api/pedidos/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
   criarPedido: (body: NovoPedidoBody) =>
@@ -1216,7 +1280,34 @@ export const api = {
   },
   // Etiquetas (impressão A4) de um ou mais pedidos — só itens de produção.
   etiquetasPedidos: (ids: string[]) =>
-    fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number }[]>(r)),
+    fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number; doc?: string | null }[]>(r)),
+  // O endereço do logo exige o crachá (Authorization); <img src> e fetch cru da tela NÃO levam o token e davam 401 (logo quebrado).
+  // Por isso baixamos o arquivo aqui, com o token, e entregamos um endereço blob: que a tela e a impressão leem sem login.
+  marcasEtiqueta: async () => {
+    const lista = await fetch("/api/etiquetas/marcas").then((r) => j<import("./etiquetaComposicao").MarcaEtq[]>(r));
+    return Promise.all(lista.map(async (m) => {
+      if (!m.logo || !m.logo.startsWith("/api/")) return m;
+      try { const r = await fetch(m.logo, { cache: "no-store" }); if (!r.ok) return { ...m, logo: null }; return { ...m, logo: URL.createObjectURL(await r.blob()) }; } catch { return { ...m, logo: null }; }
+    }));
+  },
+  salvarMarcaEtiqueta: (fd: FormData) => fetch("/api/etiquetas/marcas", { method: "POST", body: fd }).then((r) => j<{ ok: boolean }>(r)),
+  excluirMarcaEtiqueta: (id: string) => fetch("/api/etiquetas/marcas/" + encodeURIComponent(id), { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  modelosEtiqueta: () => fetch("/api/etiquetas/modelos").then((r) => j<import("./etiquetaDoc").ModeloSalvo[]>(r)),
+  salvarModeloEtiqueta: (m: unknown) => fetch("/api/etiquetas/modelos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean; id: string }>(r)),
+  duplicarModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/duplicar", { method: "POST" }).then((r) => j<{ ok: boolean; id: string }>(r)),
+  padraoModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/padrao", { method: "POST" }).then((r) => j<{ ok: boolean }>(r)),
+  excluirModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  clientesEtiqueta: (q: string) => fetch("/api/etiquetas/clientes?q=" + encodeURIComponent(q)).then((r) => j<{ id: string; nome: string; doc: string }[]>(r)),
+  versoesModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/versoes").then((r) => j<{ id: number; nome: string | null; criado_em: string; criado_por: string | null; doc: import("./etiquetaDoc").EtqDoc }[]>(r)),
+  kitReceitaEtiqueta: (refs: string[]) => fetch("/api/etiquetas/kit-receita?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>(r)),
+  // Trocar item de pedido do catálogo (Separação) — só quem tem a função pedido.trocar_item
+  trocarItemSituacao: (id: string, leve = false) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item" + (leve ? "?leve=1" : "")).then((r) => j<TrocaSituacao>(r)),
+  trocarItemHistorico: (id: string) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item/historico").then((r) => j<TrocaHistorico[]>(r)),
+  trocarItemOpcoes: (id: string, busca: string) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item/opcoes?busca=" + encodeURIComponent(busca)).then((r) => j<TrocaOpcoes>(r)),
+  trocarItemEnviar: (id: string, corpo: Record<string, unknown>) => fetch("/api/pedidos/" + encodeURIComponent(id) + "/trocar-item", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then((r) => j<TrocaResultado>(r)),
+  medidasEtiqueta: (refs: string[]) => fetch("/api/etiquetas/medidas?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, Record<string, string>>>(r)),
+  composicaoModelo: () => fetch("/api/etiquetas/composicao-modelo").then((r) => j<import("./etiquetaComposicao").ModeloComp>(r)),
+  salvarComposicaoModelo: (m: unknown) => fetch("/api/etiquetas/composicao-modelo", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) }).then((r) => j<{ ok: boolean }>(r)),
   // Estoque das etiquetas de colar (por produto · tamanho · cor).
   listarEstoqueEtiquetas: (produto: string) =>
     fetch("/api/etiquetas?produto=" + encodeURIComponent(produto)).then((r) => j<{ tamanho: string; cor: string; saldo: number; minimo: number }[]>(r)),
@@ -1413,11 +1504,12 @@ export const api = {
   salvarEstoqueWpp: (numeros: string[]) =>
     fetch("/api/produtos/estoque-wpp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ numeros }) }).then((r) => j<{ ok: boolean; numeros: string[] }>(r)),
   // PCP: tira o cadeado do pedido (exige a função pcp.liberar + senha do usuário logado).
-  liberarPedido: (pedido_id: string, senha: string, parte?: string) =>
+  quemLibera: () => fetch("/api/pedidos/liberar/usuarios").then((r) => j<{ id: string; nome: string }[]>(r)),
+  liberarPedido: (pedido_id: string, senha: string, parte?: string, usuario_id?: string) =>
     fetch(`/api/pedidos/${pedido_id}/liberar`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ senha, parte }),
+      body: JSON.stringify({ senha, parte, usuario_id }),
     }).then((r) => j<{ ok: boolean; error?: string; parte?: string | null; restam?: number }>(r)),
   dashboard: () => fetch("/api/dashboard").then((r) => j<DashboardData>(r)),
   tvTecelagem: () => fetch("/api/dashboard/tecelagem").then((r) => j<TvTecelagemData>(r)),
@@ -1440,7 +1532,7 @@ export const api = {
           codigo_terceiro?: string | null;
           aqui?: string; // setor desta visão (pra colorir a localização)
           localizacoes?: { setor: string; pecas: number }[]; // resumo: quantas peças em cada setor
-          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number }[] }[];
+          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; chave?: string; localizacao?: string; em_espera?: boolean; tassel?: boolean }[] }[];
         }
       >(r)
     ),
@@ -1476,6 +1568,9 @@ export const api = {
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/retomar`, { method: "POST" }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   // Envio parcial por peças (docs/14): manda X peças já prontas de um setor p/ o próximo.
   // Envia uma COR completa pra frente (parcial por cor — docs/14). rotulo = a cor enviada.
+  // CORTE: corta só as linhas escolhidas (peça + cor + tamanho); o resto fica aguardando na mesma linha do pedido.
+  cortarLinhasProducao: (pedido_id: string, parte: string, linhas: string[], operador?: string) =>
+    jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/cortar-linhas`, { linhas, operador }).then((r) => j<{ ok?: boolean; cortando?: number; aguardando?: number; error?: string; msg?: string }>(r)),
   enviarParcialProducao: (pedido_id: string, parte: string, pecas: number, rotulo?: string, de_setor?: string) =>
     jsonPost(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-parcial`, { pecas, rotulo, de_setor }).then((r) => j<{ ok?: boolean; enviadas?: number; restante?: number; destino?: string; parcial?: boolean; error?: string; msg?: string }>(r)),
   // Ficha de peças por setor + últimos envios (inclui a cor/rótulo já enviada).
@@ -1485,6 +1580,28 @@ export const api = {
   pausaMotivos: (setor: string) =>
     fetch(`/api/pausas/motivos?setor=${encodeURIComponent(setor)}`).then((r) => j<{ id: string; nome: string }[]>(r)),
   // Cadastro de motivos (Master): listar todos, criar e editar (ativar/desativar, setores, nome).
+  acessosLojaGerarSenha: (tipo: "cliente" | "rep", id: string, senha?: string) => jsonPost("/api/acessos-loja/gerar-senha", { tipo, id, senha }).then((r) => j<{ ok?: boolean; nome?: string; cnpj?: string; tipo_doc?: string; senha?: string; error?: string; msg?: string }>(r)),
+  acessosLojaEnviarWhats: (tipo: "cliente" | "rep", id: string, telefone: string, senha: string) => jsonPost("/api/acessos-loja/enviar-whatsapp", { tipo, id, telefone, senha }).then((r) => j<{ ok?: boolean; motivo?: string; error?: string; msg?: string }>(r)),
+  acessosLojaBloquear: (tipo: "cliente" | "rep", id: string, bloquear: boolean) => jsonPost("/api/acessos-loja/bloquear", { tipo, id, bloquear }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<VisResposta>(r)),
+  catalogoInternoLancar: () => jsonPost("/api/loja/interno-lancar", {}).then((r) => j<{ ok?: boolean; url?: string; error?: string }>(r)),
+  visRestricaoListar: (modelo: string) => fetch(`/api/visibilidade/restricao?modelo=${encodeURIComponent(modelo)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string }[] }>(r)),
+  visRestricaoSalvar: (modelo: string, cliente_id: string, remover = false) => jsonPost("/api/visibilidade/restricao", { modelo, cliente_id, remover }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
+  visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
+  visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
+  acessoWppRelatorio: () => fetch(`/api/acessos-loja/whatsapp`).then((r) => j<RelatorioWpp>(r)),
+  acessoWppTeste: (cnpj: string) => jsonPost("/api/acessos-loja/whatsapp/teste", { cnpj }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  acessoWppLigar: (ligar: boolean) => jsonPost("/api/acessos-loja/whatsapp/ligar", { ligar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  acessoWppNumero: (id: string, whatsapp: string) => jsonPost("/api/acessos-loja/whatsapp/numero", { id, whatsapp }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  acessoWppResponsavel: (nucleo: string, liberar: boolean) => jsonPost("/api/acessos-loja/whatsapp/responsavel", { nucleo, liberar }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  acessosLojaDiagnostico: () => fetch(`/api/acessos-loja/diagnostico`).then((r) => j<DiagAcessos>(r)),
   pausaMotivosTodos: () =>
     fetch(`/api/pausas/motivos/todos`).then((r) => j<{ id: string; nome: string; ativo: boolean; setores: string[] }[]>(r)),
   criarPausaMotivo: (body: { nome: string; setores?: string[]; ativo?: boolean }) =>
@@ -1522,8 +1639,11 @@ export const api = {
   erpSetDataEntrega: (id: string, dataISO: string | null) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/data-entrega`, { data_entrega: dataISO }).then((r) => j<{ ok: boolean; data_entrega: string | null }>(r)),
   erpAprovar: (id: string, entrega?: "junto" | "separado") => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aprovar`, entrega ? { entrega } : {}).then((r) => j<{ ok: boolean }>(r)),
   erpAceitar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/aceitar`, {}).then((r) => j<{ ok: boolean }>(r)),
+  erpExcluir: (ids: string[]) => jsonPost("/api/integracao/pendentes/excluir", { ids }).then((r) => j<{ ok: boolean; excluidos: string[]; bloqueados: { id: string; numero: string | null; motivo: string }[] }>(r)),
   erpRecusar: (id: string) => jsonPost(`/api/integracao/pendentes/${encodeURIComponent(id)}/recusar`, {}).then((r) => j<{ ok: boolean }>(r)),
-  erpAprovarLote: (ids: string[], entregas?: Record<string, string>) => jsonPost("/api/integracao/aprovar-lote", entregas ? { ids, entregas } : { ids }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
+  erpPreverExplosao: (ids: string[]) => jsonPost("/api/integracao/aprovar-lote/previa", { ids }).then((r) => j<{ ok: boolean; codigo_pai: string }>(r)),
+  erpConferirItens: (ids: string[]) => jsonPost("/api/pedidos/conferir-itens", { ids }).then((r) => j<{ avisos: { pedido: string; item: string; texto: string }[] }>(r)),
+  erpAprovarLote: (ids: string[], entregas?: Record<string, string>, codigo_pai?: string) => jsonPost("/api/integracao/aprovar-lote", { ids, ...(entregas ? { entregas } : {}), ...(codigo_pai ? { codigo_pai } : {}) }).then((r) => j<{ ok: boolean; pedido_id: string; codigo_pai: string; pedidos: number }>(r)),
   // DESFAZER explosão: volta os pedidos pra "A conferir" (só se nada foi tecido ainda).
   erpDesfazerExplosao: (id: string) => jsonPost(`/api/integracao/explosao/${encodeURIComponent(id)}/desfazer`, {}).then((r) => j<{ ok: boolean; voltaram: number }>(r)),
   // ETAPA 5 — pop-up do PCP (pedidos recém-chegados em "Para conferir", ainda não tratados).
@@ -1532,15 +1652,30 @@ export const api = {
   // Lista enxuta de usuários (id+nome) p/ o seletor "quem recebe o aviso" na config da loja.
   usuariosBasico: () => fetch("/api/integracao/usuarios-basico").then((r) => j<{ usuarios: { id: string; nome: string; usuario: string; admin: boolean }[] }>(r)),
   // ETAPA 7 — reservas protegidas (recebidas no Syntech) + conferência manual
+  // Consulta (só leitura, só Master): quem segura cada peça reservada.
+  reservasEstoque: () => fetch("/api/reservas"),
   reservasProtegidas: () => fetch("/api/integracao/reservas-protegidas").then((r) => j<{ agora: string; reservas: ReservaProtegida[] }>(r)),
   reservaLiberar: (pedido_id: string, motivo: string) => jsonPost("/api/integracao/reserva-liberar", { pedido_id, motivo }).then((r) => j<{ ok?: boolean; liberadas?: number; error?: string; msg?: string }>(r)),
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
-  lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[] }>(r)),
+  lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
+  lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[]; cap: CapCentral | null }>(r)),
+  lojaCondicao: (id: string, texto: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/condicao`, { texto }).then((r) => j<{ ok: boolean }>(r)),
+  lojaPrevisao: (id: string, data: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/previsao`, { data }).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteNovo: (id: string, b: { titulo: string; descricao?: string; vence_em: string; responsavel?: string; prioridade?: string }) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/lembretes`, b).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteAcao: (lid: string, b: { acao?: string; titulo?: string; descricao?: string; vence_em?: string; responsavel?: string; prioridade?: string }) => fetch(`/api/integracao/loja-lembretes/${encodeURIComponent(lid)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
+  lojaLembreteUsuarios: () => fetch("/api/integracao/loja-lembretes-usuarios").then((r) => j<{ usuarios: string[]; eu: string }>(r)),
+  lojaRepresentantes: () => fetch("/api/integracao/loja-representantes").then((r) => j<{ representantes: { id: string; nome: string }[] }>(r)),
+  lojaMudarRepresentante: (id: string, rep_id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/representante`, { rep_id }).then((r) => j<{ ok?: boolean; vendedor: string }>(r)),
+  simuladorAbrir: (como: string, id: string) => jsonPost("/api/loja/simulador-lancar", { como, id }).then((r) => j<{ url: string }>(r)),
+  simuladorLimpar: () => jsonPost("/api/loja/simulador-limpar", {}).then((r) => j<{ apagados: number }>(r)),
+  lojaAprovarProducao: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/aprovar-producao`, {}).then((r) => j<{ numero: string }>(r)),
+  lojaDevolver: (id: string, motivo: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/devolver`, { motivo }).then((r) => j<{ ok?: boolean }>(r)),
+  lojaDesfazerDevolucao: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/desfazer-devolucao`, {}).then((r) => j<{ ok?: boolean }>(r)),
   lojaPedidoDetalhe: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`).then((r) => j<{ pedido: LojaPedido; itens: LojaPedidoItem[] }>(r)),
   lojaLiberar: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/liberar`, {}).then((r) => j<{ ok: boolean }>(r)),
   lojaReenviar: (id: string, forcar?: boolean) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/reenviar`, forcar ? { forcar: true } : {}).then((r) => j<{ ok: boolean }>(r)),
   lojaConfig: (modo: string) => jsonPost("/api/integracao/loja-config", { modo }).then((r) => j<{ ok: boolean; modo: string }>(r)),
-  lojaExcluir: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  lojaExcluir: (id: string, motivo?: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo: motivo || "" }) }).then((r) => j<{ ok: boolean }>(r)),
   lojaAprovarManual: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/aprovar-manual`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   lojaLimparTodos: () => jsonPost("/api/integracao/loja-pedidos/limpar-todos", {}).then((r) => j<{ ok: boolean }>(r)),
   // Fase S — fila de aprovação de cadastros de clientes vindos da loja.
@@ -1570,6 +1705,13 @@ export const api = {
   lojaImagens: () => fetch("/api/integracao/loja-imagens").then((r) => j<{ produtos: LojaImagemProduto[] }>(r)),
   lojaImagemUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return fetch("/api/integracao/loja-imagem-upload", { method: "POST", body: fd }).then((r) => j<{ ok: boolean; url: string; error?: string }>(r)); },
   lojaImagemSalvar: (tipo: "produto" | "cor", modelo: string, cor: string, foto: string) => jsonPost("/api/integracao/loja-imagem", { tipo, modelo, cor, foto }).then((r) => j<{ ok: boolean; removido?: boolean }>(r)),
+  // Página inicial e páginas de categoria do catálogo novo.
+  vitrineLer: () => fetch("/api/visibilidade/vitrine").then((r) => j<VitrineDados>(r)),
+  vitrineSalvar: (vitrine: Vitrine) => fetch("/api/visibilidade/vitrine", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vitrine }) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string; vitrine?: Vitrine }>(r)),
+  // Galeria do produto no catálogo (várias fotos e vídeos, gerais ou por cor).
+  midiaLer: (id: string) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`).then((r) => j<GaleriaProduto>(r)),
+  midiaPublicar: (id: string, itens: Midia[]) => fetch(`/api/visibilidade/midia/${encodeURIComponent(id)}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itens }) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  lojaVideoUpload: (file: File) => { const fd = new FormData(); fd.append("file", file); return fetch("/api/integracao/loja-video-upload", { method: "POST", body: fd }).then((r) => j<{ ok: boolean; url: string; error?: string }>(r)); },
   // Estoque de produtos espelhado do ERP (só leitura).
   erpSyncStatus: () =>
     fetch("/api/integracao/sync-status").then((r) =>
@@ -1593,7 +1735,7 @@ export const api = {
     if (q?.completo) p.set("completo", "1");
     const qs = p.toString();
     return fetch("/api/integracao/estoque" + (qs ? `?${qs}` : "")).then((r) =>
-      j<{ produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
+      j<{ produto: string | null; nome?: string | null; ref: string | null; cor: string | null; tamanho: string | null; medida?: string | null; codigo_tamanho?: string | null; saldo: number; pedido?: number; ped_compra?: number; reservado: number; disponivel: number; producao?: number; unidade: string | null; atualizado_em: string }[]>(r));
   },
   // Necessidade de produção (Pronta Entrega): kits montados + avulsos, com disponível/mínimo/status.
   producaoNecessidade: (todos?: boolean) =>
@@ -1618,7 +1760,7 @@ export const api = {
     jsonPost(`/api/integracao/inventario/${id}/fechar`, {}).then((r) => j<{ ok: boolean }>(r)),
   // Preparar entrada: a lista pronta pra digitar no Syntech (kit explodido em peças × qtd).
   prepararEntrada: () =>
-    fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[] }>(r)),
+    fetch("/api/integracao/preparar-entrada").then((r) => j<{ ops: PreparaEntradaOp[]; lancados?: { pedido_id: string; lancamento_id: string; pc: string; status: string }[] }>(r)),
   prepararEntradaFeita: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/feita`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   // R2 — lança um LOTE de reposição (OPs prontas). Marca como lançadas e registra o lote (sem Syntech).
@@ -1633,7 +1775,11 @@ export const api = {
       erro?: string; msg?: string;
     }>(r)),
   // R2b — cria as OPs do módulo novo. modo "produzir" = vai pra produção; "pronto" = nasce pronto (estoque pronto).
-  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], modo: "produzir" | "pronto") =>
+  reposicaoEtiquetasCriar: (itens: { sku: string; cor: string; tamanho: string; tipo: "kit" | "avulso"; modelo: string; qtd: number }[], substituta = false) =>
+    jsonPost("/api/reposicao/etiquetas", { itens, substituta }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
+  reposicaoEtiquetaLer: (codigo: string) =>
+    fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
+  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto") =>
     jsonPost("/api/integracao/reposicao-produzir", { itens, modo }).then((r) => j<{ ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string }>(r)),
   // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
   avisarEntradaWpp: (id: string) =>
@@ -1736,6 +1882,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prioridade }),
     }).then((r) => j<{ ok: boolean; prioridade: number }>(r)),
+  quemFezProducao: (pedido_id: string, parte: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/quem`).then((r) => (r.ok ? r.json() : [])) as Promise<{ setor: string; status: string; operador: string | null; agente: string | null; em: string }[]>,
   historicoProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/historico`).then((r) =>
       j<{
@@ -1747,6 +1895,8 @@ export const api = {
     ),
   listarExpedicao: (fase: string) =>
     fetch(`/api/expedicao?fase=${encodeURIComponent(fase)}`).then((r) => j<CardExpedicao[]>(r)),
+  listarTransporteHistorico: () =>
+    fetch(`/api/expedicao?fase=transporte&historico=1`).then((r) => j<CardExpedicao[]>(r)),
   // Texto padrão para a transportadora (global). Só o gestor (admin) salva.
   textoTransportadora: () => fetch("/api/expedicao/texto-transportadora").then((r) => j<{ texto: string }>(r)),
   salvarTextoTransportadora: (texto: string) => jsonPost("/api/expedicao/texto-transportadora", { texto }).then((r) => j<{ ok: boolean }>(r)),
@@ -1762,7 +1912,12 @@ export const api = {
   biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase }).then((r) => j<BipagemResultado>(r)),
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
-    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; total: number; bipados: number; completo: boolean }>(r)),
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
+  exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),
+  exigirBipagem: (ligado: boolean) => jsonPost("/api/pedidos/exige-bipagem", { ligado }).then((r) => j<{ ok: boolean; exige_bipagem: boolean }>(r)),
+  liberarSemBipar: (pedido_id: string) => jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-liberar-sem-bipar`, {}).then((r) => j<{ ok: boolean; msg?: string; liberadas: number; total: number; bipados: number }>(r)),
+  substituirEtiqueta: (pedido_id: string, codigo: string) =>
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-substituir`, { codigo }).then((r) => j<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }>(r)),
   // Chat interno da equipe (isolado — não toca em pedido/estoque/Syntech).
   chatSetores: () => fetch("/api/chat/setores").then((r) => j<ChatSetor[]>(r)),
   chatConversas: (setor: string) => fetch(`/api/chat/conversas?setor=${encodeURIComponent(setor)}`).then((r) => j<ChatConversa[]>(r)),
@@ -1843,8 +1998,9 @@ export const api = {
     fetch(`/api/costura/${encodeURIComponent(nome)}`, { method: "DELETE" }).then((r) =>
       j<{ ok: boolean }>(r)
     ),
-  listarOperadores: (setor?: string) =>
-    fetch(`/api/operadores${setor ? `?setor=${encodeURIComponent(setor)}` : ""}`).then((r) =>
+  // equipe=true: só quem do setor está cadastrado e ativo em Usuários (some sobra de cadastro antigo).
+  listarOperadores: (setor?: string, equipe = false) =>
+    fetch(`/api/operadores${setor ? `?setor=${encodeURIComponent(setor)}${equipe ? "&equipe=1" : ""}` : ""}`).then((r) =>
       j<{ id: string; nome: string; setor: string | null }[]>(r)
     ),
   salvarOperador: (b: { nome: string; senha: string; setor?: string }) =>
@@ -1855,6 +2011,9 @@ export const api = {
     }).then((r) => j<{ id: string; nome: string; setor: string | null }>(r)),
   removerOperador: (id: string) =>
     fetch(`/api/operadores/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  // Sair por inatividade: minutos sem uso (0 = desligado). Só o administrador muda.
+  sessaoInativaMin: () => fetch("/api/usuarios/sessao-inativa").then((r) => j<{ min: number }>(r)),
+  sessaoInativaSalvar: (min: number) => fetch("/api/usuarios/sessao-inativa", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min }) }).then((r) => j<{ ok: boolean; min: number }>(r)),
   // Nomes das pessoas de um setor (tela de login — público, só nome + usuário).
   usuariosPorSetor: (setor: string) =>
     fetch(`/api/usuarios/por-setor?setor=${encodeURIComponent(setor)}`).then((r) => j<{ nome: string; usuario: string }[]>(r)).catch(() => [] as { nome: string; usuario: string }[]),
@@ -2045,30 +2204,21 @@ export const api = {
     return res.blob();
   },
   // PDF padrão Big Tricot (com campos de ticar). separar=true -> explosão sai 1 folha por pedido.
-  pdfProducao: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${separar ? "?separar=1" : ""}`);
+  pdfProducao: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-producao${qsPdf(separar, previa)}`);
     if (!res.ok) { let m = `Erro ${res.status}`; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
   },
-  pdfCliente: async (id: string, separar?: boolean) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${separar ? "?separar=1" : ""}`);
+  pdfCliente: async (id: string, separar?: boolean, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${qsPdf(separar, previa)}`);
     if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
-  pdfProntaEntrega: async (id: string) => {
-    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega`);
-    if (!res.ok) { let m = "Este pedido não tem pronta entrega."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
+  pdfProntaEntrega: async (id: string, previa?: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);
+    if (!res.ok) { let m = "Este pedido não tem itens para separar no estoque."; try { const j = (await res.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
     return res.blob();
-  },
-  // Romaneio de tassel: gera (POST) e devolve o PDF pronto. Se não tem tassel, joga a mensagem do backend.
-  romaneioTasselPdf: async (id: string) => {
-    const r = await fetch(`/api/pedidos/${encodeURIComponent(id)}/romaneio-tassel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (!r.ok) { let m = "Este pedido não tem tassel a confeccionar."; try { const j = (await r.json()) as { error?: string }; if (j?.error) m = j.error; } catch { /* ignore */ } throw new Error(m); }
-    const j = (await r.json()) as { url?: string };
-    const pdf = await fetch(j.url || `/api/pedidos/${encodeURIComponent(id)}/pdf/romaneio-tassel`);
-    if (!pdf.ok) throw new Error("Não consegui abrir o romaneio de tassel.");
-    return pdf.blob();
   },
   importarPdf: (file: File) => {
     const fd = new FormData();
@@ -2088,6 +2238,29 @@ export const api = {
   },
   toggleEstoqueProduto: (id: string, on: boolean) =>
     jsonPost(`/api/produtos/${id}/estoque-flag`, { on, usuario: quemSou() }).then((r) => j<{ ok: boolean; controla_estoque: boolean }>(r)),
+  // CENTRAL DE PRODUTOS (por modelo)
+  centralModelos: () => fetch("/api/central/modelos").then((r) => j<{ itens: CentralModeloLinha[] }>(r)),
+  centralModelo: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m)).then((r) => j<CentralModeloDet>(r)),
+  centralFicha: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m) + "/ficha").then((r) => j<{ tamanhos: CentralFichaTamanho[] }>(r)),
+  centralFichaSalvar: (m: string, tamanho: string, itens: CentralFichaLinha[]) =>
+    fetch("/api/central/modelo/" + encodeURIComponent(m) + "/ficha", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, itens }) }).then((r) => j<{ ok: boolean; variacoes: number; total: number }>(r)),
+  centralProg: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao").then((r) => j<{ nome: string; tamanhos: CentralProgTamanho[] }>(r)),
+  centralProgSalvar: (m: string, tamanho: string, dados: CentralProgTamanho["dados"]) =>
+    fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tamanho, dados }) }).then((r) => j<{ ok: boolean }>(r)),
+  centralProgFoto: (m: string, tamanho: string, file: File) => { const f = new FormData(); f.append("file", file); f.append("tamanho", tamanho); return fetch("/api/central/modelo/" + encodeURIComponent(m) + "/programacao/foto", { method: "POST", body: f }).then((r) => j<{ ok: boolean; foto: string }>(r)); },
+  catalogoED: () => fetch("/api/visibilidade/edicao-limitada", { headers: authHeaders() }).then((r) => j<{ itens: ModeloED[]; desconto_geral?: number }>(r)),
+  catalogoEDDesconto: (body: { modelos: string[]; pct: number | string | null }) => fetch("/api/visibilidade/edicao-limitada/desconto", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) }).then((r) => j<{ ok: boolean; n: number }>(r)),
+  carteiraRegras: () => fetch(`/api/visibilidade/carteira-regras`).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
+  carteiraRegrasSalvar: (b: { diasRecente: number; mesesJanela: number; minRecorrente: number }) => jsonPost("/api/visibilidade/carteira-regras", b).then((r) => j<{ regras: { diasRecente: number; mesesJanela: number; minRecorrente: number } }>(r)),
+  catalogoEDAcao: (b: { modelos: string[]; acao: "publicar" | "programar" | "aguardar" | "retirar"; data?: string; hora?: string }) =>
+    fetch("/api/visibilidade/edicao-limitada/acao", { method: "POST", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(b) })
+      .then(async (r) => { const d = (await r.json().catch(() => ({}))) as { ok?: boolean; msg?: string; error?: string }; if (!r.ok) throw new Error(d.msg || d.error || "Não consegui salvar."); return d; }),
+  centralCustoHora: (valor: string) => fetch("/api/central/custo-hora", { method: "PUT", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify({ valor }) }).then((r) => j<{ ok: boolean; valor: number | null }>(r)),
+  centralCustoOpcoes: () => fetch("/api/central/custo-opcoes", { headers: authHeaders() }).then((r) => j<{ materiais: { id: string; nome: string; categoria: string; unidade: string; preco: number }[]; costura: { nome: string; valor: number }[]; tassel: { tamanho: string; valor: number }[] }>(r)),
+  centralCustoParametros: (m: string, b: { tamanho: string; valor_hora: string; aplicar_todos?: boolean; peso?: string; tempo?: string; fio_preco?: string; itens?: { tipo: string; ref_id: string; qtd: string }[] }) =>
+    fetch(`/api/central/modelo/${encodeURIComponent(m)}/custo-parametros`, { method: "PUT", headers: { "content-type": "application/json", ...authHeaders() }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; tamanhos: number }>(r)),
+  centralSalvar: (m: string, b: { galga: string; especificacao_fio: string; situacao: string; fio_id?: string }) =>
+    fetch("/api/central/modelo/" + encodeURIComponent(m), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean }>(r)),
   obterProduto: (id: string) => fetch(`/api/produtos/${id}`).then((r) => j<Produto & { ficha: FichaItem[]; kit: KitComponente[] }>(r)),
   salvarProduto: (p: Partial<Produto>) =>
     jsonPost("/api/produtos", { ...p, usuario: quemSou() }).then((r) => j<{ id: string }>(r)),
@@ -2309,6 +2482,8 @@ export interface Representante {
   comissao?: number | null;
   meta_pecas?: number | null; // meta mensal em PEÇAS (0 = sem meta)
   ve_todos?: number | boolean | null; // vendedor interno: enxerga TODOS os clientes no portal
+  ve_exclusivos?: number | boolean | null; // vê produtos exclusivos / private label no portal (ex.: o dono)
+  interno?: number | boolean | null; // cadastro do sistema (vendedor do Catálogo Interno)
   carteira?: number; // nº de clientes na carteira (clientes.representante = nome)
   codigo_erp?: string | null; // GUIAS.CODIGO — preenchido = ligado ao Syntech
 }
@@ -2478,3 +2653,42 @@ export interface BaixaPreview {
     vinculado: boolean;
   }[];
 }
+
+export type DiagDoc = { whatsapp: string; cnpj: string; cnpj_original: string; tipo_doc: string; doc_situacao: "ok" | "ajustavel" | "invalido" | "sem"; repetido: boolean; tem_senha: boolean; codigo_erp: string; ultimo_acesso: string | null };
+export type LinhaWpp = { id: string; nome: string; cnpj: string; representante: string; whatsapp: string; nucleo: string; problemas: string[]; suspeitas: string[]; recebe: boolean; compartilhado_com: string[] };
+export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
+export type DiagAcessos = {
+  resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
+  clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
+  representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
+};
+
+export type Destino = { tipo: "nenhum" | "produto" | "categoria" | "link"; valor: string };
+export type SecaoInicio = { key: string; ligada: boolean; produtos: string[] };
+export type PaginaCategoria = { key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string; botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[] };
+export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[] };
+export type VitrineDados = { vitrine: Vitrine; categorias: { key: string; nome: string; extra: boolean }[]; produtos: { id: string; nome: string; foto: string; categorias: string[] }[]; error?: string; msg?: string };
+export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean; enq?: string };
+export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };
+
+export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number };
+export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };
+export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
+export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
+export type ModeloED = { desconto?: number | null; modelo: string; nome: string; refs: string[]; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
+export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
+
+export type CentralFichaLinha = { insumo_id: string | null; nome: string; tipo: string; qtd_por_unidade: number; unidade: string; observacao: string };
+export type CentralFichaTamanho = { tamanho: string; variacoes: { id: string; codigo: string; cor: string }[]; linhas: CentralFichaLinha[]; divergentes: string[] };
+export type CentralProgTamanho = {
+  tamanho: string; salvo: boolean;
+  dados: { programa_nome: string; programa_ref: string; maquina: string; galga: string; tempo_min: number | null; peso_kg: number | null; medida_antes: string; medida_depois: string; regulagens: string; guias: { num: string; fio: string; cabos: string; fio2: string }[]; observacoes: string; ficha_programa_id: string; foto: string };
+};
+export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
+export type CentralModeloDet = {
+  modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;
+  tabela_tamanhos?: { ref: string; medida: string; atacado: number | null; varejo: number | null; peso: number | null; tempo: number | null; variacoes: number; materiais: number; custo_fio: number | null; custo_tecelagem: number | null; valor_hora: number | null; valor_costura: number | null; valor_tassel: number | null; custo_aviamentos: number | null; custo_total: number | null; hora_propria: number | null; itens: { id: string; tipo: string; ref_id: string; nome: string; unidade: string; qtd: number; valor_unit: number; subtotal: number }[] }[];
+  fio_id?: string; fio_nome?: string; fio_preco_kg?: number | null; fio_automatico?: boolean; composicao_syntech?: string; custo_hora?: number | null;
+  syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
+  variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
+};

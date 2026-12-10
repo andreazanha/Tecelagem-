@@ -71,16 +71,20 @@ export const dur = (min: number) => {
 
 // Transportadoras fixas (abas do Transporte).
 export const TRANSPORTADORAS: { slug: string; nome: string; ini: string; cor: string }[] = [
-  { slug: "braspress", nome: "Braspress", ini: "BP", cor: "#dc2626" },
   { slug: "translovato", nome: "Translovato", ini: "TL", cor: "#2563eb" },
+  { slug: "braspress", nome: "Braspress", ini: "BP", cor: "#dc2626" },
   { slug: "total-express", nome: "Total Express", ini: "TE", cor: "#0891b2" },
-  { slug: "jadlog", nome: "Jadlog", ini: "JL", cor: "#7c3aed" },
   { slug: "bb-turismo", nome: "BB Turismo", ini: "BB", cor: "#ca8a04" },
-  { slug: "cliente-retirou", nome: "Retirado pelo cliente", ini: "CR", cor: "#475569" },
+  { slug: "jadlog", nome: "Jadlog", ini: "JL", cor: "#7c3aed" },
   { slug: "correios", nome: "Correios", ini: "CO", cor: "#ea580c" },
+  { slug: "patrus", nome: "Patrus Transportes", ini: "PT", cor: "#0f766e" },
+  { slug: "transporte-interno", nome: "Transporte Interno", ini: "TI", cor: "#334155" },
+  { slug: "cliente-retirou", nome: "Retirado pelo cliente", ini: "CR", cor: "#475569" },
 ];
+// Slug antigo ('envio-proprio', citado na criação da tabela) = Transporte Interno.
+export const slugTransp = (slug?: string | null) => (slug === "envio-proprio" ? "transporte-interno" : slug || null);
 export const transpNome = (slug?: string | null) =>
-  TRANSPORTADORAS.find((t) => t.slug === slug)?.nome || slug || "—";
+  TRANSPORTADORAS.find((t) => t.slug === slugTransp(slug))?.nome || slug || "—";
 
 // Nome e cor de cada fase (linha do tempo de "Todos os pedidos").
 export const FASE_INFO: Record<string, { nome: string; ic: string; cor: string }> = {

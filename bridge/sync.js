@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-11-27.8";
+const PONTE_VERSAO = "2026-12-09.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -442,6 +442,32 @@ async function rodadaKits(db) {
 
 // ── CATÁLOGO: produtos (nome, preços, grupo, classe, cores, tamanhos) ─────────
 // Incremental por PRODUTOS.DATA_ALT_REG (muda em qualquer alteração, incl. estoque).
+// Tipos de fio do Syntech (tabela TIPO_FIO): código → nome. SÓ LEITURA; se a tabela tiver outro formato, devolve vazio
+// (o servidor mostra o código do fio no lugar do nome).
+async function lerTiposFio(db) {
+  const mapa = {};
+  try {
+    const rows = await query(db, "SELECT * FROM TIPO_FIO");
+    for (const r of rows) {
+      const k = Object.keys(r);
+      const cod = r.CODIGO != null ? r.CODIGO : (r.COD != null ? r.COD : (r.NUMERO != null ? r.NUMERO : (r.ID != null ? r.ID : null)));
+      const nomeKey = ["NOME", "DESCRICAO", "TIPO_FIO", "TIPO", "DESCR"].find((x) => r[x] != null && String(r[x]).trim()) || k.find((x) => typeof r[x] === "string" && String(r[x]).trim() && !/^(COD|FLAG|ID)/.test(x));
+      if (cod != null && nomeKey) mapa[String(Number(cod)) === String(cod).trim() ? String(Number(cod)) : String(cod).trim()] = String(r[nomeKey]).trim();
+    }
+  } catch (e) { log("  (tipos de fio indisponíveis —", e.message + ")"); }
+  return mapa;
+}
+// FIOS do produto (até 8 linhas "bico"): [{cod, nome, perc, parte}] só das linhas preenchidas.
+function fiosDoProduto(p, tipos) {
+  const out = [];
+  for (let n = 1; n <= 8; n++) {
+    const cod = p["TIPO_FIO" + n], perc = p["PERC" + n];
+    if ((cod == null || cod === "") && (perc == null || perc === "")) continue;
+    const c = cod == null ? "" : String(Number(cod) === Number(cod) ? Number(cod) : cod).trim();
+    out.push({ cod: c, nome: tipos[c] || "", perc: Number(perc) || 0, parte: String(p["PARTE" + n] == null ? "" : p["PARTE" + n]).trim() });
+  }
+  return out;
+}
 async function enviarProdutos(itens) {
   const url = CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/produtos";
   const r = await fetch(url, {
@@ -456,33 +482,54 @@ function hexCor(v) {
   if (!s) return "";
   return /^#/.test(s) ? s : (/^[0-9a-fA-F]{6}$/.test(s) ? "#" + s : s);
 }
-async function rodadaProdutos(db, estado) {
+// opts.codigos = lê SÓ esses produtos (conferência por código, não mexe na marca d'água) · senão: incremental por data,
+// com releitura COMPLETA uma vez por dia (pega produto cuja data de alteração não é confiável).
+async function rodadaProdutos(db, estado, opts = {}) {
   if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  const soCodigos = Array.isArray(opts.codigos) && opts.codigos.length ? opts.codigos : null;
+  const hojeUTC = new Date().toISOString().slice(0, 10);
+  if (soCodigos && CONFIG.produtos && CONFIG.produtos.sql) { log("produtos: conferência por código ignorada (há uma consulta personalizada em config.produtos.sql)"); return; }
   // Correção de acentos (v2): força UMA re-leitura completa dos produtos pra
   // regravar com os acentos certos. Depois o incremental normal volta sozinho —
   // o usuário não precisa apagar o state.json.
   const inicio = (CONFIG.produtos && CONFIG.produtos.desde ? `${CONFIG.produtos.desde} 00:00:00` : "1900-01-01 00:00:00");
-  const repuxarTudo = !estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3;
-  const desde = (!repuxarTudo && estado.ultimaAltProd) ? estado.ultimaAltProd : inicio;
-  if (repuxarTudo) log("produtos: re-puxando TUDO uma vez (acentos + preços por tamanho)…");
-  const SQL_PROD =
-    (CONFIG.produtos && CONFIG.produtos.sql) ||
+  // repuxaV4 (dez/2026): releitura COMPLETA, inclusive produtos sem data de alteração e ignorando CONFIG.produtos.desde
+  // (produtos novos de um grupo/cliente exclusivo, ex.: Artelasse, não estavam chegando). Só LÊ do Syntech.
+  const repuxarTudo = !soCodigos && (!estado.acentosV2 || !estado.precosV1 || !estado.repuxaV3 || !estado.repuxaV4 || !estado.composV1 || estado.relDia !== hojeUTC);
+  // Releitura de folga de 24 h: a marca d'água pode ficar ADIANTADA (fuso/data não confiável — foi o que escondeu produtos novos);
+  // reler o último dia é barato (reenvio por código é idempotente) e a conferência por código cobre o resto.
+  const desde = repuxarTudo ? "1900-01-01 00:00:00" : (estado.ultimaAltProd ? recuarMin(estado.ultimaAltProd, 24 * 60) : inicio);
+  if (repuxarTudo) log("produtos: releitura COMPLETA (uma vez por dia / após atualização da ponte)…");
+  // COMPOSIÇÃO (texto) e FIO (tipo + %) do cadastro do produto no Syntech — só LEITURA.
+  const COLS_COMPOS = ", A.COMPOSICAO, A.TIPO_COMPOSICAO, A.OBS" + [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `, A.TIPO_FIO${n}, A.PERC${n}, A.PARTE${n}`).join("");
+  const montarSqlProd = (comCompos) =>
     `SELECT A.CODIGO, A.NOME, A.UNIDADE, A.PRECO_VENDA, A.PRECO_VENDA_LJ, A.INATIVO,
             A.PROMOCAO, A.DESCONTO_AUTO, B.DESCRICAO AS CLASSE, C.DESCRICAO AS GRUPO,
-            A.DATA_ALT_REG, A.ESTOQUE_ATUAL
+            A.DATA_ALT_REG, A.ESTOQUE_ATUAL${comCompos ? COLS_COMPOS : ""}
        FROM PRODUTOS A
        LEFT JOIN CLASS_PROD B ON B.CODIGO = A.CLASSIFICACAO
        LEFT JOIN GRUPO_PROD C ON C.CODIGO = A.GRUPO
-      WHERE A.DATA_ALT_REG > ?
+      WHERE ${soCodigos ? "TRIM(A.CODIGO) IN (" + soCodigos.map(() => "?").join(",") + ")" : "(A.DATA_ALT_REG > ?" + (repuxarTudo ? " OR A.DATA_ALT_REG IS NULL" : "") + ")"}
       ORDER BY A.DATA_ALT_REG`;
+  const SQL_PROD = (CONFIG.produtos && CONFIG.produtos.sql) || montarSqlProd(true);
+  const SQL_PROD_BASE = (CONFIG.produtos && CONFIG.produtos.sql) || montarSqlProd(false);
   let prods = [];
-  try { prods = await query(db, SQL_PROD, [desde]); }
-  catch (e) { log("! produtos: consulta falhou —", e.message); return; }
-  if (!prods.length) { log(`produtos: sem novidades (desde ${desde})`); return; }
+  let temCompos = !(CONFIG.produtos && CONFIG.produtos.sql); // consulta personalizada não traz composição
+  try { prods = await query(db, SQL_PROD, soCodigos ? soCodigos : [desde]); }
+  catch (e) {
+    log("! produtos: consulta com composição falhou (", e.message, ") — lendo sem composição");
+    temCompos = false;
+    try { prods = await query(db, SQL_PROD_BASE, soCodigos ? soCodigos : [desde]); }
+    catch (e2) { log("! produtos: consulta falhou —", e2.message); return; }
+  }
+  const tiposFio = temCompos ? await lerTiposFio(db) : {};
+  if (!prods.length) { if (!soCodigos) log(`produtos: sem novidades (desde ${desde})`); return; }
 
   log(`produtos: ${prods.length} novo(s)/alterado(s)`);
   const lote = [];
   let maiorAlt = estado.ultimaAltProd || null;
+  // marca d'água nunca anda para o FUTURO (data absurda num produto travaria o incremental para sempre)
+  const limiteAlt = formatarParaFirebird(new Date(Date.now() + 2 * 86400000));
   for (const p of prods) {
     const ref = String(p.CODIGO || "").trim();
     if (!ref) continue;
@@ -530,10 +577,13 @@ async function rodadaProdutos(db, estado) {
       estoque_geral: Number(p.ESTOQUE_ATUAL) || 0,
       inativo: String(p.INATIVO || "") === "S" ? 1 : 0,
       cores, tamanhos,
+      ...(temCompos ? { composicao: String(p.COMPOSICAO == null ? "" : p.COMPOSICAO).trim(), tipo_composicao: String(p.TIPO_COMPOSICAO == null ? "" : p.TIPO_COMPOSICAO).trim(), fios: fiosDoProduto(p, tiposFio), tem_compos: 1 } : {}),
       data_alt_reg: p.DATA_ALT_REG instanceof Date ? p.DATA_ALT_REG.toISOString() : String(p.DATA_ALT_REG || ""),
     });
-    const alt = formatarParaFirebird(p.DATA_ALT_REG);
-    if (!maiorAlt || alt > maiorAlt) maiorAlt = alt;
+    if (p.DATA_ALT_REG && !soCodigos) {
+      const alt = formatarParaFirebird(p.DATA_ALT_REG);
+      if (alt <= limiteAlt && (!maiorAlt || alt > maiorAlt)) maiorAlt = alt;
+    }
   }
   // envia em lotes de 200. Só avança a "marca d'água" se TUDO foi enviado —
   // assim, se um envio falhar, ele tenta de novo na próxima rodada (não pula).
@@ -542,8 +592,53 @@ async function rodadaProdutos(db, estado) {
     const ok = await enviarProdutos(lote.slice(i, i + 200));
     if (ok) enviados += Math.min(200, lote.length - i); else todasOk = false;
   }
-  if (todasOk && maiorAlt) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt, acentosV2: true, precosV1: true, repuxaV3: true });
-  log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? ` última alteração: ${maiorAlt}` : " (envio incompleto — tentarei de novo na próxima rodada)"));
+  if (!soCodigos && todasOk && (maiorAlt || repuxarTudo)) salvarEstado({ ...lerEstado(), ultimaAltProd: maiorAlt || estado.ultimaAltProd || null, acentosV2: true, precosV1: true, repuxaV3: true, repuxaV4: true, composV1: true, ...(repuxarTudo ? { relDia: hojeUTC } : {}) });
+  log(`produtos: ${enviados}/${lote.length} enviado(s).` + (todasOk ? (soCodigos ? " (conferência por código)" : ` última alteração: ${maiorAlt}`) : " (envio incompleto — tentarei de novo na próxima rodada)"));
+}
+
+// CONFERÊNCIA POR CÓDIGO (não depende de data): manda ao servidor TODOS os códigos do Syntech; o servidor responde
+// quais ainda não existem aqui e a ponte lê só esses. Garante que produto NOVO chegue sempre, qualquer que seja a
+// data de alteração dele. Só LÊ do Syntech.
+async function conferirProdutos(db, estado) {
+  if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  let rows;
+  try { rows = await query(db, "SELECT CODIGO FROM PRODUTOS"); }
+  catch (e) { log("! conferência de produtos: consulta falhou —", e.message); return; }
+  const codigos = [...new Set(rows.map((r) => String(r.CODIGO || "").trim()).filter(Boolean))];
+  if (!codigos.length) return;
+  let resp = null;
+  try {
+    const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/produtos-conferir", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: JSON.stringify({ codigos, versao: PONTE_VERSAO }),
+    });
+    resp = r.ok ? await r.json() : null;
+  } catch (e) { log("! conferência de produtos: falhou ao falar com o servidor —", e.message); return; }
+  const faltando = resp && Array.isArray(resp.faltando) ? resp.faltando : [];
+  if (!faltando.length) { log(`produtos: conferência ok (${codigos.length} no Syntech, nada faltando)`); return; }
+  log(`produtos: ${faltando.length} faltando aqui → importando (${faltando.slice(0, 5).join(", ")}${faltando.length > 5 ? "…" : ""})`);
+  for (let i = 0; i < faltando.length; i += 40) await rodadaProdutos(db, estado, { codigos: faltando.slice(i, i + 40) });
+}
+
+// EDIÇÃO LIMITADA (ED): relê SEMPRE os tamanhos/cores de todos os produtos ED, a cada rodada. Motivo: quando só se
+// ACRESCENTA um tamanho a um produto já existente, a data de alteração do produto pode não mudar e o tamanho novo
+// não chegava. São poucos produtos (barato) e o reenvio por código é idempotente. Só LÊ do Syntech.
+async function rodadaProdutosED(db, estado) {
+  if (CONFIG.produtos && CONFIG.produtos.ativo === false) return;
+  let rows;
+  try { rows = await query(db, "SELECT CODIGO FROM PRODUTOS WHERE UPPER(TRIM(CODIGO)) LIKE 'ED%'"); }
+  catch (e) { log("! produtos ED: consulta falhou —", e.message); return; }
+  const codigos = [...new Set(rows.map((r) => String(r.CODIGO || "").trim()).filter(Boolean))];
+  if (!codigos.length) return;
+  log("produtos ED: relendo tamanhos de " + codigos.length + " produto(s)");
+  for (let i = 0; i < codigos.length; i += 40) await rodadaProdutos(db, estado, { codigos: codigos.slice(i, i + 40) });
+}
+
+// Produtos NUNCA podem ser bloqueados por outra etapa da rodada: cada passo tem a sua proteção.
+async function produtosSeguro(db, estado) {
+  try { await rodadaProdutos(db, estado); } catch (e) { log("! produtos:", e.message); }
+  try { await conferirProdutos(db, estado); } catch (e) { log("! conferência de produtos:", e.message); }
+  try { await rodadaProdutosED(db, estado); } catch (e) { log("! produtos ED:", e.message); }
 }
 
 // ── DIAGNÓSTICO (uma vez): descobre a estrutura do banco do Syntech ───────────
@@ -1278,12 +1373,25 @@ async function gravarUmPedido(db, p) {
 }
 
 // ── Fase S: espelha a tabela PRAZO (formas de pagamento) do Syntech ───────────
+let prazoColunasLogadas = false;
 async function rodadaPrazos(db) {
   const base = CONFIG.api.base.replace(/\/+$/, "");
   let prazos = [];
   try {
-    const rs = await query(db, "SELECT CODIGO, DESCRICAO FROM PRAZO ORDER BY CODIGO");
-    prazos = (rs || []).map((r) => ({ codigo: String(r.CODIGO ?? "").trim(), descricao: String(r.DESCRICAO ?? "").trim() })).filter((p) => p.codigo);
+    // SOMENTE LEITURA. Lê a tabela inteira para achar a coluna do juros (o nome exato não
+    // está na documentação do Syntech: procura a coluna cujo nome contém "JURO").
+    const rs = await query(db, "SELECT * FROM PRAZO ORDER BY CODIGO");
+    const colJuros = rs && rs[0] ? Object.keys(rs[0]).find((k) => /JURO/i.test(k)) : null;
+    if (rs && rs[0] && !prazoColunasLogadas) {
+      prazoColunasLogadas = true;
+      log(`prazos: colunas da tabela PRAZO = ${Object.keys(rs[0]).join(", ")}${colJuros ? ` (juros em ${colJuros})` : " (NÃO achei coluna de juros)"}`);
+    }
+    const num = (v) => { if (v == null || String(v).trim() === "") return null; const n = Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
+    prazos = (rs || []).map((r) => ({
+      codigo: String(r.CODIGO ?? "").trim(),
+      descricao: String(r.DESCRICAO ?? "").trim(),
+      juros: colJuros ? num(r[colJuros]) : null,
+    })).filter((p) => p.codigo);
   } catch (e) { log("! prazos: não li a tabela PRAZO —", e.message); return; }
   if (!prazos.length) return;
   try {
@@ -1492,6 +1600,228 @@ async function rodadaClientesSync(db) {
   log(`clientes-sync: ${enviados} enviado(s) ✓ (${criados} criado(s), ${atualizados} atualizado(s))`);
 }
 
+// ── HISTÓRICO DE VENDAS FATURADAS (SÓ LEITURA) → carteira do representante ──────────
+// Lê PEDIDO (status 30 = faturado, não cancelado) + ITENS_PEDIDO e espelha no sistema. NUNCA escreve no Syntech.
+// 1ª carga em lotes pequenos (200 pedidos por rodada); depois, a cada 6h relê o que mudou nos últimos dias e,
+// uma vez por semana, refaz a varredura completa (pega cancelamentos e faturamentos antigos).
+const HIST_LOTE = 200;
+const HIST_FATURADO = 30;
+function histData(v) {
+  const d = v instanceof Date ? v : (v ? new Date(v) : null);
+  if (!d || isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+async function histMontar(db, peds) {
+  if (!peds.length) return [];
+  const nums = peds.map((p) => Math.trunc(Number(p.NUMERO))).filter((n) => n > 0).join(",");
+  if (!nums) return [];
+  const itens = await query(db,
+    `SELECT IT.NUMERO, IT.COD_PROD, PR.NOME AS PRODUTO, IT.TAMANHO, IT.PRECO, IT.QUANT_PED, IT.QUANT_ENTR, IT.BAIXADO
+       FROM ITENS_PEDIDO IT LEFT JOIN PRODUTOS PR ON PR.CODIGO = IT.COD_PROD
+      WHERE IT.NUMERO IN (${nums}) AND COALESCE(IT.BAIXADO, ' ') <> 'B'`);
+  const porNum = new Map();
+  for (const i of itens) { const k = Number(i.NUMERO); if (!porNum.has(k)) porNum.set(k, []); porNum.get(k).push(i); }
+  // data do faturamento, quando a PEDIDO_RASTR responder; senão fica a data do pedido.
+  const faturadoEm = new Map();
+  try {
+    const rs = await query(db, `SELECT * FROM PEDIDO_RASTR WHERE STATUS = ${HIST_FATURADO} AND NUMERO IN (${nums})`);
+    for (const r of rs) { const d = Object.values(r).find((v) => v instanceof Date); if (d) faturadoEm.set(Number(r.NUMERO), histData(d)); }
+  } catch (e) { log("  (histórico: PEDIDO_RASTR indisponível —", e.message + ")"); }
+  return peds.map((p) => {
+    const n = Number(p.NUMERO), l = porNum.get(n) || [];
+    const entregou = l.some((i) => Number(i.QUANT_ENTR) > 0);
+    return {
+      numero: n,
+      cod_cli: String(p.COD_CLI == null ? "" : p.COD_CLI).trim(),
+      cnpj: String(p.CNPJ_CPF == null ? "" : p.CNPJ_CPF).replace(/\D/g, ""),
+      data: histData(p.DATA),
+      data_fat: faturadoEm.get(n) || "",
+      status: p.STATUS == null ? null : Number(p.STATUS),
+      canc: String(p.CANC == null ? "" : p.CANC).trim(),
+      itens: l.map((i) => ({
+        ref: String(i.COD_PROD == null ? "" : i.COD_PROD).trim(),
+        produto: String(i.PRODUTO == null ? "" : i.PRODUTO).trim(),
+        tamanho: String(i.TAMANHO == null ? "" : i.TAMANHO).trim(),
+        qtd: Number(entregou ? i.QUANT_ENTR : i.QUANT_PED) || 0,
+        preco: Number(i.PRECO) || 0,
+      })).filter((i) => i.qtd > 0),
+    };
+  });
+}
+async function histEnviar(pedidos, completo) {
+  const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/historico-vendas", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+    body: JSON.stringify({ pedidos, completo: !!completo }),
+  });
+  if (!r.ok) throw new Error("envio recusado (" + r.status + ")");
+}
+async function rodadaHistoricoVendas(db) {
+  const h = { num: 0, fim: false, fimEm: "", revEm: "", ...(lerEstado().histVendas || {}) };
+  const salvar = () => salvarEstado({ ...lerEstado(), histVendas: h });
+  const passou = (iso, horas) => !iso || (Date.now() - Date.parse(iso)) > horas * 3600 * 1000;
+  const SEL = (n) => `SELECT FIRST ${n} P.NUMERO, P.DATA, P.COD_CLI, P.STATUS, P.CANC, C.CNPJ_CPF
+       FROM PEDIDO P LEFT JOIN CLIENTES C ON C.CODIGO = P.COD_CLI`;
+  if (h.fim && passou(h.fimEm, 24 * 7)) { h.fim = false; h.num = 0; }
+  if (!h.fim) {
+    const peds = await query(db, `${SEL(HIST_LOTE)} WHERE P.STATUS = ${HIST_FATURADO} AND COALESCE(P.CANC, 'N') <> 'S' AND P.NUMERO > ? ORDER BY P.NUMERO`, [h.num]);
+    const acabou = peds.length < HIST_LOTE;
+    await histEnviar(await histMontar(db, peds), acabou);
+    if (peds.length) h.num = Number(peds[peds.length - 1].NUMERO);
+    if (acabou) { h.fim = true; h.fimEm = new Date().toISOString(); }
+    salvar();
+    log(`histórico de vendas: ${peds.length} faturado(s) enviado(s)${acabou ? " — carga completa ✓" : ` (até o nº ${h.num})`}`);
+  }
+  if (passou(h.revEm, 6)) {
+    const desde = formatarParaFirebird(new Date(Date.now() - 3 * 86400000)).slice(0, 10) + " 00:00:00";
+    let apos = 0, total = 0;
+    for (let volta = 0; volta < 5; volta++) {
+      const peds = await query(db, `${SEL(HIST_LOTE)} WHERE P.DATA_ALT_REG >= ? AND P.NUMERO > ? ORDER BY P.NUMERO`, [desde, apos]);
+      if (!peds.length) break;
+      await histEnviar(await histMontar(db, peds), false);
+      apos = Number(peds[peds.length - 1].NUMERO); total += peds.length;
+      if (peds.length < HIST_LOTE) break;
+    }
+    h.revEm = new Date().toISOString(); salvar();
+    if (total) log(`histórico de vendas: ${total} pedido(s) alterado(s) revisado(s) ✓`);
+  }
+}
+async function historicoSeguro(db) {
+  try { await rodadaHistoricoVendas(db); } catch (e) { log("! histórico de vendas:", e.message); }
+}
+
+// ── DIAG FINANCEIRO (uma vez) — SÓ LEITURA ────────────────────────────────────────────
+// Mapeia o que o Syntech guarda de FINANCEIRO e FISCAL (nota fiscal de saída, contas a receber,
+// contas a pagar) para planejar o módulo financeiro. Só faz SELECT (a função `qfin` RECUSA
+// qualquer outro comando). Não grava nada no Syntech. Manda um resumo ao servidor
+// (POST /api/integracao/diag-financeiro): colunas, chaves, contagens, algumas linhas de
+// exemplo e o "caminho" real de pedidos faturados (pedido → nota → NF-e → títulos → baixas).
+// Tabelas com dado de cartão/senha/cheque/conta bancária NÃO entram, e colunas sensíveis são
+// descartadas. Roda UMA vez (flag no state.json) e nunca trava a rodada normal.
+const DIAG_FIN_FLAG = "diagFinV1";
+const FIN_TABELAS = [
+  // nota fiscal de saída
+  ["NOTA_PUBL", "NUMERO"], ["NOTA_SAIDA", "NUMERO"], ["NFE", "NUMERO"], ["NFE_ITENS", "NUMERO"],
+  ["NFE_NUM_PED_DEMAIS", "NUMERO"], ["NFE_STATUS", "CODIGO"], ["ITENS_NF_SAIDA", "NUMERO"], ["ITENS_SAIDA_COR", "NUMERO"],
+  ["DEVOLUCAO", "NUMERO"], ["CFOP", "CODIGO"],
+  // contas a receber
+  ["VENC_VENDAS", "ID"], ["RECEBIMENTOS", "ID_BAIXA"], ["TIT_RECEB", "ID_BAIXA"], ["RECEB_FORMAS", "ID_BAIXA"],
+  ["RECEB_DESCONTOS", "ID_BAIXA"], ["CUSTODIA_BOLETO", "NUMERO"], ["CUSTODIA_BOLETO_ITENS", "ID_CUSTODIA"],
+  ["BORDERO", "NUMERO"], ["BORDERO_TITULOS", "AUTOINC"], ["CONVERSAO_TITULO", "NUMERO"], ["CONVERSAO_TITULO_ITENS", "AUTOINC"],
+  ["AJUSTE_CREDITO", "AUTOINC"],
+  // contas a pagar
+  ["VENC_FATURAS", "ID"], ["PAGAMENTOS_FORN", "ID_PAG"], ["TITULOS_PAGOS", "AUTOINC"], ["ENTRADA", "NUMERO"],
+  ["NOTA_ENTR", "ID"], ["ITENS_NF_ENTR", null], ["FORNECEDORES", "CODIGO"], ["TIPO_CTA_PAGAR", "CODIGO"],
+  ["CENTRO_CUSTO", null], ["CLASSIF_CUSTO", null], ["PED_COMPRA", "NUMERO"],
+  // cadastros de apoio
+  ["FORMA_PAGTO", "CODIGO"], ["PRAZO", "CODIGO"], ["DIAS_PRAZO", "NUMERO"], ["TIPO_TITULO", "CODIGO"], ["COMISSAO", null],
+];
+const FIN_COL_SECRETA = /SENHA|TOKEN|SECRET|SEGURANCA|NUMERO_CARTAO|CERTIFICADO|CHAVE_PRIV|MERCHANT|CMC7|NUM_CONTA|AGENCIA/i;
+function soSelect(sql) {
+  if (!/^\s*SELECT\b/i.test(sql) || /;\s*\S/.test(sql)) throw new Error("diag-financeiro: só SELECT é permitido");
+  return sql;
+}
+async function rodadaDiagFinanceiro(db, estado) {
+  if (estado[DIAG_FIN_FLAG]) return;
+  log("diag-financeiro: mapeando financeiro/fiscal do Syntech (só leitura, uma vez só)…");
+  const out = { versao: PONTE_VERSAO, quando: new Date().toISOString(), tabelas: {}, chaves: {}, estatisticas: {}, casos: [], erros: [] };
+  const qfin = async (sql, params = [], rotulo = "") => {
+    try { return await query(db, soSelect(sql), params); }
+    catch (e) { out.erros.push(`${rotulo || sql.slice(0, 60)}: ${e.message}`); return []; }
+  };
+  const limpar = (r) => {
+    const o = limparLinha(r);
+    for (const k of Object.keys(o)) if (FIN_COL_SECRETA.test(k)) delete o[k];
+    return o;
+  };
+  const existentes = new Set((await qfin("SELECT TRIM(RDB$RELATION_NAME) AS N FROM RDB$RELATIONS WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0", [], "tabelas")).map((r) => String(r.N).trim()));
+
+  // 1) Por tabela: colunas (com tipo), contagem, faixa de datas, chaves/índices e 3 linhas recentes.
+  for (const [nome, ordem] of FIN_TABELAS) {
+    if (!existentes.has(nome)) { out.tabelas[nome] = { existe: false }; continue; }
+    const t = { existe: true, colunas: [], total: null, amostra: [] };
+    const cols = await qfin(
+      "SELECT TRIM(RF.RDB$FIELD_NAME) AS CAMPO, F.RDB$FIELD_TYPE AS TIPO, F.RDB$FIELD_LENGTH AS TAM FROM RDB$RELATION_FIELDS RF " +
+      "JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE WHERE RF.RDB$RELATION_NAME = ? ORDER BY RF.RDB$FIELD_POSITION", [nome], `colunas ${nome}`);
+    t.colunas = cols.map((c) => `${String(c.CAMPO).trim()}:${c.TIPO}/${c.TAM}`);
+    const nomesCol = cols.map((c) => String(c.CAMPO).trim());
+    const c1 = await qfin(`SELECT COUNT(*) AS N FROM ${nome}`, [], `contagem ${nome}`);
+    t.total = c1[0] ? Number(c1[0].N) : null;
+    const colData = ["DATA", "DATA_EMISSAO", "DATA_VENC", "DATA_PG", "DATA_LANC"].find((x) => nomesCol.includes(x));
+    if (colData && t.total) {
+      const mm = await qfin(`SELECT MIN(${colData}) AS MIN_, MAX(${colData}) AS MAX_ FROM ${nome}`, [], `faixa ${nome}`);
+      if (mm[0]) t.faixa = { coluna: colData, de: limparValor(mm[0].MIN_), ate: limparValor(mm[0].MAX_) };
+    }
+    const ord = ordem && nomesCol.includes(ordem) ? ` ORDER BY ${ordem} DESC` : "";
+    const am = await qfin(`SELECT FIRST 3 * FROM ${nome}${ord}`, [], `amostra ${nome}`);
+    t.amostra = am.map(limpar);
+    // chaves e índices
+    const idx = await qfin(
+      "SELECT TRIM(I.RDB$INDEX_NAME) AS IDX, I.RDB$UNIQUE_FLAG AS UNICO, TRIM(S.RDB$FIELD_NAME) AS CAMPO, TRIM(RC.RDB$CONSTRAINT_TYPE) AS TIPO_REST " +
+      "FROM RDB$INDICES I JOIN RDB$INDEX_SEGMENTS S ON S.RDB$INDEX_NAME = I.RDB$INDEX_NAME " +
+      "LEFT JOIN RDB$RELATION_CONSTRAINTS RC ON RC.RDB$INDEX_NAME = I.RDB$INDEX_NAME WHERE I.RDB$RELATION_NAME = ? ORDER BY I.RDB$INDEX_NAME, S.RDB$FIELD_POSITION",
+      [nome], `índices ${nome}`);
+    const porIdx = {};
+    for (const r of idx) { const k = String(r.IDX).trim(); if (!porIdx[k]) porIdx[k] = { unico: !!r.UNICO, tipo: r.TIPO_REST ? String(r.TIPO_REST).trim() : null, campos: [] }; porIdx[k].campos.push(String(r.CAMPO).trim()); }
+    out.chaves[nome] = porIdx;
+    out.tabelas[nome] = t;
+  }
+
+  // 2) Estatísticas de situação (sem dados pessoais).
+  const grupo = async (rotulo, sql) => { out.estatisticas[rotulo] = (await qfin(sql, [], rotulo)).map(limparLinha); };
+  await grupo("NFE_por_STATUS_CANC", "SELECT STATUS, CANC, COUNT(*) AS N FROM NFE GROUP BY STATUS, CANC");
+  await grupo("NOTA_PUBL_por_TIPO_CANC", "SELECT TIPO, CANC, COUNT(*) AS N FROM NOTA_PUBL GROUP BY TIPO, CANC");
+  await grupo("NOTA_PUBL_por_FORMA_PAGTO", "SELECT FORMA_PAGTO, COUNT(*) AS N FROM NOTA_PUBL GROUP BY FORMA_PAGTO");
+  await grupo("VENC_VENDAS_por_PG_TIPO", "SELECT PG, TIPO, COUNT(*) AS N, SUM(VALOR) AS VALOR, SUM(VALOR_PG) AS VALOR_PG FROM VENC_VENDAS GROUP BY PG, TIPO");
+  await grupo("VENC_FATURAS_por_PG", "SELECT PG, COUNT(*) AS N, SUM(VALOR) AS VALOR, SUM(VALOR_PG) AS VALOR_PG FROM VENC_FATURAS GROUP BY PG");
+  await grupo("PEDIDO_por_STATUS", "SELECT STATUS, COUNT(*) AS N FROM PEDIDO GROUP BY STATUS");
+  await grupo("pedidos_com_mais_de_uma_nota", "SELECT FIRST 10 PEDIDO, COUNT(*) AS NOTAS FROM NOTA_PUBL WHERE PEDIDO IS NOT NULL AND PEDIDO > 0 GROUP BY PEDIDO HAVING COUNT(*) > 1 ORDER BY PEDIDO DESC");
+  await grupo("NFE_STATUS_codigos", "SELECT * FROM NFE_STATUS");
+  await grupo("FORMA_PAGTO_codigos", "SELECT * FROM FORMA_PAGTO");
+  await grupo("PRAZO_codigos", "SELECT FIRST 60 CODIGO, DESCRICAO, TIPO, JUROS FROM PRAZO ORDER BY CODIGO");
+
+  // 3) Caminho real: pedidos faturados (status 30) → nota → NF-e → itens → títulos → baixas.
+  const peds = await qfin("SELECT FIRST 4 NUMERO FROM PEDIDO WHERE STATUS = 30 ORDER BY NUMERO DESC", [], "pedidos faturados");
+  const multi = out.estatisticas.pedidos_com_mais_de_uma_nota || [];
+  const numeros = [...new Set([...peds.map((p) => p.NUMERO), ...multi.slice(0, 2).map((m) => m.PEDIDO)])];
+  for (const num of numeros) {
+    const caso = { pedido: num };
+    caso.pedido_linha = (await qfin("SELECT NUMERO, DATA, VALOR, DESCONTO, FRETE, VALOR_FRETE, COD_PRAZO, FORMA_PAGTO, STATUS, CANC, CONTA_FAT, COD_CLI FROM PEDIDO WHERE NUMERO = ?", [num], "caso pedido")).map(limpar)[0] || null;
+    caso.pedido_itens = (await qfin("SELECT FIRST 6 COD_PROD, TAMANHO, QUANT_PED, QUANT_ENTR, PRECO, BAIXADO FROM ITENS_PEDIDO WHERE NUMERO = ?", [num], "caso itens")).map(limpar);
+    caso.rastro = (await qfin("SELECT FIRST 8 * FROM PEDIDO_RASTR WHERE NUMERO = ? ORDER BY 1", [num], "caso rastro")).map(limpar);
+    const notas = (await qfin("SELECT FIRST 5 * FROM NOTA_PUBL WHERE PEDIDO = ?", [num], "caso notas")).map((r) => r);
+    caso.notas = [];
+    for (const n of notas) {
+      const item = { nota: limpar(n) };
+      item.itens = (await qfin("SELECT FIRST 6 * FROM ITENS_NF_SAIDA WHERE NUMERO = ?", [n.NUMERO], "caso itens nota")).map(limpar);
+      item.nfe = (await qfin("SELECT FIRST 3 NUMERO, SERIE, DATA_EMISSAO, CHAVE, PROTOCOLO, STATUS, CANC, TOTAL_PRODUTOS, TOTAL_FRETE, TOTAL_DESCONTO, TOTAL_NOTA, TOTAL_ICMS, COD_PRAZO, MOTIVO_CANC, ORC FROM NFE WHERE NUMERO = ? OR ORC = ?", [n.NRO_DOC || n.NUMERO, n.NUMERO], "caso nfe")).map(limpar);
+      item.titulos = (await qfin("SELECT FIRST 12 * FROM VENC_VENDAS WHERE NUMERO = ?", [n.NUMERO], "caso títulos")).map(limpar);
+      const ids = item.titulos.map((t) => t.ID).filter((x) => x != null);
+      item.baixas = [];
+      for (const id of ids.slice(0, 6)) {
+        const tr = await qfin("SELECT FIRST 5 * FROM TIT_RECEB WHERE ID_TITULO = ?", [id], "caso baixa");
+        for (const b of tr) {
+          const rec = await qfin("SELECT FIRST 1 ID_BAIXA, DATA, VALOR_TITULO, VALOR_PAGO, TAXA_JUROS, COBRAR_JUROS, DATA_CAD FROM RECEBIMENTOS WHERE ID_BAIXA = ?", [b.ID_BAIXA], "caso recebimento");
+          item.baixas.push({ tit_receb: limpar(b), recebimento: rec.map(limpar)[0] || null });
+        }
+      }
+      caso.notas.push(item);
+    }
+    out.casos.push(caso);
+  }
+
+  let ok = false;
+  try {
+    const r = await fetch(CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao/diag-financeiro", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
+      body: JSON.stringify(out),
+    });
+    ok = r.ok;
+  } catch (e) { log("! diag-financeiro: falhou ao enviar —", e.message); }
+  if (ok) { salvarEstado({ ...lerEstado(), [DIAG_FIN_FLAG]: true }); log(`diag-financeiro: enviado (${Object.keys(out.tabelas).length} tabelas, ${out.casos.length} caso(s)). Não roda de novo.`); }
+  else log("diag-financeiro: não enviou — tenta na próxima rodada.");
+}
+
 async function rodada() {
   const estado = lerEstado();
   const desde = estado.ultimaAlt || (CONFIG.desde ? `${CONFIG.desde} 00:00:00` : "1900-01-01 00:00:00");
@@ -1512,6 +1842,8 @@ async function rodada() {
     try { await rodadaDiagKit(db, estado); } catch (e) { log("! diag-kit:", e.message); }
     // Descobre a Ordem de Produção (OP) — roda até achar a OP recém-criada no Syntech.
     try { await rodadaDiagProducao(db, estado); } catch (e) { log("! diag-producao:", e.message); }
+    // Mapa do financeiro/fiscal do Syntech (SÓ LEITURA; roda só uma vez).
+    try { await rodadaDiagFinanceiro(db, estado); } catch (e) { log("! diag-financeiro:", e.message); }
     // Envia pros Syntech os pedidos da loja B2B liberados (Fase 4).
     try { await rodadaGravarPedidos(db); } catch (e) { log("! loja→ERP:", e.message); }
     // R3: cria o Pedido de Compra no Syntech pros lotes de reposição (DESLIGADO por padrão no servidor).
@@ -1534,7 +1866,7 @@ async function rodada() {
     let pedidos;
     try { pedidos = await query(db, SQL_PEDIDOS(true), [desdeReler]); }
     catch (e) { log(`  (DATA_ENTR indisponível — ${e.message}; importando sem data de entrega)`); pedidos = await query(db, SQL_PEDIDOS(false), [desdeReler]); }
-    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaProdutos(db, estado); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } return; }
+    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } await historicoSeguro(db); return; }
 
     log(`${pedidos.length} pedido(s) aprovado(s) novo(s)/alterado(s)`);
     let maiorAlt = estado.ultimaAlt || null;
@@ -1551,13 +1883,14 @@ async function rodada() {
       salvarEstado({ ...estado, ultimaAlt: formatarParaFirebird(ped.DATA_ALT_REG) });
     }
     log("rodada ok. última data:", formatarParaFirebird(maiorAlt));
+    await produtosSeguro(db, estado);
     await rodadaRepresentantes(db);
     await rodadaCarteira(db);
     await rodadaClientesSync(db);
-    await rodadaProdutos(db, estado);
     await rodadaEstoque(db);
     await rodadaKits(db);
     try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); }
+    await historicoSeguro(db);
   } catch (e) {
     log("! erro na rodada:", e.message);
   } finally {
