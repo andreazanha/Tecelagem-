@@ -727,3 +727,13 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-cost-ret input{ width:84px; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); text-align:right; padding:0 8px; font:inherit; background:#fff; }
 .tnv-cost-ret input.er{ border-color:#b42318; }
 .tnv-ptbl.rev .ph,.tnv-ptbl.rev .pr{ grid-template-columns:minmax(0,1fr) 70px 76px 70px 96px; }
+.tnv-parc{ width:100%; box-sizing:border-box; align-self:stretch; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:#fff; padding:10px 12px; margin-bottom:10px; font-size:13px; }
+.tnv-parc-t{ display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.tnv-parc-t span{ color:var(--ink2); flex:1; }
+.tnv-parc-e{ padding:3px 0; color:var(--ink2); font-size:12.5px; }
+.tnv-parc summary{ cursor:pointer; margin-top:6px; color:var(--ink2); }
+.tnv-parc-f{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.tnv-parc-f input{ height:30px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:0 8px; font:inherit; flex:1 1 220px; }
+.tnv-parc-f input + input{ flex:0 0 100px; }
+.tnv-parc .tnv-ab:disabled{ opacity:.5; }
+.tnv-parc .tnv-cost-msg{ margin-bottom:8px; }

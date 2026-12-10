@@ -13,10 +13,12 @@ if (!origem) { console.log("Informe o caminho da cópia (.db)."); process.exit(1
 const dir = mkdtempSync(join(tmpdir(), "atomico-"));
 const out = join(dir, "app.mjs");
 buildSync({ entryPoints: ["scripts/_entrada-teste.ts"], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"] });
-const { producao, romaneios, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
+const { producao, romaneios, expedicao, pedidos, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
 const app = new Hono();
 app.route("/api/producao", producao);
 app.route("/api/romaneios", romaneios);
+app.route("/api/expedicao", expedicao);
+app.route("/api/pedidos", pedidos);
 
 function abrir(nome) {
   const arq = join(dir, nome + ".db");
@@ -24,6 +26,7 @@ function abrir(nome) {
   const db = new DatabaseSync(arq);
   db.exec(readFileSync("migrations/0291_saldo_producao.sql", "utf8"));
   db.exec(readFileSync("migrations/0292_costura_lotes.sql", "utf8"));
+  db.exec(readFileSync("migrations/0293_entrega_parcial.sql", "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -411,6 +414,53 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     const m = q(N.db, "SELECT setor, pecas FROM producao WHERE pedido_id=? AND parte=?", P4, pt)[0];
     const fp = q(N.db, "SELECT setor, pecas FROM producao_pecas WHERE pedido_id=? AND parte=?", P4, pt);
     ok(m.setor === "expedicao" && fp.length === 1 && fp[0].pecas === total, "pedido inteiro passa para a Expedição: " + JSON.stringify([m, fp]));
+  }
+
+  // ETAPA 7: Expedição — consolidação, trava de incompleto, bipagem e entrega parcial
+  console.log("\n== 14. Expedição");
+  {
+    const E = "/api/expedicao/" + P4, C = "/api/pedidos/" + P4;
+    const lin = q(N.db, "SELECT parte, chave, qtd FROM saldo_producao WHERE pedido_id=? AND setor='expedicao' AND qtd>=20 ORDER BY chave", P4)[0];
+    const mover = (de, para, n) => { N.db.prepare("UPDATE saldo_producao SET qtd=qtd-? WHERE pedido_id=? AND parte=? AND chave=? AND setor=?").run(n, P4, lin.parte, lin.chave, de); N.db.prepare("INSERT INTO saldo_producao (pedido_id,parte,chave,setor,situacao,qtd) VALUES (?,?,?,?,'normal',?) ON CONFLICT(pedido_id,parte,chave,setor,situacao) DO UPDATE SET qtd=qtd+excluded.qtd").run(P4, lin.parte, lin.chave, para, n); };
+    mover("expedicao", "costura", 10); // simula 10 peças ainda na costureira
+    const soExp = (sit) => q(N.db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND setor='expedicao' AND situacao=?", P4, sit)[0].n;
+    const lista = await chamar(N.env, "GET", "/api/expedicao?fase=expedicao");
+    const card = (lista.json || []).find((x) => x.pedido_id === P4);
+    ok(card && card.livro_total === total && card.livro_chegou === total - 10, "pedido incompleto aparece na Expedição como parcial (" + card?.livro_chegou + "/" + card?.livro_total + ")");
+    const conf = await chamar(N.env, "GET", C + "/conferencia?fase=expedicao");
+    const cods = conf.json.pecas || [];
+    ok(cods.length === total, "um código por peça: " + cods.length);
+    let recusadas = [];
+    for (const p of cods) { const b = await chamar(N.env, "POST", C + "/conferencia-bipar", { codigo: p.codigo, fase: "expedicao" }); if (b.json.status !== "ok") recusadas.push([p.codigo, b.json.status, b.json.dica]); }
+    ok(recusadas.length === 10 && recusadas.every((r) => /Ainda não chegou/.test(r[2] || "")), "bipagem só até o que chegou: 10 recusadas (" + recusadas.length + ") " + (recusadas[0]?.[2] || ""));
+    const sai = await chamar(N.env, "POST", E, { fase: "fiscal", status: "aguardando" });
+    ok(sai.status === 409 && sai.json.error === "pedido_incompleto", "pedido incompleto NÃO segue para o Fiscal (" + sai.json.error + ")");
+    const prontas = total - 10;
+    N.db.prepare("UPDATE usuarios SET admin=0 WHERE id='t-adm'").run();
+    const na = await chamar(N.env, "POST", E + "/parcial", { motivo: "teste", pecas: prontas });
+    N.db.prepare("UPDATE usuarios SET admin=1 WHERE id='t-adm'").run();
+    ok(na.status === 403, "quem não é administrador não autoriza (" + na.status + ")");
+    const sm = await chamar(N.env, "POST", E + "/parcial", { pecas: prontas });
+    const qm = await chamar(N.env, "POST", E + "/parcial", { motivo: "teste", pecas: prontas - 1 });
+    ok(sm.status === 400 && qm.status === 409 && soExp("expedido") === 0, "sem motivo ou com quantidade diferente: nada sai");
+    N.db.exec("CREATE TRIGGER falha7 BEFORE INSERT ON entrega_parcial_peca BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+    const fx = await chamar(N.env, "POST", E + "/parcial", { motivo: "teste", pecas: prontas });
+    N.db.exec("DROP TRIGGER falha7");
+    ok(fx.status === 409 && soExp("expedido") === 0 && q(N.db, "SELECT COUNT(*) n FROM entrega_parcial")[0].n === 0, "falha no meio: nada é gravado");
+    const rs = await Promise.all([1, 2, 3].map(() => chamar(N.env, "POST", E + "/parcial", { motivo: "cliente pediu", volumes: "2", pecas: prontas })));
+    ok(rs.filter((r) => r.status === 200).length === 1 && soExp("expedido") === prontas && q(N.db, "SELECT COUNT(*) n FROM entrega_parcial_peca WHERE pedido_id=?", P4)[0].n === prontas && soma(N.db, P4) === base, "3 autorizações juntas: uma só entrega com " + prontas + " peças (" + rs.map((r) => r.status).join("/") + ")");
+    const des = await chamar(N.env, "POST", C + "/conferencia-desbipar", { codigo: cods.find((p) => !recusadas.some((r) => r[0] === p.codigo)).codigo, fase: "expedicao" });
+    ok(des.json.ok === false, "peça que já saiu não pode ser desbipada");
+    const st = await chamar(N.env, "GET", E + "/parcial");
+    ok(st.json.saiu === prontas && st.json.entregas.length === 1 && st.json.bipadas_prontas === 0 && st.json.pendentes[0].setor === "costura", "tela vê: " + st.json.saiu + " enviadas, faltam na " + st.json.pendentes[0]?.setor);
+    mover("costura", "expedicao", 10); // chegaram as últimas 10
+    const antes = await chamar(N.env, "POST", E, { fase: "fiscal", status: "aguardando" });
+    ok(antes.status === 409 && antes.json.error === "pecas_pendentes", "chegou tudo mas falta bipar: não segue (" + antes.json.error + ")");
+    let ruins = 0;
+    for (const r of recusadas) { const b = await chamar(N.env, "POST", C + "/conferencia-bipar", { codigo: r[0], fase: "expedicao" }); if (b.json.status !== "ok") ruins++; }
+    ok(ruins === 0, "as 10 que faltavam bipam depois de chegar");
+    const fim = await chamar(N.env, "POST", E, { fase: "fiscal", status: "aguardando" });
+    ok(fim.status === 200 && soExp("expedido") === total && soExp("normal") === 0 && soma(N.db, P4) === base && q(N.db, "SELECT fase FROM expedicao WHERE pedido_id=?", P4)[0].fase === "fiscal", "fechou com as " + total + " e seguiu para o Fiscal (" + fim.status + " " + (fim.json.msg || "") + ")");
   }
 
   // tela antiga e congelamento

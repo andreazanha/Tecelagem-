@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirAlgumaFuncao } from "../permissoes";
-import { usuarioLogado } from "../sessao";
 import { garantirCodigos } from "./pedidos";
+import { usuarioLogado } from "../sessao";
+import { parcialV2Ativo, instrucoesMover, idCurto } from "../saldo-producao";
+import { resumoExpedicao, mapaDeChaves, type PecaCod } from "../expedicao-livro";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -22,6 +24,12 @@ async function garantirExpedicao(env: Env) {
         WHERE pr.setor = 'expedicao'
           AND NOT EXISTS (SELECT 1 FROM expedicao e WHERE e.pedido_id = pr.pedido_id)`
   ).run();
+  await env.DB.prepare(
+    `INSERT INTO expedicao (pedido_id)
+       SELECT DISTINCT s.pedido_id FROM saldo_producao s
+        WHERE s.setor = 'expedicao' AND s.qtd > 0
+          AND NOT EXISTS (SELECT 1 FROM expedicao e WHERE e.pedido_id = s.pedido_id)`
+  ).run().catch(() => {});
 }
 
 // Registra o avanço de fase na linha do tempo (mesma tabela da produção, parte sintética).
@@ -46,6 +54,8 @@ expedicao.get("/", async (c) => {
             (SELECT SUM(COALESCE(i.valor_unit,0) * COALESCE(i.qtd,0)) FROM pedido_itens i WHERE i.pedido_id = p.id) AS valor_itens,
             cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade,
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS pecas,
+            (SELECT SUM(qtd) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id) AS livro_total,
+            (SELECT COALESCE(SUM(qtd),0) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id AND s.setor = 'expedicao') AS livro_chegou,
             (SELECT COUNT(*) FROM peca_codigo pc WHERE pc.pedido_id = e.pedido_id AND pc.nivel = 'peca') AS pecas_fisicas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS partes,
             (SELECT GROUP_CONCAT(DISTINCT resumo) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS resumos
@@ -117,6 +127,13 @@ expedicao.post("/:pedido_id", async (c) => {
   let novaFase = atual.fase;
   let novoStatus = atual.status;
 
+  const saindo = !!b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao");
+  const livro = saindo ? await resumoExpedicao(c.env, pedido_id) : null;
+  if (livro) {
+    if (!(await parcialV2Ativo(c.env))) return c.json({ error: "livro_congelado", msg: "As movimentações deste pedido estão bloqueadas temporariamente. Fale com o PCP." }, 409);
+    if (livro.chegou < livro.total) return c.json({ error: "pedido_incompleto", pendentes: livro.total - livro.chegou, msg: `Pedido incompleto: chegaram ${livro.chegou} de ${livro.total} peças. Só sai completo, ou em entrega parcial autorizada pelo administrador.` }, 409);
+  }
+
   // NÃO sai da Expedição enquanto houver peça sem bipar (regra no SERVIDOR, não só na tela).
   if (b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
     try { await garantirCodigos(c.env, pedido_id, false); } catch { /* sem itens: nada a conferir */ }
@@ -151,13 +168,80 @@ expedicao.post("/:pedido_id", async (c) => {
   }
 
   binds.push(pedido_id);
-  await c.env.DB.prepare(`UPDATE expedicao SET ${sets.join(", ")} WHERE pedido_id = ?`)
-    .bind(...binds)
-    .run();
+  const gravar = c.env.DB.prepare(`UPDATE expedicao SET ${sets.join(", ")} WHERE pedido_id = ?`).bind(...binds);
+  if (livro) {
+    // sai o restante: livro e fase numa operação só
+    const u = await usuarioLogado(c.env, c);
+    const { results: resto } = await c.env.DB.prepare("SELECT parte, chave, qtd FROM saldo_producao WHERE pedido_id=? AND setor='expedicao' AND situacao='normal' AND qtd>0").bind(pedido_id).all<{ parte: string; chave: string; qtd: number }>();
+    const stmts = [];
+    for (const r of resto || []) stmts.push(...instrucoesMover(c.env, { id: await idCurto("sai", `${pedido_id}|${r.parte}|${r.chave}|final`), pedido_id, parte: r.parte, chave: r.chave, de: { setor: "expedicao" }, para: { setor: "expedicao", situacao: "expedido" }, qtd: Number(r.qtd), usuario_id: u?.id, usuario: u?.nome, origem: "expedicao_final" }));
+    stmts.push(gravar);
+    await c.env.DB.batch(stmts);
+  } else await gravar.run();
 
   // Registra a entrada na nova fase (linha do tempo), só quando a fase muda.
   if (novaFase !== atual.fase) await registrarEvento(c.env, pedido_id, novaFase, novoStatus);
   return c.json({ ok: true });
+});
+
+// ENTREGA PARCIAL (pedido no livro): situação do pedido e entregas já feitas.
+expedicao.get("/:pedido_id/parcial", async (c) => {
+  const pedido_id = c.req.param("pedido_id");
+  const r = await resumoExpedicao(c.env, pedido_id);
+  if (!r) return c.json({ no_livro: false });
+  const u = await usuarioLogado(c.env, c);
+  const prontas = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND p.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)").bind(pedido_id).first<{ n: number }>();
+  const { results: entregas } = await c.env.DB.prepare("SELECT seq, pecas, volumes, motivo, autorizado_por, criado_em FROM entrega_parcial WHERE pedido_id=? ORDER BY seq").bind(pedido_id).all();
+  return c.json({ no_livro: true, ativo: await parcialV2Ativo(c.env), admin: !!u?.admin, total: r.total, chegou: r.chegou, saiu: r.saiu, bipadas_prontas: Number(prontas?.n || 0), pendentes: r.pendentes, entregas: entregas || [] });
+});
+
+// Autoriza a saída das peças JÁ BIPADAS de um pedido incompleto. Só administrador. O pedido continua na Expedição.
+expedicao.post("/:pedido_id/parcial", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode autorizar uma entrega parcial." }, 403);
+  const env = c.env;
+  const pedido_id = c.req.param("pedido_id");
+  const b = await c.req.json<{ motivo?: string; volumes?: string; pecas?: number }>().catch(() => ({}) as { motivo?: string; volumes?: string; pecas?: number });
+  const motivo = (b.motivo || "").trim();
+  if (!motivo) return c.json({ error: "sem_motivo", msg: "Escreva o motivo da entrega parcial." }, 400);
+  const r = await resumoExpedicao(env, pedido_id);
+  if (!r) return c.json({ error: "fora_do_livro", msg: "Este pedido ainda usa a expedição antiga." }, 409);
+  if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: "As movimentações deste pedido estão bloqueadas temporariamente. Fale com o PCP." }, 409);
+  const atual = await env.DB.prepare("SELECT fase FROM expedicao WHERE pedido_id=?").bind(pedido_id).first<{ fase: string }>();
+  if (atual?.fase !== "expedicao") return c.json({ error: "fora_da_expedicao", msg: "O pedido não está na Expedição." }, 409);
+  const { results: pecas } = await env.DB.prepare("SELECT p.codigo, p.produto, p.ref, p.cor, p.tamanho FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND p.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo) ORDER BY p.seq").bind(pedido_id).all<PecaCod>();
+  if (!pecas?.length) return c.json({ error: "nada_bipado", msg: "Bipe as peças que vão sair antes de autorizar." }, 409);
+  // a tela confirma a quantidade que o administrador viu
+  if (Number(b.pecas) !== pecas.length) return c.json({ error: "qtd_mudou", msg: `Agora há ${pecas.length} peça(s) bipada(s) para sair. Confira e autorize de novo.` }, 409);
+  const faltaBipar = await env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NULL").bind(pedido_id).first<{ n: number }>();
+  if (r.chegou >= r.total && !Number(faltaBipar?.n)) return c.json({ error: "completo", msg: "O pedido está completo: use Expedir." }, 409);
+
+  const chaveDe = await mapaDeChaves(env, pedido_id);
+  const porChave = new Map<string, number>();
+  for (const p of pecas) { const k = chaveDe(p); if (k && r.porChave.has(k)) porChave.set(k, (porChave.get(k) || 0) + 1); }
+  const seqR = await env.DB.prepare("SELECT COALESCE(MAX(seq),0)+1 AS s FROM entrega_parcial WHERE pedido_id=?").bind(pedido_id).first<{ s: number }>();
+  const seq = Number(seqR?.s || 1);
+  const id = pedido_id + "~E" + seq;
+  const stmts = [env.DB.prepare("INSERT INTO entrega_parcial (id,pedido_id,seq,pecas,volumes,motivo,autorizado_id,autorizado_por) VALUES (?,?,?,?,?,?,?,?)").bind(id, pedido_id, seq, pecas.length, (b.volumes || "").trim() || null, motivo, u.id, u.nome)];
+  // chave primária no código: a mesma peça nunca entra em duas entregas (o lote todo desfaz)
+  for (const p of pecas) stmts.push(env.DB.prepare("INSERT INTO entrega_parcial_peca (codigo,entrega_id,pedido_id,chave) VALUES (?,?,?,?)").bind(p.codigo, id, pedido_id, chaveDe(p) || null));
+  for (const [chave, q] of porChave) {
+    let falta = q;
+    const { results: locais } = await env.DB.prepare("SELECT parte, qtd FROM saldo_producao WHERE pedido_id=? AND chave=? AND setor='expedicao' AND situacao='normal' AND qtd>0 ORDER BY parte").bind(pedido_id, chave).all<{ parte: string; qtd: number }>();
+    for (const l of locais || []) {
+      if (!falta) break;
+      const n = Math.min(falta, Number(l.qtd)); falta -= n;
+      stmts.push(...instrucoesMover(env, { id: await idCurto("sai", `${id}|${l.parte}|${chave}`), pedido_id, parte: l.parte, chave, de: { setor: "expedicao" }, para: { setor: "expedicao", situacao: "expedido" }, qtd: n, usuario_id: u.id, usuario: u.nome, origem: "entrega_parcial", motivo }));
+    }
+    if (falta) return c.json({ error: "saldo_mudou", msg: "Há mais peças bipadas do que chegaram à Expedição em uma linha. Confira a bipagem." }, 409);
+  }
+  stmts.push(env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador) VALUES (?, '_envio', 'expedicao', 'parcial', ?)").bind(pedido_id, u.nome));
+  try {
+    await env.DB.batch(stmts);
+  } catch {
+    return c.json({ error: "saldo_mudou", msg: "Essas peças já foram usadas em outra autorização. Nada foi gravado — atualize a tela." }, 409);
+  }
+  return c.json({ ok: true, seq, pecas: pecas.length });
 });
 
 // TODOS OS PEDIDOS: lista geral com a fase atual, a etapa e a linha do tempo

@@ -57,3 +57,9 @@
 - As ÚLTIMAS peças de uma parte só seguem se a outra parte já foi revisada (mesma regra de antes, agora na função `irmasSemRevisao`, usada pelas duas rotas).
 - Tela: aba **Revisão** na janela do pedido.
 - PENDENTE: marcar DEFEITO em pedido do livro ainda não existe (é recusado com aviso); a Expedição só enxerga o pedido quando TODAS as peças da parte chegam (parcial lá é a Etapa 7); a conclusão na Expedição/Fiscal ainda não movimenta o livro.
+
+## Etapa 7 — Expedição (consolidação e entrega parcial)
+- Pedido no livro aparece na Expedição assim que a primeira peça chega ("Parcial · X de N").
+- Bipagem só até a quantidade que já chegou em cada linha. Pedido incompleto não segue para o Fiscal (409 `pedido_incompleto`).
+- Entrega parcial: `POST /api/expedicao/:pedido_id/parcial` — só administrador logado, com motivo; saem as peças já bipadas; tabelas `entrega_parcial` / `entrega_parcial_peca` (migração 0293). Peça que saiu não é desbipada nem sai de novo. O pedido continua na Expedição até completar; no "Expedir" final o restante vira `expedido` no livro.
+- PENDENTE: a entrega parcial ainda NÃO chega ao Fiscal (sem NF/pesos/romaneio de saída — Etapa 8); etiqueta de estoque (BT) não passa pelo limite de chegada (a trava final continua valendo); não há como desfazer uma entrega parcial autorizada.

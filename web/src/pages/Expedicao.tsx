@@ -109,11 +109,13 @@ export function Expedicao() {
                       <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
                       <td className="r"><span className="tnv-num" title={c.pecas_fisicas ? `${c.pecas_fisicas} peças físicas (kits abertos) · ${c.pecas || 0} itens do pedido` : undefined}>{c.pecas_fisicas || c.pecas || 0}</span>{c.pecas_fisicas && c.pecas_fisicas !== (c.pecas || 0) ? <span className="muted" style={{ display: "block", fontSize: 11 }}>{c.pecas || 0} itens</span> : null}</td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
-                      <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>
+                      <td>{c.livro_total && (c.livro_chegou || 0) < c.livro_total
+                        ? <span className="tnv-sit wait"><span className="tnv-dotc" />Parcial · {c.livro_chegou || 0} de {c.livro_total}</span>
+                        : <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span>}</td>
                       <td>
                         <div className="tnv-acts">
                           <span className="tnv-slot" />
-                          {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />Conferir e expedir</button>}
+                          {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />{c.livro_total && (c.livro_chegou || 0) < c.livro_total ? "Conferir" : "Conferir e expedir"}</button>}
                         </div>
                       </td>
                     </tr>

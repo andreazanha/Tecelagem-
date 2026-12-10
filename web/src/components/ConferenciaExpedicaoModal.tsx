@@ -7,6 +7,7 @@ import { svgQR } from "../qrPrint";
 import { LeitorCamera } from "./LeitorCamera";
 import { dialog } from "../ds/dialog";
 import { tocarSom } from "../ds/som";
+import { EntregaParcialBox } from "./EntregaParcialBox";
 import "../tecelagem-nova.css";
 
 // Conferência por bipagem — serve às DUAS fases (a `fase` decide os textos):
@@ -77,6 +78,7 @@ export function ConferenciaBipagemModal({
   const [camera, setCamera] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const admin = !!getUser()?.admin;
+  const [incompleto, setIncompleto] = useState(false); // pedido no livro com peças que ainda não chegaram
   const podeSubstituir = podeFuncao(getUser(), "estoque.criar_reposicao");
   const [abertos, setAbertos] = useState<Set<string>>(new Set()); // grupos com as peças individuais abertas
 
@@ -292,6 +294,7 @@ export function ConferenciaBipagemModal({
           <div className="cx-fb erro">{erro}</div>
         ) : (
           <>
+            {fase === "expedicao" && <EntregaParcialBox pedidoId={pedidoId} bipados={conf?.bipados || 0} onIncompleto={setIncompleto} />}
             {semItens ? (
               <div className="cx-fb aviso">{t.semItens}</div>
             ) : !completo ? (
@@ -305,7 +308,7 @@ export function ConferenciaBipagemModal({
                   disabled={ocupado}
                   onChange={(e) => setValor(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); bipar(valor); } }}
-                  onBlur={() => { if (!completo && !camera) foco(); }}
+                  onBlur={(e) => { if (e.relatedTarget instanceof HTMLInputElement) return; /* não rouba o cursor de outro campo */ if (!completo && !camera) foco(); }}
                 />
                 <button className={"cx-cam" + (camera ? " on" : "")} onClick={() => setCamera((v) => !v)} title="Ler o QR com a câmera do celular">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
@@ -392,7 +395,7 @@ export function ConferenciaBipagemModal({
         <span className="sp" />
         <button className="tnv-b sec" onClick={onFechar}>Fechar</button>
         {semBipar && <span className="ds-muted" style={{ fontSize: 12 }}>Bipagem desligada na implantação — as peças serão marcadas como separadas</span>}
-        <button className="tnv-b pri" disabled={!completo && !semBipar} onClick={completo ? onConcluir : concluirSemBipar} title={completo || semBipar ? "" : t.faltaLiberar}>{t.acao}</button>
+        <button className="tnv-b pri" disabled={incompleto || (!completo && !semBipar)} onClick={completo ? onConcluir : concluirSemBipar} title={incompleto ? "Pedido incompleto: ainda há peças na produção" : completo || semBipar ? "" : t.faltaLiberar}>{t.acao}</button>
       </div>
     </div>
   );

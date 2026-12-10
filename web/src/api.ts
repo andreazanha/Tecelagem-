@@ -26,6 +26,18 @@ function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> 
 const jsonPost = (url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
 
+export interface ExpedicaoParcial {
+  no_livro: boolean;
+  ativo?: boolean;
+  admin?: boolean;
+  total?: number;
+  chegou?: number;
+  saiu?: number;
+  bipadas_prontas?: number;
+  pendentes?: { chave: string; nome: string; setor: string; qtd: number }[];
+  entregas?: { seq: number; pecas: number; volumes: string | null; motivo: string; autorizado_por: string | null; criado_em: string }[];
+}
+
 export interface RevisaoDoPedido {
   no_livro: boolean;
   ativo?: boolean;
@@ -491,6 +503,8 @@ export interface CardExpedicao {
   observacao: string | null;
   pecas: number | null;
   pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
+  livro_total?: number | null; // pedido no livro de saldos: peças do pedido
+  livro_chegou?: number | null; // …e quantas já estão na Expedição (inclui as enviadas em entrega parcial)
   partes: string | null;
   resumos: string | null;
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
@@ -1993,6 +2007,11 @@ export const api = {
   enviarCostura: (pedido_id: string, parte: string, corpo: { costureira: string; linhas: { chave: string; qtd: number }[]; volumes?: string; dataRetorno?: string }, reqId: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-costura`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; enviadas?: number; romaneio_id?: string; pdf?: boolean }>(r)),
+  expedicaoParcial: (pedido_id: string) =>
+    fetch(`/api/expedicao/${pedido_id}/parcial`, { headers: authHeaders() }).then((r) => j<ExpedicaoParcial>(r)),
+  autorizarParcial: (pedido_id: string, corpo: { motivo: string; volumes: string; pecas: number }) =>
+    fetch(`/api/expedicao/${pedido_id}/parcial`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) })
+      .then((r) => j<{ ok?: boolean; seq: number; pecas: number }>(r)),
   revisaoDoPedido: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/revisao-livro`, { headers: authHeaders() }).then((r) => j<RevisaoDoPedido>(r)),
   revisar: (pedido_id: string, parte: string, corpo: { linhas: { chave: string; qtd: number }[]; enviar: boolean }, reqId: string) =>

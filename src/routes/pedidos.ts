@@ -1,4 +1,5 @@
 import { liberarNaExpedicao } from "../loja-producao";
+import { barraBipagem } from "../expedicao-livro";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { registrar } from "../pedido-historico";
@@ -740,6 +741,9 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     await registrar(c.env, id, "bipagem_repetida", `Tentativa repetida de ${codigo} (${fase}) por ${u?.nome || "—"}; já bipado por ${q?.por || "—"} em ${q?.em || "—"}`, u?.nome || null);
     return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
   }
+  // pedido no livro de saldos: na Expedição só bipa o que já chegou
+  const naoChegou = fase === "expedicao" && row.nivel === "peca" ? await barraBipagem(c.env, id, row) : "";
+  if (naoChegou) return c.json({ status: "etiqueta_errada", dica: naoChegou, peca: row, ...(await progresso(c.env, id, fase)) });
   const porque = await barrado(row, false);
   if (porque) return c.json({ status: "etiqueta_errada", dica: porque, peca: row, ...(await progresso(c.env, id, fase)) });
   // ATÔMICO: só marca se ainda NÃO estava marcada; duas bipagens simultâneas do mesmo código nunca marcam duas vezes.
@@ -770,6 +774,8 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
       : x.bipado_em);
     if (saiu) return c.json({ ok: false, msg: "Já conferido na Expedição. Desfaça lá primeiro.", ...(await progresso(c.env, id, fase)) });
   }
+  const jaSaiu = fase === "expedicao" && (await c.env.DB.prepare("SELECT 1 AS x FROM entrega_parcial_peca WHERE codigo=?").bind(codigo).first().catch(() => null));
+  if (jaSaiu) return c.json({ ok: false, msg: "Essa peça já saiu numa entrega parcial. Não dá para desfazer.", ...(await progresso(c.env, id, fase)) });
   await c.env.DB.prepare(
     `UPDATE peca_codigo SET ${e.em} = NULL, ${e.por} = NULL${fase === "separacao" ? ", etiqueta = NULL" : ""} WHERE codigo = ? AND pedido_id = ?`
   ).bind(codigo, id).run();
