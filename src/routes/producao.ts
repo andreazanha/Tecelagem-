@@ -1242,10 +1242,10 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const parte = sep.parte;
   const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
   const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
-  if (!rotulo) return c.json({ error: "sem_lote", msg: "Escolha o lote (produto, tamanho e cor) para enviar. O lote segue inteiro." }, 400);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
+  if (!rotulo) return c.json({ error: "sem_lote", msg: "Escolha o lote (produto, tamanho e cor) para enviar. O lote segue inteiro." }, 400);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
   const de = String(b.de_setor || "").trim() || m.setor;
   if (de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);

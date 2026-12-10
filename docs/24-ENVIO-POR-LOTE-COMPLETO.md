@@ -28,4 +28,17 @@ resumo "lotes / peças que vão / peças que ficam" e botões no rodapé fixo.
 ## Quem criar um envio novo
 Reaproveite essas duas rotas ou repita as mesmas travas no servidor. Campo de quantidade em transferência entre setores é proibido.
 A produção parcial (PR 478, `parcial_v2` desligada) foi adaptada a esta regra na branch `claude/parcial-etapa2-lote`
-(sem publicar; falta conferir as telas dela no sistema rodando antes de ligar).
+(sem publicar; sem revisão de parte de um lote; falta conferir as telas dela no sistema rodando antes de ligar).
+
+## Revisão e Expedição em pedido com mais de uma parte (10/12/2026)
+- "Enviar" numa parte que está sendo revisada, com outra ainda pendente, marca a parte como **Revisada · aguarda o resto**
+  (continua na Revisão). Quando a última é revisada, todas seguem juntas para a Expedição. Antes, duas partes na Revisão
+  travavam uma à outra.
+- A Expedição continua bloqueada até reunir tudo. A Pronta Entrega segue separada, como antes. As opções de administrador
+  da Expedição não mudaram.
+- **Limite conhecido:** a **mesma** parte dividida entre duas costureiras aparece na Costura como **uma linha**, que só
+  finaliza inteira. A Revisão só recebe quando as duas devolverem. Não há tela para finalizar uma costureira de cada vez.
+
+## Pendências de teste
+- **Impressão física do romaneio:** não testada (sem acesso à impressora). Testar à parte: imprimir um romaneio de envio
+  parcial e um com serviço adicional e conferir lotes, quantidades, total de peças e valores no papel.
