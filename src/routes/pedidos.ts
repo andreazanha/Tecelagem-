@@ -1,4 +1,5 @@
 import { confereNumerica } from "../acesso";
+import { liberarReposicao, type Confirmacao } from "../reposicao-seguranca";
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
@@ -1051,6 +1052,9 @@ pedidos.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
+  // Reposição: confere lote, Pedido de Compra e estoque antes de apagar qualquer coisa.
+  const trava = await liberarReposicao(c.env, id, g.u, await c.req.json<Confirmacao>().catch(() => ({})));
+  if (!trava.ok) return c.json(trava.body, trava.status);
   // Estoque: devolve exatamente o que o pedido consumiu, antes de apagar (idempotente).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   await c.env.DB.batch([

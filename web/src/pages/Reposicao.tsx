@@ -124,7 +124,7 @@ export function Reposicao() {
 
   // Auto-atualiza o Histórico enquanto houver lote "Aguardando integração" (a ponte roda a cada ~2 min):
   // assim a situação/número do Pedido de Compra aparece sozinho, sem precisar clicar.
-  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao" || l.status === "aguardando_recebimento"), [lotes]);
+  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao" || l.status === "integrando" || l.status === "aguardando_recebimento"), [lotes]);
   useEffect(() => {
     if (aba !== "historico" || !temIntegrando) return;
     const t = setInterval(() => { carregarLotes(); carregarLista(); }, 15000);
@@ -323,14 +323,24 @@ export function Reposicao() {
     else if (e.key === "Enter") { e.preventDefault(); gradeRef.current?.querySelector<HTMLInputElement>("input[data-rpqi]")?.focus(); }
   };
 
+  // Mesma aprovação reenviada usa a mesma chave (o servidor não cria duas vezes).
+  const envio = useRef({ conteudo: "", chave: "" });
   async function aprovar() {
     if (!linhas.length || !win) return;
     setSalvando(true);
     try {
       const body = linhas.map(([k, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd, etiquetas: bipsDe(k).map((b) => b.cod) }));
-      const r = await api.reposicaoProduzir(body, win.modoPronto ? "pronto" : "produzir");
+      const modo = win.modoPronto ? "pronto" : "produzir";
+      const conteudo = modo + JSON.stringify(body);
+      if (envio.current.conteudo !== conteudo) envio.current = { conteudo, chave: crypto.randomUUID() };
+      let r = await api.reposicaoProduzir(body, modo, envio.current.chave);
+      if (r.error === "possivel_duplicada") {
+        if (!(await dialog.confirmar({ titulo: "Possível duplicidade", texto: r.msg || "", okLabel: "É uma nova, criar", perigo: true }))) { setSalvando(false); return; }
+        r = await api.reposicaoProduzir(body, modo, envio.current.chave, true);
+      }
       if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
       dialog.sucesso(win.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
+      envio.current = { conteudo: "", chave: "" };
       setWin(null); limpar(); carregarLista();
       if (win.modoPronto) { setAba("lancamento"); carregarLanc(); }
     } catch (e) { dialog.erro("Não consegui criar a reposição.", e instanceof Error ? e.message : undefined); }
@@ -642,6 +652,7 @@ const HIST_COLS = "minmax(140px,1fr) 120px 90px 140px 180px";
 const LANC_COLS = "44px 120px minmax(180px,1fr) 90px 160px";
 function loteBadge(status: string, erro: string | null) {
   if (status === "erro") return <span className="ds-badge" style={{ color: "var(--ds-red)", background: "#fde8e8" }} title={erro || ""}>Erro de integração</span>;
+  if (status === "cancelado") return <span className="ds-badge ds-paus" title={erro || ""}>Cancelado</span>;
   if (status === "entrada_confirmada") return <span className="ds-badge ds-prod">Entrada confirmada</span>;
   if (status === "aguardando_recebimento") return <span className="ds-badge ds-tec">Aguardando recebimento</span>;
   return <span className="ds-badge ds-paus">Aguardando integração</span>;

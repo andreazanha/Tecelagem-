@@ -1,4 +1,5 @@
 import { getUser, getToken, setToken } from "./auth";
+import { dialog } from "./ds/dialog";
 // Nome do usuário logado (para auditoria: quem gerou / quem deu retorno).
 const quemSou = () => getUser()?.nome || undefined;
 
@@ -791,6 +792,19 @@ export type TrocaOpcoes = { itens: TrocaOpcao[]; oculto: boolean; motivos?: stri
 export type TrocaOpcao = { tipo?: string; saldo?: number | null; saldos?: { cor: string; tamanho: string; qtd: number }[]; cod: string; nome: string; grupo: string; kit: boolean; limitado: boolean; combos?: { tamanho_id: string; cor_id: string; qtd: number }[]; tamanhos: { id: string; medida: string; preco: number; disp?: number | null }[]; cores: { id: string; nome: string }[] };
 export type TrocaResultado = { ok: boolean; repetido?: boolean; verificado?: boolean; msg?: string; troca_id?: string; numero?: string; reimprimir?: number; etiquetas_anuladas?: string[]; etiquetas_novas?: string[]; etiquetas_devolvidas?: string[]; desbipadas?: number; valor_antes?: number; valor_depois?: number; preco?: number; produto?: string; cor?: string; tamanho?: string };
 
+// Excluir reposição com Pedido de Compra ou estoque já movimentado: o servidor recusa e diz o que fazer;
+// só segue se a pessoa digitar a confirmação e o motivo (o servidor ainda exige o master).
+async function excluirComTrava(url: string, method: "POST" | "DELETE", corpo: Record<string, unknown> = {}): Promise<Response> {
+  const enviar = (c: Record<string, unknown>) => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) });
+  const r = await enviar(corpo);
+  if (r.status !== 409) return r;
+  const b = (await r.clone().json().catch(() => ({}))) as { error?: string; msg?: string; confirmar?: string };
+  if (b.error !== "reposicao_confirmar") return r;
+  const confirmar = await dialog.perguntar(`${b.msg} Depois disso, digite ${b.confirmar} para autorizar a exclusão.`);
+  const motivo = confirmar ? await dialog.perguntar("Motivo da exclusão") : null;
+  if (!confirmar || !motivo) throw new Error("Exclusão não autorizada. Nada foi apagado.");
+  return enviar({ ...corpo, confirmar, motivo });
+}
 async function j<T>(res: Response): Promise<T> {
   if (res.ok) relogar401 = 0;
   if (res.status === 401) {
@@ -1027,7 +1041,7 @@ export const api = {
   limpezaLista: () => fetch("/api/limpeza").then((r) => j<{ pedidos: LimpezaPedido[] }>(r)),
   limpezaApagar: (ids: string[], confirmo: string) => jsonPost("/api/limpeza/apagar", { ids, confirmo }).then((r) => j<{ ok?: boolean; apagados?: number; msg?: string }>(r)),
   excluirPedido: (id: string) =>
-    fetch(`/api/pedidos/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+    excluirComTrava(`/api/pedidos/${id}`, "DELETE").then((r) => j<{ ok: boolean }>(r)),
   criarPedido: (body: NovoPedidoBody) =>
     fetch("/api/pedidos", {
       method: "POST",
@@ -1787,8 +1801,12 @@ export const api = {
     jsonPost("/api/reposicao/etiquetas", { itens, substituta }).then((r) => j<{ ok?: boolean; codigos?: string[]; error?: string; msg?: string }>(r)),
   reposicaoEtiquetaLer: (codigo: string) =>
     fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
-  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto") =>
-    jsonPost("/api/integracao/reposicao-produzir", { itens, modo }).then((r) => j<{ ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string }>(r)),
+  reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto", chave?: string, confirmar_duplicada?: boolean) =>
+    jsonPost("/api/integracao/reposicao-produzir", { itens, modo, chave, confirmar_duplicada }).then(async (r) => {
+      type Resp = { ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string };
+      if (r.status === 409) { const b = (await r.clone().json()) as Resp; if (b.error === "possivel_duplicada") return b; }
+      return j<Resp>(r);
+    }),
   // Avisar no WhatsApp (números de estoque) pra concluir a entrada no Syntech dessa ordem.
   avisarEntradaWpp: (id: string) =>
     jsonPost(`/api/integracao/preparar-entrada/${id}/avisar-wpp`, {}).then((r) => j<{ ok?: boolean; enviados?: number; total?: number; texto?: string; error?: string; msg?: string }>(r)),
@@ -1831,10 +1849,10 @@ export const api = {
   producaoOpCriar: (u: { ref: string; cor: string; tamanho?: string; tipo: string; modelo: string; qtd: number }) =>
     jsonPost("/api/integracao/producao-op", u).then((r) => j<{ ok?: boolean; pedido_id?: string; numero?: string; error?: string }>(r)),
   producaoOpCancelar: (id: string) =>
-    jsonPost("/api/integracao/producao-op-cancelar", { id }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+    excluirComTrava("/api/integracao/producao-op-cancelar", "POST", { id }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   // Exclui de vez uma OP (inclusive já iniciada) — pra limpar OPs de teste.
   producaoOpExcluir: (id: string) =>
-    jsonPost("/api/integracao/producao-op-excluir", { id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+    excluirComTrava("/api/integracao/producao-op-excluir", "POST", { id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   // ── Baixa de estoque (ajuste/saída) ──
   estoqueBaixaLista: (q?: string) =>
     fetch("/api/integracao/estoque-baixa-lista" + (q ? `?q=${encodeURIComponent(q)}` : ""), { headers: { ...authHeaders() } }).then((r) =>
