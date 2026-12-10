@@ -1,3 +1,4 @@
+import { jaIdentificou } from "../acesso";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
 import { verPdf } from "../ds/pdfView";
@@ -1737,6 +1738,7 @@ function AcaoModal({
       setEnviando(true);
       try {
         const r = await api.validarOperador(id, senha); // valida a senha da PRÓPRIA revisadora escolhida
+        if (r.ok && id.startsWith("u:")) jaIdentificou(id.slice(2), senha);
         if (!r.ok || !r.nome) { setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login)."); setEnviando(false); return; }
         onConfirmar(r.nome, r.nome); // mesma pessoa: responsável pela revisão e pela operação
       } catch { setErro("Erro ao validar. Tente de novo."); setEnviando(false); }
@@ -1748,6 +1750,7 @@ function AcaoModal({
     setEnviando(true);
     try {
       const r = await api.validarOperador(opId, senha);
+      if (r.ok && opId.startsWith("u:")) jaIdentificou(opId.slice(2), senha);
       if (!r.ok || !r.nome) {
         setErro("Senha incorreta. Use a mesma senha com que você entra no sistema (login).");
         setEnviando(false);

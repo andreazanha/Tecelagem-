@@ -290,6 +290,8 @@ npm run dev:web                     # frontend com hot-reload (outro terminal)
 > **Está em [`docs/ESTADO-ATUAL.md`](docs/ESTADO-ATUAL.md)** (as regras de negócio de cada frente: catálogo, loja, Central de Produtos, etiquetas, bipagem, envio parcial etc.). **Não leia o arquivo inteiro:** use `grep -n "tema" docs/ESTADO-ATUAL.md` e leia só a frente que você vai mexer. Registre lá o que concluir.
 > **Mapa técnico (onde está cada rota/tela/componente):** [`docs/MAPA-TECNICO.md`](docs/MAPA-TECNICO.md), gerado por `node scripts/gerar-mapa.mjs` (rode ao criar rota/tela nova).
 
+- **Login por equipamento** (12/2026): senha numérica, modos individual/compartilhado/terminal, painel do Master — ver [`docs/LOGIN-EQUIPAMENTOS.md`](docs/LOGIN-EQUIPAMENTOS.md).
+
 ### 6.1 MÉTODO DE TRABALHO proporcional (regra do André, 09/12/2026 — obrigatório)
 - **Simples** (botão, coluna, texto, posição, cor): ache o arquivo direto (MAPA-TECNICO + `grep`), edite, rode só o `tsc` do lado mexido, mostre. **Sem auditoria geral, sem subagente, sem ler arquivo fora do assunto.**
 - **Intermediária:** liste os arquivos envolvidos, confira só as dependências relevantes, implemente, teste só os setores afetados.

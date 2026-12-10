@@ -87,7 +87,7 @@ type AcessoMap = Record<string, { ver: boolean; editar: boolean }>;
 type Aba = "dados" | "setores" | "telas" | "funcoes" | "seguranca" | "historico";
 
 function tipoAcesso(u: Usuario): string {
-  if (u.admin) return "Administrador";
+  if (u.admin) return "Master";
   if (!u.perm_configurado) return "Não configurado (acesso antigo)";
   return "Por setor, telas e funções";
 }
@@ -147,7 +147,7 @@ function SecUsuarios({ usuarios, setores, onReload }: { usuarios: Usuario[]; set
           ["", "Total de usuários", total],
           ["ativos", "Ativos", ativos],
           ["inativos", "Inativos", total - ativos],
-          ["admin", "Administradores", admins],
+          ["admin", "Masters", admins],
         ] as const).map(([k, rot, n]) => (
           <button key={rot} className={"ds-kpi" + (fSit === k ? " ds-on" : "")} onClick={() => setFSit(k)}>
             <div><div className="ds-kn">{n}</div><div className="ds-kl">{rot}</div></div>
@@ -175,7 +175,7 @@ function SecUsuarios({ usuarios, setores, onReload }: { usuarios: Usuario[]; set
                 <td><b>{u.nome}</b>{u.email && <div className="ds-muted acx-sm">{u.email}</div>}</td>
                 <td>{u.usuario}</td>
                 <td>{u.admin ? "—" : u.setor_principal ? nomeSetor(u.setor_principal) : "—"}</td>
-                <td>{u.admin ? <span className="acx-pill acx-am">Administrador</span> : tipoAcesso(u)}</td>
+                <td>{u.admin ? <span className="acx-pill acx-am">Master</span> : tipoAcesso(u)}</td>
                 <td>{u.bloqueado ? <span className="acx-pill acx-rd">Inativo</span> : <span className="acx-pill acx-gr">Ativo</span>}</td>
                 <td>{fmtAcesso(u.ultimo_acesso)}</td>
                 <td>
@@ -283,7 +283,7 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
   }
 
   async function marcarAdmin(v: boolean) {
-    if (v && !(await dialog.confirmar({ titulo: "Conceder acesso total de administrador?", texto: `${nome || "Esta pessoa"} poderá ver e fazer tudo no sistema, inclusive gerenciar usuários e acessos.`, okLabel: "Conceder", perigo: true }))) return;
+    if (v && !(await dialog.confirmar({ titulo: "Conceder acesso total de Master?", texto: `${nome || "Esta pessoa"} poderá ver e fazer tudo no sistema, inclusive gerenciar usuários e acessos.`, okLabel: "Conceder", perigo: true }))) return;
     setAdmin(v);
   }
 
@@ -328,7 +328,7 @@ function JanelaUsuario({ usuario, novo, abaInicial, abrirCopia, usuarios, setore
       <div className="ds-win-t acx-t">
         <div className="acx-tt">
           <span className="ds-tt">{novo ? "Novo usuário" : nome || "—"}</span>
-          <span className="acx-sub">{novo ? "preencha os dados e as permissões" : `${login} · ${admin ? "Administrador" : principal ? nomeSetor(principal) : "sem setor principal"} · ${usuario.bloqueado ? "Inativo" : "Ativo"} · Último acesso ${fmtAcesso(usuario.ultimo_acesso)}`}</span>
+          <span className="acx-sub">{novo ? "preencha os dados e as permissões" : `${login} · ${admin ? "Master" : principal ? nomeSetor(principal) : "sem setor principal"} · ${usuario.bloqueado ? "Inativo" : "Ativo"} · Último acesso ${fmtAcesso(usuario.ultimo_acesso)}`}</span>
         </div>
         <span className="ds-mw"><button className="ds-wc ds-cl" onClick={fechar} title="Fechar">{Ico.x}</button></span>
       </div>
@@ -394,12 +394,12 @@ function AbaDados(p: {
         <div className="ds-field"><label>Setor principal</label>
           <select value={p.principal} onChange={(e) => p.setPrincipal(e.target.value)} disabled={p.admin}><option value="">—</option>{p.setoresAtivos.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}</select></div>
         <div className="ds-field"><label>Situação</label><input value={p.novo ? "Ativo (ao salvar)" : p.usuario.bloqueado ? "Inativo" : "Ativo"} disabled /></div>
-        <div className="ds-field"><label>Tipo de acesso</label><input value={p.admin ? "Administrador" : tipoAcesso(p.usuario)} disabled /></div>
+        <div className="ds-field"><label>Tipo de acesso</label><input value={p.admin ? "Master" : tipoAcesso(p.usuario)} disabled /></div>
       </div>
       <p className="ds-muted acx-sm">A situação e a senha são alteradas na aba Segurança. {p.novo && "Usuário novo cria a própria senha no primeiro acesso."}</p>
 
-      <div className="acx-secl">Administrador</div>
-      <label className="acx-lin"><Chk on={p.admin} onClick={() => !p.ehAdminFixo && p.marcarAdmin(!p.admin)} disabled={p.ehAdminFixo} /> <span><b>Administrador (acesso total)</b><span className="ds-muted"> — vê e faz tudo; as abas de setores, telas e funções não se aplicam. Pede confirmação ao conceder.</span></span></label>
+      <div className="acx-secl">Master</div>
+      <label className="acx-lin"><Chk on={p.admin} onClick={() => !p.ehAdminFixo && p.marcarAdmin(!p.admin)} disabled={p.ehAdminFixo} /> <span><b>Master (acesso total)</b><span className="ds-muted"> — vê e faz tudo; as abas de setores, telas e funções não se aplicam. Pede confirmação ao conceder.</span></span></label>
 
       {!p.admin && (
         <>
@@ -420,7 +420,7 @@ function AbaDados(p: {
                     <li>Telas avulsas: {previa.gerais.size}</li>
                     <li>Funções: {previa.funcoes.size} de {TODAS_FUNCOES.length}</li>
                   </ul>
-                  <p className="ds-muted acx-sm">Só permissões. Senha, login, e-mail e privilégio de administrador nunca são copiados. Isto só preenche o formulário; nada é gravado até você clicar em Salvar alterações.</p>
+                  <p className="ds-muted acx-sm">Só permissões. Senha, login, e-mail e privilégio de Master nunca são copiados. Isto só preenche o formulário; nada é gravado até você clicar em Salvar alterações.</p>
                   <button className="ds-btn ds-pri ds-sm" onClick={() => { p.onCopiar({ acesso: previa.acesso, gerais: previa.gerais, funcoes: previa.funcoes, principal: previa.principal }); setPrevia(null); setOrigem(""); dialog.sucesso("Permissões aplicadas ao formulário.", "Revise as abas e clique em Salvar alterações."); }}>Aplicar ao formulário</button>
                 </>
               )}

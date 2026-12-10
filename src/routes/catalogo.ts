@@ -5,11 +5,11 @@ import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
+import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
+import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_EQUIPAMENTO_HORAS, type Equipamento } from "../acesso";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
 // Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
-const setCookieSessao = (token: string) => `${COOKIE_SESSAO}=${encodeURIComponent(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`;
-const apagarCookieSessao = () => `${COOKIE_SESSAO}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
 const BASE_P1 = new Set(DEFAULT_PARTE1.map((n) => norm(n)));
 
@@ -826,7 +826,7 @@ usuarios.post("/:id/bloquear", async (c) => {
 usuarios.post("/:id/resetar-senha", async (c) => {
   const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
-  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
+  const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', pin_hash=NULL, senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
   return c.json({ ok: !!(r as { meta?: { changes?: number } }).meta?.changes || true });
 });
@@ -834,7 +834,16 @@ usuarios.post("/:id/resetar-senha", async (c) => {
 // Monta a resposta de login: cria a SESSÃO (crachá) e devolve o usuário + permissões finas.
 async function respostaLogin(c: Context<{ Bindings: Env }>, row: { id: string; nome: string; usuario: string; admin: number; paginas: string }) {
   const token = crypto.randomUUID() + crypto.randomUUID().replace(/-/g, "");
-  await c.env.DB.prepare("INSERT INTO sessoes (token, usuario_id, expira_em) VALUES (?, ?, datetime('now','+30 days'))").bind(token, row.id).run();
+  const eq = await equipamentoDe(c.env, c);
+  const noEquipamento = !!eq && !!eq.ativo && (await modosAtivos(c.env));
+  if (noEquipamento && !row.admin) {
+    // Em equipamento cadastrado a sessão dura um expediente. Sem autorização para vários aparelhos, a do outro cai.
+    const multi = await c.env.DB.prepare("SELECT COALESCE(multi_sessao,0) AS m FROM usuarios WHERE id=?").bind(row.id).first<{ m: number }>();
+    if (!multi?.m) await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=? AND equipamento_id IS NOT NULL AND equipamento_id<>?").bind(row.id, eq!.id).run();
+  }
+  await c.env.DB.prepare("INSERT INTO sessoes (token, usuario_id, expira_em, equipamento_id, identificado_em) VALUES (?, ?, datetime('now', ?), ?, datetime('now'))")
+    .bind(token, row.id, noEquipamento ? `+${SESSAO_EQUIPAMENTO_HORAS} hours` : "+30 days", noEquipamento ? eq!.id : null).run();
+  await registrar(c.env, { usuario_id: row.id, usuario: row.nome, eq, acao: "entrou" });
   await c.env.DB.prepare("DELETE FROM sessoes WHERE expira_em < datetime('now')").run().catch(() => {});
   c.header("Set-Cookie", setCookieSessao(token), { append: true });   // cookie HttpOnly pras imagens/downloads
   const p = await permissoesDoUsuario(c.env, row.id).catch(() => null);
@@ -867,26 +876,29 @@ usuarios.get("/por-setor", async (c) => {
 usuarios.post("/login", async (c) => {
   const b = await c.req.json<{ usuario?: string; senha?: string }>().catch(() => ({}) as { usuario?: string; senha?: string });
   const usuario = (b.usuario || "").trim().toLowerCase();
-  const row = await c.env.DB.prepare("SELECT id, nome, usuario, senha, admin, paginas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_definida,1) AS senha_definida FROM usuarios WHERE usuario = ?")
+  const row = await c.env.DB.prepare("SELECT id, nome, usuario, senha, admin, paginas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_definida,1) AS senha_definida, pin_hash FROM usuarios WHERE usuario = ?")
     .bind(usuario)
-    .first<{ id: string; nome: string; usuario: string; senha: string; admin: number; paginas: string; bloqueado: number; senha_definida: number }>();
+    .first<{ pin_hash: string | null; id: string; nome: string; usuario: string; senha: string; admin: number; paginas: string; bloqueado: number; senha_definida: number }>();
   if (!row) return c.json({ ok: false }, 401);
   if (row.bloqueado) return c.json({ ok: false, bloqueado: true, erro: "Acesso bloqueado. Fale com o administrador." }, 403);
   const senhaInformada = (b.senha || "").trim();
   // PRIMEIRO ACESSO: usuário sem senha definida OU com senha salva VAZIA → precisa CRIAR uma senha
   // agora (não dá pra entrar com senha vazia). Fecha o buraco do "login com senha vazia".
-  if (!row.senha_definida || !String(row.senha || "").trim()) {
+  if (!row.senha_definida || (!String(row.senha || "").trim() && !row.pin_hash)) {
     return c.json({ ok: false, primeiro_acesso: true, nome: row.nome, usuario: row.usuario });
   }
   // Senha em branco nunca loga (mesma mensagem genérica de senha errada).
   if (!senhaInformada) return c.json({ ok: false }, 401);
-  // Confere a senha: se já está em HASH (pbkdf2), compara pelo hash; se ainda está em TEXTO PURO
-  // (legado), compara direto. Compara sem espaços nas pontas (o teclado do celular às vezes põe um
-  // espaço no fim). Ao acertar com texto puro, MIGRA pra hash na hora (uma vez só).
-  const guardada = String(row.senha || "");
-  const ok = ehHash(guardada) ? await conferirSenha(senhaInformada, guardada) : (guardada === senhaInformada);
+  const eq: Equipamento | null = await equipamentoDe(c.env, c);
+  const origem = origemDe(c, eq);
+  if (await travado(c.env, usuario, origem)) return c.json({ ok: false, bloqueado: true, erro: MSG_TRAVADO }, 429);
+  // A senha de sempre vale em qualquer lugar; a numérica, só em equipamento cadastrado (e nunca para o Master).
+  const conta = await lerConta(c.env, usuario);
+  const ok = !!conta && (await confereCredencial(conta, senhaInformada, (await modosAtivos(c.env)) ? eq : null));
+  await anotarTentativa(c.env, usuario, origem, ok, "login");
   if (!ok) return c.json({ ok: false }, 401);
-  if (!ehHash(guardada)) {
+  const guardada = String(row.senha || "");
+  if (guardada && !ehHash(guardada) && guardada === senhaInformada) {
     try { await c.env.DB.prepare("UPDATE usuarios SET senha=? WHERE id=?").bind(await hashSenha(senhaInformada), row.id).run(); } catch { /* migra na próxima */ }
   }
   return respostaLogin(c, row);
@@ -929,14 +941,20 @@ usuarios.post("/definir-senha", async (c) => {
   const b = await c.req.json<{ usuario?: string; senha?: string }>().catch(() => ({}) as { usuario?: string; senha?: string });
   const usuario = (b.usuario || "").trim().toLowerCase();
   const senha = (b.senha || "").trim();
-  if (senha.length < 8) return c.json({ ok: false, erro: "A senha precisa ter pelo menos 8 caracteres." }, 400);
+  // Em equipamento cadastrado da fábrica, o primeiro acesso já pode criar a senha NUMÉRICA.
+  const eq = await equipamentoDe(c.env, c);
+  const numerica = !!eq && !!eq.ativo && /^[0-9]+$/.test(senha) && (await modosAtivos(c.env));
+  if (!numerica && senha.length < 8) return c.json({ ok: false, erro: "A senha precisa ter pelo menos 8 caracteres." }, 400);
+  if (numerica && problemaDoPin(senha)) return c.json({ ok: false, erro: problemaDoPin(senha) }, 400);
   const row = await c.env.DB.prepare("SELECT id, nome, usuario, admin, paginas, COALESCE(bloqueado,0) AS bloqueado, COALESCE(senha_definida,1) AS senha_definida FROM usuarios WHERE usuario = ?")
     .bind(usuario)
     .first<{ id: string; nome: string; usuario: string; admin: number; paginas: string; bloqueado: number; senha_definida: number }>();
   if (!row) return c.json({ ok: false }, 401);
   if (row.bloqueado) return c.json({ ok: false, bloqueado: true, erro: "Acesso bloqueado. Fale com o administrador." }, 403);
   if (row.senha_definida) return c.json({ ok: false, ja_definida: true, erro: "Este usuário já tem senha. Faça login normalmente." }, 400);
-  await c.env.DB.prepare("UPDATE usuarios SET senha = ?, senha_definida = 1, senha_atualizada_em = datetime('now') WHERE id = ?").bind(await hashSenha(senha), row.id).run();
+  if (numerica && row.admin) return c.json({ ok: false, erro: "O Master precisa de senha forte (8 caracteres ou mais)." }, 400);
+  const coluna = numerica ? "pin_hash" : "senha";
+  await c.env.DB.prepare(`UPDATE usuarios SET ${coluna} = ?, senha_definida = 1, senha_atualizada_em = datetime('now') WHERE id = ?`).bind(await hashSenha(senha), row.id).run();
   return respostaLogin(c, row);
 });
 
@@ -1024,9 +1042,14 @@ operadores.post("/validar", async (c) => {
   const b = await c.req.json<{ id?: string; senha?: string }>();
   if ((b.id || "").startsWith("u:")) {   // usuário do Acessos: vale a senha do login (mesmo hash do /login)
     const ur = await c.env.DB.prepare("SELECT nome, senha FROM usuarios WHERE id = ? AND COALESCE(bloqueado,0)=0").bind((b.id || "").slice(2)).first<{ nome: string; senha: string }>();
-    const g = String(ur?.senha || ""), inf = String(b.senha || "").trim();
-    if (!ur || !g || !inf || !(ehHash(g) ? await conferirSenha(inf, g) : g === inf)) return c.json({ ok: false }, 401);
-    return c.json({ ok: true, nome: ur.nome });
+    const g = String(ur?.senha || ""), inf = String(b.senha || "").trim(), uid = (b.id || "").slice(2);
+    // Mesma trava de tentativas do login; a senha numérica vale nos equipamentos cadastrados.
+    const origem = origemDe(c, await equipamentoDe(c.env, c)), chave = "op:" + uid;
+    if (await travado(c.env, chave, origem)) return c.json({ ok: false }, 429);
+    const certa = !!ur && !!inf && ((!!g && (ehHash(g) ? await conferirSenha(inf, g) : g === inf)) || (await confereNumerica(c.env, c, uid, inf)));
+    await anotarTentativa(c.env, chave, origem, certa, "operador");
+    if (!certa) return c.json({ ok: false }, 401);
+    return c.json({ ok: true, nome: ur!.nome });
   }
   const row = await c.env.DB.prepare("SELECT nome, senha FROM operadores WHERE id = ?")
     .bind(b.id || "")

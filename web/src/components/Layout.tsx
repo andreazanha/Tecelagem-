@@ -1,3 +1,5 @@
+import { acesso, avisar, bloquearTela, ehTerminal, equipamentoAtivo } from "../acesso";
+import { SenhaNumerica, Caixa } from "../ds/Acesso";
 import { FUNCOES_REPOSICAO } from "../permissoes";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CatalogoLado } from "./CatalogoLado";
@@ -325,6 +327,7 @@ const GRUPOS: MenuGrupo[] = [
       ] },
       { icon: "🔐", label: "Acessos", acc: true, children: [
         { to: "/acessos", icon: "🔐", label: "Usuários e acessos", admin: true },
+        { to: "/equipamentos", icon: "🖥️", label: "Equipamentos e sessões", admin: true },
         { to: "/ia-acessos", icon: "🤖", label: "Usuário IA", admin: true },
         { to: "/acessos-loja", icon: "🔑", label: "Acessos das lojas", admin: true },
       ] },
@@ -728,7 +731,7 @@ function FerramentasMenu({ ssMin, mudarSs, lockMin, mudarLock, onTestarLock }: {
 
 // Menu do PERFIL (usuário): identificação + perfil de acesso + Alterar senha + Sair.
 // Meu perfil / Preferências / Sobre o sistema / Personalizar atalhos aparecem como "em breve".
-function PerfilMenu({ u, onSair, onAlterarSenha, onPersonalizar }: { u: NonNullable<ReturnType<typeof getUser>>; onSair: () => void; onAlterarSenha: () => void; onPersonalizar: () => void }) {
+function PerfilMenu({ u, onSair, onAlterarSenha, onPersonalizar, onBloquear, onSenhaNumerica }: { u: NonNullable<ReturnType<typeof getUser>>; onSair: () => void; onAlterarSenha: () => void; onPersonalizar: () => void; onBloquear: () => void; onSenhaNumerica: () => void }) {
   const [open, setOpen] = useState(false);
   const iniciais = u.nome.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
   useEffect(() => {
@@ -751,18 +754,21 @@ function PerfilMenu({ u, onSair, onAlterarSenha, onPersonalizar }: { u: NonNulla
             <div className="hdr-uinfo">
               <div className="hdr-unm">{u.nome}</div>
               <div className="hdr-usb">{u.usuario} · Big Tricot</div>
-              <span className="hdr-pf">{u.admin ? "Administrador" : "Equipe"}</span>
+              <span className="hdr-pf">{u.admin ? "Master" : "Equipe"}</span>
             </div>
           </div>
           <div className="hdr-dd-sep" />
           <span className="hdr-dd-i disabled"><HIc n="user" />Meu perfil<span className="hdr-soon">em breve</span></span>
           <button className="hdr-dd-i" onClick={() => { setOpen(false); onAlterarSenha(); }}><HIc n="key" />Alterar senha</button>
+          {!u.admin && <button className="hdr-dd-i" onClick={() => { setOpen(false); onSenhaNumerica(); }}><HIc n="key" />Senha numérica</button>}
           <span className="hdr-dd-i disabled"><HIc n="sliders" />Preferências<span className="hdr-soon">em breve</span></span>
           <button className="hdr-dd-i" onClick={() => { setOpen(false); onPersonalizar(); }}><HIc n="grid" />Personalizar meus atalhos</button>
           <div className="hdr-dd-sep" />
           <span className="hdr-dd-i disabled"><HIc n="info" />Sobre o sistema<span className="hdr-soon">em breve</span></span>
           <div className="hdr-dd-sep" />
-          <button className="hdr-dd-i danger" onClick={onSair}><HIc n="logout" />Sair</button>
+          <button className="hdr-dd-i" onClick={() => { setOpen(false); acesso.trocar = true; avisar(); }}><HIc n="user" />Trocar usuário</button>
+          <button className="hdr-dd-i" onClick={() => { setOpen(false); onBloquear(); }}><HIc n="lock" />Bloquear tela</button>
+          <button className="hdr-dd-i danger" onClick={onSair}><HIc n="logout" />Sair do sistema</button>
         </div>
       )}
     </div>
@@ -791,31 +797,20 @@ function AlterarSenhaModal({ onClose }: { onClose: () => void }) {
     } catch { setErro("Sem conexão. Tente de novo."); } finally { setBusy(false); }
   }
   return (
-    <div className="hdr-modal-bg" onClick={onClose}>
-      <form className="hdr-modal" onClick={(e) => e.stopPropagation()} onSubmit={salvar}>
-        <div className="hdr-modal-h"><HIc n="key" s={18} /><b>Alterar senha</b><button type="button" className="hdr-modal-x" onClick={onClose} aria-label="Fechar">✕</button></div>
-        {ok ? (
-          <div className="hdr-modal-b">
-            <div className="hdr-ok">Senha alterada com sucesso. ✅</div>
-            <button type="button" className="hdr-btn pri" onClick={onClose}>Fechar</button>
-          </div>
-        ) : (
-          <div className="hdr-modal-b">
-            <label>Senha atual</label>
-            <input type="password" value={atual} onChange={(e) => { setAtual(e.target.value); setErro(""); }} autoFocus autoComplete="current-password" />
-            <label>Nova senha <span className="hdr-hint">(mín. 8 caracteres)</span></label>
-            <input type="password" value={nova} onChange={(e) => { setNova(e.target.value); setErro(""); }} autoComplete="new-password" />
-            <label>Repita a nova senha</label>
-            <input type="password" value={conf} onChange={(e) => { setConf(e.target.value); setErro(""); }} autoComplete="new-password" />
-            {erro && <div className="hdr-erro">{erro}</div>}
-            <div className="hdr-modal-f">
-              <button type="button" className="hdr-btn sec" onClick={onClose}>Cancelar</button>
-              <button type="submit" className="hdr-btn pri" disabled={busy}>{busy ? "Salvando…" : "Salvar"}</button>
-            </div>
-          </div>
-        )}
-      </form>
-    </div>
+    <Caixa titulo="Alterar senha" texto={ok ? "Senha alterada com sucesso." : "A nova senha precisa ter pelo menos 8 caracteres."} onEnviar={(e) => { if (ok) { e.preventDefault(); onClose(); } else salvar(e); }}>
+      {!ok && (
+        <div className="ds-pw-b ds-acesso-campos">
+          <div className="ds-field"><label>Senha atual</label><input type="password" value={atual} onChange={(e) => { setAtual(e.target.value); setErro(""); }} autoFocus autoComplete="current-password" /></div>
+          <div className="ds-field"><label>Nova senha</label><input type="password" value={nova} onChange={(e) => { setNova(e.target.value); setErro(""); }} autoComplete="new-password" /></div>
+          <div className="ds-field"><label>Repita a nova senha</label><input type="password" value={conf} onChange={(e) => { setConf(e.target.value); setErro(""); }} autoComplete="new-password" /></div>
+          {erro && <div className="ds-pw-erro">{erro}</div>}
+        </div>
+      )}
+      <div className="ds-df">
+        {!ok && <button type="button" className="ds-btn ds-sec" onClick={onClose}>Cancelar</button>}
+        <button type="submit" className="ds-btn ds-pri" disabled={busy}>{ok ? "Fechar" : busy ? "Salvando…" : "Salvar"}</button>
+      </div>
+    </Caixa>
   );
 }
 
@@ -1032,6 +1027,7 @@ export function Layout() {
   });
   const [lockOpen, setLockOpen] = useState(false);
   const [locked, setLocked] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
   const [lockSenha, setLockSenha] = useState("");
   const [lockErro, setLockErro] = useState("");
   const [lockBusy, setLockBusy] = useState(false);
@@ -1074,7 +1070,7 @@ export function Layout() {
   // Conta o tempo SEM uso: passou de lockMin (e não está trancada) → tranca a tela.
   // Mexer no mouse/teclado/toque/rolagem zera a contagem. Depois de destrancar, conta de novo.
   useEffect(() => {
-    if (!lockMin || lockMin <= 0) return;
+    if (!lockMin || lockMin <= 0 || equipamentoAtivo()) return; // equipamento cadastrado: quem bloqueia é o AcessoJanelas
     let ultimo = Date.now();
     const marcar = () => { ultimo = Date.now(); };
     const eventos: (keyof WindowEventMap)[] = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "wheel"];
@@ -1125,7 +1121,9 @@ export function Layout() {
           <SinoPush />
           <TvMenu tvs={tvsVisiveis} />
           <FerramentasMenu ssMin={ssMin} mudarSs={mudarSs} lockMin={lockMin} mudarLock={mudarLock} onTestarLock={() => setLocked(true)} />
-          <PerfilMenu u={u} onSair={sair} onAlterarSenha={() => setSenhaOpen(true)} onPersonalizar={() => setPersOpen(true)} />
+          {ehTerminal()
+            ? <span className="hdr-pf" title="Cada alteração pede usuário e senha">Terminal · {u.nome}</span>
+            : <PerfilMenu u={u} onSair={sair} onAlterarSenha={() => setSenhaOpen(true)} onPersonalizar={() => setPersOpen(true)} onBloquear={() => (equipamentoAtivo() ? bloquearTela() : setLocked(true))} onSenhaNumerica={() => setPinOpen(true)} />}
         </div>
       </header>
       {/* LINHA 2 — menu principal (cinza) */}
@@ -1151,28 +1149,21 @@ export function Layout() {
       <ChatWidget />
       <DemoMode semBotao />
       {senhaOpen && <AlterarSenhaModal onClose={() => setSenhaOpen(false)} />}
+      {pinOpen && <SenhaNumerica onClose={() => setPinOpen(false)} />}
       {persOpen && <JanelaAtalhos u={u} atalhosAtuais={atalhos} setores={setoresLista} onSalvar={salvarAtalhos} onRestaurar={restaurarAtalhos} onFechar={() => setPersOpen(false)} />}
       {ctxAt && <CtxAtalho ctx={ctxAt} tem={atalhos.includes(ctxAt.a.key)} onToggle={toggleAtalho} onFechar={() => setCtxAt(null)} />}
       {locked && (
-        <div className="lock-screen" role="dialog" aria-modal="true">
-          <form className="lock-card" onSubmit={(e) => { e.preventDefault(); desbloquear(); }}>
-            <div className="lock-ico">🔒</div>
-            <div className="lock-title">Tela bloqueada</div>
-            <div className="lock-nome">Olá, {u.nome.split(/\s+/)[0]}!</div>
-            <div className="lock-sub">Digite a sua senha para continuar.</div>
-            <input
-              className="lock-input"
-              type="password"
-              value={lockSenha}
-              onChange={(e) => { setLockSenha(e.target.value); setLockErro(""); }}
-              placeholder="Sua senha"
-              autoFocus
-              autoComplete="current-password"
-            />
-            {lockErro && <div className="lock-erro">{lockErro}</div>}
-            <button className="lock-btn" type="submit" disabled={lockBusy}>{lockBusy ? "Conferindo…" : "Desbloquear"}</button>
-            <button className="lock-sair" type="button" onClick={() => { setLocked(false); setLockSenha(""); setLockErro(""); sair(); }}>Não sou eu — trocar de pessoa</button>
-          </form>
+        <div className="ds-acesso-fundo">
+          <Caixa titulo="Tela bloqueada" texto={`${u.nome}, digite a sua senha para continuar.`} onEnviar={(e) => { e.preventDefault(); desbloquear(); }}>
+            <div className="ds-pw-b ds-acesso-campos">
+              <div className="ds-field"><label>Senha</label><input type="password" value={lockSenha} onChange={(e) => { setLockSenha(e.target.value); setLockErro(""); }} autoFocus autoComplete="current-password" /></div>
+              {lockErro && <div className="ds-pw-erro">{lockErro}</div>}
+            </div>
+            <div className="ds-df">
+              <button type="button" className="ds-btn ds-sec" onClick={() => { setLocked(false); setLockSenha(""); setLockErro(""); sair(); }}>Trocar usuário</button>
+              <button type="submit" className="ds-btn ds-pri" disabled={lockBusy}>{lockBusy ? "Conferindo…" : "Desbloquear"}</button>
+            </div>
+          </Caixa>
         </div>
       )}
     </div>
