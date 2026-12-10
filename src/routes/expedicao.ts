@@ -188,7 +188,11 @@ expedicao.post("/:pedido_id", async (c) => {
 
   // NÃO sai da Expedição enquanto houver peça sem bipar (regra no SERVIDOR, não só na tela).
   if (b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
-    try { await garantirCodigos(c.env, pedido_id, false); } catch { /* sem itens: nada a conferir */ }
+    // Se não der para gerar os códigos, NÃO libera: sem código não há como provar que as peças foram conferidas.
+    const semCodigos = () => c.json({ error: "conferencia_indisponivel", msg: "Não consegui preparar a conferência deste pedido. Nada foi movido. Abra a Conferência da Expedição de novo ou fale com o suporte." }, 409);
+    try { await garantirCodigos(c.env, pedido_id, false); } catch (e) { console.log("conferência: códigos não gerados:", (e as Error)?.message); return semCodigos(); }
+    const falta = await c.env.DB.prepare("SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM pedido_itens WHERE pedido_id = ?1 AND qtd > 0) AND NOT EXISTS (SELECT 1 FROM peca_codigo WHERE pedido_id = ?1 AND nivel = 'peca')").bind(pedido_id).first();
+    if (falta) return semCodigos();
     const pend = await c.env.DB.prepare("SELECT COUNT(*) AS n, MIN(codigo) AS ex FROM peca_codigo WHERE pedido_id = ? AND nivel = 'peca' AND bipado_em IS NULL").bind(pedido_id).first<{ n: number; ex: string | null }>();
     if (Number(pend?.n || 0) > 0) return c.json({ error: "pecas_pendentes", pendentes: Number(pend?.n), msg: `Faltam bipar ${pend?.n} peça(s) na Conferência da Expedição (ex.: ${pend?.ex}). Bipe todas antes de expedir.` }, 409);
   }
