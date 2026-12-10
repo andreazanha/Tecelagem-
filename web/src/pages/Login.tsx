@@ -27,10 +27,14 @@ export function Login() {
 
   // Ao abrir, lê o setor do computador e busca os nomes daquele setor.
   useEffect(() => {
-    // Equipamento cadastrado: os nomes vêm do servidor (o setor dele primeiro).
+    // Equipamento cadastrado: os nomes vêm do servidor. A tela de entrada fica horas aberta, então
+    // a lista é relida sozinha (a cada minuto e ao voltar para a janela) quando o cadastro muda.
     if (eq) {
-      chamar("/api/acesso/pessoas").then((r) => { if (Array.isArray(r.j)) { const l = r.j as unknown as Pessoa[]; setPessoas(l); setComPin(l.filter((p) => p.tem_pin).map((p) => p.usuario)); } }).catch(() => {});
-      return;
+      const ler = () => { chamar("/api/acesso/pessoas").then((r) => { if (Array.isArray(r.j)) { const l = r.j as unknown as Pessoa[]; setPessoas(l); setComPin(l.filter((p) => p.tem_pin).map((p) => p.usuario)); } }).catch(() => {}); };
+      ler();
+      const t = window.setInterval(ler, 60000);
+      window.addEventListener("focus", ler);
+      return () => { window.clearInterval(t); window.removeEventListener("focus", ler); };
     }
     let setor = "";
     try { setor = localStorage.getItem("bt_chat_setor") || ""; } catch { /* ok */ }
