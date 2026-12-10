@@ -16,7 +16,8 @@ import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
-import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
+import { carregarCores } from "../cores-kit";
+import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja, LOJA_BUILD } from "./integracao";
@@ -1202,6 +1203,7 @@ loja.post("/pedido", async (c) => {
 
   type Resolvido = { ref: string; nome: string; grupo: string; medida: string; erp_tamanho: string; corNome: string; cod_cor: number | null; qtd: number; preco: number };
   const resolvidos: Resolvido[] = [];
+  const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
   const erros: string[] = [];
   for (const it of itensIn) {
     const ref = String(it.cod || "").trim();
@@ -1221,9 +1223,7 @@ loja.post("/pedido", async (c) => {
       else if (p.tamanhos[0] && (p.tamanhos[0].tamanho || p.tamanhos[0].medida)) {
         erp_tamanho = String(p.tamanhos[0].tamanho || p.tamanhos[0].medida).trim();
       }
-      const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
-      if (cor && cor.numero != null) cod_cor = Number(cor.numero);
-      if (cod_cor == null) cod_cor = await corNasPecas(c.env, ref, corNome); // kit em cor nova, ainda só nas peças
+      cod_cor = cad.codigo(ref, corNome);
     } else {
       erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`);
     }
@@ -2073,16 +2073,14 @@ loja.post("/rep-recebido-salvar", async (c) => {
       if (refOculta(ocultos, ref)) { erros.push(`Produto ${ref} não está disponível no catálogo.`); continue; }
       const row = await c.env.DB.prepare("SELECT cores, tamanhos FROM erp_produtos WHERE ref = ?").bind(ref).first<{ cores: string | null; tamanhos: string | null }>().catch(() => null);
       if (!row) { erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`); continue; }
-      let cores: CorErp[] = [], tamanhos: TamErp[] = [];
-      try { const a = JSON.parse(row.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* ignora */ }
+      let tamanhos: TamErp[] = [];
       try { const a = JSON.parse(row.tamanhos || "[]"); if (Array.isArray(a)) tamanhos = a; } catch { /* ignora */ }
       const tam = tamanhos.find((t) => norm(t.medida) === norm(medida) || norm(t.tamanho) === norm(medida));
       let erpTam = medida;
       if (tam && (tam.tamanho || tam.medida)) erpTam = String(tam.tamanho || tam.medida).trim();
       else if (tamanhos[0] && (tamanhos[0].tamanho || tamanhos[0].medida)) erpTam = String(tamanhos[0].tamanho || tamanhos[0].medida).trim();
       if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
-      const doProduto = cores.find((cc) => norm(cc.nome) === norm(corNome))?.numero;
-      const codCor = doProduto != null ? Number(doProduto) : await corNasPecas(c.env, ref, corNome); // kit em cor nova, só nas peças
+      const codCor = (await carregarCores(c.env)).codigo(ref, corNome);
       if (codCor == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
       const pr = precos.get(norm(ref) + "|" + normMed(medida));
       const preco = pr ? (regiao === "norte" ? pr.norte : pr.sul) : 0;

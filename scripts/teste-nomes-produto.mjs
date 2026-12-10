@@ -11,7 +11,7 @@ mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
   stdin: { contents: `import { Hono } from "hono"; import { reposicao } from "./src/routes/reposicao";
-    export * from "./src/nomes-produto"; export { unidadesEsperadas } from "./src/routes/pedidos";
+    export * from "./src/nomes-produto"; export * from "./src/cores-kit"; export { unidadesEsperadas } from "./src/routes/pedidos";
     export const app = new Hono(); app.route("/reposicao", reposicao);`, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"],
 });
@@ -62,13 +62,26 @@ const modelo = (n) => j.produtos.find((p) => p.nome === n && p.categoria === "Pr
 const itens = (n, cor) => (modelo(n)?.cores.find((c) => c.nome === cor)?.itens || []).map((i) => `${i.titulo} | ${i.medidas}`);
 const esperado = ["KIT MANTA | 90×200 + 2 capas 50×50", "CAPA AVULSA | 50×50", "PESEIRA AVULSA | 90×200"];
 igual(itens("TESTE", "AZUL"), esperado, "grade: kit e avulsos com tipo + medida");
-igual(itens("TESTE", "VERDE ESCURO"), esperado, "cor ativa com saldo zero aparece na entrada de estoque, mesmo com a almofada sem a cor");
+igual(itens("TESTE", "VERDE ESCURO"), esperado, "cor ativa com saldo zero aparece na entrada de estoque");
 igual(itens("SOLTA", "VERDE ESCURO"), ["MANTA AVULSA | 120×180"], "manta avulsa mostra a medida, não o código 9EP");
 
 db.prepare("INSERT INTO pedidos (id,cliente_nome,tipo,numero_erp) VALUES ('p1','Cliente teste','pedido','T001')").run();
 db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,kit) VALUES ('i1','p1','MANTA SOLTA','KT9001-P','VERDE ESCURO','9EP',1,1)").run();
 const u = await t.unidadesEsperadas(env, "p1");
 igual(u.unidades.map((x) => x.tamanho), ["120×180"], "etiqueta de peça avulsa sai com a medida");
+
+// 3) regra única de cor: o código pai só agrupa; vale a cor que todas as peças têm
+prod("MC9100-2", "KIT COR MANTA +50X50", "PRONTA ENTREGA", cores(AZUL, ["CINZA", 18]), tam(["UN", "UNICO"]));
+prod("KT9100-P", "COR", "INSUMOS KITS", cores(AZUL, VERDE), tam(["3K", "90X200"]));
+prod("KT9100-C", "CAPA COR", "INSUMOS KITS", cores(AZUL, VERDE, ["CINZA", 18]), tam(["6K", "50X50"]));
+prod("KT9100-A", "ALMOFADA COR", "INSUMOS KITS", cores(AZUL), tam(["8K", "50X50"]));
+for (const [k, c, q, tm] of [["MC9100-2", "KT9100-P", 1, "3K"], ["MC9100-2", "KT9100-A", 2, "8K"], ["KT9100-A", "KT9100-C", 1, "6K"]])
+  db.prepare("INSERT INTO erp_kit_receita (kit_ref,componente_ref,quantidade,tamanho) VALUES (?,?,?,?)").run(k, c, q, tm);
+const cad = await t.carregarCores(env);
+igual(cad.de("MC9100-2").map((c) => c.nome), ["AZUL", "VERDE ESCURO"], "kit: entra a cor que só as peças têm e sai a que falta numa peça");
+igual(cad.codigo("MC9100-2", "verde escuro"), 14, "código da cor do kit vem das peças");
+igual(cad.codigo("MC9100-2", "CINZA"), null, "cor só no código pai não vale");
+igual(cad.de("KT9100-A").map((c) => c.numero), [1, 14, 18], "almofada segue a composição (a cor é a da capa)");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

@@ -22,16 +22,24 @@ Pedidos x etiquetas: **nenhuma** divergência de quantidade, cor ou produto enco
 - Duas cópias de "código → medida" (troca de item e bipagem) viraram `src/medida-cadastro.ts`.
 - Teste permanente `scripts/teste-nomes-produto.mjs`, incluído na verificação antes de publicar.
 
+## Cor de kit (regra do André, 10/12/2026): vem das peças, não do código pai
+
+`src/cores-kit.ts`. Reavaliação dos 27 casos (kit com cor que uma peça não tem no próprio cadastro):
+
+- **17 saem** (a peça final realmente não tem): HONEY GOLD nos 6 kits 1092; GRAFITE MESCLA nos 10 kits 1076; AREIA no `QA1080-2`.
+- **10 continuam** porque quem não tem a cor é a almofada, e a composição dela é a capa, que tem: MARÉ (1082), HONEY GOLD (1090), VERDE ESCURO (`MA1076-2`).
+- **50 combinações kit x cor passam a existir** (as peças têm, o código pai não): ex. VERDE ESCURO nos kits Pérola, MARINHO (1078), BEGE NOVO e GOLDEN (1080), GRAFITE MESCLA (1088), COBRE (1028).
+- Catálogo: a lista de cores continua sendo por anúncio; o tamanho sem a cor fica sem saldo (bloqueado), como antes.
+- Pedidos, etiquetas e PDFs já gravados não mudam.
+
+**A confirmar:** a almofada herdar a cor da capa é leitura de "almofada = capa + enchimento". Se a regra for o cadastro do código `-A`, os 10 casos saem também.
+
 ## MA1076-2 (KIT PÉROLA MANTA +50X50 C/ ENCHIMENTO) — verde escuro
 
-- No cadastro, o kit tem VERDE ESCURO; a **almofada `KT1076-A` não tem** (a capa `KT1076-C` e a peseira `KT1076-P` têm).
-- Na grade de reposição / estoque pronto o verde escuro **aparece liberado** (reposição é por capa).
-- Falta a imagem para saber em qual tela aparece bloqueado. O código `29631` não foi encontrado em `erp_produtos`.
+Com a regra acima aparece liberado (peseira `KT1076-P` e capa `KT1076-C` têm a cor). O código `29631` citado não existe em `erp_produtos`.
 
 ## Cadastro do Syntech a revisar (o programa não deve adivinhar)
 
-- Cor do kit sem cadastro na peça (27 casos): Pérola (`KT1076-A` sem VERDE ESCURO; `KT1076-P` sem GRAFITE MESCLA),
-  Celine/1082 (`KT1082-A` sem MARÉ), 1092 e 1090 (HONEY GOLD), 1080 (AREIA).
 - 17 kits sem composição (Pipoca `QC/QA/KC/KA1077`, vários kits ED): não dá para explodir em peças.
 - `QA1076-2` diz "c/ enchimento" mas a composição leva capa.
 - `1078A` aponta para `1078C` sem tamanho.

@@ -6,6 +6,7 @@
 // da produção (garantirCards ignora esse status) até alguém APROVAR. Ao aprovar,
 // vira 'novo' e a explosão acontece normalmente. Assim nenhum cancelado/rascunho
 // cai na produção sem conferência.
+import { carregarCores } from "../cores-kit";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
@@ -1146,12 +1147,13 @@ integracao.get("/estoque", async (c) => {
       "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*') ORDER BY nome"
     ).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }))).results) || [];
     const lista = (j: string | null): Record<string, unknown>[] => { try { const a = JSON.parse(j || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
+    const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
       if (!rref) continue;
       const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, pedido: 0, ped_compra: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
       let pos = 0;
-      for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
+      for (const co of cad.de(rref)) for (const t of lista(p.tamanhos)) {
         const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
         if (!cor || !cod) continue;
         pos++;
@@ -1544,9 +1546,7 @@ integracao.post("/estoque-baixa", async (c) => {
   // resolve o código da cor (CORES.NUMERO) pelo cadastro — best-effort (pro envio ao Syntech)
   let codCor: number | null = null;
   try {
-    const pr = await c.env.DB.prepare("SELECT cores FROM erp_produtos WHERE ref=? LIMIT 1").bind(ref).first<{ cores: string | null }>();
-    const arr = pr?.cores ? JSON.parse(pr.cores) : [];
-    if (Array.isArray(arr)) { const hit = arr.find((x: { nome?: string; numero?: number }) => String(x?.nome || "").trim().toLowerCase() === cor.toLowerCase()); if (hit && hit.numero != null) codCor = Number(hit.numero); }
+    codCor = (await carregarCores(c.env)).codigo(ref, cor);
   } catch { /* cod_cor fica null; resolvido depois */ }
   const cli = await baixaClienteCfg(c.env);
   const pedidoId = uid();
@@ -1665,9 +1665,9 @@ integracao.get("/produtos-busca", async (c) => {
     "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (lower(nome) LIKE ? OR lower(ref) LIKE ?) ORDER BY nome LIMIT 40"
   ).bind(`%${q}%`, `%${q}%`).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }));
   const fmtMed = (m: string) => m.replace(/(\d)\s*[x×X]\s*(\d)/g, "$1 × $2");
+  const cad = await carregarCores(c.env);
   const produtos = (results || []).map((p) => {
-    let cores: string[] = [];
-    try { const a = JSON.parse(p.cores || "[]"); if (Array.isArray(a)) cores = a.map((x) => typeof x === "string" ? x : String((x && (x.nome ?? x.cor)) || "")).map((s) => s.trim()).filter(Boolean); } catch { /* vazio */ }
+    const cores = cad.de(p.ref).map((x) => String(x.nome || "").trim()).filter(Boolean);
     let tamanhos: { codigo: string; medida: string }[] = [];
     try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) tamanhos = a.map((t) => {
       const codigo = String((t && (t.tamanho ?? t.codigo)) || (typeof t === "string" ? t : "")).trim();
@@ -1937,11 +1937,8 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
     }
   }
   const norm = (s: string) => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/X/g, ""); // 55X35 ~ 5535, 1,40 ~ 140
-  const codCor = (ref: string, corNome: string): number | null => {
-    const cs = prodByRef.get(ref.toUpperCase())?.cores || [];
-    const m = cs.find((x) => String(x.nome || "").trim().toUpperCase() === corNome.trim().toUpperCase());
-    return m && m.numero != null ? Number(m.numero) : null;
-  };
+  const cad = await carregarCores(c.env);
+  const codCor = (ref: string, corNome: string): number | null => cad.codigo(ref, corNome);
   const tamInfo = (ref: string, tam: string): { codigo: string; preco: number } => {
     const ts = prodByRef.get(ref.toUpperCase())?.tamanhos || [];
     const m = ts.find((x) => norm(String(x.tamanho || "")) === norm(tam) || norm(String(x.medida || "")) === norm(tam)) || ts[0];
@@ -3199,24 +3196,18 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
         if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao + "|" + pk.almofada, { ref: capaIt.comp, tam: capaIt.tam });
       }
-      // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
-      // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
-      const comCoresDasPecas = (cores: { id_cor: string; oculta: boolean }[], itensR: { comp: string }[]) => {
-        const tem = new Set(cores.map((c) => c.id_cor));
-        const porPeca = itensR.map((it) => new Set((compInfo.get(it.comp)?.cores || []).map((c) => String(c.nome || "").trim().toLowerCase())));
-        const novas: { id_cor: string; oculta: boolean }[] = [];
-        for (const c of compInfo.get(itensR[0]?.comp)?.cores || []) {
-          const nome = String(c.nome || "").trim();
-          if (!nome || !porPeca.every((s) => s.has(nome.toLowerCase()))) continue;
-          const id = idCor(nome, c.hex || "", "");
-          if (!tem.has(id)) { tem.add(id); novas.push({ id_cor: id, oculta: false }); }
-        }
-        return novas.length ? [...cores, ...novas] : cores;
-      };
+      // COR DO KIT (regra única, src/cores-kit): o código pai só agrupa; vale a cor que TODAS as peças têm.
+      // As peças também passam a mostrar a cor pela composição (almofada = a da capa).
+      const cad = await carregarCores(env);
+      for (const [ref, info] of compInfo) info.cores = cad.de(ref) as typeof info.cores;
+      const coresDoKit = (ref: string, atuais: { id_cor: string; oculta: boolean }[]) => cad.de(ref).map((c) => {
+        const id = idCor(String(c.nome || "").trim(), c.hex || "", "");
+        return atuais.find((a) => a.id_cor === id) || { id_cor: id, oculta: false };
+      });
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
-        prod.cores = comCoresDasPecas(prod.cores, itensR);
+        prod.cores = coresDoKit(prod.id, prod.cores);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO/i.test(prod.nome);
         let vivo = Infinity;

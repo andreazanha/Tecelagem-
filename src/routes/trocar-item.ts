@@ -9,7 +9,8 @@ import { gerarCatalogoSite } from "./integracao";
 import { unidadesEsperadas, atualizarPecasDosCards } from "./pedidos";
 import { NUM_PRODUCAO } from "../loja-producao";
 import { medidaNoCadastro } from "../medida-cadastro";
-import { consumoDosKits, corNasPecas, explodirAlvo, saldoDe, reservadoDe, montarReservaAtomica, faltasDaReserva, ehRefReservavel, FILTRO_RESERVA_ATIVA } from "../loja-estoque";
+import { carregarCores } from "../cores-kit";
+import { consumoDosKits, explodirAlvo, saldoDe, reservadoDe, montarReservaAtomica, faltasDaReserva, ehRefReservavel, FILTRO_RESERVA_ATIVA } from "../loja-estoque";
 import { temReceita, ehKtEd } from "../estoque-etiqueta";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
@@ -204,7 +205,9 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   const espelho = ((await c.env.DB.prepare("SELECT ref, nome, inativo, cores, tamanhos, atualizado_em FROM erp_produtos WHERE upper(ref) GLOB 'ED[0-9]*' OR upper(ref) GLOB 'KT[0-9]*'").all<{ ref: string; nome: string | null; inativo: number | null; cores: string | null; tamanhos: string | null; atualizado_em: string | null }>().catch(() => ({ results: [] }))).results) || [];
   const cfgE = async (k: string) => (await c.env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
   const markupN = Number(await cfgE("catalogo_markup_norte_pct")) || 10, varejo = (await cfgE("catalogo_preco")) === "varejo";
+  const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
   for (const r of espelho) {
+    r.cores = JSON.stringify(cad.de(r.ref));
     const codn = semAcento(r.ref);
     if (vistos.has(codn)) continue;
     if (!casa(palavras, termoC, semAcento(r.nome) + " " + semAcento(r.cores), codn)) continue;
@@ -264,7 +267,7 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
     if (!e || Number(e.inativo)) return { erro: `O produto ${cod} não está ativo no cadastro do Syntech.` };
     const cfgE = async (k: string) => (await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
     const mk = Number(await cfgE("catalogo_markup_norte_pct")) || 10;
-    const m = espelhoOpcoes(e.cores, e.tamanhos, (await cfgE("catalogo_preco")) === "varejo", reg === "norte" ? 1 + mk / 100 : 1);
+    const m = espelhoOpcoes(JSON.stringify((await carregarCores(env)).de(cod)), e.tamanhos, (await cfgE("catalogo_preco")) === "varejo", reg === "norte" ? 1 + mk / 100 : 1);
     const t = m.tamanhos.find((x) => x.id === b.tamanho_id), cr = m.cores.find((x) => x.id === b.cor_id);
     if (!t || !cr) return { erro: "Esse tamanho ou cor não existe no cadastro do Syntech." };
     medida = t.medida; cor = cr.nome; preco = t.preco; nomeProd = String(e.nome || "");
@@ -282,14 +285,12 @@ async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: strin
   if (!(preco > 0)) return { erro: `O produto ${cod} (${medida}) está sem preço no catálogo.` };
   const row = await env.DB.prepare("SELECT nome, cores, tamanhos FROM erp_produtos WHERE ref=?").bind(cod).first<{ nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => null);
   if (!row) return { erro: `O produto ${cod} não foi encontrado no cadastro do Syntech.` };
-  let cores: { nome?: string; numero?: number }[] = [], tams: { tamanho?: string; medida?: string }[] = [];
-  try { const a = JSON.parse(row.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* sem cores */ }
+  let tams: { tamanho?: string; medida?: string }[] = [];
   try { const a = JSON.parse(row.tamanhos || "[]"); if (Array.isArray(a)) tams = a; } catch { /* sem tamanhos */ }
   const t = tams.find((x) => norm(x.medida) === norm(medida) || norm(x.tamanho) === norm(medida));
   let erpTam = t ? String(t.tamanho || t.medida || "").trim() : (tams[0] ? String(tams[0].tamanho || tams[0].medida || "").trim() : "");
   if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
-  const doProd = cores.find((x) => norm(x.nome) === norm(cor))?.numero;
-  const codCor = doProd != null ? Number(doProd) : await corNasPecas(env, cod, cor);
+  const codCor = (await carregarCores(env)).codigo(cod, cor);
   if (codCor == null) return { erro: `A cor "${cor}" do produto ${cod} não foi encontrada no Syntech.` };
   return { n: { ref: cod, produto: String(row.nome || nomeProd || cod).trim().slice(0, 120), cor, tamanho: medida, erp_tamanho: erpTam, cod_cor: codCor, qtd, valor_unit: preco, kit: separar({ ref: cod }, kits) ? 1 : 0 } };
 }

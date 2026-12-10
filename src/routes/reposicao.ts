@@ -26,7 +26,7 @@ import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas } from "../reposicao-etiqu
 import { saldoDoMonte } from "../estoque-etiqueta";
 import { consumoDosKits } from "../loja-estoque";
 import { flagLigado, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
-import { corNasPecas } from "../loja-estoque";
+import { carregarCores } from "../cores-kit";
 import { medidasPorCodigo, medidaDe, tituloKit, tituloKitSemReceita, tituloAvulso, tipoPeloCodigo } from "../nomes-produto";
 
 export const reposicao = new Hono<{ Bindings: Env }>();
@@ -89,6 +89,9 @@ reposicao.get("/catalogo", async (c) => {
   }
 
   const produtos: Prod[] = [];
+  const cad = await carregarCores(c.env); // regra única de cor: kit = o que todas as peças têm (src/cores-kit)
+  const temCor = (ref: string, nome: string) => cad.de(ref).some((x) => up(x.nome) === up(nome));
+  const pecaNaCor = (ref: string, nome: string) => !cad.de(ref).length || temCor(ref, nome);
 
   // Mapa de TODOS os produtos por ref (pra achar medida/preço das PEÇAS do kit).
   const prodByRef = new Map<string, { nome: string; cores: CorErp[]; tamanhos: TamErp[] }>();
@@ -175,8 +178,8 @@ reposicao.get("/catalogo", async (c) => {
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
-      kits.push({ sku, tipo: "kit", label, sub, ...tituloKit(prodByRef.get(up(sku))?.nome || "", pecas), codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
-      for (const p of pecas) if (p.tipo === "Capa") {
+      if (temCor(sku, cc.nome)) kits.push({ sku, tipo: "kit", label, sub, ...tituloKit(prodByRef.get(up(sku))?.nome || "", pecas), codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
+      for (const p of pecas) if (p.tipo === "Capa" && pecaNaCor(p.comp, cc.nome)) {
         if (capaAvulsaOff.has(soDig(p.medida))) continue;   // capa avulsa desligada por config (ex.: 55×35)
         const k = up(p.comp) + "|" + up(p.tam);
         if (!capas.has(k)) capas.set(k, { sku: p.comp, tipo: "avulso", label: `Capa ${p.medida}`, sub: "capa avulsa", ...tituloAvulso("Capa", p.medida), codigo: p.tam, preco: p.preco, saldo: saldoPeca(p.comp, cc.nome, p.tam, p.medida) });
@@ -191,7 +194,7 @@ reposicao.get("/catalogo", async (c) => {
     for (const compRef of refsPeca) {
       const tp = tipoPeca(compRef); const pr = prodByRef.get(compRef); if (!tp || !pr) continue;
       if (/^PESEIRA/i.test(pr.nome)) continue; // peseira KT não é estocada (só kit com peseira)
-      if (pr.cores.length && !pr.cores.some((x) => up(x.nome) === up(cc.nome))) continue; // a peça não existe nessa cor
+      if (!pecaNaCor(compRef, cc.nome)) continue; // a peça não existe nessa cor
       for (const t of pr.tamanhos) {
         const cod = String(t.tamanho || "").trim(); if (!cod) continue;
         const medida = medidaDaPeca(compRef, cod);
@@ -214,29 +217,14 @@ reposicao.get("/catalogo", async (c) => {
     const g2 = kitsPorModelo.get(mod) || { nome: "", skus: [], cores: new Map<string, { nome: string; numero: number | null }>() };
     if (!g2.nome || (mn && mn.length < g2.nome.length)) g2.nome = mn;
     g2.skus.push(ref);
-    for (const cc of parseJsonArr<CorErp>(p.cores)) { const n = String(cc.nome || "").trim(); if (n && !g2.cores.has(up(n))) g2.cores.set(up(n), { nome: n, numero: cc.numero != null ? Number(cc.numero) : null }); }
+    // o código pai só agrupa; as cores da linha vêm do kit e das peças (código pai primeiro só para manter a ordem)
+    for (const cc of [...parseJsonArr<CorErp>(p.cores), ...cad.de(ref), ...(recPorKit.get(ref) || []).flatMap((x) => cad.de(x.comp))]) { const n = String(cc.nome || "").trim(); if (n && !g2.cores.has(up(n))) g2.cores.set(up(n), { nome: n, numero: cc.numero != null ? Number(cc.numero) : null }); }
     kitsPorModelo.set(mod, g2);
   }
 
-  // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece: o pedido
-  // vai ao Syntech peça por peça. O kit só é oferecido na cor se TODAS as peças dele tiverem a cor;
-  // a capa avulsa, se a própria capa tiver. Cores registradas no kit continuam como antes.
-  const corDaPeca = (ref: string, nome: string) => (prodByRef.get(up(ref))?.cores || []).find((x) => up(x.nome) === nome);
   for (const [, grp] of kitsPorModelo) {
     const nomeModelo = grp.nome || "";
     const cores = [...grp.cores.values()].map((cc) => ({ ...cc, itens: itensDoModelo(grp.skus, cc) }));
-    const novas = new Map<string, { nome: string; numero: number | null }>();
-    for (const sku of grp.skus) for (const comp of recPorKit.get(sku) || []) {
-      for (const x of prodByRef.get(up(comp.comp))?.cores || []) {
-        const n = String(x.nome || "").trim();
-        if (n && !grp.cores.has(up(n)) && !novas.has(up(n))) novas.set(up(n), { nome: n, numero: x.numero != null ? Number(x.numero) : null });
-      }
-    }
-    for (const [chave, cc] of novas) {
-      const kitsOk = grp.skus.filter((sku) => (recPorKit.get(sku) || []).every((comp) => corDaPeca(comp.comp, chave)));
-      const capasOk = itensDoModelo(grp.skus, cc).filter((i) => i.tipo === "avulso" && corDaPeca(i.sku, chave));
-      cores.push({ ...cc, itens: [...itensDoModelo(kitsOk, cc).filter((i) => i.tipo === "kit"), ...capasOk] });
-    }
     const comItens = cores.filter((c) => c.itens.length);
     if (!comItens.length) continue;
     produtos.push({ ref: "PE-" + (grp.skus[0] || nomeModelo), nome: nomeModelo, tipo: "kit", categoria: "Pronta Entrega", cores: comItens });
@@ -262,7 +250,7 @@ reposicao.get("/catalogo", async (c) => {
     if (tipoPeca === "ALMOFADA" || /-A$/i.test(ref)) continue; // almofada NUNCA dá entrada (igual à Pronta Entrega): repõe só capa e peseira
     const modeloNome = (mk ? mk[1] : (mt ? mt[2] : nome)).trim().toUpperCase();
     const tams = parseJsonArr<TamErp>(p.tamanhos);
-    const cores = parseJsonArr<CorErp>(p.cores);
+    const cores = cad.de(ref);
     if (!tams.length || !cores.length) continue;
     const coresItens = cores.map((cc) => {
       const corNome = String(cc.nome || "").trim();
@@ -300,7 +288,7 @@ reposicao.get("/catalogo", async (c) => {
     const tipoP = mt ? mt[1].toUpperCase() : "";
     if (tipoP === "ALMOFADA") continue;
     const modeloNome = (mt ? mt[2] : nome).trim().toUpperCase();
-    const tams = parseJsonArr<TamErp>(p.tamanhos), cores = parseJsonArr<CorErp>(p.cores);
+    const tams = parseJsonArr<TamErp>(p.tamanhos), cores = cad.de(ref);
     if (!tams.length || !cores.length) continue;
     const coresItens = cores.map((cc) => {
       const corNome = String(cc.nome || "").trim();
@@ -458,6 +446,7 @@ reposicao.post("/criar", async (c) => {
   type Linha = { ref: string; nome: string; corNome: string; cod_cor: number | null; tamanho: string; erp_tamanho: string; qtd: number; valor_unit: number; kit: boolean };
   const linhas: Linha[] = [];
   const erros: string[] = [];
+  const cad = await carregarCores(c.env);
   for (const it of itensIn) {
     const ref = String(it.ref || "").trim();
     const qtd = Math.max(0, Math.trunc(Number(it.qtd) || 0));
@@ -468,11 +457,8 @@ reposicao.post("/criar", async (c) => {
     const isKit = ehKitPE(ref);
     const p = mapProd.get(ref);
     if (!p) { erros.push(`Produto ${ref} não está no catálogo do ERP.`); continue; }
-    // Cor → cod_cor
-    let cod_cor: number | null = null;
-    const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
-    if (cor && cor.numero != null) cod_cor = Number(cor.numero);
-    if (cod_cor == null && isKit) cod_cor = await corNasPecas(c.env, ref, corNome); // cor nova só nas peças do kit
+    // Cor → cod_cor (regra única: kit só nas cores que todas as peças têm)
+    const cod_cor = cad.codigo(ref, corNome);
     if (cod_cor == null) { erros.push(`Cor "${corNome || "(vazia)"}" do produto ${ref} não encontrada.`); continue; }
 
     if (isKit) {
