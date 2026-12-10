@@ -43,6 +43,8 @@ Produção no momento da pausa: `ee4fbe09`, chave `parcial_v2` desligada, nada d
 ## Correções publicadas durante a pausa
 | Data | PR | O que mudou | Incorporada na 478? |
 |---|---|---|---|
+| 10/12/2026 | 483 | Corte: romaneio e envio à Costura numa operação só (Enviar e Enviar parcial); migração 0300 | **Não.** Conflito em producao.ts, romaneios.ts e CorteNova.tsx. Teste: scripts/teste-corte-envio.mjs |
+| 10/12/2026 | 482 | Edição Limitada: lista em ordem alfabética pelo nome do modelo | Não. Entra ao incorporar a produção |
 | 10/12/2026 | 481 | Equipamento cadastrado continua conectado enquanto ligado | Sim, no código. A cópia de homologação ainda não foi atualizada |
 | 10/12/2026 | 482 | Edição Limitada em ordem alfabética | Sim, no código |
 | 10/12/2026 | 483 | Corte: romaneio e envio à Costura numa operação só (migração 0300) | Sim, adaptada: pedido no livro continua enviando pela aba Costureiras |
