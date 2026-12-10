@@ -66,6 +66,24 @@ for (const [tipo, ref] of [["kit", "KC9001-1"], ["avulso", "MC9002-2"]]) {
   ok((await chefe("POST", url, { status: "fazendo" })).s === 200, "depois de liberado, inicia");
 }
 
+console.log("\n== As outras formas de criar reposição também passam pelo PCP");
+const retida = (id) => { const l = db.prepare("SELECT bloqueado, setor FROM producao WHERE pedido_id=?").all(id); return l.length > 0 && l.every((x) => x.bloqueado === 1 && x.setor === "tecelagem") ? true : (console.log("      ", JSON.stringify(l)), false); };
+const novos = async (fn) => { const antes = new Set(db.prepare("SELECT id FROM pedidos").all().map((x) => x.id)); const r = await fn(); await quadro(); return { r, id: db.prepare("SELECT id FROM pedidos").all().find((x) => !antes.has(x.id))?.id }; };
+const op1 = await novos(() => chefe("POST", "/integracao/producao-op", { ref: "KC9101-1", cor: "AZUL", tipo: "kit", modelo: "T1", qtd: 5 }));
+ok(op1.id && retida(op1.id), "ordem de produção avulsa para estoque", op1.r);
+db.exec("INSERT OR REPLACE INTO config (chave,valor) VALUES ('estoque_sync_em', datetime('now'))");
+const op2 = await novos(() => chefe("POST", "/integracao/reposicao-aprovar", { itens: [{ ref: "KC9102-1", cor: "AZUL", tipo: "kit", modelo: "T2", qtd: 5 }] }));
+ok(op2.id && retida(op2.id), "reposição aprovada pela sugestão", op2.r);
+db.exec("INSERT INTO produtos (id,nome,ref,cor,tamanho) VALUES ('prodT','T3','KC9103-1','AZUL','')");
+db.exec("INSERT INTO reposicao_alertas (id,produto_id,qtd_sugerida,estoque_no_alerta,estoque_min,status) VALUES ('al1','prodT',5,0,1,'pendente')");
+const op3 = await novos(() => chefe("POST", "/produtos/reposicao/al1/aprovar", {}));
+ok(op3.id && retida(op3.id), "alerta da tela de Produtos sem pedido montado", op3.r);
+db.exec("INSERT INTO pedidos (id,numero_erp,cliente_nome,tipo,reposicao,data_pedido,status,bloqueado) VALUES ('pedA','REP-A','REPOSIÇÃO INTERNA','auto',1,date('now'),'aguardando_aprovacao',0)");
+db.exec("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,qtd,parte,kit,valor_unit) VALUES ('itA','pedA','T4','KC9104-1','AZUL',5,'kit',1,0)");
+db.exec("INSERT INTO reposicao_alertas (id,produto_id,qtd_sugerida,estoque_no_alerta,estoque_min,status,pedido_id) VALUES ('al2','prodT',5,0,1,'pendente','pedA')");
+await chefe("POST", "/produtos/reposicao/al2/aprovar", {}); await quadro();
+ok(retida("pedA"), "alerta da tela de Produtos com pedido já montado");
+
 console.log("\n== Estoque pronto segue como era");
 const pronto = await nova("pronto", "kit", "KC9003-1").catch((e) => ({ erro: e.message }));
 if (pronto.erro) ok(false, "lança estoque pronto", pronto.erro);
