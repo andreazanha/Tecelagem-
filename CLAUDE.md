@@ -305,6 +305,7 @@ binding `BUCKET`) · **React + Vite** SPA (`web/`). Detalhes: `README.md` e `doc
 npm run db:migrate:local            # banco D1 local
 npm run dev                         # Worker em http://localhost:8787  (admin/admin)
 npm run dev:web                     # frontend com hot-reload (outro terminal)
+node scripts/dev-teste.mjs          # TESTE ISOLADO desta pasta (porta e banco próprios; use este, nunca a porta de outra sessão)
 ```
 > Obs.: este ambiente de nuvem **não tem rota de rede pra abrir as lojas** (`pedidos.`/`vendas.`),
 > então não dá pra abrir o site publicado por aqui — confira pelo **arquivo gerado** e pelo **deploy

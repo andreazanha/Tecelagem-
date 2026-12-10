@@ -442,6 +442,11 @@ export interface CardProducao {
   parcial_setores?: { setor: string; pecas: number }[]; // onde está o restante
   fatia?: string; // remessa que chegou antes: setor dela (a parte vem como "<parte>@<setor>")
   fatia_aguarda_restante?: number; // 1 = neste setor a remessa espera o restante do pedido
+  // Costura/Revisão: a linha é um ROMANEIO (retorno e revisão independentes)
+  rom_id?: string;
+  rom_numero?: string;
+  rom_partes?: string[];
+  costureira?: string | null;
   // LINHA ÚNICA no Corte: lote que chegou depois da remessa já cortada vem ANEXADO à linha principal (não é mais linha separada).
   espera_pecas?: number; // peças que ainda não foram cortadas (chegaram depois)
   espera_status?: string; // "aguardando" | "fazendo"

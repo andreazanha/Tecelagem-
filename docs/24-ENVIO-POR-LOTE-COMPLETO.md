@@ -36,8 +36,20 @@ A produção parcial (PR 478, `parcial_v2` desligada) foi adaptada a esta regra 
   travavam uma à outra.
 - A Expedição continua bloqueada até reunir tudo. A Pronta Entrega segue separada, como antes. As opções de administrador
   da Expedição não mudaram.
-- **Limite conhecido:** a **mesma** parte dividida entre duas costureiras aparece na Costura como **uma linha**, que só
-  finaliza inteira. A Revisão só recebe quando as duas devolverem. Não há tela para finalizar uma costureira de cada vez.
+
+## Retorno e revisão por romaneio (10/12/2026, regra do André)
+- Cada romaneio de costura é uma linha própria na Costura e na Revisão, mesmo com várias costureiras na mesma parte.
+- **Finalizar** na Costura (ou marcar o retorno em Romaneios / leitor de QR) é o retorno daquele romaneio: só os lotes dele
+  vão para a Revisão. O retorno libera o pagamento dele, como já acontecia ao marcar o retorno.
+- A revisão (revisora, início, defeito, revisado) fica no próprio romaneio (migração 0305). Nada de tabela paralela.
+- O pedido só segue para a Expedição quando todas as peças voltaram e todos os romaneios foram revisados.
+- Desfazer o retorno só vale enquanto a revisão daquele romaneio não começou.
+- Romaneio antigo (sem lotes gravados) continua como cartão inteiro, sem mudança.
+- Código: src/romaneio-retorno.ts. Testes: casos 20 e 21 de scripts/teste-corte-envio.mjs.
+
+## Teste isolado por sessão
+node scripts/dev-teste.mjs (--limpo zera) sobe porta e banco próprios desta pasta (.wrangler/teste), usuário admin/admin.
+Os testes de servidor leem o endereço sozinhos; os pacotes dos testes ficam em .wrangler/ da própria pasta.
 
 ## Pendências de teste
 - **Impressão física do romaneio:** não testada (sem acesso à impressora). Testar à parte: imprimir um romaneio de envio

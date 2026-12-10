@@ -244,7 +244,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
       cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}</span></span></td>,
-      tipo: <td><span className="tnv-parte">{CAT_NOME[cat]}{cat === "ped" ? " · " + parte : ""}</span></td>,
+      tipo: <td><span className="tnv-parte" title={c.rom_id ? `Romaneio ${c.rom_numero} · costureira ${c.costureira || "—"}` : undefined}>{CAT_NOME[cat]}{cat === "ped" ? " · " + (c.rom_partes && c.rom_partes.length > 1 ? "Parte 1 e 2" : parte) : ""}{c.rom_id ? <span style={{ display: "block", fontSize: 11, color: "var(--ds-muted)" }}>{c.costureira || "sem costureira"} · {c.rom_numero}</span> : null}</span></td>,
       revisora: <td><span className="tnv-parte">{sitDe(c) === "agu" ? "—" : rev || "A distribuir"}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
@@ -451,6 +451,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span></div>
               <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
               <div className="f"><span className="k">Tipo:</span><span className="v">{CAT_NOME[catDe(card)]}{basePart(card.parte) === "parte-unica" ? " · Única · Galga " + galgaDe(card) : basePart(card.parte) === "parte-2" ? " · Parte 2" : basePart(card.parte) === "parte-1" ? " · Parte 1" : ""}</span></div>
+              {card.rom_id && <div className="f"><span className="k">Romaneio:</span><span className="v tnv-num">{card.rom_numero} · costureira {card.costureira || "—"}</span></div>}
               <div className="f"><span className="k">Revisora:</span><span className="v">{rev || "A distribuir"}</span></div>
               <div className="f"><span className="k">Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>
               <div className="f"><span className="k">Peças:</span><span className="v tnv-num">{pad2(card.pecas)}</span></div>

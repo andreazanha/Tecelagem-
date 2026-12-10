@@ -1,15 +1,18 @@
+import { existsSync, readFileSync } from "node:fs";
 // Testa o servidor num banco LOCAL (wrangler dev) — nunca em produção.
 //   BASE=http://localhost:8787 node scripts/teste-syntech-servidor.mjs   (banco local; INTEGRACAO_TOKEN=teste-local)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-const BASE = process.env.BASE || "http://localhost:8787";
+const BASE = process.env.BASE || (existsSync(".wrangler/teste/base.txt") ? readFileSync(".wrangler/teste/base.txt", "utf8").trim() : "http://localhost:8787");
 if (!/localhost|127\.0\.0\.1/.test(BASE)) throw new Error("este teste só roda em ambiente local");
+// Mesmo banco do servidor de teste desta pasta (scripts/dev-teste.mjs).
+const BANCO = existsSync(".wrangler/teste/base.txt") ? ["-c", "wrangler.teste.jsonc", "--persist-to", ".wrangler/teste"] : [];
 const sql = (comando) => {
   fs.writeFileSync(".teste.sql", comando);
-  const s = execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--json", "--file", ".teste.sql"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const s = execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", ...BANCO, "--json", "--file", ".teste.sql"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   return JSON.parse(s.slice(s.indexOf("["))).flatMap((x) => x.results || []);
 };
-const um = (q) => { const s = execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", "--json", "--command", q], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); return JSON.parse(s.slice(s.indexOf("[")))[0].results; };
+const um = (q) => { const s = execFileSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", "d1", "execute", "DB", "--local", ...BANCO, "--json", "--command", q], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); return JSON.parse(s.slice(s.indexOf("[")))[0].results; };
 const api = async (rota, corpo) => {
   const r = await fetch(BASE + "/api/integracao/" + rota, { method: corpo ? "POST" : "GET", headers: { "Content-Type": "application/json", "X-Integracao-Token": "teste-local" }, body: corpo && JSON.stringify(corpo) });
   return r.json();

@@ -134,7 +134,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 
   const hoje = new Date().toISOString().slice(0, 10);
   const key = (c: CardProducao) => c.pedido_id + c.parte;
-  const romDe = (c: CardProducao) => roms.get(c.pedido_id) || null;
+  const romDe = (c: CardProducao) => roms.get(c.rom_id || c.pedido_id) || null;
   const retornoDe = (c: CardProducao) => (romDe(c)?.data_retorno || "").slice(0, 10) || null;
   const ehAtrasado = (c: CardProducao) => { const r = retornoDe(c); return !!r && r < hoje; };
   const ehHoje = (c: CardProducao) => retornoDe(c) === hoje;

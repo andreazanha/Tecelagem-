@@ -6,7 +6,8 @@ import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, ger
 import { pixPayload } from "../pix";
 import { linhasForaDoSetor, origensDosLotes } from "./producao";
 import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -335,6 +336,19 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   const b = await c.req.json<{ retornou?: boolean; usuario?: string }>().catch(() => ({}) as { retornou?: boolean; usuario?: string });
   const v = b.retornou ? 1 : 0;
   const quem = (b.usuario || "").trim() || null;
+  // COSTURA: o retorno é do romaneio — só os lotes dele vão para a Revisão (src/romaneio-retorno.ts).
+  if (tipo === "costura") {
+    const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.finalizar", "producao.voltar"]); if ("erro" in g) return g.erro;
+    try {
+      if (b.retornou) await retornarRomaneio(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+      else await desfazerRetorno(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+    } catch (e) {
+      if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409);
+      throw e;
+    }
+    const f = await c.env.DB.prepare("SELECT numero, cliente, costureira AS pessoa FROM romaneios_costura WHERE pedido_id = ?").bind(id).first<{ numero: string; cliente: string; pessoa: string }>();
+    return c.json({ ok: true, retornou: !!v, tipo, numero: f?.numero, cliente: f?.cliente, pessoa: f?.pessoa });
+  }
   // Ao marcar retorno guarda QUEM e a DATA/HORA; ao desmarcar, limpa os dois.
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)}

@@ -11,7 +11,12 @@ import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } 
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 
+import { ErroRomaneio, concluirRevisao, desfazerRetorno, faltaParaExpedir, idDoRomaneio, linhasPorRomaneio, lotesDoPedido, marcarRetornados, marcarRevisao, pedidoDoId, retornarRomaneio } from "../romaneio-retorno";
+
 export const producao = new Hono<{ Bindings: Env }>();
+// "parte-unica@rom2" → linha de UM romaneio (Costura/Revisão).
+const romDaParte = (p: string): number => Number(/@rom(\d+)$/.exec(p)?.[1] || 0);
+const erroRomaneio = (c: Context, e: unknown) => { if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; };
 
 // ── RELATÓRIO DETALHADO de produção (livro-razão) ──────────────────────────────────
 // Cada ação registrada em producao_eventos, com quem fez (agente), tempo da fase e as
@@ -556,9 +561,12 @@ producao.get("/", async (c) => {
     const comProd = new Set((prod || []).map((r) => r.pedido_id));
     for (const x of enriquecido) (x as Record<string, unknown>).tem_producao = comProd.has(x.pedido_id) ? 1 : 0;
   }
-  const temFatia = (enriquecido as unknown as Record<string, unknown>[]).some((x) => x.fatia);
-  marcarParteDasFatias(enriquecido as unknown as Record<string, unknown>[]);
-  return c.json(temFatia ? ordenarQuadro(enriquecido as unknown as Record<string, unknown>[]) : enriquecido);
+  let linhas = enriquecido as unknown as Record<string, unknown>[];
+  // Costura e Revisão: cada romaneio é uma linha, com retorno e revisão próprios.
+  if (setor === "costura" || setor === "revisao") linhas = await linhasPorRomaneio(c.env, setor, linhas);
+  const reordenar = linhas.some((x) => x.fatia || x.rom_id);
+  marcarParteDasFatias(linhas);
+  return c.json(reordenar ? ordenarQuadro(linhas) : linhas);
 });
 
 // Números de WhatsApp do aviso de urgência do Corte (setor do corte + gerente).
@@ -676,6 +684,15 @@ producao.get("/:pedido_id/:parte", async (c) => {
       extra.pecas = linha.pecas;
       if (fatia) Object.assign(extra, { status: linha.status, iniciado_em: linha.iniciado_em, finalizado_em: linha.finalizado_em, operador: linha.operador, fatia, parte: parte + "@" + fatia });
     }
+  }
+  const nRom = romDaParte(decodeURIComponent(c.req.param("parte")));
+  if (nRom) {
+    const romId = idDoRomaneio(pedido_id, nRom);
+    const d = await lotesDoPedido(c.env, pedido_id);
+    const meus = d.lotes.filter((l) => l.rom_id === romId && l.parte === parte);
+    const chaves = new Set(meus.map((l) => l.chave));
+    blocosResp = (blocosResp as { sizes: { chave: string }[] }[]).map((bl) => ({ ...bl, sizes: bl.sizes.filter((s) => chaves.has(s.chave)) })).filter((bl) => bl.sizes.length);
+    Object.assign(extra, { pecas: meus.reduce((t, l) => t + l.qtd, 0), parte: parte + "@rom" + nRom, rom_id: romId, rom_numero: d.roms.get(romId)?.numero, parcial: 0, parcial_setores: [], localizacoes: undefined });
   }
   return c.json({ ...card, ...extra, blocos: blocosResp });
 });
@@ -842,6 +859,7 @@ function proxSetorProd(s: string): string | null {
 // "parte-unica@passadoria" → { parte: "parte-unica", fatia: "passadoria" }. Sem "@" → fatia null.
 // "parte-unica@corte~e" = LOTE EM ESPERA do Corte (parte nova que chegou com a anterior já cortada).
 function separarFatia(p: string): { parte: string; fatia: string | null; espera: boolean } {
+  p = p.replace(/@rom\d+$/, ""); // linha de romaneio → a parte real
   const i = p.lastIndexOf("@");
   if (i < 0) return { parte: p, fatia: null, espera: false };
   let s = p.slice(i + 1);
@@ -919,7 +937,7 @@ async function copiarFichaParaMestre(env: Env, pedido_id: string, parte: string,
 }
 // Mantém o mestre coerente com a ficha: mora no setor mais atrás que ainda tem peças, com o
 // TOTAL de peças. Se mudou de setor, assume status/cronômetro da linha desse setor.
-async function ressincronizarMestre(env: Env, pedido_id: string, parte: string): Promise<void> {
+export async function ressincronizarMestre(env: Env, pedido_id: string, parte: string): Promise<void> {
   const ficha = (await lerFicha(env, pedido_id, parte)).filter((x) => Number(x.pecas) > 0)
     .sort((a, b) => CHAIN_PROD.indexOf(a.setor) - CHAIN_PROD.indexOf(b.setor));
   if (!ficha.length) return;
@@ -930,7 +948,7 @@ async function ressincronizarMestre(env: Env, pedido_id: string, parte: string):
 }
 // O MESTRE mudou de setor pelo envio normal (Enviar/Voltar/Devolver). Leva as peças dele na
 // ficha; se no destino já havia uma fatia, SOMA (linha única) e o mestre assume o andamento dela.
-async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: string, de: string, para: string): Promise<void> {
+export async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: string, de: string, para: string): Promise<void> {
   const ficha = await lerFicha(env, pedido_id, parte);
   if (!ficha.length) return; // pedido nunca usou o parcial → nada a fazer
   const rDe = ficha.find((x) => x.setor === de);
@@ -1181,6 +1199,33 @@ async function acaoNaFatia(
   }
   return c.json({ error: "acao_nao_suportada", msg: "Essa ação ainda não vale para remessa parcial." }, 409);
 }
+// AÇÃO na linha de UM ROMANEIO: Finalizar costura (retorno), Revisar, Defeito, Enviar e os "desfazer" deles.
+// As permissões são as mesmas dos botões do cartão.
+async function acaoNoRomaneio(c: Context<{ Bindings: Env }>, romId: string, b: { status?: string; setor?: string; operador?: string; agente?: string }): Promise<Response> {
+  const destino = (b.setor || "").trim();
+  const status = String(b.status || "aguardando");
+  const g = destino
+    ? await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"])
+    : await exigirAlgumaFuncao(c, status === "defeito" ? ["producao.defeito"] : status === "fazendo" ? ["producao.iniciar"] : ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito"]);
+  if ("erro" in g) return g.erro;
+  const quem = { id: g.u.id, nome: (b.agente || "").trim() || g.u.nome };
+  const revisora = (b.operador || "").trim() || null;
+  try {
+    const d = await lotesDoPedido(c.env, pedidoDoId(romId));
+    const onde = new Set(d.lotes.filter((l) => l.rom_id === romId).map((l) => l.setor));
+    if (destino === "expedicao") return c.json({ ok: true, ...(await concluirRevisao(c.env, romId, revisora, quem.nome)) });
+    if (destino === "revisao" && onde.has("costura")) { await retornarRomaneio(c.env, romId, quem); return c.json({ ok: true }); }
+    if (destino === "costura" && onde.has("revisao")) { await desfazerRetorno(c.env, romId, quem); return c.json({ ok: true }); }
+    if (!onde.has("revisao")) {
+      // desfazer o envio à Expedição: as peças voltam pelo cartão; aqui só a situação do romaneio
+      if (destino === "revisao") { await c.env.DB.prepare("UPDATE romaneios_costura SET rev_status=? WHERE pedido_id=?").bind(status === "fazendo" ? "revisando" : "a_revisar", romId).run(); return c.json({ ok: true }); }
+      if (!destino && onde.has("costura")) return c.json({ ok: true }); // na Costura não há o que iniciar: o romaneio já está costurando
+    }
+    await marcarRevisao(c.env, romId, status === "fazendo" ? "revisando" : status === "defeito" ? "defeito" : status === "pronto" ? "revisada" : "a_revisar", revisora, quem.nome);
+    return c.json({ ok: true });
+  } catch (e) { return erroRomaneio(c, e); }
+}
+
 // AÇÃO no LOTE EM ESPERA (parte nova que chegou ao Corte com a anterior já cortada): Cortar → fazendo;
 // Finalizar → SOMA na remessa já cortada e a linha some; desfazer volta p/ "a cortar". Nunca mexe na remessa cortada.
 async function acaoNaEspera(
@@ -1237,6 +1282,7 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
   const u = g.u;
   const pedido_id = c.req.param("pedido_id");
+  if (romDaParte(decodeURIComponent(c.req.param("parte")))) return c.json({ error: "fatia", msg: "Esta linha é um romaneio: ele segue inteiro pelo botão da própria linha." }, 409);
   const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (sep.fatia) return c.json({ error: "fatia", msg: "Esta linha já é uma remessa parcial: envie ela inteira pelo botão Enviar." }, 409);
   const parte = sep.parte;
@@ -1402,6 +1448,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const b = await c.req
     .json<{ status?: string; setor?: string; maquina?: string; operador?: string; agente?: string }>()
     .catch(() => ({}) as { status?: string; setor?: string; maquina?: string; operador?: string; agente?: string });
+  const nRom = romDaParte(decodeURIComponent(c.req.param("parte")));
+  if (nRom) return acaoNoRomaneio(c, idDoRomaneio(pedido_id, nRom), b);
   // Remessa parcial (cor que chegou antes, "<parte>@<setor>"): a ação mexe SÓ nela.
   if (sep.fatia) return sep.espera ? acaoNaEspera(c, pedido_id, parte, sep.fatia, b) : acaoNaFatia(c, pedido_id, parte, sep.fatia, b);
   // Trava do PCP: cadeado é POR PARTE (card). A parte bloqueada não anda na produção
@@ -1453,6 +1501,10 @@ producao.post("/:pedido_id/:parte", async (c) => {
         return idx < iRev || (s.setor === "revisao" && s.status !== "pronto"); // ainda não revisada
       });
       // Pedido em mais de uma parte: a própria parte também precisa ter sido revisada antes de seguir.
+      // Romaneio desta parte ainda sem revisão: o cartão inteiro não passa por cima dele.
+      const romPendente = (await faltaParaExpedir(c.env, pedido_id, opX)).filter((x) => x.startsWith("o romaneio"));
+      if (setorAntes === "revisao" && romPendente.length && trava?.status !== "fazendo")
+        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${romPendente.join(", ")}.` }, 409);
       const temIrma = (irmas || []).some((s) => ehProducao(s.parte.split("#")[0]) && (s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "") === opX);
       if (temIrma && setorAntes === "revisao" && trava?.status !== "fazendo" && trava?.status !== "pronto")
         return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${rotulo(parte)}.` }, 409);
@@ -1561,6 +1613,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const setorDepois = b.setor ? b.setor.trim() : setorAntes;
   if (setorDepois !== setorAntes) await sincronizarFichaAposMover(c.env, pedido_id, parte, setorAntes, setorDepois);
   else await espelharMestreNaFicha(c.env, pedido_id, parte);
+
+  if (b.setor?.trim() === "revisao" && setorAntes === "costura") await marcarRetornados(c.env, pedido_id, (b.agente || "").trim() || null);
 
   // As partes que esperavam revisadas vão junto: o pedido chega reunido à Expedição.
   for (const outra of juntar) {

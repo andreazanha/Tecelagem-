@@ -1,6 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
 // Teste do login por equipamento contra o sistema rodando NESTE computador (banco local de teste).
 // 1) npm run db:migrate:local   2) npx wrangler dev   3) node scripts/teste-acesso.mjs
-const BASE = process.env.BASE || "http://localhost:8787";
+const BASE = process.env.BASE || (existsSync(".wrangler/teste/base.txt") ? readFileSync(".wrangler/teste/base.txt", "utf8").trim() : "http://localhost:8787");
 let falhas = 0;
 const ok = (c, n) => { console.log((c ? "OK   " : "FALHA") + " - " + n); if (!c) falhas++; };
 
