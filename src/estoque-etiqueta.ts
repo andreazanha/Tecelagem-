@@ -2,6 +2,7 @@
 // MESMO produto, cor e tamanho (qualquer uma delas). Cada etiqueta sai uma vez só. Kit montado nunca é desmanchado:
 // na Expedição bipam-se as peças dele; a peça avulsa leva a MESMA etiqueta da entrada até a expedição.
 // Nada aqui escreve no Syntech.
+import { medidaNoCadastro } from "./medida-cadastro";
 import type { Env } from "./index";
 import { consumoDosKits } from "./loja-estoque";
 import { numeroEtiqueta, codigoEtiqueta } from "./reposicao-etiquetas";
@@ -61,11 +62,6 @@ export async function saldoDoMonte(env: Env, kits: Kits, r: { sku: string; cor: 
   return { entradas: todos.filter((x) => x.entrou && !x.substituta).length, saidas: sairam };
 }
 
-async function medidaDoCodigo(env: Env, ref: string, codigo: string): Promise<string> {
-  const p = await env.DB.prepare("SELECT tamanhos FROM erp_produtos WHERE upper(ref)=upper(?) LIMIT 1").bind(ref).first<{ tamanhos: string | null }>();
-  try { const t = (JSON.parse(p?.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => texto(x.tamanho) === texto(codigo)); return String(t?.medida || codigo); } catch { return codigo; }
-}
-
 /** A etiqueta serve para esta unidade? Mesmo produto (ou as mesmas peças), mesma cor e mesmo tamanho. */
 async function serve(env: Env, kits: Kits, r: Rotulo, u: Unidade): Promise<boolean> {
   if (texto(r.cor) !== texto(u.cor)) return false;
@@ -75,7 +71,7 @@ async function serve(env: Env, kits: Kits, r: Rotulo, u: Unidade): Promise<boole
   if (refFisica(r.sku) !== refFisica(u.ref)) return false;
   const pedido = digitos(u.tamanho);
   if (!pedido || !r.tamanho) return true;
-  return pedido === digitos(await medidaDoCodigo(env, r.sku, r.tamanho)) || pedido === digitos(r.tamanho);
+  return pedido === digitos(await medidaNoCadastro(env, r.sku, r.tamanho)) || pedido === digitos(r.tamanho);
 }
 
 const descreve = (r: { modelo: string; sku: string; cor: string; tamanho: string; tipo: string }) =>

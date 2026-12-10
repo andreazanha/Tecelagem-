@@ -64,7 +64,7 @@ export function EstoqueScan() {
       }
       setFeito(`${tipo === "entrada" ? "Entrada" : "Saída"} de ${nf(q)} ${unidadeLabel} registrada.`);
       setQtd(""); setMotivo("");
-    } catch { dialog.alerta("Não consegui registrar. Tente de novo."); }
+    } catch (e) { const m = (e as Error)?.message || ""; dialog.alerta(m.startsWith("Nada foi") ? m : "Não consegui registrar. Tente de novo."); }
     finally { setSalvando(false); }
   }
 

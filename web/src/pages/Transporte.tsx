@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, type CardExpedicao } from "../api";
 import { dialog } from "../ds/dialog";
 import { brLong, opCodigo, tipoDe, parseVolumes, totalPeso, TRANSPORTADORAS, transpNome, slugTransp } from "../expedicaoUtil";
@@ -64,6 +64,13 @@ export function Transporte() {
   const selecionados = linhas.filter((c) => sel.has(c.pedido_id));
   const totPecas = linhas.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
   const totPecasSel = selecionados.reduce((s, c) => s + (Number(c.pecas) || 0), 0);
+  // A lista de transportadoras abre para o lado que tem espaço: nas primeiras linhas, para cima ela ficava atrás do cabeçalho.
+  const [posMenu, setPosMenu] = useState<CSSProperties>({});
+  const abrirMenu = (id: string, botao: HTMLElement) => {
+    const r = botao.getBoundingClientRect(), cabeEmBaixo = window.innerHeight - r.bottom > r.top;
+    setPosMenu({ position: "fixed", right: window.innerWidth - r.right, ...(cabeEmBaixo ? { top: r.bottom + 4, bottom: "auto" } : { bottom: window.innerHeight - r.top + 4 }), maxHeight: Math.max(r.top, window.innerHeight - r.bottom) - 8, overflowY: "auto" });
+    setMenu(menu === id ? null : id);
+  };
   const trocarAba = (a: Aba) => { setAba(a); setSel(new Set()); setMenu(null); };
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.has(c.pedido_id));
@@ -86,7 +93,7 @@ export function Transporte() {
   }
 
   const menuTransp = (lista: CardExpedicao[]) => (
-    <div className="tnv-menu-up" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="tnv-menu-up" style={posMenu} onMouseDown={(e) => e.stopPropagation()}>
       {TRANSPORTADORAS.map((tr) => <button key={tr.slug} onClick={() => atribuir(lista, tr.slug)}>{tr.nome}</button>)}
     </div>
   );
@@ -158,7 +165,7 @@ export function Transporte() {
                       <td className="c" onClick={(e) => e.stopPropagation()}>
                         {!c.transportadora ? (
                           <span className="tnv-rel" style={{ display: "inline-block" }}>
-                            <button className="tnv-ab pri sm" disabled={ocupado} onClick={() => setMenu(menu === c.pedido_id ? null : c.pedido_id)}><IcoSend />Enviar ▾</button>
+                            <button className="tnv-ab pri sm" disabled={ocupado} onClick={(e) => abrirMenu(c.pedido_id, e.currentTarget)}><IcoSend />Enviar ▾</button>
                             {menu === c.pedido_id && menuTransp([c])}
                           </span>
                         ) : aba === "historico" ? <span style={{ color: "var(--faint)" }}>—</span>
@@ -182,7 +189,7 @@ export function Transporte() {
         <button className="tnv-ab sec sm" disabled={selecionados.length === 0} onClick={() => setSel(new Set())}>Limpar seleção</button>
         {aba === "aguardando" && (
           <span className="tnv-rel" style={{ display: "inline-block" }} onMouseDown={(e) => e.stopPropagation()}>
-            <button className="tnv-ab pri sm" disabled={selecionados.length === 0 || ocupado} onClick={() => setMenu(menu === "lote" ? null : "lote")}><IcoSend />Enviar selecionados para ▾</button>
+            <button className="tnv-ab pri sm" disabled={selecionados.length === 0 || ocupado} onClick={(e) => abrirMenu("lote", e.currentTarget)}><IcoSend />Enviar selecionados para ▾</button>
             {menu === "lote" && menuTransp(selecionados)}
           </span>
         )}

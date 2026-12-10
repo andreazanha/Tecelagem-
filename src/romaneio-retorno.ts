@@ -86,7 +86,7 @@ export async function linhasPorRomaneio(env: Env, setor: string, cards: Record<s
         continue;
       }
       const revisao = setor === "revisao";
-      const status = revisao ? STATUS_REVISAO[r.rev_status || ""] || String(c.status) : "fazendo";
+      const status = revisao ? STATUS_REVISAO[r.rev_status || ""] || String(c.status) : r.rev_status === "defeito" ? "defeito" : "fazendo";
       linhas.set(r.id, {
         ...c, parte: `${parte}@rom${numeroDoId(r.id)}`, fatia: undefined, fatia_aguarda_restante: 0,
         pecas: l.qtd, status, rom_id: r.id, rom_numero: r.numero, rom_partes: [parte], costureira: r.costureira,
@@ -215,6 +215,29 @@ export async function desfazerRetorno(env: Env, romId: string, quem: Quem): Prom
   ]));
   await acertarCostureiras(env, pedido_id, partes);
   await acertarStatusRevisao(env, pedido_id);
+}
+
+// Defeito na Revisão: as peças DESTE romaneio voltam para a mesma costureira. O serviço deixa de contar como devolvido
+// (sai do pagamento) até ela devolver de novo; é o mesmo registro, então nunca é pago duas vezes.
+export async function devolverRomaneioComDefeito(env: Env, romId: string, quem: Quem): Promise<void> {
+  const pedido_id = pedidoDoId(romId);
+  const d = await lotesDoPedido(env, pedido_id);
+  const r = d.roms.get(romId);
+  if (!r) throw new ErroRomaneio("nao_encontrado", "Romaneio não encontrado.", 404);
+  const lotes = d.lotes.filter((l) => l.rom_id === romId && l.setor === "revisao");
+  if (!lotes.length) throw new ErroRomaneio("fora_da_revisao", "As peças deste romaneio não estão na Revisão. Atualize a tela.");
+  await conferirPcp(env, pedido_id, [...new Set(lotes.map((l) => l.parte))]);
+  const marca = env.DB.prepare(
+    "UPDATE romaneios_costura SET retornou=0, data_retorno_real=NULL, retorno_em=NULL, retorno_por=NULL, rev_status='defeito', rev_fim=NULL, updated_at=datetime('now') WHERE pedido_id=?"
+  ).bind(romId);
+  const partes = await mover(env, pedido_id, lotes, "revisao", "costura", quem, [marca]);
+  await env.DB.batch(partes.flatMap((p) => [
+    env.DB.prepare("UPDATE producao_pecas SET status='fazendo', iniciado_em=COALESCE(iniciado_em, datetime('now')) WHERE pedido_id=? AND parte=? AND setor='costura'").bind(pedido_id, p),
+    env.DB.prepare("UPDATE producao SET status='fazendo' WHERE pedido_id=? AND parte=? AND setor='costura'").bind(pedido_id, p),
+  ]));
+  await acertarCostureiras(env, pedido_id, partes);
+  await acertarStatusRevisao(env, pedido_id);
+  for (const parte of partes) await evento(env, pedido_id, parte, "costura", "defeito", r.costureira, quem.nome);
 }
 
 // Revisão de UM romaneio: começar, marcar defeito ou voltar para "a revisar". Não mexe nos outros.

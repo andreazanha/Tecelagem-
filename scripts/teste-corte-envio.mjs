@@ -338,7 +338,7 @@ console.log("\n20) Revisão: partes revisadas separadamente; Expedição só com
   const manda = (n) => c.chamar("POST", "/producao/P/parte-" + n, { setor: "expedicao", status: "aguardando" });
   const parte = (n) => c.todos("SELECT setor,status FROM producao WHERE parte='parte-" + n + "'")[0];
   let r = await manda(1);
-  ok(r.s === 200 && /Parte 2/.test(r.j.aguardando || "") && parte(1).setor === "revisao" && parte(1).status === "pronto", "Parte 1 revisada espera na Revisão", [r.j, parte(1)]);
+  ok(r.s === 409 && /Parte 2/.test(r.j.aguardando || "") && parte(1).setor === "revisao" && parte(1).status === "pronto", "Parte 1 revisada espera na Revisão", [r.j, parte(1)]);
   r = await manda(1);
   ok(r.s === 409 && parte(1).setor === "revisao", "insistir não manda para a Expedição", r.j);
   await c.chamar("POST", "/producao/P/parte-2", { setor: "revisao", status: "aguardando" });
@@ -352,7 +352,7 @@ console.log("\n20) Revisão: partes revisadas separadamente; Expedição só com
   const c = await cenario({ 1: ["revisao", "fazendo"], 2: ["revisao", "fazendo"] });
   const manda = (n) => c.chamar("POST", "/producao/P/parte-" + n, { setor: "expedicao", status: "aguardando" });
   const a = await manda(1), b = await manda(2);
-  ok(a.s === 200 && b.s === 200 && c.todos("SELECT 1 FROM producao WHERE setor='expedicao'").length === 2, "as duas já na Revisão não travam uma à outra", [a.j, b.j]);
+  ok(a.s === 409 && b.s === 200 && c.todos("SELECT 1 FROM producao WHERE setor='expedicao'").length === 2, "as duas já na Revisão não travam uma à outra", [a.j, b.j]);
 }
 
 console.log("\n21) Várias costureiras: retorno e revisão independentes por romaneio");
@@ -431,6 +431,35 @@ console.log("\n21) Várias costureiras: retorno e revisão independentes por rom
   const antes = JSON.stringify(c.todos("SELECT * FROM producao_pecas"));
   r = await c.chamar("POST", "/romaneios/emitido/costura/P~2/retorno", { retornou: true });
   ok(r.s === 200 && JSON.stringify(c.todos("SELECT * FROM producao_pecas")) === antes, "romaneio antigo (sem lotes) só registra o retorno", r.j);
+}
+
+console.log("\n22) Defeito na Revisão volta à MESMA costureira, no MESMO romaneio, sem pagar duas vezes");
+{
+  const c = await cenario();
+  await c.enviar("Ana", await c.itens(["ALFA", "Almofada", 20], ["ALFA", "Peseira", 10]));
+  await c.enviar("Bia", await c.itens(["BETA", "Almofada", 25], ["BETA", "Peseira", 15]));
+  const rom = (id) => c.todos("SELECT costureira,retornou,rev_status FROM romaneios_costura WHERE pedido_id='" + id + "'")[0];
+  const acao = (parte, corpo) => c.chamar("POST", "/producao/P/" + encodeURIComponent(parte), corpo);
+  const noSetor = () => c.todos("SELECT setor, SUM(pecas) AS p FROM producao_pecas WHERE pedido_id='P' GROUP BY setor").reduce((o, x) => ((o[x.setor] = x.p), o), {});
+  const lista = async (s) => (await c.chamar("GET", "/producao?setor=" + s)).j.filter((x) => x.pedido_id === "P");
+  const aPagar = async (nome) => (await c.chamar("GET", "/romaneios/pagamento?tipo=costura")).j.grupos.find((g) => g.costureira === nome);
+  ok((await aPagar("Ana")).totalPecas === 0, "nada a pagar antes de devolver");
+  await acao("parte-1@rom1", { setor: "revisao", status: "aguardando" });
+  const pago = await aPagar("Ana");
+  ok(pago.totalPecas === 30 && (await aPagar("Bia")).totalPecas === 0, "só o romaneio devolvido entra no pagamento", [pago.totalPecas]);
+  await acao("parte-1@rom1", { status: "fazendo", operador: "Rev 1" });
+  let r = await acao("parte-1@rom1", { setor: "costura", status: "defeito", operador: "Outra" });
+  ok(r.s === 200 && noSetor().costura === 70 && !noSetor().revisao && rom("P").retornou === 0 && rom("P").rev_status === "defeito" && rom("P").costureira === "Ana", "defeito devolve o romaneio à costureira dele", [r.j, noSetor(), rom("P")]);
+  const l = await lista("costura");
+  ok(l.find((x) => x.rom_id === "P")?.status === "defeito" && l.find((x) => x.rom_id === "P~2")?.status === "fazendo", "só ele aparece como defeito na Costura", l.map((x) => [x.rom_id, x.status]));
+  ok((await aPagar("Ana")).totalPecas === 0, "com defeito não conta como devolvido");
+  r = await acao("parte-1@rom1", { setor: "expedicao", status: "aguardando" });
+  ok(!noSetor().expedicao, "Expedição segue travada", r.j);
+  await acao("parte-1@rom1", { setor: "revisao", status: "aguardando" });
+  ok(rom("P").retornou === 1 && rom("P").rev_status === "a_revisar" && (await aPagar("Ana")).totalPecas === 30 && c.todos("SELECT COUNT(*) AS n FROM romaneios_costura")[0].n === 2, "devolveu de novo: paga uma vez só");
+  ok(c.todos("SELECT COUNT(*) AS n FROM producao_eventos WHERE pedido_id='P' AND status='defeito' AND operador='Ana'")[0].n === 1, "o defeito fica no histórico com a costureira");
+  r = await acao("parte-1@rom1", { setor: "fiscal", status: "aguardando" });
+  ok(r.s === 409, "linha de romaneio não pula para o Fiscal", r.j);
 }
 
 rmSync(dir, { recursive: true, force: true });

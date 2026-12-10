@@ -16,7 +16,8 @@ import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
-import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos, corNasPecas } from "../loja-estoque";
+import { carregarCores } from "../cores-kit";
+import { montarReservaAtomica, faltasDaReserva, expirarCarrinhosVencidos } from "../loja-estoque";
 import { calcularJanela12h } from "../noite";
 import { flagLigado, FLAG_RESERVAS } from "../flags";
 import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja, LOJA_BUILD } from "./integracao";
@@ -1180,9 +1181,12 @@ loja.post("/pedido", async (c) => {
   // idempotência: se o mesmo checkout já foi gravado, devolve o mesmo pedido.
   // (Pula quando é rep: rep pode salvar várias versões do rascunho / reenviar.)
   const idem = teste ? "sim:" + uid() : String(body.idem || "").trim().slice(0, 80) || null;
-  if (idem && !ehRep && !pedidoEditar) {
-    const ex = await c.env.DB.prepare("SELECT id, erp_numero FROM pedidos WHERE canal='loja_b2b' AND idem = ? LIMIT 1")
-      .bind(idem).first<{ id: string; erp_numero: number | null }>();
+  // Só o reenvio recente do MESMO carrinho é repetição; a mesma compra feita outro dia é um pedido novo.
+  const travaEnvio = idem && !pedidoEditar && acao === "enviar" ? "loja:" + idem : null;
+  const envioAnterior = () => c.env.DB.prepare("SELECT id, erp_numero FROM pedidos WHERE canal='loja_b2b' AND idem = ? AND created_at >= datetime('now','-10 minutes') AND COALESCE(erp_sync_status,'') NOT IN ('rascunho','cancelado') ORDER BY created_at DESC LIMIT 1")
+    .bind(idem).first<{ id: string; erp_numero: number | null }>();
+  if (travaEnvio) {
+    const ex = await envioAnterior();
     if (ex) return c.json({ ok: true, duplicado: true, pedido_id: ex.id, erp_numero: ex.erp_numero });
   }
 
@@ -1202,6 +1206,7 @@ loja.post("/pedido", async (c) => {
 
   type Resolvido = { ref: string; nome: string; grupo: string; medida: string; erp_tamanho: string; corNome: string; cod_cor: number | null; qtd: number; preco: number };
   const resolvidos: Resolvido[] = [];
+  const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
   const erros: string[] = [];
   for (const it of itensIn) {
     const ref = String(it.cod || "").trim();
@@ -1221,9 +1226,7 @@ loja.post("/pedido", async (c) => {
       else if (p.tamanhos[0] && (p.tamanhos[0].tamanho || p.tamanhos[0].medida)) {
         erp_tamanho = String(p.tamanhos[0].tamanho || p.tamanhos[0].medida).trim();
       }
-      const cor = p.cores.find((cc) => norm(cc.nome) === norm(corNome));
-      if (cor && cor.numero != null) cod_cor = Number(cor.numero);
-      if (cod_cor == null) cod_cor = await corNasPecas(c.env, ref, corNome); // kit em cor nova, ainda só nas peças
+      cod_cor = cad.codigo(ref, corNome);
     } else {
       erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`);
     }
@@ -1357,11 +1360,27 @@ loja.post("/pedido", async (c) => {
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(dataEntrega, pedidoEditar || pedidoId));
   if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
-  await c.env.DB.batch(stmts);
+  // rascunho automático que chega atrasado não pode desfazer um envio: se o pedido já saiu do rascunho,
+  // esta gravação duplica a própria chave e o banco desfaz o lote inteiro.
+  if (pedidoEditar) stmts.unshift(c.env.DB.prepare("INSERT INTO chaves_operacao (chave) SELECT 'ja-enviado:' || id FROM pedidos, (SELECT 1 UNION ALL SELECT 2) WHERE id=? AND COALESCE(erp_sync_status,'')<>'rascunho'").bind(pedidoEditar));
+  // dois envios ao mesmo tempo: o segundo bate na chave e o banco desfaz o lote inteiro
+  if (travaEnvio) stmts.unshift(
+    c.env.DB.prepare("DELETE FROM chaves_operacao WHERE chave=? AND criado_em < datetime('now','-10 minutes')").bind(travaEnvio),
+    c.env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(travaEnvio),
+  );
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (!String(e).includes("chaves_operacao")) throw e;
+    if (pedidoEditar) return c.json({ erro: "pedido_travado", msg: "Esse pedido já foi enviado e está travado. Peça liberação à Big Tricot." }, 409);
+    const ex = await envioAnterior();
+    return ex ? c.json({ ok: true, duplicado: true, pedido_id: ex.id, erp_numero: ex.erp_numero })
+      : c.json({ erro: "envio_em_andamento", msg: "Este pedido acabou de ser enviado. Confira em Meus pedidos antes de enviar de novo." }, 409);
+  }
 
   // Confere o que REALMENTE ficou reservado (a trava condicional pode ter barrado peças sem saldo).
   const faltas = alvo.length ? await faltasDaReserva(c.env, pedidoId, alvo) : [];
   if (faltas.length) {
+    if (travaEnvio) await c.env.DB.prepare("DELETE FROM chaves_operacao WHERE chave=?").bind(travaEnvio).run();
     // desfaz: pedido NOVO → apaga tudo; EDIÇÃO → solta a reserva e zera a janela (o carrinho é
     // revertido no navegador e re-sincronizado). Nunca deixa reserva acima do saldo.
     if (pedidoEditar) {
@@ -2073,16 +2092,14 @@ loja.post("/rep-recebido-salvar", async (c) => {
       if (refOculta(ocultos, ref)) { erros.push(`Produto ${ref} não está disponível no catálogo.`); continue; }
       const row = await c.env.DB.prepare("SELECT cores, tamanhos FROM erp_produtos WHERE ref = ?").bind(ref).first<{ cores: string | null; tamanhos: string | null }>().catch(() => null);
       if (!row) { erros.push(`Produto ${ref} não encontrado no catálogo do ERP.`); continue; }
-      let cores: CorErp[] = [], tamanhos: TamErp[] = [];
-      try { const a = JSON.parse(row.cores || "[]"); if (Array.isArray(a)) cores = a; } catch { /* ignora */ }
+      let tamanhos: TamErp[] = [];
       try { const a = JSON.parse(row.tamanhos || "[]"); if (Array.isArray(a)) tamanhos = a; } catch { /* ignora */ }
       const tam = tamanhos.find((t) => norm(t.medida) === norm(medida) || norm(t.tamanho) === norm(medida));
       let erpTam = medida;
       if (tam && (tam.tamanho || tam.medida)) erpTam = String(tam.tamanho || tam.medida).trim();
       else if (tamanhos[0] && (tamanhos[0].tamanho || tamanhos[0].medida)) erpTam = String(tamanhos[0].tamanho || tamanhos[0].medida).trim();
       if (erpTam.length > 10) erpTam = erpTam.slice(0, 10);
-      const doProduto = cores.find((cc) => norm(cc.nome) === norm(corNome))?.numero;
-      const codCor = doProduto != null ? Number(doProduto) : await corNasPecas(c.env, ref, corNome); // kit em cor nova, só nas peças
+      const codCor = (await carregarCores(c.env)).codigo(ref, corNome);
       if (codCor == null) { erros.push(`Cor "${corNome}" do produto ${ref} não encontrada.`); continue; }
       const pr = precos.get(norm(ref) + "|" + normMed(medida));
       const preco = pr ? (regiao === "norte" ? pr.norte : pr.sul) : 0;

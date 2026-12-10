@@ -1,3 +1,4 @@
+import { carregarCores } from "../cores-kit";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirAlgumaPagina } from "../permissoes";
@@ -147,11 +148,12 @@ central.get("/modelo/:modelo", async (c) => {
   // peso/tempo já cadastrados por modelo × tamanho (casa pelo NOME do modelo e pela medida; sem casar = vazio)
   const mt = (await c.env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
   const pesoDe = (tam: string) => { const r = mt.find((m) => norm(m.modelo_nome) === norm(nome) && normTam(m.tamanho) === normTam(tam)); return r ? { peso: r.peso, tempo: r.tempo } : { peso: null, tempo: null }; };
+  const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
   const sy = x.erp.map((p) => {
     let tams: string[] = []; let cores: string[] = [];
     try { tams = (JSON.parse(p.tamanhos || "[]") as unknown[]).map((t) => (typeof t === "string" ? t : String((t as { medida?: string; tamanho?: string })?.medida || (t as { tamanho?: string })?.tamanho || ""))).filter(Boolean); } catch { /* sem tamanhos */ }
     if (!tams.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) tams = [md]; }
-    try { cores = (JSON.parse(p.cores || "[]") as { nome?: string }[]).map((k) => String(k?.nome || "")).filter(Boolean); } catch { /* sem cores */ }
+    cores = cad.de(String(p.ref)).map((k) => String(k.nome || "")).filter(Boolean);
     return { ref: String(p.ref).trim(), nome: String(p.nome || "").trim(), classe: String(p.classe || ""), grupo: String(p.grupo || ""), tamanhos: tams, cores, composicao: formatarComposicao(p.composicao) || "A definir", preco_atacado: p.preco_atacado, inativo: !!p.inativo };
   }).sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true }));
   const variacoes = x.locais.map((l) => ({

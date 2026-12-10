@@ -4,7 +4,7 @@ import fs from "node:fs";
 const src = fs.readFileSync(new URL("../bridge/sync.js", import.meta.url), "utf8").split("\r\n").join("\n");
 const pega = (ini) => { const i = src.indexOf(ini); if (i < 0) throw new Error("não achei " + ini); return src.slice(i, src.indexOf("\n}\n", i) + 3); };
 const linha = (ini) => { const i = src.indexOf(ini); return src.slice(i, src.indexOf("\n", i) + 1); };
-const codigo = [pega("function observacaoDoPedido"), linha("const soLetras"), pega("function compararPedido"), pega("async function gravarUmPedido"), linha("function dataUSA")].join("\n");
+const codigo = [pega("function observacaoDoPedido"), linha("function marcaDoPedido"), linha("const soLetras"), pega("function compararPedido"), pega("async function gravarUmPedido"), linha("function dataUSA")].join("\n");
 
 let gravado = null;
 const PRAZOS = { 1: "À VISTA", 8: "30-60-90", 19: "30-60-90-120" };
@@ -37,7 +37,7 @@ r = await envia({ reposicao: 1 });
 confere("reposição continua prazo 9 e forma 5", r.p?.[5] === "9" && r.p?.[12] === "5");
 r = await envia({ cod_prazo: "1", data_entrega: "2027-01-15", observacao: "Entregar à tarde 📦" });
 confere("data de entrega escolhida", r.p?.[2] === "01/15/2027", r.p?.[2]);
-confere("observação vai junto (sem emoji)", r.p?.[4] === "Pedido Loja B2B (site) - Entregar à tarde", r.p?.[4]);
+confere("observação vai junto (sem emoji)", r.p?.[4] === "Pedido Loja B2B (site) - Entregar à tarde #x", r.p?.[4]);
 confere("representante, valor e frete inalterados", r.p?.[7] === "5" && r.p?.[1] === "100.00" && r.p?.[8] === "1");
 r = await envia({ cod_prazo: "1", observacao: "a".repeat(900) });
 confere("observação respeita o limite de 500", r.p?.[4].length === 500);

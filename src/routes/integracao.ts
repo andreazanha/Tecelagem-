@@ -6,6 +6,9 @@
 // da produção (garantirCards ignora esse status) até alguém APROVAR. Ao aprovar,
 // vira 'novo' e a explosão acontece normalmente. Assim nenhum cancelado/rascunho
 // cai na produção sem conferência.
+import { carregarCores } from "../cores-kit";
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
+import { liberarReposicao, travaDoItem } from "../reposicao-seguranca";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
@@ -34,7 +37,7 @@ import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { temReceita as kitTemReceita } from "../estoque-etiqueta";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
-import { numeroEtiqueta, lerEtiquetas } from "../reposicao-etiquetas";
+import { numeroEtiqueta, lerEtiquetas, AINDA_LANCADA } from "../reposicao-etiquetas";
 import { exigeEtiqueta } from "../estoque-etiqueta";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
@@ -1146,12 +1149,13 @@ integracao.get("/estoque", async (c) => {
       "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (UPPER(COALESCE(ref,'')) LIKE 'KT%' OR UPPER(COALESCE(ref,'')) GLOB 'ED[0-9]*') ORDER BY nome"
     ).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }))).results) || [];
     const lista = (j: string | null): Record<string, unknown>[] => { try { const a = JSON.parse(j || "[]"); return Array.isArray(a) ? a : []; } catch { return []; } };
+    const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
     for (const p of regs) {
       const rref = String(p.ref || "").trim();
       if (!rref) continue;
       const base = { produto: p.nome || rref, nome: p.nome || null, ref: rref, saldo: 0, unidade: null, producao: 0, pedido: 0, ped_compra: 0, atualizado_em: "", reservado: 0, disponivel: 0 };
       let pos = 0;
-      for (const co of lista(p.cores)) for (const t of lista(p.tamanhos)) {
+      for (const co of cad.de(rref)) for (const t of lista(p.tamanhos)) {
         const cor = String(co.nome ?? "").trim(), cod = String(t.tamanho ?? t.codigo ?? "").trim(), med = String(t.medida ?? cod).trim();
         if (!cor || !cod) continue;
         pos++;
@@ -1299,7 +1303,8 @@ integracao.post("/reposicao-aprovar", async (c) => {
     const pedidoId = uid();
     const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
     const desc = `${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd}`;
-    await c.env.DB.batch([
+    try { await c.env.DB.batch([
+      ...travaDoItem(c.env, it.ref, it.cor, it.tamanho),
       c.env.DB.prepare(
         `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
          VALUES (?, ?, 'PRODUÇÃO ESTOQUE', 'auto', 1, date('now'), ?, 'novo', 1)`
@@ -1312,7 +1317,10 @@ integracao.post("/reposicao-aprovar", async (c) => {
         `INSERT INTO producao_op_estoque (id, ref, cor, tamanho, tipo, modelo, pedido_id, qtd, criado_em, criado_por)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
       ).bind(uid(), it.ref, it.cor.toLowerCase(), it.tamanho || null, it.tipo, it.modelo, pedidoId, it.qtd, usuario),
-    ]);
+    ]); } catch (e) {
+      if (String(e).includes("chaves_operacao")) { puladas++; continue; }
+      throw e;
+    }
     feitos.push({ ...it, numero });
   }
   const totalPecas = feitos.reduce((s, x) => s + x.qtd, 0);
@@ -1348,7 +1356,8 @@ integracao.post("/producao-op", async (c) => {
   const numero = "OP-" + pedidoId.slice(0, 6).toUpperCase();
   const usuario = ("u" in g && g.u ? (g.u as { nome?: string }).nome : "") || "";
   const desc = `${modelo} ${cor}${tamanho ? " " + tamanho : ""} × ${qtd}`;
-  await c.env.DB.batch([
+  try { await c.env.DB.batch([
+    ...travaDoItem(c.env, ref, cor, tamanho),
     c.env.DB.prepare(
       // bloqueado=1: a OP NASCE travada no PCP (igual pedido de cliente) — o PCP libera pra produzir.
       `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
@@ -1362,14 +1371,17 @@ integracao.post("/producao-op", async (c) => {
       `INSERT INTO producao_op_estoque (id, ref, cor, tamanho, tipo, modelo, pedido_id, qtd, criado_em, criado_por)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)`
     ).bind(uid(), ref, cor.toLowerCase(), tamanho || null, tipo, modelo, pedidoId, qtd, usuario),
-  ]);
+  ]); } catch (e) {
+    if (String(e).includes("chaves_operacao")) return c.json({ error: "op_ja_aberta" }, 409);
+    throw e;
+  }
   return c.json({ ok: true, pedido_id: pedidoId, numero });
 });
 
 // CANCELA uma OP de estoque ainda não iniciada (apaga o pedido de reposição + cards intocados).
 integracao.post("/producao-op-cancelar", async (c) => {
   const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
+  const b = await c.req.json<{ id?: string; motivo?: string; confirmar?: string }>().catch(() => ({} as { id?: string; motivo?: string; confirmar?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
   const op = await c.env.DB.prepare(
@@ -1381,11 +1393,12 @@ integracao.post("/producao-op-cancelar", async (c) => {
     "SELECT 1 FROM producao WHERE pedido_id=? AND (operador IS NOT NULL OR iniciado_em IS NOT NULL OR finalizado_em IS NOT NULL) LIMIT 1"
   ).bind(op.pedido_id).first().catch(() => null);
   if (comecou) return c.json({ error: "op_ja_em_producao", msg: "A produção já começou — cancele pela esteira." }, 409);
+  const trava = await liberarReposicao(c.env, op.pedido_id, g.u, b);
+  if (!trava.ok) return c.json(trava.body, trava.status);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(op.pedido_id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(op.pedido_id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(op.pedido_id),
-    c.env.DB.prepare("DELETE FROM producao_op_estoque WHERE id=?").bind(op.id),
   ]);
   return c.json({ ok: true });
 });
@@ -1394,16 +1407,17 @@ integracao.post("/producao-op-cancelar", async (c) => {
 // Diferente do cancelar: não checa se a produção começou. Apaga pedido + itens + cards + a OP.
 integracao.post("/producao-op-excluir", async (c) => {
   const g = await exigirFuncao(c, "reposicao.nova"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
+  const b = await c.req.json<{ id?: string; motivo?: string; confirmar?: string }>().catch(() => ({} as { id?: string; motivo?: string; confirmar?: string }));
   const id = String(b.id ?? "").trim();
   if (!id) return c.json({ error: "id_obrigatorio" }, 400);
   const op = await c.env.DB.prepare("SELECT id, pedido_id FROM producao_op_estoque WHERE id=? LIMIT 1").bind(id).first<{ id: string; pedido_id: string }>().catch(() => null);
   if (!op) return c.json({ error: "op_nao_encontrada" }, 404);
+  const trava = await liberarReposicao(c.env, op.pedido_id, g.u, b);
+  if (!trava.ok) return c.json(trava.body, trava.status);
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(op.pedido_id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(op.pedido_id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(op.pedido_id),
-    c.env.DB.prepare("DELETE FROM producao_op_estoque WHERE id=?").bind(op.id),
   ]);
   return c.json({ ok: true });
 });
@@ -1518,6 +1532,7 @@ integracao.get("/estoque-baixa-lista", async (c) => {
 // Dá baixa de uma peça. Confere a disponibilidade (saldo − reservas ativas) ATOMICAMENTE:
 // recusa se a peça estiver em carrinho/pedido. Cria o pedido de baixa (cliente AJUSTE).
 integracao.post("/estoque-baixa", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ ref?: string; cor?: string; tamanho?: string; qtd?: number | string; motivo?: string; produto?: string }>().catch(() => ({} as { ref?: string; cor?: string; tamanho?: string; qtd?: number | string; motivo?: string; produto?: string }));
   const ref = String(b.ref ?? "").trim();
@@ -1544,9 +1559,7 @@ integracao.post("/estoque-baixa", async (c) => {
   // resolve o código da cor (CORES.NUMERO) pelo cadastro — best-effort (pro envio ao Syntech)
   let codCor: number | null = null;
   try {
-    const pr = await c.env.DB.prepare("SELECT cores FROM erp_produtos WHERE ref=? LIMIT 1").bind(ref).first<{ cores: string | null }>();
-    const arr = pr?.cores ? JSON.parse(pr.cores) : [];
-    if (Array.isArray(arr)) { const hit = arr.find((x: { nome?: string; numero?: number }) => String(x?.nome || "").trim().toLowerCase() === cor.toLowerCase()); if (hit && hit.numero != null) codCor = Number(hit.numero); }
+    codCor = (await carregarCores(c.env)).codigo(ref, cor);
   } catch { /* cod_cor fica null; resolvido depois */ }
   const cli = await baixaClienteCfg(c.env);
   const pedidoId = uid();
@@ -1555,7 +1568,7 @@ integracao.post("/estoque-baixa", async (c) => {
   const obs = `Baixa de estoque — ${motivo}${usuario ? " (por " + usuario + ")" : ""}`;
   // ATÔMICO: pedido + item + reserva CONDICIONAL (só grava se couber no disponível, reavaliado
   // dentro do batch). Se dois lançamentos disputarem a última peça, o 2º não grava a reserva.
-  await c.env.DB.batch([
+  const stmts = [
     c.env.DB.prepare(
       // reposicao=1: marca "NÃO é venda de cliente" (mesmo flag que os relatórios de venda já
       // excluem com reposicao=0). A baixa não cria card de produção nem producao_op_estoque,
@@ -1577,18 +1590,19 @@ integracao.post("/estoque-baixa", async (c) => {
                 WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA})
           )`
     ).bind(uid(), pedidoId, ref, cor || null, tamanho || null, qtd, saldo, qtd, ref, cor, tamanho, ref, cor, tamanho, pedidoId),
-  ]);
-  // confere se a reserva pegou (a condicional pode ter barrado numa corrida)
-  const got = await c.env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM erp_reserva WHERE pedido_id=?").bind(pedidoId).first<{ q: number }>().catch(() => null);
-  if ((Number(got?.q) || 0) < qtd) {
+  ];
+  const resposta = { ok: true, pedido_id: pedidoId, numero, enviaSyntech: cli.configurado };
+  return movimentarUmaVez(c, { ref, cor, tamanho, qtd, motivo }, stmts, resposta, async () => {
+    // confere se a reserva pegou (a condicional pode ter barrado numa corrida)
+    const got = await c.env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM erp_reserva WHERE pedido_id=?").bind(pedidoId).first<{ q: number }>().catch(() => null);
+    if ((Number(got?.q) || 0) >= qtd) return;
     await c.env.DB.batch([
       c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pedidoId),
       c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(pedidoId),
       c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(pedidoId),
     ]);
     return c.json({ error: "sem_estoque", msg: "A peça acabou de ser reservada em outro pedido. Tente de novo.", livre: Math.max(0, livre - qtd) }, 409);
-  }
-  return c.json({ ok: true, pedido_id: pedidoId, numero, enviaSyntech: cli.configurado });
+  });
 });
 
 // Cancela/desfaz uma baixa e DEVOLVE a peça (solta a reserva). Funciona em qualquer status —
@@ -1665,9 +1679,9 @@ integracao.get("/produtos-busca", async (c) => {
     "SELECT ref, nome, cores, tamanhos FROM erp_produtos WHERE COALESCE(inativo,0)=0 AND (lower(nome) LIKE ? OR lower(ref) LIKE ?) ORDER BY nome LIMIT 40"
   ).bind(`%${q}%`, `%${q}%`).all<{ ref: string; nome: string | null; cores: string | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; cores: string | null; tamanhos: string | null }[] }));
   const fmtMed = (m: string) => m.replace(/(\d)\s*[x×X]\s*(\d)/g, "$1 × $2");
+  const cad = await carregarCores(c.env);
   const produtos = (results || []).map((p) => {
-    let cores: string[] = [];
-    try { const a = JSON.parse(p.cores || "[]"); if (Array.isArray(a)) cores = a.map((x) => typeof x === "string" ? x : String((x && (x.nome ?? x.cor)) || "")).map((s) => s.trim()).filter(Boolean); } catch { /* vazio */ }
+    const cores = cad.de(p.ref).map((x) => String(x.nome || "").trim()).filter(Boolean);
     let tamanhos: { codigo: string; medida: string }[] = [];
     try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) tamanhos = a.map((t) => {
       const codigo = String((t && (t.tamanho ?? t.codigo)) || (typeof t === "string" ? t : "")).trim();
@@ -1862,19 +1876,16 @@ integracao.post("/reposicao-lancar", async (c) => {
   const prontas = ops.filter((o) => o.em_estoque > 0); // só lança o que está PRONTO
   if (!prontas.length) return c.json({ error: "nada_a_lancar", msg: "Nenhum dos lotes selecionados está pronto pra lançar." }, 400);
   const loteId = uid();
-  const totalPecas = prontas.reduce((s, o) => s + (Number(o.qtd) || 0), 0);
-  const itensJson = JSON.stringify(prontas.map((o) => ({ ref: o.ref, cor: o.cor, tamanho: o.tamanho, tipo: o.tipo, modelo: o.modelo, qtd: o.qtd, numero: o.numero })));
-  const stmts = [
-    c.env.DB.prepare("INSERT INTO reposicao_lancamentos (id, criado_por, total_pecas, ops, itens_json) VALUES (?,?,?,?,?)")
-      .bind(loteId, u?.id || null, totalPecas, prontas.length, itensJson),
-  ];
-  for (const o of prontas) {
-    // Só MARCA como lançado (lote "aguardando integração"). NÃO fecha a OP (concluida_em) nem tira
-    // o card: o estoque só é incorporado na R3 (Pedido de Compra) + confirmação da entrada no Syntech.
-    stmts.push(c.env.DB.prepare("UPDATE producao_op_estoque SET lancamento_id=? WHERE id=?").bind(loteId, o.id));
-  }
-  await c.env.DB.batch(stmts);
-  return c.json({ ok: true, lote_id: loteId, pecas: totalPecas, ops: prontas.length });
+  // Só MARCA como lançado (lote "aguardando integração"). NÃO fecha a OP (concluida_em) nem tira o card.
+  // A marcação só vale para ordem ainda sem lote: dois cliques ao mesmo tempo não criam dois lotes.
+  const marcadas = await c.env.DB.batch(prontas.map((o) => c.env.DB.prepare("UPDATE producao_op_estoque SET lancamento_id=? WHERE id=? AND lancamento_id IS NULL").bind(loteId, o.id)));
+  const minhas = prontas.filter((_, i) => marcadas[i].meta.changes);
+  if (!minhas.length) return c.json({ error: "ja_lancado", msg: "Esses lotes acabaram de ser lançados. Nada foi duplicado." }, 409);
+  const totalPecas = minhas.reduce((s, o) => s + (Number(o.qtd) || 0), 0);
+  const itensJson = JSON.stringify(minhas.map((o) => ({ ref: o.ref, cor: o.cor, tamanho: o.tamanho, tipo: o.tipo, modelo: o.modelo, qtd: o.qtd, numero: o.numero })));
+  await c.env.DB.prepare("INSERT INTO reposicao_lancamentos (id, criado_por, total_pecas, ops, itens_json) VALUES (?,?,?,?,?)")
+    .bind(loteId, u?.id || null, totalPecas, minhas.length, itensJson).run();
+  return c.json({ ok: true, lote_id: loteId, pecas: totalPecas, ops: minhas.length });
 });
 
 // HISTÓRICO dos lotes de lançamento, com os estados (aguardando integração / recebimento / entrada
@@ -1901,7 +1912,20 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
   type Lote = { id: string };
   // Pega os que ainda não integraram E os que deram erro (pra reprocessar sozinho depois de um ajuste;
   // o interruptor fica desligado fora do teste, então não fica tentando em produção).
-  const lotes = ((await c.env.DB.prepare("SELECT id FROM reposicao_lancamentos WHERE status IN ('aguardando_integracao','erro') ORDER BY criado_em ASC LIMIT 20").all<Lote>().catch(() => ({ results: [] as Lote[] }))).results) || [];
+  // Fica 'integrando' enquanto está com a ponte (não pode ser excluído). Sem resposta em 10 min, volta
+  // a ser entregue: a ponte procura o pedido de compra pelo número do lote antes de criar outro.
+  const PEGAVEL = "(status IN ('aguardando_integracao','erro') OR (status='integrando' AND COALESCE(enviado_ponte_em,'') < datetime('now','-10 minutes')))";
+  const candidatos = ((await c.env.DB.prepare(`SELECT id, status FROM reposicao_lancamentos WHERE ${PEGAVEL} ORDER BY criado_em ASC LIMIT 20`).all<Lote & { status: string }>()).results) || [];
+  const lotes: Lote[] = [];
+  for (const l of candidatos) {
+    // nenhuma ordem válida e nunca enviado: não há o que comprar
+    if (l.status !== "integrando" && !(await c.env.DB.prepare("SELECT 1 AS x FROM producao_op_estoque o JOIN pedidos p ON p.id=o.pedido_id WHERE o.lancamento_id=? AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido') LIMIT 1").bind(l.id).first())) {
+      await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='cancelado', erro='Sem ordem de reposição válida.' WHERE id=? AND status=?").bind(l.id, l.status).run();
+      continue;
+    }
+    const r = await c.env.DB.prepare(`UPDATE reposicao_lancamentos SET status='integrando', enviado_ponte_em=datetime('now') WHERE id=? AND ${PEGAVEL}`).bind(l.id).run();
+    if (r.meta.changes) lotes.push({ id: l.id });
+  }
   if (!lotes.length) return c.json({ lotes: [] });
 
   type Op = { id: string; lancamento_id: string; ref: string; cor: string; tamanho: string | null; tipo: string; modelo: string; qtd: number };
@@ -1909,7 +1933,8 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
   const phL = loteIds.map(() => "?").join(",");
   const ops = ((await c.env.DB.prepare(
     `SELECT id, lancamento_id, ref, COALESCE(cor,'') AS cor, tamanho, COALESCE(tipo,'kit') AS tipo, COALESCE(modelo,ref) AS modelo, COALESCE(qtd,0) AS qtd
-       FROM producao_op_estoque WHERE lancamento_id IN (${phL})`
+       FROM producao_op_estoque WHERE lancamento_id IN (${phL})
+          AND EXISTS (SELECT 1 FROM pedidos p WHERE p.id=producao_op_estoque.pedido_id AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido'))`
   ).bind(...loteIds).all<Op>().catch(() => ({ results: [] as Op[] }))).results) || [];
 
   // receitas dos kits
@@ -1937,11 +1962,8 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
     }
   }
   const norm = (s: string) => String(s || "").toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/X/g, ""); // 55X35 ~ 5535, 1,40 ~ 140
-  const codCor = (ref: string, corNome: string): number | null => {
-    const cs = prodByRef.get(ref.toUpperCase())?.cores || [];
-    const m = cs.find((x) => String(x.nome || "").trim().toUpperCase() === corNome.trim().toUpperCase());
-    return m && m.numero != null ? Number(m.numero) : null;
-  };
+  const cad = await carregarCores(c.env);
+  const codCor = (ref: string, corNome: string): number | null => cad.codigo(ref, corNome);
   const tamInfo = (ref: string, tam: string): { codigo: string; preco: number } => {
     const ts = prodByRef.get(ref.toUpperCase())?.tamanhos || [];
     const m = ts.find((x) => norm(String(x.tamanho || "")) === norm(tam) || norm(String(x.medida || "")) === norm(tam)) || ts[0];
@@ -2007,13 +2029,14 @@ integracao.post("/reposicao-lote-integrado", async (c) => {
   const loteId = String(b.lote_id ?? "").trim();
   if (!loteId) return c.json({ error: "lote_obrigatorio" }, 400);
   if (b.erro) {
-    await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='erro', erro=? WHERE id=?").bind(String(b.erro).slice(0, 500), loteId).run();
+    // um erro atrasado não desfaz um pedido de compra já registrado nem revive lote cancelado
+    await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='erro', erro=? WHERE id=? AND status IN ('aguardando_integracao','integrando','erro')").bind(String(b.erro).slice(0, 500), loteId).run();
     return c.json({ ok: true, status: "erro" });
   }
   const pc = String(b.pc_numero ?? "").trim();
   if (!pc) return c.json({ error: "pc_numero_obrigatorio" }, 400);
   // aguardando_recebimento: o Pedido de Compra foi criado; o saldo sobe quando a entrada for confirmada.
-  await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='aguardando_recebimento', syntech_pc_numero=?, integrado_em=datetime('now'), erro=NULL WHERE id=?").bind(pc, loteId).run();
+  await c.env.DB.prepare("UPDATE reposicao_lancamentos SET status='aguardando_recebimento', syntech_pc_numero=?, integrado_em=datetime('now'), erro=NULL WHERE id=? AND status IN ('aguardando_integracao','integrando','erro')").bind(pc, loteId).run();
   return c.json({ ok: true, status: "aguardando_recebimento" });
 });
 
@@ -2053,7 +2076,8 @@ integracao.post("/reposicao-produzir", async (c) => {
   const g = await exigirAlgumaFuncao(c, ["reposicao.nova", "reposicao.lancar_pronto"]); if ("erro" in g) return g.erro;
   const u = await usuarioLogado(c.env, c);
   type ItemProd = { ref?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number | string; etiquetas?: string[] };
-  const b = await c.req.json<{ itens?: ItemProd[]; modo?: string }>().catch(() => ({} as { itens?: ItemProd[]; modo?: string }));
+  type Corpo = { itens?: ItemProd[]; modo?: string; chave?: string; confirmar_duplicada?: boolean };
+  const b = await c.req.json<Corpo>().catch(() => ({} as Corpo));
   const modo = b.modo === "pronto" ? "pronto" : "produzir";
   { const gm = await exigirFuncao(c, modo === "pronto" ? "reposicao.lancar_pronto" : "reposicao.nova"); if ("erro" in gm) return gm.erro; }
   const bruto = Array.isArray(b.itens) ? b.itens : [];
@@ -2064,6 +2088,25 @@ integracao.post("/reposicao-produzir", async (c) => {
     etiquetas: modo === "pronto" && Array.isArray(it.etiquetas) ? it.etiquetas.map(String) : [],
   })).filter((it) => it.ref && it.cor && it.qtd > 0);
   if (!itens.length) return c.json({ error: "sem_itens", msg: "Nenhum item válido." }, 400);
+  // Reenvio da MESMA aprovação (clique repetido, internet que caiu): responde ok sem criar de novo.
+  const chave = String(b.chave || "").slice(0, 80);
+  const repetido = () => c.json({ ok: true, repetido: true, criadas: itens.length, modo });
+  if (chave && (await c.env.DB.prepare("SELECT 1 AS x FROM chaves_operacao WHERE chave=?").bind(chave).first())) return repetido();
+  // Outra reposição igual (produto, cor, tamanho e quantidade) nos últimos 7 dias: avisa e deixa confirmar.
+  if (!b.confirmar_duplicada) {
+    const iguais: string[] = [];
+    for (const it of itens) {
+      const o = await c.env.DB.prepare(
+        `SELECT p.numero_erp AS numero, strftime('%d/%m %H:%M', o.criado_em, '-3 hours') AS quando
+           FROM producao_op_estoque o JOIN pedidos p ON p.id=o.pedido_id
+          WHERE lower(o.ref)=lower(?) AND lower(COALESCE(o.cor,''))=lower(?) AND lower(COALESCE(o.tamanho,''))=lower(?) AND o.qtd=?
+            AND o.criado_em > datetime('now','-7 days') AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido')
+          ORDER BY o.criado_em DESC LIMIT 1`
+      ).bind(it.ref, it.cor, it.tamanho, it.qtd).first<{ numero: string; quando: string }>();
+      if (o) iguais.push(`${it.modelo} ${it.cor}${it.tamanho ? " " + it.tamanho : ""} × ${it.qtd} (${o.numero}, ${o.quando})`);
+    }
+    if (iguais.length) return c.json({ error: "possivel_duplicada", msg: "Já existe reposição igual: " + iguais.join("; ") + ". Se for mesmo uma nova, confirme." }, 409);
+  }
   // Com "Exigir etiqueta do estoque" ligada, estoque PRONTO só entra bipando: uma etiqueta (BT) por peça, nada digitado na mão.
   if (modo === "pronto" && (await exigeEtiqueta(c.env))) {
     const falta = itens.find((it) => it.etiquetas.length < it.qtd);
@@ -2092,7 +2135,7 @@ integracao.post("/reposicao-produzir", async (c) => {
   const stmts: ReturnType<typeof c.env.DB.prepare>[] = [];
   // Etiquetas de ordem cancelada voltam a valer: tira o registro antigo antes de gravar o novo.
   for (const n of numeros) stmts.push(c.env.DB.prepare(
-    "DELETE FROM reposicao_etiqueta_uso WHERE numero=? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id=reposicao_etiqueta_uso.pedido_id AND COALESCE(p.status,'')<>'excluido')"
+    "DELETE FROM reposicao_etiqueta_uso WHERE numero=? AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.id=reposicao_etiqueta_uso.pedido_id AND COALESCE(p.status,'')<>'excluido') AND NOT " + AINDA_LANCADA("reposicao_etiqueta_uso.pedido_id")
   ).bind(n));
   for (const it of itens) {
     const pedidoId = uid();
@@ -2121,8 +2164,10 @@ integracao.post("/reposicao-produzir", async (c) => {
       ).bind(pedidoId, it.qtd));
     }
   }
+  if (chave) stmts.unshift(c.env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(chave));
   try { await c.env.DB.batch(stmts); }
   catch (e) {
+    if (String(e).includes("chaves_operacao")) return repetido();
     if (String(e).includes("reposicao_etiqueta_uso")) return c.json({ error: "etiqueta_usada", msg: "Uma dessas etiquetas acabou de dar entrada em outra aprovação. Nada foi criado." }, 409);
     throw e;
   }
@@ -2932,12 +2977,11 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
     if (/\bALM\b|ALMOFADA/.test(n)) return "A";
     return "";
   };
+  const cadCores = await carregarCores(env); // regra única de cor (src/cores-kit)
   const variacoes: Variacao[] = prods.map((p) => {
-    const cores = ((): { nome?: string; hex?: string }[] => { try { return JSON.parse(p.cores || "[]"); } catch { return []; } })();
     const tamanhos = ((): TamIn[] => { try { const a = JSON.parse(p.tamanhos || "[]"); return (Array.isArray(a) ? a : []).map(normTam).filter((x) => x.medida); } catch { return []; } })();
     // preço de fallback (nível do produto) — usado só se o tamanho não trouxer preço.
     const fb = Number(campoPreco === "varejo" ? p.preco_varejo : p.preco_atacado) || 0;
-    const prodCores = cores.map((co) => ({ id_cor: idCor(co.nome || "", co.hex || "", p.grupo || ""), oculta: false }));
     // Sem tamanho (ou genérico, ex.: "tam"): usa a medida da DESCRIÇÃO deste código (ou a própria descrição) — nunca "tam".
     const rotSem = rotuloSemTamanho(p.nome || "");
     const tamanhosOk = tamanhos.map((t) => (medidaGenerica(t.medida) ? { ...t, medida: rotSem } : t));
@@ -2949,7 +2993,8 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       return { id: `${p.ref}-${idTam(t.medida)}`, cod: p.ref, id_tamanho: idTam(t.medida), sul, norte };
     });
     const agr = agrupaCat.get(baseCod(p.ref).toLowerCase());
-    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: prodCores, linhas };
+    const doCadastro = cadCores.de(p.ref).map((c) => ({ id_cor: idCor(String(c.nome || "").trim(), c.hex || "", p.grupo || ""), oculta: false }));
+    return { ref: p.ref, descricao: String(p.nome || "").trim(), base: agr ? agr.modelo : baseCod(p.ref), letra: tipoLetra(p.ref) || (agr ? letraDoProduto(p) : ""), nomeModelo: agr && agr.nome ? agr.nome : nomeModelo(p.nome || p.ref), grupo: p.grupo || "", foto: p.classe && p.ref ? `${fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(p.ref)}.jpg` : "", estoque: Number(p.estoque_geral) || 0, cores: doCadastro, linhas };
   });
 
   // agrupa as variações (A/C/P) por modelo (código base)
@@ -3199,24 +3244,18 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
         if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao + "|" + pk.almofada, { ref: capaIt.comp, tam: capaIt.tam });
       }
-      // COR NOVA cadastrada no Syntech só nas PEÇAS (ainda não no código do kit) também aparece no kit, desde que
-      // TODAS as peças dele tenham a cor (mesma regra do pedido, corNasPecas: ele vai ao Syntech peça por peça).
-      const comCoresDasPecas = (cores: { id_cor: string; oculta: boolean }[], itensR: { comp: string }[]) => {
-        const tem = new Set(cores.map((c) => c.id_cor));
-        const porPeca = itensR.map((it) => new Set((compInfo.get(it.comp)?.cores || []).map((c) => String(c.nome || "").trim().toLowerCase())));
-        const novas: { id_cor: string; oculta: boolean }[] = [];
-        for (const c of compInfo.get(itensR[0]?.comp)?.cores || []) {
-          const nome = String(c.nome || "").trim();
-          if (!nome || !porPeca.every((s) => s.has(nome.toLowerCase()))) continue;
-          const id = idCor(nome, c.hex || "", "");
-          if (!tem.has(id)) { tem.add(id); novas.push({ id_cor: id, oculta: false }); }
-        }
-        return novas.length ? [...cores, ...novas] : cores;
-      };
+      // COR DO KIT (regra única, src/cores-kit): o código pai só agrupa; vale a cor que TODAS as peças têm.
+      // As peças também passam a mostrar a cor pela composição (almofada = a da capa).
+      const cad = cadCores;
+      for (const [ref, info] of compInfo) info.cores = cad.de(ref) as typeof info.cores;
+      const coresDoKit = (ref: string, atuais: { id_cor: string; oculta: boolean }[]) => cad.de(ref).map((c) => {
+        const id = idCor(String(c.nome || "").trim(), c.hex || "", "");
+        return atuais.find((a) => a.id_cor === id) || { id_cor: id, oculta: false };
+      });
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
-        prod.cores = comCoresDasPecas(prod.cores, itensR);
+        prod.cores = coresDoKit(prod.id, prod.cores);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO/i.test(prod.nome);
         let vivo = Infinity;
@@ -3535,6 +3574,18 @@ export async function gerarCatalogoSite(env: Env, interno = false, gestao = fals
       for (const u of unificados) produtos.push(u);
     }
   } catch { /* kits: silencioso — nunca derruba o catálogo */ }
+
+  // COR POR LINHA: o anúncio junta as cores de várias referências (peseira, capa, almofada, kits). Cada linha diz
+  // quais delas a sua referência NÃO tem, para a loja não oferecer aquele tamanho nessa cor (regra de src/cores-kit).
+  for (const p of produtos as unknown as { cores?: { id_cor: string }[]; grupos?: { linhas?: { cod: string; sem_cores?: string[] }[] }[] }[]) {
+    for (const g of p.grupos || []) for (const l of g.linhas || []) {
+      const daRef = cadCores.de(l.cod);
+      if (!daRef.length) continue;
+      const tem = new Set(daRef.map((c) => idCor(String(c.nome || "").trim(), c.hex || "", "")));
+      const sem = (p.cores || []).map((c) => c.id_cor).filter((id) => !tem.has(id));
+      if (sem.length) l.sem_cores = sem;
+    }
+  }
 
   // VISIBILIDADE COMERCIAL (tabela local): modelos exclusivos / private label / uso interno NÃO saem nos catálogos
   // externos. Como TUDO (HTML da loja, /precos, /disponibilidade, preço do /pedido) nasce daqui, a trava vale

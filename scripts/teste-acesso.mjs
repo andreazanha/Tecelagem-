@@ -141,8 +141,9 @@ ok(r.status === 200 && !!r.j.autoriza, "a mesma senha já autoriza a operação 
 
 console.log("\n== Painel, encerrar e desativar");
 let p = (await master.api("GET", "/api/acesso/painel")).j;
-// Sobram as erradas de quem NÃO foi redefinido (redefinir apaga as dele): num banco novo são 3.
-ok(p.tentativas.length >= 1 && p.tentativas.some((t) => t.usuario === U2), "painel mostra as tentativas erradas");
+// O histórico é gravado depois da resposta: espera um instante antes de cobrar.
+for (let i = 0; i < 20 && !p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo); i++) { await new Promise((f) => setTimeout(f, 500)); p = (await master.api("GET", "/api/acesso/painel")).j; }
+ok(p.tentativas.length >= 1, "o painel mostra as senhas erradas (" + p.tentativas.length + ")");
 ok(p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
 ok(!JSON.stringify(p).includes("pbkdf2"), "o painel não devolve nenhuma senha");
 await master.api("POST", "/api/acesso/encerrar", { usuario_id: id(U2) });

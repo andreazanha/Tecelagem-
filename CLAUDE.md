@@ -177,6 +177,24 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
   `TAMANHO_PROD.PRECO_VENDA` do Syntech). **Houve um bug antigo (16/out a 14/nov): um `fator`
   espremia o preço pra somar o valor do kit da loja — REMOVIDO.** Não reintroduza.
 
+### 3.2b Nome e medida de produto (regra única, `src/nomes-produto.ts`)
+- Sempre **tipo + medida** (KIT KING / 70×250 + 2 capas 50×50; PESEIRA AVULSA 70×220). Nenhuma tela monta nome ou medida por conta própria.
+- Nunca classificar manta/peseira pela largura em código novo; nunca mostrar código de tamanho (9EP) no lugar da medida.
+- Entrada de estoque e reposição: toda cor cadastrada aparece, mesmo com saldo zero (disponibilidade vale só no catálogo).
+- O que falta no cadastro do Syntech não se inventa: ver `docs/24-AUDITORIA-CADASTRO-PRODUTOS.md`.
+- **COR DE KIT (regra do André, 10/12/2026, `src/cores-kit.ts`):** o código pai só identifica e agrupa; não precisa ter as cores. O kit existe na cor quando **todas as peças** a têm cadastrada (por código da cor); almofada = capa + enchimento e **herda a cor da capa** (confirmado pelo André): pela composição ou, sem composição, pela capa de mesma referência (1077A → 1077C). O enchimento não tem cor. Cor de cadastro não é saldo de estoque. Catálogo: cada linha do anúncio marca em `sem_cores` as cores que a referência não tem. Catálogo, reposição, estoque, pedidos e troca de item usam essa função; não ler `erp_produtos.cores` do kit direto. Pedidos já gravados não mudam. Não alterar cadastro do Syntech por causa disso.
+
+### 3.2.1 Reposição e Syntech: nunca duplicar, nunca apagar vínculo
+- Todo pedido gravado no Syntech (compra ou venda) leva uma marca única na observação e a ponte **procura antes de gravar**. Falha de comunicação nunca gera um segundo pedido.
+- Apagar ordem de reposição passa por `src/reposicao-seguranca.ts`: com Pedido de Compra ou estoque movimentado exige confirmação, motivo e master. Rota nova que apague pedido usa essa função.
+- Testes: `scripts/teste-reposicao-duplicidade.mjs` e `scripts/teste-syntech-ponte.mjs`.
+
+### 3.2.2 Movimentação de estoque: uma operação nunca movimenta duas vezes
+- Toda rota que mexe em saldo grava a **chave da operação no mesmo lote** da movimentação (`src/mov-seguro.ts`, tabela
+  `chaves_operacao`) e atualiza o saldo de forma **relativa** (`saldo = saldo + ?`). Na tela, use `movimentar()` de `web/src/api.ts`.
+- Movimentação igual em menos de 2 minutos pede confirmação; movimentações diferentes do mesmo produto passam normalmente.
+- A proteção fica no **servidor e no banco**, nunca só na tela. Rota nova de estoque entra em `scripts/teste-estoque-movimentos.mjs`.
+
 ### 3.3 Comissão
 - A comissão é controlada **no Syntech**, então o pedido da loja precisa **levar o representante**
   (campo GUIA) quando vai pro Syntech. Ver `pedidos-para-erp` e `gravarUmPedido`.

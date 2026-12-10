@@ -55,6 +55,9 @@ ok((await gestor("POST", "/setores/acesso/gestor", { funcoes: ["admin.usuarios",
 ok((await gestor("POST", "/setores/acesso/alvo", { funcoes: ["pcp.liberar"], setores: [] })).s === 403, "não dá o que não tem");
 ok((await gestor("POST", "/setores/acesso/alvo", { funcoes: ["expedicao.fase", "producao.iniciar"], setores: [] })).s === 200, "dá o que tem e mantém o que a pessoa já tinha");
 ok((await chefe("POST", "/setores/acesso/gestor", { funcoes: ["admin.usuarios"], setores: [] })).s === 200, "o administrador continua podendo tudo");
+db.prepare("UPDATE usuarios SET paginas=? WHERE id=?").run(JSON.stringify(["corte","pedidos"]), "alvo");
+ok((await gestor("POST", "/usuarios", { id: "alvo", nome: "Alvo", usuario: db.prepare("SELECT usuario u FROM usuarios WHERE id=?").get("alvo").u, paginas: [] })).s === 201, "quem só administra usuários salva o cadastro");
+ok(db.prepare("SELECT paginas p FROM usuarios WHERE id=?").get("alvo").p === JSON.stringify(["corte","pedidos"]), "e as telas da pessoa continuam como estavam");
 
 console.log("\n== Usuário sem permissão não apaga nem altera dados");
 db.exec("INSERT INTO representantes (id,nome) VALUES ('rep1','Rep Teste')");
@@ -100,6 +103,12 @@ ok((await chefe("POST", "/usuarios", { nome: "Outro", usuario: "sem.senha", senh
 ok((await chefe("POST", "/usuarios/sem/resetar-senha", {})).s === 400, "redefinir exige a senha nova");
 ok((await chefe("POST", "/usuarios/sem/resetar-senha", { senha: "senhaboa123" })).s === 200, "o administrador cria a senha");
 ok((await fora("/usuarios/login", { usuario: "sem.senha", senha: "senhaboa123" })).j.ok === true, "a pessoa entra com a senha dada");
+
+db.prepare("INSERT INTO usuarios (id,nome,usuario,senha,admin,paginas,perm_configurado) VALUES ('etq','Etiquetas','etq_t','x',0,'[]',1)").run();
+db.prepare("INSERT INTO usuario_permissoes (usuario_id,permissao) VALUES ('etq','expedicao.etiquetas')").run();
+db.prepare("INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tok_etq','etq',datetime('now','+1 day'))").run();
+ok((await chamar("tok_etq", "GET", "/etiquetas/modelos")).s === 200, "só a função de etiquetas já abre os modelos de etiqueta");
+ok((await chamar("tok_etq", "GET", "/relatorios/vendas")).s === 403, "e não abre o resto");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

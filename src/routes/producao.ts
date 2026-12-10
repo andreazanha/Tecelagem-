@@ -11,7 +11,7 @@ import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } 
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 
-import { ErroRomaneio, concluirRevisao, desfazerRetorno, faltaParaExpedir, idDoRomaneio, linhasPorRomaneio, lotesDoPedido, marcarRetornados, marcarRevisao, pedidoDoId, retornarRomaneio } from "../romaneio-retorno";
+import { ErroRomaneio, concluirRevisao, desfazerRetorno, devolverRomaneioComDefeito, faltaParaExpedir, idDoRomaneio, linhasPorRomaneio, lotesDoPedido, marcarRetornados, marcarRevisao, pedidoDoId, retornarRomaneio } from "../romaneio-retorno";
 
 export const producao = new Hono<{ Bindings: Env }>();
 // "parte-unica@rom2" → linha de UM romaneio (Costura/Revisão).
@@ -1208,6 +1208,7 @@ async function acaoNoRomaneio(c: Context<{ Bindings: Env }>, romId: string, b: {
     ? await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"])
     : await exigirAlgumaFuncao(c, status === "defeito" ? ["producao.defeito"] : status === "fazendo" ? ["producao.iniciar"] : ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito"]);
   if ("erro" in g) return g.erro;
+  if (destino && !["costura", "revisao", "expedicao"].includes(destino)) return c.json({ error: "pela_expedicao", msg: "Do Fiscal em diante o pedido é movido pela Expedição." }, 409);
   const quem = { id: g.u.id, nome: (b.agente || "").trim() || g.u.nome };
   const revisora = (b.operador || "").trim() || null;
   try {
@@ -1215,6 +1216,7 @@ async function acaoNoRomaneio(c: Context<{ Bindings: Env }>, romId: string, b: {
     const onde = new Set(d.lotes.filter((l) => l.rom_id === romId).map((l) => l.setor));
     if (destino === "expedicao") return c.json({ ok: true, ...(await concluirRevisao(c.env, romId, revisora, quem.nome)) });
     if (destino === "revisao" && onde.has("costura")) { await retornarRomaneio(c.env, romId, quem); return c.json({ ok: true }); }
+    if (destino === "costura" && status === "defeito") { await devolverRomaneioComDefeito(c.env, romId, quem); return c.json({ ok: true }); }
     if (destino === "costura" && onde.has("revisao")) { await desfazerRetorno(c.env, romId, quem); return c.json({ ok: true }); }
     if (!onde.has("revisao")) {
       // desfazer o envio à Expedição: as peças voltam pelo cartão; aqui só a situação do romaneio
@@ -1461,6 +1463,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   // Trava da pausa: não finalizar enquanto estiver pausado — exige retomar antes.
   if (b.status === "pronto" && !b.setor && trava?.pausado_em)
     return c.json({ error: "pausado", msg: "O pedido está pausado. Retome a produção antes de finalizar." }, 409);
+  // Fiscal em diante é movimento da Expedição (que confere a bipagem), nunca do quadro de produção
+  if (b.setor && ["fiscal", "transporte", "entregue"].includes(b.setor.trim())) return c.json({ error: "pela_expedicao", msg: "Do Fiscal em diante o pedido é movido pela Expedição." }, 409);
   // Permissão conforme a ação pretendida (o mesmo endpoint atende vários botões).
   if (b.status === "fazendo") { const g = await exigirFuncao(c, "producao.iniciar"); if ("erro" in g) return g.erro; }
   else if (b.status === "pronto") { const g = await exigirFuncao(c, "producao.finalizar"); if ("erro" in g) return g.erro; }
@@ -1503,7 +1507,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
       // Pedido em mais de uma parte: a própria parte também precisa ter sido revisada antes de seguir.
       // Romaneio desta parte ainda sem revisão: o cartão inteiro não passa por cima dele.
       const romPendente = (await faltaParaExpedir(c.env, pedido_id, opX)).filter((x) => x.startsWith("o romaneio"));
-      if (setorAntes === "revisao" && romPendente.length && trava?.status !== "fazendo")
+      if (setorAntes === "revisao" && b.setor?.trim() === "expedicao" && romPendente.length && trava?.status !== "fazendo")
         return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${romPendente.join(", ")}.` }, 409);
       const temIrma = (irmas || []).some((s) => ehProducao(s.parte.split("#")[0]) && (s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "") === opX);
       if (temIrma && setorAntes === "revisao" && trava?.status !== "fazendo" && trava?.status !== "pronto")
@@ -1512,7 +1516,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
         const nomes = [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
         // "Enviar" numa parte que está SENDO revisada, com outra ainda pendente: ela fica revisada e espera aqui.
         // (Sem isso, duas partes na Revisão travavam uma à outra e nenhuma saía.)
-        if (setorAntes !== "revisao" || trava?.status !== "fazendo")
+        if (setorAntes !== "revisao" || (trava?.status !== "fazendo" && trava?.status !== "pronto"))
           return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
         aguardando = nomes; status = "pronto"; b.setor = undefined;
       } else if (setorAntes === "revisao") {
@@ -1631,7 +1635,9 @@ producao.post("/:pedido_id/:parte", async (c) => {
     const r = await desmembrarCard(c.env, pedido_id, parte).catch(() => ({ ok: false }));
     desmembrou = !!r.ok;
   }
-  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor, aguardando: aguardando || undefined, juntou: juntar.length ? juntar : undefined });
+  // Revisada, mas o pedido ainda não está completo: a parte fica marcada e o aviso diz o que falta (nada vai à Expedição).
+  if (aguardando) return c.json({ error: "parte_pendente", msg: `Parte marcada como revisada. Falta revisar ${aguardando}: quando enviar, o pedido segue junto para a Expedição.`, aguardando }, 409);
+  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor, juntou: juntar.length ? juntar : undefined });
 });
 
 // DESMEMBRAR manual (botão no Corte): separa a OP consolidada em um card por OP.
@@ -1669,6 +1675,8 @@ producao.post("/:pedido_id/:parte/concluir", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const { parte, fatia: _fatia } = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (_fatia) return c.json({ error: "fatia", msg: "Esta é uma remessa parcial: ela não pode ser concluída sozinha." }, 409);
+  const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number }>();
+  if (m && retidoPeloPcp(m.b, parte, m.setor)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar antes." }, 423);
   await c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedido_id, parte).run();
   return c.json({ ok: true });
 });
