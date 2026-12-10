@@ -48,10 +48,10 @@ Produção no momento da pausa: `ee4fbe09`, chave `parcial_v2` desligada, nada d
 | 10/12/2026 | 483 | Corte: romaneio e envio à Costura numa operação só (migração 0300) | Sim, adaptada: pedido no livro continua enviando pela aba Costureiras |
 | 10/12/2026 | 484 | Costura: Parte 1 e 2 em uma linha | Sim, adaptada: aba Costureiras mostra as duas partes |
 | 10/12/2026 | 485 | Expedição: código de barras (peseira contava almofada; migração 0301) | Sim, adaptada: o cartão da Expedição é criado antes da checagem de liberação |
+| 10/12/2026 | 486 | Expedição: sem preparar a conferência, o pedido não é liberado | Sim, no código |
 | 10/12/2026 | 480 | Login por equipamento (senha numérica, três modos, painel do Master) | Sim, no código. A cópia de homologação ainda não foi atualizada |
 
 ## Depois da incorporação de 10/12 (482 a 485)
 - Número de migração livre nas correções: **0302 ou maior**.
 - Antes de retomar a homologação: publicar na homologação, aplicar 0300/0301, refazer a simulação da migração (o romaneio antigo agora pode ter "pedido~2") e conferir as telas do Corte, Costura e Expedição.
-- Pendente: conferência obrigatória passa se a geração dos códigos falhar (`routes/expedicao.ts`, o `try/catch` em volta de `garantirCodigos`).
 - Pendente na produção (já corrigido aqui): na lista da Costura, o 2º romaneio do mesmo pedido ("pedido~2") não aparece junto do 1º.
