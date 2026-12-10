@@ -95,6 +95,13 @@ env.DB.batch = async (st) => { env.DB.batch = antesDoBatch; db.prepare("UPDATE p
 const atrasado = await rep({ acao: "espera", pedido_id: rasc.pedido_id });
 ok(atrasado.erro === "pedido_travado" && situacao() === "pendente", "rascunho atrasado não volta o pedido enviado para rascunho", { rasc, atrasado, s: situacao() });
 
+// Tela "Criar reposição": dois envios simultâneos criam um pedido
+db.exec("INSERT INTO clientes (id,nome,codigo_erp) VALUES ('big','BIG TRICOT','1')");
+const rep2 = { itens: [{ tipo: "avulso", ref: "1012", cor: "Areia", tamanho: "U", qtd: 7 }] };
+const nRep = () => db.prepare("SELECT COUNT(*) n FROM pedidos WHERE canal='reposicao'").get().n;
+const [r1, r2] = await Promise.all([chefe("POST", "/reposicao/criar", rep2), chefe("POST", "/reposicao/criar", rep2)]);
+ok(nRep() === 1 && [r1.s, r2.s].sort().join() === "200,409", "reposição enviada duas vezes cria um pedido e avisa", { r1, r2, n: nRep() });
+
 // WhatsApp
 const anon = async (url) => (await app.fetch(new Request("http://t/api" + url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ telefone: "5511999999999", texto: "oi" }) }), env, { waitUntil() {}, passThroughOnException() {} })).status;
 ok(await anon("/atendimento/entrada") === 401, "entrada de atendimento exige login");

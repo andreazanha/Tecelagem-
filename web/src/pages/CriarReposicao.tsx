@@ -97,7 +97,7 @@ export function CriarReposicao() {
       const r = await api.reposicaoCriar(body, observacao.trim() || undefined);
       if (r.ok) { setMsg({ tipo: "ok", texto: r.aviso || "Reposição criada." }); setItens({}); setObservacao(""); carregarLista(); }
       else setMsg({ tipo: "erro", texto: r.msg || r.erro || "Não consegui criar.", detalhe: r.detalhe });
-    } catch { setMsg({ tipo: "erro", texto: "Erro de conexão ao criar a reposição." }); }
+    } catch (e) { const m = (e as Error)?.message || ""; setMsg({ tipo: "erro", texto: m.startsWith("Nada foi") ? m : "Erro de conexão ao criar a reposição." }); }
     finally { setSalvando(false); }
   };
   const cancelar = async (id: string) => {
