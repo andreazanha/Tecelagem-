@@ -826,6 +826,8 @@ usuarios.post("/:id/bloquear", async (c) => {
 usuarios.post("/:id/resetar-senha", async (c) => {
   const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
+  const alvoR = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE id=?").bind(id).first<{ admin: number }>();
+  if (alvoR?.admin && !g.u.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
   const r = await c.env.DB.prepare("UPDATE usuarios SET senha='', pin_hash=NULL, senha_definida=0, senha_atualizada_em=datetime('now') WHERE id=? AND usuario <> 'admin'").bind(id).run();
   await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=?").bind(id).run().catch(() => {});
   return c.json({ ok: !!(r as { meta?: { changes?: number } }).meta?.changes || true });

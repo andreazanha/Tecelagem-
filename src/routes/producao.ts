@@ -1376,6 +1376,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   else if (b.status === "pronto") { const g = await exigirFuncao(c, "producao.finalizar"); if ("erro" in g) return g.erro; }
   else if (b.status === "defeito") { const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro; }
   else if (b.setor) { const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g) return g.erro; }
+  // Qualquer outra mudança (ex.: devolver o cartão para "aguardando") é de quem opera a produção.
+  else { const g = await exigirAlgumaFuncao(c, ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito", "producao.devolver"]); if ("erro" in g) return g.erro; }
   const status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
 
   // ── TRAVA DA REVISÃO ──────────────────────────────────────────────────────────
@@ -1527,6 +1529,7 @@ producao.post("/:pedido_id/:parte/desmembrar", async (c) => {
 // CLIENTE do card: corrige/define o cliente de um card (usado nos cards desmembrados
 // de OP consolidada — cada OP é de um cliente diferente). Vazio volta ao cliente do pedido.
 producao.post("/:pedido_id/:parte/cliente", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["producao.desmembrar", "producao.enviar"]); if ("erro" in g) return g.erro;
   const pedido_id = c.req.param("pedido_id");
   const { parte, fatia: _fatia } = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (_fatia) return c.json({ error: "fatia", msg: "Esta é uma remessa parcial: altere o cliente na linha principal do pedido." }, 409);
@@ -1543,6 +1546,7 @@ producao.post("/:pedido_id/:parte/cliente", async (c) => {
 
 // CONCLUIR: remove o card do quadro (ex.: reposição que já deu entrada no estoque).
 producao.post("/:pedido_id/:parte/concluir", async (c) => {
+  const g = await exigirFuncao(c, "producao.finalizar"); if ("erro" in g) return g.erro; // apaga o cartão
   const pedido_id = c.req.param("pedido_id");
   const { parte, fatia: _fatia } = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (_fatia) return c.json({ error: "fatia", msg: "Esta é uma remessa parcial: ela não pode ser concluída sozinha." }, 409);
