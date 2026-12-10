@@ -10,6 +10,7 @@ import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } 
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 import { calcularRomaneioLote, gravarPdfRomaneioLote } from "./romaneios";
+import { entrarNoLivro, refletirLivro, instrucoesRefletir } from "../entrada-livro";
 import { pedidoNoLivro, parcialV2Ativo, instrucoesMover, idCurto, divergenciaAberta } from "../saldo-producao";
 
 export const producao = new Hono<{ Bindings: Env }>();
@@ -494,6 +495,9 @@ async function corrigirKitsEstoque(env: Env) {
 producao.get("/", async (c) => {
   await garantirCards(c.env);
   await corrigirKitsEstoque(c.env);
+  // Pedido novo liberado entra no livro; e o que as telas mostram é conferido contra o livro (a fonte oficial).
+  await entrarNoLivro(c.env).catch((e) => console.log("entrada no livro", e));
+  await refletirLivro(c.env).catch((e) => console.log("reflexo do livro", e));
   const setor = c.req.query("setor") || "tecelagem";
   // Separação: pronta entrega de explosão cai desmembrada (um card por pedido — junto ou separado).
   if (setor === "estoque") await desmembrarPEestoque(c.env).catch(() => {});
@@ -861,13 +865,7 @@ export async function garantirFichaPecas(env: Env, pedido_id: string, parte: str
   // PEDIDO NO LIVRO DE SALDOS: a ficha vem do LIVRO (nunca do total do card, que inclui peças em retrabalho).
   if (await pedidoNoLivro(env, pedido_id, parte)) {
     if ((await temEnvios(env, pedido_id, parte)) && (await env.DB.prepare("SELECT 1 FROM producao_pecas WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first())) return;
-    const doLivro = `SELECT s.setor, SUM(s.qtd) - COALESCE((SELECT e.pecas FROM producao_espera e WHERE e.pedido_id=?1 AND e.parte=?2 AND e.setor=s.setor AND e.pecas>0),0) AS q
-      FROM saldo_producao s WHERE s.pedido_id=?1 AND s.parte=?2 AND s.situacao IN ('normal','revisado') AND s.setor IN ('tecelagem','passadoria','corte','costura','revisao','expedicao') GROUP BY s.setor`;
-    await env.DB.batch([
-      env.DB.prepare(`INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) SELECT ?1,?2,l.setor,l.q,'aguardando' FROM (${doLivro}) l WHERE l.q > 0
-        ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = excluded.pecas`).bind(pedido_id, parte),
-      env.DB.prepare(`DELETE FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor NOT IN (SELECT l.setor FROM (${doLivro}) l WHERE l.q > 0)`).bind(pedido_id, parte),
-    ]);
+    await env.DB.batch(instrucoesRefletir(env, pedido_id, parte));
     await espelharMestreNaFicha(env, pedido_id, parte);
     return;
   }
@@ -1298,6 +1296,7 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
   let qtd = Math.floor(Number(b.pecas) || 0);
   if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
+  await entrarNoLivro(c.env, pedido_id);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
@@ -1801,6 +1800,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
   const parte = sep.parte;
+  await entrarNoLivro(c.env, pedido_id);
   const b = await c.req
     .json<{ status?: string; setor?: string; maquina?: string; operador?: string; agente?: string }>()
     .catch(() => ({}) as { status?: string; setor?: string; maquina?: string; operador?: string; agente?: string });

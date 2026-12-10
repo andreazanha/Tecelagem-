@@ -1,4 +1,5 @@
 import { liberarNaExpedicao } from "../loja-producao";
+import { entrarNoLivro } from "../entrada-livro";
 import { barraBipagem } from "../expedicao-livro";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
@@ -984,6 +985,23 @@ pedidos.put("/:id", async (c) => {
   const reposicao = b.reposicao ? 1 : 0;
   const entrega_pe = b.entrega_pe === "separado" ? "separado" : b.entrega_pe === "junto" ? "junto" : null;
 
+  // Pedido que está no livro de saldos: os produtos e quantidades não mudam por aqui (o livro ficaria diferente do pedido).
+  const noLivro = !!(await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null));
+  if (noLivro) {
+    const resumo = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => {
+      const m = new Map<string, number>();
+      for (const i of l) {
+        const produto = String(i.produto || "").trim();
+        if (!produto) continue;
+        const k = [produto, i.ref || "", i.cor_grade || "", i.tamanho || "", i.kit ? 1 : 0].join("|").toUpperCase();
+        m.set(k, (m.get(k) || 0) + Math.max(0, Math.trunc(Number(i.qtd) || 0)));
+      }
+      return JSON.stringify([...m].sort());
+    };
+    const atuais = (await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, kit FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ produto: string; ref: string; cor_grade: string; tamanho: string; qtd: number; kit: number }>()).results || [];
+    if (resumo(atuais) !== resumo(b.itens || []) || reposicao) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção pelo livro de saldos: dá para alterar datas, cliente e observação, mas não os produtos nem as quantidades." }, 409);
+  }
+
   const stmts: D1PreparedStatement[] = [];
   stmts.push(
     c.env.DB.prepare(
@@ -1003,8 +1021,8 @@ pedidos.put("/:id", async (c) => {
     )
   );
   if (!ehClienteInterno(cliente_nome)) stmts.push(upsertClienteDoPedido(c.env, cliente_nome, b));
-  stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
-  for (const it of b.itens || []) {
+  if (!noLivro) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
+  for (const it of noLivro ? [] : b.itens || []) {
     const produto = (it.produto || "").trim();
     if (!produto) continue;
     const parte = PARTES.includes(it.parte || "") ? (it.parte as string) : "unico";
@@ -1021,7 +1039,7 @@ pedidos.put("/:id", async (c) => {
   // com o consumo novo (ambos idempotentes/atômicos). Não trava a edição se falhar.
   try { await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }); await baixarPorPedido(c.env, id, await consumoDoPedido(c.env, id), { id: g.u.id, nome: g.u.nome }); } catch { /* ajusta depois */ }
 
-  await atualizarPecasDosCards(c.env, id);
+  if (!noLivro) await atualizarPecasDosCards(c.env, id);
   return c.json({ ok: true });
 });
 
@@ -1033,6 +1051,8 @@ pedidos.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
+    return c.json({ error: "no_livro_de_saldos", msg: "Este pedido está na produção pelo livro de saldos e não pode ser excluído: o histórico das peças seria perdido." }, 409);
   // Estoque: devolve exatamente o que o pedido consumiu, antes de apagar (idempotente).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   await c.env.DB.batch([
@@ -1103,6 +1123,7 @@ pedidos.post("/:id/liberar", async (c) => {
   const rest = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM producao WHERE pedido_id = ? AND bloqueado = 1")
     .bind(id).first<{ n: number }>();
   await c.env.DB.prepare("UPDATE pedidos SET bloqueado = ? WHERE id = ?").bind((rest?.n || 0) > 0 ? 1 : 0, id).run();
+  await entrarNoLivro(c.env, id).catch((e) => console.log("entrada no livro", e)); // liberado pelo PCP: entra no livro
   return c.json({ ok: true, parte: parte || null, restam: rest?.n || 0 });
 });
 

@@ -29,6 +29,7 @@ function abrir(nome) {
   db.exec(readFileSync("migrations/0292_costura_lotes.sql", "utf8"));
   db.exec(readFileSync("migrations/0293_entrega_parcial.sql", "utf8"));
   db.exec(readFileSync("migrations/0294_retrabalho.sql", "utf8"));
+  db.exec(readFileSync("migrations/0295_livro_central.sql", "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -677,6 +678,168 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     await chamar(N.env, "POST", E, { nf_numero: "999" });
     const c4 = await cancelar(e4.seq);
     ok(fase() === "fiscal" && c4.status === 409 && c4.json.error === "restante_com_documento", "restante com nota fiscal: não cancela");
+  }
+
+  {
+  console.log("\n== 19. Arquitetura central: entrada automática, travas e telas pelo livro");
+  {
+    // tudo o que as seções anteriores movimentaram deixou as telas iguais ao livro?
+    await chamar(N.env, "GET", "/api/producao?setor=corte");
+    ok(q(N.db, "SELECT COUNT(*) n FROM livro_ajuste")[0].n === 0, "depois de todos os cenários, nenhuma tela precisou ser ajustada: " + JSON.stringify(q(N.db, "SELECT livro,telas FROM livro_ajuste LIMIT 3")));
+  }
+  const A = abrir("arq"), db = A.db;
+  db.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('parcial_v2','1')").run();
+  const doador = q(db, "SELECT * FROM pedidos WHERE numero_erp='C1001'")[0];
+  const inserir = (t, o) => db.prepare(`INSERT INTO ${t} (${Object.keys(o).join(",")}) VALUES (${Object.keys(o).map(() => "?").join(",")})`).run(...Object.values(o));
+  const itensDoador = q(db, "SELECT * FROM pedido_itens WHERE pedido_id=?", doador.id);
+  const totalDoador = q(db, "SELECT pecas FROM producao WHERE pedido_id=? AND parte='parte-unica'", doador.id)[0].pecas;
+  const novo = (id, over = {}) => {
+    inserir("pedidos", { ...doador, id, numero_erp: id, codigo_pai: null, reposicao: 0, status: "novo", bloqueado: 1, ...over });
+    for (const i of itensDoador) inserir("pedido_itens", { ...i, id: id + i.id, pedido_id: id });
+    inserir("producao", { pedido_id: id, parte: "parte-unica", pecas: totalDoador, resumo: "teste", bloqueado: 1 });
+    return id;
+  };
+  const noLivro = (id) => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=?", id)[0].n;
+  const movs = (id) => q(db, "SELECT COUNT(*) n FROM mov_producao WHERE pedido_id=?", id)[0].n;
+  const liberar = (id) => chamar(A.env, "POST", `/api/pedidos/${id}/liberar`, {});
+  const quadro = (s) => chamar(A.env, "GET", "/api/producao?setor=" + s);
+
+  const N1 = novo("T-NOVO"), S1 = novo("T-SYNTECH", { erp_integracao: 1 }), RE = novo("T-REPOS", { reposicao: 1 }), EX = novo("T-EXPL", { numero_erp: "901, 902", codigo_pai: "999" }), PR = novo("T-PRESO");
+  await quadro("tecelagem");
+  ok(noLivro(N1) === 0, "pedido ainda retido no PCP não entra no livro");
+  const l1 = await liberar(N1);
+  const entrou = noLivro(N1), nm = movs(N1);
+  await liberar(N1); await quadro("tecelagem"); await Promise.all([quadro("tecelagem"), liberar(N1)]);
+  ok(l1.status === 200 && entrou === totalDoador && noLivro(N1) === totalDoador && movs(N1) === nm, `liberado pelo PCP entra uma única vez (${entrou} peças, repetir não duplica)`);
+  await liberar(S1); await liberar(RE); await liberar(EX);
+  ok(noLivro(S1) === totalDoador && noLivro(RE) === 0 && noLivro(EX) === 0, "pedido do Syntech entra; reposição e explosão ficam inteiras na rotina antiga");
+  db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
+  await liberar(PR);
+  ok(noLivro(PR) === 0, "com a chave desligada ninguém entra no livro");
+  db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run();
+
+  // travas
+  const itensCorpo = (mais) => q(db, "SELECT * FROM pedido_itens WHERE pedido_id=?", N1).map((i, n) => ({ ...i, qtd: i.qtd + (n === 0 ? mais : 0) }));
+  const antesItens = JSON.stringify(q(db, "SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY id", N1));
+  const e1 = await chamar(A.env, "PUT", "/api/pedidos/" + N1, { cliente_nome: doador.cliente_nome, itens: itensCorpo(5) });
+  const e2 = await chamar(A.env, "PUT", "/api/pedidos/" + N1, { cliente_nome: doador.cliente_nome, observacao: "nova", itens: itensCorpo(0) });
+  ok(e1.status === 409 && e2.status === 200 && JSON.stringify(q(db, "SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY id", N1)) === antesItens && q(db, "SELECT observacao o FROM pedidos WHERE id=?", N1)[0].o === "nova",
+    "editar: quantidades travadas, cabeçalho continua editável (" + e1.status + "/" + e2.status + ")");
+  const del = await chamar(A.env, "DELETE", "/api/pedidos/" + N1);
+  const barra = (sql) => { try { db.prepare(sql).run(N1); return false; } catch (e) { return String(e).includes("no_livro_de_saldos"); } };
+  ok(del.status === 409 && barra("DELETE FROM producao WHERE pedido_id=?") && barra("DELETE FROM pedidos WHERE id=?") && barra("DELETE FROM pedido_itens WHERE pedido_id=?") && barra("UPDATE pedido_itens SET qtd=qtd+1 WHERE pedido_id=?") && barra("UPDATE producao SET setor='costura' WHERE pedido_id=?") && noLivro(N1) === totalDoador,
+    "excluir, apagar card/itens e jogar o card para setor sem peça são barrados na própria base");
+
+  db.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,'parte-unica','costura',9,'aguardando')").run(N1);
+  await quadro("tecelagem");
+  ok(q(db, "SELECT COUNT(*) n FROM producao_pecas WHERE pedido_id=? AND setor='costura'", N1)[0].n === 0 && q(db, "SELECT pecas p FROM producao WHERE pedido_id=?", N1)[0].p === totalDoador && q(db, "SELECT COUNT(*) n FROM livro_ajuste WHERE pedido_id=?", N1)[0].n === 1,
+    "tela adulterada é refeita pelo livro e o ajuste fica registrado");
+
+  db.exec("DELETE FROM livro_ajuste"); // o ajuste acima foi provocado pelo próprio teste
+  console.log("\n== 20. Desfazer perda, perda na Expedição e pagamento");
+  const R = "/api/retrabalho", U = `/api/producao/${N1}/parte-unica`;
+  const P = (url, corpo, k) => chamar(A.env, "POST", url, corpo || {}, k ? { "x-req-id": k } : {});
+  const sal = (setor, ch) => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND setor=? AND situacao IN ('normal','revisado')" + (ch ? " AND chave=?" : ""), ...[N1, setor, ...(ch ? [ch] : [])])[0].n;
+  const rt = () => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND situacao='retrabalho'", N1)[0].n;
+  const foto = () => JSON.stringify([q(db, "SELECT chave,setor,situacao,qtd FROM saldo_producao WHERE pedido_id=? AND qtd>0 ORDER BY 1,2,3", N1), q(db, "SELECT setor,pecas FROM producao_pecas WHERE pedido_id=? ORDER BY 1", N1), q(db, "SELECT setor,pecas FROM producao WHERE pedido_id=?", N1)]);
+  const ch = q(db, "SELECT chave FROM saldo_producao WHERE pedido_id=? ORDER BY qtd DESC, chave LIMIT 1", N1)[0].chave;
+  const qch = sal("tecelagem", ch);
+  await P(U, { status: "fazendo", operador: "Ana" }); await P(U, { setor: "passadoria" }, "a1");
+  await P(U, { status: "fazendo", operador: "Ana" }); const mv = await P(U, { setor: "corte" }, "a2");
+  await P(U, { status: "fazendo", operador: "Ana" }); await P(U, { status: "pronto" });
+  ok(mv.status === 200 && sal("corte") === totalDoador, "pedido novo anda pelo livro até o Corte");
+  const perda = (setor, qtd, extra, k) => P(R + "/perda-setor", { pedido_id: N1, parte: "parte-unica", chave: ch, setor, qtd, motivo: "sumiu", responsavel: "Fulano", ...extra }, k);
+  const cancelar = (id) => P(`${R}/${encodeURIComponent(id)}/cancelar`, { motivo: "lançado errado" });
+
+  const f0 = foto();
+  const p1 = await perda("corte", 2, {}, "u1");
+  const c1 = await cancelar(p1.json.id), c1b = await cancelar(p1.json.id);
+  ok(p1.status === 200 && c1.status === 200 && c1b.json.duplicado && foto() === f0 && rt() === 0, "perda desfeita: peças voltam ao Corte e o histórico fica");
+  ok(q(db, "SELECT COUNT(*) n FROM mov_producao WHERE pedido_id=? AND origem IN ('perda','perda_desfeita')", N1)[0].n === 2 && q(db, "SELECT cancelado_em c FROM defeito WHERE id=?", p1.json.id)[0].c, "os dois movimentos (perda e desfazer) ficam registrados");
+  const p2 = await perda("corte", 2, {}, "u2");
+  const andar = await P(`${R}/${encodeURIComponent(p2.json.id)}/mover`, { de: "tecelagem", reposicao: 1, qtd: 1, para: "passadoria" }, "u3");
+  const f2 = foto();
+  const c2 = await cancelar(p2.json.id);
+  ok(andar.status === 200 && c2.status === 409 && c2.json.error === "reposicao_andou" && foto() === f2, "reposição já iniciada: não desfaz sozinho e nada muda (" + c2.json.msg + ")");
+
+  // costureira
+  const env1 = await P(U + "/enviar-costura", { costureira: "Maria", linhas: [{ chave: ch, qtd: 6 }] }, "u4");
+  const rom = env1.json.romaneio_id;
+  const romR = (id = rom) => q(db, "SELECT total_valor v, retornou r, excluido e FROM romaneios_costura WHERE pedido_id=?", id)[0];
+  const f3 = foto();
+  const p3 = await perda("costura", 2, { romaneio_id: rom }, "u5");
+  const c3 = await cancelar(p3.json.id);
+  ok(env1.status === 200 && p3.status === 200 && c3.status === 200 && foto() === f3 && q(db, "SELECT SUM(qtd_perdida) n FROM costura_lote_linha")[0].n === 0 && q(db, "SELECT estado e FROM analise_pagamento")[0].e === "cancelada" && !romR().r,
+    "perda na costureira desfeita: a peça volta a ser esperada e a análise perde o efeito");
+  const p4 = await perda("costura", 1, { romaneio_id: rom }, "u6");
+  const an = q(db, "SELECT id, valor FROM analise_pagamento WHERE estado='pendente'")[0];
+  const dc = await P(`${R}/analises/${encodeURIComponent(an.id)}/decidir`, { decisao: "desconto", valor: an.valor });
+  const c4 = await cancelar(p4.json.id);
+  ok(dc.status === 200 && c4.status === 409 && c4.json.error === "pagamento", "com desconto já lançado a perda não é desfeita sozinha");
+
+  const pg = (ids) => P("/api/romaneios/pagamentos/marcar", { tipo: "costura", ids });
+  const antes = await pg([rom]);
+  const ret = await P(`/api/producao/romaneio-lote/${encodeURIComponent(rom)}/retorno`, { todas: true }, "u7");
+  const m1 = await pg([rom]), m2 = await pg([rom]);
+  const exc = await chamar(A.env, "POST", `/api/romaneios/emitido/costura/${encodeURIComponent(rom)}/excluir`, { excluido: true });
+  ok(antes.json.marcados === 0 && ret.status === 200 && m1.json.marcados === 1 && m2.json.marcados === 0 && exc.status === 409, "só marca como pago o serviço que voltou, uma vez; pago não pode ser excluído");
+  const mes = q(db, "SELECT substr(data_saida,1,7) m FROM romaneios_costura WHERE pedido_id=?", rom)[0].m;
+  const res = async () => (await chamar(A.env, "GET", `/api/romaneios/pagamento?tipo=costura&mes=${mes}&costureira=Maria`)).json.grupos[0];
+  const g1 = await res();
+  ok(g1.romaneios.find((x) => x.pedido_id === rom).pagamento === "pago" && g1.pagoValor === romR().v, "relatório mostra pago e desconta do que falta (falta " + g1.faltaPagar + ")");
+  const reg = q(db, "SELECT id FROM romaneio_pagamento")[0].id;
+  const semM = await P("/api/romaneios/pagamentos/desfazer", { id: reg }), df = await P("/api/romaneios/pagamentos/desfazer", { id: reg, motivo: "marcado errado" });
+  db.prepare("UPDATE config SET valor='2999-01-01' WHERE chave='pagamento_controle_desde'").run();
+  const g2 = await res();
+  ok(semM.status === 400 && df.json.ok && q(db, "SELECT COUNT(*) n FROM romaneio_pagamento")[0].n === 1 && g2.romaneios.find((x) => x.pedido_id === rom).pagamento === "sem_informacao", "desfazer guarda o registro; romaneio anterior ao controle aparece 'sem informação'");
+
+  // Revisão → Expedição, perda e conserto lá
+  await P(U + "@revisao", { status: "fazendo", operador: "Ray" });
+  const naRev = q(db, "SELECT chave, SUM(qtd) q FROM saldo_producao WHERE pedido_id=? AND setor='revisao' AND situacao='normal' GROUP BY chave", N1);
+  const rv = await P(U + "/revisar", { linhas: naRev.map((l) => ({ chave: l.chave, qtd: l.q })), enviar: true }, "u8");
+  const exp0 = sal("expedicao", ch);
+  ok(rv.status === 200 && exp0 === 5, "o que voltou da costureira foi revisado e está na Expedição (" + exp0 + ")");
+  const f4 = foto();
+  const x1 = await perda("expedicao", 1, {}, "u9");
+  ok(x1.status === 200 && sal("expedicao", ch) === exp0 - 1 && rt() >= 1, "perda na Expedição: sai do que pode ser enviado e vira reposição");
+  const x1c = await cancelar(x1.json.id);
+  ok(x1c.status === 200 && foto() === f4, "perda na Expedição desfeita");
+  const con = await P(R, { origem: "expedicao", pedido_id: N1, parte: "parte-unica", chave: ch, qtd: 1, motivo: "manchada", setor_responsavel: "expedicao", destino: "passadoria" }, "u10");
+  ok(con.status === 200 && sal("expedicao", ch) === exp0 - 1, "dano na Expedição vai para conserto (" + con.status + " " + (con.json.msg || "") + ")");
+  const conc = await cancelar(con.json.id);
+  ok(conc.status === 200 && foto() === f4, "conserto marcado por engano volta para a Expedição");
+  db.prepare("INSERT OR REPLACE INTO expedicao (pedido_id, fase, status, nf_numero) VALUES (?,'fiscal','aguardando','123')").run(N1);
+  const x2 = await perda("expedicao", 1, {}, "u11");
+  ok(x2.status === 409 && x2.json.error === "ja_com_documento", "com nota fiscal não aceita perda");
+  db.prepare("DELETE FROM expedicao WHERE pedido_id=?").run(N1);
+  await quadro("expedicao");
+  ok(q(db, "SELECT COUNT(*) n FROM livro_ajuste WHERE pedido_id=?", N1)[0].n === 0, "no fluxo completo as telas ficaram iguais ao livro: " + JSON.stringify(q(db, "SELECT livro,telas FROM livro_ajuste WHERE pedido_id=?", N1)));
+
+  console.log("\n== 21. Migração das peças que estão nas costureiras");
+  {
+    const M = abrir("mig-cost"), d = M.db;
+    const cards = ["C1001", "C1004", "C1005"].map((n) => q(d, "SELECT pr.pedido_id id, pr.parte, pr.pecas FROM producao pr JOIN pedidos p ON p.id=pr.pedido_id WHERE p.numero_erp=?", n)[0]);
+    for (const c of cards) { d.prepare("UPDATE producao SET setor='costura' WHERE pedido_id=?").run(c.id); d.prepare("DELETE FROM producao_pecas WHERE pedido_id=?").run(c.id); d.prepare("DELETE FROM romaneios_costura WHERE pedido_id LIKE ?").run(c.id + "%"); }
+    const [ok1, semRom, difere] = cards;
+    const rom = (c, n) => d.prepare("INSERT INTO romaneios_costura (pedido_id,numero,costureira,total_pecas,total_valor,data_saida) VALUES (?,?,'Maria',?,123.45,'2026-11-10')").run(c.id, "X", n);
+    rom(ok1, ok1.pecas); rom(difere, difere.pecas + 3);
+    const roms = () => JSON.stringify(q(d, "SELECT * FROM romaneios_costura ORDER BY pedido_id"));
+    const antes = roms();
+    const plano = await planejarMigracao(M.env);
+    const inc = (c) => plano.inconsistencias.find((i) => i.pedido_id === c.id);
+    ok(plano.lotes.some((l) => l.romaneio_id === ok1.id) && inc(semRom)?.motivo === "costura_conferir_manual" && inc(difere)?.motivo === "costura_conferir_manual" && !plano.linhas.some((l) => l.pedido_id === semRom.id || l.pedido_id === difere.id),
+      "sem romaneio ou com quantidade diferente vai para conferência manual (não entra)");
+    await executarMigracao(M.env, plano, "teste");
+    await executarMigracao(M.env, await planejarMigracao(M.env), "teste");
+    ok(roms() === antes && q(d, "SELECT COUNT(*) n FROM costura_lote WHERE romaneio_id=?", ok1.id)[0].n === 1 && q(d, "SELECT COALESCE(SUM(l.qtd),0) n FROM costura_lote_linha l JOIN costura_lote t ON t.id=l.lote_id WHERE t.romaneio_id=?", ok1.id)[0].n === ok1.pecas,
+      "o romaneio existente é aproveitado: nenhum romaneio ou valor novo, e rodar duas vezes não duplica");
+    d.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('parcial_v2','1')").run();
+    const linha = q(d, "SELECT l.chave, l.qtd FROM costura_lote_linha l JOIN costura_lote t ON t.id=l.lote_id WHERE t.romaneio_id=? LIMIT 1", ok1.id)[0];
+    const r1 = await chamar(M.env, "POST", `/api/producao/romaneio-lote/${encodeURIComponent(ok1.id)}/retorno`, { linhas: [{ chave: linha.chave, qtd: 1 }] }, { "x-req-id": "m1" });
+    const r2 = await chamar(M.env, "POST", `/api/producao/romaneio-lote/${encodeURIComponent(ok1.id)}/retorno`, { todas: true }, { "x-req-id": "m2" });
+    const fim = q(d, "SELECT retornou r, total_valor v, COUNT(*) n FROM romaneios_costura WHERE pedido_id=?", ok1.id)[0];
+    ok(r1.status === 200 && r2.status === 200 && fim.r === 1 && fim.v === 123.45 && fim.n === 1, "retorno parcial e total funcionam no romaneio antigo, mesmo valor (" + r1.status + "/" + r2.status + ")");
+  }
   }
 
   // tela antiga e congelamento

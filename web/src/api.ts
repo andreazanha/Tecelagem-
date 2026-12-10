@@ -678,9 +678,10 @@ export interface DescontoLancado {
   valor: number;
   data: string | null;
 }
+export interface RomaneioPagamento { pagamento?: "pago" | "pendente" | "sem_informacao"; pago_por?: string | null; pago_em?: string | null; pagamento_id?: string | null; ajustado?: boolean }
 export interface PagamentoCostureira {
   costureira: string;
-  romaneios: RomaneioEmitido[];
+  romaneios: (RomaneioEmitido & RomaneioPagamento)[];
   totalPecas: number;
   totalValor: number;
   pendentes?: number;
@@ -688,9 +689,12 @@ export interface PagamentoCostureira {
   pendenteValor?: number;
   descontosValor?: number;
   liquido?: number;
+  pagoValor?: number;
+  faltaPagar?: number;
   descontos?: DescontoLancado[];
 }
 export interface PagamentoData {
+
   mes: string;
   tipo?: string;
   grupos: PagamentoCostureira[];
@@ -2004,6 +2008,10 @@ export const api = {
   },
   listarRomaneiosPedidos: () => fetch("/api/romaneios/pedidos").then((r) => j<RomaneioPedido[]>(r)),
   obterRomaneio: (id: string) => fetch(`/api/romaneios/${id}`).then((r) => j<RomaneioData>(r)),
+  marcarPagos: (tipo: string, ids: string[]) =>
+    fetch("/api/romaneios/pagamentos/marcar", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ tipo, ids }) }).then((r) => j<{ marcados: number; ignorados: number }>(r)),
+  desfazerPagamento: (id: string, motivo: string) =>
+    fetch("/api/romaneios/pagamentos/desfazer", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ id, motivo }) }).then((r) => j<{ ok: boolean }>(r)),
   pagamentoCostura: (mes?: string, tipo: "costura" | "tassel" = "costura", costureira = "") => {
     const q = new URLSearchParams({ tipo });
     if (mes) q.set("mes", mes);
@@ -2039,6 +2047,8 @@ export const api = {
   perdaOpcoes: (setor: string) => fetch(`/api/retrabalho/perda-opcoes?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: PerdaOpcao[] }>(r)),
   perdaSetor: (corpo: Record<string, unknown>, reqId: string) =>
     fetch("/api/retrabalho/perda-setor", { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean; em_analise?: boolean }>(r)),
+  desfazerPerda: (id: string, evento: string, motivo: string) =>
+    fetch(`/api/retrabalho/${encodeURIComponent(id)}/desfazer-perda`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ evento, motivo }) }).then((r) => j<{ ok?: boolean }>(r)),
   cancelarDefeito: (id: string, motivo: string) =>
     fetch(`/api/retrabalho/${encodeURIComponent(id)}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ motivo }) }).then((r) => j<{ cancelado?: boolean; em_analise?: boolean; estornado?: number }>(r)),
   analisesPagamento: () => fetch("/api/retrabalho/analises", { headers: authHeaders() }).then((r) => j<AnalisePagamento[]>(r)),

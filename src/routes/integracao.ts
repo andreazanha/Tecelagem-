@@ -930,6 +930,8 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
   const { results: itens } = await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, origem, origem_cliente FROM pedido_itens WHERE pedido_id=? ORDER BY origem, rowid"
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; origem: string | null; origem_cliente: string | null }>();
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
+    return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção pelo livro de saldos e não pode voltar para conferência." }, 409);
   // Devolve o estoque consumido (estorno exato, não dobra).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   // PEDIDO ÚNICO (não é explosão — ex.: pronta entrega/misto produzido sozinho): tira os cards e

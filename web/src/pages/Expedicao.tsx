@@ -5,6 +5,7 @@ import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal
 import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
+import { BotaoRetrabalho } from "../components/Retrabalho";
 import "../tecelagem-nova.css";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
@@ -76,6 +77,7 @@ export function Expedicao() {
 
         <div className="tnv-tools">
           <label className="tnv-search"><Ic d={D.search} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, código pai ou cliente…" /></label>
+          <BotaoRetrabalho setor="expedicao" onMudou={recarregar} />
           <button className="tnv-tbtn ic" onClick={recarregar} title="Atualizar"><Ic d={D.refresh} s={15} />Atualizar</button>
           <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Ic d={D.max} s={15} />Maximizar</button>
         </div>

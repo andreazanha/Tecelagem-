@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS analise_pagamento (
   qtd          INTEGER NOT NULL,
   valor        REAL NOT NULL DEFAULT 0,            -- valor sugerido (o das peças em questão)
   motivo       TEXT NOT NULL,
-  estado       TEXT NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente','mantido','desconto')),
+  estado       TEXT NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente','mantido','desconto','cancelada')),
   desconto_id  TEXT,
   valor_desconto REAL,
   criado_por   TEXT,

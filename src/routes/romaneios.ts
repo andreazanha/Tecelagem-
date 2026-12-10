@@ -1,3 +1,4 @@
+import { usuarioLogado } from "../sessao";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
@@ -265,8 +266,23 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
       return { ...g, descontos: ds, descontosValor, liquido: g.totalValor - descontosValor };
     })
     .sort((a, b) => a.costureira.localeCompare(b.costureira, "pt"));
-  const totalGeral = grupos.reduce((s, g) => s + g.liquido, 0); // líquido (liberados − descontos)
-  return { mes, tipo, grupos, totalGeral };
+  // SERVIÇO (retornou ou não) e PAGAMENTO são coisas diferentes. Sem marcação de pago: "pendente" só para romaneio
+  // emitido depois que o controle começou; os anteriores ficam "sem informação" (não se presume nada).
+  const pagos = (await env.DB.prepare("SELECT id, romaneio_id, valor, pago_por, pago_em FROM romaneio_pagamento WHERE tipo=? AND desfeito_em IS NULL").bind(tipo)
+    .all<{ id: string; romaneio_id: string; valor: number; pago_por: string | null; pago_em: string }>().catch(() => ({ results: [] }))).results || [];
+  const pagoDe = new Map(pagos.map((p) => [p.romaneio_id, p]));
+  const desde = (await env.DB.prepare("SELECT valor FROM config WHERE chave='pagamento_controle_desde'").first<{ valor: string | null }>().catch(() => null))?.valor || "9999-99-99";
+  const ajustados = new Set(((await env.DB.prepare("SELECT a.romaneio_id FROM analise_pagamento a JOIN descontos d ON d.id=a.desconto_id WHERE a.estado='desconto' AND d.excluido=0").all<{ romaneio_id: string }>().catch(() => ({ results: [] }))).results || []).map((x) => x.romaneio_id));
+  const comSituacao = grupos.map((g) => {
+    const romaneios = g.romaneios.map((r) => {
+      const p = pagoDe.get(r.pedido_id);
+      return { ...r, pagamento: p ? "pago" : (r.data_saida || "") >= desde ? "pendente" : "sem_informacao", pago_por: p?.pago_por || null, pago_em: p?.pago_em || null, pagamento_id: p?.id || null, ajustado: ajustados.has(r.pedido_id) };
+    });
+    const pagoValor = Math.round(romaneios.reduce((s, r) => s + (r.pagamento === "pago" ? Number(pagoDe.get(r.pedido_id)?.valor || 0) : 0), 0) * 100) / 100;
+    return { ...g, romaneios, pagoValor, faltaPagar: Math.max(0, Math.round((g.liquido - pagoValor) * 100) / 100) };
+  });
+  const totalGeral = comSituacao.reduce((s, g) => s + g.faltaPagar, 0); // liberados − descontos − o que já foi marcado como pago
+  return { mes, tipo, grupos: comSituacao, totalGeral };
 }
 
 // PAGAMENTO (JSON). Registrado ANTES de "/:id" para não cair na rota com parâmetro.
@@ -274,6 +290,37 @@ romaneios.get("/pagamento", async (c) => {
   const r = await resumoPagamento(c.env, c.req.query("mes") || "", tipoOk(c.req.query("tipo") || ""), c.req.query("costureira") || "");
   return c.json(r);
 });
+
+// ── PAGAMENTO: só REGISTRA o que o administrador informa que pagou (o sistema não movimenta dinheiro).
+romaneios.post("/pagamentos/marcar", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador registra pagamento." }, 403);
+  const b = await c.req.json<{ tipo?: string; ids?: string[] }>().catch(() => ({}) as { tipo?: string; ids?: string[] });
+  const tipo = tipoOk(b.tipo || "");
+  const ids = [...new Set((b.ids || []).map(String).filter(Boolean))].slice(0, 80);
+  if (!ids.length) return c.json({ error: "vazio", msg: "Escolha o romaneio." }, 400);
+  const stmts = ids.map((id) => c.env.DB.prepare(
+    `INSERT OR IGNORE INTO romaneio_pagamento (id, romaneio_id, tipo, valor, pago_por)
+       SELECT ?, pedido_id, ?, total_valor, ? FROM ${tabelaDe(tipo)} WHERE pedido_id=? AND excluido=0 AND COALESCE(retornou,0)=1`
+  ).bind(crypto.randomUUID(), tipo, u.nome, id));
+  let marcados = 0;
+  for (const st of stmts) marcados += Number((await st.run()).meta?.changes || 0); // índice único: nunca paga duas vezes
+  return c.json({ ok: true, marcados, ignorados: ids.length - marcados }); // ignorados: já pagos, ou serviço ainda não voltou
+});
+
+romaneios.post("/pagamentos/desfazer", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador desfaz um registro de pagamento." }, 403);
+  const b = await c.req.json<{ id?: string; motivo?: string }>().catch(() => ({}) as { id?: string; motivo?: string });
+  const motivo = String(b.motivo || "").trim();
+  if (!motivo) return c.json({ error: "sem_motivo", msg: "Escreva o motivo." }, 400);
+  // o registro não é apagado: fica no histórico como desfeito
+  const r = await c.env.DB.prepare("UPDATE romaneio_pagamento SET desfeito_em=datetime('now'), desfeito_por=?, desfeito_motivo=? WHERE id=? AND desfeito_em IS NULL").bind(u.nome, motivo, String(b.id || "")).run();
+  return c.json({ ok: true, desfeito: Number(r.meta?.changes || 0) > 0 });
+});
+
+const romaneioPago = async (env: Env, tipo: string, id: string) => !!(await env.DB.prepare("SELECT 1 AS x FROM romaneio_pagamento WHERE romaneio_id=? AND tipo=? AND desfeito_em IS NULL").bind(id, tipo).first().catch(() => null));
+const MSG_PAGO = "Este romaneio está marcado como PAGO. Desfaça o registro de pagamento antes.";
 
 // ── Descontos FIXOS (catálogo reutilizável) ──────────────────────────────────
 romaneios.get("/descontos-fixos", async (c) => {
@@ -365,6 +412,7 @@ const romaneioDeEnvio = async (env: Env, id: string) => !!(await env.DB.prepare(
 const MSG_ROMANEIO_DE_ENVIO = "Este romaneio é de um envio por costureira ou de retrabalho: registre o retorno dentro do pedido (Costureiras ou Retrabalho). Ele não pode ser baixado nem excluído por aqui.";
 
 romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
+  if (await romaneioPago(c.env, tipoOk(c.req.param("tipo")), c.req.param("id"))) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
   const tipo = tipoOk(c.req.param("tipo"));
   const id = c.req.param("id");
   const b = await c.req.json<{ retornou?: boolean; usuario?: string }>().catch(() => ({}) as { retornou?: boolean; usuario?: string });
@@ -395,6 +443,7 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
 
 // Soft-delete / restaurar (para o undo/redo).
 romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
+  if (await romaneioPago(c.env, tipoOk(c.req.param("tipo")), c.req.param("id"))) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
   const tipo = tipoOk(c.req.param("tipo"));
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
   if (tipo === "costura" && (await romaneioDeEnvio(c.env, c.req.param("id")))) return c.json({ error: "romaneio_de_envio", msg: MSG_ROMANEIO_DE_ENVIO }, 409);
@@ -451,7 +500,7 @@ romaneios.get("/recibo/pdf", async (c) => {
   const grupo = resumo.grupos[0];
   const bruto = grupo ? grupo.totalValor : 0;
   const descontoValor = grupo ? grupo.descontosValor : 0;
-  const valor = grupo ? grupo.liquido : 0; // líquido = paga via Pix
+  const valor = grupo ? grupo.faltaPagar : 0; // o que falta = paga via Pix (o que já foi marcado como pago não é cobrado de novo)
   const liberados = grupo ? grupo.romaneios.filter((r) => r.retornou).length : 0;
   const prest = await c.env.DB.prepare("SELECT pix, cidade FROM prestadores WHERE nome = ?")
     .bind(costureira)
@@ -467,8 +516,8 @@ romaneios.get("/recibo/pdf", async (c) => {
     mesLabel,
     valor,
     bruto,
-    descontoValor,
-    descontos: grupo ? grupo.descontos.map((d) => ({ descricao: d.descricao || "Desconto", valor: d.valor || 0 })) : [],
+    descontoValor: descontoValor + (grupo?.pagoValor || 0),
+    descontos: [...(grupo ? grupo.descontos.map((d) => ({ descricao: d.descricao || "Desconto", valor: d.valor || 0 })) : []), ...(grupo?.pagoValor ? [{ descricao: "Já pago", valor: grupo.pagoValor }] : [])],
     romaneios: liberados,
     pecas: grupo ? grupo.totalPecas : 0,
     unidade: tipo === "tassel" ? "tasseis" : "pç",

@@ -332,6 +332,8 @@ async function faltasPara(env: Env, lojaId: string, itensFinais: { ref: string; 
 }
 
 trocarItem.post("/:id/trocar-item", async (c) => {
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(c.req.param("id")).first().catch(() => null))
+    return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção pelo livro de saldos: o item não pode ser trocado por aqui." }, 409);
   const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = await c.req.json<Corpo>().catch(() => ({} as Corpo));

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type RetrabalhoDados, type DefeitoItem, type PagamentoRetrabalho, type PerdaOpcao, type AnalisePagamento } from "../api";
 import { dialog } from "../ds/dialog";
 
-export const SETOR_NOME: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão" };
+export const SETOR_NOME: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão", expedicao: "Expedição" };
 const CADEIA = ["tecelagem", "passadoria", "corte", "costura", "revisao"];
 const PAG: Record<string, string> = { remunerado: "Remunerado", sem: "Sem remuneração", pendente: "Aguardando o administrador" };
 const reais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -107,19 +107,36 @@ function Pendente({ r, dados, onFeito, onErro }: { r: DefeitoItem["romaneios"][n
   );
 }
 
-function Engano({ d, onFeito, onErro, onAviso }: { d: DefeitoItem; onFeito: () => void; onErro: (m: string) => void; onAviso: (m: string) => void }) {
-  if (d.destino === "perda" || d.cancelado_em) return null;
+function Engano({ d, admin, onFeito, onErro, onAviso }: { d: DefeitoItem; admin: boolean; onFeito: () => void; onErro: (m: string) => void; onAviso: (m: string) => void }) {
+  const perda = d.destino === "perda";
+  if (d.cancelado_em) return null;
+  const eventos = d.eventos as (DefeitoItem["eventos"][number] & { id: string })[];
+  // perdas dadas dentro do retrabalho que ainda não foram desfeitas
+  const perdas = !perda && admin ? eventos.filter((e) => e.tipo === "perda" && !eventos.some((x) => x.id === `un:${e.id}`)) : [];
+  async function desfazer(evento: string) {
+    const motivo = await dialog.perguntar("Por que esta perda foi registrada por engano?");
+    if (!motivo?.trim()) return;
+    onErro(""); onAviso("");
+    try { await api.desfazerPerda(d.id, evento, motivo.trim()); onAviso("Perda desfeita: a peça voltou para onde estava."); }
+    catch (e) { onErro((e as Error).message); }
+    onFeito();
+  }
   async function cancelar() {
-    const motivo = await dialog.perguntar("Por que este defeito foi marcado por engano?");
+    const motivo = await dialog.perguntar(perda ? "Por que esta perda foi registrada por engano?" : "Por que este defeito foi marcado por engano?");
     if (!motivo?.trim()) return;
     onErro(""); onAviso("");
     try {
       const r = await api.cancelarDefeito(d.id, motivo.trim());
-      onAviso(r.cancelado ? `Defeito cancelado: as peças voltaram para a Revisão.${r.estornado ? ` Retrabalho estornado: ${reais(r.estornado)}.` : ""}` : "O serviço já foi feito ou as peças já seguiram: nada foi alterado e o pagamento foi para a análise do administrador.");
+      onAviso(r.cancelado ? `${perda ? "Perda desfeita" : "Defeito cancelado"}: as peças voltaram para onde estavam.${r.estornado ? ` Retrabalho estornado: ${reais(r.estornado)}.` : ""}` : "O serviço já foi feito ou as peças já seguiram: nada foi alterado e o pagamento foi para a análise do administrador.");
     } catch (e) { onErro((e as Error).message); }
     onFeito();
   }
-  return <button className="tnv-rt-lk" onClick={cancelar}>Marcado por engano</button>;
+  return (
+    <>
+      {(!perda || admin) && <button className="tnv-rt-lk" onClick={cancelar}>{perda ? "Desfazer perda (engano)" : "Marcado por engano"}</button>}
+      {perdas.map((e) => <button key={e.id} className="tnv-rt-lk" onClick={() => desfazer(e.id)}>Desfazer perda de {e.qtd} peça(s)</button>)}
+    </>
+  );
 }
 
 export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: RetrabalhoDados; setor?: string; comPedido?: boolean; onFeito: () => void }) {
@@ -142,7 +159,7 @@ export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: R
             </div>
             {aqui.map((l) => <LinhaLocal key={`${l.setor}|${l.romaneio_id}|${l.reposicao}|${l.qtd}`} d={d} l={l} dados={dados} onFeito={onFeito} onErro={setErro} />)}
             {!d.cancelado_em && d.romaneios.map((r) => <Pendente key={r.romaneio_id} r={r} dados={dados} onFeito={onFeito} onErro={setErro} />)}
-            <Engano d={d} onFeito={onFeito} onErro={setErro} onAviso={setAviso} />
+            <Engano d={d} admin={dados.admin} onFeito={onFeito} onErro={setErro} onAviso={setAviso} />
             <details>
               <summary>Histórico</summary>
               {d.eventos.map((e, i) => <div key={i} className="tnv-rt-m">{quando(e.criado_em)} · {e.usuario || "—"} · {e.qtd} peça(s) · {e.texto}</div>)}
@@ -181,6 +198,11 @@ function FormPerda({ setor, itens, onFeito }: { setor: string; itens: PerdaOpcao
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [gravando, setGravando] = useState(false);
+  const [conserto, setConserto] = useState(false); // Expedição: dano que dá para consertar (em vez de perda)
+  const [destino, setDestino] = useState("costura");
+  const [pag, setPag] = useState<PagamentoRetrabalho>({});
+  const [costureiras, setCostureiras] = useState<string[]>([]);
+  useEffect(() => { if (setor === "expedicao") api.retrabalhoLista({ setor }).then((d) => setCostureiras(d.costureiras)).catch(() => {}); }, [setor]);
   const req = useRef(crypto.randomUUID());
   const linhas = itens.filter((i) => `${i.pedido_id}|${i.parte}` === pedido);
   const linha = linhas.find((i) => i.chave === chave);
@@ -188,10 +210,21 @@ function FormPerda({ setor, itens, onFeito }: { setor: string; itens: PerdaOpcao
   const maximo = linha ? (lote ? Math.min(lote.falta, linha.qtd) : linha.qtd) : 0;
   const n = Number(qtd);
   const quem = responsavel || lote?.costureira || "";
-  const ok = !!linha && (!linha.lotes.length || !!lote) && Number.isInteger(n) && n > 0 && n <= maximo && !!motivo.trim() && !!quem.trim();
+  const ok = !!linha && (!linha.lotes.length || !!lote) && Number.isInteger(n) && n > 0 && n <= maximo && !!motivo.trim() && (conserto ? destino !== "costura" || pagamentoOk(pag) : !!quem.trim());
+  const lista = () => codigos.split(/[\s,;]+/).filter(Boolean);
 
   async function gravar() {
     if (!ok || !linha || gravando) return;
+    if (conserto) {
+      setGravando(true); setErro(""); setAviso("");
+      try {
+        await api.marcarDefeito({ origem: "expedicao", pedido_id: linha.pedido_id, parte: linha.parte, chave, qtd: n, motivo: motivo.trim(), setor_responsavel: "expedicao", destino, observacao, codigos: lista(), ...pag }, req.current);
+        req.current = crypto.randomUUID();
+        setAviso(`Enviado para conserto na ${SETOR_NOME[destino]}.`);
+        setChave(""); setQtd("1"); setMotivo(""); setCodigos(""); setObservacao("");
+      } catch (e) { setErro((e as Error).message); }
+      setGravando(false); onFeito(); return;
+    }
     if (!(await dialog.confirmar({ titulo: "Dar perda definitiva?", texto: `${n} peça(s) de ${linha.nome} serão perdidas na ${SETOR_NOME[setor]}. A reposição começa na Tecelagem e o pedido só fecha quando ela for aprovada.` }))) return;
     setGravando(true); setErro(""); setAviso("");
     try {
@@ -227,12 +260,28 @@ function FormPerda({ setor, itens, onFeito }: { setor: string; itens: PerdaOpcao
             </select>
           </label>
         )}
+        {setor === "expedicao" && (
+          <label>O que aconteceu
+            <select value={conserto ? "c" : "p"} onChange={(e) => setConserto(e.target.value === "c")}>
+              <option value="p">Perda: produzir outra</option>
+              <option value="c">Dano: consertar</option>
+            </select>
+          </label>
+        )}
+        {conserto && (
+          <label>Consertar em
+            <select value={destino} onChange={(e) => setDestino(e.target.value)}>
+              {CADEIA.slice(0, 4).map((x) => <option key={x} value={x}>{SETOR_NOME[x]}</option>)}
+            </select>
+          </label>
+        )}
+        {conserto && destino === "costura" && <CamposPagamento v={pag} onChange={setPag} costureiras={costureiras} admin />}
         <label>Quantidade<input type="number" min={1} max={maximo || undefined} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
-        <label>Responsável<input value={quem} onChange={(e) => setResponsavel(e.target.value)} placeholder="Quem estava com a peça" /></label>
-        <label className="largo">Motivo da perda<input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
+        {!conserto && <label>Responsável<input value={quem} onChange={(e) => setResponsavel(e.target.value)} placeholder="Quem estava com a peça" /></label>}
+        <label className="largo">{conserto ? "O que está errado" : "Motivo da perda"}<input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
         <label className="largo">Códigos de barras das peças (opcional)<input value={codigos} onChange={(e) => setCodigos(e.target.value)} placeholder="Bipe ou digite, separados por espaço" /></label>
         <label className="largo">Observação<input value={observacao} onChange={(e) => setObservacao(e.target.value)} /></label>
-        <button className="tnv-ab pri" disabled={!ok || gravando} onClick={gravar}>Registrar perda</button>
+        <button className="tnv-ab pri" disabled={!ok || gravando} onClick={gravar}>{conserto ? "Enviar para conserto" : "Registrar perda"}</button>
       </div></div>
     </div>
   );
@@ -285,7 +334,7 @@ export function BotaoRetrabalho({ setor, onMudou }: { setor: string; onMudou?: (
   return (
     <>
       {(total > 0 || aberto === "retrabalho") && <button className="tnv-tbtn ic" onClick={() => abrir("retrabalho")}>Retrabalho ({total})</button>}
-      {(perdas.length > 0 || aberto === "perda") && <button className="tnv-tbtn ic" onClick={() => abrir("perda")}>Registrar perda</button>}
+      {(perdas.length > 0 || aberto === "perda") && <button className="tnv-tbtn ic" onClick={() => abrir("perda")}>{setor === "expedicao" ? "Perda ou dano" : "Registrar perda"}</button>}
       {(analises.length > 0 || aberto === "analise") && <button className="tnv-tbtn ic" onClick={() => abrir("analise")}>Pagamentos em análise ({analises.length})</button>}
       {aberto === "retrabalho" && (
         <Janela titulo={`Retrabalho${filtro ? ` — ${SETOR_NOME[filtro]}` : ""}`} onFechar={fechar}>
@@ -293,7 +342,7 @@ export function BotaoRetrabalho({ setor, onMudou }: { setor: string; onMudou?: (
         </Janela>
       )}
       {aberto === "perda" && (
-        <Janela titulo={`Registrar perda — ${SETOR_NOME[setor]}`} onFechar={fechar}><FormPerda setor={setor} itens={perdas} onFeito={carregar} /></Janela>
+        <Janela titulo={`${setor === "expedicao" ? "Perda ou dano" : "Registrar perda"} — ${SETOR_NOME[setor]}`} onFechar={fechar}><FormPerda setor={setor} itens={perdas} onFeito={carregar} /></Janela>
       )}
       {aberto === "analise" && (
         <Janela titulo="Pagamentos em análise" onFechar={fechar}>

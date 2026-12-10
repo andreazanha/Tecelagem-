@@ -84,6 +84,12 @@ export interface Env {
 }
 
 const app = new Hono<{ Bindings: Env }>();
+// Trava da própria base (pedido no livro de saldos): qualquer rotina que tente mexer por fora recebe um aviso claro.
+app.onError((e, c) => {
+  if (String(e?.message || e).includes("no_livro_de_saldos")) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido está na produção pelo livro de saldos. Essa alteração não é permitida por aqui." }, 409);
+  console.error(e);
+  return c.text("Internal Server Error", 500);
+});
 
 // CORS: só as origens da própria Big Tricot (antes liberava QUALQUER site — "*").
 // Pedido de servidor (ponte/placar) não manda Origin, então não é afetado.
