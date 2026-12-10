@@ -150,7 +150,7 @@ instalarDemoFetch(); // filtro do modo demonstração (não grava nada quando li
 function rotaInicial(): string {
   try {
     const r = localStorage.getItem("bt_rota");
-    if (r && r.startsWith("/") && r !== "/" && !r.startsWith("/login") && r !== "/sem-acesso") return r;
+    if (r && r.startsWith("/") && r !== "/" && !r.startsWith("/login") && r !== "/sem-acesso" && !/^\/(catalogo|estoque-baixa)(\?|$)/.test(r)) return r; // telas retiradas voltam para "/": sem isso ficaria em volta sem fim
   } catch { /* ok */ }
   return primeiraPagina(getUser());
 }

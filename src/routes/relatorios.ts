@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { pedidoEhVenda, itemEhVenda } from "../venda-valida";
 
 export const relatorios = new Hono<{ Bindings: Env }>();
 
@@ -11,7 +12,7 @@ relatorios.get("/vendas", async (c) => {
   const ate = (c.req.query("ate") || "").trim();
   const kits = (c.req.query("kits") || "todos").toLowerCase(); // todos | so | sem
   const dataExpr = "COALESCE(NULLIF(p.data_pedido,''), date(p.created_at))";
-  const cond = ["i.qtd > 0"];
+  const cond = ["i.qtd > 0", pedidoEhVenda(), itemEhVenda()];
   if (kits === "so") cond.push("COALESCE(i.kit,0) = 1");
   else if (kits === "sem") cond.push("COALESCE(i.kit,0) = 0");
   const binds: unknown[] = [];

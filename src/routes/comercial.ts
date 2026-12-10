@@ -1,4 +1,5 @@
 // Comercial / CRM: cadastro de representantes e vendas por representante.
+import { pedidoEhVenda, itemEhVenda } from "../venda-valida";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { enviarWhatsapp } from "./atendimento";
@@ -76,14 +77,14 @@ export const comercial = new Hono<{ Bindings: Env }>();
 comercial.get("/vendas", async (c) => {
   const de = (c.req.query("de") || "").trim();
   const ate = (c.req.query("ate") || "").trim();
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
+  const cond: string[] = [pedidoEhVenda()];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }
   const where = "WHERE " + cond.join(" AND ");
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.vendedor, COALESCE(SUM(i.qtd), 0) AS pecas, COALESCE(SUM(i.qtd * i.valor_unit), 0) AS valor
-       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
+       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id AND ${itemEhVenda()}
        ${where}
       GROUP BY p.id`
   ).bind(...binds).all<{ id: string; vendedor: string | null; pecas: number; valor: number }>();
@@ -111,7 +112,7 @@ comercial.get("/vendas/detalhe", async (c) => {
   const ate = (c.req.query("ate") || "").trim();
   if (!vend) return c.json({ error: "vendedor é obrigatório" }, 400);
 
-  const cond: string[] = ["COALESCE(p.reposicao, 0) = 0", "COALESCE(p.status, '') <> 'excluido'"];
+  const cond: string[] = [pedidoEhVenda()];
   const binds: string[] = [];
   if (de) { cond.push("p.data_pedido >= ?"); binds.push(de); }
   if (ate) { cond.push("p.data_pedido <= ?"); binds.push(ate); }
@@ -119,7 +120,7 @@ comercial.get("/vendas/detalhe", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.numero_erp, p.vendedor, p.cliente_nome, p.data_pedido,
             COALESCE(SUM(i.qtd), 0) AS pecas, COALESCE(SUM(i.qtd * i.valor_unit), 0) AS valor
-       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
+       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id AND ${itemEhVenda()}
        ${where}
       GROUP BY p.id
       ORDER BY p.data_pedido DESC, p.created_at DESC`
@@ -127,7 +128,7 @@ comercial.get("/vendas/detalhe", async (c) => {
 
   // 1ª compra de cada cliente na base inteira (para marcar "cliente novo").
   const primeiras = await c.env.DB.prepare(
-    "SELECT cliente_nome, MIN(data_pedido) AS primeira FROM pedidos WHERE data_pedido IS NOT NULL GROUP BY cliente_nome"
+    `SELECT p.cliente_nome AS cliente_nome, MIN(p.data_pedido) AS primeira FROM pedidos p WHERE p.data_pedido IS NOT NULL AND ${pedidoEhVenda()} GROUP BY p.cliente_nome`
   ).all<{ cliente_nome: string; primeira: string | null }>();
   const primeiraDe = new Map<string, string | null>();
   for (const r of primeiras.results) primeiraDe.set(r.cliente_nome, r.primeira);
@@ -373,8 +374,8 @@ const mesAte = (ate: string) => ({ de: `${ate.slice(0, 7)}-01`, ate });
 async function agregarVendas(env: Env, de: string, ate: string) {
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.vendedor, COALESCE(SUM(i.qtd),0) AS pecas, COALESCE(SUM(i.qtd*i.valor_unit),0) AS valor
-       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE COALESCE(p.reposicao,0)=0 AND p.data_pedido >= ? AND p.data_pedido <= ?
+       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id AND ${itemEhVenda()}
+      WHERE ${pedidoEhVenda()} AND p.data_pedido >= ? AND p.data_pedido <= ?
       GROUP BY p.id`
   ).bind(de, ate).all<{ vendedor: string | null; pecas: number; valor: number }>();
   const map = new Map<string, { vendedor: string; pedidos: number; pecas: number; valor: number }>();
@@ -395,8 +396,8 @@ const doRep = (a: { vendedor: string; pedidos: number; pecas: number; valor: num
 async function vendasPorDia(env: Env, rep: string, de: string, ate: string) {
   const { results } = await env.DB.prepare(
     `SELECT p.data_pedido AS dia, p.vendedor, COALESCE(SUM(i.qtd*i.valor_unit),0) AS valor
-       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE COALESCE(p.reposicao,0)=0 AND p.data_pedido >= ? AND p.data_pedido <= ?
+       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id AND ${itemEhVenda()}
+      WHERE ${pedidoEhVenda()} AND p.data_pedido >= ? AND p.data_pedido <= ?
       GROUP BY p.id`
   ).bind(de, ate).all<{ dia: string | null; vendedor: string | null; valor: number }>();
   const porDia = new Map<string, number>();
@@ -411,8 +412,8 @@ async function vendasPorDia(env: Env, rep: string, de: string, ate: string) {
 async function topProdutos(env: Env, rep: string, de: string, ate: string, limite = 5) {
   const { results } = await env.DB.prepare(
     `SELECT p.vendedor, i.produto, COALESCE(SUM(i.qtd*i.valor_unit),0) AS valor
-       FROM pedidos p JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE COALESCE(p.reposicao,0)=0 AND p.data_pedido >= ? AND p.data_pedido <= ?
+       FROM pedidos p JOIN pedido_itens i ON i.pedido_id = p.id AND ${itemEhVenda()}
+      WHERE ${pedidoEhVenda()} AND p.data_pedido >= ? AND p.data_pedido <= ?
       GROUP BY p.id, i.produto`
   ).bind(de, ate).all<{ vendedor: string | null; produto: string; valor: number }>();
   const map = new Map<string, number>();

@@ -849,6 +849,7 @@ export interface ErpPendente {
   so_pe?: number; // 1 = só pronta entrega (KT/ED) → vai pra Separação, não Produção
   tem_pe?: number; // 1 = tem algum item KT/ED (pronta entrega)
   tem_prod?: number; // 1 = tem algum item de produção (sem KT/ED)
+  sem_catalogo?: number; // 1 = digitado direto no Syntech (não é a cópia de um pedido do catálogo)
 }
 export interface ReservaProtegida {
   id: string; erp_numero: number | null; cliente_nome: string | null; vendedor: string | null;

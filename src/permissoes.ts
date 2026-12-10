@@ -36,6 +36,8 @@ export const CHAVES_FUNCAO = new Set<string>([
   "producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar",
   "producao.defeito", "producao.devolver", "producao.prioridade", "producao.desmembrar",
   "producao.revisadora", "producao.historico",
+  // Clientes da loja
+  "clientes.aprovar",
   // Estoque
   "estoque.entrada", "estoque.saida", "estoque.ajuste", "estoque.aprovar_reposicao", "estoque.criar_reposicao",
   // Reposição de estoque (uma função por recurso; a tela é a mesma para todos)

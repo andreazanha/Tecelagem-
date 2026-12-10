@@ -108,6 +108,8 @@ export function LojaPedidos() {
   const [produzir, setProduzir] = useState<ErpPendente | null>(null);
   const [explodir, setExplodir] = useState<ErpPendente[] | null>(null);
   const [estoqueWin, setEstoqueWin] = useState(false);
+  const [diretos, setDiretos] = useState<ErpPendente[]>([]); // digitados direto no Syntech, esperando conferência
+  const [verDiretos, setVerDiretos] = useState(false); // fechado: uma linha só, para não espremer a lista
   async function abrirProducao(idProducao: string) {
     setAgindo(true);
     try { const x = (await api.erpPendentes()).find((y) => y.id === idProducao); if (x) setProduzir(x); else { dialog.erro("Pedidos do catálogo", "Esse pedido já saiu da fila de conferência."); carregar(); } }
@@ -127,6 +129,7 @@ export function LojaPedidos() {
   }
 
   const carregar = () => {
+    if (produz) api.erpPendentes().then((x) => setDiretos(Array.isArray(x) ? x.filter((y) => y.sem_catalogo) : [])).catch(() => { /* mantém */ });
     api.lojaPedidos().then((d) => { setPedidos(d.pedidos || []); setCap(d.cap || null); setTick((x) => x + 1); }).catch(() => setPedidos((x) => x || []));
     fetch("/api/integracao/ponte-status", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) setPonte(j); }).catch(() => { /* mantém */ });
   };
@@ -244,6 +247,24 @@ export function LojaPedidos() {
         {(produz || admin) && <button className="ds-btn ds-sec" onClick={() => setEstoqueWin(true)}>Estoque Syntech</button>}
         <button className="ds-btn ds-sec" onClick={carregar}>Atualizar</button>
       </div>
+
+      {diretos.length > 0 && (
+        <div className="ds-table" style={{ flex: "0 0 auto", marginBottom: 8, maxHeight: 200, overflow: "auto" }}>
+          <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: "120px minmax(200px,1fr) 90px 110px 130px" }}>
+            <span>Syntech nº</span><span>Digitado direto no Syntech · aguardando conferência ({diretos.length})</span><span className="ds-r">{verDiretos ? "Peças" : ""}</span><span>{verDiretos ? "Entrega" : ""}</span>
+            <span><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setVerDiretos((v) => !v)}>{verDiretos ? "Recolher" : "Mostrar"}</button></span>
+          </div>
+          {verDiretos && diretos.map((x, i) => (
+            <div key={x.id} className={"ds-row ds-dt-row ds-b ds-urg" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: "120px minmax(200px,1fr) 90px 110px 130px" }}>
+              <span className="ds-num">{x.numero_erp}</span>
+              <span className="ds-dt-cli"><span className="ds-cn">{x.cliente_nome || "—"}</span><span className="ds-cs">{x.representante || "sem representante"}</span></span>
+              <span className="ds-r ds-num">{x.pecas}</span>
+              <span className="ds-num">{x.data_entrega ? x.data_entrega.slice(0, 10).split("-").reverse().join("/") : "—"}</span>
+              <span><button type="button" className="ds-btn ds-sm ds-pri" onClick={() => setProduzir(x)}>Conferir</button></span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="ds-table ds-fx-tab">
         <div className="ds-fx-scroll">
