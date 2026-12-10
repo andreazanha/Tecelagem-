@@ -54,6 +54,7 @@ export function ConferenciaBipagemModal({
   codigoPedido,
   fase,
   info,
+  origemInicial,
   onFechar,
   onConcluir,
 }: {
@@ -61,6 +62,7 @@ export function ConferenciaBipagemModal({
   cliente: string | null;
   codigoPedido: string;
   fase: FaseConf;
+  origemInicial?: string; // explosão: pedido original que se está separando
   // Dados do pedido (iguais ao impresso) para mostrar no cabeçalho — opcional.
   info?: { cnpj?: string | null; representante?: string | null; cepCidade?: string | null; entrega?: string | null };
   onFechar: () => void;
@@ -68,6 +70,12 @@ export function ConferenciaBipagemModal({
 }) {
   const t = CFG[fase];
   const [conf, setConf] = useState<ConferenciaExpedicao | null>(null);
+  // PEDIDO JUNTADO (explosão): há peças iguais de pedidos diferentes — escolhe-se qual está sendo separado.
+  const [origemSel, setOrigemSel] = useState(origemInicial || "");
+  const origens = useMemo(() => [...new Set((conf?.pecas || []).map((p) => p.origem || "").filter(Boolean))].sort(), [conf]);
+  const origem = origemSel || (origens.length === 1 ? origens[0] : "");
+  const pecasTela = useMemo(() => (conf?.pecas || []).filter((p) => !origem || (p.origem || "") === origem), [conf, origem]);
+  const faltaEscolher = origens.length > 1 && !origem;
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
   const [valor, setValor] = useState("");
@@ -114,7 +122,7 @@ export function ConferenciaBipagemModal({
     if (!codigo || (ocupado && !forcar)) { foco(); return; }
     setOcupado(true);
     try {
-      const r = await api.biparConferencia(pedidoId, fase, codigo);
+      const r = await api.biparConferencia(pedidoId, fase, codigo, origem || undefined);
       if (r.status === "ok") {
         // o código lido pode ser o do PRODUTO (ref): marca a peça que o backend confirmou.
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
@@ -160,18 +168,18 @@ export function ConferenciaBipagemModal({
 
   const grupos = useMemo(() => {
     const m = new Map<string, { amostra: PecaExpedicao; pecas: PecaExpedicao[] }>();
-    for (const p of conf?.pecas || []) {
+    for (const p of pecasTela) {
       const k = chaveGrupo(p);
       if (!m.has(k)) m.set(k, { amostra: p, pecas: [] });
       m.get(k)!.pecas.push(p);
     }
     return [...m.values()];
-  }, [conf]);
+  }, [pecasTela]);
 
   const exige = !!conf?.exige_etiqueta;
   // Quais etiquetas DESTE PEDIDO dá para imprimir: o que sai do estoque leva a etiqueta do estoque;
   // peça de kit ganha a etiqueta individual (com a exigência ligada, só depois de o kit ser separado).
-  const imprimiveis = (conf?.pecas || []).filter((p) => {
+  const imprimiveis = pecasTela.filter((p) => {
     if (!p.estoque) return true;
     if (p.nivel === "peca" && p.grupo != null) return !exige || p.kit_separado !== false;
     return !exige && !p.etiqueta;
@@ -200,7 +208,7 @@ export function ConferenciaBipagemModal({
   }
   async function concluirSemBipar() {
     if (!(await dialog.confirmar({ titulo: "Enviar à Revisão sem bipar?", texto: "Bipagem desligada na implantação — as " + (total - bipados) + " peça(s) serão marcadas como separadas, em seu nome, e o pedido segue.", okLabel: "Marcar como separadas e enviar" }))) return;
-    try { const r = await api.liberarSemBipar(pedidoId); if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui liberar." }); return; } onConcluir(); }
+    try { const r = await api.liberarSemBipar(pedidoId, origem || undefined); if (!r.ok) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui liberar." }); return; } onConcluir(); }
     catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao liberar sem bipar." }); }
   }
 
@@ -216,8 +224,8 @@ export function ConferenciaBipagemModal({
     catch { setFeedback({ tipo: "erro", msg: "Não consegui mudar essa opção." }); }
   }
 
-  const total = conf?.total ?? 0;
-  const bipados = conf?.bipados ?? 0;
+  const total = origem ? pecasTela.length : conf?.total ?? 0;
+  const bipados = origem ? pecasTela.filter((p) => p.bipado).length : conf?.bipados ?? 0;
   const semItens = !carregando && !erro && total === 0;
   const completo = semItens || (total > 0 && bipados >= total);
   // implantação: bipagem da Separação desligada pelo administrador → o botão libera sem bipar (o servidor marca as peças e grava a auditoria)
@@ -259,6 +267,15 @@ export function ConferenciaBipagemModal({
     if (w) { w.document.write(html); w.document.close(); }
   }
 
+  // peça de estoque com defeito: desfaz a separação dela, bloqueia a etiqueta e pede outra peça
+  async function defeito(p: PecaExpedicao) {
+    const motivo = await dialog.perguntar(`Qual é o defeito de ${p.tipo} ${p.tamanho} ${p.cor || ""}? A etiqueta fica bloqueada e outra peça precisa ser separada.`);
+    if (!motivo?.trim()) return;
+    try { await api.defeitoEstoque(pedidoId, p.codigo, motivo.trim()); setConf(await api.conferencia(pedidoId, fase)); setFeedback({ tipo: "aviso", msg: "Defeito registrado. Separe outra peça no lugar." }); }
+    catch (e) { setFeedback({ tipo: "erro", msg: (e as Error).message }); }
+    foco();
+  }
+
   const alternar = (k: string) => setAbertos((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   return (
@@ -297,6 +314,17 @@ export function ConferenciaBipagemModal({
             {fase === "expedicao" && <EntregaParcialBox pedidoId={pedidoId} cliente={cliente || ""} codigo={codigoPedido} bipados={conf?.bipados || 0} onIncompleto={setIncompleto} />}
             {semItens ? (
               <div className="cx-fb aviso">{t.semItens}</div>
+            ) : null}
+            {origens.length > 1 && (
+              <label className="cx-opt">Separando o pedido:{" "}
+                <select value={origem} onChange={(e) => { setOrigemSel(e.target.value); setFeedbackRaw(null); foco(); }}>
+                  <option value="">Escolha o pedido…</option>
+                  {origens.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </label>
+            )}
+            {semItens ? null : faltaEscolher ? (
+              <div className="cx-fb aviso">Este é um pedido juntado: escolha de qual pedido você está separando antes de bipar.</div>
             ) : !completo ? (
               <div className="cx-scan">
                 <input
@@ -360,6 +388,7 @@ export function ConferenciaBipagemModal({
                                   <span className="cod">{p.etiqueta || p.codigo}</span>
                                   <span className="st">{p.bipado ? "Conferida" : "Falta bipar"}</span>
                                   {p.bipado && <button className="und" onClick={(e) => { e.stopPropagation(); desbipar(p); }} title="Desfazer a conferência desta peça">Desfazer</button>}
+                                  {p.bipado && (fase === "separacao" || p.estoque) && <button className="und" onClick={(e) => { e.stopPropagation(); defeito(p); }} title="Peça de estoque com defeito: separar outra no lugar">Defeito</button>}
                                   {p.etiqueta && p.nivel === "peca" && p.grupo == null && podeSubstituir && <button className="und" onClick={(e) => { e.stopPropagation(); substituir(p); }} title="A etiqueta descolou ou se perdeu: gera e imprime outra para esta peça">Imprimir substituta</button>}
                                 </div>
                               ))}

@@ -600,6 +600,7 @@ export interface ConferenciaExpedicao {
   bipados: number;
   pecas: PecaExpedicao[];
 }
+export interface PendenciaEstoque { id: string; tipo: "devolucao" | "defeito"; numero_erp: string | null; ref: string | null; cor: string | null; tamanho: string | null; etiqueta: string | null; motivo: string | null }
 export interface BipagemResultado {
   status: "ok" | "ja_bipada" | "outro_pedido" | "desconhecido" | "nivel_errado" | "vazio" | "etiqueta_errada" | "ambiguo" | "sem_codigo_unico";
   por?: string | null; em?: string | null;
@@ -1963,13 +1964,16 @@ export const api = {
   // Conferência por bipagem (fase = expedicao | separacao). Interno — não escreve no Syntech.
   conferencia: (pedido_id: string, fase: FaseConf, regerar?: boolean) =>
     fetch(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia?fase=${fase}${regerar ? "&regerar=1" : ""}`).then((r) => j<ConferenciaExpedicao>(r)),
-  biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
-    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase }).then((r) => j<BipagemResultado>(r)),
+  pendenciasEstoque: () => fetch("/api/estoque-pedido/pendencias").then((r) => j<{ itens: PendenciaEstoque[] }>(r)),
+  conferirPendenciaEstoque: (id: string, resultado: string) => jsonPost(`/api/estoque-pedido/pendencias/${encodeURIComponent(id)}/conferir`, { resultado }).then((r) => j<{ ok: boolean }>(r)),
+  defeitoEstoque: (pedido_id: string, codigo: string, motivo: string) => jsonPost(`/api/estoque-pedido/${encodeURIComponent(pedido_id)}/defeito`, { codigo, motivo }).then((r) => j<{ ok: boolean }>(r)),
+  biparConferencia: (pedido_id: string, fase: FaseConf, codigo: string, origem?: string) =>
+    jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-bipar`, { codigo, fase, origem }).then((r) => j<BipagemResultado>(r)),
   desbiparConferencia: (pedido_id: string, fase: FaseConf, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-desbipar`, { codigo, fase }).then((r) => j<{ ok: boolean; msg?: string; total: number; bipados: number; completo: boolean }>(r)),
   exigirEtiqueta: (ligado: boolean) => jsonPost("/api/pedidos/exige-etiqueta", { ligado }).then((r) => j<{ ok: boolean; exige_etiqueta: boolean }>(r)),
   exigirBipagem: (ligado: boolean) => jsonPost("/api/pedidos/exige-bipagem", { ligado }).then((r) => j<{ ok: boolean; exige_bipagem: boolean }>(r)),
-  liberarSemBipar: (pedido_id: string) => jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-liberar-sem-bipar`, {}).then((r) => j<{ ok: boolean; msg?: string; liberadas: number; total: number; bipados: number }>(r)),
+  liberarSemBipar: (pedido_id: string, origem?: string) => jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-liberar-sem-bipar`, { origem }).then((r) => j<{ ok: boolean; msg?: string; liberadas: number; total: number; bipados: number }>(r)),
   substituirEtiqueta: (pedido_id: string, codigo: string) =>
     jsonPost(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia-substituir`, { codigo }).then((r) => j<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }>(r)),
   // Chat interno da equipe (isolado — não toca em pedido/estoque/Syntech).

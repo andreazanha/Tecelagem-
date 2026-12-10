@@ -6,6 +6,7 @@ import { ehExplosao, origemDoItem } from "./linhas-pedido";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "./classificar";
 import { carregarComposicoes } from "./composicao";
 import { chaveDoItem, nomeDoRotulo } from "./parcial-linha";
+import { chaveDaPeca } from "./estoque-livro";
 
 async function catalogoDe(env: Env) {
   const m = await env.DB.prepare("SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos").all();
@@ -15,7 +16,7 @@ async function catalogoDe(env: Env) {
 const medida = (s: unknown) => String(s ?? "").replace(/[xX]/g, "×").replace(/\./g, ",").trim().toUpperCase();
 const txt = (s: unknown) => String(s ?? "").trim().toUpperCase();
 
-export interface PecaCod { codigo: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; origem?: string | null }
+export interface PecaCod { codigo: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo?: string | null; origem?: string | null }
 
 // De qual LINHA do livro é cada peça física (código). Peça que não é controlada pelo livro (ex.: kit do estoque) fica sem chave.
 // EXPLOSÃO: etiqueta gerada antes de saber o pedido original recebe a origem aqui (peças iguais são intercambiáveis:
@@ -61,7 +62,14 @@ export async function mapaDeChaves(env: Env, pedido_id: string): Promise<(p: Pec
   const origemGravada = new Map<string, string>();
   if (explosao) for (const x of (await env.DB.prepare("SELECT codigo, origem FROM peca_codigo WHERE pedido_id=? AND origem IS NOT NULL").bind(pedido_id).all<{ codigo: string; origem: string }>()).results || []) origemGravada.set(x.codigo, x.origem);
   const base = (p: PecaCod) => exato.get([txt(p.produto), txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || solto.get([txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || "";
-  return (p) => { const ch = base(p); if (!ch || !explosao) return ch; return comOrigem(ch, p.origem || origemGravada.get(p.codigo) || ""); };
+  // peça de ESTOQUE (kit/pronta entrega): a linha sai direto da etiqueta da peça física
+  const doEstoque = new Set(((await env.DB.prepare("SELECT DISTINCT chave FROM saldo_producao WHERE pedido_id=? AND parte LIKE 'pronta-entrega%'").bind(pedido_id).all<{ chave: string }>()).results || []).map((x) => x.chave));
+  // o tipo da peça vem da própria etiqueta (quem chama nem sempre o traz)
+  const tipos = new Map<string, string>();
+  if (doEstoque.size) for (const x of (await env.DB.prepare("SELECT codigo, tipo FROM peca_codigo WHERE pedido_id=?").bind(pedido_id).all<{ codigo: string; tipo: string | null }>()).results || []) tipos.set(x.codigo, String(x.tipo || ""));
+  return (p) => {
+    if (doEstoque.size) { const e = chaveDaPeca({ ...p, tipo: p.tipo || tipos.get(p.codigo) || "" }, explosao ? p.origem || origemGravada.get(p.codigo) || "" : ""); if (doEstoque.has(e)) return e; }
+    const ch = base(p); if (!ch || !explosao) return ch; return comOrigem(ch, p.origem || origemGravada.get(p.codigo) || ""); };
 }
 
 export interface ResumoExpedicao {
@@ -107,7 +115,7 @@ export async function barraBipagem(env: Env, pedido_id: string, peca: PecaCod): 
   const chave = chaveDe(peca);
   const linha = chave ? res.porChave.get(chave) : undefined;
   if (!linha) return "";
-  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, origem FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL").bind(pedido_id).all<PecaCod>();
+  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, tipo, origem FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL").bind(pedido_id).all<PecaCod>();
   const ja = (results || []).filter((p) => chaveDe(p) === chave).length;
   return ja < linha.chegou ? "" : `Ainda não chegou à Expedição: ${nomeDoRotulo(chave)} tem ${linha.chegou} de ${linha.total} aqui.`;
 }

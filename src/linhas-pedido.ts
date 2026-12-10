@@ -4,6 +4,7 @@ import type { Env } from "./index";
 import { chaveLinha, comOrigem } from "./parcial-linha";
 import { blocosDaParte } from "./routes/producao";
 import type { ItemBase } from "./classificar";
+import { ehParteEstoque, linhasEstoque } from "./estoque-livro";
 
 export type ItemOrigem = ItemBase & { origem?: string | null; origem_cliente?: string | null };
 export interface PedidoRef { numero_erp?: string | null; codigo_pai?: string | null }
@@ -16,6 +17,7 @@ export const origemDoItem = (it: { origem?: string | null }, p: PedidoRef) =>
   String(it.origem || "").trim() || String(p.numero_erp || "").split(",")[0].trim() || String(p.codigo_pai || "");
 
 export async function linhasDaParte(env: Env, pedido_id: string, parte: string, ped: PedidoRef, itensNovos?: ItemOrigem[]): Promise<Linha[]> {
+  if (ehParteEstoque(parte)) return linhasEstoque(env, pedido_id, parte, ped, itensNovos); // peças de estoque: por peça física
   const linhas = new Map<string, Linha>();
   const somar = async (itens: ItemOrigem[] | undefined, origem: string) => {
     for (const bl of await blocosDaParte(env, pedido_id, parte, ped, itens))

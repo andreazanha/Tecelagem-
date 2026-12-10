@@ -6,7 +6,7 @@ import { MedidasModal } from "./MedidasModal";
 import { TabelaPedidos } from "./PedidosExplosao";
 import { dialog } from "../ds/dialog";
 
-const SETOR: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão" };
+const SETOR: Record<string, string> = { estoque: "Separação", tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão" };
 
 export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncompleto }: { pedidoId: string; cliente: string; codigo: string; bipados: number; onIncompleto: (v: boolean) => void }) {
   const [medidas, setMedidas] = useState<CardExpedicao | null>(null); // medidas e pesos da entrega recém-autorizada

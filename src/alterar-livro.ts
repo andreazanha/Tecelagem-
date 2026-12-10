@@ -9,14 +9,15 @@ import { linhasDaParte } from "./linhas-pedido";
 import { instrucoesMestre, garantirFichaPecas, espelharMestreNaFicha } from "./routes/producao";
 import { saidaDaExpedicao } from "./routes/retrabalho";
 import { atribuirOrigens } from "./expedicao-livro";
+import { planejarEstoque, ehParteEstoque } from "./estoque-livro";
 
 export interface ItemNovo { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; parte?: string | null; kit?: unknown; origem?: string | null }
 type Quem = { id: string; nome: string };
 type Plano = { erro: string; msg: string } | { stmts: D1PreparedStatement[]; entraram: number; sairam: number };
 
 const NOME: Record<string, string> = { costura: "com a costureira", retrabalho: "em retrabalho", expedido: "já despachada(s)" };
-const ORDEM = [["tecelagem", "normal"], ["passadoria", "normal"], ["corte", "normal"], ["revisao", "normal"], ["revisao", "revisado"], ["expedicao", "normal"]];
-const PRINCIPAIS = ["parte-unica", "parte-1", "parte-2"];
+const ORDEM = [["estoque", "normal"], ["tecelagem", "normal"], ["passadoria", "normal"], ["corte", "normal"], ["revisao", "normal"], ["revisao", "revisado"], ["expedicao", "normal"]];
+const PRINCIPAIS = ["parte-unica", "parte-1", "parte-2", "pronta-entrega"];
 
 // `itens` = a lista nova do pedido; null = cancelar o pedido inteiro.
 export async function planejarAlteracao(env: Env, pedido_id: string, itens: ItemNovo[] | null, u: Quem, reqId: string): Promise<Plano> {
@@ -57,7 +58,7 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
       if (await divergenciaAberta(env, pedido_id, parte, chave)) return nao("divergencia_aberta", `${nome}: há divergência de saldo aberta. O PCP precisa conferir antes.`);
       mexeu = true;
       if (delta > 0) {
-        stmts.push(...instrucoesMover(env, { id: await idCurto("alt", `${reqId}|${parte}|${chave}|+`), pedido_id, parte, chave, de: null, para: { setor: "tecelagem" }, qtd: delta, usuario_id: u.id, usuario: u.nome, motivo: "Pedido alterado", origem: "pedido_alterado" }));
+        stmts.push(...instrucoesMover(env, { id: await idCurto("alt", `${reqId}|${parte}|${chave}|+`), pedido_id, parte, chave, de: null, para: { setor: ehParteEstoque(parte) ? "estoque" : "tecelagem" }, qtd: delta, usuario_id: u.id, usuario: u.nome, motivo: "Pedido alterado", origem: "pedido_alterado" }));
         entraram += delta;
         continue;
       }
@@ -92,6 +93,10 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
     if ("error" in s) return nao(s.error, s.error === "informe_os_codigos" ? "Há peças que sairiam já bipadas na Expedição. Desfaça a bipagem delas antes." : "Este pedido já tem nota fiscal ou despacho: não dá para tirar peças por aqui. Fale com o Fiscal.");
     stmts.push(...s.stmts);
   }
+  // reserva e peças já separadas (entram no MESMO lote)
+  const est = await planejarEstoque(env, pedido_id, itens === null ? [] : normal, u, reqId);
+  if ("erro" in est) return est;
+  stmts.push(...est.stmts);
   return { stmts, entraram, sairam };
 }
 
@@ -123,6 +128,26 @@ export async function ajustarCodigos(env: Env, pedido_id: string, esperadas: { p
     if (f <= 0) continue;
     resta.set(k(e), f - 1);
     stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,0,'peca',NULL,?)").bind(`${pref}-${String(++n).padStart(3, "0")}`, pedido_id, ++seq, e.produto, e.ref, e.cor, e.tamanho, e.tipo, e.origem ?? null));
+  }
+  // KITS: o conjunto (caixa + peças de dentro) entra e sai junto
+  const kk = (x: { ref: string | null; cor: string | null; origem?: string | null }) => [x.ref || "", x.cor || "", x.origem || ""].join("|").toUpperCase();
+  const restaKit = new Map<string, number[]>(); // grupos esperados por (ref, cor, pedido original)
+  for (const e of esperadas) if (e.nivel === "kit" && e.grupo != null) restaKit.set(kk(e), [...(restaKit.get(kk(e)) || []), e.grupo]);
+  for (const c of atuais.filter((x) => x.nivel === "kit").sort((a, b) => Number(!!b.separado_em) - Number(!!a.separado_em) || a.seq - b.seq)) {
+    const f = restaKit.get(kk(c));
+    if (f?.length) { f.shift(); continue; }
+    for (const p of atuais.filter((x) => x.grupo === c.grupo)) {
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO peca_codigo_anulado (codigo, pedido_id, troca_id, produto, ref, cor, tamanho, tipo, etiqueta, separado_em, anulado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(p.codigo, pedido_id, trocaId, p.produto, p.ref, p.cor, p.tamanho, p.tipo, p.etiqueta ?? null, p.separado_em, quem));
+      stmts.push(env.DB.prepare("DELETE FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(p.codigo, pedido_id));
+    }
+  }
+  let grupo = Math.max(0, ...atuais.map((x) => Number(x.grupo) || 0), ...(velhos || []).map((x) => Number(/-K(\d+)$/.exec(x.codigo)?.[1] || 0)));
+  for (const lista of restaKit.values()) for (const g of lista) {
+    grupo++;
+    for (const e of esperadas.filter((x) => x.grupo === g)) {
+      const codigo = e.nivel === "kit" ? `${pref}-K${grupo}` : `${pref}-${String(++n).padStart(3, "0")}`;
+      stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,1,?,?,?)").bind(codigo, pedido_id, ++seq, e.produto, e.ref, e.cor, e.tamanho, e.tipo, e.nivel, grupo, e.origem ?? null));
+    }
   }
   if (stmts.length) await env.DB.batch(stmts);
 }

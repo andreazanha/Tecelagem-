@@ -8,6 +8,7 @@ import { producao, avisarCorteUrgencia } from "./routes/producao";
 import { retrabalho } from "./routes/retrabalho";
 import { voltar } from "./routes/voltar";
 import { explosao } from "./routes/explosao";
+import { estoquePedido } from "./routes/estoque-pedido";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
 import { visibilidade } from "./routes/visibilidade";
@@ -227,6 +228,7 @@ app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
 app.route("/api/retrabalho", retrabalho); // defeito, retrabalho e perda (pedidos no livro de saldos)
 app.route("/api/voltar", voltar); // desfazer um envio de setor (pedidos no livro de saldos)
+app.route("/api/estoque-pedido", estoquePedido); // devolução conferida e defeito de peça de estoque
 app.route("/api/explosao", explosao); // cada pedido original de dentro da explosão
 app.route("/api/romaneios", romaneios);
 app.route("/api/dashboard", dashboard);

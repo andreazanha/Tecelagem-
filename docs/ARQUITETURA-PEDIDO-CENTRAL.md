@@ -59,3 +59,12 @@ Reposição de estoque, pronta entrega/KIT (Etapa 10), Fiscal/Transporte (contro
 - Cancelar um pedido de dentro: botão Explosões. Recusa se tiver peça presa (costureira, retrabalho, despachada), se tiver KIT, ou se for o único que ainda falta sair.
 - Explosões em andamento entram pela mesma migração (itens com origem); o que não fechar fica fora, na rotina antiga, para conferência manual.
 - Depois de liberada pelo PCP, a explosão não pode mais ser "desfeita" (está no livro). Antes de liberar, pode.
+
+## Etapa 10 — Peças de estoque no livro (migração 0297, não publicada)
+- `src/estoque-livro.ts`: partes `pronta-entrega*` entram no setor `estoque`, uma linha por peça física (nunca o kit pai). Caminho: estoque → revisão → expedição.
+- Quem move é a bipagem (`sincronizarSeparacao`: um movimento por peça, id fixo). Nada de segundo estoque: `erp_estoque` + `erp_reserva` + `peca_codigo`.
+- Explosão: separar/bipar exige `origem`; peça ou etiqueta de outro pedido é recusada.
+- Alterar/cancelar (`planejarEstoque`): libera a reserva do que não foi separado; o separado vira pendência em `estoque_pendencia` e segue reservado até conferir.
+- Defeito de peça de estoque: `/api/estoque-pedido/:pedido/defeito` (não usa retrabalho).
+- Syntech: somente leitura.
+- Relatório consolidado: `docs/RELATORIO-PRODUCAO-PARCIAL.md`. Teste: `scripts/teste-estoque.mjs`.

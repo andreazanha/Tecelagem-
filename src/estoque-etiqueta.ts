@@ -85,12 +85,15 @@ export type Resultado = { status: "ok" | "ja_bipada" | "aviso" | "erro"; dica?: 
 const erro = (dica: string): Resultado => ({ status: "erro", dica });
 
 /** Bipagem de uma etiqueta de estoque (BT…) na Separação ou na Expedição de um pedido. */
-export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, fase: "separacao" | "expedicao", quem: string | null): Promise<Resultado> {
+export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, fase: "separacao" | "expedicao", quem: string | null, origem?: string | null): Promise<Resultado> {
   const r = await lerRotulo(env, numero);
   const cod = codigoEtiqueta(numero);
   if (!r) return erro(`Etiqueta ${cod} não encontrada.`);
-  const un = ((await env.DB.prepare("SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, etiqueta, separado_em, bipado_em FROM peca_codigo WHERE pedido_id=? ORDER BY seq").bind(pedidoId).all<Unidade>()).results || []);
+  const un = ((await env.DB.prepare("SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, etiqueta, origem, separado_em, bipado_em FROM peca_codigo WHERE pedido_id=? ORDER BY seq").bind(pedidoId).all<Unidade>()).results || []);
   const ligada = un.find((u) => Number(u.etiqueta) === numero);
+  // explosão: a etiqueta já pertence a OUTRO pedido original → não confirma
+  const deOutro = (u: unknown) => (origem && String((u as { origem?: string | null }).origem || "") !== origem ? String((u as { origem?: string | null }).origem || "?") : "");
+  if (ligada && deOutro(ligada)) return erro(`ATENÇÃO: a etiqueta ${cod} é do pedido ${deOutro(ligada)}, não do ${origem}. Não foi confirmada.`);
 
   if (fase === "expedicao") {
     if (!ligada) {
@@ -108,8 +111,10 @@ export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, 
   const fora = await env.DB.prepare(SAIDAS + " AND pc.etiqueta=? LIMIT 1").bind(numero).first<{ numero_erp: string | null }>();
   if (fora) return erro(`A etiqueta ${cod} já saiu no pedido ${fora.numero_erp || "?"}.`);
   if (!r.entrou && !r.substituta) return erro(`A etiqueta ${cod} ainda não deu entrada no estoque.`);
+  const bloqueada = await env.DB.prepare("SELECT tipo FROM estoque_pendencia WHERE etiqueta=? AND conferido_em IS NULL LIMIT 1").bind(numero).first<{ tipo: string }>().catch(() => null);
+  if (bloqueada) return erro(bloqueada.tipo === "defeito" ? `A etiqueta ${cod} é de uma peça marcada com DEFEITO. Separe outra.` : `A etiqueta ${cod} está esperando a conferência de devolução ao estoque.`);
   const kits = await consumoDosKits(env);
-  const livres = un.filter((u) => !u.separado_em && (u.nivel === "kit" || u.grupo == null));
+  const livres = un.filter((u) => !u.separado_em && (u.nivel === "kit" || u.grupo == null) && !deOutro(u));
   let alvo: Unidade | undefined;
   for (const u of livres) if (await serve(env, kits, r, u)) { alvo = u; break; }
   if (!alvo) {

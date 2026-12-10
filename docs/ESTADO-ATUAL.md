@@ -307,3 +307,6 @@ Já no ar recentemente:
 
 ## Produção parcial — Etapa 9 (explosões), PR 478 em rascunho, NÃO publicada
 Explosão separa o saldo por pedido original; libera um pedido completo; cancela um sem mexer nos outros. Detalhes e limites: docs/ARQUITETURA-PEDIDO-CENTRAL.md.
+
+## Produção parcial — Etapa 10 (estoque), PR 478 em rascunho, NÃO publicada
+Pronta entrega, kits e Edição Limitada entram no livro de saldos (Separação → Revisão → Expedição). Detalhes e pendências: `docs/RELATORIO-PRODUCAO-PARCIAL.md`. Não iniciar funcionalidade nova antes da homologação completa (pedido do André).

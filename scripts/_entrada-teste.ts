@@ -11,3 +11,7 @@ export { garantirCodigos } from "../src/routes/pedidos";
 export { integracao } from "../src/routes/integracao";
 export { explosao } from "../src/routes/explosao";
 export { saldos } from "../src/routes/saldos";
+export { estoquePedido } from "../src/routes/estoque-pedido";
+export { montarReservaAtomica, faltasDaReserva } from "../src/loja-estoque";
+export { diferencasDasTelas } from "../src/entrada-livro";
+export { conferirSaldos } from "../src/saldo-producao";

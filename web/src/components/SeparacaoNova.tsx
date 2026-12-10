@@ -18,6 +18,7 @@ import {
 } from "./Quadro";
 import { CelulaPecas, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
+import { BotaoPendencias } from "./PendenciasEstoque";
 import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
@@ -311,6 +312,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
 
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, OP, cliente ou nº do PC…" /></label>
+        <BotaoPendencias onMudou={onRecarregar} />
         <button className="tnv-tbtn ic" onClick={onWhatsApp} title="Número que recebe o aviso de entrada no estoque"><Icon i={I.msg} s={15} />WhatsApp de estoque</button>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
@@ -402,6 +404,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
           cliente={sep.cliente_nome}
           codigoPedido={numDe(sep)}
           fase="separacao"
+          origemInicial={sep.parte.split("#")[1]}
           onFechar={() => setSep(null)}
           onConcluir={() => { const c = sep; setSep(null); onAcao([c], "enviar"); }}
         />

@@ -2,9 +2,10 @@
 // 1) ENTRADA: pedido novo liberado pelo PCP entra no livro UMA única vez (ids fixos; repetir não duplica).
 // 2) REFLEXO: o que as telas dos setores mostram (ficha por setor / card) é sempre refeito a partir do livro.
 // Explosões entram com o saldo separado por pedido original (ver linhas-pedido.ts).
-// Ficam FORA do livro: reposição de estoque e a parte de pronta entrega/KIT (continuam inteiros na rotina antiga).
+// As peças de estoque (pronta entrega/KIT) entram no setor "estoque" (ver estoque-livro.ts). Fica FORA a reposição.
 import type { Env } from "./index";
 import { linhasDaParte } from "./linhas-pedido";
+import { entrarEstoqueNoLivro } from "./estoque-livro";
 import { instrucoesMestre } from "./routes/producao";
 import { parcialV2Ativo, instrucoesMover, idCurto } from "./saldo-producao";
 
@@ -38,13 +39,13 @@ export async function entrarNoLivro(env: Env, pedido_id?: string): Promise<numbe
   ).bind(pedido_id || "").all<Card>();
   let n = 0;
   for (const c of results || []) if (await darEntrada(env, c)) n++;
-  return n;
+  return n + (await entrarEstoqueNoLivro(env, pedido_id));
 }
 
 // Refaz a ficha por setor e o card A PARTIR DO LIVRO (livro − lote em espera no Corte). A fonte é sempre o livro.
 export function instrucoesRefletir(env: Env, pedido_id: string, parte: string) {
   const doLivro = `SELECT s.setor, SUM(s.qtd) - COALESCE((SELECT e.pecas FROM producao_espera e WHERE e.pedido_id=?1 AND e.parte=?2 AND e.setor=s.setor AND e.pecas>0),0) AS q
-    FROM saldo_producao s WHERE s.pedido_id=?1 AND s.parte=?2 AND s.situacao IN ('normal','revisado','expedido') AND s.setor IN ('tecelagem','passadoria','corte','costura','revisao','expedicao') GROUP BY s.setor`;
+    FROM saldo_producao s WHERE s.pedido_id=?1 AND s.parte=?2 AND s.situacao IN ('normal','revisado','expedido') AND s.setor IN ('estoque','tecelagem','passadoria','corte','costura','revisao','expedicao') GROUP BY s.setor`;
   return [
     env.DB.prepare(`INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) SELECT ?1,?2,l.setor,l.q,'aguardando' FROM (${doLivro}) l WHERE l.q > 0
       ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = excluded.pecas`).bind(pedido_id, parte),
@@ -56,10 +57,10 @@ export interface Diferenca { pedido_id: string; parte: string; livro: string; te
 
 // Compara o que as telas mostram com o livro. Só os cards que ainda estão na produção.
 export async function diferencasDasTelas(env: Env, pedido_id?: string): Promise<Diferenca[]> {
-  const na = "s.setor IN ('tecelagem','passadoria','corte','costura','revisao','expedicao')";
+  const na = "s.setor IN ('estoque','tecelagem','passadoria','corte','costura','revisao','expedicao')";
   const { results } = await env.DB.prepare(
     `WITH alvo AS (SELECT pr.pedido_id, pr.parte, pr.setor, pr.pecas FROM producao pr
-        WHERE pr.setor IN ('tecelagem','passadoria','corte','costura','revisao','expedicao') AND (?1='' OR pr.pedido_id=?1)
+        WHERE pr.setor IN ('estoque','tecelagem','passadoria','corte','costura','revisao','expedicao') AND (?1='' OR pr.pedido_id=?1)
           AND EXISTS (SELECT 1 FROM saldo_producao s WHERE s.pedido_id=pr.pedido_id AND s.parte=pr.parte)),
       livro AS (SELECT s.pedido_id, s.parte, s.setor, SUM(s.qtd) AS q FROM saldo_producao s JOIN alvo a ON a.pedido_id=s.pedido_id AND a.parte=s.parte
         WHERE s.situacao IN ('normal','revisado','expedido') AND ${na} GROUP BY 1,2,3 HAVING SUM(s.qtd)>0),

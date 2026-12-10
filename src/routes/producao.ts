@@ -12,6 +12,7 @@ import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 import { calcularRomaneioLote, gravarPdfRomaneioLote } from "./romaneios";
 import { entrarNoLivro, refletirLivro, instrucoesRefletir } from "../entrada-livro";
+import { ehParteEstoque, sincronizarSeparacao, faltaSeparar } from "../estoque-livro";
 import { pedidoNoLivro, parcialV2Ativo, instrucoesMover, idCurto, divergenciaAberta } from "../saldo-producao";
 
 export const producao = new Hono<{ Bindings: Env }>();
@@ -403,7 +404,7 @@ async function retirarPedidoDaExplosao(env: Env, pedidoId: string, origemX: stri
 
 // Pronta entrega de PEDIDO DE EXPLOSÃO (vários números) cai DESMEMBRADA na Separação: um card por
 // pedido de origem, para separar cada um individualmente. Idempotente (não redivide o que tem "#").
-async function desmembrarPEestoque(env: Env) {
+export async function desmembrarPEestoque(env: Env) {
   const { results } = await env.DB.prepare(
     `SELECT pr.pedido_id FROM producao pr
        WHERE pr.parte = 'pronta-entrega' AND pr.setor = 'estoque'
@@ -1229,7 +1230,7 @@ producao.get("/:pedido_id/:parte/pecas", async (c) => {
 // NADA fica gravado. Cada movimentação tem identificador único (clique duplo / nova tentativa não duplica).
 const MSG_CONGELADO = "As movimentações dos pedidos que usam o livro de saldos estão BLOQUEADAS temporariamente (modo de emergência). Nada foi movido. Fale com o PCP/administrador.";
 const MSG_NO_LIVRO = "Este pedido já usa o livro de saldos e este movimento ainda não foi liberado nele. Use o envio parcial da Tecelagem ou fale com o PCP.";
-const ORDEM_SETOR_SQL = "CASE setor WHEN 'tecelagem' THEN 0 WHEN 'passadoria' THEN 1 WHEN 'corte' THEN 2 WHEN 'costura' THEN 3 WHEN 'revisao' THEN 4 WHEN 'expedicao' THEN 5 ELSE 6 END";
+const ORDEM_SETOR_SQL = "CASE setor WHEN 'estoque' THEN -1 WHEN 'tecelagem' THEN 0 WHEN 'passadoria' THEN 1 WHEN 'corte' THEN 2 WHEN 'costura' THEN 3 WHEN 'revisao' THEN 4 WHEN 'expedicao' THEN 5 ELSE 6 END";
 
 // Card mestre (comandos para entrar num batch): mora no setor mais atrás que ainda tem peças, com o TOTAL; se mudou de setor,
 // assume o andamento da linha do novo setor. `setorAnterior` = onde o card estava antes da operação.
@@ -1818,6 +1819,14 @@ producao.post("/:pedido_id/:parte", async (c) => {
     .catch(() => ({}) as { status?: string; setor?: string; maquina?: string; operador?: string; agente?: string });
   // Remessa parcial (cor que chegou antes, "<parte>@<setor>"): a ação mexe SÓ nela.
   if (sep.fatia) return sep.espera ? acaoNaEspera(c, pedido_id, parte, sep.fatia, b) : acaoNaFatia(c, pedido_id, parte, sep.fatia, b);
+  // PEÇAS DE ESTOQUE no livro: "Separado → Revisão" só confere se tudo foi separado (quem move as peças é a bipagem).
+  if (ehParteEstoque(parte) && b.setor?.trim() === "revisao" && (await pedidoNoLivro(c.env, pedido_id, parte))) {
+    const g3 = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g3) return g3.erro;
+    await sincronizarSeparacao(c.env, pedido_id, { id: g3.u.id, nome: g3.u.nome });
+    const falta = await faltaSeparar(c.env, pedido_id, parte);
+    if (falta.n) return c.json({ error: "falta_separar", msg: `Ainda falta separar ${falta.n} peça(s): ${falta.linhas.slice(0, 5).join("; ")}.` }, 409);
+    return c.json({ ok: true, desmembrou: false, conclusaoSuspeita: false, foraSetor: false, atomico: true });
+  }
   // Trava do PCP: cadeado é POR PARTE (card). A parte bloqueada não anda na produção
   // até o PCP liberar ESSA parte — liberar a Parte 1 não solta a Parte 2.
   const trava = await c.env.DB.prepare("SELECT COALESCE(bloqueado,0) AS b, pausado_em, COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status, iniciado_em FROM producao WHERE pedido_id = ? AND parte = ?")

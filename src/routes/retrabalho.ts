@@ -2,6 +2,7 @@
 // A peça com defeito sai da Revisão e fica em 'retrabalho' no setor para onde voltou: NUNCA se cria peça nova no pedido.
 // Perda definitiva = a mesma unidade volta a ser produzida do zero (reposição), então a Expedição continua esperando.
 // Cada ação é UMA operação atômica; o registro com id único é a trava contra clique repetido.
+import { ehParteEstoque } from "../estoque-livro";
 import { Hono, type Context } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
@@ -168,6 +169,7 @@ retrabalho.post("/", async (c) => {
   const trava = await parteLiberada(env, pedido_id, parte);
   if (trava) return erro(c, 409, "bloqueado", trava);
 
+  if (ehParteEstoque(parte)) return erro(c, 409, "peca_de_estoque", "Peça de estoque não volta para a fabricação. Use \"Peça com defeito\" na separação para trocar por outra.");
   const req = reqDe(c, `${pedido_id}|${parte}|${chave}|${qtd}|${destino}|${motivo}`);
   const id = await idCurto("def", `${pedido_id}|${req}`);
   const feito = () => env.DB.prepare("SELECT 1 AS x FROM defeito WHERE id=?").bind(id).first();
@@ -482,6 +484,7 @@ retrabalho.post("/perda-setor", async (c) => {
   const trava = await parteLiberada(env, pedido_id, parte);
   if (trava) return erro(c, 409, "bloqueado", trava);
 
+  if (ehParteEstoque(parte)) return erro(c, 409, "peca_de_estoque", "Peça de estoque com defeito é tratada na separação (\"Peça com defeito\").");
   const req = reqDe(c, `${pedido_id}|${parte}|${chave}|${setor}|${qtd}|${motivo}`);
   const id = await idCurto("def", `${pedido_id}|perda|${req}`);
   const feito = () => env.DB.prepare("SELECT 1 AS x FROM defeito WHERE id=?").bind(id).first();
