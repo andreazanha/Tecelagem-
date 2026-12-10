@@ -495,7 +495,7 @@ integracao.post("/carteira-codigos", async (c) => {
 //     NUNCA sobrescreve o que foi digitado à mão;
 //   • se NÃO existe: CRIA o cliente marcado origem='syntech' (é o selo "veio do Syntech").
 // Nomes internos (ESTOQUE, BIG TRICOT, etc.) são ignorados. Não apaga ninguém. Idempotente.
-type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string };
+type ClienteSyncIn = { codigo?: string | number; cod?: string | number; cnpj?: string; nome?: string; razao?: string; fantasia?: string; fone?: string; telefone?: string; celular?: string; whatsapp?: string; cidade?: string; uf?: string; guia?: string | number; representante?: string; ie?: string; endereco?: string; numero?: string; complemento?: string; bairro?: string; cep?: string; email?: string };
 // Se a sincronização de clientes quebrar, devolve o MOTIVO (a ponte grava no log) em vez de um "Internal Server Error" mudo.
 integracao.use("/clientes-sync", async (c, next) => { await next(); if (c.error) return c.json({ error: "falha_clientes_sync", msg: String(c.error.message || c.error).slice(0, 300) }, 500); });
 integracao.post("/clientes-sync", async (c) => {
@@ -531,6 +531,15 @@ integracao.post("/clientes-sync", async (c) => {
   const stmts: D1PreparedStatement[] = [];
   let criados = 0, atualizados = 0, casados = 0, pulados = 0;
   const feitos = new Set<string>();
+  // Dados de cadastro do Syntech: preenche SÓ o que está vazio no sistema; nunca troca o que já foi digitado.
+  const completar = (id: string, r: ClienteSyncIn) => {
+    const v = [r.endereco, r.numero, r.complemento, r.bairro, r.cep, r.ie, r.email, r.cidade, txt(r.uf).toUpperCase().slice(0, 2)].map(txt);
+    if (!v.some(Boolean)) return;
+    const cols = ["endereco", "numero", "complemento", "bairro", "cep", "inscricao_estadual", "email", "cidade", "uf"];
+    stmts.push(c.env.DB.prepare(
+      `UPDATE clientes SET ${cols.map((k, i) => `${k}=COALESCE(NULLIF(TRIM(${k}),''), NULLIF(?${i + 2},''))`).join(", ")} WHERE id=?1 AND (${cols.map((k, i) => `(COALESCE(TRIM(${k}),'')='' AND ?${i + 2}<>'')`).join(" OR ")})`
+    ).bind(id, ...v));
+  };
   for (const r of lista) {
     const nome = txt(r.nome) || txt(r.razao);
     if (!nome || ehClienteInterno(nome)) { pulados++; continue; }   // nomes internos não entram
@@ -546,6 +555,7 @@ integracao.post("/clientes-sync", async (c) => {
     if (alvo) {
       if (feitos.has(alvo.id)) continue; feitos.add(alvo.id);
       casados++;
+      completar(alvo.id, r);
       const sets: string[] = [], binds: unknown[] = [];
       const ganhouCodigo = !alvo.codigo_erp && cod;
       const ganhouRep = !alvo.rep_codigo && guia && guia !== "0";
@@ -560,10 +570,12 @@ integracao.post("/clientes-sync", async (c) => {
       if (sets.length) { atualizados++; binds.push(alvo.id); stmts.push(c.env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds)); }
     } else {
       criados++;
+      const novoId = uid();
       // Veio do Syntech (tem código) → já entra APROVADO (não fica pendente na fila).
       stmts.push(c.env.DB.prepare(
         "INSERT INTO clientes (id, nome, fantasia, cnpj, cidade, uf, telefone, whatsapp, representante, codigo_erp, rep_codigo, origem, loja_status) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'syntech', 'aprovado')"
-      ).bind(uid(), nome, txt(r.fantasia) || null, cnpjD || null, txt(r.cidade) || null, txt(r.uf).toUpperCase().slice(0, 2) || null, fone || null, wpp || null, txt(r.representante) || null, cod || null, (guia && guia !== "0") ? guia : null));
+      ).bind(novoId, nome, txt(r.fantasia) || null, cnpjD || null, txt(r.cidade) || null, txt(r.uf).toUpperCase().slice(0, 2) || null, fone || null, wpp || null, txt(r.representante) || null, cod || null, (guia && guia !== "0") ? guia : null));
+      completar(novoId, r);
     }
   }
   let aplicados = 0;
