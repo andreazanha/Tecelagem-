@@ -177,6 +177,17 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
   `TAMANHO_PROD.PRECO_VENDA` do Syntech). **Houve um bug antigo (16/out a 14/nov): um `fator`
   espremia o preço pra somar o valor do kit da loja — REMOVIDO.** Não reintroduza.
 
+### 3.2.1 Reposição e Syntech: nunca duplicar, nunca apagar vínculo
+- Todo pedido gravado no Syntech (compra ou venda) leva uma marca única na observação e a ponte **procura antes de gravar**. Falha de comunicação nunca gera um segundo pedido.
+- Apagar ordem de reposição passa por `src/reposicao-seguranca.ts`: com Pedido de Compra ou estoque movimentado exige confirmação, motivo e master. Rota nova que apague pedido usa essa função.
+- Testes: `scripts/teste-reposicao-duplicidade.mjs` e `scripts/teste-syntech-ponte.mjs`.
+
+### 3.2.2 Movimentação de estoque: uma operação nunca movimenta duas vezes
+- Toda rota que mexe em saldo grava a **chave da operação no mesmo lote** da movimentação (`src/mov-seguro.ts`, tabela
+  `chaves_operacao`) e atualiza o saldo de forma **relativa** (`saldo = saldo + ?`). Na tela, use `movimentar()` de `web/src/api.ts`.
+- Movimentação igual em menos de 2 minutos pede confirmação; movimentações diferentes do mesmo produto passam normalmente.
+- A proteção fica no **servidor e no banco**, nunca só na tela. Rota nova de estoque entra em `scripts/teste-estoque-movimentos.mjs`.
+
 ### 3.3 Comissão
 - A comissão é controlada **no Syntech**, então o pedido da loja precisa **levar o representante**
   (campo GUIA) quando vai pro Syntech. Ver `pedidos-para-erp` e `gravarUmPedido`.

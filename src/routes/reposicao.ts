@@ -19,6 +19,7 @@
 //
 // Tudo em português simples: a tela é pra equipe, não pra programador.
 // ─────────────────────────────────────────────────────────────────────────────
+import { jaExecutada, movimentarUmaVez } from "../mov-seguro";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirFuncaoRigida } from "../permissoes";
@@ -441,6 +442,7 @@ reposicao.post("/criar", async (c) => {
   const itensIn = Array.isArray(body.itens) ? body.itens : [];
   const observacao = String(body.observacao || "").trim().slice(0, 400) || null;
   if (!itensIn.length) return c.json({ erro: "sem_itens", msg: "Adicione pelo menos um item na reposição." }, 400);
+  const feita = await jaExecutada(c); if (feita) return feita;
 
   // Cliente = a PRÓPRIA Big Tricot. Prefere o cadastro que já tem código no ERP.
   const cli = await c.env.DB.prepare(
@@ -514,10 +516,9 @@ reposicao.post("/criar", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unico')`
     ).bind(uid(), pedidoId, r.nome, r.ref, r.corNome, r.cod_cor, r.tamanho, r.erp_tamanho, r.qtd, r.valor_unit));
   }
-  await c.env.DB.batch(stmts);
-
   const ligado = await flagLigado(c.env, FLAG_REPOSICAO_SYNTECH);
-  return c.json({
+  // a chave entra no mesmo lote do pedido: clique duplo, reenvio ou duas pessoas não criam dois
+  return movimentarUmaVez(c, [itensIn, observacao], stmts, {
     ok: true, pedido_id: pedidoId, total, pecas: linhas.reduce((s, r) => s + r.qtd, 0),
     syntech_ligado: ligado,
     cliente: { nome: cli.nome, codigo_erp: cli.codigo_erp || null },

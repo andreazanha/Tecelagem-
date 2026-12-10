@@ -94,8 +94,16 @@ expedicao.post("/texto-transportadora", async (c) => {
 expedicao.post("/:pedido_id", async (c) => {
   // Mover na expedição / marcar NF / cotar frete exige alguma dessas funções (o front esconde o
   // botão específico; aqui garante que quem não tem nenhuma delas não executa).
-  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf"]); if ("erro" in g) return g.erro;
   const pedido_id = c.req.param("pedido_id");
+  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf"]);
+  let soTransporte = false;
+  if ("erro" in g) {
+    soTransporte = true;
+    const u = await usuarioLogado(c.env, c);
+    const acesso = u ? await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id=?").bind(u.id).first<{ paginas: string | null }>() : null;
+    const noTransporte = await c.env.DB.prepare("SELECT 1 AS x FROM expedicao WHERE pedido_id=? AND fase='transporte'").bind(pedido_id).first();
+    if (!noTransporte || !String(acesso?.paginas || "").includes('"transporte"')) return g.erro;
+  }
   const b = await c.req
     .json<{
       fase?: string;
@@ -106,6 +114,10 @@ expedicao.post("/:pedido_id", async (c) => {
       transportadora?: string | null;
     }>()
     .catch(() => ({}) as Record<string, never>);
+
+  // quem entrou só pela tela Transporte não devolve para a Expedição nem mexe em nota, frete ou volumes
+  if (soTransporte && (b.nf_numero !== undefined || b.frete !== undefined || b.volumes !== undefined || (b.fase && b.fase !== "transporte" && b.fase !== "entregue")))
+    return c.json({ error: "sem_permissao", msg: "Pela tela Transporte só dá para mudar a situação, a transportadora e marcar como entregue." }, 403);
 
   const atual = await c.env.DB.prepare("SELECT fase, status, transportadora FROM expedicao WHERE pedido_id = ?")
     .bind(pedido_id)
@@ -118,7 +130,8 @@ expedicao.post("/:pedido_id", async (c) => {
   let novoStatus = atual.status;
 
   // NÃO sai da Expedição enquanto houver peça sem bipar (regra no SERVIDOR, não só na tela).
-  if (b.fase && FASES.includes(b.fase) && atual.fase === "expedicao" && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
+  // vale também para quem "volta" a uma fase anterior e depois pula para a frente
+  if (b.fase && FASES.includes(b.fase) && FASES.indexOf(atual.fase) <= FASES.indexOf("expedicao") && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
     // Se não der para gerar os códigos, NÃO libera: sem código não há como provar que as peças foram conferidas.
     const semCodigos = () => c.json({ error: "conferencia_indisponivel", msg: "Não consegui preparar a conferência deste pedido. Nada foi movido. Abra a Conferência da Expedição de novo ou fale com o suporte." }, 409);
     try { await garantirCodigos(c.env, pedido_id, false); } catch (e) { console.log("conferência: códigos não gerados:", (e as Error)?.message); return semCodigos(); }

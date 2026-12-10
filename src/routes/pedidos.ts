@@ -1,4 +1,5 @@
 import { confereNumerica } from "../acesso";
+import { liberarReposicao, type Confirmacao } from "../reposicao-seguranca";
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
@@ -15,6 +16,8 @@ import { usuarioLogado } from "../sessao";
 // Funções que podem conferir/bipar a expedição: o operador da Expedição, quem
 // imprime etiquetas e o gestor de pedidos (admin passa por cima de tudo).
 const FUNCOES_CONFERENCIA = ["expedicao.fase", "expedicao.etiquetas", "pedidos"];
+// Na fase Separação, quem trabalha nela (envia o pedido adiante) também confere e bipa.
+const funcoesDaFase = (fase: unknown) => (fase === "separacao" ? [...FUNCOES_CONFERENCIA, "producao.enviar"] : FUNCOES_CONFERENCIA);
 import {
   classificar,
   criarCatalogo,
@@ -34,7 +37,7 @@ import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fo
 import { gerarDocSite } from "./integracao";
 import { capacidades } from "../central-perm";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
-import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
+import { baixaProntaEntrega, estornarProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
 import { ehClienteInterno } from "./funil";
 import { limparVendedor } from "./comercial";
@@ -470,6 +473,7 @@ pedidos.delete("/:id/avisos/:avisoId", async (c) => {
 // DETALHE
 // Atualiza o código de terceiro (código interno do cliente) do pedido.
 pedidos.post("/:id/codigo-terceiro", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.editar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = await c.req.json<{ codigo?: string }>().catch(() => ({}) as { codigo?: string });
   const codigo = (b.codigo || "").trim() || null;
@@ -662,7 +666,7 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
 // (?fase=expedicao|separacao), com o estado de bipagem daquela fase.
 // ?regerar=1 refaz os códigos — só se NADA (nem separado, nem bipado) foi marcado.
 pedidos.get("/:id/conferencia", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase(c.req.query("fase"))); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const fase = faseConf(c.req.query("fase"));
   const ok = await garantirCodigos(c.env, id, c.req.query("regerar") === "1");
@@ -693,7 +697,7 @@ pedidos.get("/:id/conferencia", async (c) => {
 // Conferência avançou: se TODAS as peças foram bipadas, o pedido do catálogo é liberado para a ponte enviar ao Syntech.
 const aoBipar = async (env: Env, id: string) => { try { await liberarNaExpedicao(env, id); } catch (e) { console.log("liberar na expedição:", (e as Error)?.message); } };
 pedidos.post("/:id/conferencia-bipar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase((await c.req.json<{ fase?: string }>().catch(() => ({ fase: "" }))).fase)); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
   const codigo = (b.codigo || "").trim();
@@ -777,7 +781,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
 
 // Desfaz a bipagem de um código numa fase (correção de engano).
 pedidos.post("/:id/conferencia-desbipar", async (c) => {
-  const g = await exigirAlgumaFuncao(c, FUNCOES_CONFERENCIA); if ("erro" in g) return g.erro;
+  const g = await exigirAlgumaFuncao(c, funcoesDaFase((await c.req.json<{ fase?: string }>().catch(() => ({ fase: "" }))).fase)); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = (await c.req.json<{ codigo?: string; fase?: string }>().catch(() => ({}))) as { codigo?: string; fase?: string };
   const codigo = (b.codigo || "").trim();
@@ -1051,6 +1055,10 @@ pedidos.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
+  // Reposição: confere lote, Pedido de Compra e estoque antes de apagar qualquer coisa.
+  const trava = await liberarReposicao(c.env, id, g.u, await c.req.json<Confirmacao>().catch(() => ({})));
+  if (!trava.ok) return c.json(trava.body, trava.status);
+  await estornarProntaEntrega(c.env, id);
   // Estoque: devolve exatamente o que o pedido consumiu, antes de apagar (idempotente).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   await c.env.DB.batch([
@@ -1146,6 +1154,7 @@ pedidos.post("/conferir-itens", async (c) => {
 });
 
 pedidos.post("/:id/pdf", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?")
     .bind(id)
@@ -1245,6 +1254,7 @@ pedidos.get("/:id/kits-pedidos", async (c) => {
 
 // ROMANEIO DE TASSEL — pré-pronto; a pessoa só escolhe o prestador. Soma tudo automaticamente.
 pedidos.post("/:id/romaneio-tassel", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)
@@ -1289,6 +1299,7 @@ pedidos.post("/:id/romaneio-tassel", async (c) => {
 
 // GERAR PDFs — classifica e gera os PDFs (Parte Única OU Parte 1/2) + Pronta Entrega (kits)
 pedidos.post("/:id/gerar-pdfs", async (c) => {
+  const g = await exigirAlgumaFuncao(c, ["pedidos", "pedido.criar", "pedido.editar", "pedido.importar", "estoque.criar_reposicao", "reposicao.nova"]); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?")
     .bind(id)

@@ -79,7 +79,7 @@ export function FioPorCor() {
       const r = await api.movFio(movCor.nome, { tipo: movTipo, quantidade: q, motivo: movMotivo.trim() || undefined });
       setCores((cs) => cs.map((c) => (c.nome === movCor.nome ? { ...c, saldo: r.saldo } : c)));
       setMovCor(null);
-    } catch { dialog.erro("Não consegui salvar o movimento."); }
+    } catch (e) { const m = (e as Error)?.message || ""; dialog.erro(m.startsWith("Nada foi") ? m : "Não consegui salvar o movimento."); }
     finally { setSalvando(false); }
   }
   async function abrirExtrato(nome: string) {

@@ -1180,9 +1180,12 @@ loja.post("/pedido", async (c) => {
   // idempotência: se o mesmo checkout já foi gravado, devolve o mesmo pedido.
   // (Pula quando é rep: rep pode salvar várias versões do rascunho / reenviar.)
   const idem = teste ? "sim:" + uid() : String(body.idem || "").trim().slice(0, 80) || null;
-  if (idem && !ehRep && !pedidoEditar) {
-    const ex = await c.env.DB.prepare("SELECT id, erp_numero FROM pedidos WHERE canal='loja_b2b' AND idem = ? LIMIT 1")
-      .bind(idem).first<{ id: string; erp_numero: number | null }>();
+  // Só o reenvio recente do MESMO carrinho é repetição; a mesma compra feita outro dia é um pedido novo.
+  const travaEnvio = idem && !pedidoEditar && acao === "enviar" ? "loja:" + idem : null;
+  const envioAnterior = () => c.env.DB.prepare("SELECT id, erp_numero FROM pedidos WHERE canal='loja_b2b' AND idem = ? AND created_at >= datetime('now','-10 minutes') AND COALESCE(erp_sync_status,'') NOT IN ('rascunho','cancelado') ORDER BY created_at DESC LIMIT 1")
+    .bind(idem).first<{ id: string; erp_numero: number | null }>();
+  if (travaEnvio) {
+    const ex = await envioAnterior();
     if (ex) return c.json({ ok: true, duplicado: true, pedido_id: ex.id, erp_numero: ex.erp_numero });
   }
 
@@ -1357,11 +1360,27 @@ loja.post("/pedido", async (c) => {
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(dataEntrega, pedidoEditar || pedidoId));
   if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
-  await c.env.DB.batch(stmts);
+  // rascunho automático que chega atrasado não pode desfazer um envio: se o pedido já saiu do rascunho,
+  // esta gravação duplica a própria chave e o banco desfaz o lote inteiro.
+  if (pedidoEditar) stmts.unshift(c.env.DB.prepare("INSERT INTO chaves_operacao (chave) SELECT 'ja-enviado:' || id FROM pedidos, (SELECT 1 UNION ALL SELECT 2) WHERE id=? AND COALESCE(erp_sync_status,'')<>'rascunho'").bind(pedidoEditar));
+  // dois envios ao mesmo tempo: o segundo bate na chave e o banco desfaz o lote inteiro
+  if (travaEnvio) stmts.unshift(
+    c.env.DB.prepare("DELETE FROM chaves_operacao WHERE chave=? AND criado_em < datetime('now','-10 minutes')").bind(travaEnvio),
+    c.env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind(travaEnvio),
+  );
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (!String(e).includes("chaves_operacao")) throw e;
+    if (pedidoEditar) return c.json({ erro: "pedido_travado", msg: "Esse pedido já foi enviado e está travado. Peça liberação à Big Tricot." }, 409);
+    const ex = await envioAnterior();
+    return ex ? c.json({ ok: true, duplicado: true, pedido_id: ex.id, erp_numero: ex.erp_numero })
+      : c.json({ erro: "envio_em_andamento", msg: "Este pedido acabou de ser enviado. Confira em Meus pedidos antes de enviar de novo." }, 409);
+  }
 
   // Confere o que REALMENTE ficou reservado (a trava condicional pode ter barrado peças sem saldo).
   const faltas = alvo.length ? await faltasDaReserva(c.env, pedidoId, alvo) : [];
   if (faltas.length) {
+    if (travaEnvio) await c.env.DB.prepare("DELETE FROM chaves_operacao WHERE chave=?").bind(travaEnvio).run();
     // desfaz: pedido NOVO → apaga tudo; EDIÇÃO → solta a reserva e zera a janela (o carrinho é
     // revertido no navegador e re-sincronizado). Nunca deixa reserva acima do saldo.
     if (pedidoEditar) {

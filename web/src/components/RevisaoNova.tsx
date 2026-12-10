@@ -218,6 +218,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     if (s === "def") return <span className="tnv-sit def"><Icon i={I.alert} s={12} />Voltou com defeito</span>;
     if (s === "rev") return <span className="tnv-sit prod"><Icon i={I.eye} s={12} />Revisando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Revisada, espera a outra parte</span>;
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }
@@ -225,7 +226,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
     if (s === "rev") {
-      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "defeito")}>Defeito</button>;
+      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "devolverDefeito")}>Defeito</button>;
       if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
       right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
@@ -487,7 +488,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
+          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("devolverDefeito")}>Defeito</button>}
           {onAcao && sit === "rev" && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
           {onAcao && sit !== "rev" && podeAcao("fazer") && <button className="tnv-b pri" title="Começar a revisar." onClick={() => agir("fazer")}><Icon i={I.play} s={13} />Revisar</button>}
         </div>

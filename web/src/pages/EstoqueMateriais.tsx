@@ -66,7 +66,7 @@ export function EstoqueMateriais() {
       const r = await api.movMaterial(mov.id, { tipo: tipoApi, quantidade: q, alvo: movAlvo, motivo: movMotivo.trim() || undefined });
       setItens((xs) => xs.map((x) => (x.id === mov.id ? { ...x, saldo: r.saldo, caixas: r.caixas } : x)));
       setMov(null);
-    } catch { dialog.alerta("Não consegui salvar o movimento."); }
+    } catch (e) { const m = (e as Error)?.message || ""; dialog.alerta(m.startsWith("Nada foi") ? m : "Não consegui salvar o movimento."); }
     finally { setSalvando(false); }
   }
   const idDe = (m: Material) => [m.cor, m.tamanho].filter(Boolean).join(" · ") || m.nome;
