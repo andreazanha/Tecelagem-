@@ -11,8 +11,8 @@ const dir = resolve("node_modules/.teste-producao");
 mkdirSync(dir, { recursive: true });
 const out = join(dir, "app.mjs");
 buildSync({
-  stdin: { contents: `import { Hono } from "hono"; import { producao } from "./src/routes/producao"; import { pedidos } from "./src/routes/pedidos";
-    export const app = new Hono(); app.route("/producao", producao); app.route("/pedidos", pedidos);`, resolveDir: process.cwd(), loader: "ts" },
+  stdin: { contents: `import { Hono } from "hono"; import { producao } from "./src/routes/producao"; import { pedidos } from "./src/routes/pedidos"; import { expedicao } from "./src/routes/expedicao";
+    export const app = new Hono(); app.route("/producao", producao); app.route("/pedidos", pedidos); app.route("/expedicao", expedicao);`, resolveDir: process.cwd(), loader: "ts" },
   bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"],
 });
 const { app } = await import(pathToFileURL(out).href);
@@ -32,6 +32,7 @@ const usuario = (id, admin, paginas) => {
 usuario("chefe", 1, []);
 usuario("separador", 0, ["estoque"]);
 usuario("costureira", 0, ["costura"]);
+usuario("transportador", 0, ["transporte"]);
 const chamar = async (quem, metodo, url, corpo) => {
   const r = await app.request(url, { method: metodo, headers: { authorization: "Bearer t_" + quem, "content-type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }, env, { waitUntil() {}, passThroughOnException() {} });
   const t = await r.text(); try { return { s: r.status, j: JSON.parse(t) }; } catch { return { s: r.status, j: t }; }
@@ -73,6 +74,14 @@ db.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('separacao_exige
 const atalho = await chamar("chefe", "POST", "/pedidos/p2/conferencia-liberar-sem-bipar", {});
 ok(atalho.s === 409, "com etiqueta exigida, não existe separar sem bipar", atalho);
 ok(db.prepare("SELECT COUNT(*) n FROM peca_codigo WHERE pedido_id='p2' AND separado_em IS NOT NULL").get().n === 0, "nada foi marcado como separado");
+
+db.prepare("INSERT OR REPLACE INTO expedicao (pedido_id,fase,status) VALUES ('p1','transporte','aguardando')").run();
+const envia = await chamar("transportador", "POST", "/expedicao/p1", { status: "enviado", transportadora: "teste" });
+ok(envia.s === 200, "quem tem só o Transporte escolhe a transportadora", envia);
+ok((await chamar("transportador", "POST", "/expedicao/p1", { status: "aguardando", transportadora: null })).s === 200, "e devolve para aguardando");
+ok((await chamar("transportador", "POST", "/expedicao/p1", { fase: "fiscal" })).s === 403, "mas não muda a fase do pedido");
+db.prepare("UPDATE expedicao SET fase='expedicao' WHERE pedido_id='p1'").run();
+ok((await chamar("transportador", "POST", "/expedicao/p1", { status: "enviado" })).s === 403, "nem mexe no que ainda está na Expedição");
 
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

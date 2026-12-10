@@ -94,7 +94,7 @@ expedicao.post("/texto-transportadora", async (c) => {
 expedicao.post("/:pedido_id", async (c) => {
   // Mover na expedição / marcar NF / cotar frete exige alguma dessas funções (o front esconde o
   // botão específico; aqui garante que quem não tem nenhuma delas não executa).
-  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf"]); if ("erro" in g) return g.erro;
+  // A tela de Transporte só escolhe/devolve a transportadora de quem já está no Transporte: para isso a tela basta.
   const pedido_id = c.req.param("pedido_id");
   const b = await c.req
     .json<{
@@ -106,6 +106,9 @@ expedicao.post("/:pedido_id", async (c) => {
       transportadora?: string | null;
     }>()
     .catch(() => ({}) as Record<string, never>);
+  const noTransporte = b.fase === undefined && b.volumes === undefined && b.nf_numero === undefined && b.frete === undefined
+    && (await c.env.DB.prepare("SELECT fase FROM expedicao WHERE pedido_id = ?").bind(pedido_id).first<{ fase: string }>())?.fase === "transporte";
+  const g = await exigirAlgumaFuncao(c, ["expedicao.fase", "fiscal.frete", "fiscal.nf", ...(noTransporte ? ["transporte"] : [])]); if ("erro" in g) return g.erro;
 
   const atual = await c.env.DB.prepare("SELECT fase, status, transportadora FROM expedicao WHERE pedido_id = ?")
     .bind(pedido_id)
