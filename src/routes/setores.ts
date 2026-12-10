@@ -2,7 +2,7 @@
 // Reaproveita a tabela `usuarios`/`sessoes` existentes — nenhuma autenticação nova.
 import { Hono } from "hono";
 import type { Env } from "../index";
-import { exigirFuncao, permissoesDoUsuario, derivarPaginas, CHAVES_FUNCAO, SETOR_PAGINAS } from "../permissoes";
+import { permissoesDoUsuario, derivarPaginas, CHAVES_FUNCAO, SETOR_PAGINAS, exigirFuncaoRigida } from "../permissoes";
 
 export const setores = new Hono<{ Bindings: Env }>();
 
@@ -57,7 +57,7 @@ setores.get("/", async (c) => {
 
 // CRIA / RENOMEIA setor (admin ou quem tem admin.setores).
 setores.post("/", async (c) => {
-  const g = await exigirFuncao(c, "admin.setores"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.setores"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ id?: string; nome?: string; ordem?: number }>().catch(() => ({} as { id?: string; nome?: string; ordem?: number }));
   const nome = (b.nome || "").trim();
   if (!nome) return c.json({ error: "nome é obrigatório" }, 400);
@@ -72,7 +72,7 @@ setores.post("/", async (c) => {
 
 // ATIVA / DESATIVA (nunca apaga setor com histórico — a tela só oferece desativar).
 setores.post("/:id/ativar", async (c) => {
-  const g = await exigirFuncao(c, "admin.setores"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.setores"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const b = await c.req.json<{ ativo?: boolean }>().catch(() => ({} as { ativo?: boolean }));
   const ativo = b.ativo ? 1 : 0;
@@ -83,7 +83,7 @@ setores.post("/:id/ativar", async (c) => {
 // EXCLUI de vez — só permitido se NÃO houver usuários vinculados (principal ou acesso). Caso
 // contrário, orienta a desativar (preserva histórico).
 setores.delete("/:id", async (c) => {
-  const g = await exigirFuncao(c, "admin.setores"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.setores"); if ("erro" in g) return g.erro;
   const id = c.req.param("id");
   const usados = await c.env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM usuario_setores WHERE setor_id=?) +
@@ -96,7 +96,7 @@ setores.delete("/:id", async (c) => {
 
 // LÊ o acesso completo de um usuário (para a tela de edição/permissões).
 setores.get("/acesso/:usuarioId", async (c) => {
-  const g = await exigirFuncao(c, "admin.usuarios"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.usuarios"); if ("erro" in g) return g.erro;
   const uid = c.req.param("usuarioId");
   const p = await permissoesDoUsuario(c.env, uid);
   return c.json({
@@ -110,7 +110,7 @@ setores.get("/acesso/:usuarioId", async (c) => {
 // SALVA o acesso do usuário: setor principal + ver/editar por setor + funções + telas gerais avulsas.
 // Recalcula usuarios.paginas (para o menu/rota atuais) e marca perm_configurado=1.
 setores.post("/acesso/:usuarioId", async (c) => {
-  const g = await exigirFuncao(c, "admin.permissoes"); if ("erro" in g) return g.erro;
+  const g = await exigirFuncaoRigida(c, "admin.permissoes"); if ("erro" in g) return g.erro;
   const uid = c.req.param("usuarioId");
   const b = await c.req.json<{
     setor_principal?: string | null;
@@ -124,13 +124,21 @@ setores.post("/acesso/:usuarioId", async (c) => {
     telas_gerais?: string[];
   }));
 
-  const existe = await c.env.DB.prepare("SELECT id FROM usuarios WHERE id=?").bind(uid).first<{ id: string }>();
+  const existe = await c.env.DB.prepare("SELECT id, admin FROM usuarios WHERE id=?").bind(uid).first<{ id: string; admin: number }>();
   if (!existe) return c.json({ error: "usuario_nao_encontrado" }, 404);
 
   const setoresIn = Array.isArray(b.setores) ? b.setores : [];
   const setoresVer = setoresIn.filter((s) => s.ver).map((s) => s.setor_id);
   const funcoes = (Array.isArray(b.funcoes) ? b.funcoes : []).filter((k) => CHAVES_FUNCAO.has(k));
   const telasGerais = Array.isArray(b.telas_gerais) ? b.telas_gerais : [];
+  // Quem não é administrador: não mexe em administrador nem no próprio acesso, e não dá o que não tem.
+  if (!g.u.admin) {
+    if (existe.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
+    if (uid === g.u.id) return c.json({ error: "proprio_acesso", msg: "Peça a um administrador para mudar o seu próprio acesso." }, 403);
+    const [meu, dele] = await Promise.all([permissoesDoUsuario(c.env, g.u.id), permissoesDoUsuario(c.env, uid)]);
+    const aMais = funcoes.filter((k) => !meu.funcoes.has(k) && !dele.funcoes.has(k));
+    if (aMais.length) return c.json({ error: "funcao_que_voce_nao_tem", msg: "Você só pode liberar o que você mesmo tem.", funcoes: aMais }, 403);
+  }
   const paginas = derivarPaginas(setoresVer, telasGerais);
   const principal = (b.setor_principal || "").trim() || null;
 
