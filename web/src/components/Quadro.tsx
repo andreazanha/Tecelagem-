@@ -358,6 +358,8 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       // Em setor por pessoa (Costura/Revisão) o "dono" é a costureira/revisadora; senão, o operador.
       const op = pessoasDeSetor(cfg.setor) ? pessoaDestino || "" : opInterno;
       mudarGrupo(cards, { status: "fazendo", operador: op, agente: ag });
+    } else if (acao === "enviar" && cfg.setor === "revisao" && destinoDe(rep) === "expedicao" && partesNaRevisao(cards).length) {
+      enviarPartesJuntas(cards, ag);
     } else if (acao === "finalizar") mudarGrupo(cards, { status: "pronto", agente: ag });
     else if (acao === "defeito") mudarGrupo(cards, { status: "defeito", agente: ag });
     else if (acao === "voltar")
@@ -394,6 +396,32 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     // (ex.: Revisão → Estoque p/ dar entrada) vem de proxSetorReposicao; senão, segue proxSetor.
     if (ehRep(c)) return cfg.proxSetorReposicao || cfg.proxSetor;
     return c.parte === "pronta-entrega" && cfg.proxSetorKit !== undefined ? cfg.proxSetorKit : cfg.proxSetor;
+  }
+
+  // Parte 1 e Parte 2 do mesmo pedido só podem sair da Revisão com as duas revisadas (o servidor recusa pela metade).
+  // Como cada parte é um cartão, uma travava a outra: aqui se confirma e as duas seguem juntas.
+  function partesNaRevisao(enviando: CardProducao[]): CardProducao[] {
+    const op = (p: string) => (p.includes("#") ? p.slice(p.indexOf("#") + 1) : "");
+    const ehParte = (p: string) => /^parte-(1|2|unica)(#|$)/.test(p);
+    return cards.filter((c) => c.setor === "revisao" && (c.status === "fazendo" || c.status === "pronto") && ehParte(c.parte)
+      && enviando.some((e) => e.pedido_id === c.pedido_id && ehParte(e.parte) && op(e.parte) === op(c.parte))
+      && !enviando.some((e) => e.pedido_id === c.pedido_id && e.parte === c.parte));
+  }
+  async function enviarPartesJuntas(enviando: CardProducao[], agente?: string) {
+    const outras = partesNaRevisao(enviando);
+    const nomes = outras.map((c) => (c.parte.startsWith("parte-2") ? "Parte 2" : c.parte.startsWith("parte-1") ? "Parte 1" : "Parte única") + (c.operador ? " (" + c.operador + ")" : "")).join(", ");
+    if (!(await dialog.confirmarTexto(`O pedido ${opCodigo(enviando[0])} só segue para a Expedição completo. A ${nomes} também já foi revisada? Enviar tudo junto.`))) { recarregar(); return; }
+    const todas = [...enviando, ...outras];
+    try {
+      for (const c of todas) await api.atualizarProducao(c.pedido_id, c.parte, { status: "pronto", agente });
+      for (const c of todas) await api.atualizarProducao(c.pedido_id, c.parte, { status: "aguardando", setor: "expedicao", agente });
+    } catch (e) {
+      const m = (e as Error)?.message || "";
+      dialog.alerta(m && m.length < 240 ? m : "Não foi possível enviar. Tente novamente.");
+    } finally {
+      setAberto(null);
+      recarregar();
+    }
   }
 
   // "Voltou com defeito" (ex.: na Revisão): devolve a peça ao setor de defeito,
