@@ -55,6 +55,9 @@ ok((await gestor("POST", "/setores/acesso/gestor", { funcoes: ["admin.usuarios",
 ok((await gestor("POST", "/setores/acesso/alvo", { funcoes: ["pcp.liberar"], setores: [] })).s === 403, "não dá o que não tem");
 ok((await gestor("POST", "/setores/acesso/alvo", { funcoes: ["expedicao.fase", "producao.iniciar"], setores: [] })).s === 200, "dá o que tem e mantém o que a pessoa já tinha");
 ok((await chefe("POST", "/setores/acesso/gestor", { funcoes: ["admin.usuarios"], setores: [] })).s === 200, "o administrador continua podendo tudo");
+db.prepare("UPDATE usuarios SET paginas=? WHERE id=?").run(JSON.stringify(["corte","pedidos"]), "alvo");
+ok((await gestor("POST", "/usuarios", { id: "alvo", nome: "Alvo", usuario: db.prepare("SELECT usuario u FROM usuarios WHERE id=?").get("alvo").u, paginas: [] })).s === 201, "quem só administra usuários salva o cadastro");
+ok(db.prepare("SELECT paginas p FROM usuarios WHERE id=?").get("alvo").p === JSON.stringify(["corte","pedidos"]), "e as telas da pessoa continuam como estavam");
 
 console.log("\n== Usuário sem permissão não apaga nem altera dados");
 db.exec("INSERT INTO representantes (id,nome) VALUES ('rep1','Rep Teste')");

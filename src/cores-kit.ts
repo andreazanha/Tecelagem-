@@ -56,7 +56,18 @@ export async function carregarCores(env: Env): Promise<CoresDoCadastro> {
   for (const x of rec || []) (receita.get(chave(x.kit_ref)) || receita.set(chave(x.kit_ref), []).get(chave(x.kit_ref))!).push(chave(x.componente_ref));
   ligarAlmofadasACapa(receita, nomes);
   const memo = new Map<string, Cor[]>();
-  const de = (ref: string) => { const r = chave(ref); let v = memo.get(r); if (!v) memo.set(r, (v = coresEfetivas(r, receita, proprias))); return v; };
+  const de = (ref: string) => {
+    const r = chave(ref);
+    let v = memo.get(r);
+    if (v) return v;
+    v = coresEfetivas(r, receita, proprias);
+    // A capa decide QUAIS cores a almofada tem; o CÓDIGO continua o do cadastro da própria almofada quando ela
+    // tem a cor com o mesmo nome (há almofadas cujo número difere do da capa, e é o dela que o Syntech conhece).
+    if (/^ALMOFADA\b/i.test(nomes.get(r) || "") && receita.get(r)?.length === 1)
+      v = v.map((c) => (proprias.get(r) || []).find((m) => chave(m.nome) === chave(c.nome)) || c);
+    memo.set(r, v);
+    return v;
+  };
   const codigo = (ref: string, nome: string) => { const c = de(ref).find((x) => chave(x.nome) === chave(nome)); return c?.numero != null ? Number(c.numero) : null; };
   return { de, codigo };
 }

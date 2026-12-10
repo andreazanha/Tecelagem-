@@ -76,3 +76,37 @@ Com a regra acima aparece liberado (peseira `KT1076-P` e capa `KT1076-C` têm a 
 - Levar a regra única para catálogos, montagem de pedido, PDFs, romaneios e relatórios (`parseKit` e `tipoPeca`
   duplicados em `src/routes/integracao.ts` e `src/loja-estoque.ts`).
 - Separação manual (bipagem de saída do estoque) não está no teste de ponta a ponta; tem teste próprio de saldos e expedição.
+
+## Rodada de 10/12 (retomada): pedidos ativos, regras operacionais e setores
+
+### Pedidos auditados (cópia só de leitura dos dados reais, 88 pedidos; nada alterado na produção)
+
+| Achado | Onde | Situação / proposta (não aplicada) |
+|---|---|---|
+| Quantidade de peças nas etiquetas x pedido | todos | Sem divergência |
+| Texto da etiqueta diferente só no formato (ordem das medidas, código 9EP/6K no lugar da medida) | 16 pedidos (C1010 e C1013 já bipados) | Não reimprimir nem regerar; os códigos continuam valendo |
+| Etiqueta com código de tamanho "4P" (cadastro hoje: 90×200) | 1 reposição (ED1103-P) | Mesma peça; manter |
+| Código de cor da almofada 1040A trocado pelo da capa | a870a9, C1014 | Era da própria correção da cor; resolvido (a almofada mantém o código dela) |
+| Cor OLIVE GREEN na almofada 1077A, que a capa não tem | a870a9, C1014 | **Decisão do André** |
+| Itens CL5083/CL5087/CL1095 com medida no pedido e tamanho "UN" no cadastro | 58883f, 991c65, fcb880, C1004 | Cadastro do Syntech; não alterado |
+
+### Funcionalidades conferidas nesta rodada
+
+| Funcionalidade | Problema | Correção | Teste |
+|---|---|---|---|
+| Cor da almofada | Passava a levar o número de cor da capa | `cores-kit.ts`: capa decide as cores, almofada mantém o número | teste-nomes-produto |
+| Etiqueta de peça de kit com "Exigir etiqueta do estoque" ligado | Tela Impressão de etiquetas imprimia antes de o kit sair do estoque | Fica de fora até separar, com aviso no rodapé | tipos e build; **não conferido na tela** |
+| Cadeado do PCP | "Concluir" apagava cartão retido | `producao.ts` recusa | tipos; sem teste próprio |
+| Salvar usuário sem permissão de permissões | Apagava as telas da pessoa | `catalogo.ts` mantém as telas | teste-seguranca-acessos |
+| Bipagem repetida | — | Recusada (`ja_bipada`), contou 1 vez | roteiro sobre a cópia dos dados reais |
+| Listas principais e conferência de 17 pedidos ativos | — | Sem erro | mesmo roteiro |
+| Rotas chamadas pela tela e menus | — | Todas existem | roteiros da auditoria por setor |
+| Reposição: PC duplicado, exclusão, lançamento em dobro | Confirmados | Já estão no PR 498 (outra sessão); não repetidos aqui | — |
+
+### Pendente (não verificado ou depende de decisão)
+
+- Do relatório por setor, **não reconferidos**: Parte 1 + Parte 2 presas na Revisão; "Defeito" não volta à costureira; TV mostrando 0; janela antiga do cartão; Separação sem conseguir bipar; Reposição antiga dentro de Produtos; permissão de imprimir etiquetas; aprovação de compra sem tela; botões sempre recusados; caixinhas sem efeito; telas repetidas; KT como "Produção"; nome do PDF.
+- Transporte: quem só tem Transporte continua recusado (o servidor exige `expedicao.fase` ou `fiscal.*`). **Decisão do André.**
+- Envio parcial só por lote completo: pronto na branch `claude/lote-completo` (outra sessão), não publicado.
+- Peseira x manta ainda sai pela largura quando o nome do componente não diz o tipo. **Decisão do André.**
+- Se o Syntech aceita um item numa cor que o componente não cadastra: não verificado.

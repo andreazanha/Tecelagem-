@@ -766,7 +766,11 @@ usuarios.post("/", async (c) => {
   if (!b.id && !ex && !(b.senha || "").trim()) return c.json({ error: "senha_obrigatoria", msg: "Crie a senha do novo usuário." }, 400);
   const senha = b.senha && b.senha.trim() ? await hashSenha(b.senha.trim()) : (ex?.senha || "");
   const id = ex?.id || b.id || crypto.randomUUID();
-  const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
+  // Quem não pode mexer em permissões não mexe nas telas: salvar nome/senha por ele apagava todas as telas da pessoa
+  // (a tela manda a lista vazia e grava as permissões num segundo passo, que era recusado).
+  const podeTelas = !!gU.u.admin || (await permissoesDoUsuario(c.env, gU.u.id)).funcoes.has("admin.permissoes");
+  const atuais = podeTelas ? null : await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id = ?").bind(id).first<{ paginas: string | null }>();
+  const paginas = podeTelas ? JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []) : (atuais?.paginas || "[]");
   const admin = b.admin ? 1 : 0;
   // Só administrador concede admin ou mexe em conta de administrador (quem só tem a função não vira nem rebaixa admin).
   if (!gU.u.admin) {

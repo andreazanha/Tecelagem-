@@ -1539,6 +1539,8 @@ producao.post("/:pedido_id/:parte/concluir", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const { parte, fatia: _fatia } = separarFatia(decodeURIComponent(c.req.param("parte")));
   if (_fatia) return c.json({ error: "fatia", msg: "Esta é uma remessa parcial: ela não pode ser concluída sozinha." }, 409);
+  const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number }>();
+  if (m && retidoPeloPcp(m.b, parte, m.setor)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar antes." }, 423);
   await c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ? AND parte = ?").bind(pedido_id, parte).run();
   return c.json({ ok: true });
 });

@@ -83,5 +83,10 @@ igual(cad.codigo("MC9100-2", "verde escuro"), 14, "código da cor do kit vem das
 igual(cad.codigo("MC9100-2", "CINZA"), null, "cor só no código pai não vale");
 igual(cad.de("KT9100-A").map((c) => c.numero), [1, 14, 18], "almofada segue a composição (a cor é a da capa)");
 
+prod("KT9200-C", "CAPA NUMERO", "INSUMOS KITS", cores(["BRANCO", 182]), tam(["6K", "50X50"]));
+prod("9200A", "ALMOFADA NUMERO", "SOFT", cores(["BRANCO", 24]), tam(["6K", "50X50"]));
+db.prepare("INSERT INTO erp_kit_receita (kit_ref,componente_ref,quantidade,tamanho) VALUES (?,?,?,?)").run("9200A", "KT9200-C", 1, "6K");
+igual((await t.carregarCores(env)).codigo("9200A", "BRANCO"), 24, "almofada mantém o código de cor dela, mesmo diferente do da capa");
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
