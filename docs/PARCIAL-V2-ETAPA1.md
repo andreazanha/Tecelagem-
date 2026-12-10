@@ -44,3 +44,9 @@
 - Janela do pedido ganha a aba **Costureiras** quando o pedido está no livro: quantidade por linha, costureira, data de devolução, volumes, lista "Já enviados" com PDF. O botão "Gerar romaneio" da lista abre essa aba; o romaneio antigo (pedido inteiro) é recusado para pedido no livro.
 - Envio de PARTE de uma linha não marca a linha inteira como enviada no histórico (as outras telas continuam mostrando a linha no Corte).
 - Teste visual local: `cd web && npx vite build` e `node scripts/servidor-local-teste.mjs <copia.db>`; abrir http://localhost:8790 com a sessão `teste-local`.
+
+## Etapa 5 — Retorno parcial da costureira (Costura → Revisão)
+- `POST /api/producao/romaneio-lote/:romId/retorno` (linhas ou `todas`, header `x-req-id`): uma operação atômica (livro, `qtd_devolvida` do lote, ficha, histórico, card).
+- O romaneio só vira "retornado" (entra no pagamento) quando TODO o envio voltar. Baixa e exclusão pela tela antiga são recusadas para romaneio de envio.
+- Telas: aba Costureiras (Corte e Costura) com "Retorno"; a lista da Costura mostra a(s) costureira(s) e o botão "Retorno".
+- PENDENTE antes de ativar a chave: (1) pedido que JÁ esteja na Costura na hora da migração não tem lote para devolver (e o "Finalizar" antigo é recusado) — a migração precisa criar o lote ou o retorno precisa aceitar saldo sem lote; (2) a conclusão da Revisão de pedido no livro só vem na Etapa 6; (3) com filtro por costureira, "Peças externas" conta o card inteiro; (4) não há como desfazer um retorno lançado errado.

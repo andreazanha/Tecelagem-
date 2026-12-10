@@ -29,7 +29,7 @@ const jsonPost = (url: string, body: unknown) =>
 export interface CosturaDoPedido {
   no_livro: boolean; ativo?: boolean; cortado?: boolean;
   linhas?: { chave: string; nome: string; qtd: number; aguardando_corte?: boolean }[];
-  lotes?: { romaneio_id: string; costureira: string; total_pecas: number; total_valor: number | null; criado_em: string }[];
+  lotes?: { romaneio_id: string; costureira: string; total_pecas: number; total_valor: number | null; criado_em: string; linhas?: { chave: string; nome: string; qtd: number; devolvida: number }[] }[];
 }
 
 export interface PedidoItem {
@@ -1984,6 +1984,9 @@ export const api = {
   enviarCostura: (pedido_id: string, parte: string, corpo: { costureira: string; linhas: { chave: string; qtd: number }[]; volumes?: string; dataRetorno?: string }, reqId: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-costura`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; enviadas?: number; romaneio_id?: string; pdf?: boolean }>(r)),
+  retornoCostura: (romId: string, corpo: { linhas: { chave: string; qtd: number }[] }, reqId: string) =>
+    fetch(`/api/producao/romaneio-lote/${encodeURIComponent(romId)}/retorno`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
+      .then((r) => j<{ ok?: boolean; devolvidas?: number; completo?: boolean }>(r)),
   regerarPdfRomaneio: (romId: string) => jsonPost(`/api/producao/romaneio-lote/${encodeURIComponent(romId)}/pdf`, {}).then((r) => j<{ ok?: boolean }>(r)),
   listarPrestadores: () => fetch("/api/prestadores").then((r) => j<Prestador[]>(r)),
   salvarPrestador: (p: Prestador) =>

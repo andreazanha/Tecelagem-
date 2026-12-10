@@ -359,10 +359,15 @@ romaneios.get("/emitidos", async (c) => {
 });
 
 // Marca/desmarca o RETORNO da costura/prestador.
+// Romaneio de um ENVIO por costureira (produção parcial): o retorno é registrado por peça na aba Costureiras, nunca por aqui.
+const romaneioDeEnvio = async (env: Env, id: string) => !!(await env.DB.prepare("SELECT 1 AS x FROM costura_lote WHERE romaneio_id=?").bind(id).first().catch(() => null));
+const MSG_ROMANEIO_DE_ENVIO = "Este romaneio é de um envio por costureira: registre o retorno na aba Costureiras do pedido (ele não pode ser baixado nem excluído por aqui).";
+
 romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
   const id = c.req.param("id");
   const b = await c.req.json<{ retornou?: boolean; usuario?: string }>().catch(() => ({}) as { retornou?: boolean; usuario?: string });
+  if (tipo === "costura" && (await romaneioDeEnvio(c.env, id))) return c.json({ error: "romaneio_de_envio", msg: MSG_ROMANEIO_DE_ENVIO }, 409);
   const v = b.retornou ? 1 : 0;
   const quem = (b.usuario || "").trim() || null;
   // Ao marcar retorno guarda QUEM e a DATA/HORA; ao desmarcar, limpa os dois.
@@ -391,6 +396,7 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
 romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
+  if (tipo === "costura" && (await romaneioDeEnvio(c.env, c.req.param("id")))) return c.json({ error: "romaneio_de_envio", msg: MSG_ROMANEIO_DE_ENVIO }, 409);
   await c.env.DB.prepare(`UPDATE ${tabelaDe(tipo)} SET excluido = ?, updated_at = datetime('now') WHERE pedido_id = ?`)
     .bind(b.excluido ? 1 : 0, c.req.param("id"))
     .run();
@@ -428,6 +434,7 @@ romaneios.put("/emitido/:tipo/:id", async (c) => {
   )
     .bind((b.prestador || "").trim() || null, (b.volumes || "").trim() || null, (b.dataRetorno || "").trim() || null, id)
     .run();
+  if (tipo === "costura" && (b.prestador || "").trim()) await c.env.DB.prepare("UPDATE costura_lote SET costureira=? WHERE romaneio_id=?").bind((b.prestador || "").trim(), id).run().catch(() => {});
   await regenerarPdf(c.env, tipo, id);
   return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/${pdfNome(tipo)}` });
 });

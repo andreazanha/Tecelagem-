@@ -320,6 +320,43 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   const pag = await chamar(N.env, "GET", "/api/romaneios/emitidos?tipo=costura");
   ok(pag.status === 200 && ["Maria", "Joana"].every((n) => pag.json.some((x) => x.pessoa === n)), "os 2 romaneios aparecem na lista de emitidos / pagamento");
 
+  // ETAPA 5: retorno parcial da costureira → Revisão
+  console.log("\n== 12. Retorno parcial da costureira");
+  const romJ = lotes.find((l) => l.costureira === "Joana").romaneio_id;
+  const urlR = "/api/producao/romaneio-lote/" + encodeURIComponent(romJ) + "/retorno";
+  const lj = q(N.db, "SELECT l.chave, l.qtd FROM costura_lote_linha l JOIN costura_lote t ON t.id=l.lote_id WHERE t.romaneio_id=? ORDER BY l.chave", romJ);
+  const rom = () => q(N.db, "SELECT retornou, total_pecas, total_valor FROM romaneios_costura WHERE pedido_id=?", romJ)[0];
+  const foto = () => JSON.stringify([porSetor(N.db, P4), q(N.db, "SELECT qtd_devolvida FROM costura_lote_linha ORDER BY lote_id, chave"), rom(), q(N.db, "SELECT * FROM producao_pecas WHERE pedido_id=? ORDER BY setor", P4).map((x) => [x.setor, x.pecas]), q(N.db, "SELECT COUNT(*) n FROM producao_envios WHERE pedido_id=?", P4)[0]]);
+  const antesRom = rom();
+  const p1 = await chamar(N.env, "POST", urlR, { linhas: [{ chave: lj[0].chave, qtd: 1 }] }, { "x-req-id": "r1" });
+  ok(p1.status === 200 && p1.json.completo === false && porSetor(N.db, P4).revisao === 1 && porSetor(N.db, P4).costura === total - 1 && soma(N.db, P4) === base, "voltou 1 peça: Revisão 1, Costura " + (total - 1) + ", total igual (" + p1.status + ")");
+  ok(rom().retornou === 0, "retorno parcial NÃO libera o romaneio para pagamento");
+  const f1 = foto();
+  const p1b = await chamar(N.env, "POST", urlR, { linhas: [{ chave: lj[0].chave, qtd: 1 }] }, { "x-req-id": "r1" });
+  ok(p1b.status === 200 && p1b.json.duplicado && foto() === f1, "clique repetido não devolve duas vezes");
+  const p2 = await chamar(N.env, "POST", urlR, { linhas: [{ chave: lj[0].chave, qtd: lj[0].qtd }] }, { "x-req-id": "r2" });
+  ok(p2.status === 409 && foto() === f1, "devolver mais do que falta é recusado (" + p2.json.error + ")");
+  const o1 = await chamar(N.env, "POST", "/api/romaneios/emitido/costura/" + encodeURIComponent(romJ) + "/retorno", { retornou: true });
+  const o2 = await chamar(N.env, "POST", "/api/romaneios/emitido/costura/" + encodeURIComponent(romJ) + "/excluir", { excluido: true });
+  ok(o1.status === 409 && o2.status === 409 && foto() === f1, "baixa e exclusão pela tela antiga são recusadas");
+  const v = await chamar(N.env, "POST", "/api/producao/" + P4 + "/" + pt, { setor: "revisao" });
+  ok(v.status === 409 && foto() === f1, "mover para Revisão pela tela antiga é barrado (" + v.status + ")");
+  N.db.exec("CREATE TRIGGER falha5 BEFORE INSERT ON producao_envios BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+  const fx = await chamar(N.env, "POST", urlR, { todas: true }, { "x-req-id": "r3" });
+  N.db.exec("DROP TRIGGER falha5");
+  ok(fx.status === 409 && foto() === f1, "falha no meio: nada é movimentado (" + fx.status + ")");
+  const rr = await Promise.all([4, 5, 6].map((i) => chamar(N.env, "POST", urlR, { todas: true }, { "x-req-id": "r" + i })));
+  const totJ = lj.reduce((a, l) => a + l.qtd, 0);
+  ok(rr.filter((r) => r.status === 200).length === 1 && porSetor(N.db, P4).revisao === totJ && soma(N.db, P4) === base, "3 registros simultâneos: só um vale (" + rr.map((r) => r.status).join("/") + "), Revisão " + totJ);
+  ok(rom().retornou === 1 && rom().total_pecas === antesRom.total_pecas && rom().total_valor === antesRom.total_valor, "voltou tudo: romaneio retornado, quantidade e valor intactos");
+  ok(q(N.db, "SELECT retornou FROM romaneios_costura WHERE pedido_id=?", lotes.find((l) => l.costureira === "Maria").romaneio_id)[0].retornou === 0, "o romaneio da outra costureira não foi tocado");
+  const ficha = q(N.db, "SELECT setor, pecas FROM producao_pecas WHERE pedido_id=? AND parte=?", P4, pt);
+  ok((ficha.find((x) => x.setor === "revisao")?.pecas || 0) === totJ && (ficha.find((x) => x.setor === "costura")?.pecas || 0) === total - totJ, "fichas por setor batem com o livro: " + JSON.stringify(ficha));
+  N.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
+  const cr = await chamar(N.env, "POST", "/api/producao/romaneio-lote/" + encodeURIComponent(lotes.find((l) => l.costureira === "Maria").romaneio_id) + "/retorno", { todas: true }, { "x-req-id": "cg" });
+  ok(cr.status === 409 && cr.json.error === "livro_congelado", "chave desligada bloqueia o retorno");
+  N.db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run();
+
   // tela antiga e congelamento
   const vel = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}`, { setor: "corte" });
   ok(vel.status === 409, "voltar/mover por tela antiga é barrado (" + vel.status + ")");

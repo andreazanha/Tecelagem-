@@ -710,7 +710,7 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 
 /* Corte → Costureiras (produção parcial) */
 .tnv-ptbl.cost .ph,.tnv-ptbl.cost .pr{ grid-template-columns:minmax(0,1fr) 90px 110px; }
-.tnv-ptbl.lotes .ph,.tnv-ptbl.lotes .pr{ grid-template-columns:minmax(0,1fr) 100px 70px 110px 64px; }
+.tnv-ptbl.lotes .ph,.tnv-ptbl.lotes .pr{ grid-template-columns:minmax(0,1fr) 92px 56px 60px 100px 140px; }
 .tnv-cost .r{ text-align:right; justify-self:end; }
 .tnv-cost .pr input{ width:84px; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); text-align:right; padding:0 8px; font:inherit; background:#fff; }
 .tnv-cost .pr input.er{ border-color:#b42318; }
@@ -720,3 +720,9 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-cost-a .tnv-b:disabled{ opacity:.5; cursor:default; }
 .tnv-cost-msg{ font-size:12.5px; padding:8px 10px; margin:0 0 10px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:var(--ds-teal-soft); }
 .tnv-cost-msg.er{ background:#fdf1f0; border-color:#f0c4bf; color:#8f1d14; }
+.tnv-cost .acoes{ display:flex; gap:6px; }
+.tnv-cost-ret{ padding:8px 14px 12px; border-bottom:1px solid var(--rowline); background:var(--raised); }
+.tnv-cost-ret label{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:4px 0; margin:0; font-size:13px; font-weight:500; text-transform:none; letter-spacing:0; color:var(--ink2); }
+.tnv-cost-ret em{ font-style:normal; color:var(--muted); margin-left:6px; }
+.tnv-cost-ret input{ width:84px; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); text-align:right; padding:0 8px; font:inherit; background:#fff; }
+.tnv-cost-ret input.er{ border-color:#b42318; }
