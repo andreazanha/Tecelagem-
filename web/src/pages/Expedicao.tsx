@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type CardExpedicao, type Volume } from "../api";
+import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
 import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal";
 import { brLong, opCodigo } from "../expedicaoUtil";
@@ -44,11 +45,12 @@ export function Expedicao() {
     recarregar();
   }, []);
 
-  // "Expedir" = salvar as medidas e já enviar ao Fiscal (a pessoa do Fiscal recebe com as medidas prontas).
+  // "Finalizar" = salvar as medidas e já enviar ao Fiscal (a pessoa do Fiscal recebe com as medidas prontas).
   async function salvarMedidas(c: CardExpedicao, vols: Volume[]) {
     await api.atualizarExpedicao(c.pedido_id, { volumes: vols, fase: "fiscal", status: "aguardando" });
     setMedidas(null);
     recarregar();
+    dialog.sucesso("Pedido enviado ao Fiscal", `${opCodigo(c)} · ${c.cliente_razao || c.cliente_nome || ""} foi para o Fiscal, que recebe o aviso.`);
   }
 
   const q = busca.trim().toLowerCase();
