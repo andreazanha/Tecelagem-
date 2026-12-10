@@ -148,13 +148,13 @@ console.log("\n4 e 5) Parcial de uma parte, depois parcial com as duas, depois o
   let r = await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 10]));
   ok(r.s === 200 && r.j.totalPecas === 10, "parcial de uma parte: 10", r.j);
   ok(c.onde().corte === 60 && c.onde().costura === 10 && (await c.lista("corte")).pecas === 60, "Corte fica com 60", c.onde());
-  r = await c.enviar("Maria", await c.itens(["ALFA", "Almofada", 5], ["BETA", "Peseira", 7]));
-  ok(r.s === 200 && r.j.totalPecas === 12, "parcial misturando P1 e P2, só parte da linha: 12", r.j);
-  ok((await c.lista("corte")).pecas === 48 && c.onde().costura === 22, "Corte 48, Costura 22", c.onde());
+  r = await c.enviar("Maria", await c.itens(["ALFA", "Almofada", 20], ["BETA", "Peseira", 15]));
+  ok(r.s === 200 && r.j.totalPecas === 35, "parcial misturando lotes de P1 e P2: 35", r.j);
+  ok((await c.lista("corte")).pecas === 25 && c.onde().costura === 45, "Corte 25, Costura 45", c.onde());
   const v = await c.ver();
-  ok(v.corte.disponivel === 48, "disponível desconta o que já foi", v.corte.disponivel);
+  ok(v.corte.disponivel === 25, "disponível desconta o que já foi", v.corte.disponivel);
   r = await c.enviar("Joana");
-  ok(r.s === 200 && r.j.totalPecas === 48, "o resto: 48", r.j);
+  ok(r.s === 200 && r.j.totalPecas === 25, "o resto: 25", r.j);
   const roms = c.roms();
   ok(roms.length === 3 && roms.reduce((s, x) => s + x.total_pecas, 0) === 70, "3 romaneios (3 costureiras) somando 70", roms);
   ok(roms.reduce((s, x) => s + x.total_valor, 0) === VALOR_TUDO, "valores somam o pedido inteiro");
@@ -218,6 +218,12 @@ console.log("\n11) Proteções");
   ok(pv.s === 200 && c.roms().length === 0 && c.onde().corte === 70, "visualizar/imprimir não grava nem movimenta");
   const x = await c.itens(["ALFA", "Peseira", 11]);
   ok((await c.enviar("Nice", x)).s === 409 && c.onde().corte === 70, "mais do que há na linha: recusado");
+  const menos = await c.enviar("Nice", await c.itens(["ALFA", "Peseira", 4]));
+  ok(menos.s === 409 && menos.j.error === "lote_inteiro" && c.onde().corte === 70, "MENOS que o lote: recusado", menos.j);
+  const rep = await c.itens(["ALFA", "Peseira", 10]);
+  ok((await c.enviar("Nice", [...rep, ...rep])).s === 409 && c.onde().corte === 70, "mesmo lote duas vezes no mesmo envio: recusado");
+  const ed = await c.enviar("Nice", undefined, { servicos: [{ nome: "Etiqueta", qtd: 1 }] });
+  ok(ed.s === 409 && c.roms().length === 0 && c.onde().corte === 70, "quantidade do romaneio digitada à mão: recusada", ed.j);
   c.db.exec("UPDATE producao SET bloqueado=1 WHERE parte='parte-2'");
   ok((await c.enviar("Nice")).s === 423 && c.onde().corte === 70, "parte retida no PCP: nada anda");
 }
@@ -244,6 +250,29 @@ console.log("\n13) Costureira devolve ao Corte: reenviar não cria pagamento em 
   const v = await c.ver();
   ok(v.corte.disponivel === 70 && v.corte.noRomaneio?.pecas === 70, "voltou: 70 no Corte, já constam no romaneio", v.corte);
   ok((await c.enviar("Nice")).s === 200 && c.roms().length === 1 && c.onde().costura === 70, "reenvia sob o mesmo romaneio", c.onde());
+}
+
+console.log("\n14) Envio parcial da Tecelagem: só o lote inteiro");
+{
+  const c = await cenario({ 1: ["tecelagem", "fazendo"], 2: ["tecelagem", "aguardando"] });
+  const linhas = (await c.ver()).corte.linhas;
+  const pes = linhas.find((l) => l.parte === "parte-1" && l.tipo === "Peseira"), alm = linhas.find((l) => l.parte === "parte-1" && l.tipo !== "Peseira");
+  const mandar = (corpo) => c.chamar("POST", "/producao/P/parte-1/enviar-parcial", corpo);
+  ok((await mandar({ pecas: 7 })).s === 400, "sem escolher o lote (só um número): recusado");
+  ok((await mandar({ rotulo: pes.chave, pecas: 4 })).j.error === "lote_inteiro" && c.onde().tecelagem === 70, "menos que o lote: recusado");
+  ok((await mandar({ rotulo: pes.chave, pecas: 11 })).j.error === "lote_inteiro" && c.onde().tecelagem === 70, "mais que o lote: recusado");
+  const [a, b] = await Promise.all([mandar({ rotulo: pes.chave, pecas: 10 }), mandar({ rotulo: pes.chave, pecas: 10 })]);
+  ok([a.s, b.s].sort().join() === "200,409" && c.onde().passadoria === 10 && c.onde().tecelagem === 60, "dois cliques ao mesmo tempo: o lote sai uma vez só", [a.j, b.j, c.onde()]);
+  ok((await mandar({ rotulo: pes.chave })).s === 409 && c.onde().passadoria === 10, "repetir depois: recusado");
+  ok((await mandar({ rotulo: alm.chave })).s === 200 && c.onde().passadoria === 30 && c.onde().tecelagem === 40, "o outro lote vai inteiro, mesmo sem o número", c.onde());
+}
+
+console.log("\n15) Do Corte para a Costura só pelo romaneio");
+{
+  const c = await cenario();
+  const l = (await c.ver()).corte.linhas.find((x) => x.parte === "parte-1");
+  const r = await c.chamar("POST", "/producao/P/parte-1/enviar-parcial", { rotulo: l.chave });
+  ok(r.s === 409 && r.j.error === "use_romaneio" && c.onde().corte === 70, "envio por fora do romaneio: recusado", r.j);
 }
 
 rmSync(dir, { recursive: true, force: true });

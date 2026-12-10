@@ -58,21 +58,6 @@ function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { lin
   return { linhas, totalValor };
 }
 
-// Constrói as linhas a partir de uma EDIÇÃO manual (qtd/serviço informados na tela),
-// puxando os valores do cadastro. Usado quando o usuário edita o romaneio.
-async function linhasCosturaDe(env: Env, entrada: { nome?: string; qtd?: number | string }[]): Promise<ServicoLinha[]> {
-  const map = new Map<string, { valor: number; agrupamento: string }>();
-  for (const s of await servicosCostura(env)) map.set(s.nome, { valor: Number(s.valor) || 0, agrupamento: s.agrupamento });
-  return entrada
-    .filter((l) => Number(l.qtd) > 0 && (l.nome || "").trim())
-    .map((l) => {
-      const nome = (l.nome || "").trim();
-      const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const cad = map.get(nome);
-      const valorUnit = cad?.valor || 0;
-      return { nome, agrupamento: cad?.agrupamento || "todas", qtd, valorUnit, total: qtd * valorUnit };
-    });
-}
 async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: string; qtd?: number | string }[]) {
   const valores = await tabelaTassel(env);
   return entrada
@@ -591,7 +576,9 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const s = await situacaoNoCorte(c.env, id);
   const itens = escolher(s, Array.isArray(body.itens) ? body.itens : undefined);
   const escolhidas = itens.reduce((t, i) => t + i.qtd, 0);
-  const tudo = escolhidas === s.total;
+  // O romaneio sai dos lotes enviados: quantidade e serviço não se editam à mão (docs/24).
+  if (Array.isArray(body.servicos) && body.servicos.length)
+    return c.json({ error: "romaneio_sem_edicao", msg: "O romaneio é gerado a partir dos lotes enviados e não pode ser editado à mão." }, 409);
   const pendente = await romaneioPendente(c.env, id, s);
   const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome };
 
@@ -613,16 +600,8 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemBase>();
   const cat = await catalogoDe(c.env);
   const itensRom = itensDoEnvio(todos, itens, cat);
-  let rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  let linhas: ServicoLinha[];
-  let totalValor: number;
-  if (Array.isArray(body.servicos) && body.servicos.length) {
-    if (!tudo) return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que está sendo enviado." }, 409);
-    linhas = await linhasCosturaDe(c.env, body.servicos);
-    totalValor = linhas.reduce((t, l) => t + l.total, 0);
-    const totalPecas = linhas.reduce((t, l) => t + l.qtd, 0);
-    rom = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
-  } else ({ linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom));
+  const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  const { linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom);
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
 
   // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (nunca sobrescreve o anterior).

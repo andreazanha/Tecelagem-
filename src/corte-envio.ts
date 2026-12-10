@@ -90,15 +90,19 @@ export class ErroEnvio extends Error {
 // Confere o que foi escolhido contra o que está no Corte. Sem escolha = tudo o que está disponível.
 export function escolher(s: SituacaoCorte, itens?: Item[]): Item[] {
   const pedidos = itens
-    ? itens.map((i) => ({ parte: String(i.parte), chave: String(i.chave), qtd: Math.floor(Number(i.qtd) || 0) })).filter((i) => i.qtd > 0)
+    ? itens.map((i) => ({ parte: String(i.parte), chave: String(i.chave), qtd: i.qtd === undefined ? undefined : Number(i.qtd) }))
     : s.linhas.filter((l) => l.disponivel > 0).map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel }));
-  const soma = new Map<string, number>();
-  for (const i of pedidos) soma.set(i.parte + "|" + i.chave, (soma.get(i.parte + "|" + i.chave) || 0) + i.qtd);
+  const vistos = new Set<string>();
   const out: Item[] = [];
-  for (const [k, qtd] of soma) {
+  // REGRA PERMANENTE (docs/24): o lote segue INTEIRO. A quantidade é a do servidor; a da tela só serve para conferir.
+  for (const i of pedidos) {
+    const k = i.parte + "|" + i.chave;
+    if (vistos.has(k)) throw new ErroEnvio("lote_repetido", "O mesmo lote foi marcado duas vezes. Feche e abra de novo.");
+    vistos.add(k);
     const l = s.linhas.find((x) => x.parte + "|" + x.chave === k);
-    if (!l || qtd > l.disponivel) throw new ErroEnvio("qtd_indisponivel", "Essas peças não estão mais disponíveis no Corte. Feche e abra de novo.");
-    out.push({ parte: l.parte, chave: l.chave, qtd });
+    if (!l || l.disponivel <= 0) throw new ErroEnvio("qtd_indisponivel", "Essas peças não estão mais disponíveis no Corte. Feche e abra de novo.");
+    if (i.qtd !== undefined && i.qtd !== l.disponivel) throw new ErroEnvio("lote_inteiro", `${l.nome}: o lote tem ${l.disponivel} peças e só pode ser enviado inteiro. Feche e abra de novo.`);
+    out.push({ parte: l.parte, chave: l.chave, qtd: l.disponivel });
   }
   if (!out.length) throw new ErroEnvio("nada_no_corte", "Não há peças cortadas disponíveis no Corte para enviar.");
   for (const p of s.partes) {
@@ -138,17 +142,10 @@ export function comandosDeEnvio(env: Env, pedido_id: string, s: SituacaoCorte, i
        ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, status='fazendo', iniciado_em=COALESCE(iniciado_em, datetime('now')), finalizado_em=NULL, operador=excluded.operador, atualizado_em=datetime('now')`,
       pedido_id, p.parte, n, operador));
 
-    // Histórico do envio. Linha que saiu INTEIRA leva o rótulo (a tela passa a mostrá-la na Costura).
-    let semRotulo = 0;
-    for (const i of meus) {
-      const l = p.linhas.find((x) => x.chave === i.chave)!;
-      if (i.qtd >= l.disponivel)
-        st.push(q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,'corte','costura',?,?,?,?,?)",
-          pedido_id, p.parte, i.qtd, restante > 0 ? 1 : 0, i.chave, o.porId, o.porNome));
-      else semRotulo += i.qtd;
-    }
-    if (semRotulo) st.push(q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,'corte','costura',?,1,NULL,?,?)",
-      pedido_id, p.parte, semRotulo, o.porId, o.porNome));
+    // Histórico do envio: o lote sai inteiro e leva o rótulo (a tela passa a mostrá-lo na Costura).
+    for (const i of meus)
+      st.push(q("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por) VALUES (?,?,'corte','costura',?,?,?,?,?)",
+        pedido_id, p.parte, i.qtd, restante > 0 ? 1 : 0, i.chave, o.porId, o.porNome));
 
     // O card mestre mora no setor mais atrás que ainda tem peças (o lote em espera conta como Corte).
     const fim = new Map(p.ficha.map((f) => [f.setor, Number(f.pecas) || 0]));

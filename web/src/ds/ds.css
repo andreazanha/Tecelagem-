@@ -370,6 +370,13 @@
 .ds-rt td{ padding:9px 12px; border-top:1px solid var(--ds-rowline); border-right:1px solid var(--ds-colsep); }
 .ds-rt th:last-child, .ds-rt td:last-child{ border-right:0; }
 .ds-rt tbody tr:nth-child(even) td{ background:var(--ds-zebra); }
+.ds-rt .ck{ width:38px; text-align:center; }
+.ds-rt .ck input{ width:17px; height:17px; accent-color:var(--ds-teal); cursor:pointer; vertical-align:middle; }
+.ds-rt tr.ds-click{ cursor:pointer; }
+.ds-rt tbody tr.ds-sel td{ background:var(--ds-teal-soft); }
+.ds-rsec-acoes{ display:flex; gap:8px; }
+.ds-resumo{ display:flex; flex-wrap:wrap; gap:4px 22px; padding:9px 16px; border-top:1px solid var(--ds-line); background:var(--ds-colh); font-size:13.5px; color:var(--ds-ink-2); font-variant-numeric:tabular-nums; }
+.ds-resumo b{ color:var(--ds-ink); }
 .ds-rt .n{ text-align:right; font-variant-numeric:tabular-nums; } .ds-rt .b{ font-weight:600; color:var(--ds-ink); }
 .ds-rt tr.ds-tot td{ background:var(--ds-colh); font-weight:700; color:var(--ds-ink); }
 .ds-rt input, .ds-rt select{ width:100%; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-xs); padding:0 8px; font:inherit; font-size:13px; background:#fff; }

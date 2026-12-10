@@ -1191,7 +1191,8 @@ producao.get("/:pedido_id/:parte/pecas", async (c) => {
   const envios = await c.env.DB.prepare("SELECT de_setor, para_setor, pecas, parcial, rotulo, por, em FROM producao_envios WHERE pedido_id=? AND parte=? ORDER BY em DESC, id DESC LIMIT 50").bind(pedido_id, parte).all();
   return c.json({ setores, envios: envios.results || [] });
 });
-// AÇÃO: envia uma COR já pronta do setor do pedido para o próximo (abate na origem, soma no destino).
+// AÇÃO: envia um LOTE inteiro (linha do pedido: modelo + peça + tamanho + cor; ou a cor inteira) já pronto para o
+// próximo setor. REGRA PERMANENTE (docs/24): ninguém digita nem fraciona quantidade — ela vem sempre do pedido.
 producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
   const u = g.u;
@@ -1201,33 +1202,32 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const parte = sep.parte;
   const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
   const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
-  let qtd = Math.floor(Number(b.pecas) || 0);
-  if (qtd <= 0) return c.json({ error: "qtd_invalida", msg: "Informe quantas peças enviar." }, 400);
+  if (!rotulo) return c.json({ error: "sem_lote", msg: "Escolha o lote (produto, tamanho e cor) para enviar. O lote segue inteiro." }, 400);
   const m = await c.env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
   const de = String(b.de_setor || "").trim() || m.setor;
   if (de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);
+  // Do Corte para a Costura o envio nasce junto com o romaneio (POST /romaneios/:id); por aqui sairia sem ele.
+  if (de === "corte") return c.json({ error: "use_romaneio", msg: "Do Corte para a Costura o envio é feito gerando o romaneio." }, 409);
   const destino = proxSetorProd(de);
   if (!destino) return c.json({ error: "sem_destino", msg: "Este setor não tem próximo setor para envio." }, 400);
-  if (rotulo) {
-    const ja = await c.env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo=? LIMIT 1").bind(pedido_id, parte, de, rotulo).first();
-    if (ja) return c.json({ error: "cor_ja_enviada", msg: `${nomeDoRotulo(rotulo)} já foi enviada.` }, 409);
-    const anteriores = (await c.env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, de).all<{ rotulo: string }>()).results || [];
-    if (ehRotuloDeLinha(rotulo)) {
-      if (anteriores.some((e) => e.rotulo === corDoRotulo(rotulo))) return c.json({ error: "cor_ja_enviada", msg: `A cor ${corDoRotulo(rotulo)} inteira já foi enviada.` }, 409);
-      // A quantidade da linha vem do pedido, nunca da tela.
-      const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
-      const linha = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
-        .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 })))
-        .find((l) => l.chave === rotulo);
-      if (!linha) return c.json({ error: "linha_nao_existe", msg: "Esta peça não está mais no pedido. Feche e abra de novo." }, 409);
-      qtd = linha.qtd;
-    } else if (anteriores.some((e) => ehRotuloDeLinha(e.rotulo) && corDoRotulo(e.rotulo) === rotulo)) {
-      return c.json({ error: "cor_ja_enviada", msg: `Parte da cor ${rotulo} já foi enviada. Atualize a tela e escolha os tamanhos.` }, 409);
-    }
-  }
+  const ja = await c.env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo=? LIMIT 1").bind(pedido_id, parte, de, rotulo).first();
+  if (ja) return c.json({ error: "cor_ja_enviada", msg: `${nomeDoRotulo(rotulo)} já foi enviada.` }, 409);
+  const anteriores = (await c.env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND de_setor=? AND rotulo IS NOT NULL").bind(pedido_id, parte, de).all<{ rotulo: string }>()).results || [];
+  const ehLinha = ehRotuloDeLinha(rotulo);
+  if (ehLinha && anteriores.some((e) => e.rotulo === corDoRotulo(rotulo))) return c.json({ error: "cor_ja_enviada", msg: `A cor ${corDoRotulo(rotulo)} inteira já foi enviada.` }, 409);
+  if (!ehLinha && anteriores.some((e) => ehRotuloDeLinha(e.rotulo) && corDoRotulo(e.rotulo) === rotulo)) return c.json({ error: "cor_ja_enviada", msg: `Parte da cor ${rotulo} já foi enviada. Atualize a tela e escolha os tamanhos.` }, 409);
+  // A quantidade do lote vem do pedido, nunca da tela.
+  const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  const doLote = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
+    .flatMap((bl) => bl.sizes.map((s) => ({ cor: bl.cor, chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 })))
+    .filter((l) => (ehLinha ? l.chave === rotulo : l.cor === rotulo));
+  const qtd = doLote.reduce((t, l) => t + l.qtd, 0);
+  if (qtd <= 0) return c.json({ error: "linha_nao_existe", msg: "Esta peça não está mais no pedido. Feche e abra de novo." }, 409);
+  if (b.pecas !== undefined && b.pecas !== null && Number(b.pecas) !== qtd)
+    return c.json({ error: "lote_inteiro", msg: `${nomeDoRotulo(rotulo)}: o lote tem ${qtd} peças e só pode ser enviado inteiro. Atualize a tela.` }, 409);
   await garantirFichaPecas(c.env, pedido_id, parte);
   await espelharMestreNaFicha(c.env, pedido_id, parte);
   const origem = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).first<{ pecas: number; status: string }>();
@@ -1236,19 +1236,33 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   // Só não dá pra enviar o que nem começou (aguardando).
   if (origem.status === "aguardando") return c.json({ error: "nao_iniciado", msg: "Comece a produzir antes de enviar as peças prontas." }, 409);
   if (qtd > Number(origem.pecas)) return c.json({ error: "qtd_excede", msg: `Só há ${origem.pecas} peças neste setor.` }, 409);
-  const restante = Number(origem.pecas) - qtd;
-  const parcial = restante > 0 ? 1 : 0;
-  if (restante > 0) await c.env.DB.prepare("UPDATE producao_pecas SET pecas=?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(restante, pedido_id, parte, de).run();
-  else await c.env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).run();
-  const jaTem = await c.env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, destino).first<{ pecas: number; status: string }>();
+  const jaTem = await c.env.DB.prepare("SELECT status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, destino).first<{ status: string }>();
   // Corte já cortando/cortado (aguardando romaneio): a parte nova fica SEPARADA, em espera.
   const emEspera = !!jaTem && destino === "corte" && jaTem.status !== "aguardando";
-  if (emEspera) await c.env.DB.prepare(
-    "INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')"
-  ).bind(pedido_id, parte, destino, qtd).run();
-  else if (jaTem) await c.env.DB.prepare("UPDATE producao_pecas SET pecas=pecas+?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(qtd, pedido_id, parte, destino).run();
-  else await c.env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando')").bind(pedido_id, parte, destino, qtd).run();
-  await c.env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(pedido_id, parte, de, destino, qtd, parcial, rotulo, u.id, u.nome, emEspera ? 1 : 0).run();
+  const q = (sql: string, ...a: unknown[]) => c.env.DB.prepare(sql).bind(...a);
+  // Tudo em um batch (ou grava tudo, ou nada). O 1º comando é a trava: se o lote já saiu ou o setor não tem mais o
+  // lote inteiro, ele tenta gravar uma linha inválida e derruba o batch — dois cliques ao mesmo tempo não duplicam.
+  try {
+    await c.env.DB.batch([
+      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas) SELECT NULL,'','','',0
+          WHERE EXISTS (SELECT 1 FROM producao_envios WHERE pedido_id=?1 AND parte=?2 AND de_setor=?3 AND (rotulo=?4 OR rotulo=?5 OR substr(rotulo,1,length(?4)+1)=?4||'¦'))
+             OR COALESCE((SELECT pecas FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3),0) < ?6`,
+        pedido_id, parte, de, rotulo, ehLinha ? corDoRotulo(rotulo) : rotulo, qtd),
+      q("UPDATE producao_pecas SET pecas=pecas-?, atualizado_em=datetime('now') WHERE pedido_id=? AND parte=? AND setor=?", qtd, pedido_id, parte, de),
+      q("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=? AND pecas<=0", pedido_id, parte, de),
+      emEspera
+        ? q("INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd)
+        : q("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?, 'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas=pecas+excluded.pecas, atualizado_em=datetime('now')", pedido_id, parte, destino, qtd),
+      q(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera)
+          VALUES (?1,?2,?3,?4,?5, EXISTS(SELECT 1 FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor=?3), ?6,?7,?8,?9)`,
+        pedido_id, parte, de, destino, qtd, rotulo, u.id, u.nome, emEspera ? 1 : 0),
+    ]);
+  } catch (e) {
+    if (/constraint/i.test(String((e as Error)?.message))) return c.json({ error: "ja_enviado", msg: "Este lote acabou de ser enviado. Atualize a tela." }, 409);
+    throw e;
+  }
+  const restante = Number((await c.env.DB.prepare("SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, de).first<{ pecas: number }>())?.pecas) || 0;
+  const parcial = restante > 0;
   await ressincronizarMestre(c.env, pedido_id, parte);
   return c.json({ ok: true, enviadas: qtd, restante, destino, parcial: !!parcial });
 });

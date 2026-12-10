@@ -221,6 +221,15 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 
 ---
 
+### 3.6 Envio parcial = LOTE COMPLETO (regra do André, 10/12/2026)
+- Entre setores, o envio parcial é **só por lote inteiro** (modelo/referência + peça + tamanho + cor, dentro do pedido e da parte).
+  **Nunca** crie campo para digitar quantidade de envio nem aceite fração: a quantidade vem do pedido e **o servidor confere**.
+- Tela: caixas de seleção, linha clicável, Selecionar todos, Limpar seleção, resumo "vão / ficam". Costura: cada lote vai inteiro
+  para **uma** costureira e o romaneio não se edita à mão. Bipagem, defeito e perda são outra coisa.
+- Detalhes e travas: [`docs/24-ENVIO-POR-LOTE-COMPLETO.md`](docs/24-ENVIO-POR-LOTE-COMPLETO.md).
+
+---
+
 ## 4. Como VOCÊ (Claude) deve trabalhar neste projeto
 
 ### 4.0 ⚠️ ANTES DE CRIAR QUALQUER COISA: REAPROVEITE O QUE JÁ EXISTE (regra do André, INQUEBRÁVEL)

@@ -75,6 +75,9 @@ genérico ou "feito por IA".
 **Confirmações/avisos:** use SEMPRE `dialog.confirmar/.avisar/.erro/.sucesso` (janela padrão
 centralizada). **Nunca** `alert()`, `confirm()` ou `prompt()` do navegador, nem alerta no topo da tela.
 
+**Seleção de lotes em tabela:** `.ds-rt` com coluna `.ck` (caixa de seleção), linha `.ds-click` e marcada `.ds-sel`;
+botões da seção em `.ds-rsec-acoes`; resumo fixo acima do rodapé em `.ds-resumo`.
+
 ## Como trabalhar (obrigatório)
 
 1. **Reutilize** os componentes/classes acima. Não copie estilo de uma tela
