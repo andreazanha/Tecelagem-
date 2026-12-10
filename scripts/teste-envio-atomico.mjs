@@ -185,5 +185,59 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     ok(r.status === 200 && r.json.atomico !== true, "chave desligada: rotina antiga volta a funcionar sozinha (" + r.status + ")");
   }
 }
+// ── 10) ETAPA 3 — Passadoria → Corte: antigo × novo, lado a lado ──────────────────────
+{
+  B.db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run(); // religa a chave (cópia B)
+  const cand = q(A.db, "SELECT pedido_id, parte FROM producao WHERE setor='passadoria' AND pausado_em IS NULL AND COALESCE(bloqueado,0)=0").filter((x) => plano.linhas.some((l) => l.pedido_id === x.pedido_id));
+  const comCores = cand.map((x) => ({ ...x, cores: q(B.db, "SELECT chave, SUM(qtd) q FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='passadoria' GROUP BY chave", x.pedido_id, x.parte) })).filter((x) => x.cores.length >= 2);
+  const T = comCores[0];
+  console.log("INFO candidatos passadoria:", JSON.stringify(cand.map((x) => [x.pedido_id.slice(0, 8), q(B.db, "SELECT COUNT(*) n, SUM(qtd) q FROM saldo_producao WHERE pedido_id=? AND setor='passadoria'", x.pedido_id)[0]])));
+  ok(!!T, "há pedido da passadoria migrado com 2+ linhas para testar");
+  if (T) {
+    const PP = T.pedido_id, pt = T.parte, tot = soma(B.db, PP);
+    const porCor = {};
+    for (const l of T.cores) { const cor = l.chave.split("¦")[0]; porCor[cor] = (porCor[cor] || 0) + l.q; }
+    const cs = Object.keys(porCor);
+    console.log("Passadoria teste:", PP.slice(0, 8), JSON.stringify(porCor));
+    // começa a produzir (status) nos dois — mudança só de status continua livre
+    for (const E of [A, B]) { const r = await chamar(E.env, "POST", `/api/producao/${PP}/${pt}`, { status: "fazendo", operador: "Teste" }); ok(r.status === 200, "iniciar passadoria (" + r.status + ")"); }
+    const a1 = await chamar(A.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: porCor[cs[0]], rotulo: cs[0] });
+    const b1 = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: porCor[cs[0]], rotulo: cs[0] }, { "x-req-id": "p3-1" });
+    ok(a1.status === 200 && b1.status === 200 && b1.json.atomico === true && a1.json.destino === "corte" && b1.json.destino === "corte", "enviar 1ª cor da passadoria ao corte: antigo " + a1.status + " / novo " + b1.status);
+    const cmp = (rot) => {
+      const ex = (db) => JSON.stringify({ ...estado(db, PP), esp: q(db, "SELECT setor, pecas, status FROM producao_espera WHERE pedido_id=?", PP) });
+      ok(ex(A.db) === ex(B.db), rot + ": ficha, card, envios e espera IGUAIS à rotina antiga");
+    };
+    cmp("1ª cor");
+    ok(soma(B.db, PP) === tot && (porSetor(B.db, PP).corte || 0) === porCor[cs[0]], "livro: total igual e 1ª cor está no corte " + JSON.stringify(porSetor(B.db, PP)));
+    const dup = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: porCor[cs[0]], rotulo: cs[0] }, { "x-req-id": "p3-1" });
+    ok(soma(B.db, PP) === tot && (porSetor(B.db, PP).corte || 0) === porCor[cs[0]], "clique repetido não duplica (" + dup.status + ")");
+    // Corte já cortando → a próxima cor entra em ESPERA (igual à rotina antiga)
+    for (const E of [A, B]) E.db.prepare("UPDATE producao_pecas SET status='fazendo' WHERE pedido_id=? AND parte=? AND setor='corte'").run(PP, pt);
+    const a2 = await chamar(A.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: porCor[cs[1]], rotulo: cs[1] });
+    const b2 = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: porCor[cs[1]], rotulo: cs[1] }, { "x-req-id": "p3-2" });
+    ok(a2.status === 200 && b2.status === 200, "2ª cor com o Corte já cortando: antigo " + a2.status + " / novo " + b2.status);
+    cmp("2ª cor (lote em espera)");
+    ok(q(B.db, "SELECT pecas FROM producao_espera WHERE pedido_id=?", PP).length === 1, "a parte nova ficou em espera no Corte");
+    ok(soma(B.db, PP) === tot, "livro: total do pedido segue igual (" + tot + ")");
+    // falha no meio no destino: nada muda
+    const resto0 = q(B.db, "SELECT chave, qtd q FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='passadoria' AND situacao='normal' AND qtd>0", PP, pt)[0];
+    const resto = resto0 && { chave: resto0.chave, q: q(B.db, "SELECT SUM(qtd) q FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='passadoria' AND qtd>0 AND chave LIKE ?", PP, pt, resto0.chave.split('¦')[0] + '¦%')[0].q };
+    if (resto) {
+      const ant = JSON.stringify([estado(B.db, PP), porSetor(B.db, PP), q(B.db, "SELECT COUNT(*) n FROM mov_producao")]);
+      B.db.exec("CREATE TRIGGER falha3 BEFORE INSERT ON producao_envios BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+      const rf = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}/enviar-parcial`, { pecas: resto.q, rotulo: resto.chave.split("¦")[0] }, { "x-req-id": "p3-f" });
+      B.db.exec("DROP TRIGGER falha3");
+      console.log("  falha3:", JSON.stringify(rf.json).slice(0,160)); ok(rf.status >= 400 && ant === JSON.stringify([estado(B.db, PP), porSetor(B.db, PP), q(B.db, "SELECT COUNT(*) n FROM mov_producao")]), "falha no meio (passadoria→corte): NADA mudou (" + rf.status + ")");
+    }
+    // Enviar tudo o que sobrou (botão Enviar)
+    const rt = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}`, { setor: "corte", operador: "Teste" }, { "x-req-id": "p3-t" });
+    const sf = porSetor(B.db, PP);
+    ok(rt.status === 200 && soma(B.db, PP) === tot && !(sf.passadoria > 0), "Enviar tudo da passadoria ao corte: total igual, passadoria zerada " + JSON.stringify(sf) + " (" + rt.status + ")");
+    // tela antiga: passadoria → costura (pulando) continua barrada; setor errado barrado
+    const rb = await chamar(B.env, "POST", `/api/producao/${PP}/${pt}`, { setor: "costura" });
+    ok(rb.status === 409, "pular etapa por tela antiga é barrado (" + rb.status + ")");
+  }
+}
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTODOS OS TESTES PASSARAM");
 process.exit(falhas ? 1 : 0);

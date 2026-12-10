@@ -23,3 +23,8 @@
 - Reversão: (1) desligar a chave `parcial_v2` (volta tudo à rotina antiga, o livro fica parado; conferir divergências antes de religar); (2) `reverterMigracao` só remove o livro se NÃO houver movimentação feita depois; (3) o backup pré-etapa não deve ser restaurado por cima (perde produção do dia).
 - Teste: `node scripts/teste-envio-atomico.mjs <copia.db>` (antigo × novo lado a lado, duplo clique, simultâneo, falha no meio, saldo acima, tela antiga, enviar tudo, chave desligada). 
 - Limites desta etapa: só Tecelagem→Passadoria usa o livro; os demais setores (Etapas 3–10) ainda são travados para pedido no livro.
+
+## Etapa 3 — Passadoria → Corte (mesmo caminho atômico, generalizado)
+- `enviarParcialAtomico` agora recebe origem e destino. Vale para Tecelagem→Passadoria e Passadoria→Corte (envio parcial por cor/linha e botão Enviar tudo). Demais movimentos de pedido no livro continuam barrados (409 `no_livro_de_saldos`) até as próximas etapas.
+- Corte que já está cortando/cortado: a parte que chega entra como LOTE EM ESPERA (igual à rotina antiga), decidido dentro da própria operação atômica; o histórico de envio marca `espera`.
+- Teste (cópia do backup): antigo × novo dão ficha, card, envios e espera IGUAIS (1ª cor, 2ª cor em espera); total do pedido no livro nunca muda; clique repetido não duplica; falha injetada no meio não muda nada; Enviar tudo zera a passadoria; pular etapa por tela antiga é barrado.
