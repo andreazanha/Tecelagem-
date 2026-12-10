@@ -50,6 +50,7 @@ Produção no momento da pausa: `ee4fbe09`, chave `parcial_v2` desligada, nada d
 | 10/12/2026 | 485 | Expedição: código de barras (peseira contava almofada; migração 0301) | Sim, adaptada: o cartão da Expedição é criado antes da checagem de liberação |
 | 10/12/2026 | 486 | Expedição: sem preparar a conferência, o pedido não é liberado | Sim, no código |
 | 10/12/2026 | 487 | Syntech só com 100% bipado; Finalizar com aviso e som para o Fiscal (migração 0302) | Sim, no código |
+| 10/12/2026 | 488 | Clientes: endereço e inscrição estadual vindos do Syntech (ponte 2026-12-10.1) | Sim, no código |
 | 10/12/2026 | 480 | Login por equipamento (senha numérica, três modos, painel do Master) | Sim, no código. A cópia de homologação ainda não foi atualizada |
 
 ## Depois da incorporação de 10/12 (482 a 485)
