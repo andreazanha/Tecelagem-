@@ -1417,7 +1417,9 @@ producao.post("/:pedido_id/:parte", async (c) => {
   else if (b.setor) { const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g) return g.erro; }
   // Qualquer outra mudança (ex.: devolver o cartão para "aguardando") é de quem opera a produção.
   else { const g = await exigirAlgumaFuncao(c, ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito", "producao.devolver"]); if ("erro" in g) return g.erro; }
-  const status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
+  let status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
+  let aguardando = ""; // partes que faltam revisar: esta fica "revisada" e espera na Revisão
+  let juntar: string[] = []; // partes já revisadas que seguem junto para a Expedição
 
   // ── TRAVA DA REVISÃO ──────────────────────────────────────────────────────────
   // Não FINALIZAR o pedido (enviar pra Expedição) enquanto uma parte de PRODUÇÃO
@@ -1447,9 +1449,22 @@ producao.post("/:pedido_id/:parte", async (c) => {
         const idx = ORDEM.indexOf(s.setor);
         return idx < iRev || (s.setor === "revisao" && s.status !== "pronto"); // ainda não revisada
       });
+      // Pedido em mais de uma parte: a própria parte também precisa ter sido revisada antes de seguir.
+      const temIrma = (irmas || []).some((s) => ehProducao(s.parte.split("#")[0]) && (s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "") === opX);
+      if (temIrma && setorAntes === "revisao" && trava?.status !== "fazendo" && trava?.status !== "pronto")
+        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${rotulo(parte)}.` }, 409);
       if (pendentes.length) {
         const nomes = [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
-        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
+        // "Enviar" numa parte que está SENDO revisada, com outra ainda pendente: ela fica revisada e espera aqui.
+        // (Sem isso, duas partes na Revisão travavam uma à outra e nenhuma saía.)
+        if (setorAntes !== "revisao" || trava?.status !== "fazendo")
+          return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
+        aguardando = nomes; status = "pronto"; b.setor = undefined;
+      } else if (setorAntes === "revisao") {
+        juntar = (irmas || []).filter((s) => {
+          const op = s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "";
+          return ehProducao(s.parte.split("#")[0]) && op === opX && s.setor === "revisao" && s.status === "pronto";
+        }).map((s) => s.parte);
       }
     }
   }
@@ -1544,6 +1559,14 @@ producao.post("/:pedido_id/:parte", async (c) => {
   if (setorDepois !== setorAntes) await sincronizarFichaAposMover(c.env, pedido_id, parte, setorAntes, setorDepois);
   else await espelharMestreNaFicha(c.env, pedido_id, parte);
 
+  // As partes que esperavam revisadas vão junto: o pedido chega reunido à Expedição.
+  for (const outra of juntar) {
+    const r = await c.env.DB.prepare("UPDATE producao SET setor='expedicao', status=?, maquina=NULL, iniciado_em=NULL, finalizado_em=NULL, pausado_em=NULL, pausa_seg=0, operador=NULL WHERE pedido_id=? AND parte=? AND setor='revisao' AND status='pronto'").bind(status, pedido_id, outra).run();
+    if (!r.meta.changes) continue;
+    await sincronizarFichaAposMover(c.env, pedido_id, outra, "revisao", "expedicao");
+    await c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, 'expedicao', ?, NULL, NULL, 0, ?, NULL, 0)").bind(pedido_id, outra, status, (b.agente || "").trim() || null).run().catch(() => {});
+  }
+
   // AUTOMÁTICO: ao ENTRAR na Revisão, uma OP consolidada ainda inteira se desmembra
   // sozinha em um card por OP (se já foi desmembrada no Corte, os cards têm "#" e nada muda).
   let desmembrou = false;
@@ -1551,7 +1574,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
     const r = await desmembrarCard(c.env, pedido_id, parte).catch(() => ({ ok: false }));
     desmembrou = !!r.ok;
   }
-  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor });
+  return c.json({ ok: true, desmembrou, conclusaoSuspeita: !!suspeito, foraSetor: !!foraSetor, aguardando: aguardando || undefined, juntou: juntar.length ? juntar : undefined });
 });
 
 // DESMEMBRAR manual (botão no Corte): separa a OP consolidada em um card por OP.

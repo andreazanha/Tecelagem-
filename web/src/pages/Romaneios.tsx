@@ -225,7 +225,6 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
   const agrDeServ = (nome: string) => servCad.find((s) => s.nome === nome)?.agrupamento || "todas";
   const valDeTas = (cor: string, tam: string) => valorDoTassel(valTassel, cor, tam.toUpperCase());
   const totServ = serv.reduce((s, l) => s + l.qtd * l.valorUnit, 0);
-  const pecServ = serv.reduce((s, l) => s + l.qtd, 0);
   const totTas = tas.reduce((s, l) => s + l.tasseis * l.valorUnit, 0);
   const tasTot = tas.reduce((s, l) => s + l.tasseis, 0);
 
@@ -364,7 +363,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                   )}
                   <tr className="ds-tot">
                     <td>TOTAL GERAL</td>
-                    <td className="n">{serv.length ? pecServ : data.totalPecas} pç</td>
+                    <td className="n">{data.totalPecas} pç</td>
                     <td></td>
                     <td className="n">{serv.length ? brl(totServ) : "—"}</td>
                     {editando && <td></td>}

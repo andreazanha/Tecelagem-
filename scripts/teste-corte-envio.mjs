@@ -332,6 +332,29 @@ console.log("\n19) Editar itens: inclui serviço adicional; quantidade dos produ
   ok(r.j.servicos.some((s) => s.nome === base[0].nome + " (adicional)" && s.qtd === 3), "sai como linha própria, marcada como adicional", r.j.servicos);
 }
 
+console.log("\n20) Revisão: partes revisadas separadamente; Expedição só com o pedido reunido");
+{
+  const c = await cenario({ 1: ["revisao", "fazendo"], 2: ["costura", "fazendo"] });
+  const manda = (n) => c.chamar("POST", "/producao/P/parte-" + n, { setor: "expedicao", status: "aguardando" });
+  const parte = (n) => c.todos("SELECT setor,status FROM producao WHERE parte='parte-" + n + "'")[0];
+  let r = await manda(1);
+  ok(r.s === 200 && /Parte 2/.test(r.j.aguardando || "") && parte(1).setor === "revisao" && parte(1).status === "pronto", "Parte 1 revisada espera na Revisão", [r.j, parte(1)]);
+  r = await manda(1);
+  ok(r.s === 409 && parte(1).setor === "revisao", "insistir não manda para a Expedição", r.j);
+  await c.chamar("POST", "/producao/P/parte-2", { setor: "revisao", status: "aguardando" });
+  r = await manda(2);
+  ok(r.s === 409, "parte que chegou mas ainda não foi revisada não sai", r.j);
+  await c.chamar("POST", "/producao/P/parte-2", { status: "fazendo" });
+  r = await manda(2);
+  ok(r.s === 200 && !r.j.aguardando && parte(1).setor === "expedicao" && parte(2).setor === "expedicao", "última revisada: as duas vão juntas", [r.j, parte(1), parte(2)]);
+}
+{
+  const c = await cenario({ 1: ["revisao", "fazendo"], 2: ["revisao", "fazendo"] });
+  const manda = (n) => c.chamar("POST", "/producao/P/parte-" + n, { setor: "expedicao", status: "aguardando" });
+  const a = await manda(1), b = await manda(2);
+  ok(a.s === 200 && b.s === 200 && c.todos("SELECT 1 FROM producao WHERE setor='expedicao'").length === 2, "as duas já na Revisão não travam uma à outra", [a.j, b.j]);
+}
+
 rmSync(dir, { recursive: true, force: true });
 console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

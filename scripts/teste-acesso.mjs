@@ -140,7 +140,9 @@ ok(r.status === 200 && !!r.j.autoriza, "a mesma senha já autoriza a operação 
 
 console.log("\n== Painel, encerrar e desativar");
 let p = (await master.api("GET", "/api/acesso/painel")).j;
-ok(p.tentativas.length >= 5 && p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
+// Sobram as erradas de quem NÃO foi redefinido (redefinir apaga as dele): num banco novo são 3.
+ok(p.tentativas.length >= 1 && p.tentativas.some((t) => t.usuario === U2), "painel mostra as tentativas erradas");
+ok(p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
 ok(!JSON.stringify(p).includes("pbkdf2"), "o painel não devolve nenhuma senha");
 await master.api("POST", "/api/acesso/encerrar", { usuario_id: id(U2) });
 ok((await comp.api("GET", "/api/producao?setor=corte")).status === 401, "Master encerra a sessão à distância");

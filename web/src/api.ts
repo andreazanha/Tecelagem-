@@ -1567,7 +1567,7 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    }).then((r) => j<{ ok: boolean; desmembrou?: boolean; conclusaoSuspeita?: boolean; foraSetor?: boolean }>(r)),
+    }).then((r) => j<{ ok: boolean; desmembrou?: boolean; conclusaoSuspeita?: boolean; foraSetor?: boolean; aguardando?: string; juntou?: string[] }>(r)),
   // Pausar/Retomar a produção (para/continua o cronômetro; o status segue 'fazendo').
   // Pausar EXIGE um motivo (validado no backend); observação é opcional.
   pausarProducao: (pedido_id: string, parte: string, motivo_id: string, observacao?: string) =>

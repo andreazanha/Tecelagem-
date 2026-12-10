@@ -81,9 +81,9 @@ type Cat = "ped" | "pe" | "agu" | "rep";
 const ehPE = (c: CardProducao) => c.pe_tipo === "separado" || basePart(c.parte) === "pronta-entrega";
 const catDe = (c: CardProducao): Cat => (c.une_pe && c.status !== "fazendo" ? "agu" : ehPE(c) ? "pe" : ehRep(c) ? "rep" : "ped");
 const CAT_NOME: Record<Cat, string> = { ped: "Produção", pe: "Pronta entrega", agu: "Aguardando produção", rep: "Reposição" };
-type Sit = "ar" | "rev" | "agu" | "def";
+type Sit = "ar" | "rev" | "agu" | "def" | "ok"; // ok = revisada, esperando as outras partes
 // Quem JÁ começou a revisar aparece "Revisando" mesmo se o pedido for misto (antes o "Aguardando P1+P2" escondia o início).
-const sitDe = (c: CardProducao): Sit => (c.status === "defeito" ? "def" : c.status === "fazendo" ? "rev" : c.une_pe ? "agu" : "ar");
+const sitDe = (c: CardProducao): Sit => (c.status === "defeito" ? "def" : c.status === "fazendo" ? "rev" : c.status === "pronto" ? "ok" : c.une_pe ? "agu" : "ar");
 
 /* ── colunas da tabela ───────────────────────────────────────────────────── */
 type ColKey = "_exp" | "numero" | "cliente" | "tipo" | "revisora" | "pecas" | "entrega" | "dias" | "prioridade" | "situacao" | "acoes";
@@ -142,7 +142,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const nomeRev = (c: CardProducao) => (c.operador || "").trim();
 
   // Tudo que está na Revisão: a revisar, revisando, aguardando produção (união) e voltou com defeito.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito");
+  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito" || c.status === "pronto");
   const daTab = naTela.filter((c) => tab === "todos" || catDe(c) === tab);
 
   // Revisoras ATIVAS = cadastro atual (cfg.pessoas). Nada de nomes fixos nem de nomes antigos vindos dos cards.
@@ -174,7 +174,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       case "entrega": return prazoDe(c) || "9999-99-99";
       case "dias": return diasN(prazoDe(c));
       case "prioridade": return c.prioridade ? 1 : 0;
-      case "situacao": return { def: 0, rev: 1, ar: 2, agu: 3 }[sitDe(c)];
+      case "situacao": return { def: 0, rev: 1, ar: 2, agu: 3, ok: 4 }[sitDe(c)];
       default: return "";
     }
   };
@@ -218,15 +218,16 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     if (s === "def") return <span className="tnv-sit def"><Icon i={I.alert} s={12} />Voltou com defeito</span>;
     if (s === "rev") return <span className="tnv-sit prod"><Icon i={I.eye} s={12} />Revisando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
+    if (s === "ok") return <span className="tnv-sit tec"><Icon i={I.check} s={13} />Revisada · aguarda o resto</span>;
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }
   function acoesCel(c: CardProducao) {
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
-    if (s === "rev") {
+    if (s === "rev" || s === "ok") {
       if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "defeito")}>Defeito</button>;
-      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
+      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title={s === "ok" ? "Já revisada. Segue quando as outras partes também estiverem revisadas." : "Revisão concluída: envia adiante"} onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
       right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
     }
@@ -415,7 +416,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
 
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
   const sit = sitDe(card);
-  const situ = sit === "def" ? { t: "Voltou com defeito", c: "lock" } : sit === "rev" ? { t: "Revisando", c: "prod" } : sit === "agu" ? { t: "Aguardando P1 + P2", c: "lib" } : { t: "A revisar", c: "lib" };
+  const situ = sit === "ok" ? { t: "Revisada · aguarda o resto", c: "prod" } : sit === "def" ? { t: "Voltou com defeito", c: "lock" } : sit === "rev" ? { t: "Revisando", c: "prod" } : sit === "agu" ? { t: "Aguardando P1 + P2", c: "lib" } : { t: "A revisar", c: "lib" };
   const reunidos = (card.numero_erp || "").split(",").map((s) => s.trim()).filter(Boolean);
   const aqui = locData?.aqui || String(card.setor || "revisao");
   const showLoc = temLocalizacoes(locData?.localizacoes);
@@ -487,9 +488,9 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
-          {onAcao && sit === "rev" && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
-          {onAcao && sit !== "rev" && podeAcao("fazer") && <button className="tnv-b pri" title="Começar a revisar." onClick={() => agir("fazer")}><Icon i={I.play} s={13} />Revisar</button>}
+          {onAcao && (sit === "rev" || sit === "ok") && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
+          {onAcao && (sit === "rev" || sit === "ok") && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
+          {onAcao && sit !== "rev" && sit !== "ok" && podeAcao("fazer") && <button className="tnv-b pri" title="Começar a revisar." onClick={() => agir("fazer")}><Icon i={I.play} s={13} />Revisar</button>}
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />
       </>)}
