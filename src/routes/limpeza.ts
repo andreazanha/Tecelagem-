@@ -10,7 +10,7 @@ export const limpeza = new Hono<{ Bindings: Env }>();
 
 // tabelas que pertencem ao pedido (históricos de estoque/CRM ficam)
 const FILHAS = ["pedido_itens", "pedido_historico", "pedido_lembretes", "producao", "producao_eventos", "producao_pausas", "producao_pecas", "producao_envios", "producao_espera", "producao_tecidas",
-  "expedicao", "romaneios_costura", "romaneios_tassel", "erp_reserva", "peca_codigo", "pedido_avisos", "loja_pedido_devolucao", "loja_pedido_rep_troca",
+  "expedicao", "romaneios_costura", "romaneios_tassel", "romaneio_linhas", "erp_reserva", "peca_codigo", "pedido_avisos", "loja_pedido_devolucao", "loja_pedido_rep_troca",
   "reposicao_etiqueta_uso", "producao_op_estoque"];
 
 limpeza.get("/", async (c) => {
@@ -54,6 +54,7 @@ limpeza.post("/apagar", async (c) => {
     const stmts = [
       ...copias.map(([t, x]) => guarda(t, x)),
       ...FILHAS.map((t) => c.env.DB.prepare(`DELETE FROM ${t} WHERE pedido_id=?`).bind(id)),
+      c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id LIKE ?").bind(id + "~%"),
       c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(id),
     ];
     await c.env.DB.batch(stmts);

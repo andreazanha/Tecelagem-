@@ -45,7 +45,7 @@ const CFG: Record<FaseConf, {
 
 // Agrupa unidades iguais (mesmo produto/tipo/tamanho/cor) para mostrar "bipado/total".
 function chaveGrupo(p: PecaExpedicao): string {
-  return [p.produto, p.tipo, p.tamanho, p.cor || ""].join("|");
+  return [p.ref || "", p.produto, p.tipo, p.tamanho, p.cor || ""].join("|");
 }
 
 export function ConferenciaBipagemModal({
@@ -82,9 +82,9 @@ export function ConferenciaBipagemModal({
   const [feedback, setFeedbackRaw] = useState<Feedback>(null);
   // Todo aviso da bipagem toca o SOM do seu tipo (ok / aviso / erro — sons diferentes, em ds/som.ts).
   const setFeedback = (f: Feedback) => { if (f) tocarSom(f.tipo); setFeedbackRaw(f); };
-  const [ocupado, setOcupado] = useState(false);
   const [camera, setCamera] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fila = useRef<Promise<void>>(Promise.resolve()); // leituras em sequência rápida: uma de cada vez, nenhuma se perde
   const admin = !!getUser()?.admin;
   const [incompleto, setIncompleto] = useState(false); // pedido no livro com peças que ainda não chegaram
   const podeSubstituir = podeFuncao(getUser(), "estoque.criar_reposicao");
@@ -115,19 +115,23 @@ export function ConferenciaBipagemModal({
     );
   }
 
-  async function bipar(bruto: string, forcar = false) {
+  function bipar(bruto: string) {
+    setValor("");
+    fila.current = fila.current.then(() => processar(bruto));
+  }
+
+  async function processar(bruto: string) {
     const lido = normalizarLeitura(bruto);
     const codigo = ehEtiquetaUnica(lido) ? lido : bruto.trim(); // leitor com Caps Lock ou espaço não atrapalha a etiqueta
-    setValor("");
-    if (!codigo || (ocupado && !forcar)) { foco(); return; }
-    setOcupado(true);
+    if (!codigo) { foco(); return; }
     try {
       const r = await api.biparConferencia(pedidoId, fase, codigo, origem || undefined);
       if (r.status === "ok") {
         // o código lido pode ser o do PRODUTO (ref): marca a peça que o backend confirmou.
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
         const p = r.peca;
-        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${p.ref ? p.ref + " · " : ""}${(p.produto || "").toUpperCase()} · ${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}` });
+        // identificação completa do que foi lido: pedido, código da peça, referência, kit, tipo, modelo, cor, tamanho
+        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${(p.produto || "").toUpperCase()} · ${p.tipo} ${p.tamanho} · ${p.cor || ""}`.trim() : codigo}`, sub: p ? `Pedido ${codigoPedido} · Peça ${p.codigo}${p.ref ? ` · Ref. ${p.ref}` : ""}${p.grupo != null ? ` · Kit ${p.grupo}` : ""} · Conferida` : undefined });
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
         { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "erro", forte: true, msg: "PRODUTO JÁ BIPADO", sub: `${codigo}${r.por ? ` · bipado por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
@@ -140,6 +144,8 @@ export function ConferenciaBipagemModal({
         setFeedback({ tipo: "erro", msg: r.dica || "Essa etiqueta não serve para este pedido." });
       } else if (r.status === "nivel_errado") {
         setFeedback({ tipo: "aviso", msg: `${r.dica || "Código do nível errado para esta tela."}` });
+      } else if (r.status === "nao_liberado") {
+        setFeedback({ tipo: "erro", forte: true, msg: r.dica || "Pedido não liberado para a Expedição." });
       } else if (r.status === "outro_pedido") {
         setFeedback({ tipo: "erro", msg: `O código ${codigo} NÃO é deste pedido.` });
       } else if (r.status === "desconhecido") {
@@ -150,7 +156,6 @@ export function ConferenciaBipagemModal({
     } catch {
       setFeedback({ tipo: "erro", msg: "Falha ao bipar. Tente de novo." });
     } finally {
-      setOcupado(false);
       foco();
     }
   }
@@ -333,7 +338,6 @@ export function ConferenciaBipagemModal({
                   placeholder="Bipe o código (leitor USB) e aperte Enter…"
                   value={valor}
                   autoFocus
-                  disabled={ocupado}
                   onChange={(e) => setValor(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); bipar(valor); } }}
                   onBlur={(e) => { if (e.relatedTarget instanceof HTMLInputElement) return; /* não rouba o cursor de outro campo */ if (!completo && !camera) foco(); }}

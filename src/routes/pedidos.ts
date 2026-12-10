@@ -3,6 +3,7 @@ import { liberarNaExpedicao } from "../loja-producao";
 import { entrarNoLivro } from "../entrada-livro";
 import { barraBipagem } from "../expedicao-livro";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
+import { garantirExpedicao } from "./expedicao";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { sincronizarSeparacao } from "../estoque-livro";
 import { registrar } from "../pedido-historico";
@@ -510,7 +511,7 @@ pedidos.get("/etiquetas", async (c) => {
 // Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
 // Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
 function pcTipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/s/g, "").match(/^([d.,]+)X([d.,]+)/);
+  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
   if (!m) return "Peça";
   const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
   const W = cm(m[1]), H = cm(m[2]);
@@ -545,9 +546,10 @@ async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string;
   const out: { tipo: string; tamanho: string }[] = [];
   for (const r of results || []) {
     const t = tipoPeca(r.nome || "");
-    const tipo = t === "outro" ? "Peça" : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
     let medida = String(r.tam || "").trim();
     try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
+    // A peça principal costuma vir no Syntech só com o nome do modelo ("KORA"): aí o tipo sai da medida.
+    const tipo = t === "outro" ? pcTipoPrincipal(medida.replace(/×/g, "X")) : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
     for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
   }
   // Ordem fixa dos códigos do kit: a peça PRINCIPAL (peseira/manta) vem primeiro, depois almofadas/capas — a mesma ordem das
@@ -699,6 +701,12 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   if (!codigo) return c.json({ status: "vazio", ...(await progresso(c.env, id, fase)) }, 400);
   const u = await usuarioLogado(c.env, c);
   const e = colEstado(fase);
+  // Só se confere na Expedição o pedido que ESTÁ na Expedição (não liberado ou já despachado = nada conta).
+  if (fase === "expedicao") {
+    await garantirExpedicao(c.env); // cria o cartão assim que alguma peça chega (mesma regra da lista da Expedição)
+    const ex = await c.env.DB.prepare("SELECT fase FROM expedicao WHERE pedido_id=?").bind(id).first<{ fase: string }>();
+    if (ex?.fase !== "expedicao") return c.json({ status: "nao_liberado", codigo, dica: "Este pedido não está liberado para a conferência da Expedição. Nada foi marcado.", ...(await progresso(c.env, id, fase)) });
+  }
   const etiqueta = numeroEtiqueta(codigo);
   // EXPLOSÃO: peças iguais de pedidos diferentes — é preciso dizer qual pedido está sendo separado, e o sistema confere.
   const dados = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
@@ -1149,7 +1157,8 @@ pedidos.delete("/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id),
     // Excluir o pedido também remove os romaneios emitidos dele (base de pagamento).
-    c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id = ? OR pedido_id LIKE ?").bind(id, id + "~%"),
+    c.env.DB.prepare("DELETE FROM romaneio_linhas WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM romaneios_tassel WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id = ?").bind(id),
   ]);

@@ -858,7 +858,7 @@ type FichaRow = { setor: string; pecas: number; status: string };
 type FichaFull = FichaRow & { iniciado_em: string | null; finalizado_em: string | null; pausado_em: string | null; pausa_seg: number; operador: string | null };
 // A ficha só VALE se o pedido teve envio parcial de verdade. (A versão anterior criava a ficha só
 // de abrir a janela do pedido — essas linhas "órfãs" são cópias do card e são IGNORADAS aqui.)
-async function temEnvios(env: Env, pedido_id: string, parte: string): Promise<boolean> {
+export async function temEnvios(env: Env, pedido_id: string, parte: string): Promise<boolean> {
   return !!(await env.DB.prepare("SELECT 1 FROM producao_envios WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first());
 }
 async function lerFicha(env: Env, pedido_id: string, parte: string): Promise<FichaFull[]> {
@@ -947,7 +947,7 @@ async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: str
 }
 // Onde está cada COR agora. A cor fica no setor do último envio dela; se o mestre já passou
 // desse setor (o restante chegou e foi junto), ela está com o mestre. Cor sem envio = com o mestre.
-async function localDasCores(env: Env, pedido_id: string, parte: string, mestreSetor: string): Promise<Map<string, string>> {
+export async function localDasCores(env: Env, pedido_id: string, parte: string, mestreSetor: string): Promise<Map<string, string>> {
   // no livro de saldos, onde a linha está = o setor mais atrás que ainda tem peça dela
   const { results: saldos } = await env.DB.prepare("SELECT chave, setor FROM saldo_producao WHERE pedido_id=? AND parte=? AND qtd>0 AND situacao IN ('normal','revisado')").bind(pedido_id, parte).all<{ chave: string; setor: string }>();
   if (saldos?.length) {

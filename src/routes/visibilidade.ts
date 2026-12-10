@@ -216,7 +216,7 @@ visibilidade.get("/edicao-limitada", async (c) => {
     return { desconto: typeof dm === "number" ? dm : null, modelo: x.modelo, nome: x.nome, refs: x.refs.map((r) => r.trim()).sort(), detalhe: x.detalhe.sort((a, z) => a.ref.localeCompare(z.ref, "pt", { numeric: true })), tamanhos: x.tamanhos.size, estoque: soma(est, baseEst, "s"), reservado: soma(res, x.refs, "q"),
       foto_propria: x.refs.some((r) => fotos.some((f) => r.trim().toUpperCase().startsWith(f))), estado, parcial: liberados.length > 0 && liberados.length < x.refs.length,
       entra_em: estado === "programado" ? prog?.entra_em || null : null, quem: /^migracao/.test(quem) ? "" : quem };
-  }).sort((a, z) => a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
+  }).sort((a, z) => (a.nome || "").localeCompare(z.nome || "", "pt") || a.modelo.localeCompare(z.modelo, "pt", { numeric: true }));
   return c.json({ itens, desconto_geral: descGeral });
 });
 // DESCONTO POR MODELO da Edição Limitada. pct = número 0–90 (0 = sem desconto) ou null/"" (volta a valer o desconto geral). Só Master.

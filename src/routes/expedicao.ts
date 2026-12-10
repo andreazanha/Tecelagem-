@@ -18,7 +18,7 @@ const idxFase = (s: string) => {
 
 // Cria a linha de Expedição para todo pedido cujas partes já chegaram ao setor
 // 'expedicao' (vindas da Revisão) e que ainda não têm registro de expedição.
-async function garantirExpedicao(env: Env) {
+export async function garantirExpedicao(env: Env) {
   await env.DB.prepare(
     `INSERT INTO expedicao (pedido_id)
        SELECT DISTINCT pr.pedido_id FROM producao pr

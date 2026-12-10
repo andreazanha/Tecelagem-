@@ -1,13 +1,15 @@
 import { usuarioLogado } from "../sessao";
 import { comOrigem } from "../parcial-linha";
 import { ehExplosao, origemDoItem } from "../linhas-pedido";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
 import { linhasForaDoSetor } from "./producao";
+import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
+import { exigirFuncao } from "../permissoes";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -624,12 +626,147 @@ romaneios.post("/avulso", async (c) => {
   return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor });
 });
 
+// ── ENVIO DO CORTE PARA A COSTURA (correção C1014) ─────────────────────────────────────────────────────────────
+// O romaneio e a saída das peças do Corte são UMA operação só, valendo para todas as partes do pedido.
+
+// Romaneio antigo (de antes desta correção) que já cobre peças que continuam no Corte — caso do C1014, em que o
+// romaneio saiu com as duas partes e só uma foi enviada. Essas peças não podem entrar em outro romaneio (pagaria 2x).
+async function romaneioPendente(env: Env, pedido_id: string, s: SituacaoCorte) {
+  const r = await env.DB.prepare("SELECT pedido_id AS id, numero, costureira, total_pecas FROM romaneios_costura WHERE pedido_id=? AND excluido=0")
+    .bind(pedido_id).first<{ id: string; numero: string; costureira: string | null; total_pecas: number }>();
+  if (!r) return null;
+  const q = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN romaneio_id=?1 THEN qtd END),0) AS dele, COALESCE(SUM(CASE WHEN romaneio_id<>?1 THEN qtd END),0) AS outros,
+            COALESCE(SUM(CASE WHEN romaneio_id=?1 THEN legado END),0) AS legado FROM romaneio_linhas WHERE pedido_id=?1`
+  ).bind(pedido_id).first<{ dele: number; outros: number; legado: number }>();
+  // Romaneio antigo vale pelo total dele; os novos, pelas linhas que levaram.
+  const antigo = !Number(q?.dele) || Number(q?.legado) > 0;
+  const alvo = antigo ? Number(r.total_pecas) || 0 : Number(q?.dele) || 0;
+  const saiuDele = Math.max(0, s.fora - (Number(q?.outros) || 0));
+  const falta = Math.min(Math.max(0, alvo - saiuDele), s.disponivel);
+  return falta > 0 ? { ...r, pecas: falta } : null;
+}
+
+// Itens do pedido limitados às quantidades escolhidas (é sobre eles que se contam peças e valores).
+function itensDoEnvio(todos: ItemBase[], itens: { chave: string; qtd: number }[], cat: ReturnType<typeof criarCatalogo>): ItemBase[] {
+  const falta = new Map<string, number>();
+  for (const i of itens) falta.set(i.chave, (falta.get(i.chave) || 0) + i.qtd);
+  const out: ItemBase[] = [];
+  for (const it of todos) {
+    const ch = chaveDoItem(it, cat);
+    const q = Math.min(falta.get(ch) || 0, Number(it.qtd) || 0);
+    if (q <= 0) continue;
+    out.push({ ...it, qtd: q });
+    falta.set(ch, (falta.get(ch) || 0) - q);
+  }
+  return out;
+}
+// Família de serviço de uma linha (mesma regra de contagem do romaneio).
+function grupoDaLinha(todos: ItemBase[], chave: string, reposicao: boolean, cat: ReturnType<typeof criarCatalogo>): "peseira_manta" | "almofada_capa" | "outros" {
+  const r = romaneioCostura(itensDoEnvio(todos, [{ chave, qtd: 1 }], cat), reposicao, cat);
+  return r.peseirasMantas > 0 ? "peseira_manta" : r.almofadasCapas > 0 ? "almofada_capa" : "outros";
+}
+
+async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
+  const id = c.req.param("id")!;
+  const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
+  const body = await c.req
+    .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[] }>()
+    .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[] });
+  const registrar = body.registrar !== false;
+  const prestador = (body.prestador || "").trim();
+  if (registrar && !prestador) return c.json({ error: "sem_costureira", msg: "Escolha a costureira que vai receber as peças." }, 400);
+  if (!(await ehDeProducao(c.env, id))) return c.json({ error: "nao_producao", msg: "Este não é um pedido de produção." }, 409);
+  const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
+  if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
+
+  // Número do envio ANTES de ler o saldo: se outro envio gravar no meio, a chave primária derruba este inteiro.
+  const lote = (Number((await c.env.DB.prepare("SELECT COALESCE(MAX(lote),0) AS n FROM romaneio_linhas WHERE pedido_id=?").bind(id).first<{ n: number }>())?.n) || 0) + 1;
+  const s = await situacaoNoCorte(c.env, id);
+  const itens = escolher(s, Array.isArray(body.itens) ? body.itens : undefined);
+  const escolhidas = itens.reduce((t, i) => t + i.qtd, 0);
+  const tudo = escolhidas === s.total;
+  const pendente = await romaneioPendente(c.env, id, s);
+  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome };
+
+  if (pendente) {
+    if (escolhidas > pendente.pecas)
+      return c.json({ error: "passa_do_romaneio", msg: `Só ${pendente.pecas} peças deste pedido constam no romaneio ${pendente.numero} já emitido. Envie primeiro essas peças.` }, 409);
+    if (pendente.costureira && prestador && pendente.costureira !== prestador)
+      return c.json({ error: "outra_costureira", msg: `Essas peças já estão no romaneio ${pendente.numero}, da costureira ${pendente.costureira}. Envie para ela ou exclua o romaneio antigo antes.` }, 409);
+    if (!registrar) return c.json({ ok: true, url: `/api/pedidos/${pendente.id}/pdf/romaneio-costura`, totalPecas: escolhidas });
+    await c.env.DB.batch([
+      ...comandosDeEnvio(c.env, id, s, itens, { romaneioId: pendente.id, lote, costureira: prestador, legado: true, ...por }),
+      c.env.DB.prepare("UPDATE romaneios_costura SET costureira=COALESCE(costureira, ?), updated_at=datetime('now') WHERE pedido_id=?").bind(prestador, pendente.id),
+    ]);
+    await regenerarPdf(c.env, "costura", pendente.id).catch(() => {});
+    return c.json({ ok: true, url: `/api/pedidos/${pendente.id}/pdf/romaneio-costura`, totalPecas: escolhidas, semNovoRomaneio: true });
+  }
+
+  // Peças e valores calculados SÓ sobre o que foi escolhido.
+  const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemBase>();
+  const cat = await catalogoDe(c.env);
+  const itensRom = itensDoEnvio(todos, itens, cat);
+  let rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  let linhas: ServicoLinha[];
+  let totalValor: number;
+  if (Array.isArray(body.servicos) && body.servicos.length) {
+    if (!tudo) return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que está sendo enviado." }, 409);
+    linhas = await linhasCosturaDe(c.env, body.servicos);
+    totalValor = linhas.reduce((t, l) => t + l.total, 0);
+    const totalPecas = linhas.reduce((t, l) => t + l.qtd, 0);
+    rom = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
+  } else ({ linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom));
+  if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
+
+  // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (nunca sobrescreve o anterior).
+  const { results: ja } = await c.env.DB.prepare("SELECT pedido_id FROM romaneios_costura WHERE pedido_id = ? OR pedido_id LIKE ?").bind(id, id + "~%").all<{ pedido_id: string }>();
+  const usados = new Set((ja || []).map((x) => x.pedido_id));
+  let n = 1;
+  while (usados.has(n === 1 ? id : `${id}~${n}`)) n++;
+  const romId = n === 1 ? id : `${id}~${n}`;
+  const base = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const numero = n === 1 ? base : `${base}/${n}`;
+
+  const volumes = (body.volumes || "").trim();
+  const dataRetornoISO = (body.dataRetorno || "").trim();
+  const dataSaidaISO = new Date().toISOString().slice(0, 10);
+  const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega) };
+  const bytes = await gerarRomaneioCostura(info, prestador, rom, linhas, totalValor, {
+    volumes, dataSaida: br(dataSaidaISO), dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "", geradoPor: por.porNome || undefined, qrToken: `BTROM|costura|${romId}`,
+  });
+  const guardarPdf = (chave: string) => c.env.BUCKET.put(chave, bytes, { httpMetadata: { contentType: "application/pdf" } });
+
+  if (!registrar) { // só ver/imprimir: não grava nada nem movimenta
+    await guardarPdf(`pedidos/${id}/romaneio-previa.pdf`);
+    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-previa`, totalValor, servicos: linhas, ...rom });
+  }
+
+  await c.env.DB.batch([
+    ...comandosDeEnvio(c.env, id, s, itens, { romaneioId: romId, lote, costureira: prestador, ...por }),
+    c.env.DB.prepare(
+      `INSERT INTO romaneios_costura (pedido_id, numero, cliente, costureira, volumes, total_pecas, total_valor, data_saida, data_retorno, servicos, gerado_por, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+    ).bind(romId, numero, ped.cliente_nome, prestador, volumes || null, rom.totalPecas, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(linhas), por.porNome),
+  ]);
+  // O envio já está gravado; se o PDF falhar agora ele é refeito a partir do registro.
+  await guardarPdf(`pedidos/${romId}/romaneio-costura.pdf`).catch(() => regenerarPdf(c.env, "costura", romId));
+  return c.json({ ok: true, url: `/api/pedidos/${romId}/pdf/romaneio-costura`, totalValor, servicos: linhas, ...rom });
+}
+
 // DADOS do romaneio (para a tela grande): cabeçalho + serviços (costura, valores
 // pré-fixados) + romaneio de tassel (se houver tasseis a fazer).
 romaneios.get("/:id", async (c) => {
   const d = await dadosPedido(c.env, c.req.param("id"));
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
-  const { ped, rom, itens, cat } = d;
+  const { ped, itens, cat } = d;
+  let { rom } = d;
+  const reposicao = !!Number(ped.reposicao);
+  const s = await situacaoNoCorte(c.env, ped.id);
+  const pendente = s.disponivel > 0 ? await romaneioPendente(c.env, ped.id, s) : null;
+  const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(ped.id).all<ItemBase>();
+  // Há peças no Corte: o romaneio de costura mostra exatamente elas (de todas as partes).
+  if (s.disponivel > 0) rom = romaneioCostura(itensDoEnvio(todos, s.linhas.map((l) => ({ chave: l.chave, qtd: l.disponivel })), cat), reposicao, cat);
   const { linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom);
   const tassel = romaneioTassel(itens, cat, await tabelaTassel(c.env));
   return c.json({
@@ -642,87 +779,23 @@ romaneios.get("/:id", async (c) => {
     ...rom,
     servicos: linhas,
     totalValor,
-    parcial: d.parcial,
+    parcial: s.disponivel > 0 ? s.disponivel < s.total : d.parcial,
     coresParciais: d.coresParciais,
+    corte: { total: s.total, disponivel: s.disponivel, linhas: s.linhas.map((l) => ({ ...l, grupo: grupoDaLinha(todos, l.chave, reposicao, cat) })), noRomaneio: pendente },
     tassel: tassel.linhas.length ? tassel : null,
   });
 });
 
-// GERA o PDF do romaneio de costura (2 vias) já preenchido, salva o registro
-// (base da costureira p/ pagamento) e devolve a URL.
+// GERA o romaneio de costura (2 vias) E tira as peças do Corte (registrar=false → só prévia, nada é gravado).
 romaneios.post("/:id", async (c) => {
-  const id = c.req.param("id");
-  const d = await dadosPedido(c.env, id);
-  if (!d) return c.json({ error: "pedido não encontrado" }, 404);
-  const { ped, rom } = d;
-  // Pedido no livro de saldos: o romaneio nasce do ENVIO por costureira. O romaneio do pedido inteiro pagaria as peças duas vezes.
-  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
+  // Pedido no livro de saldos: o romaneio nasce do ENVIO por costureira (aba Costureiras). O romaneio do pedido inteiro pagaria as peças duas vezes.
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(c.req.param("id")).first().catch(() => null))
     return c.json({ error: "use_romaneio_por_costureira", msg: "Este pedido envia à costura por costureira: abra o pedido no Corte, na aba Costureiras. O romaneio é criado junto com o envio." }, 409);
-  // Regra do André: romaneio de costura só nasce no CORTE (parte já cortada, ou cores do parcial que estão no Corte).
-  const noCorte = d.temLinhaNoCorte || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
-  if (!noCorte || !(await ehDeProducao(c.env, id)))
-    return c.json({ error: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado.", msg: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado." }, 409);
-  if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
-  const body = await c.req
-    .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] }>()
-    .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; servicos?: { nome?: string; qtd?: number | string }[] });
-  if (d.parcial && Array.isArray(body.servicos) && body.servicos.length)
-    return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que a produção entregou." }, 409);
-  const prestador = (body.prestador || "").trim();
-  const geradoPor = (body.usuario || "").trim() || null;
-  const volumes = (body.volumes || "").trim();
-  const dataRetornoISO = (body.dataRetorno || "").trim(); // YYYY-MM-DD
-  const dataSaidaISO = new Date().toISOString().slice(0, 10);
-
-  // Edição: se vier `servicos`, usa o que o usuário ajustou; senão, calcula do pedido.
-  let linhas: ServicoLinha[];
-  let totalValor: number;
-  let romPdf = rom;
-  if (Array.isArray(body.servicos) && body.servicos.length) {
-    linhas = await linhasCosturaDe(c.env, body.servicos);
-    totalValor = linhas.reduce((s, l) => s + l.total, 0);
-    const totalPecas = linhas.reduce((s, l) => s + l.qtd, 0);
-    romPdf = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
-  } else {
-    ({ linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom));
-  }
-
-  const numero = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
-  const info: PedidoInfo = {
-    cliente: ped.cliente_nome,
-    representante: ped.vendedor || "—",
-    numero,
-    emissao: br(ped.data_pedido),
-    entrega: br(ped.data_entrega),
-  };
-  const bytes = await gerarRomaneioCostura(info, prestador, romPdf, linhas, totalValor, {
-    volumes,
-    dataSaida: br(dataSaidaISO),
-    dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "",
-    geradoPor: geradoPor || undefined,
-    qrToken: `BTROM|costura|${id}`,
+  return enviarDoCorte(c).catch((e) => {
+    if (e instanceof ErroEnvio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409);
+    if (/UNIQUE|PRIMARY KEY|constraint/i.test(String((e as Error)?.message))) return c.json({ error: "ja_enviado", msg: "Essas peças acabaram de ser enviadas. Atualize a tela." }, 409);
+    throw e;
   });
-  await c.env.BUCKET.put(`pedidos/${id}/romaneio-costura.pdf`, bytes, {
-    httpMetadata: { contentType: "application/pdf" },
-  });
-
-  // registrar=false → só visualizar (não grava na base). Senão, salva/atualiza.
-  if (body.registrar !== false) {
-    await c.env.DB.prepare(
-      `INSERT INTO romaneios_costura
-         (pedido_id, numero, cliente, costureira, volumes, total_pecas, total_valor, data_saida, data_retorno, servicos, gerado_por, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-       ON CONFLICT(pedido_id) DO UPDATE SET
-         numero = excluded.numero, cliente = excluded.cliente, costureira = excluded.costureira, volumes = excluded.volumes,
-         total_pecas = excluded.total_pecas, total_valor = excluded.total_valor,
-         data_saida = excluded.data_saida, data_retorno = excluded.data_retorno,
-         servicos = excluded.servicos, gerado_por = excluded.gerado_por, excluido = 0, updated_at = datetime('now')`
-    )
-      .bind(id, numero, ped.cliente_nome, prestador || null, volumes || null, romPdf.totalPecas, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(linhas), geradoPor)
-      .run();
-  }
-
-  return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor, servicos: linhas, parcial: d.parcial, ...romPdf });
 });
 
 // GERA o PDF do romaneio de TASSEL (3 vias) já preenchido, salva o registro

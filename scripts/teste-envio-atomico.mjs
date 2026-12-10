@@ -35,6 +35,7 @@ function abrir(nome) {
   db.exec(readFileSync("migrations/0294_retrabalho.sql", "utf8"));
   db.exec(readFileSync("migrations/0295_livro_central.sql", "utf8"));
   db.exec(readFileSync("migrations/0296_explosao.sql", "utf8"));
+  db.exec(readFileSync("migrations/0300_romaneio_linhas.sql", "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
