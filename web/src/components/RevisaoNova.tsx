@@ -191,6 +191,14 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     vcols.forEach((c) => { if (PESOS[c.key]) { const add = Math.floor(ex * (PESOS[c.key] as number) / totP); w[c.key] += add; dado += add; } });
     w.cliente += (ex - dado);
   }
+  // Tela menor que a soma (ex.: 1366px): aperta as colunas de texto para as Ações não ficarem cortadas.
+  let falta = baseSum - avail;
+  if (avail > 0 && falta > 0) {
+    for (const [k, min] of [["cliente", 140], ["situacao", 150], ["revisora", 110], ["tipo", 130]] as [ColKey, number][]) {
+      if (colW[k] != null) continue; // largura escolhida pela pessoa fica como está
+      const tira = Math.max(0, Math.min(falta, w[k] - min)); w[k] -= tira; falta -= tira;
+    }
+  }
   let totalW = 0; vcols.forEach((c) => totalW += w[c.key]);
 
   const ordenar = (col: ColKey) => setSort((s) => s.col === col ? { col, dir: (s.dir === 1 ? -1 : 1) } : { col, dir: 1 });
