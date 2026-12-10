@@ -701,8 +701,9 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   const etiqueta = numeroEtiqueta(codigo);
   // EXPLOSÃO: peças iguais de pedidos diferentes — é preciso dizer qual pedido está sendo separado, e o sistema confere.
   const dados = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
-  const origem = dados && ehExplosao(dados) ? String(b.origem || "").trim() : "";
-  if (dados && ehExplosao(dados)) {
+  const juntada = !!dados && ehExplosao(dados) && !!(await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null));
+  const origem = juntada ? String(b.origem || "").trim() : "";
+  if (juntada) {
     if (!origem) return c.json({ status: "etiqueta_errada", dica: "Este é um pedido juntado: escolha de qual pedido você está separando antes de bipar.", ...(await progresso(c.env, id, fase)) });
     await garantirCodigos(c.env, id, false);
     await atribuirOrigens(c.env, id);
@@ -751,7 +752,7 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
   if (row.pedido_id !== id) return c.json({ status: "outro_pedido", codigo, ...(await progresso(c.env, id, fase)) });
   if (origem) {
     const dono = (await c.env.DB.prepare("SELECT origem FROM peca_codigo WHERE codigo=?").bind(codigo).first<{ origem: string | null }>())?.origem || "";
-    if (dono !== origem) {
+    if (dono && dono !== origem) {
       await registrar(c.env, id, "bipagem_recusada", `Recusado ${codigo} (${fase}): é do pedido ${dono || "?"}, separando o ${origem} — por ${u?.nome || "—"}`, u?.nome || null);
       return c.json({ status: "etiqueta_errada", dica: `ATENÇÃO: essa peça é do pedido ${dono || "?"}, não do ${origem}. Não foi confirmada.`, peca: row, ...(await progresso(c.env, id, fase)) });
     }
@@ -832,10 +833,10 @@ pedidos.post("/:id/conferencia-liberar-sem-bipar", async (c) => {
   const u = await usuarioLogado(c.env, c);
   const quem = u?.nome || null;
   const so = String((await c.req.json<{ origem?: string }>().catch(() => ({}) as { origem?: string })).origem || "").trim(); // explosão: só o pedido escolhido
-  const pend = ((await c.env.DB.prepare(`SELECT codigo FROM peca_codigo WHERE pedido_id=?1 AND ${filtroFase("separacao")} AND separado_em IS NULL AND (?2='' OR origem=?2) ORDER BY seq`).bind(id, so).all<{ codigo: string }>()).results) || [];
+  const pend = ((await c.env.DB.prepare(`SELECT codigo FROM peca_codigo WHERE pedido_id=?1 AND ${filtroFase("separacao")} AND separado_em IS NULL AND (?2='' OR origem=?2 OR origem IS NULL) ORDER BY seq`).bind(id, so).all<{ codigo: string }>()).results) || [];
   if (pend.length) {
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE peca_codigo SET separado_em=datetime('now'), separado_por=?1 WHERE pedido_id=?2 AND ${filtroFase("separacao")} AND separado_em IS NULL AND (?3='' OR origem=?3)`).bind((quem || "—") + " (liberado sem bipar)", id, so),
+      c.env.DB.prepare(`UPDATE peca_codigo SET separado_em=datetime('now'), separado_por=?1 WHERE pedido_id=?2 AND ${filtroFase("separacao")} AND separado_em IS NULL AND (?3='' OR origem=?3 OR origem IS NULL)`).bind((quem || "—") + " (liberado sem bipar)", id, so),
       c.env.DB.prepare("INSERT INTO separacao_sem_bipar (pedido_id, numero, usuario, pecas, codigos) VALUES (?,?,?,?,?)").bind(id, (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null, quem, pend.length, JSON.stringify(pend.map((x) => x.codigo))),
     ]);
     await registrar(c.env, id, "separacao_sem_bipar", `Separação liberada sem bipagem por ${quem || "—"} (${pend.length} peça(s))`, quem);
@@ -1013,6 +1014,7 @@ pedidos.put("/:id", async (c) => {
   // Pedido que está no livro de saldos: mudar produto/quantidade acerta o livro junto, na MESMA operação.
   let alteracao: D1PreparedStatement[] = [];
   let mudouItens = false;
+  let mudouDetalhes = false; // preço, parte ou cliente de origem (não mexem nas peças, mas precisam ser gravados)
   const noLivro = !!(await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null));
   if (noLivro) {
     const resumo = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown; origem?: string | null }[], ped?: { numero_erp: string | null; codigo_pai: string | null } | null) => {
@@ -1039,6 +1041,10 @@ pedidos.put("/:id", async (c) => {
       }
     }
     mudouItens = resumo(atuais, info) !== resumo(b.itens || [], info);
+    type D = { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; valor_unit?: number | string | null; parte?: string | null; origem_cliente?: string | null };
+    const detalhe = (l: D[]) => JSON.stringify(l.filter((i) => String(i.produto || "").trim()).map((i) => [String(i.produto).trim(), i.ref || "", i.cor_grade || "", i.tamanho || "", Math.trunc(Number(i.qtd) || 0), Number(i.valor_unit) || 0, PARTES.includes(i.parte || "") ? i.parte : "unico", String(i.origem_cliente || "").trim()].join("|")).sort());
+    const antesDet = (await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit, parte, origem_cliente FROM pedido_itens WHERE pedido_id=?").bind(id).all<D>()).results || [];
+    mudouDetalhes = detalhe(antesDet) !== detalhe((b.itens || []) as D[]);
     if (mudouItens) {
       if (!(b.itens || []).some((i) => String(i.produto || "").trim() && Number(i.qtd) > 0)) return c.json({ error: "sem_itens", msg: "Para tirar todos os itens, exclua o pedido." }, 409);
       const kits = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => resumo(l.filter((i) => i.kit));
@@ -1069,11 +1075,12 @@ pedidos.put("/:id", async (c) => {
     )
   );
   if (!ehClienteInterno(cliente_nome)) stmts.push(upsertClienteDoPedido(c.env, cliente_nome, b));
-  const reescreve = !noLivro || mudouItens;
+  // preço, parte e cliente de origem também são gravados (a lista é sempre regravada); o livro só muda quando quantidade/produto mudam
+  const reescreve = !noLivro || mudouItens || mudouDetalhes;
   // o tamanho/cor do Syntech de cada item é mantido (a reserva de estoque é gravada com eles)
   const chaveErp = (r?: string | null, cor?: string | null, tam?: string | null) => [r || "", cor || "", tam || ""].join("|").toUpperCase();
   const erpAntes = new Map(((await c.env.DB.prepare("SELECT ref, cor_grade, tamanho, erp_tamanho, cod_cor FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; cod_cor: string | null }>()).results || []).map((x) => [chaveErp(x.ref, x.cor_grade, x.tamanho), x]));
-  if (noLivro && mudouItens) stmts.push(c.env.DB.prepare("INSERT OR IGNORE INTO livro_liberacao (pedido_id) VALUES (?)").bind(id));
+  if (noLivro && reescreve) stmts.push(c.env.DB.prepare("INSERT OR IGNORE INTO livro_liberacao (pedido_id) VALUES (?)").bind(id));
   if (reescreve) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
   for (const it of reescreve ? b.itens || [] : []) {
     const produto = (it.produto || "").trim();
@@ -1086,7 +1093,7 @@ pedidos.put("/:id", async (c) => {
       ).bind(crypto.randomUUID(), id, produto, it.ref || null, it.cor_grade || null, it.tamanho || null, Math.max(0, Math.trunc(Number(it.qtd) || 0)), parte, it.kit ? 1 : 0, it.origem || null, (it.origem_cliente || "").trim() || null, Math.max(0, Number(it.valor_unit) || 0), erpAntes.get(chaveErp(it.ref, it.cor_grade, it.tamanho))?.erp_tamanho ?? null, erpAntes.get(chaveErp(it.ref, it.cor_grade, it.tamanho))?.cod_cor ?? null)
     );
   }
-  if (noLivro && mudouItens) stmts.push(c.env.DB.prepare("DELETE FROM livro_liberacao WHERE pedido_id = ?").bind(id), ...alteracao);
+  if (noLivro && reescreve) stmts.push(c.env.DB.prepare("DELETE FROM livro_liberacao WHERE pedido_id = ?").bind(id), ...alteracao);
   try {
     await c.env.DB.batch(stmts);
   } catch (e) {
@@ -1102,7 +1109,7 @@ pedidos.put("/:id", async (c) => {
   // com o consumo novo (ambos idempotentes/atômicos). Não trava a edição se falhar.
   try { await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }); await baixarPorPedido(c.env, id, await consumoDoPedido(c.env, id), { id: g.u.id, nome: g.u.nome }); } catch { /* ajusta depois */ }
 
-  if (reescreve) await atualizarPecasDosCards(c.env, id);
+  if (!noLivro || mudouItens) await atualizarPecasDosCards(c.env, id);
   return c.json({ ok: true });
 });
 

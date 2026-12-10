@@ -35,10 +35,12 @@ export async function atribuirOrigens(env: Env, pedido_id: string): Promise<void
     if (!cota.has(ch)) cota.set(ch, []);
     cota.get(ch)!.push({ origem: origemDoItem(i, ped), resta: Number(i.qtd) || 0 });
   }
-  for (const c of ja || []) if (c.nivel === "peca") { const f = cota.get(k(c.ref, c.cor, c.tamanho))?.find((x) => x.origem === c.origem); if (f) f.resta--; }
+  for (const c of ja || []) if (c.nivel !== "kit") { const f = cota.get(k(c.ref, c.cor, c.tamanho))?.find((x) => x.origem === c.origem); if (f) f.resta--; }
   const stmts: D1PreparedStatement[] = [];
   for (const c of sem) {
-    const f = cota.get(k(c.ref, c.cor, c.tamanho))?.find((x) => x.resta > 0);
+    // peça de dentro de kit tem medida própria: vale o mesmo produto e cor
+    const mesmaRefCor = () => [...cota].filter(([ch]) => ch.startsWith(txt(c.ref) + "|" + txt(c.cor) + "|")).flatMap(([, l]) => l);
+    const f = (cota.get(k(c.ref, c.cor, c.tamanho)) || mesmaRefCor()).find((x) => x.resta > 0);
     if (!f) continue;
     f.resta--;
     stmts.push(env.DB.prepare("UPDATE peca_codigo SET origem=? WHERE codigo=? AND pedido_id=?").bind(f.origem, c.codigo, pedido_id));

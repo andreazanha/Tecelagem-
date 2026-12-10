@@ -74,7 +74,7 @@ export function ConferenciaBipagemModal({
   const [origemSel, setOrigemSel] = useState(origemInicial || "");
   const origens = useMemo(() => [...new Set((conf?.pecas || []).map((p) => p.origem || "").filter(Boolean))].sort(), [conf]);
   const origem = origemSel || (origens.length === 1 ? origens[0] : "");
-  const pecasTela = useMemo(() => (conf?.pecas || []).filter((p) => !origem || (p.origem || "") === origem), [conf, origem]);
+  const pecasTela = useMemo(() => (conf?.pecas || []).filter((p) => !origem || !p.origem || p.origem === origem), [conf, origem]);
   const faltaEscolher = origens.length > 1 && !origem;
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);

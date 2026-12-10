@@ -287,5 +287,60 @@ console.log("\n== 6. Explosão: peças IGUAIS de pedidos diferentes");
   await conferirBanco(V, "explosao");
 }
 
+console.log("\n== Correções da auditoria: remessa adiantada segue sozinha");
+{
+  const V = abrir("adiantada"), { db, env } = V;
+  await criar(V, "F1", "C9100", { fab: true });
+  const parte = q(db, "SELECT parte FROM saldo_producao WHERE pedido_id='F1' ORDER BY parte LIMIT 1")[0].parte;
+  const url = (p) => "/api/producao/F1/" + encodeURIComponent(p);
+  const setor = (s) => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id='F1' AND parte=? AND setor=?", parte, s)[0].n;
+  const total = () => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id='F1' AND situacao<>'cancelado'")[0].n;
+  const entrou = total();
+  const linhas = q(db, "SELECT chave, qtd FROM saldo_producao WHERE pedido_id='F1' AND parte=? ORDER BY chave", parte);
+  const cor = linhas[0].chave.split("¦")[0];
+  const nCor = linhas.filter((l) => l.chave.split("¦")[0] === cor).reduce((a, l) => a + l.qtd, 0);
+  await chamar(env, "POST", url(parte), { status: "fazendo", operador: "Teste" });
+  let r = await chamar(env, "POST", url(parte) + "/enviar-parcial", { pecas: nCor, rotulo: cor });
+  ok(r.status === 200 && setor("passadoria") === nCor && setor("tecelagem") > 0, "uma cor adianta para a Passadoria; o resto fica na Tecelagem " + (r.json.msg || ""));
+  r = await chamar(env, "POST", url(parte + "@passadoria"), { setor: "corte" }, { "x-req-id": "fatia-1" });
+  ok(r.status === 200 && setor("corte") === nCor && !setor("passadoria"), "a remessa adiantada segue para o Corte " + r.status + " " + (r.json.msg || ""));
+  await chamar(env, "POST", url(parte + "@passadoria"), { setor: "corte" }, { "x-req-id": "fatia-1" });
+  ok(setor("corte") === nCor && total() === entrou, "repetir o envio não duplica");
+  await chamar(env, "POST", url(parte + "@corte"), { status: "fazendo", operador: "Teste" });
+  await chamar(env, "POST", url(parte + "@corte"), { status: "pronto" });
+  r = await chamar(env, "POST", url(parte + "@corte") + "/enviar-costura", { costureira: "Teste Costura", todas: true }, { "x-req-id": "cost-1" });
+  ok(r.status === 200 && setor("costura") === nCor && !setor("corte"), "do Corte adiantado vai para a costureira " + r.status + " " + (r.json.msg || ""));
+  r = await chamar(env, "POST", "/api/producao/romaneio-lote/" + encodeURIComponent(r.json.romaneio_id) + "/retorno", { todas: true }, { "x-req-id": "ret-1" });
+  ok(r.status === 200 && setor("revisao") === nCor, "e volta para a Revisão com o resto ainda atrás " + (r.json.msg || ""));
+  ok(setor("tecelagem") === entrou - nCor - q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id='F1' AND parte<>?", parte)[0].n, "o que ficou na Tecelagem continua lá");
+  await conferirBanco(V, "adiantada");
+
+  console.log("\n== Correções da auditoria: dois salvando o mesmo pedido");
+  const ped = (await chamar(env, "GET", "/api/pedidos/F1")).json;
+  const base = ped.pedido || ped;
+  const itens = (extra) => (ped.itens || base.itens).map((i, n) => (n ? i : { ...i, qtd: Number(i.qtd) + extra }));
+  const put = (its, req) => chamar(env, "PUT", "/api/pedidos/F1", { ...base, itens: its }, req ? { "x-req-id": req } : {});
+  const dois = await Promise.all([put(itens(5)), put(itens(5))]);
+  const somaItens = () => q(db, "SELECT SUM(qtd) n FROM pedido_itens WHERE pedido_id='F1'")[0].n;
+  ok(total() === somaItens() && total() === entrou + 5, "saldo continua igual ao pedido (" + total() + " x " + somaItens() + "), respostas " + dois.map((x) => x.status).join("/"));
+  const comPreco = (ped.itens || base.itens).map((i, n) => (n ? { ...i } : { ...i, qtd: Number(i.qtd) + 5, valor_unit: 321 }));
+  await put(comPreco);
+  ok(q(db, "SELECT COUNT(*) n FROM pedido_itens WHERE pedido_id='F1' AND valor_unit=321")[0].n === 1 && total() === entrou + 5, "mudar só o preço grava o preço e não mexe nas peças");
+}
+
+console.log("\n== Correções da auditoria: devolução conferida por dois ao mesmo tempo");
+{
+  const V = abrir("pend"), { db, env } = V;
+  await criar(V, "A2", "C9200", { ed: 2 });
+  const c = await conf(V, "A2");
+  await bipar(V, "A2", c.pecas.find((p) => p.nivel === "peca").codigo);
+  await chamar(env, "DELETE", "/api/pedidos/A2");
+  const pend = q(db, "SELECT id FROM estoque_pendencia WHERE pedido_id='A2' AND conferido_em IS NULL");
+  ok(pend.length === 1 && reservado(db, "A2").ED77C === 1, "uma peça separada aguardando conferência");
+  const u = "/api/estoque-pedido/pendencias/" + pend[0].id + "/conferir";
+  const dois = await Promise.all([chamar(env, "POST", u, { resultado: "ok" }), chamar(env, "POST", u, { resultado: "ok" })]);
+  ok(dois.every((x) => x.status === 200) && !reservado(db, "A2").ED77C, "liberada uma única vez " + dois.map((x) => x.status).join("/"));
+}
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTODOS OS TESTES PASSARAM");
 process.exit(falhas ? 1 : 0);

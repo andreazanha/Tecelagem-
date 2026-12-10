@@ -58,7 +58,8 @@ async function cardsDeEntrega(env: Env, fase: string, historico: boolean) {
        FROM entrega_parcial e JOIN pedidos p ON p.id = e.pedido_id
        ${JOIN_CLIENTE}
       WHERE e.fase = ? AND e.cancelada_em IS NULL
-        AND (CASE WHEN e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days') THEN 1 ELSE 0 END) = ?`
+        AND (CASE WHEN e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days') THEN 1 ELSE 0 END) = ?
+      ORDER BY e.entrou_em DESC LIMIT 300`
   ).bind(fase, historico ? 1 : 0).all<Record<string, unknown>>().catch(() => ({ results: [] as Record<string, unknown>[] }));
   const cards = [];
   for (const r of results || []) {

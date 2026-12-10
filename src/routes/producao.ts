@@ -1105,7 +1105,19 @@ async function acaoNaFatia(
   const row = (await lerFicha(env, pedido_id, parte)).find((x) => x.setor === fatia);
   if (!row || Number(row.pecas) <= 0) return c.json({ error: "fatia_sumiu", msg: "Esta remessa parcial não está mais neste setor. Atualize a tela." }, 409);
   const mudaSetor = !!b.setor && b.setor.trim() !== fatia; // desfazer manda o próprio setor → não é mudança
-  if (mudaSetor && (await pedidoNoLivro(env, pedido_id, parte))) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
+  if (mudaSetor && (await pedidoNoLivro(env, pedido_id, parte))) {
+    const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
+    if (fatia === "corte") return c.json({ error: "use_costureira", msg: "Do Corte as peças saem pela aba Costureiras (escolha quem vai receber)." }, 409);
+    if (fatia === "costura") return c.json({ error: "use_retorno", msg: "Da Costura as peças voltam pelo retorno do romaneio." }, 409);
+    const destino = proxSetorProd(fatia);
+    if (!destino || b.setor!.trim() !== destino)
+      return c.json({ error: "fatia_so_avanca", msg: `A remessa parcial só pode seguir para o próximo setor (${destino || "—"}).` }, 409);
+    if (row.pausado_em) return c.json({ error: "pausado", msg: "A remessa está pausada. Retome antes de enviar." }, 409);
+    const reqId = (c.req.header("x-req-id") || "").trim() || `auto|${pedido_id}|${parte}|${fatia}|${Math.floor(Date.now() / 5000)}`;
+    const r = await enviarParcialAtomico(c, { de: fatia, para: destino, pedido_id, parte, rotulo: null, pecasCliente: 0, reqId, u: { id: g.u.id, nome: g.u.nome }, todas: true, porCor: true });
+    if (r.ok) { await fecharPausaAberta(env, pedido_id, parte, "reinicio", null, null, fatia); await registrarEventoFatia(env, pedido_id, parte, destino, "aguardando", null, null, 0); }
+    return r;
+  }
   if (!SETORES_FATIA_ATIVA.includes(fatia)) return c.json({ error: "parcial_aguarda_restante", msg: MSG_AGUARDA_RESTANTE }, 409);
   if (mudaSetor && !SETORES_FATIA_AVANCA.includes(fatia))
     return c.json({ error: "parcial_aguarda_restante", msg: MSG_REVISAO_AGUARDA }, 409);
@@ -1247,7 +1259,7 @@ export function instrucoesMestre(env: Env, pedido_id: string, parte: string, set
 
 async function enviarParcialAtomico(
   c: Context<{ Bindings: Env }>,
-  o: { de: string; para: string; pedido_id: string; parte: string; rotulo: string | null; pecasCliente: number; reqId: string; u: { id: string; nome: string }; todas?: boolean }
+  o: { de: string; para: string; pedido_id: string; parte: string; rotulo: string | null; pecasCliente: number; reqId: string; u: { id: string; nome: string }; todas?: boolean; porCor?: boolean }
 ): Promise<Response> {
   const env = c.env;
   const { pedido_id, parte, rotulo, u, de, para } = o;
@@ -1283,6 +1295,11 @@ async function enviarParcialAtomico(
   stmts.push(env.DB.prepare(`INSERT INTO producao_espera (pedido_id,parte,setor,pecas,status) SELECT ?,?,?,?, 'aguardando' WHERE ${corteOcupado} ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')`).bind(pedido_id, parte, para, qtdTotal, para, pedido_id, parte));
   stmts.push(env.DB.prepare(`INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) SELECT ?,?,?,?, 'aguardando' WHERE NOT (${corteOcupado}) ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')`).bind(pedido_id, parte, para, qtdTotal, para, pedido_id, parte));
   if (rotulo) stmts.push(env.DB.prepare(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,?,?,?,?,(SELECT CASE WHEN ${corteOcupado} THEN 1 ELSE 0 END))`).bind(pedido_id, parte, de, para, qtdTotal, restante > 0 ? 1 : 0, rotulo, u.id, u.nome, para, pedido_id, parte));
+  if (!rotulo && o.porCor) {
+    const porCor = new Map<string, number>();
+    for (const r of alvo) porCor.set(corDoRotulo(r.chave), (porCor.get(corDoRotulo(r.chave)) || 0) + Number(r.qtd));
+    for (const [cor, q] of porCor) stmts.push(env.DB.prepare(`INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,1,?,?,?,(SELECT CASE WHEN ${corteOcupado} THEN 1 ELSE 0 END))`).bind(pedido_id, parte, de, para, q, cor, u.id, u.nome, para, pedido_id, parte));
+  }
   stmts.push(...instrucoesMestre(env, pedido_id, parte, mestre?.setor || "tecelagem"));
   try {
     await env.DB.batch(stmts);
@@ -1303,7 +1320,6 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   const u = g.u;
   const pedido_id = c.req.param("pedido_id");
   const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
-  if (sep.fatia) return c.json({ error: "fatia", msg: "Esta linha já é uma remessa parcial: envie ela inteira pelo botão Enviar." }, 409);
   const parte = sep.parte;
   const b = await c.req.json<{ pecas?: number; de_setor?: string; rotulo?: string }>().catch(() => ({}) as { pecas?: number; de_setor?: string; rotulo?: string });
   const rotulo = String(b.rotulo || "").trim().slice(0, 200) || null;
@@ -1314,11 +1330,13 @@ producao.post("/:pedido_id/:parte/enviar-parcial", async (c) => {
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
-  const de = String(b.de_setor || "").trim() || m.setor;
-  if (de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);
+  const livro = await pedidoNoLivro(c.env, pedido_id, parte);
+  if (sep.fatia && (!livro || sep.espera)) return c.json({ error: "fatia", msg: "Esta linha já é uma remessa parcial: envie ela inteira pelo botão Enviar." }, 409);
+  const de = String(sep.fatia || b.de_setor || "").trim() || m.setor;
+  if (!livro && de !== m.setor) return c.json({ error: "setor_errado", msg: "O envio parcial sai do setor onde o pedido está." }, 409);
   const destino = proxSetorProd(de);
   if (!destino) return c.json({ error: "sem_destino", msg: "Este setor não tem próximo setor para envio." }, 400);
-  if (await pedidoNoLivro(c.env, pedido_id, parte)) {
+  if (livro) {
     if (!(de === "tecelagem" || de === "passadoria")) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
     const reqId = (c.req.header("x-req-id") || "").trim() || `auto|${pedido_id}|${parte}|${rotulo || ""}|${Math.floor(Date.now() / 5000)}`;
     return enviarParcialAtomico(c, { de, para: destino, pedido_id, parte, rotulo, pecasCliente: qtd, reqId, u: { id: u.id, nome: u.nome } });
@@ -1373,7 +1391,7 @@ producao.get("/:pedido_id/:parte/costura", async (c) => {
   if (!(await pedidoNoLivro(env, pedido_id, parte))) return c.json({ no_livro: false });
   const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; status: string }>();
   const f = await env.DB.prepare("SELECT status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ status: string }>();
-  const cortado = m?.setor === "corte" && (f?.status || m.status) === "pronto";
+  const cortado = f ? f.status === "pronto" : m?.setor === "corte" && m.status === "pronto";
   const { results: noCorte } = await env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='corte' AND situacao='normal' AND qtd>0 ORDER BY chave").bind(pedido_id, parte).all<{ chave: string; qtd: number }>();
   const espera = await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas>0").bind(pedido_id, parte).first();
   let emEspera = new Set<string>();
@@ -1633,7 +1651,7 @@ producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
   const env = c.env;
   const pedido_id = c.req.param("pedido_id");
   const sep = separarFatia(decodeURIComponent(c.req.param("parte")));
-  if (sep.fatia) return c.json({ error: "fatia", msg: "Escolha o envio pela parte inteira, não pela remessa." }, 409);
+  if (sep.fatia && (sep.fatia !== "corte" || sep.espera)) return c.json({ error: "fatia", msg: "Escolha o envio pelo Corte, não por esta remessa." }, 409);
   const parte = sep.parte;
   const b = await c.req.json<{ costureira?: string; linhas?: { chave?: string; qtd?: number }[]; todas?: boolean; volumes?: string; dataRetorno?: string }>().catch(() => ({}) as Record<string, never>);
   const costureira = String(b.costureira || "").trim().slice(0, 120);
@@ -1643,11 +1661,11 @@ producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
   const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number; pausado_em: string | null }>();
   if (!m) return c.json({ error: "não encontrado" }, 404);
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado)." }, 409);
-  if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
-  if (m.setor !== "corte") return c.json({ error: "setor_errado", msg: "O envio à costura sai do Corte." }, 409);
+  if (m.setor === "corte" && m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de enviar." }, 409);
   await garantirFichaPecas(env, pedido_id, parte);
   await espelharMestreNaFicha(env, pedido_id, parte);
-  const fCorte = await env.DB.prepare("SELECT pecas, status FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ pecas: number; status: string }>();
+  const fCorte = await env.DB.prepare("SELECT pecas, status, pausado_em FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte'").bind(pedido_id, parte).first<{ pecas: number; status: string; pausado_em: string | null }>();
+  if (m.setor !== "corte" && fCorte?.pausado_em) return c.json({ error: "pausado", msg: "A remessa está pausada. Retome antes de enviar." }, 409);
   if (!fCorte || Number(fCorte.pecas) <= 0) return c.json({ error: "sem_pecas", msg: "Não há peças no Corte para enviar." }, 409);
   if (fCorte.status !== "pronto") return c.json({ error: "corte_nao_finalizado", msg: "Finalize o corte antes de enviar as peças à costureira." }, 409);
 
@@ -1710,7 +1728,7 @@ producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
   stmts.push(env.DB.prepare("UPDATE producao_pecas SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor='corte'").bind(total, pedido_id, parte));
   stmts.push(env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='corte' AND pecas <= 0").bind(pedido_id, parte));
   stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'costura',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')").bind(pedido_id, parte, total));
-  stmts.push(...instrucoesMestre(env, pedido_id, parte, "corte"));
+  stmts.push(...instrucoesMestre(env, pedido_id, parte, m.setor));
   try {
     await env.DB.batch(stmts);
   } catch {
@@ -1744,6 +1762,12 @@ producao.post("/:pedido_id/:parte/cortar-linhas", async (c) => {
   const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
   const todas = (await blocosDaParte(c.env, pedido_id, parte, info || {}))
     .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), cor: bl.cor, qtd: Number(s.qtd) || 0 })));
+  if (await pedidoNoLivro(c.env, pedido_id, parte)) {
+    const { results: saldoCorte } = await c.env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='corte' AND situacao='normal' AND qtd>0").bind(pedido_id, parte).all<{ chave: string; qtd: number }>();
+    const noLivroCorte = new Map<string, number>();
+    for (const r of saldoCorte || []) for (const k of new Set([r.chave, baseDaChave(r.chave)])) noLivroCorte.set(k, (noLivroCorte.get(k) || 0) + Number(r.qtd));
+    for (const l of todas) l.qtd = Math.min(l.qtd, noLivroCorte.get(l.chave) || 0);
+  }
   const porChave = new Map(todas.map((l) => [l.chave, l]));
   if (escolhidas.some((k) => !porChave.has(k))) return c.json({ error: "linha_nao_existe", msg: "Uma das peças não está mais no pedido. Feche e abra de novo." }, 409);
 

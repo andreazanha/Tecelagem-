@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { homologacao, ehHomologacao } from "./homologacao";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
 import { trocarItem } from "./routes/trocar-item";
@@ -93,6 +94,9 @@ app.onError((e, c) => {
   console.error(e);
   return c.text("Internal Server Error", 500);
 });
+
+// HOMOLOGAÇÃO: primeiro de todos, para envolver a resposta final. Na produção não faz nada.
+app.use("*", homologacao);
 
 // CORS: só as origens da própria Big Tricot (antes liberava QUALQUER site — "*").
 // Pedido de servidor (ponte/placar) não manda Origin, então não é afetado.
@@ -317,7 +321,8 @@ app.use("*", async (c, next) => {
 // que alimenta pedidos./vendas./sistema.). Páginas públicas (vitrine, cadastrar-loja) e
 // a API ficam de fora.
 app.use("*", async (c, next) => {
-  if (c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
+  // Na homologação nunca desvia para os endereços da produção.
+  if (!ehHomologacao(c.env) && c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
     const url = new URL(c.req.url);
     const p = url.pathname;
     if (p === "/api/integracao/loja") {

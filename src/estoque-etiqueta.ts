@@ -92,7 +92,7 @@ export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, 
   const un = ((await env.DB.prepare("SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, etiqueta, origem, separado_em, bipado_em FROM peca_codigo WHERE pedido_id=? ORDER BY seq").bind(pedidoId).all<Unidade>()).results || []);
   const ligada = un.find((u) => Number(u.etiqueta) === numero);
   // explosão: a etiqueta já pertence a OUTRO pedido original → não confirma
-  const deOutro = (u: unknown) => (origem && String((u as { origem?: string | null }).origem || "") !== origem ? String((u as { origem?: string | null }).origem || "?") : "");
+  const deOutro = (u: unknown) => (origem && (u as { origem?: string | null }).origem && String((u as { origem?: string | null }).origem) !== origem ? String((u as { origem?: string | null }).origem) : "");
   if (ligada && deOutro(ligada)) return erro(`ATENÇÃO: a etiqueta ${cod} é do pedido ${deOutro(ligada)}, não do ${origem}. Não foi confirmada.`);
 
   if (fase === "expedicao") {

@@ -134,7 +134,7 @@ retrabalho.get("/", async (c) => {
   const setor = c.req.query("setor") || "", pedido = c.req.query("pedido_id") || "";
   const onde = pedido ? "d.pedido_id = ?1" : "EXISTS (SELECT 1 FROM defeito_saldo s WHERE s.defeito_id=d.id AND s.qtd>0 AND (?1='' OR s.setor=?1))";
   const { results } = await env.DB.prepare(
-    `SELECT d.*, COALESCE(NULLIF(p.codigo_pai,''), p.numero_erp) AS numero, p.cliente_nome FROM defeito d JOIN pedidos p ON p.id=d.pedido_id WHERE ${onde} ORDER BY d.criado_em DESC LIMIT 300`
+    `SELECT d.*, COALESCE(NULLIF(p.codigo_pai,''), p.numero_erp) AS numero, p.cliente_nome FROM defeito d JOIN pedidos p ON p.id=d.pedido_id WHERE ${onde} ORDER BY d.criado_em DESC LIMIT 150`
   ).bind(pedido || setor).all<Record<string, unknown> & { id: string; chave: string }>().catch(() => ({ results: [] }));
   const itens = [];
   for (const d of results || []) {
@@ -675,7 +675,7 @@ async function voltarCodigos(env: Env, pedido_id: string, defeito_id: string): P
     if (!novo || novo.bipado_em) return { msg: `A etiqueta substituta ${x.substituto} já foi usada. O administrador precisa conferir.` };
     stmts.push(env.DB.prepare("DELETE FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(x.substituto, pedido_id));
     stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(x.codigo, pedido_id, novo.seq, novo.produto, novo.ref, novo.cor, novo.tamanho, novo.tipo, novo.kit, novo.nivel, novo.grupo));
+      .bind(x.codigo, pedido_id, novo.seq, novo.produto, novo.ref, novo.cor, novo.tamanho, novo.tipo, novo.kit, novo.nivel, novo.grupo, novo.origem));
   }
   return { stmts };
 }

@@ -17,7 +17,7 @@ type Plano = { erro: string; msg: string } | { stmts: D1PreparedStatement[]; ent
 
 const NOME: Record<string, string> = { costura: "com a costureira", retrabalho: "em retrabalho", expedido: "já despachada(s)" };
 const ORDEM = [["estoque", "normal"], ["tecelagem", "normal"], ["passadoria", "normal"], ["corte", "normal"], ["revisao", "normal"], ["revisao", "revisado"], ["expedicao", "normal"]];
-const PRINCIPAIS = ["parte-unica", "parte-1", "parte-2", "pronta-entrega"];
+const PRINCIPAIS = ["parte-unica", "parte-1", "parte-2"];
 
 // `itens` = a lista nova do pedido; null = cancelar o pedido inteiro.
 export async function planejarAlteracao(env: Env, pedido_id: string, itens: ItemNovo[] | null, u: Quem, reqId: string): Promise<Plano> {
@@ -25,13 +25,17 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
   if (!(await parcialV2Ativo(env))) return nao("livro_congelado", "As movimentações estão bloqueadas (modo de emergência). Nada foi alterado.");
   const ped = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
   const { results: cards } = await env.DB.prepare("SELECT parte, COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id=?").bind(pedido_id).all<{ parte: string; setor: string }>();
+  // "versão" do pedido no livro, lida ANTES dos saldos: se algo se mover até a gravação, o lote inteiro é desfeito.
+  const versao = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM mov_producao WHERE pedido_id=?").bind(pedido_id).first<{ n: number }>())?.n) || 0;
   const { results: saldos } = await env.DB.prepare("SELECT parte, chave, setor, situacao, qtd FROM saldo_producao WHERE pedido_id=? AND situacao<>'cancelado' AND qtd>0").bind(pedido_id).all<{ parte: string; chave: string; setor: string; situacao: string; qtd: number }>();
   const noLivro = new Set((saldos || []).map((s) => s.parte));
   const normal = (itens || []).filter((i) => String(i.produto || "").trim()).map((i) => ({ produto: String(i.produto).trim(), ref: i.ref || null, cor_grade: i.cor_grade || null, tamanho: i.tamanho || null, qtd: Math.max(0, Math.trunc(Number(i.qtd) || 0)), parte: ["unico", "parte-1", "parte-2"].includes(i.parte || "") ? (i.parte as string) : "unico", kit: i.kit ? 1 : 0, origem: i.origem || null }));
 
   // o que cada parte passaria a ter, linha a linha
   const alvo = new Map<string, Map<string, number>>();
-  for (const parte of new Set([...PRINCIPAIS, ...noLivro])) {
+  // estoque: só as partes que o pedido realmente tem; sem nenhuma, "pronta-entrega" entra na conta para recusar item de estoque novo
+  const temEstoque = [...noLivro, ...(cards || []).map((x) => x.parte)].some(ehParteEstoque);
+  for (const parte of new Set([...PRINCIPAIS, ...noLivro, ...(temEstoque ? [] : ["pronta-entrega"])])) {
     const m = new Map<string, number>();
     if (itens !== null) {
       for (const l of await linhasDaParte(env, pedido_id, parte, ped || {}, normal)) m.set(l.chave, l.qtd);
@@ -41,7 +45,7 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
     alvo.set(parte, m);
   }
 
-  const stmts: D1PreparedStatement[] = [];
+  const stmts: D1PreparedStatement[] = [env.DB.prepare("INSERT INTO saldo_producao (pedido_id,parte,chave,setor,situacao,qtd) SELECT ?1,'guarda','guarda','guarda','guarda',-1 WHERE (SELECT COUNT(*) FROM mov_producao WHERE pedido_id=?1) <> ?2").bind(pedido_id, versao)];
   let entraram = 0, sairam = 0;
   const expedicao = new Map<string, number>();
   for (const parte of noLivro) {

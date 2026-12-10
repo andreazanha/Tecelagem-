@@ -16,7 +16,11 @@ const SQL_NOVO = `${SQL_PODE_ENTRAR} AND COALESCE(pr.bloqueado,0)=0 AND COALESCE
   AND COALESCE(pr.status,'aguardando')='aguardando' AND pr.iniciado_em IS NULL AND pr.finalizado_em IS NULL
   AND COALESCE(p.status,'') NOT IN ('aguardando_aprovacao','aguardando_explosao','excluido')
   AND NOT EXISTS (SELECT 1 FROM mov_producao m WHERE m.pedido_id=pr.pedido_id AND m.parte=pr.parte)
-  AND NOT EXISTS (SELECT 1 FROM producao_envios e WHERE e.pedido_id=pr.pedido_id AND e.parte=pr.parte)`;
+  AND NOT EXISTS (SELECT 1 FROM producao_envios e WHERE e.pedido_id=pr.pedido_id AND e.parte=pr.parte)
+  AND NOT EXISTS (SELECT 1 FROM producao o WHERE o.pedido_id=pr.pedido_id AND o.parte<>pr.parte AND o.parte NOT LIKE 'pronta-entrega%' AND o.parte<>'unico'
+        AND NOT EXISTS (SELECT 1 FROM mov_producao m2 WHERE m2.pedido_id=o.pedido_id AND m2.parte=o.parte)
+        AND (COALESCE(o.setor,'tecelagem')<>'tecelagem' OR COALESCE(o.status,'aguardando')<>'aguardando' OR o.iniciado_em IS NOT NULL OR o.finalizado_em IS NOT NULL
+             OR EXISTS (SELECT 1 FROM producao_envios e2 WHERE e2.pedido_id=o.pedido_id AND e2.parte=o.parte)))`;
 
 type Card = { pedido_id: string; parte: string; numero_erp: string | null; codigo_pai: string | null };
 
@@ -35,7 +39,7 @@ export async function entrarNoLivro(env: Env, pedido_id?: string): Promise<numbe
   if (!(await parcialV2Ativo(env))) return 0;
   const { results } = await env.DB.prepare(
     `SELECT pr.pedido_id, pr.parte, p.numero_erp, p.codigo_pai FROM producao pr JOIN pedidos p ON p.id=pr.pedido_id
-      WHERE ${SQL_NOVO} AND (?1='' OR pr.pedido_id=?1) LIMIT 100`
+      WHERE ${SQL_NOVO} AND (?1='' OR pr.pedido_id=?1) ORDER BY p.created_at DESC LIMIT 100`
   ).bind(pedido_id || "").all<Card>();
   let n = 0;
   for (const c of results || []) if (await darEntrada(env, c)) n++;
@@ -61,14 +65,14 @@ export async function diferencasDasTelas(env: Env, pedido_id?: string): Promise<
   const { results } = await env.DB.prepare(
     `WITH alvo AS (SELECT pr.pedido_id, pr.parte, pr.setor, pr.pecas FROM producao pr
         WHERE pr.setor IN ('estoque','tecelagem','passadoria','corte','costura','revisao','expedicao') AND (?1='' OR pr.pedido_id=?1)
-          AND EXISTS (SELECT 1 FROM saldo_producao s WHERE s.pedido_id=pr.pedido_id AND s.parte=pr.parte)),
+          AND EXISTS (SELECT 1 FROM saldo_producao s WHERE s.pedido_id=pr.pedido_id AND s.parte=pr.parte AND s.situacao<>'expedido')),
       livro AS (SELECT s.pedido_id, s.parte, s.setor, SUM(s.qtd) AS q FROM saldo_producao s JOIN alvo a ON a.pedido_id=s.pedido_id AND a.parte=s.parte
         WHERE s.situacao IN ('normal','revisado','expedido') AND ${na} GROUP BY 1,2,3 HAVING SUM(s.qtd)>0),
       temficha AS (SELECT DISTINCT pedido_id, parte FROM producao_pecas),
       telas AS (SELECT x.pedido_id, x.parte, x.setor, SUM(x.q) AS q FROM (
           SELECT f.pedido_id, f.parte, f.setor, f.pecas AS q FROM producao_pecas f JOIN alvo a ON a.pedido_id=f.pedido_id AND a.parte=f.parte
           UNION ALL SELECT e.pedido_id, e.parte, e.setor, e.pecas FROM producao_espera e JOIN alvo a ON a.pedido_id=e.pedido_id AND a.parte=e.parte WHERE e.pecas>0
-          UNION ALL SELECT a.pedido_id, a.parte, a.setor, a.pecas FROM alvo a WHERE NOT EXISTS (SELECT 1 FROM temficha t WHERE t.pedido_id=a.pedido_id AND t.parte=a.parte)
+          UNION ALL SELECT a.pedido_id, a.parte, a.setor, a.pecas - COALESCE((SELECT SUM(r.qtd) FROM saldo_producao r WHERE r.pedido_id=a.pedido_id AND r.parte=a.parte AND r.situacao='retrabalho'),0) FROM alvo a WHERE NOT EXISTS (SELECT 1 FROM temficha t WHERE t.pedido_id=a.pedido_id AND t.parte=a.parte)
         ) x GROUP BY 1,2,3 HAVING SUM(x.q)>0),
       todos AS (SELECT pedido_id, parte, setor, q AS ql, 0 AS qt FROM livro UNION ALL SELECT pedido_id, parte, setor, 0, q FROM telas),
       dif AS (SELECT pedido_id, parte, setor, SUM(ql) AS ql, SUM(qt) AS qt FROM todos GROUP BY 1,2,3 HAVING SUM(ql)<>SUM(qt))
