@@ -936,37 +936,34 @@ async function localDasCores(env: Env, pedido_id: string, parte: string, mestreS
   for (const [cor, s] of loc) if (CHAIN_PROD.indexOf(s) <= iM) loc.set(cor, mestreSetor);
   return loc;
 }
-// Cores (envio antigo) e linhas cor+tamanho que estão AGORA num setor, somando todas as partes do pedido que usaram o
-// parcial. Base do ROMANEIO PARCIAL (gerado no Corte): com isso o romaneio reflete só o que está
-// no setor, e o valor sai certo (calculado sobre as cores dessas peças). Pedido que nunca usou o
-// parcial → conjunto VAZIO (o romaneio segue inteiro, como hoje).
-export async function coresNoSetorDoPedido(env: Env, pedido_id: string, setor: string): Promise<Set<string>> {
-  const cors = new Set<string>();
-  const { results: partes } = await env.DB.prepare(
-    "SELECT DISTINCT parte FROM producao WHERE pedido_id = ?"
-  ).bind(pedido_id).all<{ parte: string }>();
-  for (const { parte } of partes || []) {
-    if (!(await temEnvios(env, pedido_id, parte))) continue;
-    const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string }>();
-    const loc = await localDasCores(env, pedido_id, parte, m?.setor || "tecelagem");
-    const doSetor = new Set<string>();
-    for (const [cor, s] of loc) if (s === setor) doSetor.add(cor);
-    // Lote EM ESPERA neste setor (parte nova ainda não cortada): o romaneio leva só o que já foi
-    // trabalhado — nunca a cor que está esperando.
-    const temEspera = await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=? AND pecas>0").bind(pedido_id, parte, setor).first();
-    if (temEspera) {
-      const { results: env_ } = await env.DB.prepare(
-        "SELECT rotulo, espera FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor=? AND rotulo IS NOT NULL"
-      ).bind(pedido_id, parte, setor).all<{ rotulo: string; espera: number }>();
-      const esperando = new Set((env_ || []).filter((e) => Number(e.espera) === 1).map((e) => e.rotulo));
-      const feitas = new Set((env_ || []).filter((e) => Number(e.espera) !== 1).map((e) => e.rotulo));
-      const base = feitas.size ? feitas : new Set([...doSetor].filter((c) => !esperando.has(c)));
-      for (const cor of base) cors.add(cor);
-      continue;
+// O que do pedido NÃO está agora num setor (por linha cor+modelo+peça+tamanho). Base do ROMANEIO PARCIAL (gerado no Corte).
+// Linha SEM registro de envio acompanha o card (é assim que as telas mostram), então ela CONTA no setor do card — antes só
+// contavam as cores com envio registrado e o romaneio saía com peças a menos. Linha que ainda espera ser cortada fica de fora.
+// Pedido que nunca usou o parcial, ou sem nada no setor → null (o romaneio segue inteiro, como sempre).
+export async function linhasForaDoSetor(env: Env, pedido_id: string, setor: string): Promise<{ fora: Map<string, number>; dentro: { cor: string; chave: string }[] } | null> {
+  const { results: partes } = await env.DB.prepare("SELECT parte, COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id = ?").bind(pedido_id).all<{ parte: string; setor: string }>();
+  let usouParcial = false;
+  for (const { parte } of partes || []) if (await temEnvios(env, pedido_id, parte)) { usouParcial = true; break; }
+  if (!usouParcial) return null;
+  const info = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  const fora = new Map<string, number>();
+  const dentro: { cor: string; chave: string }[] = [];
+  for (const { parte, setor: mestre } of partes || []) {
+    const loc = (await temEnvios(env, pedido_id, parte)) ? await localDasCores(env, pedido_id, parte, mestre) : new Map<string, string>();
+    let esperando = new Set<string>();
+    if (await env.DB.prepare("SELECT 1 AS x FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=? AND pecas>0").bind(pedido_id, parte, setor).first()) {
+      const { results: e } = await env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor=? AND espera=1 AND rotulo IS NOT NULL").bind(pedido_id, parte, setor).all<{ rotulo: string }>();
+      esperando = new Set((e || []).map((x) => x.rotulo));
     }
-    for (const cor of doSetor) cors.add(cor);
+    for (const bl of await blocosDaParte(env, pedido_id, parte, info || {})) {
+      for (const t of bl.sizes) {
+        const chave = chaveLinha(bl.cor, bl.modelo, t.tipo, t.tamanho, t.tassel);
+        if (localDaLinha(loc, bl.cor, chave, mestre) === setor && !esperando.has(chave) && !esperando.has(bl.cor)) dentro.push({ cor: bl.cor, chave });
+        else fora.set(chave, (fora.get(chave) || 0) + (Number(t.qtd) || 0));
+      }
+    }
   }
-  return cors;
+  return dentro.length ? { fora, dentro } : null;
 }
 // Anexa ao quadro de um setor: (a) nos cards mestre que usam o parcial, as peças DESTE setor
 // (e o total); (b) as FATIAS (cores que chegaram antes) como linhas próprias do pedido.

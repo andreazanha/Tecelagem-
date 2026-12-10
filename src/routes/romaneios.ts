@@ -4,7 +4,7 @@ import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorD
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
-import { coresNoSetorDoPedido } from "./producao";
+import { linhasForaDoSetor } from "./producao";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -183,13 +183,21 @@ async function dadosPedido(env: Env, id: string) {
     .bind(id)
     .all<ItemBase>();
   const cat = await catalogoDe(env);
-  // ROMANEIO PARCIAL: se o pedido mandou cores pra frente e há cor(es) no CORTE, o romaneio sai
-  // só com essas cores (o que vai pra costureira), com o valor certo. Sem cor no Corte → inteiro.
-  const coresCorte = await coresNoSetorDoPedido(env, id, "corte");
-  const parcial = coresCorte.size > 0;
-  const itensRom = parcial ? itens.filter((it) => coresCorte.has(String(it.cor_grade || "").trim()) || coresCorte.has(chaveDoItem(it, cat))) : itens;
+  // ROMANEIO PARCIAL: parte do pedido está em outro setor (ou aguardando corte) → o romaneio leva só o que está no CORTE.
+  // Tira do pedido, quantidade a quantidade, o que está fora; nada fora → romaneio inteiro.
+  const loc = await linhasForaDoSetor(env, id, "corte");
+  const falta = new Map(loc?.fora || []);
+  const itensRom: ItemBase[] = [];
+  for (const it of itens) {
+    const ch = falta.size ? chaveDoItem(it, cat) : "";
+    const tirar = Math.min(falta.get(ch) || 0, Number(it.qtd) || 0);
+    if (tirar > 0) falta.set(ch, (falta.get(ch) || 0) - tirar);
+    if ((Number(it.qtd) || 0) - tirar > 0) itensRom.push(tirar ? { ...it, qtd: Number(it.qtd) - tirar } : it);
+  }
+  const parcial = !!loc && loc.fora.size > 0;
+  const coresParciais = parcial ? [...new Set(loc!.dentro.map((l) => nomeDoRotulo(l.chave)))] : [];
   const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  return { ped, rom, itens: itensRom, cat, parcial, coresParciais: [...coresCorte].map(nomeDoRotulo) };
+  return { ped, rom, itens: itensRom, cat, parcial, temLinhaNoCorte: !!loc, coresParciais };
 }
 
 // Mapeamento por tipo (costura | tassel) para reuso nos endpoints de emitidos.
@@ -588,7 +596,7 @@ romaneios.post("/:id", async (c) => {
   if (!d) return c.json({ error: "pedido não encontrado" }, 404);
   const { ped, rom } = d;
   // Regra do André: romaneio de costura só nasce no CORTE (parte já cortada, ou cores do parcial que estão no Corte).
-  const noCorte = d.parcial || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
+  const noCorte = d.temLinhaNoCorte || !!(await c.env.DB.prepare("SELECT 1 AS x FROM producao WHERE pedido_id = ? AND setor = 'corte' AND status = 'pronto' LIMIT 1").bind(id).first());
   if (!noCorte || !(await ehDeProducao(c.env, id)))
     return c.json({ error: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado.", msg: "O romaneio de costura só pode ser criado no Corte, depois que o pedido estiver cortado." }, 409);
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
