@@ -188,6 +188,7 @@ console.log("7) Estorno só do administrador, com motivo e histórico");
 c.db.exec("UPDATE usuarios SET admin=0, perm_configurado=1, paginas='[\"costura\"]' WHERE id='u1'");
 r = await c.chamar("GET", "/romaneios/pagamentos");
 ok(r.s === 403, "sem a tela de Romaneios não vê valores", r.j);
+for (const u of ["/romaneios/pagamento?tipo=costura", "/romaneios/descontos?tipo=costura", "/romaneios/recibo/pdf?tipo=costura&costureira=Ana"]) ok((await c.chamar("GET", u)).s === 403, "sem a tela de Romaneios não abre " + u.split("?")[0]);
 c.db.exec("UPDATE usuarios SET paginas='[\"romaneios\"]' WHERE id='u1'");
 r = await c.chamar("POST", "/romaneios/pagamentos/" + id + "/estornar", { motivo: "x" });
 ok(r.s === 403, "quem não é administrador não estorna", r.j);

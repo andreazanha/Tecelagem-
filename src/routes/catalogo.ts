@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
-import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
+import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida, exigirAlgumaPagina } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
 import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
@@ -561,7 +561,9 @@ prestadores.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT id, nome, telefone, servico, obs, pix, cidade, tipo, setor, email, COALESCE(ativo,1) AS ativo FROM prestadores ORDER BY nome"
   ).all<Record<string, unknown>>();
-  return c.json(results.map((r) => ({ ...r, ativo: !!(r.ativo as number) })));
+  // a chave Pix só vai para quem cuida do pagamento; os outros setores usam só os nomes
+  const vePix = !("erro" in await exigirAlgumaPagina(c, ["romaneios", "cadastros", "acessos"]));
+  return c.json(results.map((r) => ({ ...r, pix: vePix ? r.pix : null, ativo: !!(r.ativo as number) })));
 });
 
 // TIPO (gestão) → serviço (motor de romaneio/pagamento): mantém costura/tassel funcionando.

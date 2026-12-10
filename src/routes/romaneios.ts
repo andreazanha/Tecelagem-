@@ -7,7 +7,7 @@ import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, ger
 import { pixPayload } from "../pix";
 import { linhasForaDoSetor, origensDosLotes } from "./producao";
 import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
-import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina } from "../permissoes";
 import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
 import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
@@ -247,6 +247,14 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
 romaneios.route("/pagamentos", pagamentoCostura);
 
 // PAGAMENTO (JSON). Registrado ANTES de "/:id" para não cair na rota com parâmetro.
+// Valores pagos, descontos e chave Pix: só para quem tem a tela de Romaneios.
+for (const caminho of ["/pagamento", "/pagamento/pdf", "/recibo/pdf", "/descontos", "/descontos-fixos"]) {
+  romaneios.get(caminho, async (c, next) => {
+    const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
+    await next();
+  });
+}
+
 romaneios.get("/pagamento", async (c) => {
   const r = await resumoPagamento(c.env, c.req.query("mes") || "", tipoOk(c.req.query("tipo") || ""), c.req.query("costureira") || "");
   return c.json(r);
