@@ -1,4 +1,5 @@
 import { medidaNoCadastro } from "../medida-cadastro";
+import { temRomaneioPago } from "../pagamento-costura";
 import { confereNumerica } from "../acesso";
 import { liberarReposicao, type Confirmacao } from "../reposicao-seguranca";
 import { liberarNaExpedicao } from "../loja-producao";
@@ -1066,6 +1067,7 @@ pedidos.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
+  if (await temRomaneioPago(c.env, id)) return c.json({ error: "romaneio_pago", msg: "Este pedido tem romaneio já pago à costureira. Estorne o pagamento antes de excluir." }, 409);
   // Reposição: confere lote, Pedido de Compra e estoque antes de apagar qualquer coisa.
   const trava = await liberarReposicao(c.env, id, g.u, await c.req.json<Confirmacao>().catch(() => ({})));
   if (!trava.ok) return c.json(trava.body, trava.status);

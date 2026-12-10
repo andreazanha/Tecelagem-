@@ -658,6 +658,21 @@ export interface PagamentoCostureira {
   liquido?: number;
   descontos?: DescontoLancado[];
 }
+export interface PagRomaneio {
+  pedido_id: string; numero: string; cliente: string | null; costureira: string | null; total_pecas: number; total_valor: number;
+  data_saida: string | null; data_retorno_real: string | null; rev_status: string | null;
+}
+export interface PagDesconto { id: string; descricao: string | null; valor: number; data: string | null }
+export interface PagRegistro {
+  id: string; costureira: string; data: string; bruto: number; descontos: number; liquido: number; usuario: string | null;
+  estornado_em: string | null; estornado_por: string | null; estorno_motivo: string | null;
+  itens: { romaneios: { numero: string }[] };
+}
+export interface PagCostura {
+  admin: boolean;
+  costureiras: { nome: string; aguardando: PagRomaneio[]; aPagar: PagRomaneio[]; descontos: PagDesconto[] }[];
+  pagos: PagRegistro[];
+}
 export interface PagamentoData {
   mes: string;
   tipo?: string;
@@ -2011,6 +2026,13 @@ export const api = {
   },
   listarRomaneiosPedidos: () => fetch("/api/romaneios/pedidos").then((r) => j<RomaneioPedido[]>(r)),
   obterRomaneio: (id: string) => fetch(`/api/romaneios/${id}`).then((r) => j<RomaneioData>(r)),
+  pagamentosCostura: () => fetch("/api/romaneios/pagamentos").then((r) => j<PagCostura>(r)),
+  pagarCostureira: (b: { costureira: string; romaneios: string[]; descontos: string[]; liquido: number }) =>
+    movimentar("/api/romaneios/pagamentos", b).then((r) => j<{ ok: boolean; id: string }>(r)),
+  estornarPagamento: (id: string, motivo: string) => jsonPost(`/api/romaneios/pagamentos/${id}/estornar`, { motivo }).then((r) => j<{ ok: boolean }>(r)),
+  comprovantePagamentoUrl: (id: string) => `/api/romaneios/pagamentos/${id}/comprovante.pdf`,
+  reciboSelecionadosUrl: (costureira: string, ids: string[], descontos: string[]) =>
+    `/api/romaneios/recibo/pdf?${new URLSearchParams({ tipo: "costura", costureira, ids: ids.join(","), descontos: descontos.join(",") })}`,
   pagamentoCostura: (mes?: string, tipo: "costura" | "tassel" = "costura", costureira = "") => {
     const q = new URLSearchParams({ tipo });
     if (mes) q.set("mes", mes);

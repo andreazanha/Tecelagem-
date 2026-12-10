@@ -10,6 +10,7 @@ import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type 
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
+import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
@@ -191,15 +192,16 @@ interface EmitidoRow {
   retornou: number;
 }
 // Resumo de pagamento por prestador (costureira/tasselista) num mês.
-async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: string) {
+async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: string, ids: string[] = []) {
   const pcol = pessoaCol(tipo);
   const { results } = await env.DB.prepare(
     `SELECT pedido_id, numero, ${pcol} AS pessoa, ${qtdCol(tipo)} AS total_pecas, total_valor,
             data_saida, data_retorno, data_retorno_real, retornou
-       FROM ${tabelaDe(tipo)} WHERE excluido = 0 ORDER BY ${pcol}, data_saida`
+       FROM ${tabelaDe(tipo)} WHERE excluido = 0${tipo === "costura" ? " AND pagamento_id IS NULL" : ""} ORDER BY ${pcol}, data_saida`
   ).all<EmitidoRow>();
   let filtrados = mes ? results.filter((r) => (r.data_saida || "").slice(0, 7) === mes) : results;
   if (costureira) filtrados = filtrados.filter((r) => (r.pessoa || "") === costureira);
+  if (ids.length) filtrados = filtrados.filter((r) => ids.includes(r.pedido_id));
   const porPessoa = new Map<string, { costureira: string; romaneios: EmitidoRow[]; totalPecas: number; totalValor: number; pendentes: number; pendentePecas: number; pendenteValor: number }>();
   for (const r of filtrados) {
     const nome = r.pessoa || (tipo === "tassel" ? "— sem prestador —" : "— sem costureira —");
@@ -218,7 +220,7 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
   }
   // Descontos (lançamentos) do período/tipo — abatem do líquido a pagar.
   const { results: descs } = await env.DB.prepare(
-    "SELECT id, pessoa, descricao, valor, data FROM descontos WHERE excluido = 0 AND tipo = ?"
+    "SELECT id, pessoa, descricao, valor, data FROM descontos WHERE excluido = 0 AND pagamento_id IS NULL AND tipo = ?"
   )
     .bind(tipo)
     .all<{ id: string; pessoa: string; descricao: string | null; valor: number; data: string | null }>();
@@ -240,6 +242,9 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
   const totalGeral = grupos.reduce((s, g) => s + g.liquido, 0); // líquido (liberados − descontos)
   return { mes, tipo, grupos, totalGeral };
 }
+
+// Pagamento das costureiras (a pagar, pagar, estornar, comprovante).
+romaneios.route("/pagamentos", pagamentoCostura);
 
 // PAGAMENTO (JSON). Registrado ANTES de "/:id" para não cair na rota com parâmetro.
 romaneios.get("/pagamento", async (c) => {
@@ -300,6 +305,8 @@ romaneios.post("/descontos", async (c) => {
 });
 romaneios.post("/descontos/:id/excluir", async (c) => {
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM descontos WHERE id = ? AND pagamento_id IS NOT NULL").bind(c.req.param("id")).first())
+    return c.json({ error: "desconto_pago", msg: "Este desconto já entrou num pagamento. Estorne o pagamento antes." }, 409);
   await c.env.DB.prepare("UPDATE descontos SET excluido = ? WHERE id = ?").bind(b.excluido ? 1 : 0, c.req.param("id")).run();
   return c.json({ ok: true, excluido: !!b.excluido });
 });
@@ -375,6 +382,7 @@ romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
   const romId = c.req.param("id");
+  if (tipo === "costura" && await romaneioPago(c.env, romId)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
   if (!b.excluido && tipo === "costura" && !romId.startsWith("avulso-")) {
     const pedido = romId.split("~")[0];
     const este = await c.env.DB.prepare("SELECT total_pecas AS n FROM romaneios_costura WHERE pedido_id=? AND excluido=1").bind(romId).first<{ n: number }>();
@@ -415,6 +423,7 @@ romaneios.put("/emitido/:tipo/:id", async (c) => {
   const b = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string });
+  if (tipo === "costura" && await romaneioPago(c.env, id)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)} SET ${pessoaCol(tipo)} = ?, volumes = ?, data_retorno = ?, updated_at = datetime('now') WHERE pedido_id = ?`
   )
@@ -430,8 +439,16 @@ romaneios.get("/recibo/pdf", async (c) => {
   const tipo = tipoOk(c.req.query("tipo") || "");
   const costureira = (c.req.query("costureira") || "").trim();
   if (!costureira) return c.json({ error: "Escolha a costureira/prestador para o recibo." }, 400);
-  const resumo = await resumoPagamento(c.env, mes, tipo, costureira);
+  const ids = (c.req.query("ids") || "").split(",").filter(Boolean);
+  const resumo = await resumoPagamento(c.env, mes, tipo, costureira, ids);
   const grupo = resumo.grupos[0];
+  // com romaneios escolhidos na tela, os descontos são só os marcados
+  if (grupo && c.req.query("descontos") !== undefined) {
+    const d = (c.req.query("descontos") || "").split(",");
+    grupo.descontos = grupo.descontos.filter((x) => d.includes(x.id));
+    grupo.descontosValor = grupo.descontos.reduce((s, x) => s + (x.valor || 0), 0);
+    grupo.liquido = grupo.totalValor - grupo.descontosValor;
+  }
   const bruto = grupo ? grupo.totalValor : 0;
   const descontoValor = grupo ? grupo.descontosValor : 0;
   const valor = grupo ? grupo.liquido : 0; // líquido = paga via Pix
@@ -444,7 +461,7 @@ romaneios.get("/recibo/pdf", async (c) => {
   const payload = temPix ? pixPayload({ chave, nome: costureira, cidade: prest?.cidade || "BRASIL", valor }) : "";
   const nomesMes = ["", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const [ano, mm] = mes.split("-");
-  const mesLabel = mm ? `${nomesMes[Number(mm)] || mm}/${ano}` : "todos os meses";
+  const mesLabel = mm ? `${nomesMes[Number(mm)] || mm}/${ano}` : ids.length ? "romaneios selecionados" : "todos os meses";
   const bytes = await gerarReciboPagamento({
     costureira,
     mesLabel,

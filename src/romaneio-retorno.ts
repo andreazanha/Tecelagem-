@@ -1,6 +1,7 @@
 // COSTURA → REVISÃO → EXPEDIÇÃO por ROMANEIO (docs/24). Cada romaneio de costura devolve e é revisado sozinho, mesmo que
 // outra costureira ainda esteja com peças da mesma parte. Não há controle paralelo: os lotes são os de `romaneio_linhas`,
 // o retorno e a revisão ficam no próprio `romaneios_costura`, e as peças andam pela mesma ficha/histórico de sempre.
+import { romaneioPago, MSG_PAGO } from "./pagamento-costura";
 import type { Env } from "./index";
 import { localDasCores, ressincronizarMestre, sincronizarFichaAposMover, temEnvios, origensDosLotes } from "./routes/producao";
 import { corDoRotulo, localDaLinha } from "./parcial-linha";
@@ -201,6 +202,7 @@ export async function desfazerRetorno(env: Env, romId: string, quem: Quem): Prom
   const d = await lotesDoPedido(env, pedido_id);
   const r = d.roms.get(romId);
   if (!r) throw new ErroRomaneio("nao_encontrado", "Romaneio não encontrado.", 404);
+  if (await romaneioPago(env, romId)) throw new ErroRomaneio("romaneio_pago", MSG_PAGO);
   const lotes = d.lotes.filter((l) => l.rom_id === romId && l.setor === "revisao");
   const marca = env.DB.prepare(
     "UPDATE romaneios_costura SET retornou=0, data_retorno_real=NULL, retorno_em=NULL, retorno_por=NULL, rev_status=NULL, rev_por=NULL, rev_inicio=NULL, rev_fim=NULL, updated_at=datetime('now') WHERE pedido_id=?"
