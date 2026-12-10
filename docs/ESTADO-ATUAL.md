@@ -321,3 +321,9 @@ Já no ar recentemente:
 - Individual e equipamento sem setor seguem mostrando todos. Computador não cadastrado não mudou.
 - Quem é de fora (ex.: Master) usa "digitar o usuário", com senha e as permissões de sempre.
 - Teste: `node scripts/teste-equipamento-setor.mjs` (trava a publicação).
+
+## Pagamento das costureiras e travas da auditoria (10/12/2026, no PR 494, ainda não publicado)
+- **Pagamento (Romaneios → Pagamentos → Costureiras):** Aguardando retorno / A pagar / Pagos. A marca de pago fica no próprio romaneio. Só entra em "A pagar" o que voltou; romaneio é pago inteiro; defeito refeito não gera cobrança nova; romaneios antigos **não** nascem pagos; os valores originais ficam no histórico. Estorno só do administrador, com motivo. Romaneio pago não é excluído, editado nem tem retorno desfeito. Código: `src/pagamento-costura.ts`; teste: `scripts/teste-pagamento-costura.mjs`. O Tassel segue como era.
+- Romaneio já devolvido não é editado, excluído nem apagado junto com o pedido sem **desfazer o retorno**.
+- **Ajuste manual de estoque** (material, fio, produto, insumo, etiquetas): função `estoque.ajuste` + motivo obrigatório + histórico.
+- Valores, descontos e chave Pix só para quem tem a tela de Romaneios.
