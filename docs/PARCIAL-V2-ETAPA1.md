@@ -50,3 +50,10 @@
 - O romaneio só vira "retornado" (entra no pagamento) quando TODO o envio voltar. Baixa e exclusão pela tela antiga são recusadas para romaneio de envio.
 - Telas: aba Costureiras (Corte e Costura) com "Retorno"; a lista da Costura mostra a(s) costureira(s) e o botão "Retorno".
 - PENDENTE antes de ativar a chave: (1) pedido que JÁ esteja na Costura na hora da migração não tem lote para devolver (e o "Finalizar" antigo é recusado) — a migração precisa criar o lote ou o retorno precisa aceitar saldo sem lote; (2) a conclusão da Revisão de pedido no livro só vem na Etapa 6; (3) com filtro por costureira, "Peças externas" conta o card inteiro; (4) não há como desfazer um retorno lançado errado.
+
+## Etapa 6 — Revisão parcial (Revisão → Expedição)
+- `POST /api/producao/:pedido/:parte/revisar` `{linhas, enviar}` (header `x-req-id`), atômico. `enviar:false` marca as peças como situação `revisado` (ficam na Revisão) e para a contagem; `enviar:true` leva para `expedicao` (usa primeiro as já revisadas).
+- Finalizar peça ainda não revisada exige a revisão iniciada (Revisar). Peça nova que volta da costura tira o status "pronto".
+- As ÚLTIMAS peças de uma parte só seguem se a outra parte já foi revisada (mesma regra de antes, agora na função `irmasSemRevisao`, usada pelas duas rotas).
+- Tela: aba **Revisão** na janela do pedido.
+- PENDENTE: marcar DEFEITO em pedido do livro ainda não existe (é recusado com aviso); a Expedição só enxerga o pedido quando TODAS as peças da parte chegam (parcial lá é a Etapa 7); a conclusão na Expedição/Fiscal ainda não movimenta o livro.

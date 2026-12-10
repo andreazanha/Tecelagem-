@@ -726,3 +726,4 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-cost-ret em{ font-style:normal; color:var(--muted); margin-left:6px; }
 .tnv-cost-ret input{ width:84px; height:28px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); text-align:right; padding:0 8px; font:inherit; background:#fff; }
 .tnv-cost-ret input.er{ border-color:#b42318; }
+.tnv-ptbl.rev .ph,.tnv-ptbl.rev .pr{ grid-template-columns:minmax(0,1fr) 70px 76px 70px 96px; }

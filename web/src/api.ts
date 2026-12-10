@@ -26,6 +26,15 @@ function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> 
 const jsonPost = (url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
 
+export interface RevisaoDoPedido {
+  no_livro: boolean;
+  ativo?: boolean;
+  status?: string;
+  revisora?: string | null;
+  pausado?: boolean;
+  linhas?: { chave: string; nome: string; a_revisar: number; revisadas: number; enviadas: number; total: number }[];
+}
+
 export interface CosturaDoPedido {
   no_livro: boolean; ativo?: boolean; cortado?: boolean;
   linhas?: { chave: string; nome: string; qtd: number; aguardando_corte?: boolean }[];
@@ -1984,6 +1993,11 @@ export const api = {
   enviarCostura: (pedido_id: string, parte: string, corpo: { costureira: string; linhas: { chave: string; qtd: number }[]; volumes?: string; dataRetorno?: string }, reqId: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/enviar-costura`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; enviadas?: number; romaneio_id?: string; pdf?: boolean }>(r)),
+  revisaoDoPedido: (pedido_id: string, parte: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/revisao-livro`, { headers: authHeaders() }).then((r) => j<RevisaoDoPedido>(r)),
+  revisar: (pedido_id: string, parte: string, corpo: { linhas: { chave: string; qtd: number }[]; enviar: boolean }, reqId: string) =>
+    fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/revisar`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
+      .then((r) => j<{ ok?: boolean }>(r)),
   retornoCostura: (romId: string, corpo: { linhas: { chave: string; qtd: number }[] }, reqId: string) =>
     fetch(`/api/producao/romaneio-lote/${encodeURIComponent(romId)}/retorno`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; devolvidas?: number; completo?: boolean }>(r)),

@@ -21,7 +21,7 @@ export type MovResultado =
   | { ok: true; duplicado: boolean }
   | { ok: false; erro: "qtd_invalida" | "id_invalido" | "mesmo_local" | "saldo_insuficiente" | "divergencia_aberta" | "id_reutilizado" | "falha"; msg: string };
 
-const SIT_OK = ["normal", "retrabalho", "transito", "expedido", "cancelado"];
+const SIT_OK = ["normal", "retrabalho", "transito", "expedido", "cancelado", "revisado"];
 const sit = (l: Local | null) => (l?.situacao || "normal");
 
 export async function parcialV2Ativo(env: Env): Promise<boolean> {

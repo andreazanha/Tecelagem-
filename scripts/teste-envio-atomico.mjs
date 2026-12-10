@@ -357,6 +357,62 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   ok(cr.status === 409 && cr.json.error === "livro_congelado", "chave desligada bloqueia o retorno");
   N.db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run();
 
+  // ETAPA 6: revisão parcial → Expedição
+  console.log("\n== 13. Revisão parcial");
+  {
+    const U = "/api/producao/" + P4 + "/" + pt, RV = U + "/revisar";
+    const iniciar = (sufixo) => chamar(N.env, "POST", U + sufixo, { status: "fazendo", operador: "Ray" });
+    const sit = (setor, s) => q(N.db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor=? AND situacao=?", P4, pt, setor, s)[0].n;
+    const foto = () => JSON.stringify([q(N.db, "SELECT chave,setor,situacao,qtd FROM saldo_producao WHERE pedido_id=? AND qtd>0 ORDER BY chave,setor,situacao", P4), q(N.db, "SELECT setor,pecas,status FROM producao_pecas WHERE pedido_id=? ORDER BY setor", P4), q(N.db, "SELECT setor,status,pecas FROM producao WHERE pedido_id=? AND parte=?", P4, pt), q(N.db, "SELECT COUNT(*) n FROM producao_envios WHERE pedido_id=?", P4)[0]]);
+    const l = q(N.db, "SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='revisao' AND qtd>=10 ORDER BY chave", P4, pt);
+    const A = l[0].chave, B2 = l[1].chave;
+    const f0 = foto();
+    const semInicio = await chamar(N.env, "POST", RV, { linhas: [{ chave: A, qtd: 5 }], enviar: false }, { "x-req-id": "v0" });
+    ok(semInicio.status === 409 && semInicio.json.error === "nao_iniciado" && foto() === f0, "sem começar a revisar, não finaliza (" + semInicio.json.error + ")");
+    const i1 = await iniciar("@revisao");
+    const p = await chamar(N.env, "POST", RV, { linhas: [{ chave: A, qtd: 5 }], enviar: false }, { "x-req-id": "v1" });
+    const ficha = () => q(N.db, "SELECT status, iniciado_em, pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='revisao'", P4, pt)[0];
+    ok(i1.status === 200 && p.status === 200 && sit("revisao", "revisado") === 5 && sit("expedicao", "normal") === 0 && soma(N.db, P4) === base, "finalizar sem enviar: 5 revisadas, nada sai (" + p.status + " " + (p.json.msg || "") + ")");
+    ok(ficha().status === "aguardando" && !ficha().iniciado_em, "a contagem de tempo parou");
+    const f1 = foto();
+    const rep = await chamar(N.env, "POST", RV, { linhas: [{ chave: A, qtd: 5 }], enviar: false }, { "x-req-id": "v1" });
+    ok(rep.status === 200 && rep.json.duplicado && foto() === f1, "clique repetido não conta duas vezes");
+    const nn = await chamar(N.env, "POST", RV, { linhas: [{ chave: B2, qtd: 1 }], enviar: true }, { "x-req-id": "v2" });
+    ok(nn.status === 409 && foto() === f1, "peça ainda não revisada não segue sem começar a revisão");
+    const s1 = await chamar(N.env, "POST", RV, { linhas: [{ chave: A, qtd: 5 }], enviar: true }, { "x-req-id": "v3" });
+    ok(s1.status === 200 && sit("expedicao", "normal") === 5 && sit("revisao", "revisado") === 0 && soma(N.db, P4) === base, "enviar as já revisadas: Expedição 5, total igual (" + s1.status + " " + (s1.json.msg || "") + ")");
+    await iniciar("@revisao");
+    const f2 = foto();
+    const ex = await chamar(N.env, "POST", RV, { linhas: [{ chave: B2, qtd: 9999 }], enviar: true }, { "x-req-id": "v4" });
+    ok(ex.status === 409 && foto() === f2, "mais do que há na Revisão é recusado (" + ex.json.error + ")");
+    N.db.exec("CREATE TRIGGER falha6 BEFORE INSERT ON producao_envios BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+    const fx = await chamar(N.env, "POST", RV, { linhas: [{ chave: B2, qtd: 3 }], enviar: true }, { "x-req-id": "v5" });
+    N.db.exec("DROP TRIGGER falha6");
+    ok(fx.status === 409 && foto() === f2, "falha no meio: nada é movimentado (" + fx.status + ")");
+    const df = await chamar(N.env, "POST", U + "@revisao", { status: "defeito", setor: "costura" });
+    ok(df.status === 409 && foto() === f2, "defeito em pedido do livro é recusado com aviso (" + df.status + ")");
+    const qB = sit("revisao", "normal") && l[1].qtd;
+    const rs = await Promise.all([6, 7, 8].map((i) => chamar(N.env, "POST", RV, { linhas: [{ chave: B2, qtd: qB }], enviar: true }, { "x-req-id": "v" + i })));
+    ok(rs.filter((r) => r.status === 200).length === 1 && sit("expedicao", "normal") === 5 + qB && soma(N.db, P4) === base, "3 envios simultâneos da mesma linha: só um vale (" + rs.map((r) => r.status).join("/") + ")");
+    ok(q(N.db, "SELECT setor FROM producao WHERE pedido_id=? AND parte=?", P4, pt)[0].setor === "costura", "pedido continua na fase mais atrasada (não aparece como pronto para expedir)");
+    // volta o restante da Maria e fecha o pedido
+    const romM = lotes.find((x) => x.costureira === "Maria").romaneio_id;
+    const rm = await chamar(N.env, "POST", "/api/producao/romaneio-lote/" + encodeURIComponent(romM) + "/retorno", { todas: true }, { "x-req-id": "vm" });
+    const resto = () => q(N.db, "SELECT chave, SUM(qtd) qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='revisao' AND qtd>0 GROUP BY chave", P4, pt);
+    ok(rm.status === 200 && resto().length > 0, "restante da costureira voltou para a Revisão");
+    await iniciar("");
+    N.db.prepare("INSERT INTO producao (pedido_id, parte, setor, status) VALUES (?,?,?,?)").run(P4, "parte-2", "costura", "aguardando");
+    const f3 = foto();
+    const tr = await chamar(N.env, "POST", RV, { linhas: resto(), enviar: true }, { "x-req-id": "vf0" });
+    ok(tr.status === 409 && tr.json.error === "parte_pendente" && foto() === f3, "com a outra parte pendente, as últimas peças não seguem (" + tr.json.error + ")");
+    N.db.prepare("DELETE FROM producao WHERE pedido_id=? AND parte='parte-2'").run(P4);
+    const fim = await chamar(N.env, "POST", RV, { linhas: resto(), enviar: true }, { "x-req-id": "vf" });
+    ok(fim.status === 200 && sit("expedicao", "normal") === total && soma(N.db, P4) === base, "fechou: " + total + " peças na Expedição, igual ao pedido (" + fim.status + " " + (fim.json.msg || "") + ")");
+    const m = q(N.db, "SELECT setor, pecas FROM producao WHERE pedido_id=? AND parte=?", P4, pt)[0];
+    const fp = q(N.db, "SELECT setor, pecas FROM producao_pecas WHERE pedido_id=? AND parte=?", P4, pt);
+    ok(m.setor === "expedicao" && fp.length === 1 && fp[0].pecas === total, "pedido inteiro passa para a Expedição: " + JSON.stringify([m, fp]));
+  }
+
   // tela antiga e congelamento
   const vel = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}`, { setor: "corte" });
   ok(vel.status === 409, "voltar/mover por tela antiga é barrado (" + vel.status + ")");

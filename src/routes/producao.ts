@@ -1373,6 +1373,153 @@ producao.post("/romaneio-lote/:romId/pdf", async (c) => {
   return c.json({ ok: true });
 });
 
+// Partes de PRODUÇÃO irmãs que ainda não foram revisadas (nomes), ou "" se nenhuma trava o envio à Expedição.
+async function irmasSemRevisao(env: Env, pedido_id: string, parte: string): Promise<string> {
+    const baseX = parte.split("#")[0];
+    const ehProducao = (bp: string) => bp === "parte-1" || bp === "parte-2" || bp === "parte-unica";
+    if (ehProducao(baseX)) {
+      const opX = parte.includes("#") ? parte.slice(parte.indexOf("#") + 1) : "";
+      const ORDEM = ["tecelagem", "passadoria", "corte", "costura", "revisao", "expedicao", "fiscal", "transporte", "entregue"];
+      const iRev = ORDEM.indexOf("revisao");
+      const { results: irmas } = await env.DB.prepare(
+        "SELECT parte, COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status FROM producao WHERE pedido_id = ? AND parte <> ?"
+      ).bind(pedido_id, parte).all<{ parte: string; setor: string; status: string }>();
+      const rotulo = (p: string) => {
+        const base = p.split("#")[0];
+        const n = base === "parte-1" ? "Parte 1" : base === "parte-2" ? "Parte 2" : base === "parte-unica" ? "Parte única" : base;
+        return p.includes("#") ? `${n} (pedido ${p.slice(p.indexOf("#") + 1)})` : n;
+      };
+      const pendentes = (irmas || []).filter((s) => {
+        if (!ehProducao(s.parte.split("#")[0])) return false; // PE não conta
+        const op = s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "";
+        if (op !== opX) return false; // só irmãs do MESMO pedido/OP
+        const idx = ORDEM.indexOf(s.setor);
+        return idx < iRev || (s.setor === "revisao" && s.status !== "pronto"); // ainda não revisada
+      });
+      return [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
+    }
+  return "";
+}
+
+// REVISÃO PARCIAL (produção parcial v2, etapa 6). Para pedido no livro: o que há na Revisão, por linha.
+producao.get("/:pedido_id/:parte/revisao-livro", async (c) => {
+  const env = c.env;
+  const pedido_id = c.req.param("pedido_id");
+  const { parte } = separarFatia(decodeURIComponent(c.req.param("parte")));
+  if (!(await pedidoNoLivro(env, pedido_id, parte))) return c.json({ no_livro: false });
+  const { results } = await env.DB.prepare(
+    `SELECT chave, SUM(CASE WHEN setor='revisao' AND situacao='normal' THEN qtd ELSE 0 END) AS a_revisar,
+        SUM(CASE WHEN setor='revisao' AND situacao='revisado' THEN qtd ELSE 0 END) AS revisadas,
+        SUM(CASE WHEN setor='expedicao' THEN qtd ELSE 0 END) AS enviadas, SUM(qtd) AS total
+       FROM saldo_producao WHERE pedido_id=? AND parte=? GROUP BY chave ORDER BY chave`
+  ).bind(pedido_id, parte).all<{ chave: string; a_revisar: number; revisadas: number; enviadas: number; total: number }>();
+  const ficha = await env.DB.prepare("SELECT status, operador, pausado_em FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='revisao'").bind(pedido_id, parte).first<{ status: string; operador: string | null; pausado_em: string | null }>();
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, status, operador, pausado_em FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; status: string; operador: string | null; pausado_em: string | null }>();
+  const at = m?.setor === "revisao" ? m : ficha;
+  return c.json({ no_livro: true, ativo: await parcialV2Ativo(env), status: at?.status || "aguardando", revisora: at?.operador || null, pausado: !!at?.pausado_em,
+    linhas: (results || []).map((l) => ({ chave: l.chave, nome: nomeDoRotulo(l.chave), a_revisar: Number(l.a_revisar), revisadas: Number(l.revisadas), enviadas: Number(l.enviadas), total: Number(l.total) })) });
+});
+
+// Finaliza a revisão de PARTE das peças. enviar=false: ficam na Revisão marcadas como revisadas (só para a contagem de tempo);
+// enviar=true: seguem para a Expedição. Uma operação atômica. As ÚLTIMAS peças da parte só seguem se a outra parte já foi revisada.
+producao.post("/:pedido_id/:parte/revisar", async (c) => {
+  const b = await c.req.json<{ linhas?: { chave?: string; qtd?: number }[]; enviar?: boolean }>().catch(() => ({}) as Record<string, never>);
+  const enviar = !!b.enviar;
+  const g = await exigirFuncao(c, enviar ? "producao.enviar" : "producao.finalizar"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  const env = c.env;
+  const pedido_id = c.req.param("pedido_id");
+  const { parte } = separarFatia(decodeURIComponent(c.req.param("parte")));
+  if (!(await pedidoNoLivro(env, pedido_id, parte))) return c.json({ error: "fora_do_livro", msg: "Este pedido ainda usa a revisão antiga." }, 409);
+  if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: MSG_CONGELADO }, 409);
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(bloqueado,0) AS b FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string; b: number }>();
+  if (!m) return c.json({ error: "não encontrado" }, 404);
+  if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado)." }, 409);
+
+  const pedido: { chave: string; qtd: number }[] = [];
+  for (const l of b.linhas || []) {
+    const chave = String(l.chave || "").trim(); const qtd = Number(l.qtd);
+    if (!chave || !Number.isInteger(qtd) || qtd <= 0) return c.json({ error: "linha_invalida", msg: "Cada linha precisa de uma quantidade inteira maior que zero." }, 400);
+    if (pedido.some((x) => x.chave === chave)) return c.json({ error: "linha_repetida", msg: "A mesma linha foi informada duas vezes." }, 400);
+    pedido.push({ chave, qtd });
+  }
+  if (!pedido.length) return c.json({ error: "sem_linhas", msg: "Informe o que foi revisado." }, 400);
+  const total = pedido.reduce((s, l) => s + l.qtd, 0);
+  const reqId = (c.req.header("x-req-id") || "").trim() || `auto|${pedido_id}|${parte}|${enviar}|${pedido.map((l) => l.chave + "=" + l.qtd).sort().join(",")}|${Math.floor(Date.now() / 5000)}`;
+  const idDe = (chave: string, origem: string) => idCurto("rev", `${pedido_id}|${parte}|${reqId}|${chave}|${origem}`);
+  const jaFeito = async () => {
+    for (const o of ["normal", "revisado"]) if (await env.DB.prepare("SELECT 1 AS x FROM mov_producao WHERE id=?").bind(await idDe(pedido[0].chave, o)).first()) return true;
+    return false;
+  };
+  if (await jaFeito()) return c.json({ ok: true, duplicado: true, pecas: total, enviadas: enviar ? total : 0, atomico: true });
+
+  await garantirFichaPecas(env, pedido_id, parte);
+  await espelharMestreNaFicha(env, pedido_id, parte);
+  const { results: naRev } = await env.DB.prepare("SELECT chave, situacao, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor='revisao' AND qtd>0").bind(pedido_id, parte).all<{ chave: string; situacao: string; qtd: number }>();
+  const saldo = (chave: string, sit: string) => Number((naRev || []).find((r) => r.chave === chave && r.situacao === sit)?.qtd || 0);
+  const moves: { chave: string; de: "normal" | "revisado"; qtd: number }[] = [];
+  for (const l of pedido) {
+    // ao enviar, saem primeiro as que já estavam revisadas
+    const jaRev = enviar ? Math.min(l.qtd, saldo(l.chave, "revisado")) : 0;
+    const novas = l.qtd - jaRev;
+    if (novas > saldo(l.chave, "normal")) return c.json({ error: "qtd_excede", msg: `Dessa linha há ${saldo(l.chave, "normal") + (enviar ? saldo(l.chave, "revisado") : 0)} peça(s) disponíveis na Revisão. Atualize a tela.` }, 409);
+    if (await divergenciaAberta(env, pedido_id, parte, l.chave)) return c.json({ error: "divergencia_aberta", msg: "Esta peça está com divergência de saldo aberta. O PCP precisa conferir." }, 409);
+    if (jaRev) moves.push({ chave: l.chave, de: "revisado", qtd: jaRev });
+    if (novas) moves.push({ chave: l.chave, de: "normal", qtd: novas });
+  }
+  const revisaAgora = moves.some((x) => x.de === "normal");
+  const ficha = await env.DB.prepare("SELECT status, operador, iniciado_em, pausado_em, COALESCE(pausa_seg,0) AS pausa_seg FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='revisao'").bind(pedido_id, parte).first<{ status: string; operador: string | null; iniciado_em: string | null; pausado_em: string | null; pausa_seg: number }>();
+  if (!ficha) return c.json({ error: "sem_pecas", msg: "Não há peças na Revisão." }, 409);
+  if (revisaAgora && ficha.pausado_em) return c.json({ error: "pausado", msg: "A revisão está pausada. Retome antes de finalizar." }, 409);
+  if (revisaAgora && ficha.status !== "fazendo") return c.json({ error: "nao_iniciado", msg: "Clique em Revisar para começar antes de finalizar." }, 409);
+
+  const livro = await env.DB.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN setor='revisao' AND situacao='normal' THEN qtd ELSE 0 END),0) AS normais,
+        COALESCE(SUM(CASE WHEN setor='revisao' THEN qtd ELSE 0 END),0) AS rev,
+        COALESCE(SUM(CASE WHEN setor IN ('tecelagem','passadoria','corte','costura','revisao') THEN qtd ELSE 0 END),0) AS antes_exp
+       FROM saldo_producao WHERE pedido_id=? AND parte=?`
+  ).bind(pedido_id, parte).first<{ normais: number; rev: number; antes_exp: number }>();
+  if (enviar && Number(livro?.antes_exp) - total <= 0) {
+    const nomes = await irmasSemRevisao(env, pedido_id, parte);
+    if (nomes) return c.json({ error: "parte_pendente", msg: `As últimas peças só seguem depois de revisar ${nomes}. Use "Finalizar sem enviar".` }, 409);
+  }
+
+  const stmts = [];
+  for (const x of moves) {
+    stmts.push(...instrucoesMover(env, { id: await idDe(x.chave, x.de), pedido_id, parte, chave: x.chave, de: { setor: "revisao", situacao: x.de }, para: enviar ? { setor: "expedicao" } : { setor: "revisao", situacao: "revisado" }, qtd: x.qtd, usuario_id: u.id, usuario: u.nome, origem: enviar ? "revisao_envio" : "revisao_parcial" }));
+  }
+  const normaisDepois = Number(livro?.normais) - moves.filter((x) => x.de === "normal").reduce((s, x) => s + x.qtd, 0);
+  if (enviar) {
+    for (const l of pedido) {
+      const antes = await env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM saldo_producao WHERE pedido_id=? AND parte=? AND chave=? AND setor IN ('tecelagem','passadoria','corte','costura','revisao')").bind(pedido_id, parte, l.chave).first<{ q: number }>();
+      stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,'revisao','expedicao',?,?,?,?,?,0)").bind(pedido_id, parte, l.qtd, Number(livro?.antes_exp) - total > 0 ? 1 : 0, Number(antes?.q) <= l.qtd ? l.chave : null, u.id, u.nome));
+    }
+    stmts.push(env.DB.prepare("UPDATE producao_pecas SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor='revisao'").bind(total, pedido_id, parte));
+    stmts.push(env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='revisao' AND pecas <= 0").bind(pedido_id, parte));
+    stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'expedicao',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')").bind(pedido_id, parte, total));
+  }
+  // Finalizou uma revisão: para a contagem. O que sobrou volta para "a revisar"; se tudo o que está aqui já foi revisado, fica "pronto".
+  const novoStatus = normaisDepois > 0 ? "aguardando" : "pronto";
+  if (revisaAgora) {
+    const zera = "status = ?, iniciado_em = NULL, pausado_em = NULL, pausa_seg = 0, finalizado_em = CASE WHEN ? = 'pronto' THEN datetime('now') ELSE NULL END";
+    stmts.push(env.DB.prepare(`UPDATE producao_pecas SET ${zera} WHERE pedido_id=? AND parte=? AND setor='revisao'`).bind(novoStatus, novoStatus, pedido_id, parte));
+    stmts.push(env.DB.prepare(`UPDATE producao SET ${zera} WHERE pedido_id=? AND parte=? AND setor='revisao'`).bind(novoStatus, novoStatus, pedido_id, parte));
+  }
+  stmts.push(...instrucoesMestre(env, pedido_id, parte, m.setor));
+  try {
+    await env.DB.batch(stmts);
+  } catch {
+    if (await jaFeito()) return c.json({ ok: true, duplicado: true, pecas: total, enviadas: enviar ? total : 0, atomico: true });
+    return c.json({ error: "saldo_mudou", msg: "As peças mudaram de lugar enquanto você finalizava. Nada foi movimentado — atualize a tela." }, 409);
+  }
+  if (revisaAgora) {
+    const ini = ficha.iniciado_em ? Date.parse(ficha.iniciado_em.replace(" ", "T") + "Z") : NaN;
+    const dur = Number.isFinite(ini) ? Math.max(0, Math.round((Date.now() - ini) / 1000) - Number(ficha.pausa_seg)) : null;
+    await registrarEventoFatia(env, pedido_id, parte, "revisao", "pronto", ficha.operador, dur, dur === null || dur < LIMIAR_CONCLUSAO_SUSPEITA_SEG ? 1 : 0);
+  }
+  return c.json({ ok: true, pecas: total, enviadas: enviar ? total : 0, atomico: true });
+});
+
 // RETORNO DA COSTUREIRA (produção parcial v2, etapa 5). Registra quanto VOLTOU de um envio, por linha. Numa ÚNICA operação:
 // livro (Costura → Revisão), quantidade devolvida do lote, ficha por setor, histórico e card. As peças entram na Revisão na hora
 // (como parcial). O romaneio só é marcado como RETORNADO (entra no pagamento, regra de hoje) quando TUDO dele voltar.
@@ -1429,7 +1576,8 @@ producao.post("/romaneio-lote/:romId/retorno", async (c) => {
   }
   stmts.push(env.DB.prepare("UPDATE producao_pecas SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor='costura'").bind(total, pedido_id, parte));
   stmts.push(env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor='costura' AND pecas <= 0").bind(pedido_id, parte));
-  stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'revisao',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, atualizado_em = datetime('now')").bind(pedido_id, parte, total));
+  stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'revisao',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, status = CASE WHEN status='pronto' THEN 'aguardando' ELSE status END, atualizado_em = datetime('now')").bind(pedido_id, parte, total));
+  stmts.push(env.DB.prepare("UPDATE producao SET status='aguardando', finalizado_em=NULL WHERE pedido_id=? AND parte=? AND setor='revisao' AND status='pronto'").bind(pedido_id, parte));
   stmts.push(...instrucoesMestre(env, pedido_id, parte, m.setor));
   // Tudo do envio voltou → lote devolvido e romaneio RETORNADO (liberado para pagamento).
   stmts.push(env.DB.prepare("UPDATE costura_lote SET status='devolvido' WHERE id=? AND NOT EXISTS (SELECT 1 FROM costura_lote_linha WHERE lote_id=? AND qtd_devolvida < qtd)").bind(lote.id, lote.id));
@@ -1648,6 +1796,7 @@ producao.post("/:pedido_id/:parte", async (c) => {
   if (trava?.b && !/^pronta-entrega/.test(parte)) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado). O PCP precisa liberar: na lista, botão Liberar pedido (quem tem a permissão de liberar escolhe o nome e digita a senha)." }, 423);
   // PEDIDO NO LIVRO DE SALDOS (chave ligada): o modelo antigo não move saldo por conta própria.
   if (b.setor && b.setor.trim() !== setorAntes && (await pedidoNoLivro(c.env, pedido_id, parte))) {
+    if (b.status === "defeito") return c.json({ error: "no_livro_de_saldos", msg: "Marcar defeito ainda não está disponível para este pedido. Fale com o PCP." }, 409);
     if (setorAntes === "costura" && b.setor.trim() === "revisao") return c.json({ error: "use_retorno_por_romaneio", msg: "Este pedido usa o livro de saldos: registre o retorno de cada romaneio na aba Costureiras." }, 409);
     if (setorAntes === "corte" && b.setor.trim() === "costura") return c.json({ error: "use_romaneio_por_costureira", msg: "Este pedido usa o livro de saldos: para enviar à Costura escolha a costureira e as peças (o romaneio é criado junto)." }, 409);
     if (!((setorAntes === "tecelagem" && b.setor.trim() === "passadoria") || (setorAntes === "passadoria" && b.setor.trim() === "corte"))) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
@@ -1685,32 +1834,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
   // Não exige parte que não existe (pedido de parte única não tem irmã → não trava).
   // A Pronta Entrega (KT/ED) não conta aqui — ela pode seguir separada.
   if (b.setor === "expedicao") {
-    const baseX = parte.split("#")[0];
-    const ehProducao = (bp: string) => bp === "parte-1" || bp === "parte-2" || bp === "parte-unica";
-    if (ehProducao(baseX)) {
-      const opX = parte.includes("#") ? parte.slice(parte.indexOf("#") + 1) : "";
-      const ORDEM = ["tecelagem", "passadoria", "corte", "costura", "revisao", "expedicao", "fiscal", "transporte", "entregue"];
-      const iRev = ORDEM.indexOf("revisao");
-      const { results: irmas } = await c.env.DB.prepare(
-        "SELECT parte, COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status FROM producao WHERE pedido_id = ? AND parte <> ?"
-      ).bind(pedido_id, parte).all<{ parte: string; setor: string; status: string }>();
-      const rotulo = (p: string) => {
-        const base = p.split("#")[0];
-        const n = base === "parte-1" ? "Parte 1" : base === "parte-2" ? "Parte 2" : base === "parte-unica" ? "Parte única" : base;
-        return p.includes("#") ? `${n} (pedido ${p.slice(p.indexOf("#") + 1)})` : n;
-      };
-      const pendentes = (irmas || []).filter((s) => {
-        if (!ehProducao(s.parte.split("#")[0])) return false; // PE não conta
-        const op = s.parte.includes("#") ? s.parte.slice(s.parte.indexOf("#") + 1) : "";
-        if (op !== opX) return false; // só irmãs do MESMO pedido/OP
-        const idx = ORDEM.indexOf(s.setor);
-        return idx < iRev || (s.setor === "revisao" && s.status !== "pronto"); // ainda não revisada
-      });
-      if (pendentes.length) {
-        const nomes = [...new Set(pendentes.map((p) => rotulo(p.parte)))].join(", ");
-        return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
-      }
-    }
+    const nomes = await irmasSemRevisao(c.env, pedido_id, parte);
+    if (nomes) return c.json({ error: "parte_pendente", msg: `Não dá pra finalizar o pedido ainda: falta revisar ${nomes}.` }, 409);
   }
 
   const sets: string[] = ["status = ?"];
