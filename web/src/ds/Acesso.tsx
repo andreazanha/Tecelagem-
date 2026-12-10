@@ -173,7 +173,9 @@ export function AcessoJanelas() {
       if (!eq || eq.modo === "terminal" || !eq.bloqueio_min || acesso.bloqueado || !getToken() || /^\/(tv|dashboard|login)/.test(location.pathname)) return;
       if (Date.now() - ultimo.current >= eq.bloqueio_min * 60000) bloquearTela();
     }, 5000);
-    return () => { window.clearInterval(t); eventos.forEach((ev) => window.removeEventListener(ev, marcar, { capture: true } as EventListenerOptions)); };
+    // Enquanto o computador está ligado com o sistema aberto, avisa o servidor (mantém a sessão).
+    const sinal = window.setInterval(() => { if (equipamentoAtivo() && getToken()) chamar("/api/acesso/equipamento").catch(() => {}); }, 5 * 60000);
+    return () => { window.clearInterval(sinal); window.clearInterval(t); eventos.forEach((ev) => window.removeEventListener(ev, marcar, { capture: true } as EventListenerOptions)); };
   }, []);
   return (
     <>

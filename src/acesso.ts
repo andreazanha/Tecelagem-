@@ -8,7 +8,8 @@ export const COOKIE_EQUIP = "bt_equip";
 export const MODOS = ["individual", "compartilhado", "terminal"] as const;
 export const TENTATIVAS = 5;
 export const BLOQUEIO_TENTATIVAS_MIN = 15;
-export const SESSAO_EQUIPAMENTO_HORAS = 14; // um expediente, com folga
+// "De quando liga até desligar": a sessão se renova enquanto o sistema está aberto e vence após 3 h sem sinal.
+export const SESSAO_SEM_SINAL_HORAS = 3;
 export const IDENTIFICACAO_VALE_MIN = 5;    // computador compartilhado: pede a senha de novo depois disso
 
 export interface Equipamento { id: string; nome: string; setor: string; modo: string; ativo: number; bloqueio_min: number }
