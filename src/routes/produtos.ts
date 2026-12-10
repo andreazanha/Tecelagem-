@@ -129,8 +129,8 @@ export async function verificarReposicao(
   const numero = "REP-" + pedidoId.slice(0, 6).toUpperCase();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status)
-       VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), 'Reposição automática de estoque (aguardando aprovação)', 'aguardando_aprovacao')`
+      `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
+       VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), 'Reposição automática de estoque (aguardando aprovação)', 'aguardando_aprovacao', 1)`
     ).bind(pedidoId, numero),
     env.DB.prepare(
       `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, valor_unit)
@@ -335,7 +335,7 @@ async function aprovarReposicao(c: Context<{ Bindings: Env }>) {
     const ped = await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id = ?").bind(pedidoId).first<{ numero_erp: string | null }>();
     numero = ped?.numero_erp || "REP-" + pedidoId.slice(0, 6).toUpperCase();
     await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE pedidos SET status = 'novo', observacao = 'Reposição automática de estoque' WHERE id = ?").bind(pedidoId),
+      c.env.DB.prepare("UPDATE pedidos SET status = 'novo', bloqueado = 1, observacao = 'Reposição automática de estoque' WHERE id = ?").bind(pedidoId),
       c.env.DB.prepare("UPDATE reposicao_alertas SET status = 'gerado', resolvido_em = datetime('now') WHERE id = ?").bind(alertaId),
     ]);
   } else {
@@ -346,8 +346,8 @@ async function aprovarReposicao(c: Context<{ Bindings: Env }>) {
     numero = "REP-" + pedidoId.slice(0, 6).toUpperCase();
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status)
-         VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), 'Reposição automática de estoque', 'novo')`
+        `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
+         VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), 'Reposição automática de estoque', 'novo', 1)`
       ).bind(pedidoId, numero),
       c.env.DB.prepare(
         `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, valor_unit)
