@@ -4,7 +4,7 @@ import { exigirAlgumaFuncao } from "../permissoes";
 import { garantirCodigos } from "./pedidos";
 import { usuarioLogado } from "../sessao";
 import { parcialV2Ativo, instrucoesMover, idCurto } from "../saldo-producao";
-import { resumoExpedicao, mapaDeChaves, type PecaCod } from "../expedicao-livro";
+import { resumoExpedicao, mapaDeChaves, valorDasPecas, type PecaCod } from "../expedicao-livro";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -41,6 +41,32 @@ async function registrarEvento(env: Env, pedido_id: string, fase: string, status
     .run();
 }
 
+// Cliente do pedido (vínculo, CNPJ ou nome único) — usado no pedido e na entrega parcial.
+const JOIN_CLIENTE = `LEFT JOIN clientes cl ON cl.id = COALESCE(
+         p.cliente_id,
+         CASE WHEN COALESCE(p.cliente_cnpj,'') <> '' THEN (SELECT c2.id FROM clientes c2 WHERE c2.cnpj = p.cliente_cnpj LIMIT 1) END,
+         CASE WHEN (SELECT COUNT(*) FROM clientes c3 WHERE lower(trim(c3.nome)) = lower(trim(p.cliente_nome))) = 1
+              THEN (SELECT c4.id FROM clientes c4 WHERE lower(trim(c4.nome)) = lower(trim(p.cliente_nome))) END)`;
+
+// Entregas parciais que estão numa fase: cada uma vira um card próprio (NF, volumes e transportadora só dela).
+async function cardsDeEntrega(env: Env, fase: string, historico: boolean) {
+  const { results } = await env.DB.prepare(
+    `SELECT e.id AS pedido_id, e.pedido_id AS pedido_real, e.seq, e.fase, e.status, e.volumes, e.nf_numero, e.frete, e.transportadora, e.entrou_em, e.pecas,
+            p.numero_erp, p.codigo_pai, p.cliente_nome, p.data_pedido, p.data_entrega, p.observacao, p.cliente_cnpj, p.vendedor,
+            cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade
+       FROM entrega_parcial e JOIN pedidos p ON p.id = e.pedido_id
+       ${JOIN_CLIENTE}
+      WHERE e.fase = ?
+        AND (CASE WHEN e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days') THEN 1 ELSE 0 END) = ?`
+  ).bind(fase, historico ? 1 : 0).all<Record<string, unknown>>().catch(() => ({ results: [] as Record<string, unknown>[] }));
+  const cards = [];
+  for (const r of results || []) {
+    const v = await valorDasPecas(env, String(r.pedido_real), String(r.pedido_id));
+    cards.push({ ...r, numero_erp: `${r.codigo_pai || r.numero_erp || "—"} · E${r.seq}`, codigo_pai: null, valor_total: null, valor_itens: v.valor, pecas_fisicas: r.pecas, entrega_parcial: true });
+  }
+  return cards;
+}
+
 // QUADRO de uma FASE (expedicao | fiscal | transporte) — um card por pedido.
 expedicao.get("/", async (c) => {
   await garantirExpedicao(c.env);
@@ -62,11 +88,7 @@ expedicao.get("/", async (c) => {
        FROM expedicao e JOIN pedidos p ON p.id = e.pedido_id
        -- Cliente: pelo vínculo do pedido; se não tiver, pelo CNPJ do pedido ou pelo NOME quando só há UM cliente com esse nome
        -- (dados reais do cadastro — nada inventado). Pedido criado à mão costuma ficar sem vínculo.
-       LEFT JOIN clientes cl ON cl.id = COALESCE(
-         p.cliente_id,
-         CASE WHEN COALESCE(p.cliente_cnpj,'') <> '' THEN (SELECT c2.id FROM clientes c2 WHERE c2.cnpj = p.cliente_cnpj LIMIT 1) END,
-         CASE WHEN (SELECT COUNT(*) FROM clientes c3 WHERE lower(trim(c3.nome)) = lower(trim(p.cliente_nome))) = 1
-              THEN (SELECT c4.id FROM clientes c4 WHERE lower(trim(c4.nome)) = lower(trim(p.cliente_nome))) END)
+       ${JOIN_CLIENTE}
       WHERE e.fase = ?
         -- Transporte: cards já despachados numa transportadora somem após 15 dias.
         AND ((? = 0 AND NOT (e.fase = 'transporte' AND e.transportadora IS NOT NULL
@@ -76,7 +98,17 @@ expedicao.get("/", async (c) => {
    LIMIT CASE WHEN ? = 1 THEN 1000 ELSE -1 END`
   )
     .bind(fase, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0)
-    .all();
+    .all<Record<string, unknown>>();
+  const comEntrega = new Set(((await c.env.DB.prepare("SELECT DISTINCT pedido_id FROM entrega_parcial").all<{ pedido_id: string }>().catch(() => ({ results: [] as { pedido_id: string }[] }))).results || []).map((x) => x.pedido_id));
+  if (fase !== "expedicao") {
+    for (const r of results || []) {
+      if (!comEntrega.has(String(r.pedido_id))) continue;
+      // já houve entrega parcial: esta é só o RESTANTE (para a nota não sair em dobro)
+      const v = await valorDasPecas(c.env, String(r.pedido_id), null);
+      Object.assign(r, { numero_erp: `${r.codigo_pai || r.numero_erp || "—"} · final`, codigo_pai: null, pecas: v.pecas, pecas_fisicas: v.pecas, valor_total: null, valor_itens: v.valor });
+    }
+    return c.json([...(await cardsDeEntrega(c.env, fase, historico)), ...(results || [])]);
+  }
   return c.json(results);
 });
 
@@ -116,6 +148,24 @@ expedicao.post("/:pedido_id", async (c) => {
       transportadora?: string | null;
     }>()
     .catch(() => ({}) as Record<string, never>);
+
+  // ENTREGA PARCIAL (id "pedido~E1"): grava só nela. Do Fiscal só avança para o Transporte.
+  if (pedido_id.includes("~E")) {
+    const e = await c.env.DB.prepare("SELECT fase FROM entrega_parcial WHERE id=?").bind(pedido_id).first<{ fase: string }>();
+    if (!e) return c.json({ error: "entrega não encontrada" }, 404);
+    const s2: string[] = [], v2: (string | null)[] = [];
+    if (b.fase !== undefined && b.fase !== e.fase) {
+      if (!(e.fase === "fiscal" && b.fase === "transporte") && !(e.fase === "transporte" && b.fase === "fiscal")) return c.json({ error: "fase_invalida", msg: "A entrega parcial só anda entre Fiscal e Transporte." }, 409);
+      s2.push("fase = ?", "entrou_em = datetime('now')"); v2.push(b.fase);
+    }
+    if (b.status !== undefined) { s2.push("status = ?"); v2.push(b.status || "aguardando"); }
+    if (b.volumes !== undefined) { s2.push("volumes = ?"); v2.push(b.volumes == null ? null : JSON.stringify(b.volumes)); }
+    if (b.nf_numero !== undefined) { s2.push("nf_numero = ?"); v2.push((b.nf_numero || "").trim() || null); }
+    if (b.frete !== undefined) { s2.push("frete = ?"); v2.push((b.frete || "").trim() || null); }
+    if (b.transportadora !== undefined) { s2.push("transportadora = ?", "entrou_em = datetime('now')"); v2.push((b.transportadora || "").trim() || null); }
+    if (s2.length) await c.env.DB.prepare(`UPDATE entrega_parcial SET ${s2.join(", ")} WHERE id = ?`).bind(...v2, pedido_id).run();
+    return c.json({ ok: true });
+  }
 
   const atual = await c.env.DB.prepare("SELECT fase, status, transportadora FROM expedicao WHERE pedido_id = ?")
     .bind(pedido_id)
@@ -241,7 +291,7 @@ expedicao.post("/:pedido_id/parcial", async (c) => {
   } catch {
     return c.json({ error: "saldo_mudou", msg: "Essas peças já foram usadas em outra autorização. Nada foi gravado — atualize a tela." }, 409);
   }
-  return c.json({ ok: true, seq, pecas: pecas.length });
+  return c.json({ ok: true, id, seq, pecas: pecas.length });
 });
 
 // TODOS OS PEDIDOS: lista geral com a fase atual, a etapa e a linha do tempo

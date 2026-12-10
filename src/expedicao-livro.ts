@@ -71,3 +71,23 @@ export async function barraBipagem(env: Env, pedido_id: string, peca: PecaCod): 
   const ja = (results || []).filter((p) => chaveDe(p) === chave).length;
   return ja < linha.chegou ? "" : `Ainda não chegou à Expedição: ${nomeDoRotulo(chave)} tem ${linha.chegou} de ${linha.total} aqui.`;
 }
+
+// Valor das peças (pelo preço de cada item do pedido). entregues=false: o que AINDA NÃO saiu em entrega parcial.
+// Se alguma peça não tiver preço identificado, devolve null: não se inventa valor.
+export async function valorDasPecas(env: Env, pedido_id: string, entregaId: string | null): Promise<{ pecas: number; valor: number | null }> {
+  const { results: pecas } = await env.DB.prepare(
+    entregaId
+      ? "SELECT p.ref, p.cor, p.tamanho FROM entrega_parcial_peca e JOIN peca_codigo p ON p.codigo=e.codigo WHERE e.pedido_id=? AND e.entrega_id=?"
+      : "SELECT p.ref, p.cor, p.tamanho FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)"
+  ).bind(...(entregaId ? [pedido_id, entregaId] : [pedido_id])).all<{ ref: string | null; cor: string | null; tamanho: string | null }>();
+  const { results: itens } = await env.DB.prepare("SELECT ref, cor_grade, tamanho, valor_unit FROM pedido_itens WHERE pedido_id=?").bind(pedido_id).all<{ ref: string | null; cor_grade: string | null; tamanho: string | null; valor_unit: number | null }>();
+  const preco = new Map<string, number>();
+  for (const i of itens || []) if (Number(i.valor_unit) > 0) preco.set([txt(i.ref), txt(i.cor_grade), medida(i.tamanho)].join("|"), Number(i.valor_unit));
+  let valor: number | null = 0;
+  for (const p of pecas || []) {
+    const v = preco.get([txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|"));
+    if (v === undefined) { valor = null; break; }
+    valor += v;
+  }
+  return { pecas: (pecas || []).length, valor: valor === null ? null : Math.round(valor * 100) / 100 };
+}

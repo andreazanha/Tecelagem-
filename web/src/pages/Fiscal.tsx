@@ -337,7 +337,7 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
             {texto && <BlocoTransportadora texto={texto} />}
           </div>
           <div className="tnv-win-f">
-            {souMaster() && (
+            {souMaster() && !card.entrega_parcial && (
               <div className="fx-menuwrap" onMouseDown={(e) => e.stopPropagation()}>
                 <button className="tnv-b sec" onClick={() => setMenu((v) => !v)} title="Ações restritas (só master)">Mais ações</button>
                 {menu && (

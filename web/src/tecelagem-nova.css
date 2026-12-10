@@ -734,6 +734,6 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-parc summary{ cursor:pointer; margin-top:6px; color:var(--ink2); }
 .tnv-parc-f{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 .tnv-parc-f input{ height:30px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); padding:0 8px; font:inherit; flex:1 1 220px; }
-.tnv-parc-f input + input{ flex:0 0 100px; }
+
 .tnv-parc .tnv-ab:disabled{ opacity:.5; }
 .tnv-parc .tnv-cost-msg{ margin-bottom:8px; }

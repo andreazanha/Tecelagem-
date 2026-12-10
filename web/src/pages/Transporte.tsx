@@ -142,7 +142,7 @@ export function Transporte() {
                   return (
                     <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (marc ? " open" : "")} onClick={() => toggle(c.pedido_id)} style={{ cursor: "pointer" }}>
                       <td onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (marc ? " on" : "")} onClick={() => toggle(c.pedido_id)} /></td>
-                      <td><b className="tnv-num">{opCodigo(c)}</b>{t.label !== "—" && <div style={{ fontSize: 11, color: "var(--muted)" }}>{t.label}</div>}</td>
+                      <td style={{ whiteSpace: "nowrap" }}><b className="tnv-num">{opCodigo(c)}</b>{t.label !== "—" && <div style={{ fontSize: 11, color: "var(--muted)" }}>{c.entrega_parcial ? "PARCIAL" : t.label}</div>}</td>
                       <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={c.cliente_nome}>{c.cliente_nome}</td>
                       <td>{cidade || "—"}</td>
                       <td className="tnv-num">{c.nf_numero || "—"}</td>

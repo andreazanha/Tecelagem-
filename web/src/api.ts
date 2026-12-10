@@ -505,6 +505,7 @@ export interface CardExpedicao {
   pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
   livro_total?: number | null; // pedido no livro de saldos: peças do pedido
   livro_chegou?: number | null; // …e quantas já estão na Expedição (inclui as enviadas em entrega parcial)
+  entrega_parcial?: boolean; // card de UMA entrega parcial (pedido_id = "pedido~E1")
   partes: string | null;
   resumos: string | null;
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
@@ -2011,7 +2012,7 @@ export const api = {
     fetch(`/api/expedicao/${pedido_id}/parcial`, { headers: authHeaders() }).then((r) => j<ExpedicaoParcial>(r)),
   autorizarParcial: (pedido_id: string, corpo: { motivo: string; volumes: string; pecas: number }) =>
     fetch(`/api/expedicao/${pedido_id}/parcial`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) })
-      .then((r) => j<{ ok?: boolean; seq: number; pecas: number }>(r)),
+      .then((r) => j<{ ok?: boolean; id: string; seq: number; pecas: number }>(r)),
   revisaoDoPedido: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/revisao-livro`, { headers: authHeaders() }).then((r) => j<RevisaoDoPedido>(r)),
   revisar: (pedido_id: string, parte: string, corpo: { linhas: { chave: string; qtd: number }[]; enviar: boolean }, reqId: string) =>

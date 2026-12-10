@@ -463,6 +463,32 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     ok(fim.status === 200 && soExp("expedido") === total && soExp("normal") === 0 && soma(N.db, P4) === base && q(N.db, "SELECT fase FROM expedicao WHERE pedido_id=?", P4)[0].fase === "fiscal", "fechou com as " + total + " e seguiu para o Fiscal (" + fim.status + " " + (fim.json.msg || "") + ")");
   }
 
+  // ETAPA 8: Fiscal e Transporte — cada entrega parcial com sua própria nota
+  console.log("\n== 15. Fiscal");
+  {
+    const lista = async (f) => ((await chamar(N.env, "GET", "/api/expedicao?fase=" + f)).json || []).filter((x) => String(x.pedido_id).startsWith(P4));
+    const fis = await lista("fiscal");
+    const e1 = fis.find((x) => x.pedido_id === P4 + "~E1"), fin = fis.find((x) => x.pedido_id === P4);
+    ok(fis.length === 2 && e1 && fin, "no Fiscal: a entrega parcial e o restante, separados (" + fis.map((x) => x.numero_erp + "=" + x.pecas).join(" | ") + ")");
+    ok(e1.pecas + fin.pecas === total && fin.pecas === 10, "peças das duas notas somam o pedido: " + e1.pecas + " + " + fin.pecas + " = " + total);
+    const cheio = q(N.db, "SELECT SUM(qtd*COALESCE(valor_unit,0)) v, SUM(CASE WHEN COALESCE(valor_unit,0)>0 THEN 0 ELSE 1 END) sem FROM pedido_itens WHERE pedido_id=?", P4)[0];
+    if (cheio.sem) ok(e1.valor_itens === null && fin.valor_itens === null, "pedido sem preço: nenhum valor é inventado");
+    else ok(e1.valor_total === null && fin.valor_total === null && Math.abs(e1.valor_itens + fin.valor_itens - cheio.v) < 0.01, "valores das duas notas somam o pedido: " + e1.valor_itens + " + " + fin.valor_itens + " = " + cheio.v);
+    ok(e1.cliente_razao === fin.cliente_razao && e1.cliente_cnpj_cad === fin.cliente_cnpj_cad, "mesmos dados do cliente nas duas");
+    const U = "/api/expedicao/" + encodeURIComponent(P4 + "~E1");
+    const antesFin = JSON.stringify(q(N.db, "SELECT * FROM expedicao WHERE pedido_id=?", P4));
+    const v = await chamar(N.env, "POST", U, { volumes: [{ tipo: "Caixa", altura: "40", largura: "50", comprimento: "60", peso: "12" }] });
+    const volta = await chamar(N.env, "POST", U, { fase: "expedicao" });
+    ok(v.status === 200 && volta.status === 409, "medidas gravadas na entrega; ela não volta para a Expedição (" + volta.status + ")");
+    const nf = await chamar(N.env, "POST", U, { nf_numero: "1111", fase: "transporte", status: "aguardando" });
+    const tr = await lista("transporte"), f2 = await lista("fiscal");
+    ok(nf.status === 200 && tr.length === 1 && tr[0].nf_numero === "1111" && f2.length === 1 && f2[0].pedido_id === P4, "NF da parcial segue sozinha para o Transporte");
+    const env1 = await chamar(N.env, "POST", U, { status: "enviado", transportadora: "teste" });
+    ok(env1.status === 200 && (await lista("transporte"))[0].transportadora === "teste" && antesFin === JSON.stringify(q(N.db, "SELECT * FROM expedicao WHERE pedido_id=?", P4)), "despacho da parcial não mexe na nota final");
+    const x = await chamar(N.env, "POST", "/api/expedicao/" + encodeURIComponent(P4 + "~E9"), { nf_numero: "1" });
+    ok(x.status === 404, "entrega inexistente é recusada");
+  }
+
   // tela antiga e congelamento
   const vel = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}`, { setor: "corte" });
   ok(vel.status === 409, "voltar/mover por tela antiga é barrado (" + vel.status + ")");

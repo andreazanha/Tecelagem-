@@ -62,4 +62,9 @@
 - Pedido no livro aparece na Expedição assim que a primeira peça chega ("Parcial · X de N").
 - Bipagem só até a quantidade que já chegou em cada linha. Pedido incompleto não segue para o Fiscal (409 `pedido_incompleto`).
 - Entrega parcial: `POST /api/expedicao/:pedido_id/parcial` — só administrador logado, com motivo; saem as peças já bipadas; tabelas `entrega_parcial` / `entrega_parcial_peca` (migração 0293). Peça que saiu não é desbipada nem sai de novo. O pedido continua na Expedição até completar; no "Expedir" final o restante vira `expedido` no livro.
-- PENDENTE: a entrega parcial ainda NÃO chega ao Fiscal (sem NF/pesos/romaneio de saída — Etapa 8); etiqueta de estoque (BT) não passa pelo limite de chegada (a trava final continua valendo); não há como desfazer uma entrega parcial autorizada.
+- PENDENTE: etiqueta de estoque (BT) não passa pelo limite de chegada (a trava final continua valendo); não há como desfazer uma entrega parcial autorizada.
+
+## Etapa 8 — Fiscal e Transporte
+- Cada entrega parcial vira um card próprio (id "pedido~E1", numero "C1003 · E1") com NF, volumes, pesos, frete e transportadora próprios, gravados em entrega_parcial. Só anda entre Fiscal e Transporte.
+- O pedido que completa depois aparece como "· final", só com as peças restantes. Valor de cada nota = soma das peças pelo preço dos itens; sem preço identificado, não mostra valor.
+- O sistema não emite NF (segue manual no Syntech).

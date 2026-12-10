@@ -294,7 +294,7 @@ export function ConferenciaBipagemModal({
           <div className="cx-fb erro">{erro}</div>
         ) : (
           <>
-            {fase === "expedicao" && <EntregaParcialBox pedidoId={pedidoId} bipados={conf?.bipados || 0} onIncompleto={setIncompleto} />}
+            {fase === "expedicao" && <EntregaParcialBox pedidoId={pedidoId} cliente={cliente || ""} codigo={codigoPedido} bipados={conf?.bipados || 0} onIncompleto={setIncompleto} />}
             {semItens ? (
               <div className="cx-fb aviso">{t.semItens}</div>
             ) : !completo ? (
