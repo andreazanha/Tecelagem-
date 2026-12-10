@@ -187,6 +187,7 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
     "SELECT 1 AS x FROM pedidos WHERE CAST(numero_erp AS TEXT)=CAST(? AS TEXT) AND COALESCE(erp_integracao,0)=1 AND COALESCE(created_at,'') >= ? LIMIT 1"
   ).bind(num, ped.criado).first().catch(() => null);
   if (existe) return false;
+  if (await env.DB.prepare("SELECT 1 AS x FROM explosao_origem WHERE origem=? AND cancelado_em IS NOT NULL AND criado_em >= ?").bind(num, ped.criado).first().catch(() => null)) return false;
   // BLINDAGEM (bug "o pedido explodido volta sozinho"): quando a venda da loja é EXPLODIDA, os
   // pedidos individuais somem e viram UMA OP consolidada cujo numero_erp é a lista juntada
   // ("34, 33"). Aí o teste exato acima não acha mais o "34", e a ponte (que vê a venda ainda
@@ -907,6 +908,13 @@ integracao.post("/aprovar-lote", async (c) => {
       ).bind(uid(), novoId, it.produto, it.ref, it.cor_grade, it.tamanho, it.qtd, Number(it.valor_unit) || 0, org?.numero_erp || null, org?.cliente_nome || null)
     );
   }
+  // Guarda cada pedido ORIGINAL como ele era (número, cliente, datas, itens), antes de juntar.
+  for (const p of peds) {
+    const original = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(p.id).first();
+    const { results: dele } = await c.env.DB.prepare("SELECT * FROM pedido_itens WHERE pedido_id=?").bind(p.id).all();
+    stmts.push(c.env.DB.prepare("INSERT OR REPLACE INTO explosao_origem (explosao_id,origem,pedido_original_id,cliente,pedido_json,itens_json) VALUES (?,?,?,?,?,?)")
+      .bind(novoId, String(p.numero_erp || "").trim(), p.id, p.cliente_nome, JSON.stringify(original), JSON.stringify(dele || [])));
+  }
   // Remove os pedidos individuais (viraram a OP consolidada).
   for (const id of ids) {
     stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
@@ -944,6 +952,8 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
   const { results: itens } = await c.env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, origem, origem_cliente FROM pedido_itens WHERE pedido_id=? ORDER BY origem, rowid"
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; origem: string | null; origem_cliente: string | null }>();
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
+    return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção pelo livro de saldos e não pode voltar para conferência." }, 409);
   // Devolve o estoque consumido (estorno exato, não dobra).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   // PEDIDO ÚNICO (não é explosão — ex.: pronta entrega/misto produzido sozinho): tira os cards e
@@ -961,6 +971,7 @@ integracao.post("/explosao/:id/desfazer", async (c) => {
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id=?").bind(id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id=?").bind(id),
     c.env.DB.prepare("DELETE FROM pedidos WHERE id=?").bind(id),
+    c.env.DB.prepare("DELETE FROM explosao_origem WHERE explosao_id=?").bind(id),
   ]);
   // 3) Recria cada pedido de ORIGEM de volta em "A conferir".
   const porOrigem = new Map<string, { cliente: string; itens: typeof itens }>();

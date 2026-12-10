@@ -45,7 +45,9 @@ export async function consumoDoPedido(env: Env, pedidoId: string): Promise<Consu
   const { results: itens } = await env.DB.prepare(
     "SELECT produto, cor_grade AS cor, tamanho, qtd FROM pedido_itens WHERE pedido_id = ?"
   ).bind(pedidoId).all<{ produto: string; cor: string | null; tamanho: string | null; qtd: number }>();
-  const out: ConsumoItem[] = [];
+  // As consultas de todos os itens vão juntas, numa só ida ao banco (antes: três idas por item).
+  const consultas: D1PreparedStatement[] = [];
+  const usos: ((r: Record<string, unknown>[], out: ConsumoItem[]) => void)[] = [];
   for (const it of itens) {
     const P = (it.produto || "").trim();
     const C = (it.cor || "").trim();
@@ -53,29 +55,35 @@ export async function consumoDoPedido(env: Env, pedidoId: string): Promise<Consu
     const N = Math.max(0, Math.trunc(Number(it.qtd) || 0));
     if (!P || !T || N <= 0) continue;
     // insumos da ficha (respeitando a cor no zíper)
-    const { results: mats } = await env.DB.prepare(
+    consultas.push(env.DB.prepare(
       `SELECT material_id, quantidade FROM modelo_materiais
         WHERE modelo_nome = ? AND tamanho = ? AND fonte = 'material' AND status = 'ativo'
           AND (cor_produto IS NULL OR cor_produto = ?)`
-    ).bind(P, T, C).all<{ material_id: string; quantidade: number | null }>();
-    for (const m of mats) {
-      const porPeca = m.quantidade == null ? 1 : Number(m.quantidade);
-      const q = porPeca * N;
-      if (q > 0) out.push({ fonte: "material", material_id: m.material_id, quantidade: q });
-    }
+    ).bind(P, T, C));
+    usos.push((r, out) => {
+      for (const m of r as { material_id: string; quantidade: number | null }[]) {
+        const porPeca = m.quantidade == null ? 1 : Number(m.quantidade);
+        const q = porPeca * N;
+        if (q > 0) out.push({ fonte: "material", material_id: m.material_id, quantidade: q });
+      }
+    });
     // fio: peso (kg) do tamanho × N, da cor do item
     if (C) {
-      const tam = await env.DB.prepare("SELECT peso FROM modelo_tamanhos WHERE modelo_nome = ? AND tamanho = ?").bind(P, T).first<{ peso: number | null }>();
-      const peso = Number(tam?.peso) || 0;
-      if (peso > 0) out.push({ fonte: "fio", material_id: C, quantidade: peso * N });
+      consultas.push(env.DB.prepare("SELECT peso FROM modelo_tamanhos WHERE modelo_nome = ? AND tamanho = ?").bind(P, T));
+      usos.push((r, out) => {
+        const peso = Number((r[0] as { peso?: number | null } | undefined)?.peso) || 0;
+        if (peso > 0) out.push({ fonte: "fio", material_id: C, quantidade: peso * N });
+      });
     }
     // etiqueta de colar: 1 por peça, se o produto tem estoque dessa combinação
     // (a existência da linha = usa etiqueta nessa cor/tamanho).
     if (C) {
-      const etq = await env.DB.prepare("SELECT 1 FROM etiqueta_estoque WHERE produto = ? AND tamanho = ? AND cor = ?").bind(P, T, C).first();
-      if (etq) out.push({ fonte: "etiqueta", material_id: etqKey(P, T, C), quantidade: N });
+      consultas.push(env.DB.prepare("SELECT 1 AS x FROM etiqueta_estoque WHERE produto = ? AND tamanho = ? AND cor = ?").bind(P, T, C));
+      usos.push((r, out) => { if (r.length) out.push({ fonte: "etiqueta", material_id: etqKey(P, T, C), quantidade: N }); });
     }
   }
+  const out: ConsumoItem[] = [];
+  if (consultas.length) (await env.DB.batch<Record<string, unknown>>(consultas)).forEach((res, i) => usos[i](res.results || [], out));
   return out;
 }
 

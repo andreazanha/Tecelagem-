@@ -8,8 +8,12 @@
 // NÃO muda regra de movimentação, recebimento, romaneio, banco, permissões nem Syntech.
 // Os dados do romaneio (nº, retorno) vêm da lista real de romaneios emitidos de costura.
 // ============================================================================
+import { BotaoRetrabalho } from "./Retrabalho";
+import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao, type EmitidoRomaneio } from "../api";
+import { CostureirasAba } from "./CostureirasAba";
 import {
   type Acao, type QuadroCfg, podeAcao,
   basePart, galgaDe, ehRep, ehConsolidada, numCompacto,
@@ -60,6 +64,7 @@ const brLong = (d?: string | null) => { if (!d) return "—"; const m = d.match(
 const ehRepOuKit = (c: CardProducao) => ehRep(c) || basePart(c.parte) === "pronta-entrega";
 
 /* Parte 1 e Parte 2 do mesmo pedido com a MESMA costureira = uma linha só (as ações valem para as duas). */
+const doLivro = (id?: string | null) => /~[RT]/.test(id || "");
 const partesDe = (c: CardProducao): CardProducao[] => (c as CardJunto).juntas || [c];
 function umaLinhaPorPedido(cards: CardProducao[]): CardProducao[] {
   const porDona = new Map<string, CardProducao[]>();
@@ -124,10 +129,19 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   useEffect(() => {
     let vivo = true;
     api.listarEmitidos({ tipo: "costura", status: "pendente" })
-      .then((l) => { if (!vivo) return; const m = new Map<string, EmitidoRomaneio>(); for (const e of Array.isArray(l) ? l : []) {
-        const ja = m.get(e.pedido_id); // pedido enviado em duas vezes tem dois romaneios: mostra os dois e o retorno mais próximo
-        m.set(e.pedido_id, !ja ? e : { ...ja, numero: [...new Set([...String(ja.numero).split(" · "), String(e.numero)])].sort().join(" · "), data_retorno: [ja.data_retorno, e.data_retorno].filter(Boolean).sort()[0] || ja.data_retorno });
-      } setRoms(m); })
+      .then((l) => { if (!vivo) return; const m = new Map<string, EmitidoRomaneio>();
+        for (const e of Array.isArray(l) ? l : []) {
+          // Um pedido pode ter vários romaneios: "pedido~R…/~T…" = envio por costureira (livro de saldos); "pedido~2" = 2º envio do Corte.
+          const ped = e.pedido_id.split("~")[0], a = m.get(ped);
+          const envio = doLivro(e.pedido_id);
+          if (!a || (envio && !doLivro(a.pedido_id))) { m.set(ped, e); continue; }
+          if (!envio && doLivro(a.pedido_id)) continue;
+          const nomes = new Set([...(a.pessoa || "").split(" + "), e.pessoa || ""].filter(Boolean));
+          const numeros = [...new Set([...String(a.numero).split(" · "), String(e.numero)])].sort().join(" · ");
+          const datas = [a.data_retorno, e.data_retorno].filter(Boolean).sort();
+          m.set(ped, { ...a, numero: envio ? a.numero : numeros, pessoa: [...nomes].join(" + "), data_retorno: datas[0] || null });
+        }
+        setRoms(m); })
       .catch(() => {});
     return () => { vivo = false; };
   }, [assinatura]);
@@ -138,7 +152,9 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const retornoDe = (c: CardProducao) => (romDe(c)?.data_retorno || "").slice(0, 10) || null;
   const ehAtrasado = (c: CardProducao) => { const r = retornoDe(c); return !!r && r < hoje; };
   const ehHoje = (c: CardProducao) => retornoDe(c) === hoje;
-  const nomeCost = (c: CardProducao) => (c.operador || "").trim() || "—";
+  const envioDe = (c: CardProducao) => doLivro(romDe(c)?.pedido_id); // saiu por envio(s) por costureira
+  const nomeCost = (c: CardProducao) => (c.operador || "").trim() || (envioDe(c) ? romDe(c)?.pessoa || "—" : "—");
+  const nomesDe = (c: CardProducao) => nomeCost(c).split(" + ");
 
   // Só o que está EM COSTURA (aguardando/fazendo). Defeito fica na Revisão.
   const naTela = umaLinhaPorPedido(cards.filter((c) => c.status === "aguardando" || c.status === "fazendo"));
@@ -146,13 +162,13 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 
   // Filtro das costureiras: cadastro (cfg.pessoas) + nomes que aparecem nos cards + "Sem costureira".
   const contagem = new Map<string, number>();
-  for (const c of daTab) contagem.set(nomeCost(c), (contagem.get(nomeCost(c)) || 0) + 1);
+  for (const c of daTab) for (const n of nomesDe(c)) contagem.set(n, (contagem.get(n) || 0) + 1);
   const nomes = new Set<string>((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean));
   for (const k of contagem.keys()) if (k !== "—") nomes.add(k);
   const costureiras: [string, number][] = [...nomes].sort((a, b) => a.localeCompare(b)).map((n) => [n, contagem.get(n) || 0]);
   if (contagem.has("—")) costureiras.push(["—", contagem.get("—") || 0]);
 
-  const daCost = sel ? daTab.filter((c) => nomeCost(c) === sel) : daTab;
+  const daCost = sel ? daTab.filter((c) => nomesDe(c).includes(sel)) : daTab;
   const kpi = {
     rom: daCost.filter((c) => !!romDe(c)).length,
     pecas: daCost.reduce((s, c) => s + (Number(c.pecas) || 0), 0),
@@ -218,6 +234,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   }
   function acoesCel(c: CardProducao) {
     const ok = podeAcao("enviar");
+    if (envioDe(c)) return <div className="tnv-acts"><span className="tnv-slot" /><button className="tnv-ab pri" title="Registrar o que voltou da costureira" onClick={(e) => { e.stopPropagation(); setJanela({ ...c, _abaCost: true } as CardProducao); }}>Retorno</button></div>;
     return <div className="tnv-acts"><span className="tnv-slot" />{ok ? <button className="tnv-ab pri" title="Costura concluída: envia para a Revisão" onClick={() => onAcao(partesDe(c), "enviar")}><Icon i={I.check} s={13} />Finalizar</button> : null}</div>;
   }
 
@@ -256,6 +273,9 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar romaneio, pedido, cliente…" /></label>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
+        <BotaoRetrabalho setor="costura" onMudou={onRecarregar} />
+        <BotaoVoltar setor="costura" onMudou={onRecarregar} />
+        <BotaoExplosao setor="costura" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
       </div>
 
@@ -346,7 +366,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         <span className="sp" />
       </div>
 
-      {janela && <JanelaPedido card={janela} rom={romDe(janela)} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
+      {janela && <JanelaPedido key={janela.pedido_id + janela.parte} card={janela} rom={romDe(janela)} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
@@ -354,8 +374,21 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
 function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: CardProducao; rom: EmitidoRomaneio | null; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
-  const abas = ["Dados Gerais", "Produtos / Itens", "Cronograma"];
+  // Pedido no livro de saldos: aba "Costureiras" para registrar o que voltou de cada romaneio.
+  // Parte 1 + Parte 2 numa linha só: cada parte no livro mostra os seus romaneios.
+  const [livroPartes, setLivroPartes] = useState<string[]>([]);
+  const chavePartes = partesDe(card).map((x) => x.parte).join("|");
+  useEffect(() => {
+    let vivo = true;
+    Promise.all(partesDe(card).map((x) => api.costuraDoPedido(x.pedido_id, x.parte).then((d) => (d.no_livro ? x.parte : "")).catch(() => "")))
+      .then((ps) => { if (vivo) setLivroPartes(ps.filter(Boolean)); });
+    return () => { vivo = false; };
+  }, [card.pedido_id, chavePartes]);
+  const noLivro = livroPartes.length > 0;
+  const abas = noLivro ? ["Dados Gerais", "Produtos / Itens", "Cronograma", "Costureiras"] : ["Dados Gerais", "Produtos / Itens", "Cronograma"];
   const [aba, setAba] = useState(0);
+  const abrirCost = useRef(!!(card as { _abaCost?: boolean })._abaCost); // aberta pelo botão Retorno
+  useEffect(() => { if (abrirCost.current && noLivro) { abrirCost.current = false; setAba(3); } }, [noLivro]);
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
   const [pos, setPos] = useState({ x: Math.max(40, (typeof window !== "undefined" ? window.innerWidth : 1280) / 2 - 420), y: 150 });
@@ -448,6 +481,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregando ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
+          {abas[aba] === "Costureiras" && livroPartes.map((p) => <CostureirasAba key={p} soRetorno pedidoId={card.pedido_id} parte={p} titulo={livroPartes.length > 1 ? (basePart(p) === "parte-2" ? "Parte 2" : "Parte 1") : undefined} podeEnviar={podeAcao("enviar") || podeAcao("finalizar")} onEnviado={onRecarregar} />)}
           {abas[aba] === "Cronograma" && (
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido)}</span><span className="t">Pedido</span></div>
@@ -461,7 +495,10 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
         <div className="tnv-win-f">
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
-          {onAcao && podeAcao("enviar") ? (<>
+          {noLivro && doLivro(rom?.pedido_id) ? (<>
+            <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
+            {aba !== 3 && <button className="tnv-b pri" onClick={() => setAba(3)}>Registrar retorno</button>}
+          </>) : onAcao && podeAcao("enviar") ? (<>
             <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
             <button className="tnv-b pri" title="Costura concluída: envia para a Revisão." onClick={() => { onAcao(partesDe(card), "enviar"); onClose(); }}><Icon i={I.check} s={14} />Finalizar</button>
           </>) : (

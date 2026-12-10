@@ -10,6 +10,9 @@
 // existentes. A lista de revisoras vem do cadastro (cfg.pessoas); nenhum nome fixo no código.
 // Cards de revisoras antigas continuam visíveis (histórico preservado), só não viram filtro.
 // ============================================================================
+import { BotaoRetrabalho } from "./Retrabalho";
+import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import {
@@ -18,6 +21,7 @@ import {
 } from "./Quadro";
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
+import { RevisaoLivroAba } from "./RevisaoLivroAba";
 import "../tecelagem-nova.css";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
@@ -117,6 +121,12 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const [filtro, setFiltro] = useState<null | "ar" | "rev" | "agu" | "urg">(null);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [janela, setJanela] = useState<CardProducao | null>(null);
+  // Pedido no livro de saldos: enviar é por peça/quantidade, na aba Revisão da janela; os demais seguem como sempre.
+  const abrirLivro = (c: CardProducao, antigo: () => void) => {
+    api.revisaoDoPedido(c.pedido_id, c.parte)
+      .then((d) => { if (d.no_livro) setJanela({ ...c, _abaRev: true } as CardProducao); else antigo(); })
+      .catch(antigo);
+  };
   const [sort, setSort] = useState<{ col: ColKey; dir: 1 | -1 }>({ col: "entrega", dir: 1 });
   const [maxi, setMaxi] = useState(false);
   const [colW, setColW] = useState<Partial<Record<ColKey, number>>>({});
@@ -219,14 +229,15 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     if (s === "def") return <span className="tnv-sit def"><Icon i={I.alert} s={12} />Voltou com defeito</span>;
     if (s === "rev") return <span className="tnv-sit prod"><Icon i={I.eye} s={12} />Revisando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
+    if (c.status === "pronto") return <span className="tnv-sit lib"><span className="tnv-dotc" />Revisado</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }
   function acoesCel(c: CardProducao) {
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
     if (s === "rev") {
-      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "defeito")}>Defeito</button>;
-      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
+      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={(e) => { e.stopPropagation(); abrirLivro(c, () => onAcao([c], "defeito")); }}>Defeito</button>;
+      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={(e) => { e.stopPropagation(); abrirLivro(c, () => onAcao([c], "enviar")); }}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
       right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
     }
@@ -275,6 +286,9 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente, OP ou explosão…" /></label>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
+        <BotaoRetrabalho setor="revisao" onMudou={onRecarregar} />
+        <BotaoVoltar setor="revisao" onMudou={onRecarregar} />
+        <BotaoExplosao setor="revisao" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
       </div>
 
@@ -366,7 +380,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         {kpi.agu > 0 && tab !== "agu" ? <span className="env">Aguardando produção: quando a Parte 1 e a Parte 2 chegam, elas se unem ao pedido.</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
+      {janela && <JanelaPedido key={janela.pedido_id + janela.parte} card={janela} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
@@ -374,8 +388,16 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
 function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProducao; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
-  const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Cronograma"];
+  const [noLivro, setNoLivro] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    api.revisaoDoPedido(card.pedido_id, card.parte).then((d) => { if (vivo) setNoLivro(!!d.no_livro); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [card.pedido_id, card.parte]);
+  const abas = [...(expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Cronograma"]), ...(noLivro ? ["Revisão"] : [])];
   const [aba, setAba] = useState(0);
+  const abrirRev = useRef(!!(card as { _abaRev?: boolean })._abaRev); // aberta pelo botão Enviar de pedido no livro
+  useEffect(() => { if (abrirRev.current && noLivro) { abrirRev.current = false; setAba(abas.indexOf("Revisão")); } }, [noLivro]);
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
   const [pos, setPos] = useState({ x: Math.max(40, (typeof window !== "undefined" ? window.innerWidth : 1280) / 2 - 420), y: 150 });
@@ -474,6 +496,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregando ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
+          {abas[aba] === "Revisão" && <RevisaoLivroAba pedidoId={card.pedido_id} parte={card.parte} onFeito={onRecarregar} onRevisar={onAcao && podeAcao("fazer") ? () => agir("fazer") : undefined} />}
           {abas[aba] === "Cronograma" && (
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido)}</span><span className="t">Pedido</span></div>
@@ -487,8 +510,9 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
-          {onAcao && sit === "rev" && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
+          {onAcao && !noLivro && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
+          {noLivro && abas[aba] !== "Revisão" && <button className="tnv-b pri" onClick={() => setAba(abas.indexOf("Revisão"))}>Revisar peças</button>}
+          {onAcao && !noLivro && sit === "rev" && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
           {onAcao && sit !== "rev" && podeAcao("fazer") && <button className="tnv-b pri" title="Começar a revisar." onClick={() => agir("fazer")}><Icon i={I.play} s={13} />Revisar</button>}
         </div>
         <span className="tnv-win-rez" onMouseDown={(e) => { e.preventDefault(); rez.current = { x: e.clientX, y: e.clientY, w: size.w, h: size.h }; }} />

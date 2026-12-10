@@ -15,12 +15,19 @@ export function chaveLinha(cor: string, modelo: string, tipo: string, tamanho: s
 export const ehRotuloDeLinha = (rotulo: string) => rotulo.includes(SEP);
 export const corDoRotulo = (rotulo: string) => rotulo.split(SEP)[0];
 
+// Explosão: a chave leva o pedido original no fim ("…¦@1001").
+const MARCA = SEP + "@";
+export const comOrigem = (chave: string, origem: string) => (origem ? chave + MARCA + limpa(origem) : chave);
+export const baseDaChave = (chave: string) => chave.split(MARCA)[0];
+export const origemDaChave = (chave: string) => chave.split(MARCA)[1] || "";
+
 // "AREIA · Almofada 50X50" (para telas e mensagens).
 export function nomeDoRotulo(rotulo: string): string {
   if (!ehRotuloDeLinha(rotulo)) return rotulo;
   const [cor, , tipo, tamanho, tassel] = rotulo.split(SEP);
+  const origem = origemDaChave(rotulo);
   const peca = [tipo, tamanho].filter(Boolean).join(" ");
-  return [cor, peca].filter(Boolean).join(" · ") + (tassel === "1" ? " com tassel" : "");
+  return [cor, peca].filter(Boolean).join(" · ") + (tassel === "1" ? " com tassel" : "") + (origem ? " · ped. " + origem : "");
 }
 
 // Chave da linha a que um item cru do pedido pertence (mesma classificação da tela).

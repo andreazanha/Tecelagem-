@@ -6,6 +6,9 @@ import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal
 import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
+import { BotaoRetrabalho } from "../components/Retrabalho";
+import { BotaoVoltar } from "../components/VoltarEtapa";
+import { BotaoExplosao } from "../components/PedidosExplosao";
 import "../tecelagem-nova.css";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
@@ -78,6 +81,9 @@ export function Expedicao() {
 
         <div className="tnv-tools">
           <label className="tnv-search"><Ic d={D.search} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, código pai ou cliente…" /></label>
+          <BotaoRetrabalho setor="expedicao" onMudou={recarregar} />
+          <BotaoVoltar setor="expedicao" onMudou={recarregar} />
+          <BotaoExplosao setor="expedicao" onMudou={recarregar} />
           <button className="tnv-tbtn ic" onClick={recarregar} title="Atualizar"><Ic d={D.refresh} s={15} />Atualizar</button>
           <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Ic d={D.max} s={15} />Maximizar</button>
         </div>
@@ -111,11 +117,13 @@ export function Expedicao() {
                       <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
                       <td className="r"><span className="tnv-num" title={c.pecas_fisicas ? `${c.pecas_fisicas} peças físicas (kits abertos) · ${c.pecas || 0} itens do pedido` : undefined}>{c.pecas_fisicas || c.pecas || 0}</span>{c.pecas_fisicas && c.pecas_fisicas !== (c.pecas || 0) ? <span className="muted" style={{ display: "block", fontSize: 11 }}>{c.pecas || 0} itens</span> : null}</td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
-                      <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>
+                      <td>{c.livro_total && (c.livro_chegou || 0) < c.livro_total
+                        ? <span className="tnv-sit wait"><span className="tnv-dotc" />Parcial · {c.livro_chegou || 0} de {c.livro_total}</span>
+                        : <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span>}</td>
                       <td>
                         <div className="tnv-acts">
                           <span className="tnv-slot" />
-                          {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />Conferir e expedir</button>}
+                          {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />{c.livro_total && (c.livro_chegou || 0) < c.livro_total ? "Conferir" : "Conferir e expedir"}</button>}
                         </div>
                       </td>
                     </tr>

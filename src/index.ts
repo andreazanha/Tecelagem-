@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { homologacao, ehHomologacao } from "./homologacao";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
 import { trocarItem } from "./routes/trocar-item";
@@ -7,6 +8,10 @@ import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, oper
 import { acesso } from "./routes/acesso";
 import { guardaDeAcesso, anotarOperacao } from "./acesso-guard";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
+import { retrabalho } from "./routes/retrabalho";
+import { voltar } from "./routes/voltar";
+import { explosao } from "./routes/explosao";
+import { estoquePedido } from "./routes/estoque-pedido";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
 import { visibilidade } from "./routes/visibilidade";
@@ -85,6 +90,15 @@ export interface Env {
 }
 
 const app = new Hono<{ Bindings: Env }>();
+// Trava da própria base (pedido no livro de saldos): qualquer rotina que tente mexer por fora recebe um aviso claro.
+app.onError((e, c) => {
+  if (String(e?.message || e).includes("no_livro_de_saldos")) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido está na produção pelo livro de saldos. Essa alteração não é permitida por aqui." }, 409);
+  console.error(e);
+  return c.text("Internal Server Error", 500);
+});
+
+// HOMOLOGAÇÃO: primeiro de todos, para envolver a resposta final. Na produção não faz nada.
+app.use("*", homologacao);
 
 // CORS: só as origens da própria Big Tricot (antes liberava QUALQUER site — "*").
 // Pedido de servidor (ponte/placar) não manda Origin, então não é afetado.
@@ -224,6 +238,10 @@ app.route("/api/acessos-loja", acessosLoja);
 app.route("/api/visibilidade", visibilidade);
 app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
+app.route("/api/retrabalho", retrabalho); // defeito, retrabalho e perda (pedidos no livro de saldos)
+app.route("/api/voltar", voltar); // desfazer um envio de setor (pedidos no livro de saldos)
+app.route("/api/estoque-pedido", estoquePedido); // devolução conferida e defeito de peça de estoque
+app.route("/api/explosao", explosao); // cada pedido original de dentro da explosão
 app.route("/api/romaneios", romaneios);
 app.route("/api/dashboard", dashboard);
 app.route("/api/push", push);
@@ -311,7 +329,8 @@ app.use("*", async (c, next) => {
 // que alimenta pedidos./vendas./sistema.). Páginas públicas (vitrine, cadastrar-loja) e
 // a API ficam de fora.
 app.use("*", async (c, next) => {
-  if (c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
+  // Na homologação nunca desvia para os endereços da produção.
+  if (!ehHomologacao(c.env) && c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document") {
     const url = new URL(c.req.url);
     const p = url.pathname;
     if (p === "/api/integracao/loja") {

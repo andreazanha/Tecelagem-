@@ -337,7 +337,15 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
             {texto && <BlocoTransportadora texto={texto} />}
           </div>
           <div className="tnv-win-f">
-            {souMaster() && (
+            {card.entrega_parcial && !!getUser()?.admin && (
+              <button className="tnv-b sec" onClick={async () => {
+                const motivo = await dialog.perguntar("Motivo do cancelamento (as peças voltam para a Expedição)");
+                if (!motivo?.trim()) return;
+                try { await api.cancelarParcial(card.pedido_real!, card.seq!, motivo.trim()); onClose(); location.reload(); }
+                catch (e) { dialog.erro("Não foi possível cancelar.", (e as Error).message); }
+              }}>Cancelar entrega</button>
+            )}
+            {souMaster() && !card.entrega_parcial && (
               <div className="fx-menuwrap" onMouseDown={(e) => e.stopPropagation()}>
                 <button className="tnv-b sec" onClick={() => setMenu((v) => !v)} title="Ações restritas (só master)">Mais ações</button>
                 {menu && (

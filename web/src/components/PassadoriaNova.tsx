@@ -15,6 +15,9 @@
 // • Modo DEMONSTRAÇÃO (demo.ts): quando ligado, usa simulação local (dados fictícios)
 //   — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
+import { BotaoRetrabalho } from "./Retrabalho";
+import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
@@ -367,6 +370,9 @@ export function PainelPassadoriaNova({ cards: propCards, onAcao, onPrioridade, o
           )}
         </div>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
+        <BotaoRetrabalho setor="passadoria" onMudou={onRecarregar} />
+        <BotaoVoltar setor="passadoria" onMudou={onRecarregar} />
+        <BotaoExplosao setor="passadoria" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
         {demo && <span className="tnv-demo">● demonstração</span>}
       </div>

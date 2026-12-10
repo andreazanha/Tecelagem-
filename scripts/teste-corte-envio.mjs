@@ -247,5 +247,13 @@ console.log("\n13) Costureira devolve ao Corte: reenviar não cria pagamento em 
 }
 
 rmSync(dir, { recursive: true, force: true });
+// Produção parcial: pedido no livro de saldos não passa pelo romaneio do pedido inteiro (pagaria duas vezes).
+{
+  const c = await cenario();
+  c.db.exec("INSERT INTO saldo_producao (pedido_id,parte,chave,setor,situacao,qtd) VALUES ('P','parte-1','x','corte','normal',1)");
+  const r = await c.chamar("POST", "/romaneios/P", { prestador: "Ana" });
+  ok(r.s === 409 && r.j.error === "use_romaneio_por_costureira" && !c.roms().length, "pedido no livro de saldos: romaneio do pedido inteiro recusado", r);
+}
+
 console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

@@ -43,6 +43,7 @@ limpeza.post("/apagar", async (c) => {
   for (const id of ids) {
     const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Record<string, unknown>>();
     if (!ped) continue;
+    if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null)) continue; // no livro de saldos: não se apaga
     const copias: [string, unknown][] = [["pedidos", ped]];
     const lidas = await c.env.DB.batch<Record<string, unknown>>(FILHAS.map((t) => c.env.DB.prepare(`SELECT * FROM ${t} WHERE pedido_id=?`).bind(id)));
     lidas.forEach((r, i) => (r.results || []).forEach((x) => copias.push([FILHAS[i], x])));

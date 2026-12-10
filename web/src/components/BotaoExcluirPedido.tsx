@@ -15,7 +15,7 @@ export async function excluirPedidoConfirmando(card: CardProducao, onFeito: () =
     const expl = ehConsolidada(card) || !!card.op;
     const ok = await dialog.confirmar({
       titulo: `Excluir o pedido ${cod}?`,
-      texto: `${card.cliente_nome || ""}. ${expl ? "É uma explosão: isso apaga o PEDIDO INTEIRO (todas as partes e todos os pedidos juntados). " : "Isso remove o pedido e seus cards da produção. "}O estoque que ele consumiu volta e os romaneios dele são removidos. Não dá para desfazer.`,
+      texto: `${card.cliente_nome || ""}. ${expl ? "É uma explosão: isso apaga o PEDIDO INTEIRO (todas as partes e todos os pedidos juntados). " : "Isso remove o pedido e seus cards da produção. "}O estoque que ele consumiu volta e os romaneios dele são removidos. Se ele já está na produção pelo livro de saldos, fica guardado como cancelado e os romaneios continuam. Não dá para desfazer.`,
       okLabel: "Excluir pedido",
       perigo: true,
     });

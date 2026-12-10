@@ -1,5 +1,6 @@
 // Telas do módulo de ROMANEIOS no padrão visual dos setores (tabela compacta, indicadores, janelas internas).
 // SÓ aparência: toda a lógica (cálculos, PDFs, QR, vias, retornos, pagamentos, descontos) é a mesma de antes.
+import { getUser } from "../auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Tassel, type Prestador, type Costura, type EmitidoRomaneio, type PagamentoData, type PagamentoCostureira } from "../api";
 import { historico } from "../historico";
@@ -412,7 +413,21 @@ export function RelatoriosPagamento() {
   const kRet = gs.reduce((s, g) => s + (Number(g.totalValor) || 0), 0);
   const kPend = gs.reduce((s, g) => s + (Number(g.pendenteValor) || 0), 0);
   const kDesc = gs.reduce((s, g) => s + (Number(g.descontosValor) || 0), 0);
-  const kLiq = gs.reduce((s, g) => s + (Number(g.liquido ?? g.totalValor) || 0), 0);
+  const kPago = gs.reduce((s, g) => s + (Number(g.pagoValor) || 0), 0);
+  const kLiq = gs.reduce((s, g) => s + (Number(g.faltaPagar ?? g.liquido ?? g.totalValor) || 0), 0);
+  const admin = !!getUser()?.admin;
+  const PAGTO: Record<string, string> = { pago: "Pago", pendente: "A pagar", sem_informacao: "Sem informação" };
+  async function marcar(ids: string[], quem: string, valor: number) {
+    if (!(await dialog.confirmar({ titulo: "Registrar como pago?", texto: `${ids.length} romaneio(s) de ${quem}, ${brl(valor)}. O sistema só registra: não faz nenhum pagamento.` }))) return;
+    try { await api.marcarPagos(tipo, ids); } catch (e) { erro(e, "Não consegui registrar o pagamento."); }
+    recarregar();
+  }
+  async function desfazerPago(id: string) {
+    const motivo = await dialog.perguntar("Por que desfazer este registro de pagamento?");
+    if (!motivo?.trim()) return;
+    try { await api.desfazerPagamento(id, motivo.trim()); } catch (e) { erro(e, "Não consegui desfazer."); }
+    recarregar();
+  }
 
   return (
     <>
@@ -434,7 +449,8 @@ export function RelatoriosPagamento() {
         <div className="tnv-ki static"><span className="kn">{brl(kRet)}</span><span className="kl">Serviços retornados</span></div>
         <div className="tnv-ki static"><span className="kn orange">{brl(kPend)}</span><span className="kl">Valor pendente</span></div>
         <div className="tnv-ki static"><span className="kn">{brl(kDesc)}</span><span className="kl">Descontos</span></div>
-        <div className="tnv-ki static"><span className="kn teal">{brl(kLiq)}</span><span className="kl">Líquido a pagar</span></div>
+        <div className="tnv-ki static"><span className="kn teal">{brl(kLiq)}</span><span className="kl">Falta pagar</span></div>
+        <div className="tnv-ki static"><span className="kn">{brl(kPago)}</span><span className="kl">Marcado como pago</span></div>
       </div>
 
       <div className="tnv-tblbox">
@@ -451,12 +467,16 @@ export function RelatoriosPagamento() {
                   <span className="rs">
                     a pagar: <b>{g.totalPecas} {tipo === "tassel" ? "tasseis" : "pç"}</b> · <b>{brl(g.totalValor)}</b>
                     {g.pendentes ? <span className="pn"> · {g.pendentes} pendente(s) {brl(g.pendenteValor || 0)} (não conta)</span> : null}
+                    {g.pagoValor ? <span> · pago {brl(g.pagoValor)} · falta <b>{brl(g.faltaPagar || 0)}</b></span> : null}
                   </span>
+                  {admin && g.romaneios.some((r) => r.retornou && r.pagamento !== "pago") && (
+                    <button className="ds-btn ds-sm ds-out" onClick={() => { const l = g.romaneios.filter((r) => r.retornou && r.pagamento !== "pago"); marcar(l.map((r) => r.pedido_id), g.costureira, l.reduce((a, r) => a + (r.total_valor || 0), 0)); }}>Marcar liberados como pagos</button>
+                  )}
                   <button className="ds-btn ds-sm ds-out" title="Recibo de pagamento com QR Code Pix" onClick={() => abrirPdf(api.reciboPagamentoUrl(mes, tipo, g.costureira), "recibo-" + g.costureira + ".pdf").catch((e) => erro(e, "Não consegui abrir o recibo."))}><Ic d={D.receipt} s={14} />Recibo (Pix)</button>
                 </div>
                 <table className="ds-rt rmt2">
                   <thead>
-                    <tr><th>Romaneio / Pedido</th><th>Saída</th><th>Retorno previsto</th><th>Situação</th><th className="n">{tipo === "tassel" ? "Tasseis" : "Peças"}</th><th className="n">Valor</th></tr>
+                    <tr><th>Romaneio / Pedido</th><th>Saída</th><th>Retorno previsto</th><th>Serviço</th><th>Pagamento</th><th className="n">{tipo === "tassel" ? "Tasseis" : "Peças"}</th><th className="n">Valor</th></tr>
                   </thead>
                   <tbody>
                     {g.romaneios.map((r) => (
@@ -464,13 +484,18 @@ export function RelatoriosPagamento() {
                         <td className="b">Nº {r.numero}</td>
                         <td>{br(r.data_saida)}</td>
                         <td>{br(r.data_retorno)}</td>
-                        <td>{r.retornou ? <span className="rm-sit ok">Liberado</span> : <span className="rm-sit pend">Pendente</span>}</td>
+                        <td>{r.retornou ? <span className="rm-sit ok">Realizado</span> : <span className="rm-sit pend">Pendente</span>}</td>
+                        <td>
+                          <span className={"rm-sit " + (r.pagamento === "pago" ? "ok" : "pend")} title={r.pago_por ? `Registrado por ${r.pago_por}` : undefined}>{PAGTO[r.pagamento || "sem_informacao"]}</span>
+                          {r.ajustado ? <span className="rm-hint"> · com desconto</span> : null}
+                          {admin && r.pagamento === "pago" && r.pagamento_id ? <button className="tnv-rt-lk" style={{ marginLeft: 8 }} onClick={() => desfazerPago(r.pagamento_id!)}>Desfazer</button> : null}
+                        </td>
                         <td className="n">{r.total_pecas}</td>
                         <td className="n b">{brl(r.total_valor)}</td>
                       </tr>
                     ))}
                     <tr className="ds-tot">
-                      <td colSpan={4}>{(g.descontosValor || 0) > 0 ? "Subtotal (liberados)" : "Total a pagar"}</td>
+                      <td colSpan={5}>{(g.descontosValor || 0) > 0 ? "Subtotal (liberados)" : "Total a pagar"}</td>
                       <td className="n">{g.totalPecas} {tipo === "tassel" ? "tasseis" : "pç"}</td>
                       <td className="n">{brl(g.totalValor)}</td>
                     </tr>
@@ -545,7 +570,7 @@ function DescontosGrupo({ g, mes, tipo, onMudar }: { g: PagamentoCostureira; mes
       <div className="rm-desc-f">
         <button className="ds-btn ds-sm ds-sec" onClick={() => setAbrir(true)}><Ic d={D.plus} s={13} />Lançar desconto</button>
         <span className="sp" />
-        <span className="liq">Líquido a pagar: <b>{brl(g.liquido ?? g.totalValor)}</b>
+        <span className="liq">{g.pagoValor ? "Falta pagar" : "Líquido a pagar"}: <b>{brl(g.faltaPagar ?? g.liquido ?? g.totalValor)}</b>
           {(g.descontosValor || 0) > 0 && <span className="mut"> (bruto {brl(g.totalValor)} − {brl(g.descontosValor || 0)})</span>}
         </span>
       </div>

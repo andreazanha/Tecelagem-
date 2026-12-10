@@ -3,9 +3,8 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
-import { chaveLinha } from "../parcial-linha";
 import { conferirSaldos, parcialV2Ativo, type LinhaOriginal } from "../saldo-producao";
-import { blocosDaParte } from "./producao";
+import { linhasDaParte } from "../linhas-pedido";
 
 export const saldos = new Hono<{ Bindings: Env }>();
 
@@ -48,8 +47,7 @@ saldos.get("/:pedido_id/conferencia", async (c) => {
   const { results: partes } = await c.env.DB.prepare("SELECT DISTINCT parte FROM producao WHERE pedido_id=?").bind(id).all<{ parte: string }>();
   const originais: LinhaOriginal[] = [];
   for (const { parte } of partes || []) {
-    const blocos = await blocosDaParte(c.env, id, parte, info);
-    for (const bl of blocos) for (const s of bl.sizes) originais.push({ parte, chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), qtd: Number(s.qtd) || 0 });
+    for (const l of await linhasDaParte(c.env, id, parte, info)) originais.push({ parte, chave: l.chave, qtd: l.qtd });
   }
   return c.json(await conferirSaldos(c.env, id, originais, c.req.query("registrar") === "1"));
 });

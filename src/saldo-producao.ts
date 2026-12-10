@@ -21,7 +21,7 @@ export type MovResultado =
   | { ok: true; duplicado: boolean }
   | { ok: false; erro: "qtd_invalida" | "id_invalido" | "mesmo_local" | "saldo_insuficiente" | "divergencia_aberta" | "id_reutilizado" | "falha"; msg: string };
 
-const SIT_OK = ["normal", "retrabalho", "transito", "expedido", "cancelado"];
+const SIT_OK = ["normal", "retrabalho", "transito", "expedido", "cancelado", "revisado"];
 const sit = (l: Local | null) => (l?.situacao || "normal");
 
 export async function parcialV2Ativo(env: Env): Promise<boolean> {
@@ -29,7 +29,7 @@ export async function parcialV2Ativo(env: Env): Promise<boolean> {
   return r?.valor === "1";
 }
 
-async function divergenciaAberta(env: Env, pedido_id: string, parte: string, chave: string): Promise<boolean> {
+export async function divergenciaAberta(env: Env, pedido_id: string, parte: string, chave: string): Promise<boolean> {
   return !!(await env.DB.prepare("SELECT 1 AS x FROM saldo_divergencia WHERE pedido_id=? AND parte=? AND chave=? AND resolvido_em IS NULL").bind(pedido_id, parte, chave).first());
 }
 
@@ -53,6 +53,37 @@ export async function moverSaldo(env: Env, m: MovInput): Promise<MovResultado> {
   // Linha com divergência aberta: bloqueia (não agravar o que ninguém entendeu ainda).
   if (await divergenciaAberta(env, m.pedido_id, m.parte, m.chave)) return { ok: false, erro: "divergencia_aberta", msg: "Esta peça está com divergência de saldo aberta. Resolva a conferência antes de movimentar." };
 
+  const stmts = instrucoesMover(env, { ...m, id, qtd });
+  try {
+    await env.DB.batch(stmts);
+  } catch {
+    // Saldo negativo (CHECK) ou id repetido ao mesmo tempo (outra tentativa venceu): o lote foi desfeito inteiro.
+    const venceu = await env.DB.prepare("SELECT 1 AS x FROM mov_producao WHERE id=?").bind(id).first();
+    if (venceu) return { ok: true, duplicado: true };
+    return { ok: false, erro: "saldo_insuficiente", msg: "Não há saldo suficiente nesse setor para essa movimentação." };
+  }
+  const gravou = await env.DB.prepare("SELECT 1 AS x FROM mov_producao WHERE id=?").bind(id).first();
+  if (!gravou) return { ok: false, erro: "saldo_insuficiente", msg: "Não há peças dessa linha nesse setor para movimentar." };
+  return { ok: true, duplicado: false };
+}
+
+// Identificador curto e estável (64 bits+ de SHA-256) para movimentações cujo "id natural" seria longo demais.
+export async function idCurto(prefixo: string, texto: string): Promise<string> {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
+  return prefixo + ":" + [...new Uint8Array(h)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// O pedido/parte JÁ ESTÁ no livro? Então a rotina antiga NUNCA mais o movimenta — nem com a chave desligada.
+// Chave desligada = CONGELAMENTO de emergência: as movimentações desses pedidos ficam bloqueadas (nada é movido pela rotina antiga,
+// que geraria divergência). Voltar ao normal = religar a chave. As movimentações já gravadas são sempre preservadas.
+export async function pedidoNoLivro(env: Env, pedido_id: string, parte: string): Promise<boolean> {
+  return !!(await env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first());
+}
+
+// Monta os COMANDOS (sem executar) de uma movimentação, para poderem entrar junto de outros numa MESMA operação atômica (batch).
+// Origem: a base recusa saldo negativo (CHECK) e o lote inteiro desfaz. Cada passo seguinte só vale se o anterior gravou (changes() > 0).
+export function instrucoesMover(env: Env, m: MovInput & { id: string; qtd: number }) {
+  const { id, qtd } = m;
   const agora = "datetime('now')";
   const stmts = [];
   if (m.de) {
@@ -71,17 +102,7 @@ export async function moverSaldo(env: Env, m: MovInput): Promise<MovResultado> {
     stmts.push(env.DB.prepare("INSERT INTO mov_producao (id,pedido_id,parte,chave,de_setor,de_situacao,para_setor,para_situacao,qtd,usuario_id,usuario,motivo,origem) VALUES (?,?,?,?,NULL,NULL,?,?,?,?,?,?,?)")
       .bind(id, m.pedido_id, m.parte, m.chave, m.para.setor, sit(m.para), qtd, m.usuario_id ?? null, m.usuario ?? null, m.motivo ?? null, m.origem ?? null));
   }
-  try {
-    await env.DB.batch(stmts);
-  } catch {
-    // Saldo negativo (CHECK) ou id repetido ao mesmo tempo (outra tentativa venceu): o lote foi desfeito inteiro.
-    const venceu = await env.DB.prepare("SELECT 1 AS x FROM mov_producao WHERE id=?").bind(id).first();
-    if (venceu) return { ok: true, duplicado: true };
-    return { ok: false, erro: "saldo_insuficiente", msg: "Não há saldo suficiente nesse setor para essa movimentação." };
-  }
-  const gravou = await env.DB.prepare("SELECT 1 AS x FROM mov_producao WHERE id=?").bind(id).first();
-  if (!gravou) return { ok: false, erro: "saldo_insuficiente", msg: "Não há peças dessa linha nesse setor para movimentar." };
-  return { ok: true, duplicado: false };
+  return stmts;
 }
 
 export interface LinhaOriginal { parte: string; chave: string; qtd: number }
@@ -92,7 +113,7 @@ export interface Conferencia { estado: "nao_migrado" | "ok" | "divergente"; linh
 // trânsito, expedido e cancelado formalmente registrado). Pedido sem nenhum saldo ainda não entrou no livro → "nao_migrado" (não é erro).
 // Com `registrar`, grava as divergências (uma aberta por linha). NUNCA corrige nada.
 export async function conferirSaldos(env: Env, pedido_id: string, originais: LinhaOriginal[], registrar = false): Promise<Conferencia> {
-  const { results } = await env.DB.prepare("SELECT parte, chave, SUM(qtd) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY parte, chave").bind(pedido_id).all<{ parte: string; chave: string; q: number }>();
+  const { results } = await env.DB.prepare("SELECT parte, chave, SUM(qtd) - COALESCE((SELECT SUM(m.qtd) FROM mov_producao m WHERE m.pedido_id=saldo_producao.pedido_id AND m.parte=saldo_producao.parte AND m.chave=saldo_producao.chave AND m.origem='pedido_alterado' AND m.para_situacao='cancelado'),0) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY parte, chave").bind(pedido_id).all<{ parte: string; chave: string; q: number }>();
   const loc = new Map<string, number>();
   for (const r of results || []) loc.set(r.parte + "\u0001" + r.chave, Number(r.q) || 0);
   if (!loc.size) return { estado: "nao_migrado", linhas: [], divergencias: [] };
