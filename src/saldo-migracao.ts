@@ -4,8 +4,8 @@
 // `executarMigracao` só roda com autorização do André; é IDEMPOTENTE (ids fixos + pedido já migrado é pulado) e REVERSÍVEL
 // (`reverterMigracao`, enquanto ninguém usou o livro). Não altera nenhuma tabela de produção existente.
 import type { Env } from "./index";
-import { blocosDaParte } from "./routes/producao";
-import { chaveLinha, localDaLinha } from "./parcial-linha";
+import { linhasDaParte } from "./linhas-pedido";
+import { localDaLinha, baseDaChave } from "./parcial-linha";
 import { moverSaldo, idCurto } from "./saldo-producao";
 
 const CADEIA = ["tecelagem", "passadoria", "corte", "costura", "revisao", "expedicao"];
@@ -35,14 +35,11 @@ export async function planejarMigracao(env: Env): Promise<Plano> {
     if (!CADEIA.includes(c.setor)) { plano.ignorados.push({ pedido_id: c.pedido_id, parte: c.parte, setor: c.setor, motivo: "fora da cadeia de produção (estoque/entregue)" }); continue; }
     if (base === "unico" || base.startsWith("pronta-entrega")) { plano.ignorados.push({ pedido_id: c.pedido_id, parte: c.parte, setor: c.setor, motivo: "pronta-entrega/estoque (Etapa 10)" }); continue; }
     if (Number(c.reposicao)) { plano.ignorados.push({ pedido_id: c.pedido_id, parte: c.parte, setor: c.setor, motivo: "reposição de estoque (Etapa 10)" }); continue; }
-    if (String(c.codigo_pai || "").trim() || String(c.numero_erp || "").includes(",") || c.parte.includes("#")) { plano.ignorados.push({ pedido_id: c.pedido_id, parte: c.parte, setor: c.setor, motivo: "explosão / pedido consolidado (Etapa 9)" }); continue; }
     const ja = await env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? AND parte=? LIMIT 1").bind(c.pedido_id, c.parte).first();
     if (ja) { plano.jaMigrados++; continue; }
     const inc = (motivo: string, detalhe: string) => plano.inconsistencias.push({ pedido_id: c.pedido_id, parte: c.parte, numero: c.numero, motivo, detalhe });
 
-    const linhas = (await blocosDaParte(env, c.pedido_id, c.parte, c))
-      .flatMap((bl) => bl.sizes.map((s) => ({ chave: chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel), cor: bl.cor, qtd: Number(s.qtd) || 0 })))
-      .filter((l) => l.qtd > 0);
+    const linhas = await linhasDaParte(env, c.pedido_id, c.parte, c);
     if (!linhas.length) { inc("sem_linhas", "O pedido não tem linhas de produto para esta parte."); continue; }
     const totalLinhas = linhas.reduce((s, l) => s + l.qtd, 0);
 
@@ -57,7 +54,7 @@ export async function planejarMigracao(env: Env): Promise<Plano> {
       for (const e of env_ || []) loc.set(e.rotulo, e.para_setor);
       const iM = CADEIA.indexOf(c.setor);
       for (const [cor, s] of loc) if (CADEIA.indexOf(s) <= iM) loc.set(cor, c.setor);
-      for (const l of linhas) localizadas.push({ pedido_id: c.pedido_id, parte: c.parte, chave: l.chave, setor: localDaLinha(loc, l.cor, l.chave, c.setor), qtd: l.qtd });
+      for (const l of linhas) localizadas.push({ pedido_id: c.pedido_id, parte: c.parte, chave: l.chave, setor: localDaLinha(loc, l.cor, baseDaChave(l.chave), c.setor), qtd: l.qtd });
     }
     for (const l of localizadas) porSetor.set(l.setor, (porSetor.get(l.setor) || 0) + l.qtd);
 

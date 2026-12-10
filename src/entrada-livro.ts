@@ -1,16 +1,15 @@
 // PRODUÇÃO PARCIAL — o LIVRO DE SALDOS como controle central.
 // 1) ENTRADA: pedido novo liberado pelo PCP entra no livro UMA única vez (ids fixos; repetir não duplica).
 // 2) REFLEXO: o que as telas dos setores mostram (ficha por setor / card) é sempre refeito a partir do livro.
-// Ficam FORA do livro (continuam inteiros na rotina antiga, sem controle em dobro): reposição de estoque, explosões
-// (pedidos consolidados) e a parte de pronta entrega/KIT — são as Etapas 9 e 10.
+// Explosões entram com o saldo separado por pedido original (ver linhas-pedido.ts).
+// Ficam FORA do livro: reposição de estoque e a parte de pronta entrega/KIT (continuam inteiros na rotina antiga).
 import type { Env } from "./index";
-import { blocosDaParte, instrucoesMestre } from "./routes/producao";
-import { chaveLinha } from "./parcial-linha";
+import { linhasDaParte } from "./linhas-pedido";
+import { instrucoesMestre } from "./routes/producao";
 import { parcialV2Ativo, instrucoesMover, idCurto } from "./saldo-producao";
 
 // Condição (sobre producao pr JOIN pedidos p) de quem o livro controla.
-export const SQL_PODE_ENTRAR = `pr.parte IN ('parte-unica','parte-1','parte-2') AND COALESCE(p.reposicao,0)=0
-  AND COALESCE(p.codigo_pai,'')='' AND INSTR(COALESCE(p.numero_erp,''),',')=0`;
+export const SQL_PODE_ENTRAR = `(pr.parte IN ('parte-unica','parte-1','parte-2') OR pr.parte LIKE 'parte-%#%') AND COALESCE(p.reposicao,0)=0`;
 // Card NOVO: liberado, ainda sem ninguém ter trabalhado nele e sem nenhum registro no livro.
 const SQL_NOVO = `${SQL_PODE_ENTRAR} AND COALESCE(pr.bloqueado,0)=0 AND COALESCE(pr.setor,'tecelagem')='tecelagem'
   AND COALESCE(pr.status,'aguardando')='aguardando' AND pr.iniciado_em IS NULL AND pr.finalizado_em IS NULL
@@ -21,14 +20,7 @@ const SQL_NOVO = `${SQL_PODE_ENTRAR} AND COALESCE(pr.bloqueado,0)=0 AND COALESCE
 type Card = { pedido_id: string; parte: string; numero_erp: string | null; codigo_pai: string | null };
 
 async function darEntrada(env: Env, c: Card): Promise<boolean> {
-  const somadas = new Map<string, number>();
-  for (const bl of await blocosDaParte(env, c.pedido_id, c.parte, c))
-    for (const s of bl.sizes) {
-      const q = Number(s.qtd) || 0;
-      if (q <= 0) continue;
-      const chave = chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel);
-      somadas.set(chave, (somadas.get(chave) || 0) + q);
-    }
+  const somadas = new Map((await linhasDaParte(env, c.pedido_id, c.parte, c)).map((l) => [l.chave, l.qtd]));
   if (!somadas.size) return false;
   const stmts = [];
   for (const [chave, qtd] of somadas)

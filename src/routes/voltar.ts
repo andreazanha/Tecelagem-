@@ -8,7 +8,7 @@ import { instrucoesMover, idCurto, parcialV2Ativo, divergenciaAberta } from "../
 import { instrucoesRefletir } from "../entrada-livro";
 import { garantirFichaPecas, espelharMestreNaFicha, instrucoesMestre } from "./producao";
 import { saidaDaExpedicao } from "./retrabalho";
-import { nomeDoRotulo, corDoRotulo } from "../parcial-linha";
+import { nomeDoRotulo, corDoRotulo, baseDaChave } from "../parcial-linha";
 
 export const voltar = new Hono<{ Bindings: Env }>();
 
@@ -118,11 +118,11 @@ voltar.post("/", async (c) => {
   for (const x of op) {
     stmts.push(...instrucoesMover(env, { id: "des:" + x.id, pedido_id, parte, chave: x.chave, de: { setor: x.para_setor, situacao: x.para_situacao }, para: { setor: x.de_setor, situacao: x.de_situacao }, qtd: Number(x.qtd), usuario_id: u.id, usuario: u.nome, origem: "desfeito", motivo: x.id }));
     if (x.de_setor !== x.para_setor)
-      stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,1,?,?,?,0)").bind(pedido_id, parte, x.para_setor, x.de_setor, x.qtd, x.chave, u.id, u.nome));
+      stmts.push(env.DB.prepare("INSERT INTO producao_envios (pedido_id,parte,de_setor,para_setor,pecas,parcial,rotulo,por_id,por,espera) VALUES (?,?,?,?,?,1,?,?,?,0)").bind(pedido_id, parte, x.para_setor, x.de_setor, x.qtd, baseDaChave(x.chave), u.id, u.nome));
     // saindo do Corte: o que ainda esperava para ser cortado sai da fila de espera
     if (x.para_setor === "corte") {
       stmts.push(env.DB.prepare("UPDATE producao_espera SET pecas = MAX(0, pecas - ?) WHERE pedido_id=? AND parte=? AND setor='corte'").bind(x.qtd, pedido_id, parte));
-      stmts.push(env.DB.prepare("UPDATE producao_envios SET espera=0 WHERE pedido_id=? AND parte=? AND para_setor='corte' AND rotulo IN (?,?)").bind(pedido_id, parte, x.chave, corDoRotulo(x.chave)));
+      stmts.push(env.DB.prepare("UPDATE producao_envios SET espera=0 WHERE pedido_id=? AND parte=? AND para_setor='corte' AND rotulo IN (?,?)").bind(pedido_id, parte, baseDaChave(x.chave), corDoRotulo(x.chave)));
     }
   }
   stmts.push(...extra);

@@ -1,6 +1,8 @@
 // PRODUÇÃO PARCIAL — ETAPA 7: Expedição de pedido que usa o livro de saldos.
 // Regra do André: um pedido de 200 peças só fecha com as 200. Entrega parcial só com autorização do administrador.
 import type { Env } from "./index";
+import { comOrigem } from "./parcial-linha";
+import { ehExplosao, origemDoItem } from "./linhas-pedido";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "./classificar";
 import { carregarComposicoes } from "./composicao";
 import { chaveDoItem, nomeDoRotulo } from "./parcial-linha";
@@ -13,10 +15,40 @@ async function catalogoDe(env: Env) {
 const medida = (s: unknown) => String(s ?? "").replace(/[xX]/g, "×").replace(/\./g, ",").trim().toUpperCase();
 const txt = (s: unknown) => String(s ?? "").trim().toUpperCase();
 
-export interface PecaCod { codigo: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null }
+export interface PecaCod { codigo: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; origem?: string | null }
 
 // De qual LINHA do livro é cada peça física (código). Peça que não é controlada pelo livro (ex.: kit do estoque) fica sem chave.
+// EXPLOSÃO: etiqueta gerada antes de saber o pedido original recebe a origem aqui (peças iguais são intercambiáveis:
+// o que importa é cada pedido ficar com a quantidade dele).
+export async function atribuirOrigens(env: Env, pedido_id: string): Promise<void> {
+  const ped = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  if (!ped || !ehExplosao(ped)) return;
+  const sem = (await env.DB.prepare("SELECT codigo, ref, cor, tamanho, nivel FROM peca_codigo WHERE pedido_id=? AND origem IS NULL ORDER BY seq").bind(pedido_id).all<{ codigo: string; ref: string | null; cor: string | null; tamanho: string | null; nivel: string }>()).results || [];
+  if (!sem.length) return;
+  const { results: itens } = await env.DB.prepare("SELECT ref, cor_grade, tamanho, qtd, origem FROM pedido_itens WHERE pedido_id=? ORDER BY origem, rowid").bind(pedido_id).all<{ ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number; origem: string | null }>();
+  const { results: ja } = await env.DB.prepare("SELECT ref, cor, tamanho, nivel, origem FROM peca_codigo WHERE pedido_id=? AND origem IS NOT NULL").bind(pedido_id).all<{ ref: string | null; cor: string | null; tamanho: string | null; nivel: string; origem: string }>();
+  const k = (ref: unknown, cor: unknown, tam: unknown) => [txt(ref), txt(cor), medida(tam)].join("|");
+  const cota = new Map<string, { origem: string; resta: number }[]>();
+  for (const i of itens || []) {
+    const ch = k(i.ref, i.cor_grade, i.tamanho);
+    if (!cota.has(ch)) cota.set(ch, []);
+    cota.get(ch)!.push({ origem: origemDoItem(i, ped), resta: Number(i.qtd) || 0 });
+  }
+  for (const c of ja || []) if (c.nivel === "peca") { const f = cota.get(k(c.ref, c.cor, c.tamanho))?.find((x) => x.origem === c.origem); if (f) f.resta--; }
+  const stmts: D1PreparedStatement[] = [];
+  for (const c of sem) {
+    const f = cota.get(k(c.ref, c.cor, c.tamanho))?.find((x) => x.resta > 0);
+    if (!f) continue;
+    f.resta--;
+    stmts.push(env.DB.prepare("UPDATE peca_codigo SET origem=? WHERE codigo=? AND pedido_id=?").bind(f.origem, c.codigo, pedido_id));
+  }
+  for (let i = 0; i < stmts.length; i += 90) await env.DB.batch(stmts.slice(i, i + 90));
+}
+
 export async function mapaDeChaves(env: Env, pedido_id: string): Promise<(p: PecaCod) => string> {
+  const ped = await env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(pedido_id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+  const explosao = ehExplosao(ped);
+  if (explosao) await atribuirOrigens(env, pedido_id);
   const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(pedido_id).all<ItemBase>();
   const cat = await catalogoDe(env);
   const exato = new Map<string, string>(), solto = new Map<string, string>();
@@ -26,7 +58,10 @@ export async function mapaDeChaves(env: Env, pedido_id: string): Promise<(p: Pec
     exato.set([txt(it.produto), txt(it.ref), txt(it.cor_grade), medida(it.tamanho)].join("|"), ch);
     solto.set([txt(it.ref), txt(it.cor_grade), medida(it.tamanho)].join("|"), ch);
   }
-  return (p) => exato.get([txt(p.produto), txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || solto.get([txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || "";
+  const origemGravada = new Map<string, string>();
+  if (explosao) for (const x of (await env.DB.prepare("SELECT codigo, origem FROM peca_codigo WHERE pedido_id=? AND origem IS NOT NULL").bind(pedido_id).all<{ codigo: string; origem: string }>()).results || []) origemGravada.set(x.codigo, x.origem);
+  const base = (p: PecaCod) => exato.get([txt(p.produto), txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || solto.get([txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|")) || "";
+  return (p) => { const ch = base(p); if (!ch || !explosao) return ch; return comOrigem(ch, p.origem || origemGravada.get(p.codigo) || ""); };
 }
 
 export interface ResumoExpedicao {
@@ -72,7 +107,7 @@ export async function barraBipagem(env: Env, pedido_id: string, peca: PecaCod): 
   const chave = chaveDe(peca);
   const linha = chave ? res.porChave.get(chave) : undefined;
   if (!linha) return "";
-  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL").bind(pedido_id).all<PecaCod>();
+  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, origem FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL").bind(pedido_id).all<PecaCod>();
   const ja = (results || []).filter((p) => chaveDe(p) === chave).length;
   return ja < linha.chegou ? "" : `Ainda não chegou à Expedição: ${nomeDoRotulo(chave)} tem ${linha.chegou} de ${linha.total} aqui.`;
 }
@@ -82,15 +117,16 @@ export async function barraBipagem(env: Env, pedido_id: string, peca: PecaCod): 
 export async function valorDasPecas(env: Env, pedido_id: string, entregaId: string | null): Promise<{ pecas: number; valor: number | null }> {
   const { results: pecas } = await env.DB.prepare(
     entregaId
-      ? "SELECT p.ref, p.cor, p.tamanho FROM entrega_parcial_peca e JOIN peca_codigo p ON p.codigo=e.codigo WHERE e.pedido_id=? AND e.entrega_id=?"
-      : "SELECT p.ref, p.cor, p.tamanho FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)"
-  ).bind(...(entregaId ? [pedido_id, entregaId] : [pedido_id])).all<{ ref: string | null; cor: string | null; tamanho: string | null }>();
-  const { results: itens } = await env.DB.prepare("SELECT ref, cor_grade, tamanho, valor_unit FROM pedido_itens WHERE pedido_id=?").bind(pedido_id).all<{ ref: string | null; cor_grade: string | null; tamanho: string | null; valor_unit: number | null }>();
+      ? "SELECT p.ref, p.cor, p.tamanho, p.origem FROM entrega_parcial_peca e JOIN peca_codigo p ON p.codigo=e.codigo WHERE e.pedido_id=? AND e.entrega_id=?"
+      : "SELECT p.ref, p.cor, p.tamanho, p.origem FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)"
+  ).bind(...(entregaId ? [pedido_id, entregaId] : [pedido_id])).all<{ ref: string | null; cor: string | null; tamanho: string | null; origem: string | null }>();
+  const { results: itens } = await env.DB.prepare("SELECT ref, cor_grade, tamanho, valor_unit, origem FROM pedido_itens WHERE pedido_id=?").bind(pedido_id).all<{ ref: string | null; cor_grade: string | null; tamanho: string | null; valor_unit: number | null }>();
   const preco = new Map<string, number>();
-  for (const i of itens || []) if (Number(i.valor_unit) > 0) preco.set([txt(i.ref), txt(i.cor_grade), medida(i.tamanho)].join("|"), Number(i.valor_unit));
+  for (const i of itens || []) if (Number(i.valor_unit) > 0) { const base = [txt(i.ref), txt(i.cor_grade), medida(i.tamanho)].join("|"); preco.set(base, Number(i.valor_unit)); const o = (i as { origem?: string | null }).origem; if (o) preco.set(base + "|" + o, Number(i.valor_unit)); }
   let valor: number | null = 0;
   for (const p of pecas || []) {
-    const v = preco.get([txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|"));
+    const base = [txt(p.ref), txt(p.cor), medida(p.tamanho)].join("|");
+    const v = (p.origem ? preco.get(base + "|" + p.origem) : undefined) ?? preco.get(base);
     if (v === undefined) { valor = null; break; }
     valor += v;
   }

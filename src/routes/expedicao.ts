@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { pedidosDaExplosao } from "./explosao";
 import type { Env } from "../index";
 import { exigirAlgumaFuncao } from "../permissoes";
 import { garantirCodigos } from "./pedidos";
@@ -244,7 +245,12 @@ expedicao.get("/:pedido_id/parcial", async (c) => {
   const { results: entregas } = await c.env.DB.prepare(`SELECT e.seq, e.pecas, e.volumes, e.motivo, e.autorizado_por, e.criado_em, e.cancelada_em, x.por AS cancelada_por, x.motivo AS cancelada_motivo,
       (e.cancelada_em IS NULL AND e.fase='fiscal' AND e.nf_numero IS NULL AND e.transportadora IS NULL) AS pode_cancelar
      FROM entrega_parcial e LEFT JOIN entrega_cancelamento x ON x.entrega_id=e.id WHERE e.pedido_id=? ORDER BY e.seq`).bind(pedido_id).all();
-  return c.json({ no_livro: true, ativo: await parcialV2Ativo(c.env), admin: !!u?.admin, total: r.total, chegou: r.chegou, saiu: r.saiu, bipadas_prontas: Number(prontas?.n || 0), pendentes: r.pendentes, entregas: entregas || [] });
+  let explosao = (await pedidosDaExplosao(c.env, pedido_id))?.pedidos;
+  if (explosao?.some((p) => !p.codigos && p.total > p.saiu)) {
+    await garantirCodigos(c.env, pedido_id, false); // sem as etiquetas não dá para saber o que cada pedido já bipou
+    explosao = (await pedidosDaExplosao(c.env, pedido_id))?.pedidos;
+  }
+  return c.json({ explosao, no_livro: true, ativo: await parcialV2Ativo(c.env), admin: !!u?.admin, total: r.total, chegou: r.chegou, saiu: r.saiu, bipadas_prontas: Number(prontas?.n || 0), pendentes: r.pendentes, entregas: entregas || [] });
 });
 
 // Autoriza a saída das peças JÁ BIPADAS de um pedido incompleto. Só administrador. O pedido continua na Expedição.
@@ -253,20 +259,30 @@ expedicao.post("/:pedido_id/parcial", async (c) => {
   if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode autorizar uma entrega parcial." }, 403);
   const env = c.env;
   const pedido_id = c.req.param("pedido_id");
-  const b = await c.req.json<{ motivo?: string; volumes?: string; pecas?: number }>().catch(() => ({}) as { motivo?: string; volumes?: string; pecas?: number });
-  const motivo = (b.motivo || "").trim();
+  const b = await c.req.json<{ motivo?: string; volumes?: string; pecas?: number; origem?: string }>().catch(() => ({}) as { motivo?: string; volumes?: string; pecas?: number; origem?: string });
+  // EXPLOSÃO: liberar UM pedido original que está completo, sem esperar os outros
+  const origem = (b.origem || "").trim();
+  const motivo = (b.motivo || "").trim() || (origem ? `Pedido ${origem} completo` : "");
   if (!motivo) return c.json({ error: "sem_motivo", msg: "Escreva o motivo da entrega parcial." }, 400);
   const r = await resumoExpedicao(env, pedido_id);
   if (!r) return c.json({ error: "fora_do_livro", msg: "Este pedido ainda usa a expedição antiga." }, 409);
   if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: "As movimentações deste pedido estão bloqueadas temporariamente. Fale com o PCP." }, 409);
   const atual = await env.DB.prepare("SELECT fase FROM expedicao WHERE pedido_id=?").bind(pedido_id).first<{ fase: string }>();
   if (atual?.fase !== "expedicao") return c.json({ error: "fora_da_expedicao", msg: "O pedido não está na Expedição." }, 409);
-  const { results: pecas } = await env.DB.prepare("SELECT p.codigo, p.produto, p.ref, p.cor, p.tamanho FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND p.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo) ORDER BY p.seq").bind(pedido_id).all<PecaCod>();
+  if (origem) {
+    const x = (await pedidosDaExplosao(env, pedido_id))?.pedidos.find((p) => p.origem === origem);
+    if (!x) return c.json({ error: "nao_encontrado", msg: "Esse pedido não está nesta explosão." }, 404);
+    if (!x.pronto) return c.json({ error: "nao_pronto", msg: `O pedido ${origem} ainda não está inteiro na Expedição.` }, 409);
+    if (x.bipadas < x.codigos) return c.json({ error: "falta_bipar", msg: `Faltam bipar ${x.codigos - x.bipadas} peça(s) do pedido ${origem}.` }, 409);
+  }
+  if (origem && !(await pedidosDaExplosao(env, pedido_id))!.pedidos.some((o) => o.origem !== origem && !o.cancelado && o.total > o.saiu)) return c.json({ error: "completo", msg: "É o último pedido da explosão: use Expedir." }, 409);
+  let { results: pecas } = await env.DB.prepare("SELECT p.codigo, p.produto, p.ref, p.cor, p.tamanho, p.origem FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND p.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo) ORDER BY p.seq").bind(pedido_id).all<PecaCod>();
+  if (origem) pecas = (pecas || []).filter((p) => p.origem === origem);
   if (!pecas?.length) return c.json({ error: "nada_bipado", msg: "Bipe as peças que vão sair antes de autorizar." }, 409);
   // a tela confirma a quantidade que o administrador viu
   if (Number(b.pecas) !== pecas.length) return c.json({ error: "qtd_mudou", msg: `Agora há ${pecas.length} peça(s) bipada(s) para sair. Confira e autorize de novo.` }, 409);
   const faltaBipar = await env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NULL").bind(pedido_id).first<{ n: number }>();
-  if (r.chegou >= r.total && !Number(faltaBipar?.n)) return c.json({ error: "completo", msg: "O pedido está completo: use Expedir." }, 409);
+  if (!origem && r.chegou >= r.total && !Number(faltaBipar?.n)) return c.json({ error: "completo", msg: "O pedido está completo: use Expedir." }, 409);
 
   const chaveDe = await mapaDeChaves(env, pedido_id);
   const porChave = new Map<string, number>();
@@ -274,7 +290,7 @@ expedicao.post("/:pedido_id/parcial", async (c) => {
   const seqR = await env.DB.prepare("SELECT COALESCE(MAX(seq),0)+1 AS s FROM entrega_parcial WHERE pedido_id=?").bind(pedido_id).first<{ s: number }>();
   const seq = Number(seqR?.s || 1);
   const id = pedido_id + "~E" + seq;
-  const stmts = [env.DB.prepare("INSERT INTO entrega_parcial (id,pedido_id,seq,pecas,volumes,motivo,autorizado_id,autorizado_por) VALUES (?,?,?,?,?,?,?,?)").bind(id, pedido_id, seq, pecas.length, (b.volumes || "").trim() || null, motivo, u.id, u.nome)];
+  const stmts = [env.DB.prepare("INSERT INTO entrega_parcial (id,pedido_id,seq,pecas,volumes,motivo,autorizado_id,autorizado_por,origem) VALUES (?,?,?,?,?,?,?,?,?)").bind(id, pedido_id, seq, pecas.length, (b.volumes || "").trim() || null, motivo, u.id, u.nome, origem || null)];
   // chave primária no código: a mesma peça nunca entra em duas entregas (o lote todo desfaz)
   for (const p of pecas) stmts.push(env.DB.prepare("INSERT INTO entrega_parcial_peca (codigo,entrega_id,pedido_id,chave) VALUES (?,?,?,?)").bind(p.codigo, id, pedido_id, chaveDe(p) || null));
   for (const [chave, q] of porChave) {

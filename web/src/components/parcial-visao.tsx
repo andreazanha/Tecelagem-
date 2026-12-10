@@ -26,8 +26,9 @@ export type Loc = { setor: string; pecas: number };
 // Mesmo formato da chave de src/parcial-linha.ts.
 export function nomeEnvio(rotulo: string): string {
   if (!rotulo.includes("¦")) return rotulo;
-  const [cor, , tipo, tamanho, tassel] = rotulo.split("¦");
-  return [cor, [tipo, tamanho].filter(Boolean).join(" ")].filter(Boolean).join(" · ") + (tassel === "1" ? " com tassel" : "");
+  const [cor, , tipo, tamanho, tassel, marca] = rotulo.split("¦");
+  const ped = marca?.startsWith("@") ? " · ped. " + marca.slice(1) : "";
+  return [cor, [tipo, tamanho].filter(Boolean).join(" ")].filter(Boolean).join(" · ") + (tassel === "1" ? " com tassel" : "") + ped;
 }
 
 // Relação de um setor com a visão atual (`aqui`), pra colorir:

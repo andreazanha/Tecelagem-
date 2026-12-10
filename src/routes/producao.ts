@@ -7,6 +7,7 @@ import { casarProduto } from "./produtos";
 import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
 import { necessidadeProducao } from "../loja-estoque";
 import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } from "../parcial-linha";
+import { baseDaChave } from "../parcial-linha";
 import { enviarWhatsapp } from "./atendimento";
 import { motivoValeNoSetor } from "./pausas";
 import { calcularRomaneioLote, gravarPdfRomaneioLote } from "./romaneios";
@@ -704,6 +705,7 @@ producao.post("/retirar-explosao/:pedido_id/:origem", async (c) => {
   const pedido_id = c.req.param("pedido_id");
   const origem = decodeURIComponent(c.req.param("origem"));
   if ((await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(pedido_id).first())) return c.json({ error: "no_livro_de_saldos", msg: MSG_NO_LIVRO }, 409);
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(pedido_id).first()) return c.json({ error: "no_livro_de_saldos", msg: "Esta explosão já separa cada pedido no livro de saldos: acompanhe ou cancele em Explosões." }, 409);
   const r = await retirarPedidoDaExplosao(c.env, pedido_id, origem);
   if (!r.ok) return c.json({ error: "nao_retirou", msg: r.motivo || "não foi possível retirar o pedido" }, 400);
   return c.json(r);
@@ -940,6 +942,16 @@ async function sincronizarFichaAposMover(env: Env, pedido_id: string, parte: str
 // Onde está cada COR agora. A cor fica no setor do último envio dela; se o mestre já passou
 // desse setor (o restante chegou e foi junto), ela está com o mestre. Cor sem envio = com o mestre.
 async function localDasCores(env: Env, pedido_id: string, parte: string, mestreSetor: string): Promise<Map<string, string>> {
+  // no livro de saldos, onde a linha está = o setor mais atrás que ainda tem peça dela
+  const { results: saldos } = await env.DB.prepare("SELECT chave, setor FROM saldo_producao WHERE pedido_id=? AND parte=? AND qtd>0 AND situacao IN ('normal','revisado')").bind(pedido_id, parte).all<{ chave: string; setor: string }>();
+  if (saldos?.length) {
+    const onde = new Map<string, string>();
+    for (const x of saldos) {
+      const k = baseDaChave(x.chave), antes = onde.get(k);
+      if (!antes || CHAIN_PROD.indexOf(x.setor) < CHAIN_PROD.indexOf(antes)) onde.set(k, x.setor);
+    }
+    return onde;
+  }
   const r = await env.DB.prepare(
     "SELECT rotulo, para_setor FROM producao_envios WHERE pedido_id=? AND parte=? AND rotulo IS NOT NULL ORDER BY em, id"
   ).bind(pedido_id, parte).all<{ rotulo: string; para_setor: string }>();
@@ -1241,7 +1253,7 @@ async function enviarParcialAtomico(
   if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: MSG_CONGELADO }, 409);
   if (!rotulo && !o.todas) return c.json({ error: "escolha_a_linha", msg: "Escolha a cor ou a peça que vai sair (este pedido já usa o livro de saldos)." }, 409);
   const { results: noSetor } = await env.DB.prepare("SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor=? AND situacao='normal' AND qtd>0").bind(pedido_id, parte, de).all<{ chave: string; qtd: number }>();
-  const alvo = (noSetor || []).filter((r) => o.todas ? true : ehRotuloDeLinha(rotulo as string) ? r.chave === rotulo : corDoRotulo(r.chave) === rotulo);
+  const alvo = (noSetor || []).filter((r) => o.todas ? true : ehRotuloDeLinha(rotulo as string) ? r.chave === rotulo || baseDaChave(r.chave) === rotulo : corDoRotulo(r.chave) === rotulo);
   if (!alvo.length) return c.json({ error: "linha_fora_do_setor", msg: "Essa peça não está mais neste setor. Atualize a tela." }, 409);
   const qtdTotal = alvo.reduce((s, r) => s + (Number(r.qtd) || 0), 0);
   if (!o.todas && !ehRotuloDeLinha(rotulo as string) && o.pecasCliente !== qtdTotal)
@@ -1368,7 +1380,7 @@ producao.get("/:pedido_id/:parte/costura", async (c) => {
     const { results: e } = await env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor='corte' AND espera=1 AND rotulo IS NOT NULL").bind(pedido_id, parte).all<{ rotulo: string }>();
     emEspera = new Set((e || []).map((x) => x.rotulo));
   }
-  const linhas = (noCorte || []).map((l) => ({ chave: l.chave, nome: nomeDoRotulo(l.chave), qtd: Number(l.qtd) || 0, aguardando_corte: emEspera.has(l.chave) || emEspera.has(corDoRotulo(l.chave)) }));
+  const linhas = (noCorte || []).map((l) => ({ chave: l.chave, nome: nomeDoRotulo(l.chave), qtd: Number(l.qtd) || 0, aguardando_corte: emEspera.has(baseDaChave(l.chave)) || emEspera.has(corDoRotulo(l.chave)) }));
   const { results: lotes } = await env.DB.prepare(
     `SELECT t.romaneio_id, t.costureira, t.total_pecas, t.criado_em, r.total_valor FROM costura_lote t LEFT JOIN romaneios_costura r ON r.pedido_id = t.romaneio_id
       WHERE t.status<>'cancelado' AND t.pedido_id=? AND t.parte=? ORDER BY t.criado_em, t.romaneio_id`
@@ -1646,7 +1658,7 @@ producao.post("/:pedido_id/:parte/enviar-costura", async (c) => {
     const { results: ee } = await env.DB.prepare("SELECT rotulo FROM producao_envios WHERE pedido_id=? AND parte=? AND para_setor='corte' AND espera=1 AND rotulo IS NOT NULL").bind(pedido_id, parte).all<{ rotulo: string }>();
     emEspera = new Set((ee || []).map((e) => e.rotulo));
   }
-  const ehEspera = (chave: string) => emEspera.has(chave) || emEspera.has(corDoRotulo(chave));
+  const ehEspera = (chave: string) => emEspera.has(baseDaChave(chave)) || emEspera.has(corDoRotulo(chave));
   const disp = new Map((noCorte || []).filter((r) => !ehEspera(r.chave)).map((r) => [r.chave, Number(r.qtd) || 0]));
   const pedido: { chave: string; qtd: number }[] = [];
   if (b.todas) for (const [chave, qtd] of disp) pedido.push({ chave, qtd });

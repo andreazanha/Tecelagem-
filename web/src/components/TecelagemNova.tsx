@@ -13,6 +13,7 @@
 // ============================================================================
 import { BotaoRetrabalho } from "./Retrabalho";
 import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
@@ -420,6 +421,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
         <BotaoRetrabalho setor="tecelagem" onMudou={onRecarregar} />
         <BotaoVoltar setor="tecelagem" onMudou={onRecarregar} />
+        <BotaoExplosao setor="tecelagem" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
         {demo && <span className="tnv-demo">● demonstração</span>}
       </div>

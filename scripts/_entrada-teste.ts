@@ -8,3 +8,6 @@ export { pedidos } from "../src/routes/pedidos";
 export { retrabalho } from "../src/routes/retrabalho";
 export { voltar } from "../src/routes/voltar";
 export { garantirCodigos } from "../src/routes/pedidos";
+export { integracao } from "../src/routes/integracao";
+export { explosao } from "../src/routes/explosao";
+export { saldos } from "../src/routes/saldos";

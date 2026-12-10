@@ -182,7 +182,7 @@ export function ConferenciaBipagemModal({
       const r = await api.substituirEtiqueta(pedidoId, p.codigo);
       if (!r.ok || !r.etiqueta) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui gerar a substituta." }); return; }
       const e = r.etiqueta;
-      imprimirEtiquetasKit([{ modelo: e.modelo, linha: p.tamanho, cor: e.cor, barra: e.codigo }], rolosalvo());
+      imprimirEtiquetasKit([{ modelo: e.modelo, linha: p.tamanho + (p.origem ? " · Ped. " + p.origem : ""), cor: e.cor, barra: e.codigo }], rolosalvo());
       setConf((c) => c ? { ...c, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, etiqueta: e.codigo } : x)) } : c);
       setFeedback({ tipo: "ok", msg: `Etiqueta nova ${e.codigo} gerada. Cole na peça e jogue a antiga fora.` });
     } catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao gerar a substituta." }); }
@@ -233,7 +233,7 @@ export function ConferenciaBipagemModal({
     const et = (p: PecaExpedicao) => `
       <div class="et">
         <div class="mod">${p.produto}</div>
-        <div class="lin"><b>${p.tipo} ${p.tamanho}</b></div>
+        <div class="lin"><b>${p.tipo} ${p.tamanho}${p.origem ? " · Ped. " + p.origem : ""}</b></div>
         <div class="lin">Cor: <b>${p.cor || "—"}</b>${p.ref ? ` · ${p.ref}` : ""}</div>
         <div class="cods">
           <div class="bc">${svgBarcode(p.codigo, { height: 26, width: 1.2, fontSize: 12 })}</div>

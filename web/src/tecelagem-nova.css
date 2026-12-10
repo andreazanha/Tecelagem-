@@ -755,3 +755,13 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-rt-form{ border:1px solid var(--line); border-left:3px solid var(--orange); background:var(--raised); padding:4px 11px 10px; }
 
 .tnv-rt-lk { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--ds-text-2, inherit); text-decoration: underline; font: inherit; font-size: 12px; cursor: pointer; }
+
+/* explosão: um pedido original por linha */
+.tnv-ex{ width:100%; border-collapse:collapse; font-size:12px; margin:6px 0 10px; }
+.tnv-ex th{ background:var(--ground); color:var(--muted); font-weight:700; text-align:left; padding:5px 7px; border-bottom:1px solid var(--line); }
+.tnv-ex td{ padding:5px 7px; border-bottom:1px solid var(--line); }
+.tnv-ex th.n, .tnv-ex td.n{ text-align:center; font-variant-numeric:tabular-nums; }
+.tnv-ex td.a{ text-align:right; white-space:nowrap; }
+.tnv-ex tr.canc td{ color:var(--muted); text-decoration:line-through; }
+.tnv-ex tr.ok td:first-child{ box-shadow:inset 3px 0 0 var(--ds-teal); }
+.tnv-ex-t{ font-weight:700; font-size:12.5px; margin-top:8px; }

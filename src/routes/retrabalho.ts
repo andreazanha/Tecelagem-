@@ -110,8 +110,8 @@ async function trocarCodigos(env: Env, pedido_id: string, defeito_id: string, co
     let novo = "";
     do { novo = `${pref}-${String(++n).padStart(3, "0")}`; }
     while (await env.DB.prepare("SELECT 1 AS x FROM peca_codigo WHERE codigo=?1 UNION SELECT 1 FROM defeito_peca WHERE codigo=?1").bind(novo).first());
-    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(novo, pedido_id, ++seq, p.produto, p.ref, p.cor, p.tamanho, p.tipo, p.kit, p.nivel, p.grupo));
+    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(novo, pedido_id, ++seq, p.produto, p.ref, p.cor, p.tamanho, p.tipo, p.kit, p.nivel, p.grupo, p.origem ?? null));
     stmts.push(env.DB.prepare("DELETE FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(velho, pedido_id));
     stmts.push(env.DB.prepare("UPDATE defeito_peca SET aberto=0, substituto=? WHERE defeito_id=? AND codigo=?").bind(novo, defeito_id, velho));
   }
@@ -177,7 +177,7 @@ retrabalho.post("/", async (c) => {
   if (codigos.length) {
     const chaveDe = await mapaDeChaves(env, pedido_id);
     for (const cod of codigos) {
-      const p = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho FROM peca_codigo WHERE codigo=? AND pedido_id=? AND nivel='peca'").bind(cod, pedido_id).first<PecaCod>();
+      const p = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, origem FROM peca_codigo WHERE codigo=? AND pedido_id=? AND nivel='peca'").bind(cod, pedido_id).first<PecaCod>();
       if (!p || (chaveDe(p) && chaveDe(p) !== chave)) return erro(c, 409, "codigo_errado", `O código ${cod} não é dessa peça neste pedido.`);
       if (await env.DB.prepare("SELECT 1 AS x FROM entrega_parcial_peca WHERE codigo=?").bind(cod).first()) return erro(c, 409, "codigo_enviado", `A peça ${cod} já saiu em entrega parcial.`);
       if (await env.DB.prepare("SELECT 1 AS x FROM defeito_peca WHERE codigo=? AND aberto=1").bind(cod).first()) return erro(c, 409, "codigo_em_retrabalho", `A peça ${cod} já está em retrabalho.`);
@@ -490,7 +490,7 @@ retrabalho.post("/perda-setor", async (c) => {
   if (codigos.length) {
     const chaveDe = await mapaDeChaves(env, pedido_id);
     for (const cod of codigos) {
-      const p = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho FROM peca_codigo WHERE codigo=? AND pedido_id=? AND nivel='peca'").bind(cod, pedido_id).first<PecaCod>();
+      const p = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, origem FROM peca_codigo WHERE codigo=? AND pedido_id=? AND nivel='peca'").bind(cod, pedido_id).first<PecaCod>();
       if (!p || (chaveDe(p) && chaveDe(p) !== chave)) return erro(c, 409, "codigo_errado", `O código ${cod} não é dessa peça neste pedido.`);
       if (await env.DB.prepare("SELECT 1 AS x FROM entrega_parcial_peca WHERE codigo=?").bind(cod).first()) return erro(c, 409, "codigo_enviado", `A peça ${cod} já saiu em entrega parcial.`);
       if (await env.DB.prepare("SELECT 1 AS x FROM defeito_peca WHERE codigo=? AND aberto=1").bind(cod).first()) return erro(c, 409, "codigo_em_retrabalho", `A peça ${cod} já está em retrabalho.`);
@@ -634,7 +634,7 @@ export async function saidaDaExpedicao(env: Env, pedido_id: string, chave: strin
     return { error: "ja_com_documento", msg: "Este pedido já tem nota fiscal ou despacho: a perda não pode ser registrada por aqui. Fale com o Fiscal." };
   const naExp = Number((await env.DB.prepare("SELECT COALESCE(SUM(qtd),0) AS q FROM saldo_producao WHERE pedido_id=? AND chave=? AND setor='expedicao' AND situacao='normal'").bind(pedido_id, chave).first<{ q: number }>())?.q || 0);
   const chaveDe = await mapaDeChaves(env, pedido_id);
-  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho FROM peca_codigo p WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)").bind(pedido_id).all<PecaCod>();
+  const { results } = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho, origem FROM peca_codigo p WHERE pedido_id=? AND nivel='peca' AND bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)").bind(pedido_id).all<PecaCod>();
   const bipadas = (results || []).filter((p) => chaveDe(p) === chave).map((p) => p.codigo);
   const sobram = bipadas.filter((x) => !codigos.includes(x)).length;
   if (sobram > naExp - qtd) return { error: "informe_os_codigos", msg: `Há peças dessa linha já bipadas: informe o código das ${sobram - (naExp - qtd)} peça(s) que não vão ser enviadas.` };
@@ -668,10 +668,10 @@ async function voltarCodigos(env: Env, pedido_id: string, defeito_id: string): P
   const { results } = await env.DB.prepare("SELECT codigo, substituto FROM defeito_peca WHERE defeito_id=? AND substituto IS NOT NULL").bind(defeito_id).all<{ codigo: string; substituto: string }>();
   const stmts: D1PreparedStatement[] = [];
   for (const x of results || []) {
-    const novo = await env.DB.prepare("SELECT seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, bipado_em FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(x.substituto, pedido_id).first<Record<string, string | number | null>>();
+    const novo = await env.DB.prepare("SELECT seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, bipado_em, origem FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(x.substituto, pedido_id).first<Record<string, string | number | null>>();
     if (!novo || novo.bipado_em) return { msg: `A etiqueta substituta ${x.substituto} já foi usada. O administrador precisa conferir.` };
     stmts.push(env.DB.prepare("DELETE FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(x.substituto, pedido_id));
-    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(x.codigo, pedido_id, novo.seq, novo.produto, novo.ref, novo.cor, novo.tamanho, novo.tipo, novo.kit, novo.nivel, novo.grupo));
   }
   return { stmts };

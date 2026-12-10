@@ -17,6 +17,7 @@
 // ============================================================================
 import { BotaoRetrabalho } from "./Retrabalho";
 import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
@@ -380,6 +381,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
         <BotaoRetrabalho setor="corte" onMudou={onRecarregar} />
         <BotaoVoltar setor="corte" onMudou={onRecarregar} />
+        <BotaoExplosao setor="corte" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
         {demo && <span className="tnv-demo">● demonstração</span>}
       </div>

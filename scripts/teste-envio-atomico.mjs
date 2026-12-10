@@ -13,7 +13,7 @@ if (!origem) { console.log("Informe o caminho da cópia (.db)."); process.exit(1
 const dir = mkdtempSync(join(tmpdir(), "atomico-"));
 const out = join(dir, "app.mjs");
 buildSync({ entryPoints: ["scripts/_entrada-teste.ts"], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "error", external: ["cloudflare:*"] });
-const { producao, romaneios, expedicao, pedidos, retrabalho, voltar, garantirCodigos, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
+const { producao, romaneios, expedicao, pedidos, retrabalho, voltar, garantirCodigos, integracao, explosao, saldos, planejarMigracao, executarMigracao, reverterMigracao, Hono } = await import(pathToFileURL(out).href);
 const app = new Hono();
 app.route("/api/producao", producao);
 app.route("/api/romaneios", romaneios);
@@ -21,6 +21,9 @@ app.route("/api/expedicao", expedicao);
 app.route("/api/pedidos", pedidos);
 app.route("/api/retrabalho", retrabalho);
 app.route("/api/voltar", voltar);
+app.route("/api/integracao", integracao);
+app.route("/api/explosao", explosao);
+app.route("/api/saldos", saldos);
 
 function abrir(nome) {
   const arq = join(dir, nome + ".db");
@@ -31,6 +34,7 @@ function abrir(nome) {
   db.exec(readFileSync("migrations/0293_entrega_parcial.sql", "utf8"));
   db.exec(readFileSync("migrations/0294_retrabalho.sql", "utf8"));
   db.exec(readFileSync("migrations/0295_livro_central.sql", "utf8"));
+  db.exec(readFileSync("migrations/0296_explosao.sql", "utf8"));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -713,7 +717,7 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   await liberar(N1); await quadro("tecelagem"); await Promise.all([quadro("tecelagem"), liberar(N1)]);
   ok(l1.status === 200 && entrou === totalDoador && noLivro(N1) === totalDoador && movs(N1) === nm, `liberado pelo PCP entra uma única vez (${entrou} peças, repetir não duplica)`);
   await liberar(S1); await liberar(RE); await liberar(EX);
-  ok(noLivro(S1) === totalDoador && noLivro(RE) === 0 && noLivro(EX) === 0, "pedido do Syntech entra; reposição e explosão ficam inteiras na rotina antiga");
+  ok(noLivro(S1) === totalDoador && noLivro(RE) === 0 && noLivro(EX) === totalDoador, "pedido do Syntech e explosão entram; reposição fica inteira na rotina antiga");
   db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   await liberar(PR);
   ok(noLivro(PR) === 0, "com a chave desligada ninguém entra no livro");
@@ -1080,5 +1084,175 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   }
 
 }
+// ── 24) EXPLOSÃO: vários pedidos num agrupamento, um saldo só, separado por pedido original ──
+console.log("\n== 24. Explosão no livro de saldos");
+{
+  const V = abrir("explosao"), db = V.db;
+  db.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('parcial_v2','1')").run();
+  const doador = q(db, "SELECT * FROM pedidos WHERE numero_erp='C1014'")[0];
+  const inserir = (t, o) => db.prepare(`INSERT INTO ${t} (${Object.keys(o).join(",")}) VALUES (${Object.keys(o).map(() => "?").join(",")})`).run(...Object.values(o));
+  const itensDoador = q(db, "SELECT * FROM pedido_itens WHERE pedido_id=?", doador.id);
+  const porPedido = itensDoador.reduce((s, i) => s + i.qtd, 0);
+  const nums = ["9001", "9002", "9003"];
+  for (const n of nums) {
+    inserir("pedidos", { ...doador, id: "X" + n, numero_erp: n, cliente_nome: "Cliente " + n, codigo_pai: null, reposicao: 0, status: "aguardando_explosao", erp_integracao: 1, bloqueado: 1 });
+    for (const i of itensDoador) inserir("pedido_itens", { ...i, id: n + i.id, pedido_id: "X" + n });
+  }
+  const P = (url, corpo, k) => chamar(V.env, "POST", url, corpo || {}, k ? { "x-req-id": k } : {});
+  const G = (url) => chamar(V.env, "GET", url);
+  const r0 = await P("/api/integracao/aprovar-lote", { ids: nums.map((n) => "X" + n) });
+  const E = r0.json.pedido_id;
+  const guardados = q(db, "SELECT origem, cliente, itens_json FROM explosao_origem WHERE explosao_id=? ORDER BY origem", E);
+  ok(r0.status === 200 && guardados.length === 3 && guardados.every((g) => JSON.parse(g.itens_json).length === itensDoador.length), "explosão criada e cada pedido original guardado como era (" + r0.status + " " + (r0.json.error || "") + ")");
+  const lib = await P(`/api/pedidos/${E}/liberar`);
+  const origemDe = "CASE WHEN instr(chave,'¦@')>0 THEN substr(chave, instr(chave,'¦@')+2) ELSE '' END";
+  const porOrigem = (extra = "") => Object.fromEntries(q(db, `SELECT ${origemDe} o, SUM(qtd) q FROM saldo_producao WHERE pedido_id=? ${extra} GROUP BY o ORDER BY o`, E).map((x) => [x.o, x.q]));
+  await G("/api/producao?setor=tecelagem");
+  const total = soma(db, E);
+  const po = porOrigem();
+  ok(lib.status === 200 && total > 0 && nums.every((n) => po[n] === total / 3), "entra no livro uma vez, separada por pedido (" + total + " peças: " + JSON.stringify(po) + ")");
+  await G("/api/producao?setor=tecelagem"); await G("/api/producao?setor=tecelagem");
+  ok(soma(db, E) === total, "repetir a abertura da tela não duplica saldo");
+  const partes = q(db, "SELECT parte, pecas FROM producao WHERE pedido_id=? ORDER BY parte", E);
+  ok(partes.length === 2 && partes.reduce((s, p) => s + p.pecas, 0) === total, "P1 e P2 como cards separados, soma igual ao livro (" + JSON.stringify(partes) + ")");
+  const sal = (setor, parte, sit = "normal") => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND setor=? AND situacao=?" + (parte ? " AND parte=?" : ""), ...[E, setor, sit, ...(parte ? [parte] : [])])[0].n;
+  const nP = Object.fromEntries(partes.map((p) => [p.parte, p.pecas]));
+  const U = (pt) => `/api/producao/${E}/${pt}`;
+
+  // P1 anda sozinha; envio parcial por cor na P2 leva a cor de TODOS os pedidos, mantendo o dono
+  await P(U("parte-1"), { status: "fazendo", operador: "Ana" });
+  const a1 = await P(U("parte-1"), { setor: "passadoria" }, "x1");
+  ok(a1.status === 200 && sal("passadoria", "parte-1") === nP["parte-1"] && sal("tecelagem", "parte-2") === nP["parte-2"] && sal("tecelagem", "parte-1") === 0, "P1 vai para a Passadoria e P2 continua na Tecelagem");
+  const corP2 = q(db, "SELECT chave FROM saldo_producao WHERE pedido_id=? AND parte='parte-2' AND qtd>0 ORDER BY chave", E)[0].chave.split("¦")[0];
+  const nCor = q(db, "SELECT SUM(qtd) n FROM saldo_producao WHERE pedido_id=? AND parte='parte-2' AND chave LIKE ?", E, corP2 + "¦%")[0].n;
+  await P(U("parte-2"), { status: "fazendo", operador: "Bia" });
+  const ec = await P(U("parte-2") + "/enviar-parcial", { pecas: nCor, rotulo: corP2 }, "x2");
+  const naPass = porOrigem("AND parte='parte-2' AND setor='passadoria'");
+  ok(ec.status === 200 && sal("passadoria", "parte-2") === nCor && nums.every((n) => naPass[n] === nCor / 3), `envio parcial da cor ${corP2}: ${nCor} peças, ${nCor / 3} de cada pedido (${ec.status} ${ec.json.msg || ""})`);
+
+  // todas as peças até o Corte
+  for (const pt of ["parte-1", "parte-2"]) {
+    if (sal("tecelagem", pt)) { await P(U(pt), { status: "fazendo", operador: "Bia" }); await P(U(pt), { setor: "passadoria" }, "x3" + pt); }
+    await P(U(pt), { status: "fazendo", operador: "Ana" }); await P(U(pt), { setor: "corte" }, "x4" + pt);
+    await P(U(pt), { status: "fazendo", operador: "Ana" }); await P(U(pt), { status: "pronto" });
+  }
+  ok(sal("corte") === total, "P1 e P2 inteiras no Corte (" + sal("corte") + ")");
+
+  // duas costureiras: Maria leva as linhas do 9001 da P1; Rita leva o resto da P1
+  const linhasDe = (pt, setor) => q(db, "SELECT chave, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND setor=? AND situacao='normal' AND qtd>0 ORDER BY chave", E, pt, setor);
+  const nomes = (await G(U("parte-1") + "/costura")).json;
+  const do9001 = linhasDe("parte-1", "corte").filter((l) => l.chave.endsWith("¦@9001"));
+  const m = await P(U("parte-1") + "/enviar-costura", { costureira: "Maria", linhas: do9001.map((l) => ({ chave: l.chave, qtd: l.qtd })) }, "x5");
+  const rt = await P(U("parte-1") + "/enviar-costura", { costureira: "Rita", todas: true }, "x6");
+  const rt2 = await P(U("parte-1") + "/enviar-costura", { costureira: "Rita", todas: true }, "x6");
+  const rep = await P(U("parte-2") + "/enviar-costura", { costureira: "Maria", todas: true }, "x7");
+  const roms = q(db, "SELECT pedido_id, total_valor FROM romaneios_costura WHERE pedido_id LIKE ?", E + "%");
+  ok(m.status === 200 && rt.status === 200 && rep.status === 200 && roms.length === 3 && sal("costura") === total && JSON.stringify(nomes).includes("ped. 9001"), `três romaneios em duas costureiras, com o pedido de cada linha na tela; clique repetido não cria outro (${m.status}/${rt.status}/${rt2.status}/${rep.status} ${m.json.msg || ""})`);
+  ok(roms.every((r) => Number(r.total_valor) > 0), "romaneios com valor calculado: " + roms.map((r) => r.total_valor).join(", "));
+
+  // retorno parcial, depois o resto
+  const l1 = do9001[0];
+  const v1 = await P(`/api/producao/romaneio-lote/${encodeURIComponent(m.json.romaneio_id)}/retorno`, { linhas: [{ chave: l1.chave, qtd: 1 }] }, "x8");
+  ok(v1.status === 200 && sal("revisao") === 1 && porOrigem("AND setor='revisao'")["9001"] === 1, "retorno parcial: 1 peça do 9001 na Revisão, o resto segue com Maria (" + v1.status + " " + (v1.json.msg || "") + ")");
+  for (const [r, k] of [[m, "x9"], [rt, "x10"], [rep, "x11"]]) await P(`/api/producao/romaneio-lote/${encodeURIComponent(r.json.romaneio_id)}/retorno`, { todas: true }, k);
+  ok(sal("revisao") === total && sal("costura") === 0, "tudo de volta na Revisão (" + sal("revisao") + ")");
+
+  // defeito em uma linha do 9002: só o 9002 é afetado
+  await P(`/api/pedidos/${E}/codigos`, {});
+  await garantirCodigos(V.env, E, false);
+  const rev = (await G(U("parte-1") + "/revisao-livro")).json;
+  ok(JSON.stringify(rev).includes("ped. 9001") && JSON.stringify(rev).includes("ped. 9002") && JSON.stringify(rev).includes("ped. 9003"), "Revisão separa e identifica cada pedido");
+  const ld = linhasDe("parte-1", "revisao").find((l) => l.chave.endsWith("¦@9002"));
+  const antes = porOrigem();
+  const df = await P("/api/retrabalho", { pedido_id: E, parte: "parte-1", chave: ld.chave, qtd: 1, motivo: "furo", setor_responsavel: "tecelagem", destino: "tecelagem" }, "x12");
+  const retr = porOrigem("AND situacao='retrabalho'");
+  const reposto = porOrigem();
+  ok(df.status === 200 && retr["9002"] === 1 && !retr["9001"] && !retr["9003"] && JSON.stringify(antes) === JSON.stringify(reposto), `defeito: 1 peça do 9002 em reposição; 9001 e 9003 intactos (${df.status} ${df.json.msg || ""})`);
+
+  // revisa o que está pronto: 9001 e 9003 inteiros, 9002 fica com a reposição
+  for (const pt of ["parte-1", "parte-2"]) {
+    await P(U(pt), { status: "fazendo", operador: "Ray" });
+    const l = linhasDe(pt, "revisao");
+    if (l.length) await P(U(pt) + "/revisar", { linhas: l.map((x) => ({ chave: x.chave, qtd: x.qtd })), enviar: true }, "x13" + pt);
+  }
+  const naExp = porOrigem("AND setor='expedicao' AND situacao='normal'");
+  ok(naExp["9001"] === total / 3 && naExp["9003"] === total / 3 && naExp["9002"] === total / 3 - 1, "na Expedição: " + JSON.stringify(naExp));
+
+  // etiquetas: cada código sabe de qual pedido é, sem repetir
+  await G("/api/expedicao?fase=expedicao");
+  const painel = await G(`/api/expedicao/${E}/parcial`);
+  const cods = q(db, "SELECT origem, COUNT(*) n, COUNT(DISTINCT codigo) u FROM peca_codigo WHERE pedido_id=? AND nivel='peca' AND codigo NOT IN (SELECT codigo FROM defeito_peca WHERE aberto=1) GROUP BY origem ORDER BY origem", E);
+  ok(cods.length >= 3 && cods.every((c) => c.origem && c.n === c.u) && cods.filter((c) => c.origem !== "9002").every((c) => c.n === total / 3), "códigos por pedido, sem duplicar: " + JSON.stringify(cods));
+  const conferencia = (await G(`/api/pedidos/${E}/conferencia?fase=expedicao`)).json;
+  ok((conferencia.pecas || []).length > 0 && conferencia.pecas.filter((p) => p.nivel === "peca").every((p) => p.origem), "a conferência da Expedição informa o pedido de cada etiqueta (" + (conferencia.pecas || []).length + ")");
+  const x9001 = painel.json.explosao?.find((p) => p.origem === "9001"), x9002 = painel.json.explosao?.find((p) => p.origem === "9002");
+  ok(x9001?.pronto === true && x9002?.pronto === false, "9001 completo e 9002 não (" + painel.status + ")");
+
+  // libera só o 9001
+  const semBip = await P(`/api/expedicao/${E}/parcial`, { origem: "9001", pecas: total / 3 });
+  db.prepare("UPDATE peca_codigo SET bipado_em=datetime('now'), bipado_por='teste' WHERE pedido_id=? AND origem='9001' AND nivel='peca'").run(E);
+  const nao = await P(`/api/expedicao/${E}/parcial`, { origem: "9002", pecas: 1 });
+  const lb = await P(`/api/expedicao/${E}/parcial`, { origem: "9001", pecas: total / 3 });
+  const lb2 = await P(`/api/expedicao/${E}/parcial`, { origem: "9001", pecas: total / 3 });
+  const ent = q(db, "SELECT origem, pecas FROM entrega_parcial WHERE pedido_id=?", E);
+  ok(semBip.status === 409 && nao.status === 409 && lb.status === 200 && lb2.status === 409 && ent.length === 1 && ent[0].origem === "9001" && porOrigem("AND situacao='expedido'")["9001"] === total / 3,
+    `libera só o pedido completo e bipado, uma única vez (${semBip.status}/${nao.status}/${lb.status}/${lb2.status} ${lb.json.msg || ""})`);
+  const fiscal = await G("/api/expedicao?fase=fiscal");
+  const cardE = (fiscal.json || []).find((x) => x.pedido_id === E + "~E1");
+  ok(!!cardE && cardE.pecas_fisicas === total / 3 && Number(cardE.valor_itens) > 0, "entrega do 9001 no Fiscal com as peças e o valor dele (" + cardE?.pecas_fisicas + " / " + cardE?.valor_itens + ")");
+
+  // alteração de um item do 9003 e cancelamento do 9002 não mexem nos outros
+  const itens = () => q(db, "SELECT * FROM pedido_itens WHERE pedido_id=?", E);
+  const semDono = await chamar(V.env, "PUT", "/api/pedidos/" + E, { cliente_nome: "VÁRIOS CLIENTES", itens: itens().map((i) => ({ ...i, origem: undefined })) });
+  ok(semDono.status === 409 && semDono.json.error === "sem_origem", "alterar item sem dizer de qual pedido é recusado");
+  const f9001 = JSON.stringify(q(db, "SELECT chave,setor,situacao,qtd FROM saldo_producao WHERE pedido_id=? AND chave LIKE '%@9001' AND qtd>0 ORDER BY chave,setor,situacao", E));
+  const f9003 = JSON.stringify(q(db, "SELECT chave,setor,situacao,qtd FROM saldo_producao WHERE pedido_id=? AND chave LIKE '%@9003' AND qtd>0 ORDER BY chave,setor,situacao", E));
+  const emRetr = await P(`/api/explosao/${E}/cancelar`, { origem: "9002", motivo: "cliente desistiu" });
+  const idDef = q(db, "SELECT id FROM defeito WHERE pedido_id=?", E)[0]?.id;
+  const des = await P(`/api/retrabalho/${encodeURIComponent(idDef)}/cancelar`, { motivo: "lançado por engano" });
+  ok(emRetr.status === 409 && des.status === 200 && !porOrigem("AND situacao='retrabalho'")["9002"], `não cancela com peça em retrabalho; desfeito o defeito, libera (${emRetr.status}/${des.status} ${des.json.msg || ""})`);
+  const cc = await P(`/api/explosao/${E}/cancelar`, { origem: "9002", motivo: "cliente desistiu" });
+  const cc2 = await P(`/api/explosao/${E}/cancelar`, { origem: "9002", motivo: "de novo" });
+  const igual = (o, f) => JSON.stringify(q(db, "SELECT chave,setor,situacao,qtd FROM saldo_producao WHERE pedido_id=? AND chave LIKE ? AND qtd>0 ORDER BY chave,setor,situacao", E, "%@" + o)) === f;
+  const vivos = porOrigem("AND situacao<>'cancelado'");
+  ok(cc.status === 200 && cc2.json.duplicado && !vivos["9002"] && igual("9001", f9001) && igual("9003", f9003), `cancela só o 9002 (${cc.status} ${cc.json.msg || ""}); 9001 e 9003 idênticos: ${JSON.stringify(vivos)}`);
+  ok(q(db, "SELECT cancelado_por, motivo FROM explosao_origem WHERE explosao_id=? AND origem='9002'", E)[0]?.motivo === "cliente desistiu" && itens().length === itensDoador.length * 2, "cancelamento fica no histórico e os itens dos outros continuam");
+  const ult = await P(`/api/explosao/${E}/cancelar`, { origem: "9003", motivo: "x" });
+  ok(ult.status === 409, "não cancela o último pedido que resta (" + ult.json.error + ")");
+
+  // conferência individual
+  const conf = (await G(`/api/saldos/${E}/conferencia`)).json;
+  const lista = (await G("/api/explosao")).json.itens.find((x) => x.id === E).pedidos;
+  const p1 = lista.find((p) => p.origem === "9001"), p3 = lista.find((p) => p.origem === "9003");
+  ok(p1.total === total / 3 && p1.saiu === total / 3 && p3.total === total / 3 && p3.setores.expedicao === total / 3, "conferência por pedido: 9001 saiu inteiro, 9003 inteiro na Expedição");
+  ok((conf.divergencias || []).length === 0, "conferência linha a linha sem divergência: " + JSON.stringify(conf.divergencias || conf).slice(0, 200));
+  ok(q(db, "SELECT COUNT(*) n FROM saldo_producao WHERE pedido_id LIKE 'X9%'")[0].n === 0, "não existe segundo saldo nos pedidos originais");
+}
+
+// ── 25) explosão que JÁ estava em andamento: migração ──
+console.log("\n== 25. Migrar explosão em andamento");
+{
+  const V = abrir("explmig"), db = V.db;
+  const doador = q(db, "SELECT * FROM pedidos WHERE numero_erp='C1014'")[0];
+  const inserir = (t, o) => db.prepare(`INSERT INTO ${t} (${Object.keys(o).join(",")}) VALUES (${Object.keys(o).map(() => "?").join(",")})`).run(...Object.values(o));
+  const itens = q(db, "SELECT * FROM pedido_itens WHERE pedido_id=?", doador.id);
+  inserir("pedidos", { ...doador, id: "OLD", numero_erp: "8001, 8002", codigo_pai: "777", reposicao: 0, status: "novo" });
+  for (const n of ["8001", "8002"]) for (const i of itens) inserir("pedido_itens", { ...i, id: n + i.id, pedido_id: "OLD", origem: n });
+  for (const c of q(db, "SELECT * FROM producao WHERE pedido_id=?", doador.id)) inserir("producao", { ...c, pedido_id: "OLD", pecas: c.pecas * 2, setor: "tecelagem", status: "fazendo", bloqueado: 0 });
+  db.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('parcial_v2','1')").run();
+  const antes = q(db, "SELECT parte, pecas FROM producao WHERE pedido_id='OLD' ORDER BY parte");
+  const plano = await planejarMigracao(V.env);
+  const linhas = plano.linhas.filter((l) => l.pedido_id === "OLD");
+  const por = (n) => linhas.filter((l) => l.chave.endsWith("¦@" + n)).reduce((s, l) => s + l.qtd, 0);
+  const meu = plano.inconsistencias.filter((i) => i.pedido_id === "OLD");
+  const esperado = antes.reduce((s, c) => s + c.pecas, 0) / 2;
+  ok(meu.length === 0 && por("8001") === esperado && por("8002") === esperado, `plano separa a explosão antiga por pedido (${por("8001")} + ${por("8002")}) ${JSON.stringify(meu).slice(0, 200)}`);
+  const m1 = await executarMigracao(V.env, plano, "teste"), s1 = soma(db, "OLD");
+  const plano2 = await planejarMigracao(V.env);
+  await executarMigracao(V.env, plano2, "teste");
+  ok(m1.falhas.length === 0 && s1 === esperado * 2 && soma(db, "OLD") === s1, "migração grava uma vez só; repetir não duplica (" + s1 + ")");
+  ok(JSON.stringify(antes) === JSON.stringify(q(db, "SELECT parte, pecas FROM producao WHERE pedido_id='OLD' ORDER BY parte")), "cards da fábrica não mudam com a migração");
+}
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTODOS OS TESTES PASSARAM");
 process.exit(falhas ? 1 : 0);

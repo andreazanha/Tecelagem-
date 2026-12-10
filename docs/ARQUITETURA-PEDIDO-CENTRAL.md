@@ -45,7 +45,17 @@ Análise pedida pelo André. Nada foi reestruturado.
 - **Pagamento:** "serviço" (voltou ou não) separado de "pagamento" (marcado pelo administrador). Antigos sem marcação: "sem informação".
 
 ## Ainda na rotina antiga (inteiros, sem controle em dobro)
-Reposição de estoque, explosões/pedidos consolidados (Etapa 9), pronta entrega/KIT (Etapa 10), Fiscal/Transporte (controlados pela Expedição).
+Reposição de estoque, pronta entrega/KIT (Etapa 10), Fiscal/Transporte (controlados pela Expedição).
 
 ## Ordem de ativação
 1. Aplicar as migrações. 2. Planejar e rodar a carga dos pedidos em andamento. 3. Só então ligar a chave `parcial_v2`.
+
+## Etapa 9 — Explosão no livro (migração 0296, não publicada)
+- A explosão continua sendo UM pedido consolidado (agrupamento operacional). O saldo é um só, e a chave da linha leva o pedido original ("…¦@1001"): não existe segundo saldo. Regra única em src/linhas-pedido.ts.
+- Cada pedido original é COPIADO ao explodir (tabela explosao_origem: número, cliente, datas, itens). Os registros originais continuam sendo retirados das listas, como antes (não ficam dois pedidos vivos, para não contar em dobro).
+- Tecelagem/Passadoria trabalham por cor/produto somado (o envio leva a cor de todos os pedidos); Corte, Costura, Revisão, perda, defeito e voltar etapa mostram e movem por pedido.
+- Etiquetas: cada código sabe o pedido (peca_codigo.origem) e a etiqueta da Expedição imprime "Ped. N".
+- Liberar um pedido completo: administrador, com todas as peças dele bipadas; é uma entrega parcial com o número do pedido (Fiscal próprio).
+- Cancelar um pedido de dentro: botão Explosões. Recusa se tiver peça presa (costureira, retrabalho, despachada), se tiver KIT, ou se for o único que ainda falta sair.
+- Explosões em andamento entram pela mesma migração (itens com origem); o que não fechar fica fora, na rotina antiga, para conferência manual.
+- Depois de liberada pelo PCP, a explosão não pode mais ser "desfeita" (está no livro). Antes de liberar, pode.

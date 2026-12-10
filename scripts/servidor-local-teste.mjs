@@ -22,7 +22,7 @@ buildSync({ entryPoints: [entrada], bundle: true, format: "esm", platform: "node
 const { worker, planejarMigracao, executarMigracao } = await import(pathToFileURL(out).href);
 
 const db = new DatabaseSync(arq);
-for (const m of ["0291_saldo_producao.sql", "0292_costura_lotes.sql", "0293_entrega_parcial.sql", "0294_retrabalho.sql", "0295_livro_central.sql"]) db.exec(readFileSync("migrations/" + m, "utf8"));
+for (const m of ["0291_saldo_producao.sql", "0292_costura_lotes.sql", "0293_entrega_parcial.sql", "0294_retrabalho.sql", "0295_livro_central.sql", "0296_explosao.sql"]) db.exec(readFileSync("migrations/" + m, "utf8"));
 const stmt = (sql, args = []) => ({
   bind: (...a) => stmt(sql, a),
   first: async (col) => { const r = db.prepare(sql).get(...args) ?? null; return col && r ? r[col] : r; },

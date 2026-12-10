@@ -4,9 +4,11 @@
 import type { Env } from "./index";
 import { instrucoesMover, idCurto, parcialV2Ativo, divergenciaAberta } from "./saldo-producao";
 import { instrucoesRefletir } from "./entrada-livro";
-import { chaveLinha, nomeDoRotulo, corDoRotulo } from "./parcial-linha";
-import { blocosDaParte, instrucoesMestre, garantirFichaPecas, espelharMestreNaFicha } from "./routes/producao";
+import { nomeDoRotulo, corDoRotulo } from "./parcial-linha";
+import { linhasDaParte } from "./linhas-pedido";
+import { instrucoesMestre, garantirFichaPecas, espelharMestreNaFicha } from "./routes/producao";
 import { saidaDaExpedicao } from "./routes/retrabalho";
+import { atribuirOrigens } from "./expedicao-livro";
 
 export interface ItemNovo { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; parte?: string | null; kit?: unknown; origem?: string | null }
 type Quem = { id: string; nome: string };
@@ -31,11 +33,7 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
   for (const parte of new Set([...PRINCIPAIS, ...noLivro])) {
     const m = new Map<string, number>();
     if (itens !== null) {
-      for (const bl of await blocosDaParte(env, pedido_id, parte, ped || {}, normal))
-        for (const s of bl.sizes) {
-          const q = Number(s.qtd) || 0;
-          if (q > 0) { const k = chaveLinha(bl.cor, bl.modelo, s.tipo, s.tamanho, s.tassel); m.set(k, (m.get(k) || 0) + q); }
-        }
+      for (const l of await linhasDaParte(env, pedido_id, parte, ped || {}, normal)) m.set(l.chave, l.qtd);
     }
     if (m.size && !(cards || []).some((c) => c.parte === parte))
       return nao("parte_nova", "Essa alteração criaria uma parte nova no pedido (outro tipo de peça). Faça um pedido novo só com os itens a mais.");
@@ -99,11 +97,12 @@ export async function planejarAlteracao(env: Env, pedido_id: string, itens: Item
 
 // Acerta as etiquetas/códigos das peças com a lista nova: sobra é anulada (guardada), falta ganha código novo.
 // Pedido que ainda não gerou códigos não precisa de nada (eles nascem já certos).
-export async function ajustarCodigos(env: Env, pedido_id: string, esperadas: { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo: string; nivel: string; grupo: number | null }[], quem: string, trocaId: string): Promise<void> {
-  type Cod = { codigo: string; seq: number; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo: string; nivel: string; grupo: number | null; bipado_em: string | null; separado_em: string | null; etiqueta?: string | null };
+export async function ajustarCodigos(env: Env, pedido_id: string, esperadas: { produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo: string; nivel: string; grupo: number | null; origem?: string | null }[], quem: string, trocaId: string): Promise<void> {
+  type Cod = { codigo: string; seq: number; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo: string; nivel: string; grupo: number | null; origem?: string | null; bipado_em: string | null; separado_em: string | null; etiqueta?: string | null };
+  await atribuirOrigens(env, pedido_id); // etiquetas antigas da explosão ganham o pedido antes de comparar
   const { results: atuais } = await env.DB.prepare("SELECT * FROM peca_codigo WHERE pedido_id=? ORDER BY seq").bind(pedido_id).all<Cod>();
   if (!atuais?.length) return;
-  const k = (x: { ref: string | null; cor: string | null; tamanho: string | null; tipo: string }) => [x.ref || "", x.cor || "", x.tamanho || "", x.tipo || ""].join("|").toUpperCase();
+  const k = (x: { ref: string | null; cor: string | null; tamanho: string | null; tipo: string; origem?: string | null }) => [x.ref || "", x.cor || "", x.tamanho || "", x.tipo || "", x.origem || ""].join("|").toUpperCase();
   const soltas = <T extends { nivel: string; grupo: number | null }>(l: T[]) => l.filter((x) => x.nivel === "peca" && x.grupo == null);
   const resta = new Map<string, number>();
   for (const e of soltas(esperadas)) resta.set(k(e), (resta.get(k(e)) || 0) + 1);
@@ -123,7 +122,7 @@ export async function ajustarCodigos(env: Env, pedido_id: string, esperadas: { p
     const f = resta.get(k(e)) || 0;
     if (f <= 0) continue;
     resta.set(k(e), f - 1);
-    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,0,'peca',NULL)").bind(`${pref}-${String(++n).padStart(3, "0")}`, pedido_id, ++seq, e.produto, e.ref, e.cor, e.tamanho, e.tipo));
+    stmts.push(env.DB.prepare("INSERT INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,0,'peca',NULL,?)").bind(`${pref}-${String(++n).padStart(3, "0")}`, pedido_id, ++seq, e.produto, e.ref, e.cor, e.tamanho, e.tipo, e.origem ?? null));
   }
   if (stmts.length) await env.DB.batch(stmts);
 }

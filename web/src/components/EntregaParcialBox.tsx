@@ -1,8 +1,9 @@
 // Quadro do pedido INCOMPLETO na conferência da Expedição (pedido no livro de saldos): quanto chegou, onde está o resto,
 // entregas parciais já autorizadas e o botão do administrador.
 import { useEffect, useState } from "react";
-import { api, type ExpedicaoParcial, type CardExpedicao } from "../api";
+import { api, type ExpedicaoParcial, type CardExpedicao, type PedidoDaExplosao } from "../api";
 import { MedidasModal } from "./MedidasModal";
+import { TabelaPedidos } from "./PedidosExplosao";
 import { dialog } from "../ds/dialog";
 
 const SETOR: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão" };
@@ -23,7 +24,21 @@ export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncomp
   if (!d?.no_livro) return null;
   const total = d.total || 0, chegou = d.chegou || 0, saiu = d.saiu || 0, prontas = d.bipadas_prontas || 0;
   const incompleto = chegou < total;
-  if (!incompleto && !(d.entregas || []).length) return null;
+  if (!incompleto && !(d.entregas || []).length && !d.explosao) return null;
+
+  // explosão: libera UM pedido completo, sem esperar os outros
+  async function liberar(p: PedidoDaExplosao) {
+    if (gravando) return;
+    if (!(await dialog.confirmar({ titulo: `Liberar o pedido ${p.origem}?`, texto: `${p.codigos} peça(s) de ${p.cliente} seguem para o Fiscal. Os outros pedidos continuam em produção.` }))) return;
+    setGravando(true); setMsg(null);
+    try {
+      const r = await api.autorizarParcial(pedidoId, { motivo: "", volumes: "", pecas: p.bipadas, origem: p.origem });
+      setMedidas({ pedido_id: r.id, numero_erp: `${codigo} · E${r.seq}`, cliente_nome: p.cliente, volumes: null } as unknown as CardExpedicao);
+      setMsg({ t: `Pedido ${p.origem} liberado: ${r.pecas} peça(s). Seguiu para o Fiscal.` });
+    } catch (e) {
+      setMsg({ t: (e as Error).message, erro: true });
+    } finally { setGravando(false); await carregar(); }
+  }
 
   async function cancelar(seq: number) {
     if (!motivoC.trim() || gravando) return;
@@ -59,6 +74,11 @@ export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncomp
         <span>{total} no pedido · {chegou} na Expedição · {saiu} já enviadas · {total - chegou} faltando chegar</span>
         {incompleto && d.admin && d.ativo && <button className="tnv-ab" onClick={() => setAberto((v) => !v)}>{aberto ? "Fechar" : "Entrega parcial"}</button>}
       </div>
+      {d.explosao && (
+        <TabelaPedidos pedidos={d.explosao} acao={(p) => d.admin && d.ativo && p.pronto && d.explosao!.some((o) => o.origem !== p.origem && !o.cancelado && o.total > o.saiu)
+          ? <button className="tnv-ab pri" disabled={gravando || p.bipadas < p.codigos || !p.codigos} onClick={() => liberar(p)}>{p.bipadas < p.codigos ? `Bipadas ${p.bipadas}/${p.codigos}` : "Liberar"}</button>
+          : null} />
+      )}
       {(d.entregas || []).map((e) => (
         <div key={e.seq} className="tnv-parc-e">
           Entrega {e.seq}: {e.pecas} peça(s) · autorizada por {e.autorizado_por || "—"} · {new Date(e.criado_em.replace(" ", "T") + "Z").toLocaleDateString("pt-BR")} · {e.motivo}

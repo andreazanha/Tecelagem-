@@ -38,6 +38,8 @@ import { enviarPushNovoPedido, enviarPush } from "../push-send";
 import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
 import { planejarAlteracao, ajustarCodigos } from "../alterar-livro";
+import { ehExplosao, origemDoItem } from "../linhas-pedido";
+import { atribuirOrigens } from "../expedicao-livro";
 import { ehClienteInterno } from "./funil";
 import { limparVendedor } from "./comercial";
 
@@ -553,26 +555,28 @@ async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string;
   return out;
 }
 
-type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
+type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; origem?: string | null };
 
 // Monta as unidades do pedido para a bipagem (gera uma vez, serve às duas fases):
 //  • SEPARAÇÃO bipa o que SAI DO ESTOQUE: o KIT inteiro (1 unidade) + cada AVULSA.
 //  • EXPEDIÇÃO bipa cada PEÇA física (kit explodido em peseira/almofadas + avulsas).
 // Kit → 1 'kit' (separação) + N 'peca' (expedição). Avulsa → 1 'peca' (as duas fases).
-export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverride?: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }[]) {
+export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverride?: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number; origem?: string | null }[]) {
   const ped = await env.DB.prepare(
-    "SELECT id, numero_erp, cliente_nome FROM pedidos WHERE id = ?"
-  ).bind(pedidoId).first<{ id: string; numero_erp: string | null; cliente_nome: string | null }>();
+    "SELECT id, numero_erp, cliente_nome, codigo_pai FROM pedidos WHERE id = ?"
+  ).bind(pedidoId).first<{ id: string; numero_erp: string | null; cliente_nome: string | null; codigo_pai: string | null }>();
   if (!ped) return null;
   const results = itensOverride || (await env.DB.prepare(
-    `SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit
+    `SELECT produto, ref, cor_grade AS cor, tamanho, qtd, COALESCE(kit,0) AS kit, origem
        FROM pedido_itens WHERE pedido_id = ? AND qtd > 0
-      ORDER BY COALESCE(kit,0), produto, tamanho, cor_grade`
-  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number }>()).results;
+      ORDER BY COALESCE(kit,0), produto, tamanho, cor_grade, origem`
+  ).bind(pedidoId).all<{ produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit: number; origem: string | null }>()).results;
   const unidades: Unidade[] = [];
   let kitN = 0;
   const kits = await consumoDosKits(env);
+  const explosao = ehExplosao(ped);
   for (const it of results) {
+    const origem = explosao ? origemDoItem(it, ped) : null;
     const q = Math.max(0, Math.trunc(Number(it.qtd) || 0));
     const daReceita = temReceita(kits, it.ref) ? await pecasDaReceita(env, String(it.ref)) : [];
     // kit = tem receita no Syntech; sem receita, KT/ED é peça avulsa do estoque (uma etiqueta do começo ao fim)
@@ -582,14 +586,14 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
       const medida = daReceita.length ? daReceita.map((x) => x.tamanho).filter((v, i, a) => a.indexOf(v) === i).join(" + ") : pcFmt((it.tamanho || "").trim());
       for (let k = 0; k < q; k++) {
         kitN++;
-        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit" });
+        unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit", origem });
         for (const pc of pecas)
-          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
+          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo, origem });
       }
     } else {
       const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
       for (let u = 0; u < q; u++)
-        unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo });
+        unidades.push({ nivel: "peca", grupo: null, produto: it.produto, ref: it.ref, cor: it.cor, tamanho: pcFmt((it.tamanho || "").trim()), tipo, origem });
     }
   }
   return { ped, unidades };
@@ -641,8 +645,8 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
     const codigo = unit.nivel === "kit" ? `${pref}-K${unit.grupo}` : `${pref}-${String(++pecaSeq).padStart(3, "0")}`;
     const kitFlag = unit.nivel === "kit" || unit.grupo != null ? 1 : 0;
     return env.DB.prepare(
-      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo);
+      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, origem) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo, unit.origem ?? null);
   });
   if (stmts.length) await env.DB.batch(stmts);
   return true;
@@ -657,9 +661,10 @@ pedidos.get("/:id/conferencia", async (c) => {
   const fase = faseConf(c.req.query("fase"));
   const ok = await garantirCodigos(c.env, id, c.req.query("regerar") === "1");
   if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
+  await atribuirOrigens(c.env, id); // explosão: etiqueta antiga ganha o número do pedido original
   const e = colEstado(fase);
   const { results: cods } = await c.env.DB.prepare(
-    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
+    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, origem, ${e.em} AS marcado_em, ${e.por} AS marcado_por
        FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} ORDER BY seq`
   ).bind(id).all<Record<string, unknown>>();
   const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
@@ -991,19 +996,30 @@ pedidos.put("/:id", async (c) => {
   let mudouItens = false;
   const noLivro = !!(await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null));
   if (noLivro) {
-    const resumo = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => {
+    const resumo = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown; origem?: string | null }[], ped?: { numero_erp: string | null; codigo_pai: string | null } | null) => {
       const m = new Map<string, number>();
       for (const i of l) {
         const produto = String(i.produto || "").trim();
         if (!produto) continue;
-        const k = [produto, i.ref || "", i.cor_grade || "", i.tamanho || "", i.kit ? 1 : 0].join("|").toUpperCase();
+        const k = [produto, i.ref || "", i.cor_grade || "", i.tamanho || "", i.kit ? 1 : 0, ped && ehExplosao(ped) ? origemDoItem(i, ped) : ""].join("|").toUpperCase();
         m.set(k, (m.get(k) || 0) + Math.max(0, Math.trunc(Number(i.qtd) || 0)));
       }
       return JSON.stringify([...m].sort());
     };
-    const atuais = (await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, kit FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ produto: string; ref: string; cor_grade: string; tamanho: string; qtd: number; kit: number }>()).results || [];
+    const atuais = (await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, kit, origem FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ produto: string; ref: string; cor_grade: string; tamanho: string; qtd: number; kit: number; origem: string | null }>()).results || [];
     if (reposicao) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção: não dá para transformar em reposição." }, 409);
-    mudouItens = resumo(atuais) !== resumo(b.itens || []);
+    const info = await c.env.DB.prepare("SELECT numero_erp, codigo_pai FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null; codigo_pai: string | null }>();
+    if (info && ehExplosao(info)) {
+      const donos = (await c.env.DB.prepare("SELECT origem, MAX(origem_cliente) AS cliente FROM pedido_itens WHERE pedido_id=? GROUP BY origem").bind(id).all<{ origem: string | null; cliente: string | null }>()).results || [];
+      const cliente = new Map(donos.map((d) => [origemDoItem(d, info), d.cliente]));
+      for (const i of b.itens || []) {
+        if (!String(i.produto || "").trim()) continue;
+        const o = String(i.origem || "").trim();
+        if (!o || !cliente.has(o)) return c.json({ error: "sem_origem", msg: `Explosão: cada item precisa dizer de qual pedido é (${[...cliente.keys()].join(", ")}). "${i.produto}" está sem pedido de origem.` }, 409);
+        if (!i.origem_cliente) i.origem_cliente = cliente.get(o) || undefined;
+      }
+    }
+    mudouItens = resumo(atuais, info) !== resumo(b.itens || [], info);
     if (mudouItens) {
       if (!(b.itens || []).some((i) => String(i.produto || "").trim() && Number(i.qtd) > 0)) return c.json({ error: "sem_itens", msg: "Para tirar todos os itens, exclua o pedido." }, 409);
       const kits = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => resumo(l.filter((i) => i.kit));

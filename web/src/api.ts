@@ -26,7 +26,11 @@ function fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> 
 const jsonPost = (url: string, body: unknown) =>
   fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(body) });
 
+export interface PedidoDaExplosao { origem: string; cliente: string; total: number; setores: Record<string, number>; retrabalho: number; saiu: number; codigos: number; bipadas: number; pronto: boolean; cancelado: boolean }
+export interface ExplosaoLivro { id: string; codigo: string; pedidos: PedidoDaExplosao[] }
+
 export interface ExpedicaoParcial {
+  explosao?: PedidoDaExplosao[];
   no_livro: boolean;
   ativo?: boolean;
   admin?: boolean;
@@ -567,6 +571,7 @@ export interface ExpedicaoUpdate {
 //  • expedicao = bipa cada PEÇA física (kit explodido + avulsas) — tudo que sai.
 export type FaseConf = "expedicao" | "separacao";
 export interface PecaExpedicao {
+  origem?: string | null; // explosão: de qual pedido original é a peça
   codigo: string;
   seq: number;
   produto: string;
@@ -2033,7 +2038,7 @@ export const api = {
       .then((r) => j<{ ok?: boolean; enviadas?: number; romaneio_id?: string; pdf?: boolean }>(r)),
   expedicaoParcial: (pedido_id: string) =>
     fetch(`/api/expedicao/${pedido_id}/parcial`, { headers: authHeaders() }).then((r) => j<ExpedicaoParcial>(r)),
-  autorizarParcial: (pedido_id: string, corpo: { motivo: string; volumes: string; pecas: number }) =>
+  autorizarParcial: (pedido_id: string, corpo: { motivo: string; volumes: string; pecas: number; origem?: string }) =>
     fetch(`/api/expedicao/${pedido_id}/parcial`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; id: string; seq: number; pecas: number }>(r)),
   retrabalhoLista: (f: { setor?: string; pedido_id?: string }) =>
@@ -2047,6 +2052,9 @@ export const api = {
   perdaOpcoes: (setor: string) => fetch(`/api/retrabalho/perda-opcoes?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: PerdaOpcao[] }>(r)),
   perdaSetor: (corpo: Record<string, unknown>, reqId: string) =>
     fetch("/api/retrabalho/perda-setor", { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean; em_analise?: boolean }>(r)),
+  explosoesLivro: (setor: string) => fetch(`/api/explosao?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: ExplosaoLivro[]; admin: boolean }>(r)),
+  cancelarPedidoDaExplosao: (id: string, origem: string, motivo: string) =>
+    fetch(`/api/explosao/${id}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ origem, motivo }) }).then((r) => j<{ ok?: boolean }>(r)),
   enviosDesfaziveis: (setor: string) => fetch(`/api/voltar?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: EnvioDesfazivel[] }>(r)),
   voltarEnvio: (id: string, motivo: string) =>
     fetch("/api/voltar", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ id, motivo }) }).then((r) => j<{ ok?: boolean }>(r)),

@@ -12,6 +12,7 @@
 // ============================================================================
 import { BotaoRetrabalho } from "./Retrabalho";
 import { BotaoVoltar } from "./VoltarEtapa";
+import { BotaoExplosao } from "./PedidosExplosao";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import {
@@ -287,6 +288,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
         <BotaoRetrabalho setor="revisao" onMudou={onRecarregar} />
         <BotaoVoltar setor="revisao" onMudou={onRecarregar} />
+        <BotaoExplosao setor="revisao" onMudou={() => onRecarregar?.()} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
       </div>
 

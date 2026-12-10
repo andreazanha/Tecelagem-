@@ -1,4 +1,6 @@
 import { usuarioLogado } from "../sessao";
+import { comOrigem } from "../parcial-linha";
+import { ehExplosao, origemDoItem } from "../linhas-pedido";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
@@ -146,12 +148,12 @@ romaneios.get("/pedidos", async (c) => {
 export async function calcularRomaneioLote(env: Env, pedido_id: string, linhas: { chave: string; qtd: number }[]) {
   const ped = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(pedido_id).first<Record<string, string>>();
   if (!ped) return null;
-  const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(pedido_id).all<ItemBase>();
+  const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?").bind(pedido_id).all<ItemBase & { origem?: string | null }>();
   const cat = await catalogoDe(env);
   const falta = new Map(linhas.map((l) => [l.chave, Number(l.qtd) || 0]));
   const itensRom: ItemBase[] = [];
   for (const it of itens) {
-    const ch = chaveDoItem(it, cat);
+    const ch = comOrigem(chaveDoItem(it, cat), ehExplosao(ped) ? origemDoItem(it, ped) : "");
     const r = falta.get(ch) || 0;
     if (r <= 0) continue;
     const q = Math.min(r, Number(it.qtd) || 0);
