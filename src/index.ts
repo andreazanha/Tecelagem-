@@ -156,13 +156,14 @@ function rotaPublica(path: string): boolean {
   return false;
 }
 // Rotas /api cujos dados pertencem a TELAS específicas (qualquer uma das listadas libera). Admin sempre passa.
-const PAGINAS_DA_API: { prefixo: string; paginas: string[]; soEscrita?: boolean }[] = [
+const PAGINAS_DA_API: { prefixo: string; paginas: string[]; funcoes?: string[]; soEscrita?: boolean }[] = [
   { prefixo: "/api/tecelagem", paginas: [] },   // Controle da Tecelagem: só admin
   { prefixo: "/api/funil", paginas: ["comercial"] },
   { prefixo: "/api/parceiros", paginas: ["comercial"] },
   { prefixo: "/api/relatorios", paginas: ["todos-pedidos"] },
   { prefixo: "/api/romaneios", paginas: ["romaneios", "costura", "corte", "expedicao", "pedidos"] },
-  { prefixo: "/api/etiquetas", paginas: ["cadastros", "expedicao", "pedidos", "estoque"] },
+  // A função de imprimir etiquetas abre a tela sozinha (main.tsx): o servidor aceita a mesma coisa.
+  { prefixo: "/api/etiquetas", paginas: ["cadastros", "expedicao", "pedidos", "estoque"], funcoes: ["pedido.etiquetas", "expedicao.etiquetas"] },
   { prefixo: "/api/colecoes", paginas: ["cadastros", "produtos", "comercial"] },
   { prefixo: "/api/dashboard", paginas: ["tv-dashboard", "tv-novo-pedido"], soEscrita: true },   // leitura segue aberta (protetor de tela)
 ];
@@ -180,7 +181,7 @@ app.use("/api/*", async (c, next) => {
     const regra = PAGINAS_DA_API.find((r) => url.pathname === r.prefixo || url.pathname.startsWith(r.prefixo + "/"));
     if (regra && !(regra.soEscrita && c.req.method === "GET")) {
       const p = await permissoesDoUsuario(c.env, u.id);
-      if (p.configurado && !regra.paginas.some((k) => u.paginas.includes(k)))
+      if (p.configurado && !regra.paginas.some((k) => u.paginas.includes(k)) && !regra.funcoes?.some((f) => p.funcoes.has(f)))
         return c.json({ error: "sem_permissao", tela: regra.paginas }, 403);
     }
   }

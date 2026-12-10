@@ -104,5 +104,11 @@ ok((await chefe("POST", "/usuarios/sem/resetar-senha", {})).s === 400, "redefini
 ok((await chefe("POST", "/usuarios/sem/resetar-senha", { senha: "senhaboa123" })).s === 200, "o administrador cria a senha");
 ok((await fora("/usuarios/login", { usuario: "sem.senha", senha: "senhaboa123" })).j.ok === true, "a pessoa entra com a senha dada");
 
+db.prepare("INSERT INTO usuarios (id,nome,usuario,senha,admin,paginas,perm_configurado) VALUES ('etq','Etiquetas','etq_t','x',0,'[]',1)").run();
+db.prepare("INSERT INTO usuario_permissoes (usuario_id,permissao) VALUES ('etq','expedicao.etiquetas')").run();
+db.prepare("INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tok_etq','etq',datetime('now','+1 day'))").run();
+ok((await chamar("tok_etq", "GET", "/etiquetas/modelos")).s === 200, "só a função de etiquetas já abre os modelos de etiqueta");
+ok((await chamar("tok_etq", "GET", "/relatorios/vendas")).s === 403, "e não abre o resto");
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
