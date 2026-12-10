@@ -167,7 +167,8 @@ export function PagamentoCostureiras() {
         </div>
       </div>
 
-      <div className="tnv-foot rm-avfoot">
+      {/* folga à direita: o botão flutuante de mensagens cobria o "Registrar pagamento" */}
+      <div className="tnv-foot rm-avfoot" style={{ paddingRight: 76 }}>
         {aba === "apagar" && quem ? (
           <>
             <span className="rm-total">Bruto: <b>{brl(bruto)}</b></span>

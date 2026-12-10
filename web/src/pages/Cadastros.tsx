@@ -2204,6 +2204,7 @@ function MovEstoqueModal({ material, inicial, onFechar, onSalvo }: { material: M
   async function salvar() {
     const q = Number(qtd.replace(",", "."));
     if ((!q || isNaN(q)) && tipo !== "ajuste") return dialog.alerta("Informe a quantidade.");
+    if (tipo === "ajuste" && !motivo.trim()) return dialog.alerta("Escreva o motivo do ajuste.");
     try { await api.movMaterial(material.id, { tipo, quantidade: isNaN(q) ? 0 : q, motivo: motivo.trim() || undefined, alvo }); onSalvo(); }
     catch (e) { dialog.alerta((e as Error).message); }
   }
@@ -2228,7 +2229,7 @@ function MovEstoqueModal({ material, inicial, onFechar, onSalvo }: { material: M
         </div>
         <label className="campo"><span className="campo-label">{tipo === "ajuste" ? `Novo valor (${unAlvo})` : `Quantidade (${unAlvo})`}</span>
           <input value={qtd} onChange={(e) => setQtd(e.target.value)} placeholder="0" inputMode="decimal" autoFocus /></label>
-        <label className="campo"><span className="campo-label">Motivo (opcional)</span>
+        <label className="campo"><span className="campo-label">{tipo === "ajuste" ? "Motivo (obrigatório)" : "Motivo (opcional)"}</span>
           <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === "entrada" ? "ex.: compra NF 123" : "ex.: perda / acerto"} /></label>
         <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 16 }}>
           <button className="btn btn-soft" onClick={onFechar}>Cancelar</button>

@@ -114,5 +114,25 @@ ok(val("SELECT saldo FROM materiais WHERE id='m1'") === ini, "dois estornos ao m
 await baixarPorPedido(env, "ped1", consumo);
 ok(val("SELECT saldo FROM materiais WHERE id='m1'") === ini - 5, "depois do estorno a baixa pode ser refeita");
 
+// ajuste manual: só com a permissão, sempre com motivo, e fica no histórico
+const comum = usuario("comum", { paginas: ["estoque", "produtos", "cadastros"] });
+db.exec("INSERT INTO etiqueta_estoque (produto,tamanho,cor,saldo) VALUES ('Capa','U','Areia',5)");
+const ajustes = [
+  ["material", "/materiais/m1/mov", { tipo: "ajuste", quantidade: 40 }, "motivo"],
+  ["fio", "/cores/Areia/mov", { tipo: "ajuste", quantidade: 40 }, "motivo"],
+  ["produto", "/produtos/p1/mov", { tipo: "entrada", origem: "ajuste", qtd: 1 }, "observacao"],
+  ["insumo", "/insumos/i1/mov", { tipo: "entrada", origem: "ajuste", qtd: 1 }, "observacao"],
+  ["etiquetas", "/etiquetas/ajuste", { produto: "Capa", tamanho: "U", cor: "Areia", saldo: 9 }, "motivo"],
+];
+for (const [nome, url, corpo, campo] of ajustes) {
+  let a = await mov(url, corpo, { op: "aj-" + nome });
+  ok(a.s === 400 && a.j.error === "motivo_obrigatorio", nome + ": ajuste sem motivo é recusado", a);
+  a = await comum("POST", url, { ...corpo, [campo]: "Contagem" });
+  ok(a.s === 403, nome + ": ajuste sem a permissão é recusado", a);
+  a = await mov(url, { ...corpo, [campo]: "Contagem" }, { op: "aj2-" + nome });
+  ok(a.s === 200, nome + ": ajuste com motivo funciona", a);
+}
+ok(val("SELECT quantidade FROM material_mov WHERE fonte='etiqueta'") === 4, "ajuste de etiquetas fica no histórico");
+
 console.log(falhas ? falhas + " FALHA(S)" : "Tudo certo.");
 process.exit(falhas ? 1 : 0);

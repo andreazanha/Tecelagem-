@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { exigirFuncao } from "../permissoes";
 import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
@@ -36,15 +37,21 @@ etiquetas.post("/entrada", async (c) => {
 
 // Ajuste manual: DEFINE o saldo (e o mínimo) de uma combinação.
 etiquetas.post("/ajuste", async (c) => {
-  const b = (await c.req.json<{ produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number }>().catch(() => ({}))) as { produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number };
+  const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+  const b = (await c.req.json<{ produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number }>().catch(() => ({}))) as { produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number; motivo?: string };
   const produto = (b.produto || "").trim(), tam = (b.tamanho || "").trim(), cor = (b.cor || "").trim();
   if (!produto || !tam || !cor) return c.json({ error: "produto, tamanho e cor são obrigatórios" }, 400);
   const saldo = Math.max(0, Number(b.saldo) || 0);
   const minimo = Math.max(0, Number(b.minimo) || 0);
-  await c.env.DB.prepare(
+  const motivo = String(b.motivo || "").trim();
+  if (!motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  const antes = await c.env.DB.prepare("SELECT saldo FROM etiqueta_estoque WHERE produto=? AND tamanho=? AND cor=?").bind(produto, tam, cor).first<{ saldo: number }>();
+  await c.env.DB.batch([c.env.DB.prepare(
+    "INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'ajuste', ?, ?, 'etiqueta', ?, ?)"
+  ).bind(crypto.randomUUID(), [produto, tam, cor].join(" · "), saldo - (Number(antes?.saldo) || 0), motivo, g.u.id, g.u.nome), c.env.DB.prepare(
     `INSERT INTO etiqueta_estoque (produto, tamanho, cor, saldo, minimo) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(produto, tamanho, cor) DO UPDATE SET saldo = excluded.saldo, minimo = excluded.minimo`
-  ).bind(produto, tam, cor, saldo, minimo).run();
+  ).bind(produto, tam, cor, saldo, minimo)]);
   return c.json({ ok: true });
 });
 

@@ -427,6 +427,7 @@ materiais.post("/:id/mov", async (c) => {
   const novo = Math.max(0, atual + delta);
   const col = alvo === "caixas" ? "caixas" : "saldo";
   const motivo = str(b.motivo);
+  if (tipo === "ajuste" && !motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
   return movimentarUmaVez(c, { tipo, alvo, qtd, motivo }, [
     tipo === "ajuste"
       ? c.env.DB.prepare(`UPDATE materiais SET ${col} = ? WHERE id = ?`).bind(novo, id)

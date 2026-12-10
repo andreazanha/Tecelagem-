@@ -656,6 +656,10 @@ produtos.post("/:id/mov", async (c) => {
   const origem = ["avulsa", "ajuste"].includes(String(b.origem)) ? String(b.origem) : "avulsa";
   const qtd = num(b.qtd);
   if (qtd <= 0) return c.json({ error: "quantidade deve ser maior que zero" }, 400);
+  if (origem === "ajuste") {
+    const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+    if (!String(b.observacao || "").trim()) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  }
   const p = await c.env.DB.prepare("SELECT nome, estoque, unidade FROM produtos WHERE id = ?").bind(id).first<{ nome: string; estoque: number; unidade: string }>();
   if (!p) return c.json({ error: "produto não encontrado" }, 404);
   const delta = tipo === "entrada" ? qtd : -qtd;
@@ -1000,6 +1004,10 @@ insumos.post("/:id/mov", async (c) => {
   const origem = ["avulsa", "ajuste"].includes(String(b.origem)) ? String(b.origem) : "avulsa";
   const qtd = num(b.qtd);
   if (qtd <= 0) return c.json({ error: "quantidade deve ser maior que zero" }, 400);
+  if (origem === "ajuste") {
+    const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+    if (!String(b.observacao || "").trim()) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  }
   const i = await c.env.DB.prepare("SELECT nome, estoque, unidade FROM insumos WHERE id = ?").bind(id).first<{ nome: string; estoque: number; unidade: string }>();
   if (!i) return c.json({ error: "insumo não encontrado" }, 404);
   const delta = tipo === "entrada" ? qtd : -qtd;

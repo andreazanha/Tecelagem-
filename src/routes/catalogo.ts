@@ -465,6 +465,7 @@ cores.post("/:nome/mov", async (c) => {
   const delta = tipo === "entrada" ? Math.abs(qtd) : tipo === "baixa" ? -Math.abs(qtd) : qtd - atual;
   const novo = Math.max(0, atual + delta);
   const motivo = String(b.motivo ?? "").trim() || null;
+  if (tipo === "ajuste" && !motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
   return movimentarUmaVez(c, { tipo, qtd, motivo }, [
     tipo === "ajuste"
       ? c.env.DB.prepare("UPDATE cores SET saldo = ? WHERE nome = ?").bind(novo, nome)

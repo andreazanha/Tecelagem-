@@ -74,6 +74,7 @@ export function FioPorCor() {
     if (!movCor) return;
     const q = Number((movQtd || "").replace(",", "."));
     if (isNaN(q) || (movTipo === "entrada" && q <= 0)) { dialog.erro("Informe os kg."); return; }
+    if (movTipo === "ajuste" && !movMotivo.trim()) { dialog.erro("Escreva o motivo do ajuste."); return; }
     setSalvando(true);
     try {
       const r = await api.movFio(movCor.nome, { tipo: movTipo, quantidade: q, motivo: movMotivo.trim() || undefined });
@@ -174,7 +175,7 @@ export function FioPorCor() {
                 <label className="rj-c s2"><span>{movTipo === "entrada" ? "Quilos que chegaram (kg)" : "Novo saldo (kg)"}</span>
                   <input type="number" min={0} step="any" autoFocus value={movQtd} placeholder="Ex.: 12,5" onChange={(e) => setMovQtd(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") salvarMov(); }} />
                 </label>
-                <label className="rj-c s2"><span>Observação (opcional)</span>
+                <label className="rj-c s2"><span>{movTipo === "ajuste" ? "Motivo do ajuste (obrigatório)" : "Observação (opcional)"}</span>
                   <input value={movMotivo} placeholder="Ex.: Nota 1234 / fornecedor" onChange={(e) => setMovMotivo(e.target.value.charAt(0).toUpperCase() + e.target.value.slice(1))} />
                 </label>
               </div>

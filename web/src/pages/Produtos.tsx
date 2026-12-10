@@ -613,6 +613,7 @@ function MovModal({ alvo, id, nome, unidade, onFechar, onFeito }: { alvo: "produ
   async function confirmar() {
     const q = Number(qtd.replace(",", "."));
     if (!(q > 0)) return setErro("Informe uma quantidade maior que zero.");
+    if (origem === "ajuste" && !obs.trim()) return setErro("Escreva o motivo do ajuste.");
     setSalvando(true);
     setErro("");
     try {
