@@ -43,5 +43,6 @@ Produção no momento da pausa: `ee4fbe09`, chave `parcial_v2` desligada, nada d
 ## Correções publicadas durante a pausa
 | Data | PR | O que mudou | Incorporada na 478? |
 |---|---|---|---|
+| 10/12/2026 | 482 | Edição Limitada: lista em ordem alfabética pelo nome do modelo | Não. Entra ao incorporar a produção |
 | 10/12/2026 | 481 | Equipamento cadastrado continua conectado enquanto ligado | Sim, no código. A cópia de homologação ainda não foi atualizada |
 | 10/12/2026 | 480 | Login por equipamento (senha numérica, três modos, painel do Master) | Sim, no código. A cópia de homologação ainda não foi atualizada |
