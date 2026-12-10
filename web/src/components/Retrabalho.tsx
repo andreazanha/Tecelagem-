@@ -1,7 +1,7 @@
 // Defeito e retrabalho (pedido no livro de saldos): lista com as ações, campos de pagamento e o botão "Retrabalho (N)"
 // que aparece nas telas dos setores só quando há peça em retrabalho ali.
-import { useEffect, useRef, useState } from "react";
-import { api, type RetrabalhoDados, type DefeitoItem, type PagamentoRetrabalho } from "../api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, type RetrabalhoDados, type DefeitoItem, type PagamentoRetrabalho, type PerdaOpcao, type AnalisePagamento } from "../api";
 import { dialog } from "../ds/dialog";
 
 export const SETOR_NOME: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte", costura: "Costura", revisao: "Revisão" };
@@ -107,11 +107,28 @@ function Pendente({ r, dados, onFeito, onErro }: { r: DefeitoItem["romaneios"][n
   );
 }
 
+function Engano({ d, onFeito, onErro, onAviso }: { d: DefeitoItem; onFeito: () => void; onErro: (m: string) => void; onAviso: (m: string) => void }) {
+  if (d.destino === "perda" || d.cancelado_em) return null;
+  async function cancelar() {
+    const motivo = await dialog.perguntar("Por que este defeito foi marcado por engano?");
+    if (!motivo?.trim()) return;
+    onErro(""); onAviso("");
+    try {
+      const r = await api.cancelarDefeito(d.id, motivo.trim());
+      onAviso(r.cancelado ? `Defeito cancelado: as peças voltaram para a Revisão.${r.estornado ? ` Retrabalho estornado: ${reais(r.estornado)}.` : ""}` : "O serviço já foi feito ou as peças já seguiram: nada foi alterado e o pagamento foi para a análise do administrador.");
+    } catch (e) { onErro((e as Error).message); }
+    onFeito();
+  }
+  return <button className="tnv-rt-lk" onClick={cancelar}>Marcado por engano</button>;
+}
+
 export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: RetrabalhoDados; setor?: string; comPedido?: boolean; onFeito: () => void }) {
   const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
   return (
     <div className="tnv-rt">
       {erro && <div className="tnv-cost-msg er">{erro}</div>}
+      {aviso && <div className="tnv-cost-msg ok">{aviso}</div>}
       {dados.itens.map((d) => {
         const aqui = d.saldos.filter((l) => !setor || l.setor === setor);
         return (
@@ -119,11 +136,13 @@ export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: R
             <div className="tnv-rt-t">
               {comPedido && <b>OP {d.numero} · {d.cliente_nome}</b>}
               <span><b>{d.nome}</b> · {d.qtd} peça(s)</span>
-              <span className="tnv-rt-m">{d.motivo} · responsável: {SETOR_NOME[d.setor_responsavel]}{d.costureira_responsavel ? ` (${d.costureira_responsavel})` : ""}{d.observacao ? ` · ${d.observacao}` : ""}</span>
+              {d.cancelado_em ? <span className="tnv-parcial">CANCELADO (ENGANO)</span> : null}
+              <span className="tnv-rt-m">{d.motivo} · responsável: {SETOR_NOME[d.setor_responsavel]}{d.responsavel_nome ? ` · ${d.responsavel_nome}` : ""}{d.costureira_responsavel ? ` (${d.costureira_responsavel})` : ""}{d.observacao ? ` · ${d.observacao}` : ""}</span>
               <span className="tnv-rt-m">Voltaram {d.voltou} · perdas {d.perdidas}</span>
             </div>
             {aqui.map((l) => <LinhaLocal key={`${l.setor}|${l.romaneio_id}|${l.reposicao}|${l.qtd}`} d={d} l={l} dados={dados} onFeito={onFeito} onErro={setErro} />)}
-            {d.romaneios.map((r) => <Pendente key={r.romaneio_id} r={r} dados={dados} onFeito={onFeito} onErro={setErro} />)}
+            {!d.cancelado_em && d.romaneios.map((r) => <Pendente key={r.romaneio_id} r={r} dados={dados} onFeito={onFeito} onErro={setErro} />)}
+            <Engano d={d} onFeito={onFeito} onErro={setErro} onAviso={setAviso} />
             <details>
               <summary>Histórico</summary>
               {d.eventos.map((e, i) => <div key={i} className="tnv-rt-m">{quando(e.criado_em)} · {e.usuario || "—"} · {e.qtd} peça(s) · {e.texto}</div>)}
@@ -136,28 +155,154 @@ export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: R
   );
 }
 
+function Janela({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: ReactNode }) {
+  return (
+    <div className="tnv-rt-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
+      <div className="tnv-rt-win">
+        <div className="tnv-win-t"><span className="tt">{titulo}</span><span className="mw"><button className="wc cl" title="Fechar" onClick={onFechar}>✕</button></span></div>
+        <div className="tnv-win-b">{children}</div>
+        <div className="tnv-win-f"><span className="sp" /><button className="tnv-b sec" onClick={onFechar}>Fechar</button></div>
+      </div>
+    </div>
+  );
+}
+
+// Perda definitiva de peça que está no setor (só administrador). A reposição começa na Tecelagem.
+function FormPerda({ setor, itens, onFeito }: { setor: string; itens: PerdaOpcao[]; onFeito: () => void }) {
+  const pedidos = [...new Map(itens.map((i) => [`${i.pedido_id}|${i.parte}`, i])).entries()];
+  const [pedido, setPedido] = useState("");
+  const [chave, setChave] = useState("");
+  const [romaneio, setRomaneio] = useState("");
+  const [qtd, setQtd] = useState("1");
+  const [motivo, setMotivo] = useState("");
+  const [responsavel, setResponsavel] = useState("");
+  const [codigos, setCodigos] = useState("");
+  const [observacao, setObservacao] = useState("");
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [gravando, setGravando] = useState(false);
+  const req = useRef(crypto.randomUUID());
+  const linhas = itens.filter((i) => `${i.pedido_id}|${i.parte}` === pedido);
+  const linha = linhas.find((i) => i.chave === chave);
+  const lote = linha?.lotes.find((l) => l.romaneio_id === romaneio);
+  const maximo = linha ? (lote ? Math.min(lote.falta, linha.qtd) : linha.qtd) : 0;
+  const n = Number(qtd);
+  const quem = responsavel || lote?.costureira || "";
+  const ok = !!linha && (!linha.lotes.length || !!lote) && Number.isInteger(n) && n > 0 && n <= maximo && !!motivo.trim() && !!quem.trim();
+
+  async function gravar() {
+    if (!ok || !linha || gravando) return;
+    if (!(await dialog.confirmar({ titulo: "Dar perda definitiva?", texto: `${n} peça(s) de ${linha.nome} serão perdidas na ${SETOR_NOME[setor]}. A reposição começa na Tecelagem e o pedido só fecha quando ela for aprovada.` }))) return;
+    setGravando(true); setErro(""); setAviso("");
+    try {
+      const r = await api.perdaSetor({ pedido_id: linha.pedido_id, parte: linha.parte, setor, chave, qtd: n, motivo: motivo.trim(), responsavel: quem.trim(), observacao, romaneio_id: romaneio, codigos: codigos.split(/[\s,;]+/).filter(Boolean) }, req.current);
+      req.current = crypto.randomUUID();
+      setAviso(`Perda registrada. Reposição na Tecelagem.${r.em_analise ? " O pagamento da costureira foi para análise." : ""}`);
+      setChave(""); setRomaneio(""); setQtd("1"); setMotivo(""); setCodigos(""); setObservacao("");
+    } catch (e) { setErro((e as Error).message); }
+    setGravando(false); onFeito();
+  }
+  return (
+    <div className="tnv-rt">
+      {erro && <div className="tnv-cost-msg er">{erro}</div>}
+      {aviso && <div className="tnv-cost-msg ok">{aviso}</div>}
+      <div className="tnv-rt-form"><div className="tnv-rt-f">
+        <label className="largo">Pedido
+          <select value={pedido} onChange={(e) => { setPedido(e.target.value); setChave(""); setRomaneio(""); }}>
+            <option value="">Escolha…</option>
+            {pedidos.map(([k, i]) => <option key={k} value={k}>OP {i.numero} · {i.cliente_nome}{i.parte !== "parte-unica" ? ` · ${i.parte}` : ""}</option>)}
+          </select>
+        </label>
+        <label className="largo">Peça
+          <select value={chave} onChange={(e) => { setChave(e.target.value); setRomaneio(""); }}>
+            <option value="">Escolha…</option>
+            {linhas.map((i) => <option key={i.chave} value={i.chave}>{i.nome} — {i.qtd} aqui</option>)}
+          </select>
+        </label>
+        {!!linha?.lotes.length && (
+          <label>Com qual costureira
+            <select value={romaneio} onChange={(e) => setRomaneio(e.target.value)}>
+              <option value="">Escolha…</option>
+              {linha.lotes.map((l) => <option key={l.romaneio_id} value={l.romaneio_id}>{l.costureira} — faltam {l.falta}</option>)}
+            </select>
+          </label>
+        )}
+        <label>Quantidade<input type="number" min={1} max={maximo || undefined} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
+        <label>Responsável<input value={quem} onChange={(e) => setResponsavel(e.target.value)} placeholder="Quem estava com a peça" /></label>
+        <label className="largo">Motivo da perda<input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
+        <label className="largo">Códigos de barras das peças (opcional)<input value={codigos} onChange={(e) => setCodigos(e.target.value)} placeholder="Bipe ou digite, separados por espaço" /></label>
+        <label className="largo">Observação<input value={observacao} onChange={(e) => setObservacao(e.target.value)} /></label>
+        <button className="tnv-ab pri" disabled={!ok || gravando} onClick={gravar}>Registrar perda</button>
+      </div></div>
+    </div>
+  );
+}
+
+function LinhaAnalise({ a, onFeito, onErro }: { a: AnalisePagamento; onFeito: () => void; onErro: (m: string) => void }) {
+  const [valor, setValor] = useState(a.valor ? a.valor.toFixed(2).replace(".", ",") : "");
+  const [gravando, setGravando] = useState(false);
+  async function decidir(d: "manter" | "desconto") {
+    if (gravando) return;
+    setGravando(true); onErro("");
+    try { await api.decidirAnalise(a.id, d, valor); } catch (e) { onErro((e as Error).message); }
+    setGravando(false); onFeito();
+  }
+  return (
+    <div className="tnv-rt-d">
+      <div className="tnv-rt-t">
+        <b>{a.numero} · {a.costureira}</b>
+        <span>{a.nome} · {a.qtd} peça(s)</span>
+        <span className="tnv-rt-m">{a.motivo} · {a.criado_por || "—"} · {quando(a.criado_em)}</span>
+        <span className="tnv-rt-m">Romaneio {reais(a.total_romaneio)} · {a.retornou ? "já liberado para pagamento" : "ainda não liberado"}</span>
+      </div>
+      <div className="tnv-rt-f">
+        <label>Valor do desconto (R$)<input inputMode="decimal" value={valor} onChange={(e) => setValor(e.target.value)} /></label>
+        <button className="tnv-ab sec" disabled={gravando} onClick={() => decidir("manter")}>Manter pagamento</button>
+        <button className="tnv-ab pri" disabled={gravando || !valor.trim()} onClick={() => decidir("desconto")}>Lançar desconto</button>
+      </div>
+    </div>
+  );
+}
+
 export function BotaoRetrabalho({ setor, onMudou }: { setor: string; onMudou?: () => void }) {
   const [dados, setDados] = useState<RetrabalhoDados | null>(null);
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState<"" | "retrabalho" | "perda" | "analise">("");
+  const [perdas, setPerdas] = useState<PerdaOpcao[]>([]);
+  const [analises, setAnalises] = useState<AnalisePagamento[]>([]);
+  const [erro, setErro] = useState("");
   const filtro = setor === "revisao" ? "" : setor; // a Revisão enxerga o retrabalho de todos os setores
-  const carregar = () => api.retrabalhoLista({ setor: filtro }).then(setDados).catch(() => {});
+  const carregar = () => api.retrabalhoLista({ setor: filtro }).then((d) => {
+    setDados(d);
+    if (!d.admin || !d.ativo) return;
+    api.perdaOpcoes(setor).then((r) => setPerdas(r.itens)).catch(() => {});
+    api.analisesPagamento().then(setAnalises).catch(() => {});
+  }).catch(() => {});
   useEffect(() => { carregar(); /* eslint-disable-next-line */ }, [setor]);
   const total = (dados?.itens || []).reduce((s, d) => s + d.saldos.filter((l) => !filtro || l.setor === filtro).reduce((a, l) => a + l.qtd, 0), 0);
-  if (!dados || (!total && !aberto)) return null;
-  const fechar = () => { setAberto(false); onMudou?.(); };
+  if (!dados) return null;
+  const abrir = (q: "retrabalho" | "perda" | "analise") => { setErro(""); carregar(); setAberto(q); };
+  const fechar = () => { setAberto(""); onMudou?.(); };
   return (
     <>
-      <button className="tnv-tbtn ic" onClick={() => { carregar(); setAberto(true); }}>Retrabalho ({total})</button>
-      {aberto && (
-        <div className="tnv-rt-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
-          <div className="tnv-rt-win">
-            <div className="tnv-win-t"><span className="tt">Retrabalho{filtro ? ` — ${SETOR_NOME[filtro]}` : ""}</span><span className="mw"><button className="wc cl" title="Fechar" onClick={fechar}>✕</button></span></div>
-            <div className="tnv-win-b">
-              {total ? <RetrabalhoLista dados={dados} setor={filtro || undefined} comPedido onFeito={carregar} /> : <div className="tnv-win-vaz">Nada em retrabalho aqui.</div>}
-            </div>
-            <div className="tnv-win-f"><span className="sp" /><button className="tnv-b sec" onClick={fechar}>Fechar</button></div>
+      {(total > 0 || aberto === "retrabalho") && <button className="tnv-tbtn ic" onClick={() => abrir("retrabalho")}>Retrabalho ({total})</button>}
+      {(perdas.length > 0 || aberto === "perda") && <button className="tnv-tbtn ic" onClick={() => abrir("perda")}>Registrar perda</button>}
+      {(analises.length > 0 || aberto === "analise") && <button className="tnv-tbtn ic" onClick={() => abrir("analise")}>Pagamentos em análise ({analises.length})</button>}
+      {aberto === "retrabalho" && (
+        <Janela titulo={`Retrabalho${filtro ? ` — ${SETOR_NOME[filtro]}` : ""}`} onFechar={fechar}>
+          {dados.itens.length ? <RetrabalhoLista dados={dados} setor={filtro || undefined} comPedido onFeito={carregar} /> : <div className="tnv-win-vaz">Nada em retrabalho aqui.</div>}
+        </Janela>
+      )}
+      {aberto === "perda" && (
+        <Janela titulo={`Registrar perda — ${SETOR_NOME[setor]}`} onFechar={fechar}><FormPerda setor={setor} itens={perdas} onFeito={carregar} /></Janela>
+      )}
+      {aberto === "analise" && (
+        <Janela titulo="Pagamentos em análise" onFechar={fechar}>
+          <div className="tnv-rt">
+            {erro && <div className="tnv-cost-msg er">{erro}</div>}
+            {analises.map((a) => <LinhaAnalise key={a.id} a={a} onFeito={carregar} onErro={setErro} />)}
+            {!analises.length && <div className="tnv-win-vaz">Nada pendente.</div>}
           </div>
-        </div>
+        </Janela>
       )}
     </>
   );

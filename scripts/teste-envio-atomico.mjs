@@ -620,7 +620,7 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
     const antesV = valorDe(rc);
     const p2 = await perda(A1.id, { de: "costura", romaneio_id: rc.json.romaneio_id, reposicao: 1, qtd: 1, motivo: "manchou" });
     const rr = q(db, "SELECT r.perdidas p, m.retornou r, m.total_valor v FROM retrabalho_romaneio r JOIN romaneios_costura m ON m.pedido_id=r.romaneio_id WHERE r.romaneio_id=?", rc.json.romaneio_id)[0];
-    ok(p2.status === 200 && rr.p === 1 && rr.r === 1 && rr.v === antesV && soma(db, P4) === base, "perda na costureira: romaneio fecha, valor não muda sozinho, total " + soma(db, P4));
+    ok(p2.status === 200 && rr.p === 1 && rr.r === 0 && rr.v === antesV && q(db, "SELECT COUNT(*) n FROM analise_pagamento WHERE romaneio_id=? AND estado='pendente'", rc.json.romaneio_id)[0].n === 1 && soma(db, P4) === base, "perda na costureira (tudo do romaneio): nada é pago nem alterado sozinho, vai para análise; total " + soma(db, P4));
     await mv(A1.id, { de: "tecelagem", reposicao: 1, para: "passadoria", qtd: 1 });
     await mv(A1.id, { de: "passadoria", reposicao: 1, para: "corte", qtd: 1 });
     const rc2 = await mv(A1.id, { de: "corte", reposicao: 1, para: "costura", qtd: 1, costureira: "Joana", remuneracao: "sem" });
@@ -685,6 +685,122 @@ B.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   N.db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
   const cg = await chamar(N.env, "POST", `/api/producao/${P4}/${pt}/enviar-costura`, { costureira: "Rita", todas: true });
   ok(cg.status === 409 && cg.json.error === "livro_congelado", "chave desligada bloqueia o envio à costura (" + cg.json.error + ")");
+  N.db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run();
+
+  console.log("\n== 18. Perda em qualquer setor, análise de pagamento e defeito por engano");
+  {
+    const db = N.db;
+    const R = "/api/retrabalho", PR = `/api/producao/${P4}/${pt}`;
+    const admin = (v) => db.prepare("UPDATE usuarios SET admin=? WHERE id='t-adm'").run(v);
+    const sal = (setor, sit, ch) => q(db, "SELECT COALESCE(SUM(qtd),0) n FROM saldo_producao WHERE pedido_id=? AND setor=? AND situacao=?" + (ch ? " AND chave=?" : ""), ...[P4, setor, sit, ...(ch ? [ch] : [])])[0].n;
+    const linhas = q(db, "SELECT parte, chave, SUM(qtd) q FROM saldo_producao WHERE pedido_id=? GROUP BY parte, chave ORDER BY q DESC, chave", P4);
+    const ch = linhas[0].chave, qch = linhas[0].q;
+    for (const t of ["entrega_parcial", "entrega_parcial_peca", "expedicao", "mov_producao", "peca_codigo", "analise_pagamento", "defeito_evento", "retrabalho_romaneio", "saldo_producao", "producao_pecas", "producao_espera", "producao_envios", "costura_lote"]) {
+      if (t === "costura_lote") db.prepare("DELETE FROM costura_lote_linha WHERE lote_id IN (SELECT id FROM costura_lote WHERE pedido_id=?)").run(P4);
+      db.prepare("DELETE FROM " + t + " WHERE pedido_id=?").run(P4);
+    }
+    db.exec("DELETE FROM defeito_saldo; DELETE FROM defeito_peca; DELETE FROM defeito; DELETE FROM descontos");
+    db.prepare("DELETE FROM romaneios_costura WHERE pedido_id LIKE ?").run(P4 + "%");
+    const poe = (chave, setor, n) => db.prepare("INSERT INTO saldo_producao (pedido_id,parte,chave,setor,situacao,qtd) VALUES (?,?,?,?,'normal',?)").run(P4, pt, chave, setor, n);
+    const ficha = (setor, n, st) => db.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,?,?,?)").run(P4, pt, setor, n, st || "aguardando");
+    poe(ch, "tecelagem", 3); poe(ch, "passadoria", 3); poe(ch, "corte", qch - 6);
+    for (const l of linhas.slice(1)) poe(l.chave, "revisao", l.q);
+    ficha("tecelagem", 3); ficha("passadoria", 3); ficha("corte", qch - 6, "pronto"); ficha("revisao", total - qch);
+    db.prepare("UPDATE producao SET setor='corte', status='pronto', pecas=?, bloqueado=0, pausado_em=NULL WHERE pedido_id=? AND parte=?").run(total, P4, pt);
+    const e1 = await chamar(N.env, "POST", PR + "/enviar-costura", { costureira: "Maria", linhas: [{ chave: ch, qtd: 6 }] }, { "x-req-id": "s18a" });
+    const rom = e1.json.romaneio_id;
+    ok(e1.status === 200 && rom && qch - 12 >= 2, "preparo: 3 na tecelagem, 3 na passadoria, 6 com Maria, " + (qch - 12) + " no corte");
+
+    const perda = (setor, qtd, extra, cab) => chamar(N.env, "POST", R + "/perda-setor", { pedido_id: P4, parte: pt, chave: ch, setor, qtd, motivo: "sumiu", responsavel: "Fulano", ...extra }, cab);
+    const nDef = () => q(db, "SELECT COUNT(*) n FROM defeito")[0].n;
+    const totalCard = () => q(db, "SELECT pecas FROM producao WHERE pedido_id=? AND parte=?", P4, pt)[0].pecas;
+    const fichaTot = () => q(db, "SELECT (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=?1) + (SELECT COALESCE(SUM(pecas),0) FROM producao_espera WHERE pedido_id=?1) + (SELECT COALESCE(SUM(qtd),0) FROM saldo_producao WHERE pedido_id=?1 AND situacao='retrabalho') n", P4)[0].n;
+
+    admin(0); const semAdm = await perda("corte", 1); admin(1);
+    const semM = await perda("corte", 1, { motivo: "" }), semR = await perda("corte", 1, { responsavel: "" }), demais = await perda("tecelagem", 4);
+    ok(semAdm.status === 403 && semM.status === 400 && semR.status === 400 && demais.status === 409 && nDef() === 0, "recusas: sem administrador, sem motivo, sem responsável, acima do que há no setor");
+    db.exec("CREATE TRIGGER falha18 BEFORE INSERT ON defeito_evento BEGIN SELECT RAISE(ABORT,'falha de teste'); END");
+    const falha = await perda("corte", 1);
+    db.exec("DROP TRIGGER falha18");
+    ok(falha.status === 409 && nDef() === 0 && sal("tecelagem", "retrabalho") === 0 && soma(db, P4) === base, "falha no meio da perda: nada é gravado");
+
+    const t = await perda("tecelagem", 1, {}, { "x-req-id": "pt" }), t2 = await perda("tecelagem", 1, {}, { "x-req-id": "pt" });
+    const pa = await perda("passadoria", 1, {}, { "x-req-id": "pp" }), co = await perda("corte", 1, {}, { "x-req-id": "pc" });
+    ok(t.status === 200 && t2.json.duplicado && pa.status === 200 && co.status === 200 && nDef() === 3, "perda na Tecelagem, Passadoria e Corte; clique repetido não duplica");
+    ok(sal("tecelagem", "normal", ch) === 2 && sal("passadoria", "normal", ch) === 2 && sal("corte", "normal", ch) === qch - 13 && sal("tecelagem", "retrabalho") === 3 && soma(db, P4) === base && totalCard() === total && fichaTot() === total,
+      "3 peças saem dos setores e entram como reposição; o pedido continua com " + totalCard() + " peças");
+    const juntas = await Promise.all(["x1", "x2"].map((k) => perda("passadoria", 2, {}, { "x-req-id": k })));
+    ok(juntas.filter((r) => r.status === 200).length === 1 && sal("passadoria", "normal", ch) === 0 && soma(db, P4) === base, "duas pessoas dando perda das mesmas peças: só uma grava");
+
+    const semRom = await perda("costura", 2);
+    const valorRom = () => q(db, "SELECT total_valor v, retornou r, excluido e FROM romaneios_costura WHERE pedido_id=?", rom)[0];
+    const v0 = valorRom().v;
+    const cs = await perda("costura", 2, { romaneio_id: rom }, { "x-req-id": "pcs" });
+    const an = () => q(db, "SELECT * FROM analise_pagamento ORDER BY rowid");
+    ok(semRom.status === 400 && cs.status === 200 && cs.json.em_analise && an().length === 1 && an()[0].estado === "pendente" && an()[0].valor > 0 && valorRom().v === v0 && !valorRom().r,
+      "perda na costureira: exige o romaneio, vai para análise e não mexe no pagamento");
+    const exc = await chamar(N.env, "POST", `/api/producao/romaneio-lote/${encodeURIComponent(rom)}/retorno`, { linhas: [{ chave: ch, qtd: 5 }] }, { "x-req-id": "r5" });
+    const ret = await chamar(N.env, "POST", `/api/producao/romaneio-lote/${encodeURIComponent(rom)}/retorno`, { todas: true }, { "x-req-id": "r4" });
+    ok(exc.status === 409 && ret.status === 200 && ret.json.devolvidas === 4 && ret.json.completo && valorRom().r === 1 && valorRom().v === v0, "a perdida não é esperada: voltam 4, o romaneio é liberado com o valor intacto");
+
+    const dec = (id, corpo) => chamar(N.env, "POST", R + "/analises/" + encodeURIComponent(id) + "/decidir", corpo);
+    admin(0); const d0 = await dec(an()[0].id, { decisao: "manter" }); admin(1);
+    const dm = await dec(an()[0].id, { decisao: "desconto", valor: 999999 });
+    const d1 = await dec(an()[0].id, { decisao: "desconto", valor: an()[0].valor });
+    const d2 = await dec(an()[0].id, { decisao: "manter" });
+    const desc = q(db, "SELECT * FROM descontos");
+    ok(d0.status === 403 && dm.status === 400 && d1.status === 200 && d2.status === 409 && desc.length === 1 && desc[0].pessoa === "Maria" && valorRom().v === v0 && an()[0].estado === "desconto",
+      "administrador autoriza o desconto (lançado uma vez); o romaneio original não muda");
+
+    // envio inteiro perdido: nada é liberado sozinho
+    db.prepare("UPDATE producao_pecas SET status='pronto' WHERE pedido_id=? AND setor='corte'").run(P4);
+    db.prepare("UPDATE producao SET setor='corte', status='pronto' WHERE pedido_id=? AND parte=?").run(P4, pt);
+    const e2 = await chamar(N.env, "POST", PR + "/enviar-costura", { costureira: "Joana", linhas: [{ chave: ch, qtd: 2 }] }, { "x-req-id": "s18b" });
+    const rom2 = e2.json.romaneio_id;
+    const tudo = await perda("costura", 2, { romaneio_id: rom2 }, { "x-req-id": "pj" });
+    const r2 = () => q(db, "SELECT retornou r, total_valor v FROM romaneios_costura WHERE pedido_id=?", rom2)[0];
+    const parado = !r2().r && q(db, "SELECT status s FROM costura_lote WHERE romaneio_id=?", rom2)[0].s === "perdido";
+    const km = await dec(an()[1].id, { decisao: "manter" });
+    ok(tudo.status === 200 && parado && km.status === 200 && r2().r === 1 && q(db, "SELECT COUNT(*) n FROM descontos")[0].n === 1, "envio inteiro perdido só entra no pagamento se o administrador mantiver");
+
+    // ── defeito marcado por engano ──
+    const revisarJa = () => chamar(N.env, "POST", PR + (q(db, "SELECT setor FROM producao WHERE pedido_id=? AND parte=?", P4, pt)[0].setor === "revisao" ? "" : "@revisao"), { status: "fazendo", operador: "Ray" });
+    const l1 = linhas[1].chave, q1 = linhas[1].q;
+    await revisarJa();
+    const rv = await chamar(N.env, "POST", PR + "/revisar", { linhas: [{ chave: l1, qtd: 3 }], enviar: false }, { "x-req-id": "rv18" });
+    const marcar = (qtd, extra, id) => chamar(N.env, "POST", R, { pedido_id: P4, parte: pt, chave: l1, qtd, motivo: "furo", setor_responsavel: "costura", destino: "costura", costureira: "Maria", remuneracao: "remunerado", ...extra }, { "x-req-id": id });
+    const cancela = (id, corpo = { motivo: "marcado errado" }) => chamar(N.env, "POST", R + "/" + encodeURIComponent(id) + "/cancelar", corpo);
+    const antes = [sal("revisao", "normal", l1), sal("revisao", "revisado", l1), fichaTot()];
+    const m1 = await marcar(q1, {}, "c1");
+    const semM2 = await cancela(m1.json.id, {});
+    const c1 = await cancela(m1.json.id), c1b = await cancela(m1.json.id);
+    const romT = q(db, "SELECT m.excluido e, m.total_valor v, r.estorno_valor ev, r.estornado_em em FROM retrabalho_romaneio r JOIN romaneios_costura m ON m.pedido_id=r.romaneio_id WHERE r.defeito_id=?", m1.json.id)[0];
+    ok(rv.status === 200 && m1.status === 200 && semM2.status === 400 && c1.json.cancelado && c1b.json.duplicado && sal("revisao", "normal", l1) === antes[0] && sal("revisao", "revisado", l1) === antes[1] && sal("costura", "retrabalho") === 0 && fichaTot() === antes[2] && soma(db, P4) === base && totalCard() === total,
+      "cancelar defeito intocado devolve as peças como estavam (" + antes[0] + " a revisar, " + antes[1] + " revisadas)");
+    ok(romT.e === 1 && romT.em && romT.ev > 0 && romT.v === romT.ev && q(db, "SELECT COUNT(*) n FROM defeito_evento WHERE defeito_id=? AND tipo IN ('defeito','cancelado')", m1.json.id)[0].n === 2,
+      "retrabalho não pago é estornado e continua guardado (valor " + romT.ev + " e histórico)");
+
+    const m2 = await marcar(2, {}, "c2");
+    await chamar(N.env, "POST", R + "/" + encodeURIComponent(m2.json.id) + "/mover", { de: "costura", romaneio_id: m2.json.romaneio_id, para: "revisao", qtd: 2 }, { "x-req-id": "c2v" });
+    const antesAn = an().length;
+    const foto = () => JSON.stringify([q(db, "SELECT excluido, total_valor, retornou FROM romaneios_costura WHERE pedido_id=?", m2.json.romaneio_id), q(db, "SELECT chave, setor, situacao, qtd FROM saldo_producao WHERE pedido_id=? ORDER BY 1,2,3", P4)]);
+    const f0 = foto();
+    const c2 = await cancela(m2.json.id), c2b = await cancela(m2.json.id);
+    ok(c2.status === 200 && c2.json.em_analise && !c2.json.cancelado && c2b.json.em_analise && an().length === antesAn + 1 && foto() === f0, "serviço já feito: nada muda sozinho, uma só análise para o administrador");
+
+    const m3 = await marcar(2, { destino: "tecelagem" }, "c3");
+    await chamar(N.env, "POST", R + "/" + encodeURIComponent(m3.json.id) + "/mover", { de: "tecelagem", para: "passadoria", qtd: 2 }, { "x-req-id": "c3m" });
+    const c3 = await cancela(m3.json.id);
+    ok(c3.status === 409 && c3.json.error === "ja_movimentado", "peças que já seguiram não são desfeitas");
+
+    const op = await chamar(N.env, "GET", R + "/perda-opcoes?setor=revisao");
+    ok(op.status === 200 && op.json.itens.some((i) => i.pedido_id === P4), "lista de peças disponíveis para perda no setor");
+    db.prepare("UPDATE config SET valor='0' WHERE chave='parcial_v2'").run();
+    const o1 = await perda("corte", 1), o2 = await cancela(m3.json.id);
+    db.prepare("UPDATE config SET valor='1' WHERE chave='parcial_v2'").run();
+    ok(o1.status === 409 && o2.status === 409, "chave desligada bloqueia perda e cancelamento");
+  }
+
 }
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTODOS OS TESTES PASSARAM");
 process.exit(falhas ? 1 : 0);

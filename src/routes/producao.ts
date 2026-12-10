@@ -857,7 +857,20 @@ async function lerFicha(env: Env, pedido_id: string, parte: string): Promise<Fic
   return r.results || [];
 }
 // Semeia a ficha a partir do card mestre, uma vez (todas as peças no setor atual).
-async function garantirFichaPecas(env: Env, pedido_id: string, parte: string): Promise<void> {
+export async function garantirFichaPecas(env: Env, pedido_id: string, parte: string): Promise<void> {
+  // PEDIDO NO LIVRO DE SALDOS: a ficha vem do LIVRO (nunca do total do card, que inclui peças em retrabalho).
+  if (await pedidoNoLivro(env, pedido_id, parte)) {
+    if ((await temEnvios(env, pedido_id, parte)) && (await env.DB.prepare("SELECT 1 FROM producao_pecas WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first())) return;
+    const doLivro = `SELECT s.setor, SUM(s.qtd) - COALESCE((SELECT e.pecas FROM producao_espera e WHERE e.pedido_id=?1 AND e.parte=?2 AND e.setor=s.setor AND e.pecas>0),0) AS q
+      FROM saldo_producao s WHERE s.pedido_id=?1 AND s.parte=?2 AND s.situacao IN ('normal','revisado') AND s.setor IN ('tecelagem','passadoria','corte','costura','revisao','expedicao') GROUP BY s.setor`;
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) SELECT ?1,?2,l.setor,l.q,'aguardando' FROM (${doLivro}) l WHERE l.q > 0
+        ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = excluded.pecas`).bind(pedido_id, parte),
+      env.DB.prepare(`DELETE FROM producao_pecas WHERE pedido_id=?1 AND parte=?2 AND setor NOT IN (SELECT l.setor FROM (${doLivro}) l WHERE l.q > 0)`).bind(pedido_id, parte),
+    ]);
+    await espelharMestreNaFicha(env, pedido_id, parte);
+    return;
+  }
   // Ficha órfã (sem nenhum envio): descarta e semeia de novo a partir do card atual.
   if (!(await temEnvios(env, pedido_id, parte))) await env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).run();
   const tem = await env.DB.prepare("SELECT 1 FROM producao_pecas WHERE pedido_id=? AND parte=? LIMIT 1").bind(pedido_id, parte).first();
@@ -873,7 +886,7 @@ async function garantirFichaPecas(env: Env, pedido_id: string, parte: string): P
 }
 // Copia status/cronômetro do MESTRE para a linha da ficha do setor dele (sem mexer em peças).
 // Chamada depois de qualquer mudança no mestre. Sem ficha → não faz nada.
-async function espelharMestreNaFicha(env: Env, pedido_id: string, parte: string): Promise<void> {
+export async function espelharMestreNaFicha(env: Env, pedido_id: string, parte: string): Promise<void> {
   const m = await env.DB.prepare(
     "SELECT COALESCE(setor,'tecelagem') AS setor, COALESCE(status,'aguardando') AS status, iniciado_em, finalizado_em, pausado_em, COALESCE(pausa_seg,0) AS pausa_seg, operador FROM producao WHERE pedido_id=? AND parte=?"
   ).bind(pedido_id, parte).first<Omit<FichaFull, "pecas">>();
@@ -1210,7 +1223,7 @@ const ORDEM_SETOR_SQL = "CASE setor WHEN 'tecelagem' THEN 0 WHEN 'passadoria' TH
 
 // Card mestre (comandos para entrar num batch): mora no setor mais atrás que ainda tem peças, com o TOTAL; se mudou de setor,
 // assume o andamento da linha do novo setor. `setorAnterior` = onde o card estava antes da operação.
-function instrucoesMestre(env: Env, pedido_id: string, parte: string, setorAnterior: string) {
+export function instrucoesMestre(env: Env, pedido_id: string, parte: string, setorAnterior: string) {
   const stmts = [];
   stmts.push(env.DB.prepare(`UPDATE producao SET setor = COALESCE((SELECT setor FROM producao_pecas WHERE pedido_id=? AND parte=? AND pecas>0 ORDER BY ${ORDEM_SETOR_SQL} LIMIT 1), setor),
       pecas = (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=? AND parte=?) + (SELECT COALESCE(SUM(pecas),0) FROM producao_espera WHERE pedido_id=? AND parte=? AND pecas>0)
@@ -1361,8 +1374,8 @@ producao.get("/:pedido_id/:parte/costura", async (c) => {
     `SELECT t.romaneio_id, t.costureira, t.total_pecas, t.criado_em, r.total_valor FROM costura_lote t LEFT JOIN romaneios_costura r ON r.pedido_id = t.romaneio_id
       WHERE t.pedido_id=? AND t.parte=? ORDER BY t.criado_em, t.romaneio_id`
   ).bind(pedido_id, parte).all<{ romaneio_id: string; costureira: string; total_pecas: number; criado_em: string; total_valor: number | null }>();
-  const { results: ll } = await env.DB.prepare("SELECT t.romaneio_id, l.chave, l.qtd, l.qtd_devolvida FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id WHERE t.pedido_id=? AND t.parte=? ORDER BY l.chave").bind(pedido_id, parte).all<{ romaneio_id: string; chave: string; qtd: number; qtd_devolvida: number }>();
-  return c.json({ no_livro: true, ativo: await parcialV2Ativo(env), cortado, linhas, lotes: (lotes || []).map((t) => ({ ...t, linhas: (ll || []).filter((x) => x.romaneio_id === t.romaneio_id).map((x) => ({ chave: x.chave, nome: nomeDoRotulo(x.chave), qtd: Number(x.qtd), devolvida: Number(x.qtd_devolvida) })) })) });
+  const { results: ll } = await env.DB.prepare("SELECT t.romaneio_id, l.chave, l.qtd, l.qtd_devolvida, l.qtd_perdida FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id WHERE t.pedido_id=? AND t.parte=? ORDER BY l.chave").bind(pedido_id, parte).all<{ romaneio_id: string; chave: string; qtd: number; qtd_devolvida: number }>();
+  return c.json({ no_livro: true, ativo: await parcialV2Ativo(env), cortado, linhas, lotes: (lotes || []).map((t) => ({ ...t, linhas: (ll || []).filter((x) => x.romaneio_id === t.romaneio_id).map((x) => ({ chave: x.chave, nome: nomeDoRotulo(x.chave), qtd: Number(x.qtd), devolvida: Number(x.qtd_devolvida), perdida: Number((x as { qtd_perdida?: number }).qtd_perdida || 0) })) })) });
 });
 
 // Gera de novo o PDF do romaneio de um envio (se falhou na hora). Não mexe em saldo, valores nem no registro.
@@ -1543,8 +1556,8 @@ producao.post("/romaneio-lote/:romId/retorno", async (c) => {
   if (m.b) return c.json({ error: "pedido_bloqueado", msg: "Este pedido está retido no PCP (cadeado)." }, 409);
   if (m.pausado_em) return c.json({ error: "pausado", msg: "O pedido está pausado. Retome antes de registrar o retorno." }, 409);
 
-  const { results: doLote } = await env.DB.prepare("SELECT chave, qtd, qtd_devolvida FROM costura_lote_linha WHERE lote_id=?").bind(lote.id).all<{ chave: string; qtd: number; qtd_devolvida: number }>();
-  const falta = new Map((doLote || []).map((l) => [l.chave, Number(l.qtd) - Number(l.qtd_devolvida)]));
+  const { results: doLote } = await env.DB.prepare("SELECT chave, qtd, qtd_devolvida, qtd_perdida FROM costura_lote_linha WHERE lote_id=?").bind(lote.id).all<{ chave: string; qtd: number; qtd_devolvida: number; qtd_perdida: number }>();
+  const falta = new Map((doLote || []).map((l) => [l.chave, Number(l.qtd) - Number(l.qtd_devolvida) - Number(l.qtd_perdida || 0)]));
   const pedido: { chave: string; qtd: number }[] = [];
   if (b.todas) { for (const [chave, qtd] of falta) if (qtd > 0) pedido.push({ chave, qtd }); }
   else for (const l of b.linhas || []) {
@@ -1585,7 +1598,7 @@ producao.post("/romaneio-lote/:romId/retorno", async (c) => {
   stmts.push(env.DB.prepare("UPDATE producao SET status='aguardando', finalizado_em=NULL WHERE pedido_id=? AND parte=? AND setor='revisao' AND status='pronto'").bind(pedido_id, parte));
   stmts.push(...instrucoesMestre(env, pedido_id, parte, m.setor));
   // Tudo do envio voltou → lote devolvido e romaneio RETORNADO (liberado para pagamento).
-  stmts.push(env.DB.prepare("UPDATE costura_lote SET status='devolvido' WHERE id=? AND NOT EXISTS (SELECT 1 FROM costura_lote_linha WHERE lote_id=? AND qtd_devolvida < qtd)").bind(lote.id, lote.id));
+  stmts.push(env.DB.prepare("UPDATE costura_lote SET status='devolvido' WHERE id=? AND NOT EXISTS (SELECT 1 FROM costura_lote_linha WHERE lote_id=? AND qtd_devolvida + qtd_perdida < qtd)").bind(lote.id, lote.id));
   stmts.push(env.DB.prepare(`UPDATE romaneios_costura SET retornou=1, data_retorno_real=date('now'), retorno_em=datetime('now'), retorno_por=?, updated_at=datetime('now')
     WHERE pedido_id=? AND EXISTS (SELECT 1 FROM costura_lote WHERE romaneio_id=? AND status='devolvido')`).bind(u.nome, romId, romId));
   try {

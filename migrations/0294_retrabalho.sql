@@ -65,3 +65,32 @@ CREATE TABLE IF NOT EXISTS retrabalho_romaneio (
   decidido_por         TEXT,
   decidido_em          TEXT
 );
+
+-- PERDA em qualquer setor, defeito marcado por engano e ANÁLISE FINANCEIRA do administrador.
+ALTER TABLE defeito ADD COLUMN responsavel_nome TEXT;
+ALTER TABLE defeito ADD COLUMN cancelado_em TEXT;
+ALTER TABLE defeito ADD COLUMN cancelado_por TEXT;
+ALTER TABLE defeito ADD COLUMN cancelado_motivo TEXT;
+-- estorno de obrigação ainda não realizada: o romaneio sai do pagamento, mas fica guardado com o valor que tinha
+ALTER TABLE retrabalho_romaneio ADD COLUMN estornado_em TEXT;
+ALTER TABLE retrabalho_romaneio ADD COLUMN estorno_valor REAL;
+-- peça perdida com a costureira: o envio não fica esperando por ela
+ALTER TABLE costura_lote_linha ADD COLUMN qtd_perdida INTEGER NOT NULL DEFAULT 0 CHECK (qtd_perdida >= 0 AND qtd_devolvida + qtd_perdida <= qtd);
+-- Nada de financeiro muda sozinho: quando há dúvida, o administrador decide (manter, ou lançar um desconto).
+CREATE TABLE IF NOT EXISTS analise_pagamento (
+  id           TEXT PRIMARY KEY,
+  defeito_id   TEXT NOT NULL,
+  pedido_id    TEXT NOT NULL,
+  romaneio_id  TEXT NOT NULL,
+  costureira   TEXT NOT NULL,
+  qtd          INTEGER NOT NULL,
+  valor        REAL NOT NULL DEFAULT 0,            -- valor sugerido (o das peças em questão)
+  motivo       TEXT NOT NULL,
+  estado       TEXT NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente','mantido','desconto')),
+  desconto_id  TEXT,
+  valor_desconto REAL,
+  criado_por   TEXT,
+  criado_em    TEXT NOT NULL DEFAULT (datetime('now')),
+  decidido_por TEXT,
+  decidido_em  TEXT
+);

@@ -42,11 +42,14 @@ export interface PagamentoRetrabalho { costureira?: string; remuneracao?: string
 export interface DefeitoItem {
   id: string; pedido_id: string; parte: string; chave: string; nome: string; numero: string; cliente_nome: string; qtd: number; voltou: number; perdidas: number;
   motivo: string; setor_responsavel: string; costureira_responsavel: string | null; observacao: string | null;
+  destino: string; responsavel_nome: string | null; cancelado_em: string | null; cancelado_motivo: string | null;
   saldos: { setor: string; romaneio_id: string; reposicao: number; qtd: number }[];
   eventos: { tipo: string; texto: string; qtd: number | null; usuario: string | null; criado_em: string }[];
   romaneios: { romaneio_id: string; costureira: string; qtd: number; voltou: number; perdidas: number; remuneracao: string; total_valor: number }[];
   codigos: { codigo: string; aberto: number; substituto: string | null }[];
 }
+export interface PerdaOpcao { pedido_id: string; parte: string; chave: string; nome: string; numero: string; cliente_nome: string; qtd: number; lotes: { romaneio_id: string; costureira: string; falta: number }[] }
+export interface AnalisePagamento { id: string; numero: string; nome: string; costureira: string; qtd: number; valor: number; motivo: string; retornou: number; total_romaneio: number; criado_por: string | null; criado_em: string }
 export interface RetrabalhoDados { admin: boolean; ativo: boolean; itens: DefeitoItem[]; costureiras: string[] }
 export interface RevisaoDoPedido {
   no_livro: boolean;
@@ -60,7 +63,7 @@ export interface RevisaoDoPedido {
 export interface CosturaDoPedido {
   no_livro: boolean; ativo?: boolean; cortado?: boolean;
   linhas?: { chave: string; nome: string; qtd: number; aguardando_corte?: boolean }[];
-  lotes?: { romaneio_id: string; costureira: string; total_pecas: number; total_valor: number | null; criado_em: string; linhas?: { chave: string; nome: string; qtd: number; devolvida: number }[] }[];
+  lotes?: { romaneio_id: string; costureira: string; total_pecas: number; total_valor: number | null; criado_em: string; linhas?: { chave: string; nome: string; qtd: number; devolvida: number; perdida?: number }[] }[];
 }
 
 export interface PedidoItem {
@@ -2033,6 +2036,14 @@ export const api = {
     fetch(`/api/retrabalho/${encodeURIComponent(id)}/mover`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
   retrabalhoPerda: (id: string, corpo: Record<string, unknown>, reqId: string) =>
     fetch(`/api/retrabalho/${encodeURIComponent(id)}/perda`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
+  perdaOpcoes: (setor: string) => fetch(`/api/retrabalho/perda-opcoes?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: PerdaOpcao[] }>(r)),
+  perdaSetor: (corpo: Record<string, unknown>, reqId: string) =>
+    fetch("/api/retrabalho/perda-setor", { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean; em_analise?: boolean }>(r)),
+  cancelarDefeito: (id: string, motivo: string) =>
+    fetch(`/api/retrabalho/${encodeURIComponent(id)}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ motivo }) }).then((r) => j<{ cancelado?: boolean; em_analise?: boolean; estornado?: number }>(r)),
+  analisesPagamento: () => fetch("/api/retrabalho/analises", { headers: authHeaders() }).then((r) => j<AnalisePagamento[]>(r)),
+  decidirAnalise: (id: string, decisao: "manter" | "desconto", valor?: string) =>
+    fetch(`/api/retrabalho/analises/${encodeURIComponent(id)}/decidir`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ decisao, valor }) }).then((r) => j<{ ok?: boolean }>(r)),
   retrabalhoPagamento: (romId: string, corpo: PagamentoRetrabalho) =>
     fetch(`/api/retrabalho/romaneio/${encodeURIComponent(romId)}/pagamento`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
   cancelarParcial: (pedido_id: string, seq: number, motivo: string) =>

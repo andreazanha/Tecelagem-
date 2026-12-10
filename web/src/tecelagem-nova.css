@@ -753,3 +753,5 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv-rt-f label.largo{ flex:1 1 240px; }
 .tnv-rt-f input,.tnv-rt-f select{ height:28px; box-sizing:border-box; width:100%; border:1px solid var(--line); border-radius:6px; padding:0 8px; font:inherit; font-size:12.5px; background:#fff; color:var(--ink2); }
 .tnv-rt-form{ border:1px solid var(--line); border-left:3px solid var(--orange); background:var(--raised); padding:4px 11px 10px; }
+
+.tnv-rt-lk { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--ds-text-2, inherit); text-decoration: underline; font: inherit; font-size: 12px; cursor: pointer; }

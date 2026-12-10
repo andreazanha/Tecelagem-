@@ -9,6 +9,7 @@ import { instrucoesMover, idCurto, parcialV2Ativo, divergenciaAberta, pedidoNoLi
 import { nomeDoRotulo } from "../parcial-linha";
 import { mapaDeChaves, type PecaCod } from "../expedicao-livro";
 import { calcularRomaneioLote, gravarPdfRomaneioLote } from "./romaneios";
+import { garantirFichaPecas, espelharMestreNaFicha, instrucoesMestre } from "./producao";
 
 export const retrabalho = new Hono<{ Bindings: Env }>();
 
@@ -93,7 +94,7 @@ const liberarCodigos = (env: Env, id: string) =>
 // fecha o romaneio de retrabalho quando tudo dele voltou (ou foi dado como perdido)
 const fecharRomaneio = (env: Env, romId: string, quem: string) => env.DB.prepare(
   `UPDATE romaneios_costura SET retornou=1, data_retorno_real=date('now'), retorno_em=datetime('now'), retorno_por=?, updated_at=datetime('now')
-    WHERE pedido_id=? AND EXISTS (SELECT 1 FROM retrabalho_romaneio WHERE romaneio_id=? AND voltou + perdidas >= qtd)`).bind(quem, romId, romId);
+    WHERE pedido_id=? AND EXISTS (SELECT 1 FROM retrabalho_romaneio WHERE romaneio_id=? AND voltou + perdidas >= qtd AND voltou > 0)`).bind(quem, romId, romId);
 
 // Troca o código físico de uma peça PERDIDA por um novo (mesmo produto, número seguinte): o antigo deixa de valer.
 async function trocarCodigos(env: Env, pedido_id: string, defeito_id: string, codigos: string[]) {
@@ -332,6 +333,7 @@ retrabalho.post("/:id/perda", async (c) => {
     stmts.push(env.DB.prepare("UPDATE retrabalho_romaneio SET perdidas = perdidas + ? WHERE romaneio_id=?").bind(qtd, romaneio));
     stmts.push(fecharRomaneio(env, romaneio, u.nome));
   }
+  if (romaneio) stmts.push(...(await analiseDoRetrabalho(env, `an:${ev}`, romaneio, qtd, `Peça perdida: ${motivo}`, u.nome)));
   stmts.push(...(await trocarCodigos(env, d.pedido_id, id, codigos)));
   try { await env.DB.batch(stmts); } catch {
     if (await feito()) return c.json({ ok: true, duplicado: true });
@@ -363,9 +365,236 @@ retrabalho.post("/romaneio/:romId/pagamento", async (c) => {
       evento(env, `pg:${romId}`, r.defeito_id, r.pedido_id, "pagamento", `Pagamento do retrabalho (${r.costureira}): ${PAG[p.remuneracao]}, ${reais(calc.totalValor)}.`, r.qtd, u.nome),
       env.DB.prepare("UPDATE retrabalho_romaneio SET remuneracao=?, valor_unit=?, decidido_por=?, decidido_em=datetime('now') WHERE romaneio_id=?").bind(p.remuneracao, p.valor, u.nome, romId),
       env.DB.prepare("UPDATE romaneios_costura SET total_valor=?, servicos=?, updated_at=datetime('now') WHERE pedido_id=?").bind(calc.totalValor, JSON.stringify(calc.servicos), romId),
+      liberarRomaneioSemPendencia(env, romId, u.nome),
     ]);
   } catch { return erro(c, 409, "ja_decidido", "O pagamento deste romaneio já foi decidido."); }
   const m = await env.DB.prepare("SELECT numero FROM romaneios_costura WHERE pedido_id=?").bind(romId).first<{ numero: string }>();
   await gravarPdfRomaneioLote(env, romId, { ped: calc.ped, numero: m?.numero || calc.numero, prestador: r.costureira, rom: calc.rom, servicos: calc.servicos, totalValor: calc.totalValor, dataSaidaISO: new Date().toISOString().slice(0, 10), geradoPor: u.nome }).catch(() => {});
   return c.json({ ok: true, valor: calc.totalValor });
+});
+
+// ── ANÁLISE FINANCEIRA ───────────────────────────────────────────────────────────────────────────────────────────
+// Romaneio sem peça pendente e ainda não baixado: entra no pagamento (usado quando o ADMINISTRADOR decide).
+function liberarRomaneioSemPendencia(env: Env, romId: string, quem: string) {
+  return env.DB.prepare(`UPDATE romaneios_costura SET retornou=1, data_retorno_real=date('now'), retorno_em=datetime('now'), retorno_por=?, updated_at=datetime('now')
+    WHERE pedido_id=? AND COALESCE(retornou,0)=0 AND (EXISTS (SELECT 1 FROM retrabalho_romaneio WHERE romaneio_id=? AND voltou + perdidas >= qtd)
+      OR EXISTS (SELECT 1 FROM costura_lote WHERE romaneio_id=? AND status IN ('devolvido','perdido')))`).bind(quem, romId, romId, romId);
+}
+const novaAnalise = (env: Env, a: { id: string; defeito_id: string; pedido_id: string; romaneio_id: string; costureira: string; qtd: number; valor: number; motivo: string; quem: string }) =>
+  env.DB.prepare("INSERT OR IGNORE INTO analise_pagamento (id,defeito_id,pedido_id,romaneio_id,costureira,qtd,valor,motivo,criado_por) VALUES (?,?,?,?,?,?,?,?,?)")
+    .bind(a.id, a.defeito_id, a.pedido_id, a.romaneio_id, a.costureira, a.qtd, a.valor, a.motivo, a.quem);
+async function analiseDoRetrabalho(env: Env, id: string, romId: string, qtd: number, motivo: string, quem: string): Promise<D1PreparedStatement[]> {
+  const r = await env.DB.prepare("SELECT r.defeito_id, r.pedido_id, r.costureira, r.qtd, r.remuneracao, m.total_valor FROM retrabalho_romaneio r JOIN romaneios_costura m ON m.pedido_id=r.romaneio_id WHERE r.romaneio_id=? AND r.estornado_em IS NULL").bind(romId)
+    .first<{ defeito_id: string; pedido_id: string; costureira: string; qtd: number; remuneracao: string; total_valor: number }>();
+  if (!r || r.remuneracao !== "remunerado") return [];
+  const valor = Math.round((Number(r.total_valor) / Number(r.qtd)) * qtd * 100) / 100;
+  return [novaAnalise(env, { id, defeito_id: r.defeito_id, pedido_id: r.pedido_id, romaneio_id: romId, costureira: r.costureira, qtd, valor, motivo, quem })];
+}
+
+retrabalho.get("/analises", async (c) => {
+  const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return erro(c, 403, "so_admin", "Só o administrador analisa pagamentos.");
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.*, m.numero, COALESCE(m.retornou,0) AS retornou, COALESCE(m.total_valor,0) AS total_romaneio, d.chave FROM analise_pagamento a
+       JOIN romaneios_costura m ON m.pedido_id=a.romaneio_id JOIN defeito d ON d.id=a.defeito_id WHERE a.estado='pendente' ORDER BY a.criado_em LIMIT 200`
+  ).all<Record<string, unknown> & { chave: string }>().catch(() => ({ results: [] }));
+  return c.json((results || []).map((r) => ({ ...r, nome: nomeDoRotulo(r.chave) })));
+});
+
+// O administrador decide: MANTER o pagamento, ou lançar um DESCONTO (a estrutura de descontos que já existe). O romaneio não é alterado.
+retrabalho.post("/analises/:id/decidir", async (c) => {
+  const env = c.env;
+  const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  if (!u.admin) return erro(c, 403, "so_admin", "Só o administrador analisa pagamentos.");
+  const id = decodeURIComponent(c.req.param("id"));
+  const b = await c.req.json<{ decisao?: string; valor?: number | string }>().catch(() => ({}) as { decisao?: string; valor?: number | string });
+  const a = await env.DB.prepare("SELECT * FROM analise_pagamento WHERE id=?").bind(id).first<{ defeito_id: string; pedido_id: string; romaneio_id: string; costureira: string; qtd: number; motivo: string; estado: string }>();
+  if (!a) return erro(c, 404, "nao_encontrado", "Análise não encontrada.");
+  if (a.estado !== "pendente") return erro(c, 409, "ja_decidido", "Esta análise já foi decidida.");
+  const descontar = b.decisao === "desconto";
+  if (!descontar && b.decisao !== "manter") return erro(c, 400, "decida", "Escolha manter o pagamento ou lançar desconto.");
+  const valor = descontar ? Math.round(Number(String(b.valor ?? "").replace(",", ".")) * 100) / 100 : 0;
+  const rom = await env.DB.prepare("SELECT numero, total_valor FROM romaneios_costura WHERE pedido_id=?").bind(a.romaneio_id).first<{ numero: string; total_valor: number }>();
+  if (descontar && (!Number.isFinite(valor) || valor <= 0 || valor > Number(rom?.total_valor || 0))) return erro(c, 400, "valor_invalido", `Informe um valor entre R$ 0,01 e ${reais(Number(rom?.total_valor || 0))}.`);
+  const descId = descontar ? `an-desc:${id}` : null;
+  const stmts = [evento(env, `dec:${id}`, a.defeito_id, a.pedido_id, "pagamento", descontar ? `Análise: desconto de ${reais(valor)} lançado para ${a.costureira}.` : `Análise: pagamento de ${a.costureira} mantido.`, a.qtd, u.nome)];
+  if (descontar) stmts.push(env.DB.prepare("INSERT INTO descontos (id, pessoa, tipo, descricao, valor, data) VALUES (?, ?, 'costura', ?, ?, date('now'))").bind(descId, a.costureira, `${rom?.numero || ""} — ${a.motivo}`, valor));
+  stmts.push(env.DB.prepare("UPDATE analise_pagamento SET estado=?, desconto_id=?, valor_desconto=?, decidido_por=?, decidido_em=datetime('now') WHERE id=?").bind(descontar ? "desconto" : "mantido", descId, descontar ? valor : null, u.nome, id));
+  stmts.push(liberarRomaneioSemPendencia(env, a.romaneio_id, u.nome));
+  try { await env.DB.batch(stmts); } catch { return erro(c, 409, "ja_decidido", "Esta análise já foi decidida."); }
+  return c.json({ ok: true });
+});
+
+// ── PERDA EM QUALQUER SETOR (só administrador) ───────────────────────────────────────────────────────────────────
+const SIT_PERDA = (setor: string) => (setor === "revisao" ? ["normal", "revisado"] : ["normal"]);
+interface Lote { id: string; romaneio_id: string; costureira: string; falta: number }
+const lotesDaLinha = async (env: Env, pedido_id: string, parte: string, chave: string) => ((await env.DB.prepare(
+  `SELECT t.id, t.romaneio_id, t.costureira, l.qtd - l.qtd_devolvida - l.qtd_perdida AS falta FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id
+    WHERE t.pedido_id=? AND t.parte=? AND l.chave=? AND l.qtd - l.qtd_devolvida - l.qtd_perdida > 0 ORDER BY t.criado_em`
+).bind(pedido_id, parte, chave).all<Lote>()).results || []);
+
+// O que há num setor para poder dar como perdido (pedidos no livro de saldos).
+retrabalho.get("/perda-opcoes", async (c) => {
+  const env = c.env;
+  const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ itens: [] });
+  const setor = c.req.query("setor") || "";
+  if (!CADEIA.includes(setor)) return c.json({ itens: [] });
+  const { results } = await env.DB.prepare(
+    `SELECT s.pedido_id, s.parte, s.chave, SUM(s.qtd) AS qtd, COALESCE(NULLIF(p.codigo_pai,''), p.numero_erp) AS numero, p.cliente_nome
+       FROM saldo_producao s JOIN pedidos p ON p.id=s.pedido_id JOIN producao pr ON pr.pedido_id=s.pedido_id AND pr.parte=s.parte
+      WHERE s.setor=? AND s.situacao IN (${SIT_PERDA(setor).map((x) => `'${x}'`).join(",")}) AND s.qtd>0 AND COALESCE(p.status,'')<>'excluido'
+      GROUP BY s.pedido_id, s.parte, s.chave ORDER BY numero, s.chave LIMIT 600`
+  ).bind(setor).all<{ pedido_id: string; parte: string; chave: string; qtd: number; numero: string; cliente_nome: string }>().catch(() => ({ results: [] }));
+  const itens = [];
+  for (const r of results || []) itens.push({ ...r, nome: nomeDoRotulo(r.chave), lotes: setor === "costura" ? await lotesDaLinha(env, r.pedido_id, r.parte, r.chave) : [] });
+  return c.json({ itens });
+});
+
+retrabalho.post("/perda-setor", async (c) => {
+  const env = c.env;
+  const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  if (!u.admin) return erro(c, 403, "so_admin", "Só o administrador autoriza perda definitiva.");
+  const b = await c.req.json<{ pedido_id?: string; parte?: string; setor?: string; chave?: string; qtd?: number; codigos?: string[]; motivo?: string; responsavel?: string; observacao?: string; romaneio_id?: string }>().catch(() => ({}) as Record<string, never>);
+  const pedido_id = String(b.pedido_id || ""), parte = String(b.parte || "").replace(/@[a-z~]+$/, ""), chave = String(b.chave || ""), setor = String(b.setor || ""), qtd = Number(b.qtd);
+  const motivo = String(b.motivo || "").trim(), responsavel = String(b.responsavel || "").trim(), romaneio = String(b.romaneio_id || "");
+  const codigos = [...new Set((b.codigos || []).map((x) => String(x).trim().toUpperCase()).filter(Boolean))];
+  if (!pedido_id || !parte || !chave || !CADEIA.includes(setor) || !Number.isInteger(qtd) || qtd <= 0) return erro(c, 400, "dados", "Informe o setor, a peça e a quantidade.");
+  if (!motivo) return erro(c, 400, "sem_motivo", "Escreva o motivo da perda.");
+  if (!responsavel) return erro(c, 400, "sem_responsavel", "Informe o responsável.");
+  if (codigos.length > qtd) return erro(c, 400, "codigos_demais", "Há mais códigos do que peças.");
+  const trava = await parteLiberada(env, pedido_id, parte);
+  if (trava) return erro(c, 409, "bloqueado", trava);
+
+  const req = reqDe(c, `${pedido_id}|${parte}|${chave}|${setor}|${qtd}|${motivo}`);
+  const id = await idCurto("def", `${pedido_id}|perda|${req}`);
+  const feito = () => env.DB.prepare("SELECT 1 AS x FROM defeito WHERE id=?").bind(id).first();
+  if (await feito()) return c.json({ ok: true, duplicado: true, id });
+  if (await divergenciaAberta(env, pedido_id, parte, chave)) return erro(c, 409, "divergencia_aberta", "Esta peça está com divergência de saldo aberta.");
+  if (codigos.length) {
+    const chaveDe = await mapaDeChaves(env, pedido_id);
+    for (const cod of codigos) {
+      const p = await env.DB.prepare("SELECT codigo, produto, ref, cor, tamanho FROM peca_codigo WHERE codigo=? AND pedido_id=? AND nivel='peca'").bind(cod, pedido_id).first<PecaCod>();
+      if (!p || (chaveDe(p) && chaveDe(p) !== chave)) return erro(c, 409, "codigo_errado", `O código ${cod} não é dessa peça neste pedido.`);
+      if (await env.DB.prepare("SELECT 1 AS x FROM entrega_parcial_peca WHERE codigo=?").bind(cod).first()) return erro(c, 409, "codigo_enviado", `A peça ${cod} já saiu em entrega parcial.`);
+      if (await env.DB.prepare("SELECT 1 AS x FROM defeito_peca WHERE codigo=? AND aberto=1").bind(cod).first()) return erro(c, 409, "codigo_em_retrabalho", `A peça ${cod} já está em retrabalho.`);
+    }
+  }
+  const { results: saldos } = await env.DB.prepare("SELECT situacao, qtd FROM saldo_producao WHERE pedido_id=? AND parte=? AND chave=? AND setor=? AND situacao IN ('normal','revisado') AND qtd>0").bind(pedido_id, parte, chave, setor).all<{ situacao: string; qtd: number }>();
+  const tem = (s: string) => (SIT_PERDA(setor).includes(s) ? Number((saldos || []).find((x) => x.situacao === s)?.qtd || 0) : 0);
+  if (qtd > tem("normal") + tem("revisado")) return erro(c, 409, "qtd_excede", `Há ${tem("normal") + tem("revisado")} peça(s) dessa linha na ${NOME[setor]}.`);
+  // Costura: se a linha saiu em envios (romaneios), a perda é de UM deles.
+  let lote: Lote | null = null;
+  if (setor === "costura") {
+    const lotes = await lotesDaLinha(env, pedido_id, parte, chave);
+    if (lotes.length) {
+      lote = lotes.find((x) => x.romaneio_id === romaneio) || null;
+      if (!lote) return erro(c, 400, "sem_romaneio", "Escolha com qual costureira (romaneio) a peça sumiu.");
+      if (qtd > Number(lote.falta)) return erro(c, 409, "qtd_excede", `Com ${lote.costureira} faltam ${lote.falta} peça(s) dessa linha.`);
+    }
+  }
+
+  await garantirFichaPecas(env, pedido_id, parte);
+  await espelharMestreNaFicha(env, pedido_id, parte);
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id=? AND parte=?").bind(pedido_id, parte).first<{ setor: string }>();
+  const ficha = await env.DB.prepare("SELECT pecas FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, setor).first<{ pecas: number }>();
+  const daFicha = Math.min(qtd, Math.max(0, Number(ficha?.pecas || 0)));
+  const daEspera = qtd - daFicha;
+  if (daEspera) {
+    const e = await env.DB.prepare("SELECT pecas FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=?").bind(pedido_id, parte, setor).first<{ pecas: number }>();
+    if (daEspera > Number(e?.pecas || 0)) return erro(c, 409, "saldo_mudou", "A quantidade deste setor mudou. Atualize a tela.");
+  }
+
+  const stmts: D1PreparedStatement[] = [
+    env.DB.prepare("INSERT INTO defeito (id,pedido_id,parte,chave,qtd,perdidas,motivo,setor_responsavel,costureira_responsavel,responsavel_nome,observacao,destino,criado_por,criado_por_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,'perda',?,?)")
+      .bind(id, pedido_id, parte, chave, qtd, qtd, motivo, setor, lote?.costureira || null, responsavel, String(b.observacao || "").trim() || null, u.nome, u.id),
+  ];
+  let resta = qtd;
+  for (const sit of SIT_PERDA(setor)) {
+    const n = Math.min(resta, tem(sit));
+    if (!n) continue;
+    resta -= n;
+    stmts.push(...instrucoesMover(env, { id: `${id}:${sit}`, pedido_id, parte, chave, de: { setor, situacao: sit }, para: { setor: "tecelagem", situacao: "retrabalho" }, qtd: n, usuario_id: u.id, usuario: u.nome, motivo, origem: "perda" }));
+  }
+  stmts.push(somaSaldo(env, id, "tecelagem", "", 1, qtd));
+  stmts.push(evento(env, `${id}:0`, id, pedido_id, "perda", `Perda definitiva na ${NOME[setor]}: ${motivo}. Responsável: ${responsavel}${lote ? ` (com ${lote.costureira})` : ""}. Reposição a produzir desde a Tecelagem.`, qtd, u.nome));
+  for (const cod of codigos) stmts.push(env.DB.prepare("INSERT INTO defeito_peca (defeito_id,codigo) VALUES (?,?)").bind(id, cod));
+  stmts.push(...(await trocarCodigos(env, pedido_id, id, codigos)));
+  if (daFicha) stmts.push(env.DB.prepare("UPDATE producao_pecas SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(daFicha, pedido_id, parte, setor));
+  if (daEspera) stmts.push(env.DB.prepare("UPDATE producao_espera SET pecas = pecas - ?, atualizado_em = datetime('now') WHERE pedido_id=? AND parte=? AND setor=?").bind(daEspera, pedido_id, parte, setor));
+  stmts.push(env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id=? AND parte=? AND setor=? AND pecas <= 0").bind(pedido_id, parte, setor));
+  stmts.push(env.DB.prepare("DELETE FROM producao_espera WHERE pedido_id=? AND parte=? AND setor=? AND pecas <= 0").bind(pedido_id, parte, setor));
+  if (lote) {
+    stmts.push(env.DB.prepare("UPDATE costura_lote_linha SET qtd_perdida = qtd_perdida + ? WHERE lote_id=? AND chave=?").bind(qtd, lote.id, chave));
+    // nada mais a esperar: com devolução → liberado como sempre; tudo perdido → fica parado até o administrador decidir
+    stmts.push(env.DB.prepare("UPDATE costura_lote SET status = CASE WHEN (SELECT SUM(qtd_devolvida) FROM costura_lote_linha WHERE lote_id=?1) > 0 THEN 'devolvido' ELSE 'perdido' END WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM costura_lote_linha WHERE lote_id=?1 AND qtd_devolvida + qtd_perdida < qtd)").bind(lote.id));
+    stmts.push(env.DB.prepare(`UPDATE romaneios_costura SET retornou=1, data_retorno_real=date('now'), retorno_em=datetime('now'), retorno_por=?, updated_at=datetime('now')
+      WHERE pedido_id=? AND COALESCE(retornou,0)=0 AND EXISTS (SELECT 1 FROM costura_lote WHERE romaneio_id=? AND status='devolvido')`).bind(u.nome, lote.romaneio_id, lote.romaneio_id));
+    const calc = await calcular(env, pedido_id, chave, qtd, "remunerado", null, lote.romaneio_id);
+    stmts.push(novaAnalise(env, { id: `an:${id}`, defeito_id: id, pedido_id, romaneio_id: lote.romaneio_id, costureira: lote.costureira, qtd, valor: calc?.totalValor || 0, motivo: `Peça perdida na Costura: ${motivo}`, quem: u.nome }));
+  }
+  stmts.push(...instrucoesMestre(env, pedido_id, parte, m?.setor || "tecelagem"));
+  try { await env.DB.batch(stmts); } catch {
+    if (await feito()) return c.json({ ok: true, duplicado: true, id });
+    return erro(c, 409, "saldo_mudou", "As peças mudaram de lugar enquanto você registrava a perda. Nada foi gravado — atualize a tela.");
+  }
+  return c.json({ ok: true, id, em_analise: !!lote });
+});
+
+// ── DEFEITO MARCADO POR ENGANO ───────────────────────────────────────────────────────────────────────────────────
+// Nada mexido ainda: as peças voltam para a Revisão e o retrabalho não pago é ESTORNADO (o registro fica guardado).
+// Já houve serviço/movimentação: nenhuma peça nem valor muda; o pagamento vai para a análise do administrador.
+retrabalho.post("/:id/cancelar", async (c) => {
+  const env = c.env;
+  const g = await exigirFuncao(c, "producao.defeito"); if ("erro" in g) return g.erro;
+  const u = g.u;
+  const id = c.req.param("id");
+  const motivo = String((await c.req.json<{ motivo?: string }>().catch(() => ({}) as { motivo?: string })).motivo || "").trim();
+  if (!motivo) return erro(c, 400, "sem_motivo", "Escreva o motivo do cancelamento.");
+  const d = await env.DB.prepare("SELECT * FROM defeito WHERE id=?").bind(id).first<{ pedido_id: string; parte: string; chave: string; qtd: number; voltou: number; perdidas: number; destino: string; cancelado_em: string | null }>();
+  if (!d) return erro(c, 404, "nao_encontrado", "Defeito não encontrado.");
+  if (d.cancelado_em) return c.json({ ok: true, duplicado: true, cancelado: true });
+  if (d.destino === "perda") return erro(c, 409, "e_perda", "Registro de perda não é cancelado por aqui.");
+  const trava = await parteLiberada(env, d.pedido_id, d.parte);
+  if (trava) return erro(c, 409, "bloqueado", trava);
+  const { results: saldos } = await env.DB.prepare("SELECT setor, romaneio_id, reposicao, qtd FROM defeito_saldo WHERE defeito_id=? AND qtd>0").bind(id).all<{ setor: string; romaneio_id: string; reposicao: number; qtd: number }>();
+  const { results: roms } = await env.DB.prepare("SELECT r.romaneio_id, r.costureira, r.qtd, r.voltou, r.perdidas, r.remuneracao, COALESCE(m.total_valor,0) AS total_valor, COALESCE(m.retornou,0) AS retornou FROM retrabalho_romaneio r JOIN romaneios_costura m ON m.pedido_id=r.romaneio_id WHERE r.defeito_id=? AND r.estornado_em IS NULL").bind(id)
+    .all<{ romaneio_id: string; costureira: string; qtd: number; voltou: number; perdidas: number; remuneracao: string; total_valor: number; retornou: number }>();
+  const unico = (saldos || []).length === 1 ? saldos![0] : null;
+  const intacto = !Number(d.voltou) && !Number(d.perdidas) && !!unico && unico.setor === d.destino && !unico.reposicao && Number(unico.qtd) === Number(d.qtd) && (roms || []).every((r) => !r.retornou && !r.voltou);
+
+  if (!intacto) {
+    const pagos = (roms || []).filter((r) => r.remuneracao === "remunerado");
+    if (!pagos.length) return erro(c, 409, "ja_movimentado", "Estas peças já seguiram no retrabalho. Elas continuam o caminho normal até a Revisão; não há pagamento a analisar.");
+    const stmts = pagos.map((r) => novaAnalise(env, { id: `an:${r.romaneio_id}:engano`, defeito_id: id, pedido_id: d.pedido_id, romaneio_id: r.romaneio_id, costureira: r.costureira, qtd: r.qtd, valor: Number(r.total_valor), motivo: `Defeito marcado por engano: ${motivo}`, quem: u.nome }));
+    stmts.push(env.DB.prepare("INSERT OR IGNORE INTO defeito_evento (id,defeito_id,pedido_id,tipo,texto,qtd,usuario) VALUES (?,?,?,'pagamento',?,?,?)").bind(`eng:${id}`, id, d.pedido_id, `Informado como engano (${motivo}). O serviço já foi feito ou as peças já seguiram: nada foi alterado, pagamento enviado para análise.`, d.qtd, u.nome));
+    await env.DB.batch(stmts);
+    return c.json({ ok: true, cancelado: false, em_analise: true });
+  }
+
+  const { results: movs } = await env.DB.prepare("SELECT de_situacao, qtd FROM mov_producao WHERE id IN (?,?)").bind(`${id}:normal`, `${id}:revisado`).all<{ de_situacao: string; qtd: number }>();
+  await garantirFichaPecas(env, d.pedido_id, d.parte);
+  await espelharMestreNaFicha(env, d.pedido_id, d.parte);
+  const m = await env.DB.prepare("SELECT COALESCE(setor,'tecelagem') AS setor FROM producao WHERE pedido_id=? AND parte=?").bind(d.pedido_id, d.parte).first<{ setor: string }>();
+  const estornado = (roms || []).reduce((s, r) => s + Number(r.total_valor), 0);
+  const stmts: D1PreparedStatement[] = [
+    evento(env, `cx:${id}`, id, d.pedido_id, "cancelado", `Defeito cancelado (marcado por engano): ${motivo}. Peças de volta à Revisão.${(roms || []).length ? ` Retrabalho estornado: ${reais(estornado)}.` : ""}`, d.qtd, u.nome),
+    tiraSaldo(env, id, unico!.setor, unico!.romaneio_id, 0, d.qtd),
+  ];
+  for (const mv of movs || []) stmts.push(...instrucoesMover(env, { id: `cx:${id}:${mv.de_situacao}`, pedido_id: d.pedido_id, parte: d.parte, chave: d.chave, de: { setor: unico!.setor, situacao: "retrabalho" }, para: { setor: "revisao", situacao: mv.de_situacao }, qtd: Number(mv.qtd), usuario_id: u.id, usuario: u.nome, motivo, origem: "cancelamento_defeito" }));
+  for (const r of roms || []) {
+    stmts.push(env.DB.prepare("UPDATE retrabalho_romaneio SET estornado_em=datetime('now'), estorno_valor=? WHERE romaneio_id=?").bind(r.total_valor, r.romaneio_id));
+    stmts.push(env.DB.prepare("UPDATE romaneios_costura SET excluido=1, updated_at=datetime('now') WHERE pedido_id=?").bind(r.romaneio_id));
+  }
+  stmts.push(env.DB.prepare("UPDATE defeito SET cancelado_em=datetime('now'), cancelado_por=?, cancelado_motivo=? WHERE id=?").bind(u.nome, motivo, id));
+  stmts.push(env.DB.prepare("UPDATE defeito_peca SET aberto=0 WHERE defeito_id=?").bind(id));
+  stmts.push(env.DB.prepare("INSERT INTO producao_pecas (pedido_id,parte,setor,pecas,status) VALUES (?,?,'revisao',?,'aguardando') ON CONFLICT(pedido_id,parte,setor) DO UPDATE SET pecas = pecas + excluded.pecas, status = CASE WHEN status='pronto' THEN 'aguardando' ELSE status END, atualizado_em = datetime('now')").bind(d.pedido_id, d.parte, d.qtd));
+  stmts.push(env.DB.prepare("UPDATE producao SET status='aguardando', finalizado_em=NULL WHERE pedido_id=? AND parte=? AND setor='revisao' AND status='pronto'").bind(d.pedido_id, d.parte));
+  stmts.push(...instrucoesMestre(env, d.pedido_id, d.parte, m?.setor || "revisao"));
+  try { await env.DB.batch(stmts); } catch {
+    return erro(c, 409, "saldo_mudou", "Alguém mexeu nessas peças ao mesmo tempo. Nada foi gravado — atualize a tela.");
+  }
+  return c.json({ ok: true, cancelado: true, estornado });
 });

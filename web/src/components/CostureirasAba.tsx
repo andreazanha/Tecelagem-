@@ -56,7 +56,7 @@ export function CostureirasAba({ pedidoId, parte, titulo, podeEnviar, onEnviado,
   function abrirRetorno(romId: string) { setAberto(aberto === romId ? "" : romId); setVolta({}); setMsg(null); retId.current = crypto.randomUUID(); }
 
   async function registrarRetorno(t: NonNullable<CosturaDoPedido["lotes"]>[number]) {
-    const linhas = (t.linhas || []).map((l) => ({ chave: l.chave, qtd: Number(volta[l.chave] || 0), falta: l.qtd - l.devolvida })).filter((l) => l.qtd > 0);
+    const linhas = (t.linhas || []).map((l) => ({ chave: l.chave, qtd: Number(volta[l.chave] || 0), falta: l.qtd - l.devolvida - (l.perdida || 0) })).filter((l) => l.qtd > 0);
     const n = linhas.reduce((s, l) => s + l.qtd, 0);
     if (enviando || !n || linhas.some((l) => !Number.isInteger(l.qtd) || l.qtd > l.falta)) return;
     if (!(await dialog.confirmar({ titulo: "Registrar retorno?", texto: `${n} peça(s) de ${t.costureira} vão para a Revisão.` }))) return;
@@ -125,9 +125,9 @@ export function CostureirasAba({ pedidoId, parte, titulo, podeEnviar, onEnviado,
           <div className="ph"><span>Costureira</span><span>Data</span><span className="r">Peças</span><span className="r">Voltou</span><span className="r">Valor</span><span /></div>
           {(dados.lotes || []).map((t, i) => {
             const voltou = (t.linhas || []).reduce((s, l) => s + l.devolvida, 0);
-            const falta = (t.linhas || []).filter((l) => l.qtd > l.devolvida);
+            const falta = (t.linhas || []).filter((l) => l.qtd - l.devolvida - (l.perdida || 0) > 0);
             const n = falta.reduce((s, l) => s + Number(volta[l.chave] || 0), 0);
-            const errado = falta.some((l) => Number(volta[l.chave] || 0) > l.qtd - l.devolvida || !Number.isInteger(Number(volta[l.chave] || 0)));
+            const errado = falta.some((l) => Number(volta[l.chave] || 0) > l.qtd - l.devolvida - (l.perdida || 0) || !Number.isInteger(Number(volta[l.chave] || 0)));
             return (
               <Fragment key={t.romaneio_id}>
                 <div className={"pr" + (i % 2 ? " alt" : "")}>
@@ -143,13 +143,13 @@ export function CostureirasAba({ pedidoId, parte, titulo, podeEnviar, onEnviado,
                   <div className="tnv-cost-ret">
                     {falta.map((l) => (
                       <label key={l.chave}>
-                        <span>{l.nome} <em>falta {l.qtd - l.devolvida}</em></span>
-                        <input type="number" min={0} max={l.qtd - l.devolvida} inputMode="numeric" placeholder="0" value={volta[l.chave] ?? ""}
-                          className={Number(volta[l.chave] || 0) > l.qtd - l.devolvida ? "er" : ""} onChange={(e) => setVolta((v) => ({ ...v, [l.chave]: e.target.value }))} />
+                        <span>{l.nome} <em>falta {l.qtd - l.devolvida - (l.perdida || 0)}</em></span>
+                        <input type="number" min={0} max={l.qtd - l.devolvida - (l.perdida || 0)} inputMode="numeric" placeholder="0" value={volta[l.chave] ?? ""}
+                          className={Number(volta[l.chave] || 0) > l.qtd - l.devolvida - (l.perdida || 0) ? "er" : ""} onChange={(e) => setVolta((v) => ({ ...v, [l.chave]: e.target.value }))} />
                       </label>
                     ))}
                     <div className="tnv-cost-a">
-                      <button className="tnv-b sec" onClick={() => setVolta(Object.fromEntries(falta.map((l) => [l.chave, String(l.qtd - l.devolvida)])))}>Voltou tudo</button>
+                      <button className="tnv-b sec" onClick={() => setVolta(Object.fromEntries(falta.map((l) => [l.chave, String(l.qtd - l.devolvida - (l.perdida || 0))])))}>Voltou tudo</button>
                       <button className="tnv-b pri" disabled={!n || errado || enviando} onClick={() => registrarRetorno(t)}>{enviando ? "Registrando…" : `Registrar retorno ${n || ""}`}</button>
                     </div>
                   </div>

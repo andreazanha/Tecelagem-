@@ -76,3 +76,10 @@
 - Perda definitiva (só admin): a unidade volta como REPOSIÇÃO na Tecelagem e passa por todos os setores; código da peça perdida é trocado por um novo (precisa imprimir a etiqueta). Expedição fica bloqueada até aprovar.
 - Cancelar entrega parcial (só admin, com motivo): só sem NF nem despacho (da entrega e, se o restante já foi ao Fiscal, também dele; nesse caso o pedido volta para a Expedição). Botão no Fiscal e na conferência da Expedição.
 - NÃO coberto: perda de peça que ainda não chegou à Revisão (ex.: sumiu na costureira antes do retorno); cancelar um defeito marcado por engano (dá para devolver à Revisão, mas um retrabalho remunerado continuaria no pagamento).
+
+## Perda em qualquer setor, engano e análise de pagamento (também na 0294)
+- Botão "Registrar perda" nas telas dos setores (só administrador): peça, quantidade, motivo, responsável, códigos. A reposição começa na Tecelagem; o total do pedido não muda. Na Costura escolhe o romaneio; a peça perdida deixa de ser esperada.
+- "Marcado por engano" (no retrabalho): se nada andou, as peças voltam para a Revisão e o retrabalho não pago é estornado (romaneio fica guardado, fora do pagamento). Se o serviço já foi feito, nada muda e o pagamento vai para análise.
+- "Pagamentos em análise" (administrador): manter ou lançar desconto (tabela `descontos`). O romaneio original nunca é alterado. O sistema não tem marca de "pago": "serviço feito" = romaneio com retorno.
+- Envio inteiro perdido não entra no pagamento sem decisão do administrador.
+- NÃO coberto: desfazer uma perda registrada por engano; perda de peça já na Expedição.
