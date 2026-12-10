@@ -621,7 +621,9 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
   ).bind(id).first<{ n: number; usados: number }>();
   let n = Number(atual?.n || 0);
   const usados = Number(atual?.usados || 0);
-  if (regerar && usados === 0 && n > 0) {
+  // código ligado a defeito ou a entrega parcial nunca é refeito (senão o antigo voltaria a valer)
+  const preso = regerar ? await env.DB.prepare("SELECT 1 AS x FROM defeito WHERE pedido_id=?1 UNION SELECT 1 FROM entrega_parcial WHERE pedido_id=?1 LIMIT 1").bind(id).first().catch(() => null) : null;
+  if (regerar && !preso && usados === 0 && n > 0) {
     await env.DB.prepare("DELETE FROM peca_codigo WHERE pedido_id = ?").bind(id).run();
     n = 0;
   }

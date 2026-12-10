@@ -5,6 +5,7 @@ import { trocarItem } from "./routes/trocar-item";
 import { clientes } from "./routes/clientes";
 import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, operadores, usuarios } from "./routes/catalogo";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
+import { retrabalho } from "./routes/retrabalho";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
 import { visibilidade } from "./routes/visibilidade";
@@ -216,6 +217,7 @@ app.route("/api/acessos-loja", acessosLoja);
 app.route("/api/visibilidade", visibilidade);
 app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
+app.route("/api/retrabalho", retrabalho); // defeito, retrabalho e perda (pedidos no livro de saldos)
 app.route("/api/romaneios", romaneios);
 app.route("/api/dashboard", dashboard);
 app.route("/api/push", push);

@@ -34,14 +34,14 @@ export interface ResumoExpedicao {
   chegou: number;     // já na Expedição (inclui as que já saíram)
   saiu: number;       // já enviadas em entrega parcial
   porChave: Map<string, { total: number; chegou: number }>;
-  pendentes: { chave: string; nome: string; setor: string; qtd: number }[];
+  pendentes: { chave: string; nome: string; setor: string; qtd: number; retrabalho: number }[];
 }
 
 export async function resumoExpedicao(env: Env, pedido_id: string): Promise<ResumoExpedicao | null> {
   const { results } = await env.DB.prepare("SELECT chave, setor, situacao, SUM(qtd) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY chave, setor, situacao").bind(pedido_id).all<{ chave: string; setor: string; situacao: string; q: number }>();
   if (!results?.length) return null;
   const r: ResumoExpedicao = { total: 0, chegou: 0, saiu: 0, porChave: new Map(), pendentes: [] };
-  const pend = new Map<string, { chave: string; nome: string; setor: string; qtd: number }>();
+  const pend = new Map<string, { chave: string; nome: string; setor: string; qtd: number; retrabalho: number }>();
   for (const l of results) {
     const q = Number(l.q) || 0;
     if (!q) continue;
@@ -50,7 +50,8 @@ export async function resumoExpedicao(env: Env, pedido_id: string): Promise<Resu
     if (l.setor === "expedicao") { c.chegou += q; r.chegou += q; if (l.situacao === "expedido") r.saiu += q; }
     else {
       const k = l.chave + "|" + l.setor;
-      const p = pend.get(k) || { chave: l.chave, nome: nomeDoRotulo(l.chave), setor: l.setor, qtd: 0 };
+      const p = pend.get(k) || { chave: l.chave, nome: nomeDoRotulo(l.chave), setor: l.setor, qtd: 0, retrabalho: 0 };
+      if (l.situacao === "retrabalho") p.retrabalho += q;
       p.qtd += q; pend.set(k, p);
     }
     r.porChave.set(l.chave, c);
@@ -60,9 +61,13 @@ export async function resumoExpedicao(env: Env, pedido_id: string): Promise<Resu
 }
 
 // Pode bipar esta peça? Só até a quantidade daquela linha que JÁ CHEGOU à Expedição. Devolve o aviso, ou "" se pode.
+// (a peça em retrabalho está fisicamente em outro setor)
+const emRetrabalho = async (env: Env, codigo: string) => !!(await env.DB.prepare("SELECT 1 AS x FROM defeito_peca WHERE codigo=? AND aberto=1").bind(codigo).first().catch(() => null));
+
 export async function barraBipagem(env: Env, pedido_id: string, peca: PecaCod): Promise<string> {
   const res = await resumoExpedicao(env, pedido_id);
   if (!res) return "";
+  if (await emRetrabalho(env, peca.codigo)) return "Esta peça está em retrabalho (defeito). Ela precisa voltar e passar pela Revisão antes.";
   const chaveDe = await mapaDeChaves(env, pedido_id);
   const chave = chaveDe(peca);
   const linha = chave ? res.porChave.get(chave) : undefined;

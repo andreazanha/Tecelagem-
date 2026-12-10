@@ -360,8 +360,9 @@ romaneios.get("/emitidos", async (c) => {
 
 // Marca/desmarca o RETORNO da costura/prestador.
 // Romaneio de um ENVIO por costureira (produção parcial): o retorno é registrado por peça na aba Costureiras, nunca por aqui.
-const romaneioDeEnvio = async (env: Env, id: string) => !!(await env.DB.prepare("SELECT 1 AS x FROM costura_lote WHERE romaneio_id=?").bind(id).first().catch(() => null));
-const MSG_ROMANEIO_DE_ENVIO = "Este romaneio é de um envio por costureira: registre o retorno na aba Costureiras do pedido (ele não pode ser baixado nem excluído por aqui).";
+const romaneioDeEnvio = async (env: Env, id: string) => !!(await env.DB.prepare("SELECT 1 AS x FROM costura_lote WHERE romaneio_id=?").bind(id).first().catch(() => null))
+  || !!(await env.DB.prepare("SELECT 1 AS x FROM retrabalho_romaneio WHERE romaneio_id=?").bind(id).first().catch(() => null));
+const MSG_ROMANEIO_DE_ENVIO = "Este romaneio é de um envio por costureira ou de retrabalho: registre o retorno dentro do pedido (Costureiras ou Retrabalho). Ele não pode ser baixado nem excluído por aqui.";
 
 romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
@@ -435,6 +436,7 @@ romaneios.put("/emitido/:tipo/:id", async (c) => {
     .bind((b.prestador || "").trim() || null, (b.volumes || "").trim() || null, (b.dataRetorno || "").trim() || null, id)
     .run();
   if (tipo === "costura" && (b.prestador || "").trim()) await c.env.DB.prepare("UPDATE costura_lote SET costureira=? WHERE romaneio_id=?").bind((b.prestador || "").trim(), id).run().catch(() => {});
+  if (tipo === "costura" && (b.prestador || "").trim()) await c.env.DB.prepare("UPDATE retrabalho_romaneio SET costureira=? WHERE romaneio_id=?").bind((b.prestador || "").trim(), id).run().catch(() => {});
   await regenerarPdf(c.env, tipo, id);
   return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/${pdfNome(tipo)}` });
 });

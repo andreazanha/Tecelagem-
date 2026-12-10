@@ -10,6 +10,7 @@
 // existentes. A lista de revisoras vem do cadastro (cfg.pessoas); nenhum nome fixo no código.
 // Cards de revisoras antigas continuam visíveis (histórico preservado), só não viram filtro.
 // ============================================================================
+import { BotaoRetrabalho } from "./Retrabalho";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import {
@@ -233,7 +234,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
     if (s === "rev") {
-      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "defeito")}>Defeito</button>;
+      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={(e) => { e.stopPropagation(); abrirLivro(c, () => onAcao([c], "defeito")); }}>Defeito</button>;
       if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={(e) => { e.stopPropagation(); abrirLivro(c, () => onAcao([c], "enviar")); }}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
       right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
@@ -283,6 +284,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       <div className="tnv-tools">
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar pedido, cliente, OP ou explosão…" /></label>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
+        <BotaoRetrabalho setor="revisao" onMudou={onRecarregar} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
       </div>
 

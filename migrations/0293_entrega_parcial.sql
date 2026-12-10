@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS entrega_parcial (
   frete           TEXT,
   transportadora  TEXT,
   entrou_em       TEXT NOT NULL DEFAULT (datetime('now')),
+  cancelada_em    TEXT,
   criado_em       TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (pedido_id, seq)
 );
@@ -26,3 +27,13 @@ CREATE TABLE IF NOT EXISTS entrega_parcial_peca (
   chave       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_entrega_parcial_peca_pedido ON entrega_parcial_peca(pedido_id);
+
+-- Cancelamento de entrega parcial: a linha é a trava (só cancela uma vez) e guarda o histórico do que tinha saído.
+CREATE TABLE IF NOT EXISTS entrega_cancelamento (
+  entrega_id  TEXT PRIMARY KEY,
+  pedido_id   TEXT NOT NULL,
+  motivo      TEXT NOT NULL,
+  codigos     TEXT,
+  por         TEXT,
+  em          TEXT NOT NULL DEFAULT (datetime('now'))
+);

@@ -13,6 +13,8 @@ export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncomp
   const [motivo, setMotivo] = useState("");
   const [gravando, setGravando] = useState(false);
   const [aberto, setAberto] = useState(false);
+  const [cancelando, setCancelando] = useState<number | null>(null);
+  const [motivoC, setMotivoC] = useState("");
   const [msg, setMsg] = useState<{ t: string; erro?: boolean } | null>(null);
 
   const carregar = () => api.expedicaoParcial(pedidoId).then((r) => { setD(r); onIncompleto(!!r.no_livro && (r.chegou ?? 0) < (r.total ?? 0)); }).catch(() => {});
@@ -22,6 +24,18 @@ export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncomp
   const total = d.total || 0, chegou = d.chegou || 0, saiu = d.saiu || 0, prontas = d.bipadas_prontas || 0;
   const incompleto = chegou < total;
   if (!incompleto && !(d.entregas || []).length) return null;
+
+  async function cancelar(seq: number) {
+    if (!motivoC.trim() || gravando) return;
+    setGravando(true); setMsg(null);
+    try {
+      await api.cancelarParcial(pedidoId, seq, motivoC.trim());
+      setMsg({ t: `Entrega ${seq} cancelada: as peças voltaram para a Expedição.` });
+      setCancelando(null); setMotivoC("");
+    } catch (e) {
+      setMsg({ t: (e as Error).message, erro: true });
+    } finally { setGravando(false); await carregar(); }
+  }
 
   async function autorizar() {
     if (gravando || !motivo.trim() || !prontas) return;
@@ -46,12 +60,23 @@ export function EntregaParcialBox({ pedidoId, cliente, codigo, bipados, onIncomp
         {incompleto && d.admin && d.ativo && <button className="tnv-ab" onClick={() => setAberto((v) => !v)}>{aberto ? "Fechar" : "Entrega parcial"}</button>}
       </div>
       {(d.entregas || []).map((e) => (
-        <div key={e.seq} className="tnv-parc-e">Entrega {e.seq}: {e.pecas} peça(s) · autorizada por {e.autorizado_por || "—"} · {new Date(e.criado_em.replace(" ", "T") + "Z").toLocaleDateString("pt-BR")} · {e.motivo}</div>
+        <div key={e.seq} className="tnv-parc-e">
+          Entrega {e.seq}: {e.pecas} peça(s) · autorizada por {e.autorizado_por || "—"} · {new Date(e.criado_em.replace(" ", "T") + "Z").toLocaleDateString("pt-BR")} · {e.motivo}
+          {e.cancelada_em ? <b> · CANCELADA por {e.cancelada_por || "—"}: {e.cancelada_motivo}</b> : null}
+          {d.admin && d.ativo && !!e.pode_cancelar && cancelando !== e.seq && <button className="tnv-ab sec" onClick={() => { setCancelando(e.seq); setMotivoC(""); }}>Cancelar entrega</button>}
+          {cancelando === e.seq && (
+            <div className="tnv-parc-f">
+              <input placeholder="Motivo do cancelamento" value={motivoC} onChange={(ev) => setMotivoC(ev.target.value)} />
+              <button className="tnv-ab sec" onClick={() => setCancelando(null)}>Voltar</button>
+              <button className="tnv-ab pri" disabled={!motivoC.trim() || gravando} onClick={() => cancelar(e.seq)}>Confirmar cancelamento</button>
+            </div>
+          )}
+        </div>
       ))}
       {incompleto && (d.pendentes || []).length > 0 && (
         <details>
           <summary>Onde estão as peças que faltam</summary>
-          {(d.pendentes || []).map((p) => <div key={p.chave + p.setor} className="tnv-parc-e">{p.nome}: {p.qtd} na {SETOR[p.setor] || p.setor}</div>)}
+          {(d.pendentes || []).map((p) => <div key={p.chave + p.setor} className="tnv-parc-e">{p.nome}: {p.qtd} na {SETOR[p.setor] || p.setor}{p.retrabalho ? ` (${p.retrabalho} em retrabalho)` : ""}</div>)}
         </details>
       )}
       {medidas && <MedidasModal card={medidas} onFechar={() => setMedidas(null)} onSalvar={async (vols) => { await api.atualizarExpedicao(medidas.pedido_id, { volumes: vols }); setMedidas(null); }} />}

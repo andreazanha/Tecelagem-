@@ -68,3 +68,11 @@
 - Cada entrega parcial vira um card próprio (id "pedido~E1", numero "C1003 · E1") com NF, volumes, pesos, frete e transportadora próprios, gravados em entrega_parcial. Só anda entre Fiscal e Transporte.
 - O pedido que completa depois aparece como "· final", só com as peças restantes. Valor de cada nota = soma das peças pelo preço dos itens; sem preço identificado, não mostra valor.
 - O sistema não emite NF (segue manual no Syntech).
+
+## Defeito, retrabalho, perda e cancelamento (migração 0294; cancelamento na 0293)
+- Defeito é marcado na aba Revisão da janela do pedido, por linha e quantidade (código da peça opcional): motivo, setor responsável, destino (Tecelagem, Passadoria, Corte, Costura) e observação. A peça fica no livro em `retrabalho`; o total do pedido não muda.
+- Botão "Retrabalho (N)" nas telas dos setores (só aparece quando há peça ali; na Revisão mostra todos): seguir para o próximo setor ou voltar para a Revisão, parcial ou total. Voltou = precisa revisar de novo. Pode repetir.
+- Costura: romaneio próprio de retrabalho ("OP · RETRABALHO"), ligado ao original (que nunca muda). Remunerado (valor original; valor específico só admin), sem remuneração (R$ 0,00) ou aguardando o admin. Rotina antiga não baixa/exclui esse romaneio.
+- Perda definitiva (só admin): a unidade volta como REPOSIÇÃO na Tecelagem e passa por todos os setores; código da peça perdida é trocado por um novo (precisa imprimir a etiqueta). Expedição fica bloqueada até aprovar.
+- Cancelar entrega parcial (só admin, com motivo): só sem NF nem despacho (da entrega e, se o restante já foi ao Fiscal, também dele; nesse caso o pedido volta para a Expedição). Botão no Fiscal e na conferência da Expedição.
+- NÃO coberto: perda de peça que ainda não chegou à Revisão (ex.: sumiu na costureira antes do retorno); cancelar um defeito marcado por engano (dá para devolver à Revisão, mas um retrabalho remunerado continuaria no pagamento).

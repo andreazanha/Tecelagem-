@@ -5,3 +5,4 @@ export { Hono } from "hono";
 export { romaneios } from "../src/routes/romaneios";
 export { expedicao } from "../src/routes/expedicao";
 export { pedidos } from "../src/routes/pedidos";
+export { retrabalho } from "../src/routes/retrabalho";

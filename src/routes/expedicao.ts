@@ -56,7 +56,7 @@ async function cardsDeEntrega(env: Env, fase: string, historico: boolean) {
             cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade
        FROM entrega_parcial e JOIN pedidos p ON p.id = e.pedido_id
        ${JOIN_CLIENTE}
-      WHERE e.fase = ?
+      WHERE e.fase = ? AND e.cancelada_em IS NULL
         AND (CASE WHEN e.fase = 'transporte' AND e.transportadora IS NOT NULL AND e.entrou_em < datetime('now', '-15 days') THEN 1 ELSE 0 END) = ?`
   ).bind(fase, historico ? 1 : 0).all<Record<string, unknown>>().catch(() => ({ results: [] as Record<string, unknown>[] }));
   const cards = [];
@@ -99,7 +99,7 @@ expedicao.get("/", async (c) => {
   )
     .bind(fase, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0)
     .all<Record<string, unknown>>();
-  const comEntrega = new Set(((await c.env.DB.prepare("SELECT DISTINCT pedido_id FROM entrega_parcial").all<{ pedido_id: string }>().catch(() => ({ results: [] as { pedido_id: string }[] }))).results || []).map((x) => x.pedido_id));
+  const comEntrega = new Set(((await c.env.DB.prepare("SELECT DISTINCT pedido_id FROM entrega_parcial WHERE cancelada_em IS NULL").all<{ pedido_id: string }>().catch(() => ({ results: [] as { pedido_id: string }[] }))).results || []).map((x) => x.pedido_id));
   if (fase !== "expedicao") {
     for (const r of results || []) {
       if (!comEntrega.has(String(r.pedido_id))) continue;
@@ -151,7 +151,7 @@ expedicao.post("/:pedido_id", async (c) => {
 
   // ENTREGA PARCIAL (id "pedido~E1"): grava só nela. Do Fiscal só avança para o Transporte.
   if (pedido_id.includes("~E")) {
-    const e = await c.env.DB.prepare("SELECT fase FROM entrega_parcial WHERE id=?").bind(pedido_id).first<{ fase: string }>();
+    const e = await c.env.DB.prepare("SELECT fase FROM entrega_parcial WHERE id=? AND cancelada_em IS NULL").bind(pedido_id).first<{ fase: string }>();
     if (!e) return c.json({ error: "entrega não encontrada" }, 404);
     const s2: string[] = [], v2: (string | null)[] = [];
     if (b.fase !== undefined && b.fase !== e.fase) {
@@ -163,7 +163,7 @@ expedicao.post("/:pedido_id", async (c) => {
     if (b.nf_numero !== undefined) { s2.push("nf_numero = ?"); v2.push((b.nf_numero || "").trim() || null); }
     if (b.frete !== undefined) { s2.push("frete = ?"); v2.push((b.frete || "").trim() || null); }
     if (b.transportadora !== undefined) { s2.push("transportadora = ?", "entrou_em = datetime('now')"); v2.push((b.transportadora || "").trim() || null); }
-    if (s2.length) await c.env.DB.prepare(`UPDATE entrega_parcial SET ${s2.join(", ")} WHERE id = ?`).bind(...v2, pedido_id).run();
+    if (s2.length) await c.env.DB.prepare(`UPDATE entrega_parcial SET ${s2.join(", ")} WHERE id = ? AND cancelada_em IS NULL`).bind(...v2, pedido_id).run();
     return c.json({ ok: true });
   }
 
@@ -224,7 +224,7 @@ expedicao.post("/:pedido_id", async (c) => {
     const u = await usuarioLogado(c.env, c);
     const { results: resto } = await c.env.DB.prepare("SELECT parte, chave, qtd FROM saldo_producao WHERE pedido_id=? AND setor='expedicao' AND situacao='normal' AND qtd>0").bind(pedido_id).all<{ parte: string; chave: string; qtd: number }>();
     const stmts = [];
-    for (const r of resto || []) stmts.push(...instrucoesMover(c.env, { id: await idCurto("sai", `${pedido_id}|${r.parte}|${r.chave}|final`), pedido_id, parte: r.parte, chave: r.chave, de: { setor: "expedicao" }, para: { setor: "expedicao", situacao: "expedido" }, qtd: Number(r.qtd), usuario_id: u?.id, usuario: u?.nome, origem: "expedicao_final" }));
+    for (const r of resto || []) stmts.push(...instrucoesMover(c.env, { id: await idCurto("sai", `${pedido_id}|${r.parte}|${r.chave}|final|${crypto.randomUUID()}`), pedido_id, parte: r.parte, chave: r.chave, de: { setor: "expedicao" }, para: { setor: "expedicao", situacao: "expedido" }, qtd: Number(r.qtd), usuario_id: u?.id, usuario: u?.nome, origem: "expedicao_final" }));
     stmts.push(gravar);
     await c.env.DB.batch(stmts);
   } else await gravar.run();
@@ -241,7 +241,9 @@ expedicao.get("/:pedido_id/parcial", async (c) => {
   if (!r) return c.json({ no_livro: false });
   const u = await usuarioLogado(c.env, c);
   const prontas = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM peca_codigo p WHERE p.pedido_id=? AND p.nivel='peca' AND p.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca e WHERE e.codigo=p.codigo)").bind(pedido_id).first<{ n: number }>();
-  const { results: entregas } = await c.env.DB.prepare("SELECT seq, pecas, volumes, motivo, autorizado_por, criado_em FROM entrega_parcial WHERE pedido_id=? ORDER BY seq").bind(pedido_id).all();
+  const { results: entregas } = await c.env.DB.prepare(`SELECT e.seq, e.pecas, e.volumes, e.motivo, e.autorizado_por, e.criado_em, e.cancelada_em, x.por AS cancelada_por, x.motivo AS cancelada_motivo,
+      (e.cancelada_em IS NULL AND e.fase='fiscal' AND e.nf_numero IS NULL AND e.transportadora IS NULL) AS pode_cancelar
+     FROM entrega_parcial e LEFT JOIN entrega_cancelamento x ON x.entrega_id=e.id WHERE e.pedido_id=? ORDER BY e.seq`).bind(pedido_id).all();
   return c.json({ no_livro: true, ativo: await parcialV2Ativo(c.env), admin: !!u?.admin, total: r.total, chegou: r.chegou, saiu: r.saiu, bipadas_prontas: Number(prontas?.n || 0), pendentes: r.pendentes, entregas: entregas || [] });
 });
 
@@ -296,6 +298,57 @@ expedicao.post("/:pedido_id/parcial", async (c) => {
 
 // TODOS OS PEDIDOS: lista geral com a fase atual, a etapa e a linha do tempo
 // (por onde passou e quanto tempo ficou em cada fase). Filtros por mês e setor.
+// CANCELA uma entrega parcial: só administrador, e só enquanto não há nota fiscal nem despacho. As peças voltam a ficar
+// disponíveis na Expedição numa operação única; o que saiu e quem cancelou ficam registrados.
+expedicao.post("/:pedido_id/parcial/:seq/cancelar", async (c) => {
+  const env = c.env;
+  const u = await usuarioLogado(env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode cancelar uma entrega parcial." }, 403);
+  const pedido_id = c.req.param("pedido_id");
+  const b = await c.req.json<{ motivo?: string }>().catch(() => ({}) as { motivo?: string });
+  const motivo = (b.motivo || "").trim();
+  if (!motivo) return c.json({ error: "sem_motivo", msg: "Escreva o motivo do cancelamento." }, 400);
+  if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: "As movimentações deste pedido estão bloqueadas temporariamente. Fale com o PCP." }, 409);
+  const e = await env.DB.prepare("SELECT id, fase, nf_numero, transportadora, cancelada_em, pecas FROM entrega_parcial WHERE pedido_id=? AND seq=?").bind(pedido_id, Number(c.req.param("seq")))
+    .first<{ id: string; fase: string; nf_numero: string | null; transportadora: string | null; cancelada_em: string | null; pecas: number }>();
+  if (!e) return c.json({ error: "não encontrada", msg: "Entrega não encontrada." }, 404);
+  if (e.cancelada_em) return c.json({ ok: true, duplicado: true });
+  if (e.nf_numero || e.transportadora || e.fase !== "fiscal") return c.json({ error: "com_documento", msg: "Esta entrega já tem nota fiscal ou despacho. O cancelamento precisa seguir o procedimento fiscal e de transporte." }, 409);
+  const ped = await env.DB.prepare("SELECT fase, nf_numero, transportadora FROM expedicao WHERE pedido_id=?").bind(pedido_id).first<{ fase: string; nf_numero: string | null; transportadora: string | null }>();
+  const voltaPedido = !!ped && ped.fase !== "expedicao";
+  if (voltaPedido && (ped.fase !== "fiscal" || ped.nf_numero || ped.transportadora)) return c.json({ error: "restante_com_documento", msg: "O restante do pedido já tem nota fiscal ou despacho. O cancelamento precisa seguir o procedimento fiscal e de transporte." }, 409);
+
+  // O que continua fora: as outras entregas. Todo o resto marcado como enviado volta a ficar disponível.
+  const { results: outras } = await env.DB.prepare("SELECT p.chave, COUNT(*) AS n FROM entrega_parcial_peca p JOIN entrega_parcial x ON x.id=p.entrega_id WHERE p.pedido_id=? AND p.entrega_id<>? AND x.cancelada_em IS NULL GROUP BY p.chave").bind(pedido_id, e.id).all<{ chave: string; n: number }>();
+  const fica = new Map((outras || []).map((x) => [x.chave, Number(x.n)]));
+  const { results: fora } = await env.DB.prepare("SELECT parte, chave, qtd FROM saldo_producao WHERE pedido_id=? AND setor='expedicao' AND situacao='expedido' AND qtd>0 ORDER BY parte").bind(pedido_id).all<{ parte: string; chave: string; qtd: number }>();
+  const codigos = ((await env.DB.prepare("SELECT codigo FROM entrega_parcial_peca WHERE entrega_id=? ORDER BY codigo").bind(e.id).all<{ codigo: string }>()).results || []).map((x) => x.codigo);
+
+  const stmts = [
+    // trava: se a entrega ganhou nota/despacho ou já foi cancelada neste meio-tempo, o pedido_id vem vazio e o lote desfaz
+    env.DB.prepare(`INSERT INTO entrega_cancelamento (entrega_id, pedido_id, motivo, codigos, por) VALUES (?1,
+        (SELECT pedido_id FROM entrega_parcial WHERE id=?1 AND cancelada_em IS NULL AND fase='fiscal' AND nf_numero IS NULL AND transportadora IS NULL
+           AND NOT EXISTS (SELECT 1 FROM expedicao x WHERE x.pedido_id=entrega_parcial.pedido_id AND x.fase<>'expedicao' AND (x.fase<>'fiscal' OR x.nf_numero IS NOT NULL OR x.transportadora IS NOT NULL))),
+        ?2, ?3, ?4)`).bind(e.id, motivo, JSON.stringify(codigos), u.nome),
+    env.DB.prepare("UPDATE entrega_parcial SET cancelada_em=datetime('now') WHERE id=?").bind(e.id),
+    env.DB.prepare("DELETE FROM entrega_parcial_peca WHERE entrega_id=?").bind(e.id),
+  ];
+  for (const l of fora || []) {
+    const manter = Math.min(fica.get(l.chave) || 0, Number(l.qtd));
+    fica.set(l.chave, (fica.get(l.chave) || 0) - manter);
+    const n = Number(l.qtd) - manter;
+    if (n > 0) stmts.push(...instrucoesMover(env, { id: await idCurto("cancela", `${e.id}|${l.parte}|${l.chave}`), pedido_id, parte: l.parte, chave: l.chave, de: { setor: "expedicao", situacao: "expedido" }, para: { setor: "expedicao" }, qtd: n, usuario_id: u.id, usuario: u.nome, motivo, origem: "cancela_parcial" }));
+  }
+  if (voltaPedido) stmts.push(env.DB.prepare("UPDATE expedicao SET fase='expedicao', status='aguardando' WHERE pedido_id=?").bind(pedido_id));
+  stmts.push(env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador) VALUES (?, '_envio', 'expedicao', 'cancelado', ?)").bind(pedido_id, u.nome));
+  try { await env.DB.batch(stmts); } catch {
+    const ja = await env.DB.prepare("SELECT 1 AS x FROM entrega_cancelamento WHERE entrega_id=?").bind(e.id).first();
+    if (ja) return c.json({ ok: true, duplicado: true });
+    return c.json({ error: "situacao_mudou", msg: "A entrega mudou enquanto você cancelava. Nada foi alterado — atualize a tela." }, 409);
+  }
+  return c.json({ ok: true, pecas: e.pecas });
+});
+
 expedicao.get("/todos", async (c) => {
   await garantirExpedicao(c.env);
   const mes = c.req.query("mes") || ""; // "YYYY-MM"

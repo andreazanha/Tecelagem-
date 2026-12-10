@@ -34,17 +34,27 @@ export interface ExpedicaoParcial {
   chegou?: number;
   saiu?: number;
   bipadas_prontas?: number;
-  pendentes?: { chave: string; nome: string; setor: string; qtd: number }[];
-  entregas?: { seq: number; pecas: number; volumes: string | null; motivo: string; autorizado_por: string | null; criado_em: string }[];
+  pendentes?: { chave: string; nome: string; setor: string; qtd: number; retrabalho?: number }[];
+  entregas?: { seq: number; pecas: number; volumes: string | null; motivo: string; autorizado_por: string | null; criado_em: string; cancelada_em?: string | null; cancelada_por?: string | null; cancelada_motivo?: string | null; pode_cancelar?: number }[];
 }
 
+export interface PagamentoRetrabalho { costureira?: string; remuneracao?: string; valor_unit?: string }
+export interface DefeitoItem {
+  id: string; pedido_id: string; parte: string; chave: string; nome: string; numero: string; cliente_nome: string; qtd: number; voltou: number; perdidas: number;
+  motivo: string; setor_responsavel: string; costureira_responsavel: string | null; observacao: string | null;
+  saldos: { setor: string; romaneio_id: string; reposicao: number; qtd: number }[];
+  eventos: { tipo: string; texto: string; qtd: number | null; usuario: string | null; criado_em: string }[];
+  romaneios: { romaneio_id: string; costureira: string; qtd: number; voltou: number; perdidas: number; remuneracao: string; total_valor: number }[];
+  codigos: { codigo: string; aberto: number; substituto: string | null }[];
+}
+export interface RetrabalhoDados { admin: boolean; ativo: boolean; itens: DefeitoItem[]; costureiras: string[] }
 export interface RevisaoDoPedido {
   no_livro: boolean;
   ativo?: boolean;
   status?: string;
   revisora?: string | null;
   pausado?: boolean;
-  linhas?: { chave: string; nome: string; a_revisar: number; revisadas: number; enviadas: number; total: number }[];
+  linhas?: { chave: string; nome: string; a_revisar: number; revisadas: number; enviadas: number; retrabalho: number; total: number }[];
 }
 
 export interface CosturaDoPedido {
@@ -505,6 +515,8 @@ export interface CardExpedicao {
   pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
   livro_total?: number | null; // pedido no livro de saldos: peças do pedido
   livro_chegou?: number | null; // …e quantas já estão na Expedição (inclui as enviadas em entrega parcial)
+  pedido_real?: string; // …e o pedido/sequência dela
+  seq?: number;
   entrega_parcial?: boolean; // card de UMA entrega parcial (pedido_id = "pedido~E1")
   partes: string | null;
   resumos: string | null;
@@ -2013,6 +2025,18 @@ export const api = {
   autorizarParcial: (pedido_id: string, corpo: { motivo: string; volumes: string; pecas: number }) =>
     fetch(`/api/expedicao/${pedido_id}/parcial`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) })
       .then((r) => j<{ ok?: boolean; id: string; seq: number; pecas: number }>(r)),
+  retrabalhoLista: (f: { setor?: string; pedido_id?: string }) =>
+    fetch(`/api/retrabalho?${new URLSearchParams(f as Record<string, string>)}`, { headers: authHeaders() }).then((r) => j<RetrabalhoDados>(r)),
+  marcarDefeito: (corpo: Record<string, unknown>, reqId: string) =>
+    fetch("/api/retrabalho", { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
+  retrabalhoMover: (id: string, corpo: Record<string, unknown>, reqId: string) =>
+    fetch(`/api/retrabalho/${encodeURIComponent(id)}/mover`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
+  retrabalhoPerda: (id: string, corpo: Record<string, unknown>, reqId: string) =>
+    fetch(`/api/retrabalho/${encodeURIComponent(id)}/perda`, { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
+  retrabalhoPagamento: (romId: string, corpo: PagamentoRetrabalho) =>
+    fetch(`/api/retrabalho/romaneio/${encodeURIComponent(romId)}/pagamento`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean }>(r)),
+  cancelarParcial: (pedido_id: string, seq: number, motivo: string) =>
+    fetch(`/api/expedicao/${pedido_id}/parcial/${seq}/cancelar`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ motivo }) }).then((r) => j<{ ok?: boolean }>(r)),
   revisaoDoPedido: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}/revisao-livro`, { headers: authHeaders() }).then((r) => j<RevisaoDoPedido>(r)),
   revisar: (pedido_id: string, parte: string, corpo: { linhas: { chave: string; qtd: number }[]; enviar: boolean }, reqId: string) =>
