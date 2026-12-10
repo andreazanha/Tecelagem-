@@ -5,7 +5,7 @@ import { usuarioLogado, tokenDe, type UsuarioAuth } from "../sessao";
 import { apagarCookieSessao } from "../sessao-cookie";
 import { hashSenha } from "../senha-hash";
 import { podeReutilizar } from "../acesso-guard";
-import { MODOS, TELA_DO_SETOR, MSG_TRAVADO, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
+import { MODOS, TELA_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
 
 export const acesso = new Hono<{ Bindings: Env }>();
 type C = Context<{ Bindings: Env }>;
@@ -23,6 +23,11 @@ acesso.get("/equipamento", async (c) => {
   const eq = await equipamentoDe(c.env, c);
   if (!eq) return c.json({ modos_ativos: ativos, equipamento: null });
   await c.env.DB.prepare("UPDATE equipamentos SET ultimo_acesso=datetime('now') WHERE id=? AND (ultimo_acesso IS NULL OR ultimo_acesso < datetime('now','-1 minutes'))").bind(eq.id).run().catch(() => {});
+  // Sinal de vida do aparelho ligado: renova a sessão dele (a vencida não volta).
+  if (ativos && eq.ativo && tokenDe(c)) {
+    await c.env.DB.prepare("UPDATE sessoes SET expira_em=datetime('now', ?1) WHERE token=?2 AND equipamento_id=?3 AND expira_em > datetime('now') AND expira_em < datetime('now', ?1, '-4 minutes')")
+      .bind(`+${SESSAO_SEM_SINAL_HORAS} hours`, tokenDe(c), eq.id).run().catch(() => {});
+  }
   const terminal = ativos && eq.ativo && eq.modo === "terminal";
   const tela = TELA_DO_SETOR[eq.setor];
   const usuario = terminal ? { id: "term:" + eq.id, nome: eq.nome, usuario: "terminal", admin: false, paginas: [...(tela ? [tela] : []), "todos-pedidos"], perm_configurado: false, funcoes: [], setores: [] } : null;

@@ -44,3 +44,4 @@ Branch `claude/login-equipamentos`, a partir da produção. Não mistura com a P
 - Falta testar em tablet de verdade e dentro de sistema.bigtricot.com.br (cookie dentro de outra página).
 - Depois de publicar: incorporar à PR 478.
 - Senha numérica: mínimo de 2 dígitos (decisão do André em 10/12/2026; a proposta original era 6).
+- Sessão em equipamento cadastrado (decisão do André): vale enquanto o computador está ligado com o sistema aberto; vence após 3 h sem sinal.

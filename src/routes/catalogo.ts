@@ -6,7 +6,7 @@ import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
-import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_EQUIPAMENTO_HORAS, type Equipamento } from "../acesso";
+import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 
 // Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
@@ -842,7 +842,7 @@ async function respostaLogin(c: Context<{ Bindings: Env }>, row: { id: string; n
     if (!multi?.m) await c.env.DB.prepare("DELETE FROM sessoes WHERE usuario_id=? AND equipamento_id IS NOT NULL AND equipamento_id<>?").bind(row.id, eq!.id).run();
   }
   await c.env.DB.prepare("INSERT INTO sessoes (token, usuario_id, expira_em, equipamento_id, identificado_em) VALUES (?, ?, datetime('now', ?), ?, datetime('now'))")
-    .bind(token, row.id, noEquipamento ? `+${SESSAO_EQUIPAMENTO_HORAS} hours` : "+30 days", noEquipamento ? eq!.id : null).run();
+    .bind(token, row.id, noEquipamento ? `+${SESSAO_SEM_SINAL_HORAS} hours` : "+30 days", noEquipamento ? eq!.id : null).run();
   await registrar(c.env, { usuario_id: row.id, usuario: row.nome, eq, acao: "entrou" });
   await c.env.DB.prepare("DELETE FROM sessoes WHERE expira_em < datetime('now')").run().catch(() => {});
   c.header("Set-Cookie", setCookieSessao(token), { append: true });   // cookie HttpOnly pras imagens/downloads
