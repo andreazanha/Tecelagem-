@@ -824,6 +824,13 @@ pedidos.post("/:id/conferencia-liberar-sem-bipar", async (c) => {
   await garantirCodigos(c.env, id, false);
   const u = await usuarioLogado(c.env, c);
   const quem = u?.nome || null;
+  // Com a etiqueta do estoque exigida, nada que sai do estoque é separado sem ler a BT (a bipagem desligada não é atalho).
+  if (await exigeEtiqueta(c.env)) {
+    const kits = await consumoDosKits(c.env);
+    const numero = (await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id=?").bind(id).first<{ numero_erp: string | null }>())?.numero_erp || null;
+    const faltam = ((await c.env.DB.prepare(`SELECT nivel, grupo, ref FROM peca_codigo WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL`).bind(id).all<{ nivel: string; grupo: number | null; ref: string | null }>()).results) || [];
+    if (faltam.some((x) => saiDoEstoque(kits, x, numero))) return c.json({ ok: false, error: "etiqueta_obrigatoria", msg: "A etiqueta do estoque é exigida: bipe a etiqueta (BT) de cada item antes de seguir." }, 409);
+  }
   const pend = ((await c.env.DB.prepare(`SELECT codigo FROM peca_codigo WHERE pedido_id=? AND ${filtroFase("separacao")} AND separado_em IS NULL ORDER BY seq`).bind(id).all<{ codigo: string }>()).results) || [];
   if (pend.length) {
     await c.env.DB.batch([

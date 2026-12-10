@@ -67,5 +67,12 @@ ok(dois.j.status === "ja_bipada", "a mesma peça não conta duas vezes", dois);
 ok((await chamar("separador", "GET", "/pedidos/p1/conferencia?fase=expedicao")).s === 403, "a Separação não ganha a Expedição");
 ok((await chamar("costureira", "GET", "/pedidos/p1/conferencia?fase=separacao")).s === 403, "quem não tem a Separação continua recusado");
 
+db.prepare("INSERT INTO pedidos (id,tipo,numero_erp,cliente_nome,status) VALUES ('p2','pedido','C2','Cliente Teste','novo')").run();
+db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd) VALUES ('i2','p2','CAPA TESTE','ED9999-C','AREIA','45X45',1)").run();
+db.prepare("INSERT OR REPLACE INTO config (chave,valor) VALUES ('separacao_exige_etiqueta','1'),('separacao_exige_bipagem','0')").run();
+const atalho = await chamar("chefe", "POST", "/pedidos/p2/conferencia-liberar-sem-bipar", {});
+ok(atalho.s === 409, "com etiqueta exigida, não existe separar sem bipar", atalho);
+ok(db.prepare("SELECT COUNT(*) n FROM peca_codigo WHERE pedido_id='p2' AND separado_em IS NOT NULL").get().n === 0, "nada foi marcado como separado");
+
 console.log(falhas ? `\n${falhas} FALHA(S)` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);
