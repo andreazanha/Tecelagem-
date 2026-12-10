@@ -2,16 +2,21 @@
 -- Travas na própria base: nenhuma rotina (antiga ou futura) consegue apagar/alterar por fora um pedido que está no livro.
 -- Pedido que não está no livro não é afetado.
 
+-- Liberação usada SÓ dentro da operação atômica de "alterar/cancelar pedido" (entra e sai no mesmo lote).
+CREATE TABLE IF NOT EXISTS livro_liberacao (pedido_id TEXT PRIMARY KEY);
+
 CREATE TRIGGER IF NOT EXISTS livro_pedido_nao_apaga BEFORE DELETE ON pedidos
 WHEN EXISTS (SELECT 1 FROM saldo_producao WHERE pedido_id = OLD.id)
 BEGIN SELECT RAISE(ABORT, 'no_livro_de_saldos'); END;
 
 CREATE TRIGGER IF NOT EXISTS livro_item_nao_apaga BEFORE DELETE ON pedido_itens
 WHEN EXISTS (SELECT 1 FROM saldo_producao WHERE pedido_id = OLD.pedido_id)
+  AND NOT EXISTS (SELECT 1 FROM livro_liberacao WHERE pedido_id = OLD.pedido_id)
 BEGIN SELECT RAISE(ABORT, 'no_livro_de_saldos'); END;
 
 CREATE TRIGGER IF NOT EXISTS livro_item_nao_entra BEFORE INSERT ON pedido_itens
 WHEN EXISTS (SELECT 1 FROM saldo_producao WHERE pedido_id = NEW.pedido_id)
+  AND NOT EXISTS (SELECT 1 FROM livro_liberacao WHERE pedido_id = NEW.pedido_id)
 BEGIN SELECT RAISE(ABORT, 'no_livro_de_saldos'); END;
 
 CREATE TRIGGER IF NOT EXISTS livro_item_nao_muda BEFORE UPDATE OF produto, ref, cor_grade, tamanho, qtd, parte, kit ON pedido_itens
@@ -22,6 +27,7 @@ BEGIN SELECT RAISE(ABORT, 'no_livro_de_saldos'); END;
 
 CREATE TRIGGER IF NOT EXISTS livro_card_nao_apaga BEFORE DELETE ON producao
 WHEN EXISTS (SELECT 1 FROM saldo_producao WHERE pedido_id = OLD.pedido_id AND parte = OLD.parte)
+  AND NOT EXISTS (SELECT 1 FROM livro_liberacao WHERE pedido_id = OLD.pedido_id)
 BEGIN SELECT RAISE(ABORT, 'no_livro_de_saldos'); END;
 
 -- o card (Kanban) só pode morar num setor onde o livro diz que há peça

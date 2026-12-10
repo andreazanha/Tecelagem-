@@ -113,7 +113,7 @@ export interface Conferencia { estado: "nao_migrado" | "ok" | "divergente"; linh
 // trânsito, expedido e cancelado formalmente registrado). Pedido sem nenhum saldo ainda não entrou no livro → "nao_migrado" (não é erro).
 // Com `registrar`, grava as divergências (uma aberta por linha). NUNCA corrige nada.
 export async function conferirSaldos(env: Env, pedido_id: string, originais: LinhaOriginal[], registrar = false): Promise<Conferencia> {
-  const { results } = await env.DB.prepare("SELECT parte, chave, SUM(qtd) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY parte, chave").bind(pedido_id).all<{ parte: string; chave: string; q: number }>();
+  const { results } = await env.DB.prepare("SELECT parte, chave, SUM(qtd) - COALESCE((SELECT SUM(m.qtd) FROM mov_producao m WHERE m.pedido_id=saldo_producao.pedido_id AND m.parte=saldo_producao.parte AND m.chave=saldo_producao.chave AND m.origem='pedido_alterado' AND m.para_situacao='cancelado'),0) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY parte, chave").bind(pedido_id).all<{ parte: string; chave: string; q: number }>();
   const loc = new Map<string, number>();
   for (const r of results || []) loc.set(r.parte + "\u0001" + r.chave, Number(r.q) || 0);
   if (!loc.size) return { estado: "nao_migrado", linhas: [], divergencias: [] };

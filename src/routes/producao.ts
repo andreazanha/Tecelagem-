@@ -563,18 +563,18 @@ producao.post("/avisos-corte/testar", async (c) => {
 
 // Blocos (modelo + cor, com a quebra por peça/tamanho) de uma parte do pedido. Usado pelo detalhe e
 // pelo envio parcial (que confere a linha escolhida).
-export async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInfo: { numero_erp?: string | null; codigo_pai?: string | null }) {
+export async function blocosDaParte(env: Env, pedido_id: string, parte: string, cardInfo: { numero_erp?: string | null; codigo_pai?: string | null }, itensNovos?: (ItemBase & { origem?: string | null })[]) {
   // Card desmembrado: a parte vem como "<base>#<origem>" (ex.: "parte-1#3966"). Precisamos
   // (a) usar a parte BASE p/ escolher os blocos e (b) filtrar SÓ os itens daquele pedido de
   // origem — senão o popup mostra os itens/quantidades da OP inteira (bug de "confundir kit").
   const hashIdx = parte.indexOf("#");
   const baseParte = hashIdx >= 0 ? parte.slice(0, hashIdx) : parte;
   const origem = hashIdx >= 0 ? parte.slice(hashIdx + 1).trim() : "";
-  const { results: todos } = await env.DB.prepare(
+  const todos = itensNovos ?? (await env.DB.prepare(
     "SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem FROM pedido_itens WHERE pedido_id = ?"
   )
     .bind(pedido_id)
-    .all<ItemBase & { origem?: string | null }>();
+    .all<ItemBase & { origem?: string | null }>()).results;
   // Mesma regra do desmembrarCard: item sem origem cai no PRIMEIRO número da OP.
   const primeiro = String(cardInfo.numero_erp || "").split(",")[0].trim();
   const origemDe = (it: ItemBase & { origem?: string | null }) =>
@@ -1371,9 +1371,9 @@ producao.get("/:pedido_id/:parte/costura", async (c) => {
   const linhas = (noCorte || []).map((l) => ({ chave: l.chave, nome: nomeDoRotulo(l.chave), qtd: Number(l.qtd) || 0, aguardando_corte: emEspera.has(l.chave) || emEspera.has(corDoRotulo(l.chave)) }));
   const { results: lotes } = await env.DB.prepare(
     `SELECT t.romaneio_id, t.costureira, t.total_pecas, t.criado_em, r.total_valor FROM costura_lote t LEFT JOIN romaneios_costura r ON r.pedido_id = t.romaneio_id
-      WHERE t.pedido_id=? AND t.parte=? ORDER BY t.criado_em, t.romaneio_id`
+      WHERE t.status<>'cancelado' AND t.pedido_id=? AND t.parte=? ORDER BY t.criado_em, t.romaneio_id`
   ).bind(pedido_id, parte).all<{ romaneio_id: string; costureira: string; total_pecas: number; criado_em: string; total_valor: number | null }>();
-  const { results: ll } = await env.DB.prepare("SELECT t.romaneio_id, l.chave, l.qtd, l.qtd_devolvida, l.qtd_perdida FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id WHERE t.pedido_id=? AND t.parte=? ORDER BY l.chave").bind(pedido_id, parte).all<{ romaneio_id: string; chave: string; qtd: number; qtd_devolvida: number }>();
+  const { results: ll } = await env.DB.prepare("SELECT t.romaneio_id, l.chave, l.qtd, l.qtd_devolvida, l.qtd_perdida FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id WHERE t.status<>'cancelado' AND t.pedido_id=? AND t.parte=? ORDER BY l.chave").bind(pedido_id, parte).all<{ romaneio_id: string; chave: string; qtd: number; qtd_devolvida: number }>();
   return c.json({ no_livro: true, ativo: await parcialV2Ativo(env), cortado, linhas, lotes: (lotes || []).map((t) => ({ ...t, linhas: (ll || []).filter((x) => x.romaneio_id === t.romaneio_id).map((x) => ({ chave: x.chave, nome: nomeDoRotulo(x.chave), qtd: Number(x.qtd), devolvida: Number(x.qtd_devolvida), perdida: Number((x as { qtd_perdida?: number }).qtd_perdida || 0) })) })) });
 });
 
@@ -1546,7 +1546,7 @@ producao.post("/romaneio-lote/:romId/retorno", async (c) => {
   const env = c.env;
   const romId = decodeURIComponent(c.req.param("romId"));
   const b = await c.req.json<{ linhas?: { chave?: string; qtd?: number }[]; todas?: boolean }>().catch(() => ({}) as Record<string, never>);
-  const lote = await env.DB.prepare("SELECT id, pedido_id, parte, costureira FROM costura_lote WHERE romaneio_id=?").bind(romId).first<{ id: string; pedido_id: string; parte: string; costureira: string }>();
+  const lote = await env.DB.prepare("SELECT id, pedido_id, parte, costureira FROM costura_lote WHERE status<>'cancelado' AND romaneio_id=?").bind(romId).first<{ id: string; pedido_id: string; parte: string; costureira: string }>();
   if (!lote) return c.json({ error: "não encontrado" }, 404);
   const { pedido_id, parte } = lote;
   if (!(await parcialV2Ativo(env))) return c.json({ error: "livro_congelado", msg: MSG_CONGELADO }, 409);

@@ -9,6 +9,7 @@
 // Os dados do romaneio (nº, retorno) vêm da lista real de romaneios emitidos de costura.
 // ============================================================================
 import { BotaoRetrabalho } from "./Retrabalho";
+import { BotaoVoltar } from "./VoltarEtapa";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao, type EmitidoRomaneio } from "../api";
 import { CostureirasAba } from "./CostureirasAba";
@@ -259,6 +260,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         <label className="tnv-search"><Icon i={I.search} s={16} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar romaneio, pedido, cliente…" /></label>
         <button className="tnv-tbtn ic" onClick={() => onRecarregar?.()} title="Atualizar"><Icon i={I.refresh} s={15} />Atualizar</button>
         <BotaoRetrabalho setor="costura" onMudou={onRecarregar} />
+        <BotaoVoltar setor="costura" onMudou={onRecarregar} />
         <button className={"tnv-tbtn ic" + (maxi ? " on" : "")} onClick={() => setMaxi((v) => !v)} title="Maximizar área de trabalho"><Icon i={I.maxic} s={15} />Maximizar</button>
       </div>
 

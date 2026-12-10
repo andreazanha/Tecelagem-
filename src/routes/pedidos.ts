@@ -37,6 +37,7 @@ import { capacidades } from "../central-perm";
 import { enviarPushNovoPedido, enviarPush } from "../push-send";
 import { baixaProntaEntrega, localizacaoProducao, cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
+import { planejarAlteracao, ajustarCodigos } from "../alterar-livro";
 import { ehClienteInterno } from "./funil";
 import { limparVendedor } from "./comercial";
 
@@ -985,7 +986,9 @@ pedidos.put("/:id", async (c) => {
   const reposicao = b.reposicao ? 1 : 0;
   const entrega_pe = b.entrega_pe === "separado" ? "separado" : b.entrega_pe === "junto" ? "junto" : null;
 
-  // Pedido que está no livro de saldos: os produtos e quantidades não mudam por aqui (o livro ficaria diferente do pedido).
+  // Pedido que está no livro de saldos: mudar produto/quantidade acerta o livro junto, na MESMA operação.
+  let alteracao: D1PreparedStatement[] = [];
+  let mudouItens = false;
   const noLivro = !!(await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null));
   if (noLivro) {
     const resumo = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => {
@@ -999,7 +1002,16 @@ pedidos.put("/:id", async (c) => {
       return JSON.stringify([...m].sort());
     };
     const atuais = (await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, kit FROM pedido_itens WHERE pedido_id=?").bind(id).all<{ produto: string; ref: string; cor_grade: string; tamanho: string; qtd: number; kit: number }>()).results || [];
-    if (resumo(atuais) !== resumo(b.itens || []) || reposicao) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção pelo livro de saldos: dá para alterar datas, cliente e observação, mas não os produtos nem as quantidades." }, 409);
+    if (reposicao) return c.json({ error: "no_livro_de_saldos", msg: "Este pedido já está na produção: não dá para transformar em reposição." }, 409);
+    mudouItens = resumo(atuais) !== resumo(b.itens || []);
+    if (mudouItens) {
+      if (!(b.itens || []).some((i) => String(i.produto || "").trim() && Number(i.qtd) > 0)) return c.json({ error: "sem_itens", msg: "Para tirar todos os itens, exclua o pedido." }, 409);
+      const kits = (l: { produto?: string | null; ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | string | null; kit?: unknown }[]) => resumo(l.filter((i) => i.kit));
+      if (kits(atuais) !== kits(b.itens || [])) return c.json({ error: "kit_no_livro", msg: "Kit é separação de estoque e não é alterado por aqui neste pedido." }, 409);
+      const plano = await planejarAlteracao(c.env, id, b.itens || [], { id: g.u.id, nome: g.u.nome }, (c.req.header("x-req-id") || "").trim() || crypto.randomUUID());
+      if ("erro" in plano) return c.json({ error: plano.erro, msg: plano.msg }, 409);
+      alteracao = plano.stmts;
+    }
   }
 
   const stmts: D1PreparedStatement[] = [];
@@ -1021,8 +1033,10 @@ pedidos.put("/:id", async (c) => {
     )
   );
   if (!ehClienteInterno(cliente_nome)) stmts.push(upsertClienteDoPedido(c.env, cliente_nome, b));
-  if (!noLivro) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
-  for (const it of noLivro ? [] : b.itens || []) {
+  const reescreve = !noLivro || mudouItens;
+  if (noLivro && mudouItens) stmts.push(c.env.DB.prepare("INSERT OR IGNORE INTO livro_liberacao (pedido_id) VALUES (?)").bind(id));
+  if (reescreve) stmts.push(c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id));
+  for (const it of reescreve ? b.itens || [] : []) {
     const produto = (it.produto || "").trim();
     if (!produto) continue;
     const parte = PARTES.includes(it.parte || "") ? (it.parte as string) : "unico";
@@ -1033,13 +1047,23 @@ pedidos.put("/:id", async (c) => {
       ).bind(crypto.randomUUID(), id, produto, it.ref || null, it.cor_grade || null, it.tamanho || null, Math.max(0, Math.trunc(Number(it.qtd) || 0)), parte, it.kit ? 1 : 0, it.origem || null, (it.origem_cliente || "").trim() || null, Math.max(0, Number(it.valor_unit) || 0))
     );
   }
-  await c.env.DB.batch(stmts);
+  if (noLivro && mudouItens) stmts.push(c.env.DB.prepare("DELETE FROM livro_liberacao WHERE pedido_id = ?").bind(id), ...alteracao);
+  try {
+    await c.env.DB.batch(stmts);
+  } catch (e) {
+    if (!noLivro) throw e;
+    return c.json({ error: "saldo_mudou", msg: "As peças mudaram de lugar enquanto você salvava. Nada foi alterado: confira e salve de novo." }, 409);
+  }
+  if (noLivro && mudouItens) {
+    const exp = await unidadesEsperadas(c.env, id);
+    if (exp) await ajustarCodigos(c.env, id, exp.unidades, g.u.nome, "alt-" + crypto.randomUUID());
+  }
 
   // Estoque: os itens foram substituídos → estorna a baixa anterior e refaz a baixa
   // com o consumo novo (ambos idempotentes/atômicos). Não trava a edição se falhar.
   try { await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }); await baixarPorPedido(c.env, id, await consumoDoPedido(c.env, id), { id: g.u.id, nome: g.u.nome }); } catch { /* ajusta depois */ }
 
-  if (!noLivro) await atualizarPecasDosCards(c.env, id);
+  if (reescreve) await atualizarPecasDosCards(c.env, id);
   return c.json({ ok: true });
 });
 
@@ -1052,7 +1076,25 @@ pedidos.delete("/:id", async (c) => {
   const exists = await c.env.DB.prepare("SELECT id FROM pedidos WHERE id = ?").bind(id).first();
   if (!exists) return c.json({ error: "pedido não encontrado" }, 404);
   if (await c.env.DB.prepare("SELECT 1 AS x FROM saldo_producao WHERE pedido_id=? LIMIT 1").bind(id).first().catch(() => null))
-    return c.json({ error: "no_livro_de_saldos", msg: "Este pedido está na produção pelo livro de saldos e não pode ser excluído: o histórico das peças seria perdido." }, 409);
+  {
+    // no livro: nada é apagado. As peças saem como canceladas e o pedido some das telas.
+    const plano = await planejarAlteracao(c.env, id, null, { id: g.u.id, nome: g.u.nome }, "cancelar|" + id);
+    if ("erro" in plano) return c.json({ error: plano.erro, msg: plano.msg }, 409);
+    await c.env.DB.batch([
+      c.env.DB.prepare("INSERT OR IGNORE INTO livro_liberacao (pedido_id) VALUES (?)").bind(id),
+      ...plano.stmts,
+      c.env.DB.prepare("DELETE FROM producao_pecas WHERE pedido_id = ?").bind(id),
+      c.env.DB.prepare("DELETE FROM producao_espera WHERE pedido_id = ?").bind(id),
+      c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ?").bind(id),
+      c.env.DB.prepare("DELETE FROM expedicao WHERE pedido_id = ?").bind(id),
+      c.env.DB.prepare("UPDATE pedidos SET status='excluido' WHERE id = ?").bind(id),
+      c.env.DB.prepare("INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador) VALUES (?, '_envio', 'pcp', 'cancelado', ?)").bind(id, g.u.nome),
+      c.env.DB.prepare("DELETE FROM livro_liberacao WHERE pedido_id = ?").bind(id),
+    ]);
+    await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
+    await ajustarCodigos(c.env, id, [], g.u.nome, "cancel-" + id);
+    return c.json({ ok: true, cancelado: true, pecas: plano.sairam });
+  }
   // Estoque: devolve exatamente o que o pedido consumiu, antes de apagar (idempotente).
   await estornarPedido(c.env, id, { id: g.u.id, nome: g.u.nome }).catch(() => {});
   await c.env.DB.batch([

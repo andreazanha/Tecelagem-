@@ -6,3 +6,5 @@ export { romaneios } from "../src/routes/romaneios";
 export { expedicao } from "../src/routes/expedicao";
 export { pedidos } from "../src/routes/pedidos";
 export { retrabalho } from "../src/routes/retrabalho";
+export { voltar } from "../src/routes/voltar";
+export { garantirCodigos } from "../src/routes/pedidos";

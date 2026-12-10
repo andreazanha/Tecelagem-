@@ -38,7 +38,7 @@ export interface ResumoExpedicao {
 }
 
 export async function resumoExpedicao(env: Env, pedido_id: string): Promise<ResumoExpedicao | null> {
-  const { results } = await env.DB.prepare("SELECT chave, setor, situacao, SUM(qtd) AS q FROM saldo_producao WHERE pedido_id=? GROUP BY chave, setor, situacao").bind(pedido_id).all<{ chave: string; setor: string; situacao: string; q: number }>();
+  const { results } = await env.DB.prepare("SELECT chave, setor, situacao, SUM(qtd) AS q FROM saldo_producao WHERE pedido_id=? AND situacao<>'cancelado' GROUP BY chave, setor, situacao").bind(pedido_id).all<{ chave: string; setor: string; situacao: string; q: number }>();
   if (!results?.length) return null;
   const r: ResumoExpedicao = { total: 0, chegou: 0, saiu: 0, porChave: new Map(), pendentes: [] };
   const pend = new Map<string, { chave: string; nome: string; setor: string; qtd: number; retrabalho: number }>();

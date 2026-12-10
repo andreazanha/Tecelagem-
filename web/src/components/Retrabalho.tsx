@@ -172,7 +172,7 @@ export function RetrabalhoLista({ dados, setor, comPedido, onFeito }: { dados: R
   );
 }
 
-function Janela({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: ReactNode }) {
+export function Janela({ titulo, onFechar, children }: { titulo: string; onFechar: () => void; children: ReactNode }) {
   return (
     <div className="tnv-rt-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="tnv-rt-win">

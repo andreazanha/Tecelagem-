@@ -27,7 +27,7 @@ async function garantirExpedicao(env: Env) {
   await env.DB.prepare(
     `INSERT INTO expedicao (pedido_id)
        SELECT DISTINCT s.pedido_id FROM saldo_producao s
-        WHERE s.setor = 'expedicao' AND s.qtd > 0
+        WHERE s.setor = 'expedicao' AND s.qtd > 0 AND s.situacao <> 'cancelado'
           AND NOT EXISTS (SELECT 1 FROM expedicao e WHERE e.pedido_id = s.pedido_id)`
   ).run().catch(() => {});
 }
@@ -80,8 +80,8 @@ expedicao.get("/", async (c) => {
             (SELECT SUM(COALESCE(i.valor_unit,0) * COALESCE(i.qtd,0)) FROM pedido_itens i WHERE i.pedido_id = p.id) AS valor_itens,
             cl.razao_social AS cliente_razao, cl.cnpj AS cliente_cnpj_cad, cl.cep AS cliente_cep, cl.uf AS cliente_uf, cl.cidade AS cliente_cidade,
             (SELECT SUM(pecas) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS pecas,
-            (SELECT SUM(qtd) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id) AS livro_total,
-            (SELECT COALESCE(SUM(qtd),0) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id AND s.setor = 'expedicao') AS livro_chegou,
+            (SELECT SUM(qtd) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id AND s.situacao <> 'cancelado') AS livro_total,
+            (SELECT COALESCE(SUM(qtd),0) FROM saldo_producao s WHERE s.pedido_id = e.pedido_id AND s.setor = 'expedicao' AND s.situacao <> 'cancelado') AS livro_chegou,
             (SELECT COUNT(*) FROM peca_codigo pc WHERE pc.pedido_id = e.pedido_id AND pc.nivel = 'peca') AS pecas_fisicas,
             (SELECT GROUP_CONCAT(DISTINCT parte) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS partes,
             (SELECT GROUP_CONCAT(DISTINCT resumo) FROM producao pr WHERE pr.pedido_id = e.pedido_id) AS resumos

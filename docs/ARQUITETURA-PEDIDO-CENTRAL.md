@@ -35,14 +35,17 @@ Análise pedida pelo André. Nada foi reestruturado.
 ## Correções aplicadas (PR 478, ainda não publicadas) — migração 0295
 - **Entrada automática:** pedido novo liberado pelo PCP entra no livro uma única vez (`src/entrada-livro.ts`).
 - **Telas pelo livro:** a cada abertura do quadro, o que as telas mostram é conferido e, se diferir, refeito pelo livro (registro em `livro_ajuste`).
-- **Travas na base:** pedido no livro não pode ser excluído, ter itens alterados, voltar para conferência nem ir para setor sem peça. Datas, cliente e observação continuam editáveis.
+- **Travas na base:** pedido no livro não pode ser apagado, voltar para conferência nem ir para setor sem peça. Itens só mudam pela operação de alteração abaixo.
+- **Voltar etapa** (`/api/voltar`, permissão "Voltar etapa", botão em cada setor): desfaz um envio dos últimos 30 dias enquanto as peças continuam no destino. Envio à costureira cancelado deixa o romaneio excluído (guardado). Recusa romaneio pago, com nota fiscal ou peça já bipada.
+- **Alterar pedido** (`src/alterar-livro.ts`): aumento entra na Tecelagem; redução sai como `cancelado`, das menos trabalhadas para as mais. Peça na costureira, em retrabalho ou despachada não sai. Etiquetas são acertadas.
+- **Excluir pedido** no livro vira cancelamento: some das telas, histórico e romaneios ficam.
+- **Limites:** item que criaria outra parte (outro tipo de peça) ou mexeria em KIT é recusado: lançar pedido novo.
 - **Perda:** pode ser desfeita enquanto a reposição não andou e não há pagamento/desconto; também na Expedição (antes do despacho), com opção de conserto.
 - **Costureiras na ativação:** o envio é ligado ao romaneio já existente; dúvida = conferência manual (o pedido inteiro fica fora).
 - **Pagamento:** "serviço" (voltou ou não) separado de "pagamento" (marcado pelo administrador). Antigos sem marcação: "sem informação".
 
 ## Ainda na rotina antiga (inteiros, sem controle em dobro)
 Reposição de estoque, explosões/pedidos consolidados (Etapa 9), pronta entrega/KIT (Etapa 10), Fiscal/Transporte (controlados pela Expedição).
-No livro ainda não existe "voltar para o setor anterior": nesses pedidos o botão é recusado.
 
 ## Ordem de ativação
 1. Aplicar as migrações. 2. Planejar e rodar a carga dos pedidos em andamento. 3. Só então ligar a chave `parcial_v2`.

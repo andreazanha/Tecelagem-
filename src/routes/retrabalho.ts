@@ -58,7 +58,7 @@ function lerPagamento(b: Pag, admin: boolean): ({ ok: true } & Escolha) | { ok: 
 // O romaneio original: o envio mais recente dessa linha (preferindo a mesma costureira).
 async function originalDe(env: Env, pedido_id: string, parte: string, chave: string, costureira: string) {
   return (await env.DB.prepare(
-    `SELECT l.romaneio_id, l.costureira FROM costura_lote l JOIN costura_lote_linha x ON x.lote_id=l.id
+    `SELECT l.romaneio_id, l.costureira FROM costura_lote l JOIN costura_lote_linha x ON x.lote_id=l.id AND l.status<>'cancelado'
       WHERE l.pedido_id=? AND l.parte=? AND x.chave=? ORDER BY (l.costureira = ?) DESC, l.criado_em DESC LIMIT 1`
   ).bind(pedido_id, parte, chave, costureira).first<{ romaneio_id: string; costureira: string }>()) || null;
 }
@@ -444,7 +444,7 @@ const SETORES_PERDA = [...CADEIA, "expedicao"];
 const SIT_PERDA = (setor: string) => (setor === "revisao" ? ["normal", "revisado"] : ["normal"]);
 interface Lote { id: string; romaneio_id: string; costureira: string; falta: number }
 const lotesDaLinha = async (env: Env, pedido_id: string, parte: string, chave: string) => ((await env.DB.prepare(
-  `SELECT t.id, t.romaneio_id, t.costureira, l.qtd - l.qtd_devolvida - l.qtd_perdida AS falta FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id
+  `SELECT t.id, t.romaneio_id, t.costureira, l.qtd - l.qtd_devolvida - l.qtd_perdida AS falta FROM costura_lote t JOIN costura_lote_linha l ON l.lote_id=t.id AND t.status<>'cancelado'
     WHERE t.pedido_id=? AND t.parte=? AND l.chave=? AND l.qtd - l.qtd_devolvida - l.qtd_perdida > 0 ORDER BY t.criado_em`
 ).bind(pedido_id, parte, chave).all<Lote>()).results || []);
 
@@ -628,7 +628,7 @@ async function algumPago(env: Env, roms: string[]): Promise<boolean> {
 }
 
 // Tirar peça da Expedição: só o que ainda não foi despachado. A peça deixa de estar disponível para envio.
-async function saidaDaExpedicao(env: Env, pedido_id: string, chave: string, qtd: number, codigos: string[]): Promise<{ stmts: D1PreparedStatement[] } | { error: string; msg: string }> {
+export async function saidaDaExpedicao(env: Env, pedido_id: string, chave: string, qtd: number, codigos: string[]): Promise<{ stmts: D1PreparedStatement[] } | { error: string; msg: string }> {
   const ped = await env.DB.prepare("SELECT fase, nf_numero, transportadora FROM expedicao WHERE pedido_id=?").bind(pedido_id).first<{ fase: string; nf_numero: string | null; transportadora: string | null }>();
   if (ped && ped.fase !== "expedicao" && (ped.fase !== "fiscal" || ped.nf_numero || ped.transportadora))
     return { error: "ja_com_documento", msg: "Este pedido já tem nota fiscal ou despacho: a perda não pode ser registrada por aqui. Fale com o Fiscal." };

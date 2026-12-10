@@ -2047,6 +2047,9 @@ export const api = {
   perdaOpcoes: (setor: string) => fetch(`/api/retrabalho/perda-opcoes?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: PerdaOpcao[] }>(r)),
   perdaSetor: (corpo: Record<string, unknown>, reqId: string) =>
     fetch("/api/retrabalho/perda-setor", { method: "POST", headers: { "Content-Type": "application/json", "x-req-id": reqId, ...authHeaders() }, body: JSON.stringify(corpo) }).then((r) => j<{ ok?: boolean; em_analise?: boolean }>(r)),
+  enviosDesfaziveis: (setor: string) => fetch(`/api/voltar?setor=${setor}`, { headers: authHeaders() }).then((r) => j<{ itens: EnvioDesfazivel[] }>(r)),
+  voltarEnvio: (id: string, motivo: string) =>
+    fetch("/api/voltar", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ id, motivo }) }).then((r) => j<{ ok?: boolean }>(r)),
   desfazerPerda: (id: string, evento: string, motivo: string) =>
     fetch(`/api/retrabalho/${encodeURIComponent(id)}/desfazer-perda`, { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ evento, motivo }) }).then((r) => j<{ ok?: boolean }>(r)),
   cancelarDefeito: (id: string, motivo: string) =>
@@ -2785,3 +2788,5 @@ export type CentralModeloDet = {
   syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
   variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
 };
+
+export interface EnvioDesfazivel { id: string; pedido_id: string; numero: string | null; cliente: string | null; oque: string; de: string; qtd: number; linhas: string[]; por: string | null; em: string }
