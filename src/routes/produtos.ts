@@ -7,7 +7,7 @@ import { gerarRelatorioEstoque, type LinhaEstoque } from "../pdf";
 import { enviarPush } from "../push-send";
 import { colsBulk } from "./materiais";
 import { enviarWhatsapp } from "./atendimento";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaPagina } from "../permissoes";
 
 // Lembrete recorrente (chamado pelo cron): enquanto houver reposição PENDENTE,
 // reenvia o push. A mesma tag substitui o aviso anterior (não empilha).
@@ -766,6 +766,7 @@ export async function cadastrarProdutosDoPedido(env: Env, pedidoId: string, usua
 
 // CADASTRO AUTOMÁTICO a partir de um pedido (botão manual / pedidos antigos).
 produtos.post("/cadastrar-do-pedido", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["producao", "passadoria", "corte", "costura", "revisao", "expedicao", "produtos", "cadastros", "pedidos"]); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ pedido_id?: string; usuario?: string }>().catch(() => ({}) as { pedido_id?: string; usuario?: string });
   if (!b.pedido_id) return c.json({ error: "pedido_id é obrigatório" }, 400);
   const r = await cadastrarProdutosDoPedido(c.env, b.pedido_id, b.usuario);

@@ -775,6 +775,14 @@ usuarios.post("/", async (c) => {
   if (!gU.u.admin) {
     const alvo = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ admin: number }>();
     if (admin || alvo?.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
+    // ninguém aumenta o próprio acesso, nem dá a outra pessoa uma tela que não tem
+    const eu = await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id=?").bind(gU.u.id).first<{ paginas: string | null }>();
+    const antes = await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ paginas: string | null }>();
+    const lista = (s?: string | null) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? (a as string[]) : []; } catch { return []; } };
+    const novas = (JSON.parse(paginas) as string[]).filter((p) => !lista(antes?.paginas).includes(p));
+    const minhas = lista(eu?.paginas);
+    if (novas.length && (ex?.id === gU.u.id || b.id === gU.u.id || novas.some((p) => !minhas.includes(p))))
+      return c.json({ error: "so_admin_amplia_acesso", msg: "Só o administrador pode liberar essas telas." }, 403);
   }
   const email = (b.email || "").trim() || null;
   // Se o admin digitou uma senha aqui, ela já vale (senha_definida=1). Se deixou em branco num
@@ -801,6 +809,8 @@ usuarios.post("/", async (c) => {
   )
     .bind(id, nome, usuario, senha, admin, paginas, email, senhaDef)
     .run();
+  // conta nova criada por quem não é administrador nasce sem funções (não herda o acesso "antigo", que pode tudo)
+  if (!gU.u.admin && !ex) await c.env.DB.prepare("UPDATE usuarios SET perm_configurado=1 WHERE id=?").bind(id).run();
   return c.json({ id, nome, usuario, admin: !!admin, paginas: JSON.parse(paginas), email }, 201);
 });
 

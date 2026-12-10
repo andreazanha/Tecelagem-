@@ -2186,7 +2186,7 @@ export const api = {
     return fetch(`/api/romaneios/descontos?${q.toString()}`).then((r) => j<DescontoLancado[]>(r));
   },
   lancarDesconto: (b: { pessoa: string; tipo: string; descricao?: string; valor: number; data?: string }) =>
-    fetch("/api/romaneios/descontos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ id: string }>(r)),
+    movimentar("/api/romaneios/descontos", b).then((r) => j<{ id: string }>(r)),
   excluirDesconto: (id: string, excluido: boolean) =>
     fetch(`/api/romaneios/descontos/${id}/excluir`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ excluido }) }).then((r) => j<{ ok: boolean }>(r)),
   gerarRomaneioAvulso: (body: {
@@ -2198,11 +2198,7 @@ export const api = {
     dataRetorno?: string;
     linhas: { nome?: string; cor?: string; tamanho?: string; qtd: number }[];
   }) =>
-    fetch(`/api/romaneios/avulso`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...body, usuario: quemSou() }),
-    }).then((r) => j<{ ok: boolean; url: string; totalValor: number }>(r)),
+    movimentar("/api/romaneios/avulso", { ...body, usuario: quemSou() }).then((r) => j<{ ok: boolean; url: string; totalValor: number }>(r)),
   classificarPedido: (id: string) =>
     fetch(`/api/pedidos/${id}/classificar`).then((r) =>
       j<{

@@ -226,7 +226,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
     if (s === "rev") {
-      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "defeito")}>Defeito</button>;
+      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "devolverDefeito")}>Defeito</button>;
       if (podeAcao("enviar")) right = <button className="tnv-ab pri" title="Revisão concluída: envia adiante" onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
       right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
@@ -488,7 +488,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           <BotaoExcluirPedido card={card} onFeito={() => { onClose(); onRecarregar?.(); }} />
           <span className="sp" />
           <button className="tnv-b sec" onClick={onClose}><Icon i={I.x} s={13} />Fechar</button>
-          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("defeito")}>Defeito</button>}
+          {onAcao && sit === "rev" && podeAcao("defeito") && <button className="tnv-b sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agir("devolverDefeito")}>Defeito</button>}
           {onAcao && sit === "rev" && podeAcao("enviar") && <button className="tnv-b pri" title="Revisão concluída: envia adiante." onClick={() => agir("enviar")}><Icon i={I.check} s={14} />Enviar</button>}
           {onAcao && sit !== "rev" && podeAcao("fazer") && <button className="tnv-b pri" title="Começar a revisar." onClick={() => agir("fazer")}><Icon i={I.play} s={13} />Revisar</button>}
         </div>
