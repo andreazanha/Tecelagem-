@@ -419,7 +419,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
               {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0, extra: true }])}>+ Adicionar serviço</button>}
               {serv.length === 0 && !editando && (
                 <p className="ds-pw-hint">
-                  Cadastre os serviços com valor na aba <b>&nbsp;Serviços Costura&nbsp;</b> (com o agrupamento) para os valores saírem pré-fixados.
+                  O romaneio só cobra serviço vinculado ao produto. Para configurar, use <b>&nbsp;Serviços por Produto&nbsp;</b> em Romaneios.
                 </p>
               )}
             </>

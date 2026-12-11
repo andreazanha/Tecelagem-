@@ -24,7 +24,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
       const alvo = refs.map((r) => r.trim().toUpperCase());
       const achados = await Promise.all(alvo.map((r) => api.produtosServicos({ ref: r }).then((x) => x[0] || { ref: r, nome: null, servicos: [] })));
       setProdutos(achados);
-      setMarcados(alvo);
+      setMarcados(achados.length === 1 ? alvo : []); // com vários, a pessoa marca um por vez (cada um tem o seu serviço)
       if (achados.length === 1) setEscolha(Object.fromEntries(achados[0].servicos.map((s) => [s.nome, s.valor == null ? "" : String(s.valor)])));
     } catch (e) { await falhou(e); }
   };
@@ -50,7 +50,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
       : `${marcados.length} produto(s) passam a usar somente: ${nomes}.`;
     if (!(await dialog.confirmar({ titulo: modo === "remover" ? "Remover vínculos" : "Vincular serviços", okLabel: "Confirmar", texto }))) return;
     setSalvando(true);
-    try { await api.salvarProdutosServicos(marcados, sel, modo); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
+    try { await api.salvarProdutosServicos(marcados, sel, modo); setEscolha({}); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
   }
 
   const painelServicos = (
