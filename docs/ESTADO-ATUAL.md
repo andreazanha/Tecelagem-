@@ -337,3 +337,12 @@ Já no ar recentemente:
 - Romaneio novo da costureira nasce **sem valor**; só entra em "A pagar" se alguém com acesso a Romaneios autorizar. O romaneio original não é alterado. Desconto continua manual.
 - Consumo de matéria-prima: o sistema não tem baixa automática na produção, então nada é lançado.
 - Teste: `node scripts/teste-reposicao-defeito.mjs`.
+
+## Serviços de costura por cliente e produto + correção de romaneio (11/12/2026) — em teste, aguarda autorização
+
+- Causa do C1002: o romaneio somava **todos** os serviços da mesma família, sem olhar cliente nem produto.
+- Regra única em `src/servicos-costura.ts`: produto com serviços definidos usa só eles; senão, o principal do cliente substitui o principal padrão e os complementares somam. Dois principais ou nenhum serviço = avisa e pede confirmação.
+- Aba "Serviços de produção" na Central de Produtos e "Vincular a produtos" em Romaneios › Serviços Costura.
+- "Editar serviços e valores" no romaneio emitido (acesso a Romaneios). Já pago: só administrador; vira desconto ou complemento, o pago não muda.
+- A migração 0311 marca Capas/Peseira Artelasse como exclusivas da Artelassê e a Etiqueta como complementar.
+- Teste: `node scripts/teste-servicos-costura.mjs`.

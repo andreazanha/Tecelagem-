@@ -1,5 +1,6 @@
 // Telas do módulo de ROMANEIOS no padrão visual dos setores (tabela compacta, indicadores, janelas internas).
 // SÓ aparência: toda a lógica (cálculos, PDFs, QR, vias, retornos, pagamentos, descontos) é a mesma de antes.
+import { CorrigirRomaneio, ServicosDeProdutos } from "../components/ServicosCostura";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Tassel, type Prestador, type Costura, type EmitidoRomaneio, type PagamentoData, type PagamentoCostureira } from "../api";
 import { historico } from "../historico";
@@ -188,6 +189,7 @@ export function RomaneioAvulso() {
    ROMANEIOS GERADOS (status, retorno, editar, excluir + desfazer)
    ========================================================================== */
 export function RomaneiosGerados() {
+  const [corrigir, setCorrigir] = useState("");
   const [itens, setItens] = useState<EmitidoRomaneio[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [fTipo, setFTipo] = useState<"" | "costura" | "tassel">("");
@@ -277,7 +279,7 @@ export function RomaneiosGerados() {
         <div className="tnv-scroll">
           <table className="tnv-grid tnv-simple rmt" style={{ width: "100%" }}>
             <colgroup>
-              <col style={{ width: "110px" }} /><col style={{ width: "90px" }} /><col /><col style={{ width: "150px" }} /><col style={{ width: "150px" }} /><col style={{ width: "100px" }} /><col style={{ width: "110px" }} /><col style={{ width: "210px" }} /><col style={{ width: "100px" }} /><col style={{ width: "230px" }} />
+              <col style={{ width: "90px" }} /><col style={{ width: "80px" }} /><col /><col style={{ width: "140px" }} /><col style={{ width: "120px" }} /><col style={{ width: "90px" }} /><col style={{ width: "100px" }} /><col style={{ width: "170px" }} /><col style={{ width: "100px" }} /><col style={{ width: "290px" }} />
             </colgroup>
             <thead>
               <tr>
@@ -311,6 +313,7 @@ export function RomaneiosGerados() {
                           ? <IcBtn d={D.undo} title="Desfazer o retorno" onClick={() => marcarRetorno(e, false)} />
                           : <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} title="Marcar como retornado" onClick={() => marcarRetorno(e, true)}>Registrar retorno</button>}
                         <IcBtn d={D.pen} title="Editar" onClick={() => setEditar(e)} />
+                        {e.tipo === "costura" && <IcBtn d={D.receipt} title="Editar serviços e valores" onClick={() => setCorrigir(e.pedido_id)} />}
                         <IcBtn d={D.trash} title="Excluir" perigo onClick={() => excluir(e)} />
                       </div>
                     </td>
@@ -327,6 +330,7 @@ export function RomaneiosGerados() {
         <span className="sp" />
         <span className="env">Editar e excluir com desfazer (Ctrl+Z).</span>
       </div>
+      {corrigir && <CorrigirRomaneio id={corrigir} onFechar={() => setCorrigir("")} onSalvo={() => { setCorrigir(""); recarregar(); }} />}
       {editar && <EditarEmitidoModal emitido={editar} onFechar={() => setEditar(null)} onSalvo={() => { setEditar(null); recarregar(); }} />}
     </>
   );
@@ -589,8 +593,11 @@ export function CosturaCadastro() {
   const [busca, setBusca] = useState("");
   const [jan, setJan] = useState<{ editando: boolean; c: Costura } | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [clientes, setClientes] = useState<{ id: string; nome: string; cnpj: string | null }[]>([]);
+  const [vincular, setVincular] = useState(false);
   const recarregar = () => { api.listarCostura().then(setItens).catch(() => {}); };
   useEffect(recarregar, []);
+  useEffect(() => { api.clientesServico().then(setClientes).catch(() => {}); }, []);
 
   async function salvar() {
     if (!jan) return;
@@ -609,7 +616,8 @@ export function CosturaCadastro() {
     <>
       <div className="tnv-tools">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar serviço…" />
-        <span className="rm-hint">O agrupamento diz qual família cada serviço cobra; o romaneio usa quantidade × valor.</span>
+        <span className="rm-hint">Serviço de um cliente só entra nos pedidos dele; o principal do cliente substitui o principal padrão.</span>
+        <button className="tnv-tbtn" onClick={() => setVincular(true)}>Vincular a produtos</button>
         <button className="tnv-tbtn ic pri" onClick={() => setJan({ editando: false, c: { nome: "", valor: 0, agrupamento: "todas" } })}><Ic d={D.plus} s={15} />Novo serviço</button>
       </div>
       <div className="tnv-tblbox" style={{ borderTop: "1px solid var(--line)" }}>
@@ -620,7 +628,7 @@ export function CosturaCadastro() {
             <tbody>
               {lista.length === 0 ? <Vazio cols={4} txt="— nenhum serviço de costura cadastrado" /> : lista.map((c, i) => (
                 <tr key={c.nome} className={i % 2 ? "alt" : ""}>
-                  <td><span className="tnv-cli">{c.nome}</span></td>
+                  <td><span className="tnv-cli">{c.nome}</span><span className="srv-info">{[c.natureza === "complementar" ? "Complementar" : "Principal", c.cliente_nome ? "Só " + c.cliente_nome : "Todos os clientes", c.somente_produtos ? "só produtos vinculados" : "", c.produtos ? c.produtos + " produto(s)" : "", c.aplicacao === "manual" ? "manual" : "", c.ativo === 0 ? "INATIVO" : ""].filter(Boolean).join(" · ")}</span></td>
                   <td><span className="tnv-parte">{agrupLabel(c.agrupamento)}</span></td>
                   <td className="r"><span className="tnv-num">{brl(c.valor)}</span></td>
                   <td><div className="rm-acts"><IcBtn d={D.pen} title="Editar" onClick={() => setJan({ editando: true, c: { ...c } })} /><IcBtn d={D.trash} title="Excluir" perigo onClick={() => remover(c)} /></div></td>
@@ -641,8 +649,46 @@ export function CosturaCadastro() {
               </select>
             </Campo>
             <Campo label="Valor unitário"><input type="number" min={0} step="0.01" value={jan.c.valor} onChange={(e) => setJan({ ...jan, c: { ...jan.c, valor: Number(e.target.value) } })} autoFocus={jan.editando} /></Campo>
+            <Campo label="Cliente">
+              <select value={jan.c.cliente_id || ""} onChange={(e) => setJan({ ...jan, c: { ...jan.c, cliente_id: e.target.value || null } })}>
+                <option value="">Todos os clientes</option>
+                {clientes.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.cnpj ? " · " + x.cnpj : ""}</option>)}
+              </select>
+            </Campo>
+            <Campo label="Produtos">
+              <select value={jan.c.somente_produtos ? "1" : "0"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, somente_produtos: Number(e.target.value) } })}>
+                <option value="0">Qualquer produto da família</option>
+                <option value="1">Somente os produtos vinculados</option>
+              </select>
+            </Campo>
+            <Campo label="Tipo">
+              <select value={jan.c.natureza || "principal"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, natureza: e.target.value } })}>
+                <option value="principal">Principal (um por peça)</option>
+                <option value="complementar">Complementar (soma junto)</option>
+              </select>
+            </Campo>
+            <Campo label="Aplicação">
+              <select value={jan.c.aplicacao || "automatica"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, aplicacao: e.target.value } })}>
+                <option value="automatica">Automática</option>
+                <option value="manual">Manual (só quando escolhido)</option>
+              </select>
+            </Campo>
+            <Campo label="Situação">
+              <select value={jan.c.ativo === 0 ? "0" : "1"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, ativo: Number(e.target.value) } })}>
+                <option value="1">Ativo</option>
+                <option value="0">Inativo</option>
+              </select>
+            </Campo>
           </div>
         </Janela>
+      )}
+      {vincular && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) { setVincular(false); recarregar(); } }}>
+          <div className="ds-pw defr-janela" role="dialog" aria-modal="true" aria-label="Vincular serviços a produtos">
+            <div className="ds-pw-t"><span className="ds-pw-tt">Serviços de produção · vários produtos</span><button type="button" className="ds-pw-x" title="fechar" onClick={() => { setVincular(false); recarregar(); }}>✕</button></div>
+            <div className="ds-pw-b"><ServicosDeProdutos /></div>
+          </div>
+        </div>
       )}
     </>
   );

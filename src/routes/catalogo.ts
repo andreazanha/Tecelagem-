@@ -613,30 +613,73 @@ prestadores.delete("/:nome", async (c) => {
 // ── Cadastro de Costura (serviço + valor) ────────────────────────────────────
 export const costura = new Hono<{ Bindings: Env }>();
 
+const CAMPOS_SERVICO = "s.nome, s.valor, s.agrupamento, s.cliente_id, c.nome AS cliente_nome, s.somente_produtos, s.natureza, s.aplicacao, s.ativo, (SELECT COUNT(*) FROM costura_produto p WHERE p.servico = s.nome) AS produtos";
 costura.get("/", async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT nome, valor, agrupamento FROM costura ORDER BY nome").all();
+  const { results } = await c.env.DB.prepare(`SELECT ${CAMPOS_SERVICO} FROM costura s LEFT JOIN clientes c ON c.id = s.cliente_id ORDER BY s.nome`).all();
   return c.json(results);
 });
 
+costura.get("/clientes", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT id, nome, cnpj FROM clientes ORDER BY nome").all();
+  return c.json(results);
+});
+
+// Produtos (referências do Syntech) com os serviços já definidos em cada um.
+costura.get("/produtos", async (c) => {
+  const busca = "%" + (c.req.query("busca") || "").trim() + "%";
+  const so = c.req.query("definidos") === "1";
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.ref, p.nome FROM erp_produtos p WHERE (p.ref LIKE ?1 OR p.nome LIKE ?1) ${so ? "AND UPPER(TRIM(p.ref)) IN (SELECT ref FROM costura_produto)" : ""} ORDER BY p.nome, p.ref LIMIT 200`
+  ).bind(busca).all<{ ref: string; nome: string | null }>();
+  const refs = (results || []).map((p) => String(p.ref).trim().toUpperCase());
+  const { results: v } = await c.env.DB.prepare("SELECT ref, servico, valor FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string; servico: string; valor: number | null }>();
+  return c.json((results || []).map((p) => ({ ref: String(p.ref).trim().toUpperCase(), nome: p.nome, servicos: (v || []).filter((x) => x.ref === String(p.ref).trim().toUpperCase()).map((x) => ({ nome: x.servico, valor: x.valor })) })));
+});
+
+// Define os serviços de UMA ou VÁRIAS referências de uma vez (lista vazia = volta ao padrão).
+costura.post("/produtos", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["romaneios", "cadastros", "produtos"]); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ refs?: string[]; servicos?: { nome?: string; valor?: number | string | null }[] }>().catch(() => ({}) as Record<string, never>);
+  const refs = [...new Set((b.refs || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean))];
+  if (!refs.length) return c.json({ error: "sem_produto", msg: "Escolha pelo menos um produto." }, 400);
+  const servicos = (b.servicos || []).filter((s) => String(s.nome || "").trim());
+  const stmts = [c.env.DB.prepare("DELETE FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs))];
+  for (const ref of refs) for (const s of servicos) {
+    const valor = s.valor === null || s.valor === undefined || s.valor === "" ? null : Math.max(0, Number(s.valor) || 0);
+    stmts.push(c.env.DB.prepare("INSERT INTO costura_produto (ref, servico, valor, atualizado_por) SELECT ?, nome, ?, ? FROM costura WHERE nome = ?").bind(ref, valor, g.u.nome, String(s.nome).trim()));
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, produtos: refs.length });
+});
+
 costura.post("/", async (c) => {
-  const b = await c.req.json<{ nome?: string; valor?: number | string; agrupamento?: string }>();
+  const b = await c.req.json<{ nome?: string; valor?: number | string; agrupamento?: string; cliente_id?: string | null; somente_produtos?: number | boolean; natureza?: string; aplicacao?: string; ativo?: number | boolean }>();
   const nome = (b.nome || "").trim();
   if (!nome) return c.json({ error: "nome é obrigatório" }, 400);
+  const antes = await c.env.DB.prepare("SELECT cliente_id, somente_produtos, natureza, aplicacao, ativo FROM costura WHERE nome=?").bind(nome)
+    .first<{ cliente_id: string | null; somente_produtos: number; natureza: string; aplicacao: string; ativo: number }>();
   const valor = Math.max(0, Number(b.valor) || 0);
   const ag = ["peseira_manta", "almofada_capa", "todas"].includes(b.agrupamento || "") ? b.agrupamento! : "todas";
+  // campo não enviado = mantém o que estava
+  const cliente = b.cliente_id === undefined ? antes?.cliente_id ?? null : b.cliente_id || null;
+  const so = b.somente_produtos === undefined ? Number(antes?.somente_produtos || 0) : b.somente_produtos ? 1 : 0;
+  const natureza = b.natureza === undefined ? antes?.natureza || "principal" : b.natureza === "complementar" ? "complementar" : "principal";
+  const aplicacao = b.aplicacao === undefined ? antes?.aplicacao || "automatica" : b.aplicacao === "manual" ? "manual" : "automatica";
+  const ativo = b.ativo === undefined ? Number(antes?.ativo ?? 1) : b.ativo ? 1 : 0;
   await c.env.DB.prepare(
-    `INSERT INTO costura (nome, valor, agrupamento) VALUES (?, ?, ?)
-     ON CONFLICT(nome) DO UPDATE SET valor = excluded.valor, agrupamento = excluded.agrupamento`
-  )
-    .bind(nome, valor, ag)
-    .run();
-  return c.json({ nome, valor, agrupamento: ag }, 201);
+    `INSERT INTO costura (nome, valor, agrupamento, cliente_id, somente_produtos, natureza, aplicacao, ativo) VALUES (?,?,?,?,?,?,?,?)
+     ON CONFLICT(nome) DO UPDATE SET valor=excluded.valor, agrupamento=excluded.agrupamento, cliente_id=excluded.cliente_id,
+       somente_produtos=excluded.somente_produtos, natureza=excluded.natureza, aplicacao=excluded.aplicacao, ativo=excluded.ativo`
+  ).bind(nome, valor, ag, cliente, so, natureza, aplicacao, ativo).run();
+  return c.json({ nome, valor, agrupamento: ag, cliente_id: cliente, somente_produtos: so, natureza, aplicacao, ativo }, 201);
 });
 
 costura.delete("/:nome", async (c) => {
-  await c.env.DB.prepare("DELETE FROM costura WHERE nome = ?")
-    .bind(decodeURIComponent(c.req.param("nome")))
-    .run();
+  const nome = decodeURIComponent(c.req.param("nome"));
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM costura_produto WHERE servico = ?").bind(nome),
+    c.env.DB.prepare("DELETE FROM costura WHERE nome = ?").bind(nome),
+  ]);
   return c.json({ ok: true });
 });
 

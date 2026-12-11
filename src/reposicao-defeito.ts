@@ -7,8 +7,9 @@ import type { Env } from "./index";
 import { exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "./permissoes";
 import { jaExecutada, movimentarUmaVez } from "./mov-seguro";
 import { garantirCodigos } from "./routes/pedidos";
-import { catalogoDe, servicosCostura, montarServicos } from "./routes/romaneios";
-import { romaneioCostura, type ItemBase } from "./classificar";
+import { catalogoDe } from "./routes/romaneios";
+import { calcularServicos, type PedidoServico } from "./servicos-costura";
+import type { ItemBase } from "./classificar";
 
 export const reposicaoDefeito = new Hono<{ Bindings: Env }>();
 
@@ -375,7 +376,7 @@ reposicaoDefeito.post("/:id/romaneio", async (c) => {
 
 async function servicosDa(env: Env, r: Rep) {
   const pecas = await pecasDa(env, r.id);
-  const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id=?").bind(r.pedido_id).all<ItemBase>();
+  const { results: itens } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id=?").bind(r.pedido_id).all<ItemBase>();
   const cat = await catalogoDe(env);
   const norma = (v: unknown) => String(v || "").trim().toUpperCase();
   const levados: ItemBase[] = pecas.map((p) => {
@@ -384,8 +385,8 @@ async function servicosDa(env: Env, r: Rep) {
     const solta = { produto: `${p.tipo || ""} ${p.produto || ""}`.trim(), ref: p.ref || "", cor_grade: p.cor || "", tamanho: p.tamanho || "", parte: "unico", kit: 0 };
     return { ...(it && !it.kit ? it : solta), qtd: 1, tamanho: p.tamanho || it?.tamanho || "" } as ItemBase;
   });
-  const rom = romaneioCostura(levados, false, cat);
-  const { linhas, totalValor } = montarServicos(await servicosCostura(env), rom);
+  const ped = await env.DB.prepare("SELECT id, numero_erp, codigo_pai, cliente_id, cliente_cnpj, cliente_nome FROM pedidos WHERE id=?").bind(r.pedido_id).first<PedidoServico>();
+  const { linhas, totalValor } = await calcularServicos(env, ped!, levados, false, cat);
   return { linhas, totalValor, pecas: pecas.length };
 }
 

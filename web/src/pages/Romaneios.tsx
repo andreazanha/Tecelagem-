@@ -1,3 +1,4 @@
+import { dialog } from "../ds/dialog";
 import { useEffect, useState } from "react";
 import { api, type RomaneioPedido, type RomaneioData, type Costura } from "../api";
 import { abrirPdf, brl, br, agrupLabel } from "../romaneiosUtil";
@@ -185,6 +186,18 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
     else api.listarCostura().then(setServCad).catch(() => {});
   }, [pedido.pedido_id, ehTassel]);
 
+  const [previa, setPrevia] = useState<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[] } | null>(null);
+  const lotes = parcial && !ehTassel ? (data?.corte?.linhas || []).filter((l) => l.disponivel > 0 && marcados.has(l.parte + "|" + l.chave)).map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : [];
+  const chaveLotes = lotes.map((l) => l.parte + "|" + l.chave).join(";");
+  useEffect(() => {
+    setPrevia(null);
+    if (!chaveLotes) return;
+    let vivo = true;
+    api.calcularRomaneio(pedido.pedido_id, lotes).then((r) => { if (vivo) setPrevia(r); }).catch((e) => setErro((e as Error).message));
+    return () => { vivo = false; };
+  }, [chaveLotes, pedido.pedido_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const avisos = ehTassel ? [] : parcial ? previa?.avisos || [] : data?.avisos || [];
+
   // registrar=false → só visualiza; registrar=true → "Gerar" (marca como pendente).
   const linhasCorte = (data?.corte?.linhas || []).filter((l) => l.disponivel > 0);
   const chaveSel = (l: { parte: string; chave: string }) => l.parte + "|" + l.chave;
@@ -210,7 +223,9 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
       const comExtras = !ehTassel && !parcial && serv.some((s) => s.extra && s.qtd > 0 && s.nome);
       const corpo = comExtras ? { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) } : opts;
       const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : undefined;
-      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}) });
+      // serviço não identificado: quem envia vê o aviso e decide, antes de gravar
+      if (registrar && avisos.length && !(await dialog.confirmar({ titulo: "Confira os serviços", texto: avisos.join("\n"), okLabel: "Enviar mesmo assim", perigo: true }))) return false;
+      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}), ...(registrar && avisos.length ? { confirmar_avisos: true } : {}) });
       if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
         setOk(envia ? "✓ Peças enviadas para a costura e romaneio salvo." : "✓ Romaneio gerado e salvo na base (pendente até retornar).");
@@ -290,6 +305,17 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                 </tbody>
               </table>
             </>
+          )}
+
+          {avisos.map((x) => <div key={x} className="ds-rmsg er">{x}</div>)}
+          {parcial && envia && previa && (
+            <table className="ds-rt">
+              <thead><tr><th>Serviço</th><th className="n">Qtd</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th></tr></thead>
+              <tbody>
+                {previa.servicos.map((s) => <tr key={s.nome + s.valorUnit}><td>{s.nome}</td><td className="n">{s.qtd}</td><td className="n">{brl(s.valorUnit)}</td><td className="n b">{brl(s.total)}</td></tr>)}
+                <tr className="ds-tot"><td colSpan={3}>TOTAL</td><td className="n">{brl(previa.totalValor)}</td></tr>
+              </tbody>
+            </table>
           )}
 
           {!(parcial && envia) && (<>

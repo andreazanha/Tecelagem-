@@ -285,7 +285,7 @@ export function FaixaReposicoes({ setor, pcp }: { setor: string; pcp?: boolean }
         {dados.podePedir && <button type="button" className="ds-btn ds-sec" onClick={() => setJanela(true)}>Informar defeito</button>}
       </div>
       {n > 0 && !recolhida && <ListaReposicoes reps={dados.reposicoes} podeAprovar={dados.podeAprovar} onMudou={carregar} />}
-      {janela && <JanelaReposicaoDefeito setorInicial={setor} onFechar={() => setJanela(false)} onMudou={carregar} />}
+      {janela && <JanelaReposicaoDefeito setorInicial={pcp ? undefined : setor} onFechar={() => setJanela(false)} onMudou={carregar} />}
     </section>
   );
 }
