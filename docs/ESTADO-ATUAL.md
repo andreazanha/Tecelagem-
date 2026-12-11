@@ -341,8 +341,8 @@ Já no ar recentemente:
 ## Serviços de costura por cliente e produto + correção de romaneio (11/12/2026) — em teste, aguarda autorização
 
 - Causa do C1002: o romaneio somava **todos** os serviços da mesma família, sem olhar cliente nem produto.
-- Regra única em `src/servicos-costura.ts`: produto com serviços definidos usa só eles; senão, o principal do cliente substitui o principal padrão e os complementares somam. Dois principais ou nenhum serviço = avisa e pede confirmação.
+- Regra única em `src/servicos-costura.ts` (André, 11/12): **só entra o serviço VINCULADO ao produto** (`costura_produto`). Nada é acrescentado por ser peseira, manta ou almofada. Valor do cadastro (ou o do vínculo). Exclusivo de cliente só vale nos pedidos dele. Produto sem vínculo = avisa, oferece "Vincular serviços" e pede confirmação. Peseira Artelassê = R$ 0,80, **sem** etiqueta.
 - Aba "Serviços de produção" na Central de Produtos e "Vincular a produtos" em Romaneios › Serviços Costura.
 - "Editar serviços e valores" no romaneio emitido (acesso a Romaneios). Já pago: só administrador; vira desconto ou complemento, o pago não muda.
-- A migração 0311 marca Capas/Peseira Artelasse como exclusivas da Artelassê e a Etiqueta como complementar.
+- A migração 0311 torna Capas/Peseira Artelasse exclusivas e já vincula as 8 referências dela. **Os demais produtos precisam ser vinculados pelo cadastro** depois de publicar.
 - Teste: `node scripts/teste-servicos-costura.mjs`.

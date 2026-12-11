@@ -781,7 +781,7 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
 
   if (!registrar) { // só ver/imprimir: não grava nada nem movimenta
     await guardarPdf(`pedidos/${id}/romaneio-previa.pdf`);
-    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-previa`, totalValor, servicos: linhas, avisos: calculo.avisos, ...rom });
+    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-previa`, totalValor, servicos: linhas, avisos: calculo.avisos, semServico: calculo.semServico, ...rom });
   }
 
   await c.env.DB.batch([
@@ -805,7 +805,7 @@ romaneios.post("/:id/calcular", async (c) => {
   const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemServico>();
   const cat = await catalogoDe(c.env);
   const r = await calcularServicos(c.env, ped as unknown as PedidoServico, itensDoEnvio(todos, (b.itens || []).map((i) => ({ parte: i.parte, chave: i.chave, qtd: Number(i.qtd) || 0 })), cat), !!Number(ped.reposicao), cat);
-  return c.json({ servicos: r.linhas, totalValor: r.totalValor, avisos: r.avisos });
+  return c.json({ servicos: r.linhas, totalValor: r.totalValor, avisos: r.avisos, semServico: r.semServico });
 });
 
 // DADOS do romaneio (para a tela grande): cabeçalho + serviços (costura, valores
@@ -822,7 +822,7 @@ romaneios.get("/:id", async (c) => {
   // Há peças no Corte: o romaneio de costura mostra exatamente elas (de todas as partes).
   if (s.disponivel > 0) rom = romaneioCostura(itensDoEnvio(todos, s.linhas.map((l) => ({ chave: l.chave, qtd: l.disponivel })), cat), reposicao, cat);
   const doRomaneio = s.disponivel > 0 ? itensDoEnvio(todos, s.linhas.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })), cat) : d.itens;
-  const { linhas, totalValor, avisos } = await calcularServicos(c.env, ped as unknown as PedidoServico, doRomaneio, reposicao, cat);
+  const { linhas, totalValor, avisos, semServico } = await calcularServicos(c.env, ped as unknown as PedidoServico, doRomaneio, reposicao, cat);
   const tassel = romaneioTassel(itens, cat, await tabelaTassel(c.env));
   return c.json({
     pedido_id: ped.id,
@@ -835,6 +835,7 @@ romaneios.get("/:id", async (c) => {
     servicos: linhas,
     totalValor,
     avisos,
+    semServico,
     parcial: s.disponivel > 0 ? s.disponivel < s.total : d.parcial,
     coresParciais: d.coresParciais,
     corte: { total: s.total, disponivel: s.disponivel, linhas: s.linhas.map((l) => ({ ...l, grupo: grupoDaLinha(todos, l.chave, reposicao, cat) })), noRomaneio: pendente },

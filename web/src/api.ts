@@ -276,7 +276,7 @@ export interface Costura {
   nome: string;
   valor: number;
   agrupamento?: string; // peseira_manta | almofada_capa | todas
-  cliente_id?: string | null; cliente_nome?: string | null; somente_produtos?: number; natureza?: string; aplicacao?: string; ativo?: number; produtos?: number;
+  cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; produtos?: number;
 }
 export type ProdutoServicos = { ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
 export type CorrecaoDados = { numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
@@ -630,6 +630,7 @@ export interface RomaneioData extends RomaneioPedido {
   servicos: RomaneioServico[];
   totalValor: number;
   avisos?: string[];
+  semServico?: string[];
   parcial?: boolean; // romaneio parcial: so as cores ja entregues pela producao
   coresParciais?: string[];
   tassel: { linhas: TasselLinha[]; totalTasseis: number; totalValor: number } | null;
@@ -2083,7 +2084,7 @@ export const api = {
   clientesServico: () => fetch("/api/costura/clientes").then((r) => j<{ id: string; nome: string; cnpj: string | null }[]>(r)),
   produtosServicos: (busca: string) => fetch(`/api/costura/produtos?busca=${encodeURIComponent(busca)}`).then((r) => j<ProdutoServicos[]>(r)),
   salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[]) => jsonPost("/api/costura/produtos", { refs, servicos }).then((r) => j<{ ok: boolean }>(r)),
-  calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[] }>(r)),
+  calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[]; semServico: string[] }>(r)),
   correcaoRomaneio: (id: string) => fetch(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`).then((r) => j<CorrecaoDados>(r)),
   corrigirRomaneio: (id: string, b: { linhas: { nome: string; qtd: number; valorUnit: number }[]; motivo: string; total_anterior: number }) => movimentar(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`, b).then((r) => j<{ ok: boolean }>(r)),
   listarCostura: () => fetch("/api/costura").then((r) => j<Costura[]>(r)),

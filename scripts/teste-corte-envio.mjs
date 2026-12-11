@@ -65,6 +65,13 @@ async function cenario(onde = { 1: ["corte", "pronto"], 2: ["corte", "pronto"] }
     db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,cor_grade,tamanho,qtd,parte,kit) VALUES (?, 'P', ?, ?, ?, ?, 'unico', 0)").run(crypto.randomUUID(), produto, cor, tam, qtd);
   for (const n of [1, 2]) db.prepare("INSERT INTO producao (pedido_id,parte,setor,status,pecas) VALUES ('P',?,?,?,?)").run("parte-" + n, onde[n][0], onde[n][1], n === 1 ? 30 : 40);
 
+  // serviço só entra se estiver vinculado ao produto (o gatilho cobre itens criados no meio do teste)
+  const vinc = (p) => `INSERT OR IGNORE INTO costura_produto (ref,servico) SELECT 'T-'||${p}, CASE WHEN ${p} LIKE 'PES%' OR ${p} LIKE 'MANTA%' THEN 'Etiqueta' ELSE 'Costura Almofadas' END`;
+  db.exec(`CREATE TRIGGER t_vinc AFTER INSERT ON pedido_itens WHEN NEW.ref IS NULL OR NEW.ref='' BEGIN
+      UPDATE pedido_itens SET ref='T-'||NEW.produto WHERE id=NEW.id; ${vinc("NEW.produto")}; END;
+    UPDATE pedido_itens SET ref='T-'||produto WHERE ref IS NULL OR ref='';
+    INSERT OR IGNORE INTO costura_produto (ref,servico) SELECT DISTINCT ref, CASE WHEN produto LIKE 'PES%' OR produto LIKE 'MANTA%' THEN 'Etiqueta' ELSE 'Costura Almofadas' END FROM pedido_itens`);
+
   const chamar = async (metodo, url, corpo) => {
     const r = await app.request(url, { method: metodo, headers: { authorization: "Bearer tk", "content-type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined }, b.env, { waitUntil() {}, passThroughOnException() {} });
     const t = await r.text();

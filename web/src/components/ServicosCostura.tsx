@@ -22,6 +22,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
     const achados = await Promise.all(alvo.map((r) => api.produtosServicos(r).then((x) => x.find((p) => p.ref === r) || { ref: r, nome: null, servicos: [] })));
     setProdutos(achados);
     setMarcados(alvo);
+    if (achados.length === 1) setEscolha(Object.fromEntries(achados[0].servicos.map((s) => [s.nome, s.valor == null ? "" : String(s.valor)])));
   }).catch(falhou);
   useEffect(() => { api.listarCostura().then(setServicos).catch(falhou); }, []);
   useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [busca, chave]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -31,7 +32,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
     if (!marcados.length) return void dialog.alerta("Marque pelo menos um produto.");
     const lista = limpar ? [] : Object.entries(escolha).map(([nome, valor]) => ({ nome, valor: valor === "" ? null : Number(valor) }));
     if (!limpar && !lista.length) return void dialog.alerta("Marque pelo menos um serviço.");
-    const sim = await dialog.confirmar({ titulo: limpar ? "Voltar ao padrão" : "Definir serviços", okLabel: "Confirmar", texto: limpar ? `${marcados.length} produto(s) voltam a usar os serviços padrão.` : `${marcados.length} produto(s) passam a usar somente: ${lista.map((x) => x.nome).join(", ")}.` });
+    const sim = await dialog.confirmar({ titulo: limpar ? "Remover serviços" : "Vincular serviços", okLabel: "Confirmar", texto: limpar ? `${marcados.length} produto(s) ficam sem nenhum serviço de costura.` : `${marcados.length} produto(s) passam a usar somente: ${lista.map((x) => x.nome).join(", ")}.` });
     if (!sim) return;
     setSalvando(true);
     try { await api.salvarProdutosServicos(marcados, lista); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
@@ -39,7 +40,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
 
   return (
     <div className="srv-vinc">
-      <p className="ds-muted">Produto sem definição usa os serviços padrão. Com definição, usa somente os marcados.</p>
+      <p className="ds-muted">O romaneio cobra somente o que estiver vinculado ao produto, pelo valor do cadastro.</p>
       {!refs && <div className="ds-field"><label>Procurar produto (referência ou nome)</label><input value={busca} onChange={(e) => setBusca(e.target.value)} /></div>}
       <div className="srv-cols">
         <div>
@@ -49,7 +50,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
             {produtos.map((p) => (
               <label key={p.ref}>
                 <input type="checkbox" checked={marcados.includes(p.ref)} onChange={() => marcar(p.ref)} />
-                <span><b className="ds-cod">{p.ref}</b> {p.nome}<small>{p.servicos.length ? p.servicos.map((s) => `${s.nome}${s.valor != null ? " " + brl(s.valor) : ""}`).join(" + ") : "padrão"}</small></span>
+                <span><b className="ds-cod">{p.ref}</b> {p.nome}<small>{p.servicos.length ? p.servicos.map((s) => `${s.nome}${s.valor != null ? " " + brl(s.valor) : ""}`).join(" + ") : "nenhum serviço"}</small></span>
               </label>
             ))}
             {!produtos.length && <div className="tnv-vaz2">Nenhum produto.</div>}
@@ -72,7 +73,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
         </div>
       </div>
       <div className="srv-botoes">
-        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar(true)}>Voltar ao padrão</button>
+        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar(true)}>Remover serviços</button>
         <button type="button" className="ds-btn ds-pri" disabled={salvando} onClick={() => salvar(false)}>{salvando ? "Salvando…" : "Aplicar aos marcados"}</button>
       </div>
     </div>

@@ -1,25 +1,24 @@
 // QUAIS SERVIÇOS DE COSTURA cada peça leva. Regra única, usada pelo envio do Corte, pela tela de Romaneios e pela
 // reposição por defeito. O cliente vem do cadastro (id) e o produto da referência — nunca de palavras no nome.
-//   1) Produto com serviços definidos (aba "Serviços de produção"): valem exatamente aqueles.
-//   2) Sem definição: serviços automáticos que não são "só de produtos específicos"; o principal exclusivo do
-//      cliente substitui o principal padrão; complementares somam.
-//   Serviço exclusivo de um cliente nunca entra em outro. Dois principais para a mesma peça = nenhum, e avisa.
+//   SÓ entra o serviço VINCULADO ao produto (aba "Serviços de produção" / "Vincular a produtos"). Nada é acrescentado
+//   por a peça ser peseira, manta ou almofada. O valor é o do cadastro (ou o próprio do vínculo).
+//   Serviço exclusivo de um cliente nunca entra em outro. Entre dois principais vale o do cliente; empate = avisa.
 import type { Env } from "./index";
 import { romaneioCostura, type Catalogo, type ItemBase } from "./classificar";
 import type { ServicoLinha } from "./pdf";
 
 export interface Servico {
-  nome: string; valor: number; agrupamento: string; cliente_id: string | null; somente_produtos: number;
+  nome: string; valor: number; agrupamento: string; cliente_id: string | null;
   natureza: string; aplicacao: string; ativo: number;
 }
 export type ItemServico = ItemBase & { origem?: string | null; origem_cliente?: string | null };
 export type PedidoServico = { id: string; numero_erp?: string | null; codigo_pai?: string | null; cliente_id?: string | null; cliente_cnpj?: string | null; cliente_nome?: string | null };
-export type Calculo = { linhas: ServicoLinha[]; totalValor: number; avisos: string[]; clientes: string[] };
+export type Calculo = { linhas: ServicoLinha[]; totalValor: number; avisos: string[]; semServico: string[]; clientes: string[] };
 
 export const normRef = (r: unknown) => String(r || "").trim().toUpperCase();
 
 export async function cadastroServicos(env: Env): Promise<Servico[]> {
-  const { results } = await env.DB.prepare("SELECT nome, valor, agrupamento, cliente_id, somente_produtos, natureza, aplicacao, ativo FROM costura ORDER BY nome").all<Servico>();
+  const { results } = await env.DB.prepare("SELECT nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo FROM costura ORDER BY nome").all<Servico>();
   return results || [];
 }
 
@@ -64,6 +63,7 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
   const clientes = await clientesPorOrigem(env, ped, itens);
   const linhas = new Map<string, ServicoLinha>();
   const avisos = new Set<string>();
+  const semServico = new Set<string>();
 
   for (const it of itens) {
     const r = romaneioCostura([it], reposicao, cat);
@@ -71,14 +71,12 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
     const nomeItem = [it.ref, it.produto].filter(Boolean).join(" · ");
     for (const [familia, qtd] of [["peseira_manta", r.peseirasMantas], ["almofada_capa", r.almofadasCapas], ["outros", r.outros]] as const) {
       if (qtd <= 0) continue;
-      const serve = (s: Servico) => (s.agrupamento === familia || s.agrupamento === "todas") && (!s.cliente_id || s.cliente_id === cliente);
-      const definidos = (vinculos.get(normRef(it.ref)) || []);
-      let escolhidos: { s: Servico; valor: number }[] = [];
-      for (const v of definidos) {
+      const serve = (s: Servico) => (s.agrupamento === familia || s.agrupamento === "todas") && (!s.cliente_id || s.cliente_id === cliente) && s.aplicacao !== "manual";
+      const escolhidos: { s: Servico; valor: number }[] = [];
+      for (const v of vinculos.get(normRef(it.ref)) || []) {
         const s = cadastro.find((x) => x.nome === v.servico);
         if (s && serve(s)) escolhidos.push({ s, valor: v.valor ?? s.valor });
       }
-      if (!escolhidos.length) escolhidos = cadastro.filter((s) => serve(s) && s.aplicacao !== "manual" && !s.somente_produtos).map((s) => ({ s, valor: s.valor }));
 
       let principais = escolhidos.filter((e) => e.s.natureza !== "complementar");
       const doCliente = principais.filter((e) => e.s.cliente_id);
@@ -88,7 +86,10 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
         principais = [];
       }
       const finais = [...principais, ...escolhidos.filter((e) => e.s.natureza === "complementar")];
-      if (!finais.length) avisos.add(`${nomeItem}: não encontrei serviço de costura para ${qtd} peça(s).`);
+      if (!finais.length) {
+        avisos.add(`${nomeItem}: nenhum serviço de costura vinculado (${qtd} peça(s)).`);
+        if (normRef(it.ref)) semServico.add(normRef(it.ref));
+      }
       for (const e of finais) {
         const valorUnit = Math.max(0, Number(e.valor) || 0);
         const chave = e.s.nome + "|" + valorUnit;
@@ -101,7 +102,7 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
   }
   const lista = [...linhas.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   return {
-    linhas: lista, totalValor: Math.round(lista.reduce((t, l) => t + l.total, 0) * 100) / 100, avisos: [...avisos],
+    linhas: lista, totalValor: Math.round(lista.reduce((t, l) => t + l.total, 0) * 100) / 100, avisos: [...avisos], semServico: [...semServico],
     clientes: [...new Set([...clientes.values()].filter((x): x is string => !!x))],
   };
 }

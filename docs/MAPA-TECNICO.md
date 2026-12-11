@@ -9,18 +9,18 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 | /api/pedidos | src/routes/trocar-item.ts | 534 |
 | /api/pedidos | src/routes/pedidos.ts | 1857 |
 | /api/clientes | src/routes/clientes.ts | 563 |
-| /api/modelos | src/routes/catalogo.ts | 1139 |
-| /api/cores | src/routes/catalogo.ts | 1139 |
-| /api/tipos-fio | src/routes/catalogo.ts | 1139 |
-| /api/tamanhos | src/routes/catalogo.ts | 1139 |
+| /api/modelos | src/routes/catalogo.ts | 1138 |
+| /api/cores | src/routes/catalogo.ts | 1138 |
+| /api/tipos-fio | src/routes/catalogo.ts | 1138 |
+| /api/tamanhos | src/routes/catalogo.ts | 1138 |
 | /api/materiais | src/routes/materiais.ts | 524 |
 | /api/colecoes | src/routes/colecoes.ts | 71 |
 | /api/etiquetas | src/routes/etiquetas.ts | 366 |
-| /api/tasseis | src/routes/catalogo.ts | 1139 |
-| /api/prestadores | src/routes/catalogo.ts | 1139 |
-| /api/costura | src/routes/catalogo.ts | 1139 |
-| /api/operadores | src/routes/catalogo.ts | 1139 |
-| /api/usuarios | src/routes/catalogo.ts | 1139 |
+| /api/tasseis | src/routes/catalogo.ts | 1138 |
+| /api/prestadores | src/routes/catalogo.ts | 1138 |
+| /api/costura | src/routes/catalogo.ts | 1138 |
+| /api/operadores | src/routes/catalogo.ts | 1138 |
+| /api/usuarios | src/routes/catalogo.ts | 1138 |
 | /api/acesso | src/routes/acesso.ts | 236 |
 | /api/setores | src/routes/setores.ts | 162 |
 | /api/producao | src/routes/producao.ts | 1769 |
@@ -29,7 +29,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 | /api/visibilidade | src/routes/visibilidade.ts | 373 |
 | /api/central | src/routes/central.ts | 425 |
 | /api/expedicao | src/routes/expedicao.ts | 328 |
-| /api/romaneios | src/routes/romaneios.ts | 916 |
+| /api/romaneios | src/routes/romaneios.ts | 917 |
 | /api/reposicao-defeito | src/reposicao-defeito.ts | 409 |
 | /api/dashboard | src/routes/dashboard.ts | 392 |
 | /api/push | src/routes/push.ts | 31 |
@@ -111,7 +111,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - src/romaneio-retorno.ts (320 linhas)
 - src/saldo-producao.ts (121 linhas)
 - src/senha-hash.ts (33 linhas)
-- src/servicos-costura.ts (108 linhas)
+- src/servicos-costura.ts (109 linhas)
 - src/sessao-cookie.ts (5 linhas)
 - src/sessao.ts (66 linhas)
 - src/siteLoja.ts (3 linhas)
@@ -195,8 +195,8 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - ReservasEstoque.tsx (121)
 - ReservasProtegidas.tsx (90)
 - Revisao.tsx (64)
-- Romaneios.tsx (461)
-- RomaneiosTelas.tsx (892)
+- Romaneios.tsx (479)
+- RomaneiosTelas.tsx (886)
 - SetoresAtendimento.tsx (96)
 - SimuladorLoja.tsx (88)
 - TodosPedidos.tsx (194)
@@ -257,7 +257,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - components/RevisaoNova.tsx (509)
 - components/ScannerBaixa.tsx (134)
 - components/SeparacaoNova.tsx (520)
-- components/ServicosCostura.tsx (161)
+- components/ServicosCostura.tsx (162)
 - components/TVFrame.tsx (34)
 - components/TecelagemNova.tsx (866)
 - components/TrocarItem.tsx (260)

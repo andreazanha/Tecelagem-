@@ -117,7 +117,8 @@ async function mundo() {
     UPDATE costura SET natureza='complementar' WHERE nome='Etiqueta';
     INSERT INTO costura (nome,valor,agrupamento,cliente_id) VALUES ('Capas Artelasse',6,'almofada_capa','cA'),('Peseira Artelasse',0.8,'peseira_manta','cA');
     INSERT INTO prestadores (nome,servico) VALUES ('Ana','costura'),('Bia','costura');
-    UPDATE pedido_itens SET ref = CASE WHEN produto LIKE '%ALFA' THEN (CASE WHEN produto LIKE 'PES%' THEN 'AL-P' ELSE 'AL-C' END) ELSE (CASE WHEN produto LIKE 'PES%' THEN 'BE-P' ELSE 'BE-C' END) END`);
+    UPDATE pedido_itens SET ref = CASE WHEN produto LIKE '%ALFA' THEN (CASE WHEN produto LIKE 'PES%' THEN 'AL-P' ELSE 'AL-C' END) ELSE (CASE WHEN produto LIKE 'PES%' THEN 'BE-P' ELSE 'BE-C' END) END;
+    INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Costura Almofadas'),('BE-C','Costura Almofadas'),('AL-P','Etiqueta'),('BE-P','Etiqueta')`);
   const cliente = (nome, id) => c.db.prepare("UPDATE pedidos SET cliente_nome=?, cliente_id=? WHERE id='P'").run(nome, id);
   const serv = async () => (await c.ver()).servicos.map((s) => `${s.nome}:${s.qtd}x${s.valorUnit}`).sort().join(" | ");
   const todos = async () => c.itens(["ALFA", "Almofada", 20], ["ALFA", "Peseira", 10], ["BETA", "Almofada", 25], ["BETA", "Peseira", 15]);
@@ -125,60 +126,73 @@ async function mundo() {
 }
 const PADRAO = "Costura Almofadas:45x5 | Etiqueta:25x0.5";
 
-console.log("\n1) Clientes");
+const ART = "Capas Artelasse:45x6 | Peseira Artelasse:25x0.8";
+// como o André pediu: produto da Artelassê vinculado SÓ aos serviços da Artelassê
+const soArtelasse = (c) => c.db.exec("DELETE FROM costura_produto; INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Capas Artelasse'),('BE-C','Capas Artelasse'),('AL-P','Peseira Artelasse'),('BE-P','Peseira Artelasse')");
+
+console.log("\n1) Só o vinculado entra");
 {
   const { c, cliente, serv } = await mundo();
-  ok((await serv()) === PADRAO, "pedido normal: só os serviços padrão", await serv());
-  cliente("QUENIA COSTA DECOR", "cQ");
-  ok((await serv()) === PADRAO, "outro private label (Quenia): nada da Artelassê", await serv());
+  c.db.exec("DELETE FROM costura_produto");
+  let v = await c.ver();
+  ok(!v.servicos.length && v.semServico.length === 4 && v.avisos.length, "sem vínculo: nada é acrescentado por ser peseira ou almofada", [v.servicos, v.semServico]);
+  c.db.exec("INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Costura Almofadas'),('AL-C','Etiqueta')");
+  ok((await serv()) === "Costura Almofadas:20x5", "serviço de outra família não é cobrado na peça", await serv());
+  soArtelasse(c);
   cliente("ARTELASSE", "cA");
-  ok((await serv()) === "Capas Artelasse:45x6 | Etiqueta:25x0.5 | Peseira Artelasse:25x0.8", "Artelassê: principal dela no lugar do padrão, etiqueta soma", await serv());
+  ok((await serv()) === ART, "Artelassê: peseira a R$ 0,80 sem etiqueta", await serv());
   cliente("ARTELASSE", null);
-  ok((await serv()).includes("Capas Artelasse:45x6"), "sem vínculo, nome idêntico ao cadastro resolve", await serv());
+  ok((await serv()) === ART, "sem vínculo de cadastro, nome idêntico resolve", await serv());
+  cliente("QUENIA COSTA DECOR", "cQ");
+  ok((await serv()) === "", "mesmo vinculado, serviço exclusivo não vale para outro cliente", await serv());
   cliente("ARTELASSE FILIAL", null);
-  ok((await serv()) === PADRAO, "nome parecido NÃO puxa o exclusivo", await serv());
+  ok((await serv()) === "", "nome parecido não puxa o exclusivo", await serv());
 }
 
-console.log("\n2) Caso do C1002 (20 capas + 7 peseiras de outro cliente)");
+console.log("\n2) Caso do C1002 (20 capas + 7 mantas de outro cliente)");
 {
   const { c, cliente } = await mundo();
   cliente("QUENIA COSTA DECOR", "cQ");
-  c.db.exec("DELETE FROM pedido_itens; INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,parte,kit) VALUES ('a','P','CAPA GRID 50X50','CL5062-C','AVELÃ','50X50',10,'unico',0),('b','P','CAPA GRID 55X35','CL5062-CT','AVELÃ','55X35',10,'unico',0),('m','P','MANTA GRID','CL5062-P','AVELÃ','1.20X1.80',7,'unico',0)");
-  const r = (await c.chamar("POST", "/romaneios/P/calcular", { itens: (await c.ver()).corte.linhas.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) })).j;
-  const v = await c.ver();
-  ok(v.totalValor === 103.5 && v.servicos.length === 2, "vale R$ 103,50 (não 229,10) e sem cobrança dupla", [v.totalValor, v.servicos, r]);
+  c.db.exec("DELETE FROM pedido_itens; DELETE FROM costura_produto; INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,parte,kit) VALUES ('a','P','CAPA GRID 50X50','CL5062-C','AVELÃ','50X50',10,'unico',0),('b','P','CAPA GRID 55X35','CL5062-CT','AVELÃ','55X35',10,'unico',0),('m','P','MANTA GRID','CL5062-P','AVELÃ','1.20X1.80',7,'unico',0)");
+  await c.chamar("POST", "/costura/produtos", { refs: ["CL5062-C", "CL5062-CT"], servicos: [{ nome: "Costura Almofadas" }] });
+  let v = await c.ver();
+  ok(v.totalValor === 100 && v.semServico.join() === "CL5062-P", "capas R$ 100,00 e a manta pede vínculo", [v.totalValor, v.semServico]);
+  await c.chamar("POST", "/costura/produtos", { refs: ["CL5062-P"], servicos: [{ nome: "Etiqueta" }] });
+  v = await c.ver();
+  ok(v.totalValor === 103.5 && !v.avisos.length, "com a etiqueta vinculada à manta: R$ 103,50", [v.totalValor, v.avisos]);
 }
 
-console.log("\n3) Serviços definidos no produto");
+console.log("\n3) Alterar o vínculo pelo cadastro");
 {
   const { c, serv, cliente } = await mundo();
   let r = await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], servicos: [{ nome: "Costura Almofadas", valor: 7 }] });
   ok(r.s === 200 && (await serv()) === "Costura Almofadas:45x7 | Etiqueta:25x0.5", "em massa, com valor próprio", [r.j, await serv()]);
-  r = await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], servicos: [{ nome: "Capas Artelasse" }] });
-  ok(!(await serv()).includes("Artelasse"), "serviço exclusivo ligado por engano não vale para outro cliente", await serv());
-  cliente("ARTELASSE", "cA");
-  ok((await serv()).includes("Capas Artelasse:20x6"), "no cliente certo, vale", await serv());
-  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], servicos: [] });
-  ok((await serv()).includes("Capas Artelasse:45x6"), "limpar volta ao padrão", await serv());
-  c.db.exec("UPDATE costura SET somente_produtos=1 WHERE nome='Capas Artelasse'");
-  ok((await serv()).includes("Costura Almofadas:45x5"), "'só produtos vinculados' sem vínculo usa o padrão", await serv());
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], servicos: [{ nome: "Costura Almofadas" }] });
+  c.db.exec("UPDATE costura SET valor=5.5 WHERE nome='Costura Almofadas'");
+  ok((await serv()).includes("Costura Almofadas:45x5.5"), "sem valor próprio, busca o do cadastro", await serv());
+  c.db.exec("INSERT INTO costura (nome,valor,agrupamento) VALUES ('Acabamento',1,'almofada_capa')");
+  c.db.exec("UPDATE costura SET natureza='complementar' WHERE nome='Acabamento'");
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], servicos: [{ nome: "Costura Almofadas" }, { nome: "Acabamento" }] });
+  ok((await serv()).includes("Acabamento:20x1"), "vários serviços no mesmo produto", await serv());
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], servicos: [] });
+  ok((await serv()).includes("Costura Almofadas:25x5.5"), "remover o vínculo tira o serviço", await serv());
 }
 
-console.log("\n4) Sem serviço identificado, dois principais, inativo e manual");
+console.log("\n4) Sem serviço, dois principais, inativo e manual");
 {
-  const { c, serv, todos } = await mundo();
-  c.db.exec("INSERT INTO costura (nome,valor,agrupamento) VALUES ('Acabamento Extra',2,'almofada_capa')");
-  let v = await c.ver();
-  ok(v.avisos.length && !v.servicos.some((s) => s.agrupamento === "almofada_capa"), "dois principais: não cobra nenhum e avisa", v.avisos);
+  const { c, todos } = await mundo();
+  c.db.exec("INSERT INTO costura (nome,valor,agrupamento) VALUES ('Outro Principal',2,'almofada_capa'); INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Outro Principal')");
+  const v = await c.ver();
+  ok(v.avisos.length && v.servicos.find((s) => s.nome === "Costura Almofadas")?.qtd === 25 && !v.servicos.some((s) => s.nome === "Outro Principal"), "dois principais no produto: não cobra nenhum e avisa", v.avisos);
   let r = await c.enviar("Ana", await todos());
   ok(r.s === 409 && r.j.error === "conferir_servicos" && !c.roms().length, "não gera sem confirmar o aviso", r.j);
   r = await c.enviar("Ana", await todos(), { confirmar_avisos: true });
   ok(r.s === 200, "confirmando, gera só com o que foi identificado", r.j);
-  c.db.exec("UPDATE costura SET aplicacao='manual' WHERE nome='Acabamento Extra'");
-  ok((await serv()) === "" || true, "—");
   const m = await mundo();
-  m.c.db.exec("INSERT INTO costura (nome,valor,agrupamento,aplicacao) VALUES ('Bainha',2,'almofada_capa','manual'),('Velho',9,'todas','automatica'); UPDATE costura SET ativo=0 WHERE nome='Velho'");
-  ok((await m.serv()) === PADRAO, "manual e inativo não entram sozinhos", await m.serv());
+  m.c.db.exec("UPDATE costura SET aplicacao='manual' WHERE nome='Etiqueta'");
+  ok((await m.serv()) === "Costura Almofadas:45x5", "manual não entra sozinho", await m.serv());
+  m.c.db.exec("UPDATE costura SET ativo=0 WHERE nome='Costura Almofadas'");
+  ok((await m.serv()) === "", "inativo não entra", await m.serv());
 }
 
 console.log("\n5) Pedido explodido: cada produto com o seu cliente");
@@ -187,20 +201,22 @@ console.log("\n5) Pedido explodido: cada produto com o seu cliente");
   cliente("Explosão", null);
   c.db.exec(`UPDATE pedidos SET numero_erp='900, 901', codigo_pai='EXP' WHERE id='P';
     UPDATE pedido_itens SET origem = CASE WHEN produto LIKE '%ALFA' THEN '900' ELSE '901' END;
+    DELETE FROM costura_produto; INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Capas Artelasse'),('AL-P','Peseira Artelasse'),('BE-C','Costura Almofadas'),('BE-P','Etiqueta');
     INSERT INTO pedidos (id,cliente_nome,cliente_id,producao_numero,status,tipo) VALUES ('L1','ARTELASSE','cA','900','novo','venda'),('L2','QUENIA COSTA DECOR','cQ','901','novo','venda')`);
-  ok((await serv()) === "Capas Artelasse:20x6 | Costura Almofadas:25x5 | Etiqueta:25x0.5 | Peseira Artelasse:10x0.8", "Artelassê só nos produtos dela", await serv());
+  ok((await serv()) === "Capas Artelasse:20x6 | Costura Almofadas:25x5 | Etiqueta:15x0.5 | Peseira Artelasse:10x0.8", "Artelassê só nos produtos dela", await serv());
 }
 
 console.log("\n6) Envios parciais, prévia e histórico de valores");
 {
   const { c, cliente } = await mundo();
   cliente("ARTELASSE", "cA");
+  soArtelasse(c);
   const itens = await c.itens(["ALFA", "Almofada", 20]);
   const p = (await c.chamar("POST", "/romaneios/P/calcular", { itens })).j;
   await c.enviar("Ana", itens);
   await c.enviar("Bia", await c.itens(["BETA", "Peseira", 15]));
   const r = c.roms();
-  ok(p.totalValor === 120 && r[0].total_valor === 120 && r[1].total_valor === 19.5, "prévia igual ao gravado; cada costureira com o seu", [p.totalValor, r]);
+  ok(p.totalValor === 120 && r[0].total_valor === 120 && r[1].total_valor === 12, "prévia igual ao gravado; cada costureira com o seu", [p.totalValor, r]);
   c.db.exec("UPDATE costura SET valor=99");
   ok(JSON.stringify(c.roms()) === JSON.stringify(r), "mudar a tabela não muda romaneio emitido");
 }

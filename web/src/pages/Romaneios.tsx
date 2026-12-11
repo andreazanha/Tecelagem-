@@ -1,3 +1,4 @@
+import { ServicosDeProdutos } from "../components/ServicosCostura";
 import { dialog } from "../ds/dialog";
 import { useEffect, useState } from "react";
 import { api, type RomaneioPedido, type RomaneioData, type Costura } from "../api";
@@ -186,7 +187,9 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
     else api.listarCostura().then(setServCad).catch(() => {});
   }, [pedido.pedido_id, ehTassel]);
 
-  const [previa, setPrevia] = useState<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[] } | null>(null);
+  const [previa, setPrevia] = useState<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[]; semServico: string[] } | null>(null);
+  const [vincular, setVincular] = useState<string[] | null>(null);
+  const [recalc, setRecalc] = useState(0);
   const lotes = parcial && !ehTassel ? (data?.corte?.linhas || []).filter((l) => l.disponivel > 0 && marcados.has(l.parte + "|" + l.chave)).map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : [];
   const chaveLotes = lotes.map((l) => l.parte + "|" + l.chave).join(";");
   useEffect(() => {
@@ -195,8 +198,14 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
     let vivo = true;
     api.calcularRomaneio(pedido.pedido_id, lotes).then((r) => { if (vivo) setPrevia(r); }).catch((e) => setErro((e as Error).message));
     return () => { vivo = false; };
-  }, [chaveLotes, pedido.pedido_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chaveLotes, pedido.pedido_id, recalc]); // eslint-disable-line react-hooks/exhaustive-deps
   const avisos = ehTassel ? [] : parcial ? previa?.avisos || [] : data?.avisos || [];
+  const semServico = ehTassel ? [] : parcial ? previa?.semServico || [] : data?.semServico || [];
+  function fecharVinculo() {
+    setVincular(null);
+    setRecalc((x) => x + 1);
+    api.obterRomaneio(pedido.pedido_id).then((d) => { setData(d); setServ(d.servicos.map((s) => ({ nome: s.nome, agrupamento: s.agrupamento, qtd: s.qtd, valorUnit: s.valorUnit }))); }).catch((e) => setErro((e as Error).message));
+  }
 
   // registrar=false → só visualiza; registrar=true → "Gerar" (marca como pendente).
   const linhasCorte = (data?.corte?.linhas || []).filter((l) => l.disponivel > 0);
@@ -308,6 +317,15 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
           )}
 
           {avisos.map((x) => <div key={x} className="ds-rmsg er">{x}</div>)}
+          {semServico.length > 0 && <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setVincular(semServico)}>Vincular serviços a esses produtos ({semServico.length})</button>}
+          {vincular && (
+            <div className="ds-dlg-bg">
+              <div className="ds-pw defr-janela" role="dialog" aria-modal="true" aria-label="Vincular serviços" onClick={(e) => e.stopPropagation()}>
+                <div className="ds-pw-t"><span className="ds-pw-tt">Serviços de produção</span><button type="button" className="ds-pw-x" title="fechar" onClick={fecharVinculo}>✕</button></div>
+                <div className="ds-pw-b"><ServicosDeProdutos refs={vincular} /></div>
+              </div>
+            </div>
+          )}
           {parcial && envia && previa && (
             <table className="ds-rt">
               <thead><tr><th>Serviço</th><th className="n">Qtd</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th></tr></thead>

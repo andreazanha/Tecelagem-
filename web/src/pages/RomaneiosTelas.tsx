@@ -616,7 +616,7 @@ export function CosturaCadastro() {
     <>
       <div className="tnv-tools">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar serviço…" />
-        <span className="rm-hint">Serviço de um cliente só entra nos pedidos dele; o principal do cliente substitui o principal padrão.</span>
+        <span className="rm-hint">O serviço só entra no romaneio dos produtos vinculados a ele. Serviço de um cliente só vale nos pedidos dele.</span>
         <button className="tnv-tbtn" onClick={() => setVincular(true)}>Vincular a produtos</button>
         <button className="tnv-tbtn ic pri" onClick={() => setJan({ editando: false, c: { nome: "", valor: 0, agrupamento: "todas" } })}><Ic d={D.plus} s={15} />Novo serviço</button>
       </div>
@@ -628,7 +628,7 @@ export function CosturaCadastro() {
             <tbody>
               {lista.length === 0 ? <Vazio cols={4} txt="— nenhum serviço de costura cadastrado" /> : lista.map((c, i) => (
                 <tr key={c.nome} className={i % 2 ? "alt" : ""}>
-                  <td><span className="tnv-cli">{c.nome}</span><span className="srv-info">{[c.natureza === "complementar" ? "Complementar" : "Principal", c.cliente_nome ? "Só " + c.cliente_nome : "Todos os clientes", c.somente_produtos ? "só produtos vinculados" : "", c.produtos ? c.produtos + " produto(s)" : "", c.aplicacao === "manual" ? "manual" : "", c.ativo === 0 ? "INATIVO" : ""].filter(Boolean).join(" · ")}</span></td>
+                  <td><span className="tnv-cli">{c.nome}</span><span className="srv-info">{[c.natureza === "complementar" ? "Complementar" : "Principal", c.cliente_nome ? "Só " + c.cliente_nome : "Todos os clientes", (c.produtos || 0) + " produto(s) vinculado(s)", c.aplicacao === "manual" ? "manual" : "", c.ativo === 0 ? "INATIVO" : ""].filter(Boolean).join(" · ")}</span></td>
                   <td><span className="tnv-parte">{agrupLabel(c.agrupamento)}</span></td>
                   <td className="r"><span className="tnv-num">{brl(c.valor)}</span></td>
                   <td><div className="rm-acts"><IcBtn d={D.pen} title="Editar" onClick={() => setJan({ editando: true, c: { ...c } })} /><IcBtn d={D.trash} title="Excluir" perigo onClick={() => remover(c)} /></div></td>
@@ -653,12 +653,6 @@ export function CosturaCadastro() {
               <select value={jan.c.cliente_id || ""} onChange={(e) => setJan({ ...jan, c: { ...jan.c, cliente_id: e.target.value || null } })}>
                 <option value="">Todos os clientes</option>
                 {clientes.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.cnpj ? " · " + x.cnpj : ""}</option>)}
-              </select>
-            </Campo>
-            <Campo label="Produtos">
-              <select value={jan.c.somente_produtos ? "1" : "0"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, somente_produtos: Number(e.target.value) } })}>
-                <option value="0">Qualquer produto da família</option>
-                <option value="1">Somente os produtos vinculados</option>
               </select>
             </Campo>
             <Campo label="Tipo">
