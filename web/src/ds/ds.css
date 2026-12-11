@@ -1183,3 +1183,7 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 /* Aviso em linha (atenção antes de confirmar) e situação "fora de linha" */
 .ds-alerta{border:1px solid var(--ds-line);border-left:3px solid var(--ds-orange);background:var(--ds-orange-soft);color:var(--ds-ink);padding:9px 12px;border-radius:4px;font-size:12.5px;margin-bottom:12px}
 .ds-badge.ds-fora{color:var(--ds-orange-ink);background:var(--ds-orange-soft);font-size:11.5px;padding:1px 7px}
+
+/* Serviços por produto: escolha de tamanho */
+.srv-tam{ display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:12px; font-weight:600; color:var(--ds-texto-2); }
+.srv-tam select{ flex:1; min-height:30px; }

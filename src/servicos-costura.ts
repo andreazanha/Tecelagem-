@@ -19,6 +19,7 @@ export type Pendencia = { ref: string; nome: string; tamanhos: string[]; qtd: nu
 export type Calculo = { linhas: ServicoLinha[]; totalValor: number; avisos: string[]; semServico: string[]; pendencias: Pendencia[]; clientes: string[] };
 
 export const normRef = (r: unknown) => String(r || "").trim().toUpperCase();
+export const normTam = (t: unknown) => String(t || "").toUpperCase().replace(/\s+/g, "");
 
 /** Romaneio só é finalizado sem pendência. */
 export const msgPendencias = (p: Pendencia[]) => "Há produto sem serviço de costura definido: "
@@ -28,6 +29,16 @@ export const msgPendencias = (p: Pendencia[]) => "Há produto sem serviço de co
 export async function cadastroServicos(env: Env): Promise<Servico[]> {
   const { results } = await env.DB.prepare("SELECT nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo, substitui FROM costura ORDER BY nome").all<Servico>();
   return results || [];
+}
+
+/** Serviços específicos de um tamanho: chave "REF|TAMANHO". Valem no lugar dos gerais da referência. */
+async function vinculosPorTamanho(env: Env, refs: string[]) {
+  const mapa = new Map<string, { servico: string; valor: number | null }[]>();
+  if (!refs.length) return mapa;
+  const { results } = await env.DB.prepare("SELECT ref, tamanho, servico, valor FROM costura_produto_tamanho WHERE ref IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(refs)).all<{ ref: string; tamanho: string; servico: string; valor: number | null }>();
+  for (const v of results || []) { const k = v.ref + "|" + v.tamanho; mapa.set(k, [...(mapa.get(k) || []), v]); }
+  return mapa;
 }
 
 async function vinculosDe(env: Env, refs: string[]) {
@@ -68,6 +79,7 @@ async function clientesPorOrigem(env: Env, ped: PedidoServico, itens: ItemServic
 export async function calcularServicos(env: Env, ped: PedidoServico, itens: ItemServico[], reposicao: boolean, cat: Catalogo): Promise<Calculo> {
   const cadastro = (await cadastroServicos(env)).filter((s) => Number(s.ativo) !== 0);
   const vinculos = await vinculosDe(env, [...new Set(itens.map((i) => normRef(i.ref)).filter(Boolean))]);
+  const porTamanho = await vinculosPorTamanho(env, [...new Set(itens.map((i) => normRef(i.ref)).filter(Boolean))]);
   const clientes = await clientesPorOrigem(env, ped, itens);
   const linhas = new Map<string, ServicoLinha>();
   const avisos = new Set<string>();
@@ -97,7 +109,8 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
     for (const [familia, qtd] of familias) {
       const serve = (s: Servico) => (!kit || s.agrupamento === familia || s.agrupamento === "todas") && (!s.cliente_id || s.cliente_id === cliente) && s.aplicacao !== "manual";
       const escolhidos: { s: Servico; valor: number }[] = [];
-      for (const v of vinculos.get(normRef(it.ref)) || []) {
+      const doTamanho = porTamanho.get(normRef(it.ref) + "|" + normTam(it.tamanho));
+      for (const v of doTamanho || vinculos.get(normRef(it.ref)) || []) {
         const s = cadastro.find((x) => x.nome === v.servico);
         if (s && serve(s)) escolhidos.push({ s, valor: v.valor ?? s.valor });
       }
@@ -105,6 +118,12 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
       let principais = escolhidos.filter((e) => e.s.natureza !== "complementar");
       const doCliente = principais.filter((e) => e.s.cliente_id);
       if (doCliente.length) principais = doCliente;
+      // produto com dois serviços principais vinculados de famílias diferentes (ex.: Capas e Peseira da Artelassê no mesmo produto):
+      // cada peça usa o que o próprio cadastro do serviço destina à sua família; se ainda sobrar mais de um, é conflito de verdade.
+      if (principais.length > 1) {
+        const daFamilia = principais.filter((e) => e.s.agrupamento === familia);
+        if (daFamilia.length === 1) principais = daFamilia;
+      }
       const conflito = principais.length > 1;
       if (conflito) {
         avisos.add(`${nomeItem}: há mais de um serviço principal (${principais.map((e) => e.s.nome).join(" e ")}). Nenhum deles foi cobrado — defina o correto nos serviços do produto.`);
@@ -115,7 +134,7 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
       const fora = new Set(juntos.map((e) => e.s.substitui).filter(Boolean));
       const finais = juntos.filter((e) => !fora.has(e.s.nome));
       if (!finais.length && !conflito) {
-        const temVinculo = (vinculos.get(normRef(it.ref)) || []).length > 0;
+        const temVinculo = (doTamanho || vinculos.get(normRef(it.ref)) || []).length > 0;
         const motivo = !normRef(it.ref) ? "item sem referência no pedido" : temVinculo ? "o serviço vinculado não vale para este cliente ou está inativo" : "sem serviço configurado";
         avisos.add(`${nomeItem}: ${motivo} (${qtd} peça(s)).`);
         pendente(it, qtd, motivo);
