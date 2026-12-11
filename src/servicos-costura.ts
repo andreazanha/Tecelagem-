@@ -1,7 +1,7 @@
 // QUAIS SERVIÇOS DE COSTURA cada peça leva. Regra única, usada pelo envio do Corte, pela tela de Romaneios e pela
 // reposição por defeito. O cliente vem do cadastro (id) e o produto da referência — nunca de palavras no nome.
-//   SÓ entra o serviço VINCULADO ao produto (aba "Serviços de produção" / "Vincular a produtos"). Nada é acrescentado
-//   por a peça ser peseira, manta ou almofada. O valor é o do cadastro (ou o próprio do vínculo).
+//   REGRA PADRÃO (12/12, decisão do André): sem vínculo, vale o serviço automático da família da peça (tipo identificado pelo
+//   nome/tamanho). O vínculo do produto (por referência ou por tamanho) é EXCEÇÃO e substitui o padrão. Tipo não identificado = pendência.
 //   O agrupamento (tipo da peça) NÃO barra o que foi vinculado; só serve para repartir um kit, que tem peças diferentes.
 //   Serviço exclusivo de um cliente nunca entra em outro. Entre dois principais vale o do cliente; empate = avisa.
 //   `substitui`: serviço que não é cobrado junto na mesma peça (peseira Artelassê R$ 0,80 no lugar da Etiqueta R$ 0,50).
@@ -114,6 +114,12 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
         const s = cadastro.find((x) => x.nome === v.servico);
         if (s && serve(s)) escolhidos.push({ s, valor: v.valor ?? s.valor });
       }
+      // SEM vínculo = vale a REGRA PADRÃO pelo tipo da peça (o vínculo é só a exceção): serviços automáticos da família
+      // (capa/almofada → Costura; peseira/manta → Etiqueta) e, se o cliente tiver serviço exclusivo (Artelassê), o dele no lugar.
+      const temVinculoProd = (doTamanho || vinculos.get(normRef(it.ref)) || []).length > 0;
+      if (!temVinculoProd && familia !== "outros") {
+        for (const s of cadastro) if (s.agrupamento === familia && serve(s)) escolhidos.push({ s, valor: s.valor });
+      }
 
       let principais = escolhidos.filter((e) => e.s.natureza !== "complementar");
       const doCliente = principais.filter((e) => e.s.cliente_id);
@@ -135,7 +141,7 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
       const finais = juntos.filter((e) => !fora.has(e.s.nome));
       if (!finais.length && !conflito) {
         const temVinculo = (doTamanho || vinculos.get(normRef(it.ref)) || []).length > 0;
-        const motivo = !normRef(it.ref) ? "item sem referência no pedido" : temVinculo ? "o serviço vinculado não vale para este cliente ou está inativo" : "sem serviço configurado";
+        const motivo = !normRef(it.ref) ? "item sem referência no pedido" : (familia === "outros" && !temVinculo) ? "tipo da peça não definido (não é capa, almofada, peseira nem manta)" : temVinculo ? "o serviço vinculado não vale para este cliente ou está inativo" : "sem serviço configurado";
         avisos.add(`${nomeItem}: ${motivo} (${qtd} peça(s)).`);
         pendente(it, qtd, motivo);
       }
