@@ -1164,6 +1164,9 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .srv-lista .srv-valor{ width:80px; }
 .srv-botoes{ display:flex; justify-content:flex-end; gap:8px; }
 .srv-pagina{ padding:10px 12px; }
+.srv-pend{ border:1px solid var(--ds-line); border-left:4px solid var(--ds-red); border-radius:var(--ds-radius); padding:8px 10px; margin:0 0 10px; font-size:13px; }
+.srv-pend table{ width:100%; margin:6px 0; } .srv-pend-t{ font-weight:700; color:var(--ds-red); }
+.srv-falta{ color:var(--ds-red); font-weight:600; }
 .srv-filtros{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
 .srv-filtros input:not([type=checkbox]){ flex:1 1 260px; width:auto; height:32px; } .srv-filtros select{ width:210px; height:32px; padding-top:0; padding-bottom:0; }
 .srv-filtros .srv-check{ display:flex; align-items:center; gap:6px; margin:0; font-size:13px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--ds-ink); }

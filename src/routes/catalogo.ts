@@ -627,7 +627,7 @@ costura.get("/clientes", async (c) => {
 // Produtos (referências do Syntech) com os serviços já definidos em cada um.
 costura.get("/produtos", async (c) => {
   const busca = "%" + (c.req.query("busca") || "").trim() + "%";
-  const filtro = c.req.query("filtro") || "todos"; // todos | com | sem
+  const filtro = c.req.query("filtro") || "todos"; // todos | com | sem (não configurado) | isento (sem serviço remunerado)
   const soProducao = c.req.query("producao") === "1";
   const ref = (c.req.query("ref") || "").trim().toUpperCase();
   // produtos do Syntech + referências que estão em pedidos de produção (antes de sair da costura)
@@ -644,31 +644,37 @@ costura.get("/produtos", async (c) => {
       WHERE b.ref NOT LIKE 'KT%' AND (?2 = '' OR b.ref = ?2)
         AND (b.ref LIKE ?1 OR COALESCE(b.nome,'') LIKE ?1 OR COALESCE(prod.item,'') LIKE ?1)
         ${soProducao ? "AND prod.ref IS NOT NULL" : ""}
-        ${filtro === "com" ? "AND b.ref IN (SELECT ref FROM costura_produto)" : filtro === "sem" ? "AND b.ref NOT IN (SELECT ref FROM costura_produto)" : ""}
+        ${filtro === "com" ? "AND b.ref IN (SELECT ref FROM costura_produto)" : filtro === "sem" ? "AND b.ref NOT IN (SELECT ref FROM costura_produto) AND b.ref NOT IN (SELECT ref FROM costura_isento)" : filtro === "isento" ? "AND b.ref IN (SELECT ref FROM costura_isento)" : ""}
       ORDER BY prod.ref IS NULL, b.ref LIMIT 300`
   ).bind(busca, ref).all<{ ref: string; nome: string | null; item: string | null; tamanho: string | null; clientes: string | null; pedidos: string | null }>();
   const refs = (results || []).map((p) => p.ref);
   const { results: v } = await c.env.DB.prepare("SELECT ref, servico, valor FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string; servico: string; valor: number | null }>();
+  const { results: is } = await c.env.DB.prepare("SELECT ref FROM costura_isento WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string }>();
+  const isentos = new Set((is || []).map((x) => x.ref));
   return c.json((results || []).map((p) => ({
+    isento: isentos.has(p.ref),
     ref: p.ref, nome: p.nome, tipo: tipoDe(p.item || p.nome || "", p.tamanho) || null, clientes: p.clientes, pedidos: p.pedidos,
     servicos: (v || []).filter((x) => x.ref === p.ref).map((x) => ({ nome: x.servico, valor: x.valor })),
   })));
 });
 
-// Vínculos de UMA ou VÁRIAS referências. modo: substituir (padrão) | acrescentar (também altera o valor) | remover.
+// Vínculos de UMA ou VÁRIAS referências. modo: substituir (padrão) | acrescentar (também altera o valor) | remover | isentar (sem serviço remunerado).
 costura.post("/produtos", async (c) => {
   const g = await exigirAlgumaPagina(c, ["romaneios", "cadastros", "produtos"]); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ refs?: string[]; modo?: string; servicos?: { nome?: string; valor?: number | string | null }[] }>().catch(() => ({}) as Record<string, never>);
   const refs = [...new Set((b.refs || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean))];
   if (!refs.length) return c.json({ error: "sem_produto", msg: "Escolha pelo menos um produto." }, 400);
   const servicos = (b.servicos || []).filter((s) => String(s.nome || "").trim());
-  const modo = b.modo === "acrescentar" || b.modo === "remover" ? b.modo : "substituir";
+  const modo = b.modo === "acrescentar" || b.modo === "remover" || b.modo === "isentar" ? b.modo : "substituir";
   const nomes = JSON.stringify(servicos.map((s) => String(s.nome).trim()));
   // remover sem serviço escolhido = tira todos
-  const stmts = [modo === "substituir" || (modo === "remover" && !servicos.length)
+  const stmts = [modo === "substituir" || modo === "isentar" || (modo === "remover" && !servicos.length)
     ? c.env.DB.prepare("DELETE FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs))
     : c.env.DB.prepare("DELETE FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?)) AND servico IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs), nomes)];
-  if (modo !== "remover") for (const ref of refs) for (const s of servicos) {
+  // "sem serviço remunerado" e vínculo não convivem; remover tudo volta a "não configurado"
+  if (modo !== "remover" || !servicos.length) stmts.push(c.env.DB.prepare("DELETE FROM costura_isento WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)));
+  if (modo === "isentar") for (const ref of refs) stmts.push(c.env.DB.prepare("INSERT INTO costura_isento (ref, marcado_por) VALUES (?, ?)").bind(ref, g.u.nome));
+  if (modo === "substituir" || modo === "acrescentar") for (const ref of refs) for (const s of servicos) {
     const valor = s.valor === null || s.valor === undefined || s.valor === "" ? null : Math.max(0, Number(s.valor) || 0);
     stmts.push(c.env.DB.prepare("INSERT INTO costura_produto (ref, servico, valor, atualizado_por) SELECT ?, nome, ?, ? FROM costura WHERE nome = ?").bind(ref, valor, g.u.nome, String(s.nome).trim()));
   }

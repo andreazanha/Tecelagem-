@@ -278,7 +278,8 @@ export interface Costura {
   agrupamento?: string; // peseira_manta | almofada_capa | todas
   cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; substitui?: string | null; produtos?: number;
 }
-export type ProdutoServicos = { tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
+export type Pendencia = { ref: string; nome: string; tamanhos: string[]; qtd: number; motivo: string };
+export type ProdutoServicos = { isento?: boolean; tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
 export type CorrecaoDados = { numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
 
 // Setor + contagens/nomes (tela de Acessos). `usuarios` = do setor (setor principal).
@@ -635,8 +636,7 @@ export interface RomaneioData extends RomaneioPedido {
   corte?: { total: number; disponivel: number; linhas: LinhaCorte[]; noRomaneio: { numero: string; costureira: string | null; pecas: number } | null };
   servicos: RomaneioServico[];
   totalValor: number;
-  avisos?: string[];
-  semServico?: string[];
+  pendencias?: Pendencia[];
   parcial?: boolean; // romaneio parcial: so as cores ja entregues pela producao
   coresParciais?: string[];
   tassel: { linhas: TasselLinha[]; totalTasseis: number; totalValor: number } | null;
@@ -2075,7 +2075,7 @@ export const api = {
   },
   gerarRomaneioCostura: (
     id: string,
-    opts?: { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; servicos?: { nome: string; qtd: number }[]; itens?: { parte: string; chave: string; qtd: number }[]; confirmar_avisos?: boolean }
+    opts?: { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; servicos?: { nome: string; qtd: number }[]; itens?: { parte: string; chave: string; qtd: number }[] }
   ) =>
     fetch(`/api/romaneios/${id}`, {
       method: "POST",
@@ -2097,8 +2097,8 @@ export const api = {
     jsonPost(`/api/prestadores/${encodeURIComponent(id)}/ativar`, { ativo }).then((r) => j<{ ok: boolean; ativo: boolean }>(r)),
   clientesServico: () => fetch("/api/costura/clientes").then((r) => j<{ id: string; nome: string; cnpj: string | null }[]>(r)),
   produtosServicos: (f: { busca?: string; ref?: string; filtro?: string; producao?: boolean }) => fetch(`/api/costura/produtos?${new URLSearchParams({ busca: f.busca || "", ref: f.ref || "", filtro: f.filtro || "todos", producao: f.producao ? "1" : "0" })}`).then((r) => j<ProdutoServicos[]>(r)),
-  salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[], modo: "substituir" | "acrescentar" | "remover" = "substituir") => jsonPost("/api/costura/produtos", { refs, servicos, modo }).then((r) => j<{ ok: boolean }>(r)),
-  calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[]; semServico: string[] }>(r)),
+  salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[], modo: "substituir" | "acrescentar" | "remover" | "isentar" = "substituir") => jsonPost("/api/costura/produtos", { refs, servicos, modo }).then((r) => j<{ ok: boolean }>(r)),
+  calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; pendencias: Pendencia[] }>(r)),
   correcaoRomaneio: (id: string) => fetch(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`).then((r) => j<CorrecaoDados>(r)),
   corrigirRomaneio: (id: string, b: { linhas: { nome: string; qtd: number; valorUnit: number }[]; motivo: string; total_anterior: number }) => movimentar(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`, b).then((r) => j<{ ok: boolean }>(r)),
   listarCostura: () => fetch("/api/costura").then((r) => j<Costura[]>(r)),

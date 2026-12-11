@@ -1,3 +1,4 @@
+import type { Pendencia } from "../api";
 import { ServicosDeProdutos } from "../components/ServicosCostura";
 import { dialog } from "../ds/dialog";
 import { useEffect, useState } from "react";
@@ -189,7 +190,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
     else api.listarCostura().then(setServCad).catch(() => {});
   }, [pedido.pedido_id, ehTassel]);
 
-  const [previa, setPrevia] = useState<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; avisos: string[]; semServico: string[] } | null>(null);
+  const [previa, setPrevia] = useState<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; pendencias: Pendencia[] } | null>(null);
   const [vincular, setVincular] = useState<string[] | null>(null);
   const [recalc, setRecalc] = useState(0);
   const lotes = parcial && !ehTassel ? (data?.corte?.linhas || []).filter((l) => l.disponivel > 0 && marcados.has(l.parte + "|" + l.chave)).map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : [];
@@ -201,8 +202,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
     api.calcularRomaneio(pedido.pedido_id, lotes).then((r) => { if (vivo) setPrevia(r); }).catch((e) => setErro((e as Error).message));
     return () => { vivo = false; };
   }, [chaveLotes, pedido.pedido_id, recalc]); // eslint-disable-line react-hooks/exhaustive-deps
-  const avisos = ehTassel ? [] : parcial ? previa?.avisos || [] : data?.avisos || [];
-  const semServico = ehTassel ? [] : parcial ? previa?.semServico || [] : data?.semServico || [];
+  const pendencias = ehTassel ? [] : parcial ? previa?.pendencias || [] : data?.pendencias || [];
   function fecharVinculo() {
     setVincular(null);
     setRecalc((x) => x + 1);
@@ -235,8 +235,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
       const corpo = comExtras ? { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) } : opts;
       const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : undefined;
       // serviço não identificado: quem envia vê o aviso e decide, antes de gravar
-      if (registrar && avisos.length && !(await dialog.confirmar({ titulo: "Confira os serviços", texto: avisos.join("\n"), okLabel: "Enviar mesmo assim", perigo: true }))) return false;
-      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}), ...(registrar && avisos.length ? { confirmar_avisos: true } : {}) });
+      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}) });
       if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
         setOk(envia ? "✓ Peças enviadas para a costura e romaneio salvo." : "✓ Romaneio gerado e salvo na base (pendente até retornar).");
@@ -318,8 +317,17 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
             </>
           )}
 
-          {avisos.map((x) => <div key={x} className="ds-rmsg er">{x}</div>)}
-          {semServico.length > 0 && <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setVincular(semServico)}>Vincular serviços a esses produtos ({semServico.length})</button>}
+          {pendencias.length > 0 && (
+            <div className="srv-pend">
+              <div className="srv-pend-t">Não é possível gerar o romaneio: há produto sem serviço definido.</div>
+              <table className="ds-rt">
+                <thead><tr><th>Referência</th><th>Produto</th><th>Tamanho</th><th>Peças</th><th>Situação</th></tr></thead>
+                <tbody>{pendencias.map((x) => <tr key={x.ref + x.nome + x.motivo}><td className="ds-cod">{x.ref || "—"}</td><td>{x.nome}</td><td>{x.tamanhos.join(", ") || "—"}</td><td>{x.qtd}</td><td>{x.motivo}</td></tr>)}</tbody>
+              </table>
+              {pendencias.some((x) => x.ref) && <button type="button" className="ds-btn ds-sm ds-pri" onClick={() => setVincular([...new Set(pendencias.map((x) => x.ref).filter(Boolean))])}>Configurar serviços</button>}
+              <span className="ds-muted"> Só quem tem acesso a Romaneios, Cadastros ou Produtos consegue salvar.</span>
+            </div>
+          )}
           {vincular && (
             <div className="ds-dlg-bg">
               <div className="ds-pw defr-janela" role="dialog" aria-modal="true" aria-label="Vincular serviços" onClick={(e) => e.stopPropagation()}>
@@ -437,10 +445,10 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
         <div className="ds-df">
           <button className="ds-btn ds-sec" onClick={onFechar}>Fechar</button>
           <div className="ds-g">
-            <button className="ds-btn ds-sec" disabled={!!gerando || (parcial && envia && !nEscolhidas)} onClick={() => gerar(false)}>
+            <button className="ds-btn ds-sec" disabled={!!gerando || !!pendencias.length || (parcial && envia && !nEscolhidas)} onClick={() => gerar(false)}>
               {gerando === "ver" ? "Abrindo…" : "Visualizar PDF"}
             </button>
-            <button className="ds-btn ds-pri" disabled={!!gerando || !!falta || carregando} title={falta} onClick={() => { setErro(""); setImpresso(false); setImpConfirmada(false); setConfirmar(true); }}>
+            <button className="ds-btn ds-pri" disabled={!!gerando || !!falta || carregando || !!pendencias.length} title={pendencias.length ? "Configure os serviços dos produtos" : falta} onClick={() => { setErro(""); setImpresso(false); setImpConfirmada(false); setConfirmar(true); }}>
               {gerando === "gerar" ? "Gerando…" : envia ? "Gerar romaneio e enviar" + (nEscolhidas ? " (" + nEscolhidas + ")" : "") : "Gerar romaneio"}
             </button>
           </div>

@@ -11,7 +11,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
   const [servicos, setServicos] = useState<Costura[]>([]);
   const [produtos, setProdutos] = useState<ProdutoServicos[] | null>(null);
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<"todos" | "com" | "sem">("todos");
+  const [filtro, setFiltro] = useState<"todos" | "com" | "sem" | "isento">("todos");
   const [producao, setProducao] = useState(false);
   const [marcados, setMarcados] = useState<string[]>([]);
   const [escolha, setEscolha] = useState<Record<string, string>>({}); // serviço → valor digitado ("" = o do cadastro)
@@ -38,7 +38,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
   const valorDe = (v: { nome: string; valor?: number | null }) => v.valor ?? servicos.find((s) => s.nome === v.nome)?.valor ?? 0;
   const vinculados = (p: ProdutoServicos) => p.servicos.length
     ? p.servicos.map((s) => <span key={s.nome} className="srv-tag">{s.nome} <b>{brl(valorDe(s))}</b>{s.valor != null ? " (próprio)" : ""}</span>)
-    : <span className="ds-muted">nenhum serviço</span>;
+    : p.isento ? <span className="srv-tag">Sem serviço remunerado</span> : <span className="srv-falta">Não configurado</span>;
 
   async function salvar(modo: "substituir" | "acrescentar" | "remover") {
     if (!marcados.length) return void dialog.alerta("Marque pelo menos um produto.");
@@ -51,6 +51,13 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
     if (!(await dialog.confirmar({ titulo: modo === "remover" ? "Remover vínculos" : "Vincular serviços", okLabel: "Confirmar", texto }))) return;
     setSalvando(true);
     try { await api.salvarProdutosServicos(marcados, sel, modo); setEscolha({}); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
+  }
+
+  async function isentar() {
+    if (!marcados.length) return void dialog.alerta("Marque pelo menos um produto.");
+    if (!(await dialog.confirmar({ titulo: "Sem serviço remunerado", okLabel: "Confirmar", texto: `${marcados.length} produto(s) passam a NÃO ter serviço pago à costureira. Os vínculos atuais são retirados.` }))) return;
+    setSalvando(true);
+    try { await api.salvarProdutosServicos(marcados, [], "isentar"); setEscolha({}); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
   }
 
   const painelServicos = (
@@ -70,6 +77,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
       </div>
       <div className="srv-botoes">
         <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("remover")}>{Object.keys(escolha).length ? "Remover estes" : "Remover todos"}</button>
+        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={isentar}>Sem serviço remunerado</button>
         <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("acrescentar")}>Acrescentar</button>
         <button type="button" className="ds-btn ds-pri" disabled={salvando} onClick={() => salvar("substituir")}>{salvando ? "Salvando…" : "Substituir"}</button>
       </div>
@@ -83,10 +91,11 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
       {!refs && (
         <div className="srv-filtros">
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procurar por nome ou referência…" />
-          <select value={filtro} onChange={(e) => setFiltro(e.target.value as "todos" | "com" | "sem")}>
-            <option value="todos">Com e sem serviços</option>
-            <option value="sem">Sem serviços</option>
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value as "todos" | "com" | "sem" | "isento")}>
+            <option value="todos">Todos os produtos</option>
+            <option value="sem">Não configurados</option>
             <option value="com">Com serviços</option>
+            <option value="isento">Sem serviço remunerado</option>
           </select>
           <label className="srv-check"><input type="checkbox" checked={producao} onChange={(e) => setProducao(e.target.checked)} /> Só em produção</label>
           <span className="ds-muted">{produtos ? `${lista.length}${lista.length >= 300 ? "+" : ""} produto(s) · ${marcados.length} marcado(s)` : "Carregando…"}</span>

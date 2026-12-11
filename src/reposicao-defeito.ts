@@ -8,7 +8,7 @@ import { exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "./p
 import { jaExecutada, movimentarUmaVez } from "./mov-seguro";
 import { garantirCodigos } from "./routes/pedidos";
 import { catalogoDe } from "./routes/romaneios";
-import { calcularServicos, type PedidoServico } from "./servicos-costura";
+import { calcularServicos, msgPendencias, type PedidoServico } from "./servicos-costura";
 import type { ItemBase } from "./classificar";
 
 export const reposicaoDefeito = new Hono<{ Bindings: Env }>();
@@ -358,6 +358,7 @@ reposicaoDefeito.post("/:id/romaneio", async (c) => {
   const romId = "avulso-def-" + r.id;
   const ped = await c.env.DB.prepare("SELECT cliente_nome FROM pedidos WHERE id=?").bind(r.pedido_id).first<{ cliente_nome: string | null }>();
   const linhas = await servicosDa(c.env, r);
+  if (linhas.pendencias.length) return erro(c, "servicos_pendentes", msgPendencias(linhas.pendencias));
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(
@@ -386,8 +387,8 @@ async function servicosDa(env: Env, r: Rep) {
     return { ...(it && !it.kit ? it : solta), qtd: 1, tamanho: p.tamanho || it?.tamanho || "" } as ItemBase;
   });
   const ped = await env.DB.prepare("SELECT id, numero_erp, codigo_pai, cliente_id, cliente_cnpj, cliente_nome FROM pedidos WHERE id=?").bind(r.pedido_id).first<PedidoServico>();
-  const { linhas, totalValor } = await calcularServicos(env, ped!, levados, false, cat);
-  return { linhas, totalValor, pecas: pecas.length };
+  const { linhas, totalValor, pendencias } = await calcularServicos(env, ped!, levados, false, cat);
+  return { linhas, totalValor, pendencias, pecas: pecas.length };
 }
 
 // Conferência do defeito: quem cuida do pagamento decide que o serviço refeito será pago (valor da tabela).
@@ -396,7 +397,8 @@ reposicaoDefeito.post("/:id/autorizar-pagamento", async (c) => {
   const r = await lerRep(c.env, c.req.param("id"));
   if (!r?.romaneio_novo) return erro(c, "sem_romaneio", "Gere o romaneio da reposição antes.");
   if (r.status === "cancelada") return erro(c, "situacao", "Reposição cancelada.");
-  const { linhas, totalValor } = await servicosDa(c.env, r);
+  const { linhas, totalValor, pendencias } = await servicosDa(c.env, r);
+  if (pendencias.length) return erro(c, "servicos_pendentes", msgPendencias(pendencias));
   const u = await c.env.DB.prepare("UPDATE romaneios_costura SET total_valor=?, servicos=?, updated_at=datetime('now') WHERE pedido_id=? AND pagamento_id IS NULL AND total_valor=0")
     .bind(totalValor, JSON.stringify(linhas), r.romaneio_novo).run();
   if (!u.meta.changes) return c.json({ ok: true, repetido: true });

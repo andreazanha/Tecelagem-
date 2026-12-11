@@ -1,4 +1,4 @@
-import { calcularServicos, cadastroServicos, type ItemServico, type PedidoServico } from "../servicos-costura";
+import { calcularServicos, msgPendencias, cadastroServicos, type ItemServico, type PedidoServico } from "../servicos-costura";
 import { Hono, type Context } from "hono";
 import { jaExecutada, movimentarUmaVez } from "../mov-seguro";
 import type { Env } from "../index";
@@ -704,8 +704,8 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const id = c.req.param("id")!;
   const g = await exigirFuncao(c, "producao.enviar"); if ("erro" in g) return g.erro;
   const body = await c.req
-    .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[]; confirmar_avisos?: boolean }>()
-    .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[]; confirmar_avisos?: boolean });
+    .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[] }>()
+    .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; itens?: Item[]; servicos?: { nome?: string; qtd?: number | string }[] });
   const registrar = body.registrar !== false;
   const prestador = (body.prestador || "").trim();
   if (registrar && !prestador) return c.json({ error: "sem_costureira", msg: "Escolha a costureira que vai receber as peças." }, 400);
@@ -745,9 +745,9 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
   const calculo = await calcularServicos(c.env, ped as unknown as PedidoServico, itensRom, !!Number(ped.reposicao), cat);
   let { linhas, totalValor } = calculo;
-  // serviço não identificado: só segue se quem envia viu o aviso e confirmou
-  if (registrar && calculo.avisos.length && !body.confirmar_avisos)
-    return c.json({ error: "conferir_servicos", msg: "Confira os serviços antes de enviar: " + calculo.avisos.join(" "), avisos: calculo.avisos }, 409);
+  // produto sem serviço definido: não gera, nem a prévia para imprimir (não há "enviar mesmo assim")
+  if (calculo.pendencias.length)
+    return c.json({ error: "servicos_pendentes", msg: msgPendencias(calculo.pendencias), pendencias: calculo.pendencias }, 409);
   // "Editar itens": pode INCLUIR serviços adicionais; os serviços dos produtos (quantidade vinda dos lotes) são travados.
   if (Array.isArray(body.servicos) && body.servicos.length) {
     const cadastro = (await cadastroServicos(c.env)).filter((x) => Number(x.ativo) !== 0 && (!x.cliente_id || calculo.clientes.includes(x.cliente_id)));
@@ -781,7 +781,7 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
 
   if (!registrar) { // só ver/imprimir: não grava nada nem movimenta
     await guardarPdf(`pedidos/${id}/romaneio-previa.pdf`);
-    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-previa`, totalValor, servicos: linhas, avisos: calculo.avisos, semServico: calculo.semServico, ...rom });
+    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-previa`, totalValor, servicos: linhas, ...rom });
   }
 
   await c.env.DB.batch([
@@ -805,7 +805,7 @@ romaneios.post("/:id/calcular", async (c) => {
   const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemServico>();
   const cat = await catalogoDe(c.env);
   const r = await calcularServicos(c.env, ped as unknown as PedidoServico, itensDoEnvio(todos, (b.itens || []).map((i) => ({ parte: i.parte, chave: i.chave, qtd: Number(i.qtd) || 0 })), cat), !!Number(ped.reposicao), cat);
-  return c.json({ servicos: r.linhas, totalValor: r.totalValor, avisos: r.avisos, semServico: r.semServico });
+  return c.json({ servicos: r.linhas, totalValor: r.totalValor, pendencias: r.pendencias });
 });
 
 // DADOS do romaneio (para a tela grande): cabeçalho + serviços (costura, valores
@@ -822,7 +822,7 @@ romaneios.get("/:id", async (c) => {
   // Há peças no Corte: o romaneio de costura mostra exatamente elas (de todas as partes).
   if (s.disponivel > 0) rom = romaneioCostura(itensDoEnvio(todos, s.linhas.map((l) => ({ chave: l.chave, qtd: l.disponivel })), cat), reposicao, cat);
   const doRomaneio = s.disponivel > 0 ? itensDoEnvio(todos, s.linhas.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })), cat) : d.itens;
-  const { linhas, totalValor, avisos, semServico } = await calcularServicos(c.env, ped as unknown as PedidoServico, doRomaneio, reposicao, cat);
+  const { linhas, totalValor, pendencias } = await calcularServicos(c.env, ped as unknown as PedidoServico, doRomaneio, reposicao, cat);
   const tassel = romaneioTassel(itens, cat, await tabelaTassel(c.env));
   return c.json({
     pedido_id: ped.id,
@@ -834,8 +834,7 @@ romaneios.get("/:id", async (c) => {
     ...rom,
     servicos: linhas,
     totalValor,
-    avisos,
-    semServico,
+    pendencias,
     parcial: s.disponivel > 0 ? s.disponivel < s.total : d.parcial,
     coresParciais: d.coresParciais,
     corte: { total: s.total, disponivel: s.disponivel, linhas: s.linhas.map((l) => ({ ...l, grupo: grupoDaLinha(todos, l.chave, reposicao, cat) })), noRomaneio: pendente },

@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS romaneio_correcao (
 );
 CREATE INDEX IF NOT EXISTS idx_romaneio_correcao ON romaneio_correcao(romaneio_id);
 
+-- Produto que NÃO tem serviço remunerado (decisão explícita; diferente de "ainda não configurado").
+CREATE TABLE IF NOT EXISTS costura_isento (
+  ref            TEXT PRIMARY KEY,
+  marcado_por    TEXT,
+  marcado_em     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Exclusividade pedida pelo André (11/12/2026). NENHUM produto é vinculado aqui: os vínculos são definidos na tela
 -- "Serviços por Produto".
 UPDATE costura SET natureza = 'complementar' WHERE nome = 'Etiqueta';
