@@ -276,7 +276,11 @@ export interface Costura {
   nome: string;
   valor: number;
   agrupamento?: string; // peseira_manta | almofada_capa | todas
+  cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; substitui?: string | null; produtos?: number;
 }
+export type Pendencia = { ref: string; nome: string; tamanhos: string[]; qtd: number; motivo: string };
+export type ProdutoServicos = { isento?: boolean; tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
+export type CorrecaoDados = { numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
 
 // Setor + contagens/nomes (tela de Acessos). `usuarios` = do setor (setor principal).
 export interface SetorRow {
@@ -632,6 +636,7 @@ export interface RomaneioData extends RomaneioPedido {
   corte?: { total: number; disponivel: number; linhas: LinhaCorte[]; noRomaneio: { numero: string; costureira: string | null; pecas: number } | null };
   servicos: RomaneioServico[];
   totalValor: number;
+  pendencias?: Pendencia[];
   parcial?: boolean; // romaneio parcial: so as cores ja entregues pela producao
   coresParciais?: string[];
   tassel: { linhas: TasselLinha[]; totalTasseis: number; totalValor: number } | null;
@@ -1035,7 +1040,22 @@ export interface FichaPrograma extends FichaProgramaResumo {
 
 // Parâmetros dos PDFs: separar (1 folha por pedido de origem) e a PRÉVIA da explosão ("ids=a,b&pai=007", nada gravado).
 const qsPdf = (separar?: boolean, previa?: string) => { const q: string[] = []; if (separar) q.push("separar=1"); if (previa) q.push(previa); return q.length ? "?" + q.join("&") : ""; };
+export type DefPeca = { id: string; codigo_original: string; codigo_atual: string; produto: string | null; ref: string | null; cor: string | null; tamanho: string | null; tipo: string | null };
+export type DefReposicao = { id: string; pedido_id: string; numero: string; tipo: "descarte" | "retrabalho"; status: string; setor_identificado: string; setor_inicio: string; setor_atual: string; andamento: string; motivo: string; observacao: string | null; romaneio_origem: string | null; romaneio_novo: string | null; pagamento_autorizado: string | null; criado_em: string; criado_por: string | null; cancelamento_motivo: string | null; pedido_numero: string | null; cliente_nome: string | null; qtd: number; qtd_concluida: number; pecas: DefPeca[]; eventos: { acao: string; setor: string | null; por: string | null; em: string }[] };
+export type DefPedido = { id: string; numero: string | null; cliente_nome: string | null };
+export type DefDados = { elegivel: boolean; msg?: string; pedido?: DefPedido; produtos: { chave: string; produto: string; ref: string; cor: string; tamanho: string; tipo: string; original: number; repostas: number; pecas: { codigo: string; reposicao: string | null; solicitada: boolean; bipada: boolean }[] }[]; romaneios: { id: string; numero: string | null; costureira: string | null }[]; reposicoes: DefReposicao[] };
+
 export const api = {
+  // ── Reposição por defeito ──
+  defeitoLista: (f: { setor?: string; abertas?: boolean } = {}) => fetch(`/api/reposicao-defeito?setor=${f.setor || ""}&abertas=${f.abertas ? 1 : 0}`).then((r) => j<{ reposicoes: DefReposicao[]; podePedir: boolean; podeAprovar: boolean }>(r)),
+  defeitoPedidos: (busca: string) => fetch(`/api/reposicao-defeito/pedidos?busca=${encodeURIComponent(busca)}`).then((r) => j<DefPedido[]>(r)),
+  defeitoPedido: (id: string) => fetch(`/api/reposicao-defeito/pedido/${encodeURIComponent(id)}`).then((r) => j<DefDados>(r)),
+  defeitoSolicitar: (b: Record<string, unknown>) => movimentar("/api/reposicao-defeito", b).then((r) => j<{ id: string; numero: string; status: string }>(r)),
+  defeitoAprovar: (id: string) => jsonPost(`/api/reposicao-defeito/${id}/aprovar`, {}).then((r) => j<{ ok: boolean }>(r)),
+  defeitoCancelar: (id: string, motivo: string) => jsonPost(`/api/reposicao-defeito/${id}/cancelar`, { motivo }).then((r) => j<{ ok: boolean }>(r)),
+  defeitoMover: (id: string, b: { acao: string; de: string }) => movimentar(`/api/reposicao-defeito/${id}/mover`, b).then((r) => j<{ ok: boolean }>(r)),
+  defeitoRomaneio: (id: string, costureira: string) => jsonPost(`/api/reposicao-defeito/${id}/romaneio`, { costureira }).then((r) => j<{ ok: boolean }>(r)),
+  defeitoPagamento: (id: string) => jsonPost(`/api/reposicao-defeito/${id}/autorizar-pagamento`, {}).then((r) => j<{ ok: boolean }>(r)),
   // ── Usuário IA (só administrador) ──
   iaPoliticas: () => fetch('/api/ia/politicas', { headers: authHeaders() }).then((r) => j<{ id: number; metodo: string; padrao: string; modo: string; nota: string | null }[]>(r)),
   iaSalvarPolitica: (b: { metodo: string; padrao: string; modo: string; nota?: string }) => fetch('/api/ia/politicas', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(b) }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
@@ -2075,6 +2095,12 @@ export const api = {
     ),
   ativarPrestador: (id: string, ativo: boolean) =>
     jsonPost(`/api/prestadores/${encodeURIComponent(id)}/ativar`, { ativo }).then((r) => j<{ ok: boolean; ativo: boolean }>(r)),
+  clientesServico: () => fetch("/api/costura/clientes").then((r) => j<{ id: string; nome: string; cnpj: string | null }[]>(r)),
+  produtosServicos: (f: { busca?: string; ref?: string; filtro?: string; producao?: boolean }) => fetch(`/api/costura/produtos?${new URLSearchParams({ busca: f.busca || "", ref: f.ref || "", filtro: f.filtro || "todos", producao: f.producao ? "1" : "0" })}`).then((r) => j<ProdutoServicos[]>(r)),
+  salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[], modo: "substituir" | "acrescentar" | "remover" | "isentar" = "substituir") => jsonPost("/api/costura/produtos", { refs, servicos, modo }).then((r) => j<{ ok: boolean }>(r)),
+  calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; pendencias: Pendencia[] }>(r)),
+  correcaoRomaneio: (id: string) => fetch(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`).then((r) => j<CorrecaoDados>(r)),
+  corrigirRomaneio: (id: string, b: { linhas: { nome: string; qtd: number; valorUnit: number }[]; motivo: string; total_anterior: number }) => movimentar(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`, b).then((r) => j<{ ok: boolean }>(r)),
   listarCostura: () => fetch("/api/costura").then((r) => j<Costura[]>(r)),
   salvarCostura: (cst: Costura) =>
     fetch("/api/costura", {

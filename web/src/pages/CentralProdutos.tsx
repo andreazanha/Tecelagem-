@@ -1,3 +1,4 @@
+import { ServicosDeProdutos } from "../components/ServicosCostura";
 import { useEffect, useMemo, useState } from "react";
 import { Syn } from "../ds/Syn";
 import { Link } from "react-router-dom";
@@ -258,7 +259,7 @@ function CustoTamanho({ d, modelo, l, onFechar, onSalvo }: { d: CentralModeloDet
   );
 }
 
-type AbaM = "dados" | "cores" | "materiais" | "programa" | "custos" | "catalogo";
+type AbaM = "dados" | "cores" | "materiais" | "programa" | "servicos" | "custos" | "catalogo";
 
 function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar: () => void; onSalvo: () => void }) {
   const admin = !!getUser()?.admin;
@@ -291,6 +292,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
   const abas: { id: AbaM; label: string; ok: boolean }[] = [
     { id: "dados", label: "Dados gerais", ok: true }, { id: "cores", label: "Cores e tamanhos", ok: true },
     { id: "materiais", label: "Ficha de materiais", ok: true }, { id: "programa", label: "Programação e produção", ok: true },
+    { id: "servicos", label: "Serviços de produção", ok: true },
     { id: "custos", label: "Custos e preços", ok: admin }, { id: "catalogo", label: "Catálogo", ok: true },
   ];
   const sy = d?.syntech || [];
@@ -361,6 +363,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
           )}
           {d && aba === "materiais" && <AbaFichaMateriais modelo={modelo} registrar={setReg} />}
           {d && aba === "programa" && <AbaProgramacao modelo={modelo} registrar={setReg} />}
+          {d && aba === "servicos" && <ServicosDeProdutos refs={sy.map((s) => s.ref)} />}
           {d && aba === "custos" && <AbaCustos d={d} modelo={modelo} recarregar={() => { api.centralModelo(modelo).then(setD).catch(() => {}); }} />}
           {d && aba === "catalogo" && <Atalho txt="Fotos, descrição comercial, categorias, banners e visibilidade continuam na Gestão de Catálogos (sem duplicar cadastro)." to="/gestao-catalogos" label="Abrir Gestão de Catálogos" />}
         </div>

@@ -65,6 +65,10 @@ async function cenario(onde = { 1: ["corte", "pronto"], 2: ["corte", "pronto"] }
     db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,cor_grade,tamanho,qtd,parte,kit) VALUES (?, 'P', ?, ?, ?, ?, 'unico', 0)").run(crypto.randomUUID(), produto, cor, tam, qtd);
   for (const n of [1, 2]) db.prepare("INSERT INTO producao (pedido_id,parte,setor,status,pecas) VALUES ('P',?,?,?,?)").run("parte-" + n, onde[n][0], onde[n][1], n === 1 ? 30 : 40);
 
+  // serviço só entra se estiver vinculado ao produto
+  db.exec(`UPDATE pedido_itens SET ref = (CASE WHEN produto LIKE 'PES%' THEN 'PES-' ELSE 'ALM-' END) || upper(substr(produto, instr(produto,' ')+1)) WHERE ref IS NULL OR ref='';
+    INSERT OR IGNORE INTO costura_produto (ref,servico) SELECT DISTINCT ref, CASE WHEN produto LIKE 'PES%' THEN 'Etiqueta' ELSE 'Costura Almofadas' END FROM pedido_itens`);
+
   const chamar = async (metodo, url, corpo, extra = {}) => {
     const r = await app.request(url, { method: metodo, headers: { authorization: "Bearer tk", "content-type": "application/json", ...extra }, body: corpo ? JSON.stringify(corpo) : undefined }, b.env, { waitUntil() {}, passThroughOnException() {} });
     const t = await r.text();

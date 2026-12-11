@@ -1127,6 +1127,59 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
   .ds-acesso-tab td::before{ content:attr(data-r); color:var(--ds-muted); font-weight:600; font-size:12px; }
 }
 
+/* Reposição por defeito */
+.defr-faixa{ background:#fff; border:1px solid var(--ds-line); border-radius:var(--ds-radius); margin:0 0 8px; }
+.defr-faixa.defr-tem{ border-left:4px solid var(--ds-red); }
+.defr-cab{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:6px 10px; font-size:13px; }
+.defr-cab span{ color:var(--ds-muted); } .defr-cab .ds-btn{ margin-left:auto; }
+.defr-faixa .defr-lista{ max-height:34vh; overflow:auto; border-top:1px solid var(--ds-line); }
+.defr-item{ padding:8px 10px; border-bottom:1px solid var(--ds-line); border-left:3px solid transparent; font-size:13px; }
+.defr-item:nth-child(even){ background:#fafbfd; }
+.defr-solicitada{ border-left-color:var(--ds-amber); } .defr-aprovada{ border-left-color:var(--ds-red); } .defr-concluida{ border-left-color:var(--ds-green); }
+.defr-cancelada,.defr-substituida{ opacity:.65; }
+.defr-topo{ display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.defr-selo{ font-size:11px; font-weight:700; text-transform:uppercase; color:var(--ds-red); background:var(--ds-red-soft); border-radius:4px; padding:1px 6px; }
+.defr-sit{ margin-left:auto; font-weight:700; }
+.defr-peca{ margin-top:3px; } .defr-info{ margin-top:3px; color:var(--ds-muted); } .defr-info b{ color:var(--ds-ink); }
+.defr-acoes{ display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; }
+.defr-hist{ margin-top:6px; padding-top:6px; border-top:1px dashed var(--ds-line); color:var(--ds-muted); font-size:12px; }
+.defr-link{ border:0; background:transparent; color:var(--ds-teal); font-size:12px; cursor:pointer; text-decoration:underline; padding:0 4px; }
+.ds-pw.defr-janela{ width:860px; max-width:96vw; max-height:92vh; display:flex; flex-direction:column; }
+.defr-janela .ds-pw-b{ overflow-y:auto; flex:1; min-height:0; }
+.defr-tab{ width:100%; } .defr-tab input[type=number]{ width:64px; }
+.defr-cods{ display:flex; flex-wrap:wrap; gap:10px; font-size:12px; } .defr-cods label{ display:inline-flex; align-items:center; gap:4px; }
+.defr-form{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:10px; margin:12px 0; }
+.defr-larga{ grid-column:1/-1; }
+.defr-pedidos{ display:flex; flex-direction:column; margin-top:8px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); }
+.defr-pedidos button{ text-align:left; background:#fff; border:0; border-bottom:1px solid var(--ds-line); padding:8px 10px; cursor:pointer; font-size:13px; }
+.defr-pedidos button:hover{ background:var(--ds-teal-soft); }
+
+/* Serviços de costura (vínculo com produtos e correção de romaneio) */
+.srv-cols{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; margin:8px 0; }
+.srv-lista{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); max-height:300px; overflow:auto; }
+.srv-lista label{ display:flex; align-items:center; gap:8px; margin:0; padding:6px 10px; border-bottom:1px solid var(--ds-line); font-size:13px; font-weight:400; letter-spacing:0; text-transform:none; color:var(--ds-ink); cursor:pointer; }
+.srv-lista input[type=checkbox]{ width:auto; flex:none; }
+.srv-lista label:nth-child(even){ background:#fafbfd; }
+.srv-lista span{ flex:1; min-width:0; } .srv-lista small, .srv-info{ display:block; color:var(--ds-muted); font-size:11.5px; }
+.srv-lista .srv-valor{ width:80px; }
+.srv-botoes{ display:flex; justify-content:flex-end; gap:8px; }
+.srv-pagina{ padding:10px 12px; }
+.srv-pend{ border:1px solid var(--ds-line); border-left:4px solid var(--ds-red); border-radius:var(--ds-radius); padding:8px 10px; margin:0 0 10px; font-size:13px; }
+.srv-pend table{ width:100%; margin:6px 0; } .srv-pend-t{ font-weight:700; color:var(--ds-red); }
+.srv-falta{ color:var(--ds-red); font-weight:600; }
+.srv-filtros{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+.srv-filtros input:not([type=checkbox]){ flex:1 1 260px; width:auto; height:32px; } .srv-filtros select{ width:210px; height:32px; padding-top:0; padding-bottom:0; }
+.srv-filtros .srv-check{ display:flex; align-items:center; gap:6px; margin:0; font-size:13px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--ds-ink); }
+.srv-check input{ width:auto; }
+.srv-tela{ display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; align-items:start; }
+@media (max-width:1000px){ .srv-tela{ grid-template-columns:1fr; } }
+.srv-tab{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); max-height:calc(100vh - 380px); min-height:240px; overflow:auto; }
+.srv-tab tbody tr{ cursor:pointer; } .srv-tab input[type=checkbox]{ width:auto; }
+.srv-tab th{ position:sticky; top:0; z-index:1; } .srv-tab th:first-child{ width:34px; } .srv-tab th:nth-child(2){ width:100px; } .srv-tab th:nth-child(4){ width:90px; }
+.srv-tag{ display:inline-block; margin:0 6px 2px 0; padding:1px 6px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); font-size:12px; white-space:nowrap; }
+.srv-vinc .srv-botoes{ margin-top:8px; flex-wrap:wrap; gap:6px; }
+.srv-vinc .srv-botoes .ds-btn{ padding-left:8px; padding-right:8px; font-size:12px; }
+.ds-pw.srv-janela{ width:640px; } .srv-resumo{ font-size:13px; margin:10px 0; }
 /* Aviso em linha (atenção antes de confirmar) e situação "fora de linha" */
 .ds-alerta{border:1px solid var(--ds-line);border-left:3px solid var(--ds-orange);background:var(--ds-orange-soft);color:var(--ds-ink);padding:9px 12px;border-radius:4px;font-size:12.5px;margin-bottom:12px}
 .ds-badge.ds-fora{color:var(--ds-orange-ink);background:var(--ds-orange-soft);font-size:11.5px;padding:1px 7px}

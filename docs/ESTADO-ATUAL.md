@@ -327,3 +327,22 @@ Já no ar recentemente:
 - Romaneio já devolvido não é editado, excluído nem apagado junto com o pedido sem **desfazer o retorno**.
 - **Ajuste manual de estoque** (material, fio, produto, insumo, etiquetas): função `estoque.ajuste` + motivo obrigatório + histórico.
 - Valores, descontos e chave Pix só para quem tem a tela de Romaneios.
+
+## Reposição por defeito (11/12/2026) — pronta em teste, aguarda o André autorizar a publicação
+
+- Ordem complementar ligada ao pedido (ex.: `C1016-D1`). **Não** muda quantidade, valor, Syntech, estoque nem os cards do pedido (`src/reposicao-defeito.ts`, tabelas `reposicao_defeito*`, migração 0310).
+- Descarte: a etiqueta da peça é anulada e nasce `<código>-R1` (nunca reaproveita número). Retrabalho: mesma etiqueta, bipa de novo.
+- Quem tem "informar defeito" solicita; quem libera no PCP aprova (ou já gera aprovada). Cancelar o que já está em produção: só administrador.
+- A reposição anda inteira (Tecelagem → Passadoria → Corte → Costura → Revisão), com faixa no topo de cada setor. Expedição não sai com reposição aberta.
+- Romaneio novo da costureira nasce **sem valor**; só entra em "A pagar" se alguém com acesso a Romaneios autorizar. O romaneio original não é alterado. Desconto continua manual.
+- Consumo de matéria-prima: o sistema não tem baixa automática na produção, então nada é lançado.
+- Teste: `node scripts/teste-reposicao-defeito.mjs`.
+
+## Serviços de costura por cliente e produto + correção de romaneio (11/12/2026) — em teste, aguarda autorização
+
+- Causa do C1002: o romaneio somava **todos** os serviços da mesma família, sem olhar cliente nem produto.
+- Regra única em `src/servicos-costura.ts` (André, 11/12): **só entra o serviço VINCULADO ao produto** (`costura_produto`). Nada é acrescentado por ser peseira, manta ou almofada. Valor do cadastro (ou o do vínculo). Exclusivo de cliente só vale nos pedidos dele. Produto sem vínculo = avisa, oferece "Vincular serviços" e pede confirmação. Peseira Artelassê = R$ 0,80, **sem** etiqueta.
+- Aba "Serviços de produção" na Central de Produtos e "Vincular a produtos" em Romaneios › Serviços Costura.
+- "Editar serviços e valores" no romaneio emitido (acesso a Romaneios). Já pago: só administrador; vira desconto ou complemento, o pago não muda.
+- A migração 0311 torna Capas/Peseira Artelasse exclusivas e já vincula as 8 referências dela. **Os demais produtos precisam ser vinculados pelo cadastro** depois de publicar.
+- Teste: `node scripts/teste-servicos-costura.mjs`.

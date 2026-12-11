@@ -11,6 +11,7 @@ import { PainelCorteNova } from "./CorteNova";
 import { PainelCosturaNova } from "./CosturaNova";
 import { PainelRevisaoNova } from "./RevisaoNova";
 import { PainelSeparacaoNova } from "./SeparacaoNova";
+import { FaixaReposicoes } from "./ReposicaoDefeito";
 import { PainelAprovacaoTecelagem } from "./AprovacaoTecelagem";
 import { historico } from "../historico";
 import { getUser, podeFuncao } from "../auth";
@@ -522,6 +523,8 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
         <Stat n={`${recursoAtivo} / ${cfg.recursoTotal}`} l={cfg.statRecursoLabel} />
       </div>
       )}
+
+      {["tecelagem", "passadoria", "corte", "costura", "revisao"].includes(cfg.setor) && <FaixaReposicoes setor={cfg.setor} pcp={cfg.pcp} />}
 
       {cfg.mostrarMaquinas && (
         <div className="maqstrip">

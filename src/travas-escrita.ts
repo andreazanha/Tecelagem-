@@ -13,6 +13,7 @@ const TRAVAS: Trava[] = [
   r("fornecedores" + RESTO, ["cadastros", "produtos"]),
   // /operadores/validar fica de fora: é a confirmação do operador no chão de fábrica.
   r("operadores(?!/validar$)" + RESTO, ["cadastros"]),
+  r("costura/produtos", ["romaneios", "cadastros", "produtos"]),
   r("(?:prestadores|costura|tasseis)" + RESTO, ["romaneios", "cadastros"]),
   // cadastrar-do-pedido fica de fora: os setores da produção usam.
   r("produtos(?!/cadastrar-do-pedido$)" + RESTO, ["produtos", "cadastros"]),
@@ -25,6 +26,7 @@ const TRAVAS: Trava[] = [
   r("romaneios/(?:descontos(?:-fixos)?|avulso)" + RESTO, ["romaneios"]),
   r("romaneios/[^/]+/tassel", ["romaneios", "pedidos"]),
   r("romaneios/emitido/[^/]+/[^/]+(?:/excluir)?", ["romaneios"]),
+  r("romaneios/emitido/costura/[^/]+/servicos", ["romaneios"]),
   r("romaneios/emitido/[^/]+/[^/]+/retorno", ["romaneios", "costura"]),
 ];
 

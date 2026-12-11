@@ -14,6 +14,7 @@ import { visibilidade } from "./routes/visibilidade";
 import { central } from "./routes/central";
 import { expedicao } from "./routes/expedicao";
 import { romaneios } from "./routes/romaneios";
+import { reposicaoDefeito } from "./reposicao-defeito";
 import { dashboard } from "./routes/dashboard";
 import { push } from "./routes/push";
 import { produtos, insumos, fornecedores, formasPagamento, lembreteReposicao } from "./routes/produtos";
@@ -231,6 +232,7 @@ app.route("/api/visibilidade", visibilidade);
 app.route("/api/central", central); // Central de Produtos (por modelo)
 app.route("/api/expedicao", expedicao);
 app.route("/api/romaneios", romaneios);
+app.route("/api/reposicao-defeito", reposicaoDefeito);
 app.route("/api/dashboard", dashboard);
 app.route("/api/push", push);
 app.route("/api/produtos", produtos);
