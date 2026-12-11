@@ -32,14 +32,8 @@ CREATE TABLE IF NOT EXISTS romaneio_correcao (
 );
 CREATE INDEX IF NOT EXISTS idx_romaneio_correcao ON romaneio_correcao(romaneio_id);
 
--- Estado inicial, conforme o André (11/12/2026): serviços da Artelassê exclusivos dela e só nos produtos dela.
--- A peseira Artelassê leva R$ 0,80 SEM etiqueta. Os demais produtos são vinculados pelo cadastro.
+-- Exclusividade pedida pelo André (11/12/2026). NENHUM produto é vinculado aqui: os vínculos são definidos na tela
+-- "Serviços por Produto".
 UPDATE costura SET natureza = 'complementar' WHERE nome = 'Etiqueta';
 UPDATE costura SET cliente_id = (SELECT id FROM clientes WHERE cnpj = '53482931000130' LIMIT 1)
  WHERE nome IN ('Capas Artelasse', 'Peseira Artelasse');
-INSERT OR IGNORE INTO costura_produto (ref, servico, atualizado_por)
-SELECT r.ref, c.nome, 'carga inicial' FROM costura c
-  JOIN (SELECT 'CL1090-C' AS ref, 'Capas Artelasse' AS s UNION ALL SELECT 'CL1095-C', 'Capas Artelasse'
-        UNION ALL SELECT 'CL5083-C', 'Capas Artelasse' UNION ALL SELECT 'CL5087-C', 'Capas Artelasse'
-        UNION ALL SELECT 'CL1090-P', 'Peseira Artelasse' UNION ALL SELECT 'CL1095-P', 'Peseira Artelasse'
-        UNION ALL SELECT 'CL5083-P', 'Peseira Artelasse' UNION ALL SELECT 'CL5087-P', 'Peseira Artelasse') r ON r.s = c.nome;

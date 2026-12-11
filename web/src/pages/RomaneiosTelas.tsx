@@ -1,6 +1,6 @@
 // Telas do módulo de ROMANEIOS no padrão visual dos setores (tabela compacta, indicadores, janelas internas).
 // SÓ aparência: toda a lógica (cálculos, PDFs, QR, vias, retornos, pagamentos, descontos) é a mesma de antes.
-import { CorrigirRomaneio, ServicosDeProdutos } from "../components/ServicosCostura";
+import { CorrigirRomaneio } from "../components/ServicosCostura";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Tassel, type Prestador, type Costura, type EmitidoRomaneio, type PagamentoData, type PagamentoCostureira } from "../api";
 import { historico } from "../historico";
@@ -594,7 +594,6 @@ export function CosturaCadastro() {
   const [jan, setJan] = useState<{ editando: boolean; c: Costura } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [clientes, setClientes] = useState<{ id: string; nome: string; cnpj: string | null }[]>([]);
-  const [vincular, setVincular] = useState(false);
   const recarregar = () => { api.listarCostura().then(setItens).catch(() => {}); };
   useEffect(recarregar, []);
   useEffect(() => { api.clientesServico().then(setClientes).catch(() => {}); }, []);
@@ -617,7 +616,6 @@ export function CosturaCadastro() {
       <div className="tnv-tools">
         <Busca valor={busca} onChange={setBusca} placeholder="Buscar serviço…" />
         <span className="rm-hint">O serviço só entra no romaneio dos produtos vinculados a ele. Serviço de um cliente só vale nos pedidos dele.</span>
-        <button className="tnv-tbtn" onClick={() => setVincular(true)}>Vincular a produtos</button>
         <button className="tnv-tbtn ic pri" onClick={() => setJan({ editando: false, c: { nome: "", valor: 0, agrupamento: "todas" } })}><Ic d={D.plus} s={15} />Novo serviço</button>
       </div>
       <div className="tnv-tblbox" style={{ borderTop: "1px solid var(--line)" }}>
@@ -675,14 +673,6 @@ export function CosturaCadastro() {
             </Campo>
           </div>
         </Janela>
-      )}
-      {vincular && (
-        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) { setVincular(false); recarregar(); } }}>
-          <div className="ds-pw defr-janela" role="dialog" aria-modal="true" aria-label="Vincular serviços a produtos">
-            <div className="ds-pw-t"><span className="ds-pw-tt">Serviços de produção · vários produtos</span><button type="button" className="ds-pw-x" title="fechar" onClick={() => { setVincular(false); recarregar(); }}>✕</button></div>
-            <div className="ds-pw-b"><ServicosDeProdutos /></div>
-          </div>
-        </div>
       )}
     </>
   );

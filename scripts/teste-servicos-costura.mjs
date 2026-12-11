@@ -178,6 +178,26 @@ console.log("\n3) Alterar o vínculo pelo cadastro");
   ok((await serv()).includes("Costura Almofadas:25x5.5"), "remover o vínculo tira o serviço", await serv());
 }
 
+console.log("\n3b) Tela de configuração: filtros, acrescentar e remover");
+{
+  const { c, serv } = await mundo();
+  c.db.exec("DELETE FROM costura_produto");
+  const lista = async (q) => (await c.chamar("GET", "/costura/produtos?" + q)).j;
+  let l = await lista("filtro=sem&producao=1");
+  ok(l.length === 4 && l.every((p) => !p.servicos.length && p.pedidos), "sem serviços e em produção: as 4 referências", l);
+  ok((await lista("busca=al-p")).length === 1, "busca por referência");
+  ok((await lista("busca=alfa&filtro=sem")).length === 2, "busca por nome");
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], modo: "acrescentar", servicos: [{ nome: "Costura Almofadas" }] });
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], modo: "acrescentar", servicos: [{ nome: "Etiqueta", valor: 1 }] });
+  l = await lista("filtro=com");
+  ok(l.length === 2 && l.every((p) => p.servicos.length === 2), "acrescentar mantém o que já estava", l);
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], modo: "remover", servicos: [{ nome: "Etiqueta" }] });
+  l = await lista("filtro=com&busca=al-c");
+  ok(l[0]?.servicos.length === 1 && l[0].servicos[0].nome === "Costura Almofadas", "remover só o escolhido", l);
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], modo: "remover", servicos: [] });
+  ok((await lista("filtro=com")).length === 0 && (await serv()) === "", "remover todos");
+}
+
 console.log("\n4) Sem serviço, dois principais, inativo e manual");
 {
   const { c, todos } = await mundo();

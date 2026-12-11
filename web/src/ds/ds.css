@@ -1163,4 +1163,16 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .srv-lista span{ flex:1; min-width:0; } .srv-lista small, .srv-info{ display:block; color:var(--ds-muted); font-size:11.5px; }
 .srv-lista .srv-valor{ width:80px; }
 .srv-botoes{ display:flex; justify-content:flex-end; gap:8px; }
+.srv-pagina{ padding:10px 12px; }
+.srv-filtros{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+.srv-filtros input:not([type=checkbox]){ flex:1 1 260px; width:auto; height:32px; } .srv-filtros select{ width:auto; height:32px; }
+.srv-filtros .srv-check{ display:flex; align-items:center; gap:6px; margin:0; font-size:13px; font-weight:400; text-transform:none; letter-spacing:0; color:var(--ds-ink); }
+.srv-check input{ width:auto; }
+.srv-tela{ display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:12px; align-items:start; }
+@media (max-width:1000px){ .srv-tela{ grid-template-columns:1fr; } }
+.srv-tab{ border:1px solid var(--ds-line); border-radius:var(--ds-radius); max-height:calc(100vh - 340px); min-height:240px; overflow:auto; }
+.srv-tab tbody tr{ cursor:pointer; } .srv-tab input[type=checkbox]{ width:auto; }
+.srv-tab th{ position:sticky; top:0; z-index:1; } .srv-tab th:first-child{ width:34px; } .srv-tab th:nth-child(2){ width:100px; } .srv-tab th:nth-child(4){ width:90px; }
+.srv-tag{ display:inline-block; margin:0 6px 2px 0; padding:1px 6px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); font-size:12px; white-space:nowrap; }
+.srv-vinc .srv-botoes{ margin-top:8px; flex-wrap:wrap; }
 .ds-pw.srv-janela{ width:640px; } .srv-resumo{ font-size:13px; margin:10px 0; }

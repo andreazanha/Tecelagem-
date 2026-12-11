@@ -12,13 +12,14 @@ import "../tecelagem-nova.css";
 // ROMANEIOS — módulo no padrão visual dos setores: cabeçalho azul-marinho, abas curtas em uma linha e,
 // abaixo, a tela da aba (tabela compacta / indicadores / janelas internas). Só aparência: a lógica
 // (cálculos, PDFs, QR, vias, retornos, pagamentos) é a mesma de antes.
-type AbaRomaneio = "tassel" | "avulso" | "gerados" | "relatorios" | "tasseis" | "costura" | "descontos" | "prestadores";
+type AbaRomaneio = "tassel" | "avulso" | "gerados" | "relatorios" | "tasseis" | "costura" | "vinculos" | "descontos" | "prestadores";
 const ABAS: { id: AbaRomaneio; label: string }[] = [
   { id: "gerados", label: "Gerados" },
   { id: "tassel", label: "Tassel" },
   { id: "avulso", label: "Avulso" },
   { id: "relatorios", label: "Pagamentos" },
   { id: "costura", label: "Serviços Costura" },
+  { id: "vinculos", label: "Serviços por Produto" },
   { id: "tasseis", label: "Valores Tassel" },
   { id: "descontos", label: "Descontos" },
   { id: "prestadores", label: "Prestadores" },
@@ -57,6 +58,7 @@ export function Romaneios() {
           {aba === "gerados" && <RomaneiosGerados />}
           {aba === "relatorios" && <RelatoriosPagamento />}
           {aba === "costura" && <CosturaCadastro />}
+          {aba === "vinculos" && <div className="srv-pagina"><ServicosDeProdutos /></div>}
           {aba === "tasseis" && <TasseisCadastro />}
           {aba === "descontos" && <DescontosCadastro />}
           {aba === "prestadores" && <PrestadoresCadastro />}

@@ -6,75 +6,125 @@ import { brl, dthora } from "../romaneiosUtil";
 
 const falhou = (e: unknown) => dialog.erro("Não foi possível concluir", (e as Error).message);
 
-/** `refs` = produtos fixos (aba do produto). Sem `refs`, procura e escolhe vários (configuração em massa). */
+/** `refs` = produtos fixos (aba do produto / aviso do envio). Sem `refs` = tela de configuração, com filtros. */
 export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
   const [servicos, setServicos] = useState<Costura[]>([]);
-  const [produtos, setProdutos] = useState<ProdutoServicos[]>([]);
+  const [produtos, setProdutos] = useState<ProdutoServicos[] | null>(null);
   const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<"todos" | "com" | "sem">("todos");
+  const [producao, setProducao] = useState(false);
   const [marcados, setMarcados] = useState<string[]>([]);
   const [escolha, setEscolha] = useState<Record<string, string>>({}); // serviço → valor digitado ("" = o do cadastro)
   const [salvando, setSalvando] = useState(false);
   const chave = (refs || []).join("|");
 
-  const carregar = () => api.produtosServicos(refs ? "" : busca).then(async (l) => {
-    if (!refs) return setProdutos(l);
-    const alvo = refs.map((r) => r.trim().toUpperCase());
-    const achados = await Promise.all(alvo.map((r) => api.produtosServicos(r).then((x) => x.find((p) => p.ref === r) || { ref: r, nome: null, servicos: [] })));
-    setProdutos(achados);
-    setMarcados(alvo);
-    if (achados.length === 1) setEscolha(Object.fromEntries(achados[0].servicos.map((s) => [s.nome, s.valor == null ? "" : String(s.valor)])));
-  }).catch(falhou);
+  const carregar = async () => {
+    try {
+      if (!refs) return setProdutos(await api.produtosServicos({ busca, filtro, producao }));
+      const alvo = refs.map((r) => r.trim().toUpperCase());
+      const achados = await Promise.all(alvo.map((r) => api.produtosServicos({ ref: r }).then((x) => x[0] || { ref: r, nome: null, servicos: [] })));
+      setProdutos(achados);
+      setMarcados(alvo);
+      if (achados.length === 1) setEscolha(Object.fromEntries(achados[0].servicos.map((s) => [s.nome, s.valor == null ? "" : String(s.valor)])));
+    } catch (e) { await falhou(e); }
+  };
   useEffect(() => { api.listarCostura().then(setServicos).catch(falhou); }, []);
-  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [busca, chave]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(carregar, 250); return () => clearTimeout(t); }, [busca, filtro, producao, chave]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ao mudar o filtro, nada fica marcado "escondido"
+  useEffect(() => { if (!refs) setMarcados([]); }, [busca, filtro, producao]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const lista = produtos || [];
   const marcar = (r: string) => setMarcados((m) => (m.includes(r) ? m.filter((x) => x !== r) : [...m, r]));
-  async function salvar(limpar: boolean) {
+  const valorDe = (v: { nome: string; valor?: number | null }) => v.valor ?? servicos.find((s) => s.nome === v.nome)?.valor ?? 0;
+  const vinculados = (p: ProdutoServicos) => p.servicos.length
+    ? p.servicos.map((s) => <span key={s.nome} className="srv-tag">{s.nome} <b>{brl(valorDe(s))}</b>{s.valor != null ? " (próprio)" : ""}</span>)
+    : <span className="ds-muted">nenhum serviço</span>;
+
+  async function salvar(modo: "substituir" | "acrescentar" | "remover") {
     if (!marcados.length) return void dialog.alerta("Marque pelo menos um produto.");
-    const lista = limpar ? [] : Object.entries(escolha).map(([nome, valor]) => ({ nome, valor: valor === "" ? null : Number(valor) }));
-    if (!limpar && !lista.length) return void dialog.alerta("Marque pelo menos um serviço.");
-    const sim = await dialog.confirmar({ titulo: limpar ? "Remover serviços" : "Vincular serviços", okLabel: "Confirmar", texto: limpar ? `${marcados.length} produto(s) ficam sem nenhum serviço de costura.` : `${marcados.length} produto(s) passam a usar somente: ${lista.map((x) => x.nome).join(", ")}.` });
-    if (!sim) return;
+    const sel = Object.entries(escolha).map(([nome, valor]) => ({ nome, valor: valor === "" ? null : Number(valor) }));
+    if (modo !== "remover" && !sel.length) return void dialog.alerta("Marque pelo menos um serviço.");
+    const nomes = sel.map((x) => x.nome).join(", ");
+    const texto = modo === "remover" ? (sel.length ? `Tirar ${nomes} de ${marcados.length} produto(s).` : `${marcados.length} produto(s) ficam sem nenhum serviço de costura.`)
+      : modo === "acrescentar" ? `${marcados.length} produto(s) recebem ${nomes}. Os outros vínculos continuam.`
+      : `${marcados.length} produto(s) passam a usar somente: ${nomes}.`;
+    if (!(await dialog.confirmar({ titulo: modo === "remover" ? "Remover vínculos" : "Vincular serviços", okLabel: "Confirmar", texto }))) return;
     setSalvando(true);
-    try { await api.salvarProdutosServicos(marcados, lista); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
+    try { await api.salvarProdutosServicos(marcados, sel, modo); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
   }
 
-  return (
-    <div className="srv-vinc">
-      <p className="ds-muted">O romaneio cobra somente o que estiver vinculado ao produto, pelo valor do cadastro.</p>
-      {!refs && <div className="ds-field"><label>Procurar produto (referência ou nome)</label><input value={busca} onChange={(e) => setBusca(e.target.value)} /></div>}
-      <div className="srv-cols">
-        <div>
-          <div className="ds-pw-lbl">Produtos {marcados.length ? `· ${marcados.length} marcado(s)` : ""}</div>
-          {!refs && produtos.length > 0 && <button type="button" className="defr-link" onClick={() => setMarcados(marcados.length === produtos.length ? [] : produtos.map((p) => p.ref))}>{marcados.length === produtos.length ? "desmarcar todos" : "marcar todos da lista"}</button>}
-          <div className="srv-lista">
-            {produtos.map((p) => (
-              <label key={p.ref}>
-                <input type="checkbox" checked={marcados.includes(p.ref)} onChange={() => marcar(p.ref)} />
-                <span><b className="ds-cod">{p.ref}</b> {p.nome}<small>{p.servicos.length ? p.servicos.map((s) => `${s.nome}${s.valor != null ? " " + brl(s.valor) : ""}`).join(" + ") : "nenhum serviço"}</small></span>
-              </label>
-            ))}
-            {!produtos.length && <div className="tnv-vaz2">Nenhum produto.</div>}
-          </div>
-        </div>
-        <div>
-          <div className="ds-pw-lbl">Serviços (valor em branco = o do cadastro)</div>
-          <div className="srv-lista">
-            {servicos.filter((s) => s.ativo !== 0).map((s) => {
-              const on = s.nome in escolha;
-              return (
-                <label key={s.nome}>
-                  <input type="checkbox" checked={on} onChange={() => setEscolha((x) => { const n = { ...x }; if (on) delete n[s.nome]; else n[s.nome] = ""; return n; })} />
-                  <span><b>{s.nome}</b><small>{brl(s.valor)} · {s.natureza === "complementar" ? "complementar" : "principal"}{s.cliente_nome ? " · só " + s.cliente_nome : ""}</small></span>
-                  {on && <input className="srv-valor" type="number" min={0} step="0.01" placeholder={String(s.valor)} value={escolha[s.nome]} onChange={(e) => setEscolha((x) => ({ ...x, [s.nome]: e.target.value }))} />}
-                </label>
-              );
-            })}
-          </div>
-        </div>
+  const painelServicos = (
+    <div>
+      <div className="ds-pw-lbl">Serviços (valor em branco = o do cadastro)</div>
+      <div className="srv-lista">
+        {servicos.filter((s) => s.ativo !== 0).map((s) => {
+          const on = s.nome in escolha;
+          return (
+            <label key={s.nome}>
+              <input type="checkbox" checked={on} onChange={() => setEscolha((x) => { const n = { ...x }; if (on) delete n[s.nome]; else n[s.nome] = ""; return n; })} />
+              <span><b>{s.nome}</b><small>{brl(s.valor)} · {s.natureza === "complementar" ? "complementar" : "principal"}{s.cliente_nome ? " · só " + s.cliente_nome : ""}</small></span>
+              {on && <input className="srv-valor" type="number" min={0} step="0.01" placeholder={String(s.valor)} value={escolha[s.nome]} onChange={(e) => setEscolha((x) => ({ ...x, [s.nome]: e.target.value }))} />}
+            </label>
+          );
+        })}
       </div>
       <div className="srv-botoes">
-        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar(true)}>Remover serviços</button>
-        <button type="button" className="ds-btn ds-pri" disabled={salvando} onClick={() => salvar(false)}>{salvando ? "Salvando…" : "Aplicar aos marcados"}</button>
+        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("remover")}>{Object.keys(escolha).length ? "Remover estes" : "Remover todos"}</button>
+        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("acrescentar")}>Acrescentar</button>
+        <button type="button" className="ds-btn ds-pri" disabled={salvando} onClick={() => salvar("substituir")}>{salvando ? "Salvando…" : "Substituir"}</button>
+      </div>
+    </div>
+  );
+
+  const todosMarcados = lista.length > 0 && marcados.length === lista.length;
+  return (
+    <div className="srv-vinc">
+      <p className="ds-muted">O romaneio cobra somente o que estiver vinculado ao produto. Romaneios e pagamentos já emitidos não mudam.</p>
+      {!refs && (
+        <div className="srv-filtros">
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Procurar por nome ou referência…" />
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value as "todos" | "com" | "sem")}>
+            <option value="todos">Com e sem serviços</option>
+            <option value="sem">Sem serviços</option>
+            <option value="com">Com serviços</option>
+          </select>
+          <label className="srv-check"><input type="checkbox" checked={producao} onChange={(e) => setProducao(e.target.checked)} /> Só em produção</label>
+          <span className="ds-muted">{produtos ? `${lista.length}${lista.length >= 300 ? "+" : ""} produto(s) · ${marcados.length} marcado(s)` : "Carregando…"}</span>
+        </div>
+      )}
+      <div className={refs ? "srv-cols" : "srv-tela"}>
+        {refs ? (
+          <div>
+            <div className="ds-pw-lbl">Produtos · {marcados.length} marcado(s)</div>
+            <div className="srv-lista">
+              {lista.map((p) => (
+                <label key={p.ref}>
+                  <input type="checkbox" checked={marcados.includes(p.ref)} onChange={() => marcar(p.ref)} />
+                  <span><b className="ds-cod">{p.ref}</b> {p.nome}<small>{vinculados(p)}</small></span>
+                </label>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="srv-tab">
+            <table className="ds-rt">
+              <thead><tr><th><input type="checkbox" checked={todosMarcados} title="marcar todos da lista" onChange={() => setMarcados(todosMarcados ? [] : lista.map((p) => p.ref))} /></th><th>Referência</th><th>Produto</th><th>Tipo</th><th>Serviços e valores</th></tr></thead>
+              <tbody>
+                {lista.map((p) => (
+                  <tr key={p.ref} onClick={() => marcar(p.ref)}>
+                    <td><input type="checkbox" checked={marcados.includes(p.ref)} onChange={() => marcar(p.ref)} onClick={(e) => e.stopPropagation()} /></td>
+                    <td className="ds-cod">{p.ref}</td>
+                    <td>{p.nome}{p.pedidos && <small className="srv-info">Em produção: {p.pedidos} · {p.clientes}</small>}</td>
+                    <td>{p.tipo || "—"}</td>
+                    <td>{vinculados(p)}</td>
+                  </tr>
+                ))}
+                {produtos && !lista.length && <tr><td colSpan={5} className="ds-muted">Nenhum produto com esse filtro.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {painelServicos}
       </div>
     </div>
   );
