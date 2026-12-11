@@ -3,6 +3,7 @@
 // expira sozinha; só uma liberação MANUAL por usuário autorizado (com motivo, registrado) a
 // encerra — enquanto a ponte não detectar cancelamentos de verdade. Não aprova nem produz nada.
 import { useCallback, useEffect, useState } from "react";
+import ClienteNome from "../components/ClienteNome";
 import { api, type ReservaProtegida } from "../api";
 
 function dataHora(iso?: string | null): string {
@@ -57,7 +58,7 @@ export function ReservasProtegidas() {
               {lista.map((r) => (
                 <tr key={r.id}>
                   <td><b>nº {r.erp_numero ?? "—"}</b></td>
-                  <td>{r.cliente_nome || "—"}</td>
+                  <td><ClienteNome c={r} /></td>
                   <td>{r.vendedor ? <span className="rep-cli">🧑‍💼 {r.vendedor}</span> : <span className="muted2">—</span>}</td>
                   <td style={{ textAlign: "center" }}>{Number(r.pecas) || 0}</td>
                   <td>{dataHora(r.erp_sync_em)}</td>

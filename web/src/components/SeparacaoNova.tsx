@@ -21,6 +21,7 @@ import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
 import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -199,7 +200,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
   };
 
   const q = busca.trim().toLowerCase();
-  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q) || (c.codigo_terceiro || "").toLowerCase().includes(q) || (lancados.get(c.pedido_id)?.pc || "") === q;
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || casaCliente(c, q) || (c.codigo_terceiro || "").toLowerCase().includes(q) || (lancados.get(c.pedido_id)?.pc || "") === q;
   let linhas = daTab.filter(matchBusca);
   if (filtro) linhas = linhas.filter((c) => !ehRep(c) && c.status === filtro);
   linhas = linhas.slice().sort((a, b) => (prazoDe(a) || "9999-99-99").localeCompare(prazoDe(b) || "9999-99-99") || numDe(a).localeCompare(numDe(b)));
@@ -282,7 +283,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver itens"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td>{numeroCel(c)}</td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}</span></span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} /></span></span></td>,
       tipo: <td><span className="tnv-parte">{CAT_NOME[catDe(c)]}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className={"tnv-dt tnv-num" + (ehAtrasado(c) ? " tnv-late" : "")} title={dd.txt}>{brLong(prazoDe(c))}</span></td>,
@@ -483,7 +484,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
           {abas[aba] === "Dados Gerais" && (
             <div className="tnv-gf">
               <div className="f"><span className="k">{expl && !card.op ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span>{lanc?.pc ? <span className="tnv-pc" style={{ marginLeft: 10 }}>PC {lanc.pc}</span> : null}</div>
-              <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
+              <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
               <div className="f"><span className="k">Tipo:</span><span className="v">{CAT_NOME[cat]}{basePart(card.parte) === "pronta-entrega" ? " · Kit" : ""}</span></div>
               <div className="f"><span className="k">Responsável:</span><span className="v">{(card.operador || "").trim() || "—"}</span></div>
               <div className="f"><span className="k">Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>

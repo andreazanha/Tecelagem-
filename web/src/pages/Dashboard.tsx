@@ -7,6 +7,7 @@ import { TvCostura } from "./TvCostura";
 import { TvRevisao } from "./TvRevisao";
 import { NovoPedidoArte } from "./NovoPedidoTV";
 import "../dashboard.css";
+import ClienteNome from "../components/ClienteNome";
 
 // ── Setores (cor + ícone próprios) ──────────────────────────────────────────
 const SETOR: Record<string, { nome: string; ic: string; cor: string }> = {
@@ -522,7 +523,7 @@ function UrgentesScreen({ d }: { d: DashboardData | null }) {
         {lista.slice(0, 6).map((p, i) => (
           <div className="urg-card" key={i}>
             <div className="urg-op">{p.numero || "—"}</div>
-            <div className="urg-cli">{p.cliente}</div>
+            <div className="urg-cli"><ClienteNome c={p} /></div>
             <div className="urg-ent">{brD(p.data_entrega)}</div>
           </div>
         ))}

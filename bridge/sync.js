@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-10.3";
+const PONTE_VERSAO = "2026-12-11.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -213,10 +213,15 @@ async function autoAtualizar() {
 // ── monta e envia UM pedido (cabeçalho + itens) ──────────────────────────────
 async function processarPedido(db, ped) {
   // Cliente (só o nome é garantido; cnpj/cidade/uf são opcionais — ajuste se o ERP tiver).
-  let clienteNome = null;
+  let clienteNome = null, clienteExtra = {};
   try {
-    const cl = await query(db, "SELECT NOME FROM CLIENTES WHERE CODIGO = ?", [ped.COD_CLI]);
+    // Se por algum motivo as colunas extras não puderem ser lidas, cai no jeito antigo (só o NOME) — o pedido NUNCA deixa de entrar por causa disso.
+    let cl;
+    try { cl = await query(db, "SELECT NOME, FANTASIA, CNPJ_CPF FROM CLIENTES WHERE CODIGO = ?", [ped.COD_CLI]); }
+    catch { cl = await query(db, "SELECT NOME FROM CLIENTES WHERE CODIGO = ?", [ped.COD_CLI]); }
     clienteNome = cl[0] ? String(cl[0].NOME || "").trim() : null;
+    // Código do Syntech + CNPJ + fantasia: é o elo seguro pra achar a razão social no cadastro (só leitura).
+    if (cl[0]) clienteExtra = { codigo: String(ped.COD_CLI == null ? "" : ped.COD_CLI).trim(), cnpj: String(cl[0].CNPJ_CPF || "").replace(/\D/g, ""), fantasia: String(cl[0].FANTASIA || "").trim() };
   } catch { /* sem cliente */ }
 
   // Itens: quebra por COR e TAMANHO (CORES_PEDIDO.QUANT). Pula item BAIXADO ('B').
@@ -274,7 +279,7 @@ async function processarPedido(db, ped) {
     numero: String(ped.NUMERO),
     data: toISO(ped.DATA),
     data_entrega: toISO(ped.DATA_ENTR), // data de entrega do Syntech (null se a base não tiver)
-    cliente: { nome: clienteNome || "SEM CLIENTE" },
+    cliente: { nome: clienteNome || "SEM CLIENTE", ...clienteExtra },
     itens,
   };
 
@@ -1664,6 +1669,26 @@ const enderecoErp = (r, suf) => ({
   endereco: textoErp(r["ENDERECO" + suf]), numero: textoErp(r["NUMERO" + suf]), complemento: textoErp(r["COMPLEMENTO" + suf]),
   bairro: textoErp(r["BAIRRO" + suf]), cep: textoErp(r["CEP" + suf]), cidade: textoErp(r["CIDADE" + suf]), uf: textoErp(r["UF" + suf]),
 });
+// Pedidos que já estão no sistema sem o código do cliente: lê o COD_CLI no Syntech (SÓ LEITURA) e devolve pra preencher o vínculo.
+async function rodadaVinculoClientes(db) {
+  try {
+    const base = CONFIG.api.base.replace(/\/+$/, "") + "/api/integracao";
+    const h = { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token };
+    const r = await fetch(base + "/pedidos-sem-cliente-codigo", { headers: h });
+    if (!r.ok) return;
+    const { numeros } = await r.json();
+    if (!Array.isArray(numeros) || !numeros.length) return;
+    const itens = [];
+    for (const n of numeros) {
+      const num = Number(n); if (!Number.isFinite(num)) continue;
+      const p = (await query(db, "SELECT P.COD_CLI, C.CNPJ_CPF FROM PEDIDO P LEFT JOIN CLIENTES C ON C.CODIGO = P.COD_CLI WHERE P.NUMERO = ?", [num]))[0];
+      if (p && p.COD_CLI != null) itens.push({ numero: String(n), cod_cli: String(p.COD_CLI).trim(), cnpj: String(p.CNPJ_CPF || "").replace(/\D/g, "") });
+    }
+    if (!itens.length) return;
+    const w = await fetch(base + "/pedidos-cliente-codigo", { method: "POST", headers: h, body: JSON.stringify({ itens }) });
+    if (w.ok) { const js = await w.json().catch(() => ({})); log(`vínculo cliente: ${itens.length} pedido(s) lido(s) no Syntech, ${js.atualizados || 0} atualizado(s) ✓`); }
+  } catch (e) { log("! vínculo-cliente:", e.message); }
+}
 async function rodadaClientesSync(db) {
   const est = lerEstado();
   const ultimo = est.syncCadastroCompleto ? Date.parse(est.syncCadastroCompleto) : 0; // chave nova: a 1ª rodada já traz o cadastro completo
@@ -1983,7 +2008,7 @@ async function rodada() {
     let pedidos;
     try { pedidos = await query(db, SQL_PEDIDOS(true), [desdeReler]); }
     catch (e) { log(`  (DATA_ENTR indisponível — ${e.message}; importando sem data de entrega)`); pedidos = await query(db, SQL_PEDIDOS(false), [desdeReler]); }
-    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } await historicoSeguro(db); return; }
+    if (!pedidos.length) { log(`sem pedidos novos (desde ${desde})`); await produtosSeguro(db, estado); await rodadaRepresentantes(db); await rodadaCarteira(db); await rodadaClientesSync(db); await rodadaVinculoClientes(db); await rodadaEstoque(db); await rodadaKits(db); try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); } await historicoSeguro(db); return; }
 
     log(`${pedidos.length} pedido(s) aprovado(s) novo(s)/alterado(s)`);
     let maiorAlt = estado.ultimaAlt || null;
@@ -2004,6 +2029,7 @@ async function rodada() {
     await rodadaRepresentantes(db);
     await rodadaCarteira(db);
     await rodadaClientesSync(db);
+    await rodadaVinculoClientes(db);
     await rodadaEstoque(db);
     await rodadaKits(db);
     try { await rodadaStatusPedidos(db); } catch (e) { log("! status-loja:", e.message); }

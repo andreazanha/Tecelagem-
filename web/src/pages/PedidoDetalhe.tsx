@@ -3,7 +3,7 @@ import { RefProduto } from "../components/RefProduto";
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, tipoLabel, PARTES, type Pedido, type PedidoItem, type AvisoPedido } from "../api";
-import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+import ClienteNome from "../components/ClienteNome";import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
 
 
 function parteLabel(v: string) {
@@ -141,7 +141,7 @@ export function PedidoDetalhe() {
 
       <div className="card pad">
         <div className="info-grid">
-          <Info label="Cliente" value={pedido.cliente_nome} />
+          <Info label="Cliente" value={<ClienteNome c={pedido} sinalizar />} />
           <Info label="Vendedor" value={pedido.vendedor || "—"} />
           <Info label="Tipo" value={tipoLabel(pedido.tipo)} />
           {pedido.entrega_pe && (
