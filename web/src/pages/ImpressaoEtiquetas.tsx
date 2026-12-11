@@ -18,7 +18,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; pid?: string; doc?: string | null; codigo?: string };
+type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string };
 
 // Configuração da folha de etiquetas (tudo em milímetros). Casa com as folhas
 // de etiqueta adesiva comuns (tipo Pimaco): tamanho da folha + margem + tamanho
@@ -147,6 +147,18 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: fmtMedida(mainSize) }];
 }
 // Etiqueta de EXPEDIÇÃO com código único: layout sem corte (linhas com altura fixa em mm + fonte ajustada por medição).
+// A etiqueta da caixa é a ÚNICA que escreve o código pai do kit (decisão do André, 11/12/2026); peça avulsa usa o código dela.
+// CAIXA FECHADA DO KIT: o estoque guarda só as CAPAS (nunca almofada cheia). Ex.: "1- Peseira 70×250 + 2 Capas 55×35".
+function textoCaixaKit(pecas: { tipo: string; tamanho: string }[], reserva: string): string {
+  if (!pecas.length || pecas.some((p) => !/^(Peseira|Manta|Capa|Almofada)$/.test(p.tipo))) return reserva;
+  const g = new Map<string, { n: number; tipo: string; tamanho: string }>();
+  for (const p of pecas) {
+    const tipo = p.tipo === "Almofada" ? "Capa" : p.tipo, k = tipo + p.tamanho;
+    const x = g.get(k) || { n: 0, tipo, tamanho: p.tamanho };
+    x.n++; g.set(k, x);
+  }
+  return [...g.values()].map((x, i) => `${x.n}${i ? "" : "-"} ${x.tipo}${x.n > 1 ? "s" : ""} ${x.tamanho}`).join(" + ");
+}
 function etqPecaHtml(e: Etq, w: number, h: number): string {
   const tipoTam = e.kit ? (e.tamanho || "—") : (descLinhaTermica(e.ref, e.tamanho).texto || "—");
   return etiquetaPecaHtml({ nome: e.kit ? e.modelo : modeloLinha(e.modelo), tipoTam, cor: e.cor || "—", cliente: e.cliente || "", codigo: e.codigo || "" }, w, h);
@@ -161,9 +173,15 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     const valorBarra = e.codigo || e.ref;
     const bc = (mostrarBarra && valorBarra) ? `<div class="bc">${svgBarcode(valorBarra, { height: 50, fontSize: 13, width: 3 })}</div>` : "";
     const cu = (mostrarBarra && e.codigo) ? `<div class="cu">${e.codigo}</div>` : "";
+    if (e.caixa) {
+      return `<div class="topo"><span class="mod">${e.modelo}</span>${e.ref ? `<span class="ref">Ref: ${e.ref}</span>` : ""}</div>
+        <div class="lin tam"><b>${e.tamanho || "—"}</b></div>
+        <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+        ${bc}`;
+    }
     if (e.kit) {
       return `${cu}<div class="mod">${e.modelo}</div>
-        <div class="lin"><b>${e.tamanho || "—"}</b>${compTerm}</div>
+        <div class="lin${e.kit ? " tam" : ""}"><b>${e.tamanho || "—"}</b>${compTerm}</div>
         <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
         ${e.cliente ? `<div class="cli">${e.cliente}</div>` : ""}
         ${bc}`;
@@ -490,7 +508,7 @@ export function ImpressaoEtiquetas() {
             // ETIQUETA DO KIT INTEIRO: 1 por kit, com a composição e o código de barras do kit
             // (para bipar e guardar/achar o kit no estoque).
             for (let n = 0; n < qtd; n++)
-              out.push({ cliente: r.cliente, modelo: nome, tamanho: ki.comp, cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
+              out.push({ cliente: r.cliente, modelo: nome, tamanho: textoCaixaKit(kitPecas(r.modelo, r.tamanho, r.ref), ki.comp), cor: r.cor, composicao, ref: r.ref, kit: true, caixa: true, pid, doc: r.doc });
           } else if (tipoEtq === "composicao") {
             // Etiqueta de composição: UMA por componente físico do kit, com referência/tamanho/composição do cadastro real (receita do Syntech).
             const rec = receitas[String(r.ref || "").trim().toUpperCase()];
@@ -562,6 +580,9 @@ export function ImpressaoEtiquetas() {
   const cssEt = `.et{position:absolute;overflow:hidden;box-sizing:border-box;padding:1.4mm 2.2mm;display:flex;flex-direction:column;justify-content:flex-start;gap:0.5mm;font-family:Arial,Helvetica,sans-serif}
     .mod{font-size:${(cfg.fonte * 1.3).toFixed(1)}pt;font-weight:800;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .lin{font-size:${cfg.fonte}pt;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lin.tam{white-space:normal;line-height:1.15;flex:none}
+    .lin.tam~.bc{flex:1 1 0;min-height:6mm;display:flex;align-items:flex-end} .lin.tam~.bc svg{height:100%;max-height:10.5mm}
+    .topo{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;white-space:nowrap} .topo .mod{min-width:0} .ref{flex:none;font-size:${cfg.fonte}pt;font-weight:700}
     .lin b{color:#111}
     .lin .comp{color:#555;font-weight:400}
     .cli{margin-top:1mm;font-size:${(cfg.fonte * 0.95).toFixed(1)}pt;font-weight:700;color:#111;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -793,12 +814,12 @@ export function ImpressaoEtiquetas() {
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
                 {verBarra && e.codigo ? <svg viewBox={`0 0 ${(termW2 * 3.7795).toFixed(1)} ${(termica.h * 3.7795).toFixed(1)}`} style={{ width: "100%", height: "100%", display: "block" }}><foreignObject x="0" y="0" width="100%" height="100%"><div dangerouslySetInnerHTML={{ __html: `<div style="padding:1.4mm 2.2mm;width:${termW2}mm;height:${termica.h}mm;box-sizing:border-box">${etqPecaHtml(e, termW2, termica.h)}</div>` }} /></foreignObject></svg> : null}
                 {!(verBarra && e.codigo) && <>
-                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
+                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
                 {e.kit
-                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
+                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, whiteSpace: "normal" }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
                 <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
-                {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
+                {e.cliente && !e.caixa ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
                 {verBarra && (e.codigo || e.ref) ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.codigo || e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
                 </>}
               </div>
