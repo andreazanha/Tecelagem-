@@ -3,6 +3,7 @@ import type { Env } from "../index";
 import { exigirAlgumaFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { garantirCodigos } from "./pedidos";
+import { reposicoesAbertas } from "../reposicao-defeito";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -133,6 +134,8 @@ expedicao.post("/:pedido_id", async (c) => {
   // vale também para quem "volta" a uma fase anterior e depois pula para a frente
   if (b.fase && FASES.includes(b.fase) && FASES.indexOf(atual.fase) <= FASES.indexOf("expedicao") && FASES.indexOf(b.fase) > FASES.indexOf("expedicao")) {
     // Se não der para gerar os códigos, NÃO libera: sem código não há como provar que as peças foram conferidas.
+    const abertas = await reposicoesAbertas(c.env, pedido_id);
+    if (abertas.length) return c.json({ error: "reposicao_aberta", msg: `Há reposição por defeito aberta (${abertas.join(", ")}). Conclua ou cancele antes de expedir.` }, 409);
     const semCodigos = () => c.json({ error: "conferencia_indisponivel", msg: "Não consegui preparar a conferência deste pedido. Nada foi movido. Abra a Conferência da Expedição de novo ou fale com o suporte." }, 409);
     try { await garantirCodigos(c.env, pedido_id, false); } catch (e) { console.log("conferência: códigos não gerados:", (e as Error)?.message); return semCodigos(); }
     const falta = await c.env.DB.prepare("SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM pedido_itens WHERE pedido_id = ?1 AND qtd > 0) AND NOT EXISTS (SELECT 1 FROM peca_codigo WHERE pedido_id = ?1 AND nivel = 'peca')").bind(pedido_id).first();

@@ -6,52 +6,53 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 
 | Prefixo | Arquivo | Linhas |
 |---|---|---|
-| /api/pedidos | src/routes/trocar-item.ts | 536 |
-| /api/pedidos | src/routes/pedidos.ts | 1828 |
+| /api/pedidos | src/routes/trocar-item.ts | 534 |
+| /api/pedidos | src/routes/pedidos.ts | 1857 |
 | /api/clientes | src/routes/clientes.ts | 563 |
-| /api/modelos | src/routes/catalogo.ts | 1079 |
-| /api/cores | src/routes/catalogo.ts | 1079 |
-| /api/tipos-fio | src/routes/catalogo.ts | 1079 |
-| /api/tamanhos | src/routes/catalogo.ts | 1079 |
-| /api/materiais | src/routes/materiais.ts | 523 |
+| /api/modelos | src/routes/catalogo.ts | 1096 |
+| /api/cores | src/routes/catalogo.ts | 1096 |
+| /api/tipos-fio | src/routes/catalogo.ts | 1096 |
+| /api/tamanhos | src/routes/catalogo.ts | 1096 |
+| /api/materiais | src/routes/materiais.ts | 524 |
 | /api/colecoes | src/routes/colecoes.ts | 71 |
-| /api/etiquetas | src/routes/etiquetas.ts | 359 |
-| /api/tasseis | src/routes/catalogo.ts | 1079 |
-| /api/prestadores | src/routes/catalogo.ts | 1079 |
-| /api/costura | src/routes/catalogo.ts | 1079 |
-| /api/operadores | src/routes/catalogo.ts | 1079 |
-| /api/usuarios | src/routes/catalogo.ts | 1079 |
+| /api/etiquetas | src/routes/etiquetas.ts | 366 |
+| /api/tasseis | src/routes/catalogo.ts | 1096 |
+| /api/prestadores | src/routes/catalogo.ts | 1096 |
+| /api/costura | src/routes/catalogo.ts | 1096 |
+| /api/operadores | src/routes/catalogo.ts | 1096 |
+| /api/usuarios | src/routes/catalogo.ts | 1096 |
 | /api/acesso | src/routes/acesso.ts | 236 |
 | /api/setores | src/routes/setores.ts | 162 |
-| /api/producao | src/routes/producao.ts | 1646 |
+| /api/producao | src/routes/producao.ts | 1769 |
 | /api/pausas | src/routes/pausas.ts | 118 |
 | /api/acessos-loja | src/routes/acessos-loja.ts | 264 |
 | /api/visibilidade | src/routes/visibilidade.ts | 373 |
-| /api/central | src/routes/central.ts | 423 |
-| /api/expedicao | src/routes/expedicao.ts | 318 |
-| /api/romaneios | src/routes/romaneios.ts | 764 |
-| /api/dashboard | src/routes/dashboard.ts | 384 |
+| /api/central | src/routes/central.ts | 425 |
+| /api/expedicao | src/routes/expedicao.ts | 328 |
+| /api/romaneios | src/routes/romaneios.ts | 825 |
+| /api/reposicao-defeito | src/reposicao-defeito.ts | 408 |
+| /api/dashboard | src/routes/dashboard.ts | 392 |
 | /api/push | src/routes/push.ts | 31 |
-| /api/produtos | src/routes/produtos.ts | 1112 |
-| /api/insumos | src/routes/produtos.ts | 1112 |
-| /api/fornecedores | src/routes/produtos.ts | 1112 |
-| /api/formas-pagamento | src/routes/produtos.ts | 1112 |
+| /api/produtos | src/routes/produtos.ts | 1121 |
+| /api/insumos | src/routes/produtos.ts | 1121 |
+| /api/fornecedores | src/routes/produtos.ts | 1121 |
+| /api/formas-pagamento | src/routes/produtos.ts | 1121 |
 | /api/representantes | src/routes/comercial.ts | 567 |
 | /api/comercial | src/routes/comercial.ts | 567 |
 | /api/funil | src/routes/funil.ts | 458 |
 | /api/parceiros | src/routes/parceiros.ts | 425 |
 | /api/atendimento | src/routes/atendimento.ts | 5411 |
-| /api/assistente | src/routes/assistente.ts | 96 |
+| /api/assistente | src/routes/assistente.ts | 99 |
 | /api/relatorios | src/routes/relatorios.ts | 44 |
 | /api/ia | src/routes/ia.ts | 105 |
 | /api/placar | src/routes/placar.ts | 93 |
 | /api/tecelagem | src/routes/tecelagem.ts | 174 |
-| /api/integracao | src/routes/integracao.ts | 5157 |
-| /api/loja | src/routes/loja.ts | 2426 |
-| /api/reposicao | src/routes/reposicao.ts | 628 |
+| /api/integracao | src/routes/integracao.ts | 5159 |
+| /api/loja | src/routes/loja.ts | 2424 |
+| /api/reposicao | src/routes/reposicao.ts | 612 |
 | /api/reservas | src/routes/reservas.ts | 101 |
 | /api/saldos | src/routes/saldos.ts | 56 |
-| /api/limpeza | src/routes/limpeza.ts | 77 |
+| /api/limpeza | src/routes/limpeza.ts | 80 |
 | /api/compras | src/routes/compras.ts | 507 |
 | /api/fichas | src/routes/fichas.ts | 182 |
 | /api/chat | src/routes/chat.ts | 267 |
@@ -68,30 +69,34 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - src/catalogo-fotos.ts (126 linhas)
 - src/catalogo-seguro.ts (142 linhas)
 - src/central-perm.ts (31 linhas)
-- src/classificar.ts (534 linhas)
+- src/classificar.ts (546 linhas)
 - src/cliente-cadastro.ts (75 linhas)
 - src/composicao.ts (37 linhas)
-- src/corte-envio.ts (174 linhas)
+- src/cores-kit.ts (74 linhas)
+- src/corte-envio.ts (172 linhas)
 - src/estoque-baixa.ts (181 linhas)
-- src/estoque-etiqueta.ts (144 linhas)
+- src/estoque-etiqueta.ts (140 linhas)
 - src/firestore.ts (132 linhas)
 - src/flags.ts (33 linhas)
 - src/ia.ts (93 linhas)
-- src/index.ts (444 linhas)
+- src/index.ts (447 linhas)
 - src/loja-acesso-codigo.ts (320 linhas)
 - src/loja-devolucao.ts (37 linhas)
-- src/loja-estoque.ts (545 linhas)
+- src/loja-estoque.ts (543 linhas)
 - src/loja-midia.ts (65 linhas)
 - src/loja-pedido-central.ts (142 linhas)
 - src/loja-producao.ts (94 linhas)
 - src/loja-rep-conferencia.ts (133 linhas)
 - src/loja-simulador.ts (36 linhas)
 - src/loja-vitrine.ts (113 linhas)
+- src/medida-cadastro.ts (16 linhas)
 - src/mov-seguro.ts (49 linhas)
 - src/noite.ts (84 linhas)
+- src/nomes-produto.ts (64 linhas)
+- src/pagamento-costura.ts (149 linhas)
 - src/parcial-linha.ts (36 linhas)
 - src/parser.ts (344 linhas)
-- src/pdf.ts (1825 linhas)
+- src/pdf.ts (1886 linhas)
 - src/pedido-historico.ts (57 linhas)
 - src/pedido-lembretes.ts (20 linhas)
 - src/permissoes.ts (175 linhas)
@@ -99,9 +104,11 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - src/producao-linha-unica.ts (18 linhas)
 - src/produto-visibilidade.ts (144 linhas)
 - src/push-send.ts (143 linhas)
+- src/reposicao-defeito.ts (408 linhas)
 - src/reposicao-etiquetas.ts (35 linhas)
 - src/reposicao-seguranca.ts (85 linhas)
 - src/reserva-avisos.ts (376 linhas)
+- src/romaneio-retorno.ts (320 linhas)
 - src/saldo-producao.ts (121 linhas)
 - src/senha-hash.ts (33 linhas)
 - src/sessao-cookie.ts (5 linhas)
@@ -111,7 +118,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - src/siteTemplateFull.ts (3 linhas)
 - src/tassel.ts (17 linhas)
 - src/trava-pcp.ts (8 linhas)
-- src/travas-escrita.ts (35 linhas)
+- src/travas-escrita.ts (36 linhas)
 - src/venda-valida.ts (17 linhas)
 - src/vitrine-regras.ts (40 linhas)
 
@@ -123,7 +130,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - AuditoriaCatalogo.tsx (19)
 - AvisosCorte.tsx (80)
 - BannersAba.tsx (100)
-- Cadastros.tsx (3554)
+- Cadastros.tsx (3555)
 - CadastrosLoja.tsx (414)
 - CatalogoInterno.tsx (30)
 - CategoriasAba.tsx (83)
@@ -141,14 +148,14 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - DiagSyntech.tsx (168)
 - Equipamentos.tsx (120)
 - Estoque.tsx (39)
-- EstoqueMateriais.tsx (206)
+- EstoqueMateriais.tsx (207)
 - EstoqueReposicao.tsx (248)
 - EstoqueScan.tsx (122)
 - EstoqueSyntech.tsx (259)
 - EstoqueVisao.tsx (109)
 - Expedicao.tsx (159)
 - FichaPrograma.tsx (729)
-- FioPorCor.tsx (215)
+- FioPorCor.tsx (216)
 - Fiscal.tsx (447)
 - FotosAba.tsx (51)
 - Funil.tsx (487)
@@ -156,7 +163,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - GestaoCompras.tsx (41)
 - IaAcessos.tsx (138)
 - ImagensLoja.tsx (164)
-- ImpressaoEtiquetas.tsx (1252)
+- ImpressaoEtiquetas.tsx (1262)
 - Inventario.tsx (169)
 - Login.tsx (176)
 - LojaPedidos.tsx (317)
@@ -167,31 +174,32 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - NovoPedido.tsx (703)
 - NovoPedidoTV.tsx (115)
 - OrdensCompra.tsx (592)
+- PagamentoCostureiras.tsx (215)
 - PaginaInicialAba.tsx (53)
 - PainelGestor.tsx (117)
 - Passadoria.tsx (35)
 - Pcp.tsx (31)
-- PedidoDetalhe.tsx (461)
+- PedidoDetalhe.tsx (463)
 - Pedidos.tsx (148)
 - PedidosErp.tsx (541)
 - PreparaEntrada.tsx (110)
 - Producao.tsx (35)
 - ProducaoNecessidade.tsx (221)
-- Produtos.tsx (1401)
+- Produtos.tsx (1402)
 - RelatorioEstoqueMov.tsx (120)
 - RelatorioProducao.tsx (138)
 - RelatorioVendas.tsx (176)
-- Reposicao.tsx (696)
+- Reposicao.tsx (697)
 - ReposicaoUnificada.tsx (42)
 - ReservasEstoque.tsx (121)
 - ReservasProtegidas.tsx (90)
 - Revisao.tsx (64)
-- Romaneios.tsx (414)
-- RomaneiosTelas.tsx (833)
+- Romaneios.tsx (435)
+- RomaneiosTelas.tsx (846)
 - SetoresAtendimento.tsx (96)
 - SimuladorLoja.tsx (88)
 - TodosPedidos.tsx (194)
-- Transporte.tsx (196)
+- Transporte.tsx (203)
 - TreinarBia.tsx (98)
 - TvCostura.tsx (308)
 - TvRevisao.tsx (279)
@@ -215,7 +223,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - components/ClientesAutorizados.tsx (54)
 - components/ConferenciaExpedicaoModal.tsx (404)
 - components/CorteNova.tsx (663)
-- components/CosturaNova.tsx (476)
+- components/CosturaNova.tsx (477)
 - components/CrmPedidoPopup.tsx (108)
 - components/DemoMode.tsx (71)
 - components/DevolverPedido.tsx (42)
@@ -229,7 +237,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - components/GerenciadorModelos.tsx (79)
 - components/Icon.tsx (103)
 - components/InstalarApp.tsx (29)
-- components/JanelaPedidoCentral.tsx (296)
+- components/JanelaPedidoCentral.tsx (298)
 - components/Layout.tsx (1174)
 - components/LeitorCamera.tsx (62)
 - components/LimpezaTestes.tsx (103)
@@ -243,16 +251,17 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 - components/PassadoriaNova.tsx (612)
 - components/PcpNovoPedidoPopup.tsx (89)
 - components/PedirValor.tsx (30)
-- components/Quadro.tsx (2689)
-- components/RevisaoNova.tsx (500)
+- components/Quadro.tsx (2699)
+- components/ReposicaoDefeito.tsx (292)
+- components/RevisaoNova.tsx (509)
 - components/ScannerBaixa.tsx (134)
 - components/SeparacaoNova.tsx (520)
 - components/TVFrame.tsx (34)
-- components/TecelagemNova.tsx (854)
+- components/TecelagemNova.tsx (866)
 - components/TrocarItem.tsx (260)
 - components/Vitrine.tsx (117)
 - components/charts.tsx (243)
-- components/parcial-visao.tsx (142)
+- components/parcial-visao.tsx (143)
 - ds/Acesso.tsx (229)
 - ds/JanelaLiberar.tsx (95)
 - ds/JanelaPausa.tsx (104)
@@ -263,7 +272,7 @@ Gerado por `node scripts/gerar-mapa.mjs`. Serve para achar onde está cada coisa
 
 ## Banco
 
-289 migrações em migrations/ (última: 0304_reposicao_sem_duplicar.sql). Tabela → migração: use `grep -l "CREATE TABLE.*nome" migrations/*`.
+294 migrações em migrations/ (última: 0310_reposicao_defeito.sql). Tabela → migração: use `grep -l "CREATE TABLE.*nome" migrations/*`.
 
 ## Arquivos GERADOS (nunca editar)
 

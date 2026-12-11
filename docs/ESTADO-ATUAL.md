@@ -327,3 +327,13 @@ Já no ar recentemente:
 - Romaneio já devolvido não é editado, excluído nem apagado junto com o pedido sem **desfazer o retorno**.
 - **Ajuste manual de estoque** (material, fio, produto, insumo, etiquetas): função `estoque.ajuste` + motivo obrigatório + histórico.
 - Valores, descontos e chave Pix só para quem tem a tela de Romaneios.
+
+## Reposição por defeito (11/12/2026) — pronta em teste, aguarda o André autorizar a publicação
+
+- Ordem complementar ligada ao pedido (ex.: `C1016-D1`). **Não** muda quantidade, valor, Syntech, estoque nem os cards do pedido (`src/reposicao-defeito.ts`, tabelas `reposicao_defeito*`, migração 0310).
+- Descarte: a etiqueta da peça é anulada e nasce `<código>-R1` (nunca reaproveita número). Retrabalho: mesma etiqueta, bipa de novo.
+- Quem tem "informar defeito" solicita; quem libera no PCP aprova (ou já gera aprovada). Cancelar o que já está em produção: só administrador.
+- A reposição anda inteira (Tecelagem → Passadoria → Corte → Costura → Revisão), com faixa no topo de cada setor. Expedição não sai com reposição aberta.
+- Romaneio novo da costureira nasce **sem valor**; só entra em "A pagar" se alguém com acesso a Romaneios autorizar. O romaneio original não é alterado. Desconto continua manual.
+- Consumo de matéria-prima: o sistema não tem baixa automática na produção, então nada é lançado.
+- Teste: `node scripts/teste-reposicao-defeito.mjs`.

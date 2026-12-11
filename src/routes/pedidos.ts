@@ -1,5 +1,6 @@
 import { medidaNoCadastro } from "../medida-cadastro";
 import { temRomaneioPago } from "../pagamento-costura";
+import { motivoDaRecusa } from "../reposicao-defeito";
 import { confereNumerica } from "../acesso";
 import { liberarReposicao, type Confirmacao } from "../reposicao-seguranca";
 import { liberarNaExpedicao } from "../loja-producao";
@@ -644,7 +645,7 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
   ).bind(id).first<{ n: number; usados: number }>();
   let n = Number(atual?.n || 0);
   const usados = Number(atual?.usados || 0);
-  if (regerar && usados === 0 && n > 0) {
+  if (regerar && usados === 0 && n > 0 && !(await env.DB.prepare("SELECT 1 AS x FROM reposicao_defeito_peca WHERE pedido_id=? LIMIT 1").bind(id).first())) {
     await env.DB.prepare("DELETE FROM peca_codigo WHERE pedido_id = ?").bind(id).run();
     n = 0;
   }
@@ -736,6 +737,12 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     }
     return null;
   };
+  // peça descartada ou ainda em reposição por defeito não completa a conferência
+  const recusa = fase === "expedicao" ? await motivoDaRecusa(c.env, id, codigo) : null;
+  if (recusa) {
+    await registrar(c.env, id, "bipagem_recusada", `Recusado ${codigo} (${fase}): ${recusa} — por ${u?.nome || "—"}`, u?.nome || null);
+    return c.json({ status: "etiqueta_errada", dica: recusa, codigo, ...(await progresso(c.env, id, fase)) });
+  }
   const row = await c.env.DB.prepare(
     `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
   ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; marcado_em: string | null }>();
@@ -1081,6 +1088,9 @@ pedidos.delete("/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM producao WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM pedido_itens WHERE pedido_id = ?").bind(id),
     // Excluir o pedido também remove os romaneios emitidos dele (base de pagamento).
+    c.env.DB.prepare("DELETE FROM reposicao_defeito_evento WHERE pedido_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM reposicao_defeito_peca WHERE pedido_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM reposicao_defeito WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM romaneios_costura WHERE pedido_id = ? OR pedido_id LIKE ?").bind(id, id + "~%"),
     c.env.DB.prepare("DELETE FROM romaneio_linhas WHERE pedido_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM romaneios_tassel WHERE pedido_id = ?").bind(id),

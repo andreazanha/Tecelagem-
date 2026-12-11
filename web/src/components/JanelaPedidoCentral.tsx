@@ -1,6 +1,7 @@
 // JANELA DO PEDIDO — Central de Pedidos e Produção. Abre em QUALQUER situação e é SÓ CONSULTA: não aprova, não libera produção, não move
 // estoque. Reaproveita o que já existe (cliente, pedido, produção por setor, expedição) via GET /api/integracao/loja-pedidos/:id/completo.
 // Abas desta etapa: Resumo · Produtos · Produção · Documentos. (Financeiro, Lembretes e Histórico entram nas próximas etapas.)
+import { BotaoReposicaoDefeito } from "./ReposicaoDefeito";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type LojaPedido, type LojaPedidoCompleto, type LembretePedido } from "../api";
 import { dialog } from "../ds/dialog";
@@ -171,6 +172,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
               {!prod || (!prod.pedidos.length && !partes.length) ? (
                 <div className="ds-muted" style={{ padding: "8px 2px" }}>{pedido.producao_numero ? `Pedido ${pedido.producao_numero} aprovado, ainda sem etapas de produção registradas.` : "Este pedido ainda não foi aprovado para a produção."}</div>
               ) : (<>
+                {prod.pedidos.map((x) => <div key={String(x.id)} style={{ margin: "0 0 8px" }}><BotaoReposicaoDefeito pedidoId={String(x.id)} />{prod.pedidos.length > 1 ? <span className="ds-muted"> {String(x.codigo_pai || x.numero_erp || "")}</span> : null}</div>)}
                 <div className="ds-pj-bl"><table className="ds-itab">
                   <thead><tr><th>Parte</th><th>Setor</th><th>Situação</th><th className="ds-r">Peças</th><th>Responsável</th><th>Máquina</th><th>Início</th><th>Fim</th></tr></thead>
                   <tbody>{partes.map((p, i) => <tr key={i}><td>{p.parte}</td><td>{SETOR_NOME[p.setor] || p.setor}</td><td>{p.pausado_em && p.status === "fazendo" ? "Pausada" : STATUS_NOME[p.status] || p.status}</td><td className="ds-r ds-num">{p.pecas}</td><td>{txt(p.operador)}</td><td>{txt(p.maquina)}</td><td className="ds-num">{dataHora(p.iniciado_em)}</td><td className="ds-num">{dataHora(p.finalizado_em)}</td></tr>)}</tbody>

@@ -1,3 +1,4 @@
+import { BotaoReposicaoDefeito } from "../components/ReposicaoDefeito";
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, tipoLabel, PARTES, type Pedido, type PedidoItem, type AvisoPedido } from "../api";
@@ -130,6 +131,7 @@ export function PedidoDetalhe() {
               🗑 Excluir pedido
             </button>
           )}
+          <BotaoReposicaoDefeito pedidoId={pedido.id} />
           <span className={"status status-" + pedido.status}>{pedido.status}</span>
         </div>
       </div>

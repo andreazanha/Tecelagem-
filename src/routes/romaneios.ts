@@ -14,7 +14,7 @@ import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
-async function catalogoDe(env: Env) {
+export async function catalogoDe(env: Env) {
   const m = await env.DB.prepare(
     "SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos"
   ).all();
@@ -31,7 +31,7 @@ interface CosturaServico {
   valor: number;
   agrupamento: string;
 }
-async function servicosCostura(env: Env): Promise<CosturaServico[]> {
+export async function servicosCostura(env: Env): Promise<CosturaServico[]> {
   const { results } = await env.DB.prepare(
     "SELECT nome, valor, agrupamento FROM costura ORDER BY nome"
   ).all<CosturaServico>();
@@ -48,7 +48,7 @@ async function tabelaTassel(env: Env): Promise<Record<string, number>> {
 
 // Monta as linhas do romaneio: cada serviço cadastrado cobra a família dele
 // (peseira_manta / almofada_capa / todas). Qtd vem das peças somadas.
-function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { linhas: ServicoLinha[]; totalValor: number } {
+export function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { linhas: ServicoLinha[]; totalValor: number } {
   const linhas: ServicoLinha[] = [];
   for (const s of servicos) {
     const qtd =

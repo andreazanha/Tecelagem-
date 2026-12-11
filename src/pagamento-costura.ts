@@ -28,7 +28,7 @@ const CAMPOS = "pedido_id, numero, cliente, costureira, total_pecas, total_valor
 
 async function abertos(env: Env) {
   const { results: roms } = await env.DB.prepare(
-    `SELECT ${CAMPOS} FROM romaneios_costura WHERE COALESCE(excluido,0)=0 AND pagamento_id IS NULL ORDER BY data_saida, numero`
+    `SELECT ${CAMPOS} FROM romaneios_costura WHERE COALESCE(excluido,0)=0 AND pagamento_id IS NULL AND NOT (pedido_id LIKE 'avulso-def-%' AND total_valor=0) ORDER BY data_saida, numero`
   ).all<Rom>();
   const { results: descs } = await env.DB.prepare(
     "SELECT id, pessoa, descricao, valor, data FROM descontos WHERE excluido=0 AND tipo='costura' AND pagamento_id IS NULL ORDER BY data"
