@@ -326,7 +326,13 @@ export async function gerarPdfParte(
     // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
     const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
-    if (b.comp) T(b.comp, tx, y + 17, 8.5, bld, REDC);
+    if (b.comp) {
+      // Cabe até o início da cor: se a composição for longa (varias composições), diminui a fonte.
+      const livre = qx - tx - 8;
+      let fs = 8.5;
+      while (fs > 6 && bld.widthOfTextAtSize(b.comp, fs) > livre) fs -= 0.5;
+      T(b.comp, tx, y + 17, fs, bld, REDC);
+    }
     const corKey = (b.cor || "").toUpperCase();
     const foto = fotos.get(corKey);
     if (foto) {
@@ -372,21 +378,8 @@ export async function gerarPdfParte(
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
-      // A composição fica logo depois do NOME do produto (Peseira 100% Acrílico 70X250), não depois do tamanho.
-      // Composições diferentes no mesmo modelo/cor: mostra a de CADA linha (sem valores financeiros).
-      const tipoTxt = (s.tipo || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
-      if (s.comp && tipoTxt && prodTxt.startsWith(tipoTxt)) {
-        const resto = prodTxt.slice(tipoTxt.length).trim();
-        let x = ix + 10;
-        T(tipoTxt, x, ry + 14, 10, bld);
-        x += bld.widthOfTextAtSize(tipoTxt, 10) + 6;
-        T(s.comp, x, ry + 14, 8, bld, REDC);
-        x += bld.widthOfTextAtSize(s.comp, 8) + 6;
-        if (resto) T(resto, x, ry + 14, 10, bld);
-      } else {
-        T(prodTxt, ix + 10, ry + 14, 10, bld);
-        if (s.comp) T(s.comp, ix + 10 + bld.widthOfTextAtSize(prodTxt, 10) + 8, ry + 14, 8, bld, REDC);
-      }
+      // A composição NÃO vai na linha: fica no cabeçalho do modelo, ao lado da Ref (decisão do André).
+      T(prodTxt, ix + 10, ry + 14, 10, bld);
       RB(qpx, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Quantidade pedida
       T(`${s.qtd} ${s.qtd === 1 ? "peça" : "peças"}`, qpx + 18, ry + 14, 10, bld, QBLUE);
       RB(cEnv - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2);  // ☐ Enviado
