@@ -9,6 +9,7 @@ import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
 import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
+import { normTam } from "../servicos-costura";
 
 // Cabeçalhos pra gravar/apagar o cookie de sessão da equipe (HttpOnly; só pra <img>/download).
 
@@ -644,15 +645,27 @@ costura.get("/produtos", async (c) => {
       WHERE b.ref NOT LIKE 'KT%' AND (?2 = '' OR b.ref = ?2)
         AND (b.ref LIKE ?1 OR COALESCE(b.nome,'') LIKE ?1 OR COALESCE(prod.item,'') LIKE ?1)
         ${soProducao ? "AND prod.ref IS NOT NULL" : ""}
-        ${filtro === "com" ? "AND b.ref IN (SELECT ref FROM costura_produto)" : filtro === "sem" ? "AND b.ref NOT IN (SELECT ref FROM costura_produto) AND b.ref NOT IN (SELECT ref FROM costura_isento)" : filtro === "isento" ? "AND b.ref IN (SELECT ref FROM costura_isento)" : ""}
+        ${filtro === "com" ? "AND (b.ref IN (SELECT ref FROM costura_produto) OR b.ref IN (SELECT ref FROM costura_produto_tamanho))" : filtro === "sem" ? "AND b.ref NOT IN (SELECT ref FROM costura_produto) AND b.ref NOT IN (SELECT ref FROM costura_produto_tamanho) AND b.ref NOT IN (SELECT ref FROM costura_isento)" : filtro === "isento" ? "AND b.ref IN (SELECT ref FROM costura_isento)" : ""}
       ORDER BY prod.ref IS NULL, b.ref LIMIT 300`
   ).bind(busca, ref).all<{ ref: string; nome: string | null; item: string | null; tamanho: string | null; clientes: string | null; pedidos: string | null }>();
   const refs = (results || []).map((p) => p.ref);
   const { results: v } = await c.env.DB.prepare("SELECT ref, servico, valor FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string; servico: string; valor: number | null }>();
   const { results: is } = await c.env.DB.prepare("SELECT ref FROM costura_isento WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string }>();
   const isentos = new Set((is || []).map((x) => x.ref));
+  const { results: vt } = await c.env.DB.prepare("SELECT ref, tamanho, servico, valor FROM costura_produto_tamanho WHERE ref IN (SELECT value FROM json_each(?)) ORDER BY tamanho, servico").bind(JSON.stringify(refs)).all<{ ref: string; tamanho: string; servico: string; valor: number | null }>();
+  const { results: et } = await c.env.DB.prepare("SELECT UPPER(TRIM(ref)) AS ref, tamanhos FROM erp_produtos WHERE UPPER(TRIM(ref)) IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string; tamanhos: string | null }>();
+  const { results: ip } = await c.env.DB.prepare("SELECT DISTINCT UPPER(TRIM(ref)) AS ref, tamanho FROM pedido_itens WHERE TRIM(COALESCE(tamanho,''))<>'' AND UPPER(TRIM(ref)) IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs)).all<{ ref: string; tamanho: string }>();
+  const medidas = (ref: string) => {
+    const out = new Set<string>();
+    for (const x of (ip || []).filter((x) => x.ref === ref)) out.add(normTam(x.tamanho));
+    for (const e of (et || []).filter((x) => x.ref === ref)) { try { for (const t of JSON.parse(e.tamanhos || "[]")) if (t?.medida) out.add(normTam(t.medida)); } catch { /* ignora */ } }
+    for (const x of (vt || []).filter((x) => x.ref === ref)) out.add(x.tamanho);
+    return [...out];
+  };
   return c.json((results || []).map((p) => ({
     isento: isentos.has(p.ref),
+    tamanhos: medidas(p.ref),
+    porTamanho: (vt || []).filter((x) => x.ref === p.ref).map((x) => ({ tamanho: x.tamanho, nome: x.servico, valor: x.valor })),
     ref: p.ref, nome: p.nome, tipo: tipoDe(p.item || p.nome || "", p.tamanho) || null, clientes: p.clientes, pedidos: p.pedidos,
     servicos: (v || []).filter((x) => x.ref === p.ref).map((x) => ({ nome: x.servico, valor: x.valor })),
   })));
@@ -661,12 +674,26 @@ costura.get("/produtos", async (c) => {
 // Vínculos de UMA ou VÁRIAS referências. modo: substituir (padrão) | acrescentar (também altera o valor) | remover | isentar (sem serviço remunerado).
 costura.post("/produtos", async (c) => {
   const g = await exigirAlgumaPagina(c, ["romaneios", "cadastros", "produtos"]); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ refs?: string[]; modo?: string; servicos?: { nome?: string; valor?: number | string | null }[] }>().catch(() => ({}) as Record<string, never>);
+  const b = await c.req.json<{ refs?: string[]; modo?: string; tamanho?: string; servicos?: { nome?: string; valor?: number | string | null }[] }>().catch(() => ({}) as Record<string, never>);
   const refs = [...new Set((b.refs || []).map((r) => String(r).trim().toUpperCase()).filter(Boolean))];
   if (!refs.length) return c.json({ error: "sem_produto", msg: "Escolha pelo menos um produto." }, 400);
   const servicos = (b.servicos || []).filter((s) => String(s.nome || "").trim());
   const modo = b.modo === "acrescentar" || b.modo === "remover" || b.modo === "isentar" ? b.modo : "substituir";
   const nomes = JSON.stringify(servicos.map((s) => String(s.nome).trim()));
+  const tam = normTam(b.tamanho);
+  if (tam) {
+    // vínculo só deste tamanho: vale no lugar do geral da referência, só para esse tamanho
+    if (modo === "isentar") return c.json({ error: "tamanho_isento", msg: "\"Sem serviço remunerado\" vale para a referência toda, não para um tamanho." }, 400);
+    const st = [modo === "substituir" || (modo === "remover" && !servicos.length)
+      ? c.env.DB.prepare("DELETE FROM costura_produto_tamanho WHERE tamanho=? AND ref IN (SELECT value FROM json_each(?))").bind(tam, JSON.stringify(refs))
+      : c.env.DB.prepare("DELETE FROM costura_produto_tamanho WHERE tamanho=? AND ref IN (SELECT value FROM json_each(?)) AND servico IN (SELECT value FROM json_each(?))").bind(tam, JSON.stringify(refs), nomes)];
+    if (modo === "substituir" || modo === "acrescentar") for (const ref of refs) for (const s of servicos) {
+      const valor = s.valor === null || s.valor === undefined || s.valor === "" ? null : Math.max(0, Number(s.valor) || 0);
+      st.push(c.env.DB.prepare("INSERT INTO costura_produto_tamanho (ref, tamanho, servico, valor, atualizado_por) SELECT ?, ?, nome, ?, ? FROM costura WHERE nome = ?").bind(ref, tam, valor, g.u.nome, String(s.nome).trim()));
+    }
+    await c.env.DB.batch(st);
+    return c.json({ ok: true, produtos: refs.length, tamanho: tam });
+  }
   // remover sem serviço escolhido = tira todos
   const stmts = [modo === "substituir" || modo === "isentar" || (modo === "remover" && !servicos.length)
     ? c.env.DB.prepare("DELETE FROM costura_produto WHERE ref IN (SELECT value FROM json_each(?))").bind(JSON.stringify(refs))
@@ -708,6 +735,7 @@ costura.delete("/:nome", async (c) => {
   const nome = decodeURIComponent(c.req.param("nome"));
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM costura_produto WHERE servico = ?").bind(nome),
+    c.env.DB.prepare("DELETE FROM costura_produto_tamanho WHERE servico = ?").bind(nome),
     c.env.DB.prepare("DELETE FROM costura WHERE nome = ?").bind(nome),
   ]);
   return c.json({ ok: true });

@@ -279,8 +279,8 @@ export interface Costura {
   cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; substitui?: string | null; produtos?: number;
 }
 export type Pendencia = { ref: string; nome: string; tamanhos: string[]; qtd: number; motivo: string };
-export type ProdutoServicos = { isento?: boolean; tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
-export type CorrecaoDados = { numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
+export type ProdutoServicos = { tamanhos?: string[]; porTamanho?: { tamanho: string; nome: string; valor: number | null }[]; isento?: boolean; tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
+export type CorrecaoDados = { produtos?: { ref: string; produto: string; tamanho: string; qtd: number }[]; numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
 
 // Setor + contagens/nomes (tela de Acessos). `usuarios` = do setor (setor principal).
 export interface SetorRow {
@@ -2098,9 +2098,10 @@ export const api = {
     jsonPost(`/api/prestadores/${encodeURIComponent(id)}/ativar`, { ativo }).then((r) => j<{ ok: boolean; ativo: boolean }>(r)),
   clientesServico: () => fetch("/api/costura/clientes").then((r) => j<{ id: string; nome: string; cnpj: string | null }[]>(r)),
   produtosServicos: (f: { busca?: string; ref?: string; filtro?: string; producao?: boolean }) => fetch(`/api/costura/produtos?${new URLSearchParams({ busca: f.busca || "", ref: f.ref || "", filtro: f.filtro || "todos", producao: f.producao ? "1" : "0" })}`).then((r) => j<ProdutoServicos[]>(r)),
-  salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[], modo: "substituir" | "acrescentar" | "remover" | "isentar" = "substituir") => jsonPost("/api/costura/produtos", { refs, servicos, modo }).then((r) => j<{ ok: boolean }>(r)),
+  salvarProdutosServicos: (refs: string[], servicos: { nome: string; valor: number | null }[], modo: "substituir" | "acrescentar" | "remover" | "isentar" = "substituir", tamanho = "") => jsonPost("/api/costura/produtos", { refs, servicos, modo, tamanho }).then((r) => j<{ ok: boolean }>(r)),
   calcularRomaneio: (id: string, itens: { parte: string; chave: string; qtd: number }[]) => jsonPost(`/api/romaneios/${id}/calcular`, { itens }).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; pendencias: Pendencia[] }>(r)),
   correcaoRomaneio: (id: string) => fetch(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`).then((r) => j<CorrecaoDados>(r)),
+  recalcularRomaneio: (id: string) => fetch(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/recalcular`).then((r) => j<{ servicos: { nome: string; qtd: number; valorUnit: number; total: number }[]; totalValor: number; pendencias: Pendencia[]; original: number; diferenca: number }>(r)),
   corrigirRomaneio: (id: string, b: { linhas: { nome: string; qtd: number; valorUnit: number }[]; motivo: string; total_anterior: number }) => movimentar(`/api/romaneios/emitido/costura/${encodeURIComponent(id)}/servicos`, b).then((r) => j<{ ok: boolean }>(r)),
   listarCostura: () => fetch("/api/costura").then((r) => j<Costura[]>(r)),
   salvarCostura: (cst: Costura) =>
