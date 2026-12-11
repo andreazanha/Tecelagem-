@@ -32,7 +32,7 @@ import { SITE_LOJA_HTML } from "../siteLoja";
 export const LOJA_BUILD = (() => { let h = 2166136261; for (let i = 0; i < SITE_LOJA_HTML.length; i++) { h ^= SITE_LOJA_HTML.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + "-" + SITE_LOJA_HTML.length.toString(36); })();
 import { vitrineDaLoja } from "../loja-vitrine";
 import { modeloDe as modeloDoRef } from "../produto-visibilidade";
-import { codigosEscondidos, pessoaDe, type Visao, type Pessoa } from "../autorizacao";
+import { codigosEscondidos, pessoaDe, regraNovaLigada, type Visao, type Pessoa } from "../autorizacao";
 import { travaForaDeLinha } from "../producao-especial";
 import { refsSoEstoque, refsForaDeLinha, saldoForaDeLinha } from "../catalogo-regras";
 import { carregarSituacao, nomesCategorias, chaveModelo } from "../catalogo-regras";
@@ -4162,11 +4162,14 @@ export async function dadosExclusivosLoja(env: Env, visao: Visao | Pessoa = "equ
   return { produtos: extras, banco_cores: cheio.banco_cores, banco_tamanhos: cheio.banco_tamanhos, kit_pecas: cheio.kit_pecas };
 }
 
-export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
+export async function construirLojaHtml(env: Env, repPortal = false, interno = false, viaInterna?: string): Promise<string> {
   let dados: { produtos: unknown[]; kit_pecas?: unknown; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
     // Área do representante (vendas.): a lista nasce com o público "Representante" (escondidos só dele). Sem a regra nova ligada isso não muda nada.
-    const doc = await gerarDocSite(env, repPortal && !interno ? { visao: "publico", alvo: "representante" } : interno);
+    // Catálogo Interno da equipe SEM acesso integral: com a regra nova ligada a lista também respeita o que foi escondido do Interno.
+    // Desligada, a lista é a de sempre (equipe completa).
+    const comum = interno && viaInterna === "equipe_comum" && (await regraNovaLigada(env));
+    const doc = await gerarDocSite(env, comum ? { visao: "equipe_comum", alvo: "interno" } : repPortal && !interno ? { visao: "publico", alvo: "representante" } : interno);
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];

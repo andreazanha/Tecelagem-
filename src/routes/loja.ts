@@ -329,7 +329,7 @@ export async function abrirSimulador(env: Env, lancamento: string): Promise<{ ti
 }
 
 // Troca o link de uso único pela sessão do vendedor interno (usado por GET /catalogo-interno em index.ts).
-export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
+export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<{ token: string; rep: { id: string; nome: string }; quem: string; via?: string | null } | null> {
   const t = String(lancamento || "").trim();
   if (!/^[a-f0-9]{40,80}$/.test(t)) return null;
   const r = await env.DB.prepare("SELECT ref, nome, via FROM loja_sessoes WHERE token=? AND tipo='lancamento' AND expira_em > datetime('now')").bind(t).first<{ ref: string; nome: string | null; via: string | null }>().catch(() => null);
@@ -340,17 +340,17 @@ export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<
   const token = await criarSessaoLoja(env, "rep", rep.id, rep.nome);
   // sessão da equipe vale só 12 horas (a do representante normal vale 30 dias)
   await env.DB.prepare("UPDATE loja_sessoes SET expira_em = datetime('now','+12 hours'), via = ? WHERE token=?").bind(r.via, token).run().catch(() => {});
-  return { token, rep, quem: String(r.nome || "") };
+  return { token, rep, quem: String(r.nome || ""), via: r.via };
 }
 
 // Catálogo Interno: se a página for RECARREGADA (F5, o app reabre, o portal se recarrega) o link de uso único já foi gasto;
 // nesse caso vale a sessão do vendedor interno que ainda está ativa (cookie, 12 h) — sem pedir link novo.
-export async function sessaoInternaAtual(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
+export async function sessaoInternaAtual(c: { req: { header: (n: string) => string | undefined }; env: Env }): Promise<{ token: string; rep: { id: string; nome: string }; quem: string; via?: string | null } | null> {
   const token = lerCookie(c.req.header("cookie"), COOKIE_INTERNO);
   if (!token) return null;
-  const rep = await c.env.DB.prepare("SELECT r.id, r.nome FROM loja_sessoes s JOIN representantes r ON r.id=s.ref WHERE s.token=? AND s.tipo='rep' AND s.expira_em > datetime('now') AND COALESCE(r.interno,0)=1 AND COALESCE(r.ativo,1)=1")
-    .bind(token).first<{ id: string; nome: string }>().catch(() => null);
-  return rep ? { token, rep, quem: "" } : null;
+  const rep = await c.env.DB.prepare("SELECT r.id, r.nome, s.via AS via FROM loja_sessoes s JOIN representantes r ON r.id=s.ref WHERE s.token=? AND s.tipo='rep' AND s.expira_em > datetime('now') AND COALESCE(r.interno,0)=1 AND COALESCE(r.ativo,1)=1")
+    .bind(token).first<{ id: string; nome: string; via: string | null }>().catch(() => null);
+  return rep ? { token, rep: { id: rep.id, nome: rep.nome }, quem: "", via: rep.via } : null;
 }
 
 async function apagarSessaoLoja(env: Env, c: { req: { header: (n: string) => string | undefined } }): Promise<void> {
