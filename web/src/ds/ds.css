@@ -1177,7 +1177,8 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .srv-tab tbody tr{ cursor:pointer; } .srv-tab input[type=checkbox]{ width:auto; }
 .srv-tab th{ position:sticky; top:0; z-index:1; } .srv-tab th:first-child{ width:34px; } .srv-tab th:nth-child(2){ width:100px; } .srv-tab th:nth-child(4){ width:90px; }
 .srv-tag{ display:inline-block; margin:0 6px 2px 0; padding:1px 6px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); font-size:12px; white-space:nowrap; }
-.srv-vinc .srv-botoes{ margin-top:8px; flex-wrap:wrap; }
+.srv-vinc .srv-botoes{ margin-top:8px; flex-wrap:wrap; gap:6px; }
+.srv-vinc .srv-botoes .ds-btn{ padding-left:8px; padding-right:8px; font-size:12px; }
 .ds-pw.srv-janela{ width:640px; } .srv-resumo{ font-size:13px; margin:10px 0; }
 /* Aviso em linha (atenção antes de confirmar) e situação "fora de linha" */
 .ds-alerta{border:1px solid var(--ds-line);border-left:3px solid var(--ds-orange);background:var(--ds-orange-soft);color:var(--ds-ink);padding:9px 12px;border-radius:4px;font-size:12.5px;margin-bottom:12px}
