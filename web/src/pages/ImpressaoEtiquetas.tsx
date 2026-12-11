@@ -181,7 +181,7 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     }
     if (e.kit) {
       return `${cu}<div class="mod">${e.modelo}</div>
-        <div class="lin${e.kit ? " tam" : ""}"><b>${e.tamanho || "—"}</b>${compTerm}</div>
+        <div class="lin"><b>${e.tamanho || "—"}</b>${compTerm}</div>
         <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
         ${e.cliente ? `<div class="cli">${e.cliente}</div>` : ""}
         ${bc}`;
@@ -582,7 +582,7 @@ export function ImpressaoEtiquetas() {
     .lin{font-size:${cfg.fonte}pt;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .lin.tam{white-space:normal;line-height:1.15;flex:none}
     .lin.tam~.bc{flex:1 1 0;min-height:6mm;display:flex;align-items:flex-end} .lin.tam~.bc svg{height:100%;max-height:10.5mm}
-    .topo{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;white-space:nowrap} .topo .mod{min-width:0} .ref{flex:none;font-size:${cfg.fonte}pt;font-weight:700}
+    .topo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:2mm;white-space:nowrap} .topo .mod{min-width:0;white-space:normal} .ref{flex:none;margin-left:auto;font-size:${cfg.fonte}pt;font-weight:700}
     .lin b{color:#111}
     .lin .comp{color:#555;font-weight:400}
     .cli{margin-top:1mm;font-size:${(cfg.fonte * 0.95).toFixed(1)}pt;font-weight:700;color:#111;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -816,7 +816,7 @@ export function ImpressaoEtiquetas() {
                 {!(verBarra && e.codigo) && <>
                 <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
                 {e.kit
-                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, whiteSpace: "normal" }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
+                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, ...(e.caixa ? { whiteSpace: "normal" as const } : {}) }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
                 <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
                 {e.cliente && !e.caixa ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
