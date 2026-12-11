@@ -287,7 +287,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     if (estavaAberto || dc._itens || prodCache[k]) return;
     setProdCache((p) => ({ ...p, [k]: "loading" }));
     Promise.all(((c as CardJunto).juntas || [c]).map((x) => api.detalheProducao(x.pedido_id, x.parte))).then((ds) => {
-      const flat: ItemDemo[] = ds.flatMap((d) => d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+      const flat: ItemDemo[] = ds.flatMap((d) => d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
       setProdCache((p) => ({ ...p, [k]: flat }));
     }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
@@ -529,7 +529,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
       .then((ds) => {
         if (!vivo) return;
         const flat: ItemDemo[] = ds.flatMap((d, i) => (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, espera: !!s.em_espera || (mista && partes[i].status !== "pronto"), chave: s.chave }))));
+          (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, espera: !!s.em_espera || (mista && partes[i].status !== "pronto"), chave: s.chave }))));
         const d = ds[0];
         setItensReais(flat);
         setLocData(ds.length === 1 && (d.localizacoes && d.localizacoes.length)

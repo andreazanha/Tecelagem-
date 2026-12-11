@@ -279,7 +279,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                     return (
                       <tr key={k} className={"ds-click" + (on ? " ds-sel" : "")} aria-selected={on} onClick={() => alternar(k)}>
                         <td className="ck"><input type="checkbox" checked={on} onChange={() => alternar(k)} onClick={(e) => e.stopPropagation()} aria-label={"Selecionar " + l.nome} /></td>
-                        <td><span className="b">{l.tipo} {l.modelo}</span></td>
+                        <td><span className="b">{l.cod ? l.cod + " | " : ""}{l.rot || l.tipo} {l.modelo}{l.conferir ? " (conferir)" : ""}</span></td>
                         <td>{l.cor}</td>
                         <td>{l.tamanho}</td>
                         {duasPartes && <td>{nomeParte(l.parte)}</td>}

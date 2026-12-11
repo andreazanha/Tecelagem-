@@ -10,6 +10,7 @@
 
 import { formatarComposicao } from "./composicao";
 import { valorDoTassel, type TabelaTassel } from "./tassel";
+import { classe, codigoVisivel, tipoDaPeca } from "./identificacao";
 
 export interface ItemBase {
   produto: string;
@@ -29,7 +30,10 @@ export interface Bloco {
   comp: string;
   cor: string;
   // cada linha traz o TIPO junto do tamanho (ex.: "Almofada 55X35", "Peseira 70X250")
-  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string; tassel?: boolean }[];
+  // tipo/tamanho identificam a LINHA (marcações, envios e romaneios usam): não mudar.
+  // O que se MOSTRA pela regra única vai à parte: rot (tipo pelo código), cod (códigos reais da linha) e conferir.
+  sizes: { tipo: string; tamanho: string; qtd: number; valorUnit?: number; comp?: string; tassel?: boolean; rot?: string; cod?: string; conferir?: string }[];
+  rotRef?: string; // referência mostrada quando a do bloco é um código pai de kit
   total: number;
   valorTotal?: number; // soma de qtd × valor_unit das linhas (espelho do cliente)
   // Combinação de cores casada (nome do pedido = nome da combinação): as guias de fio GFx → cor.
@@ -283,10 +287,10 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     // Mostra só o número do modelo (1106), igual aos modelos cadastrados e ao PDF (codigoBase).
     const refBruto = (it.ref || "").trim();
     const refBase = info?.codigo || refBruto.replace(/^(\d+)[A-Za-z]$/, "$1");
-    const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED)/);
+    const mKtEd = String(it.ref || "").toUpperCase().match(/^(KT|ED|PE(?=\d))/);
     // KIT: mostra o CÓDIGO REAL vendido (KT1078, MA1078-2, ED1058-P…), como no Syntech — não só o número do modelo.
     const codigoReal = kit && /^[A-Za-z]{2}d/.test(refBruto) ? refBruto.toUpperCase() : "";
-    const ref = codigoReal || (kit && mKtEd && !/^(KT|ED)/i.test(refBase) ? mKtEd[1] + refBase : refBase);
+    const ref = codigoReal || (kit && mKtEd && !/^(KT|ED|PE\d)/i.test(refBase) ? mKtEd[1] + refBase : refBase);
     const cor = (it.cor_grade || "").trim();
     // COMPOSIÇÃO do fio: do cadastro do produto no Syntech (por código). 'DIVERSOS'/vazio → "A definir" (nunca suposição).
     const rawSyn = cat.composPorRef?.get(String(it.ref || "").trim().toUpperCase());
@@ -300,20 +304,31 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       sizeIdx.set(key, new Map());
       ordem.push(key);
     }
+    // identificação exibida (regra única): não entra na identificação da linha
+    const cod = codigoVisivel(it.ref);
+    const id = kit ? null : tipoDaPeca(it.ref, it.produto);
     const tamanho = kit
       ? composicaoKit(it.produto, (it.tamanho || "").trim(), String(it.ref || ""))
       : medidaDaFicha(it.tamanho, it.produto);
     const sk = `${tipo}|${tamanho}|${tassel}`;
     const idxMap = sizeIdx.get(key)!;
     const valor = Number(it.valor_unit) || 0;
+    const exibe = (z: Bloco["sizes"][number]) => {
+      if (cod && !(z.cod || "").split(" · ").includes(cod)) z.cod = z.cod ? z.cod + " · " + cod : cod;
+      if (id?.tipo && id.tipo !== z.tipo) z.rot = id.tipo;
+      if (id?.aviso && (id.tipo || cod)) z.conferir = id.aviso;
+    };
     // Consolida: mesmo tipo+medida soma a quantidade (junta pedidos repetidos numa OP).
     if (idxMap.has(sk)) {
       const sz = b.sizes[idxMap.get(sk)!];
       sz.qtd += it.qtd;
+      exibe(sz);
       if (!sz.valorUnit && valor) sz.valorUnit = valor;
     } else {
       idxMap.set(sk, b.sizes.length);
-      b.sizes.push({ tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem, ...(tassel ? { tassel } : {}) });
+      const nova: Bloco["sizes"][number] = { tipo, tamanho, qtd: it.qtd, valorUnit: valor, comp: cItem, ...(tassel ? { tassel } : {}) };
+      exibe(nova);
+      b.sizes.push(nova);
     }
     b.total += it.qtd;
     b.valorTotal = (b.valorTotal || 0) + it.qtd * valor;
@@ -323,6 +338,8 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
     const cs = new Set(b.sizes.map((s) => s.comp || ""));
     if (cs.size > 1) b.comp = ""; else for (const s of b.sizes) delete s.comp;
   }
+  // código pai de kit nunca é mostrado: o bloco exibe só o número do modelo
+  for (const b of map.values()) if (classe(b.ref) === "kit_pai") b.rotRef = b.ref.match(/\d{3,5}/)?.[0] || "—";
   // dentro do bloco: ordena as linhas por tipo e depois por tamanho
   for (const b of map.values()) {
     b.sizes.sort((a, c) => a.tipo.localeCompare(c.tipo, "pt") || a.tamanho.localeCompare(c.tamanho, "pt"));
@@ -345,7 +362,13 @@ export function juntarCapaAlmofadaBlocos(blocos: Bloco[]): Bloco[] {
       const sk = `${s.tipo === "Capa" ? "Almofada" : s.tipo}|${s.tamanho}|${!!s.tassel}`;
       if (idx.has(sk)) {
         const z = sizes[idx.get(sk)!];
-        if (z.tipo !== s.tipo) z.tipo = "Almofada";
+        if (z.tipo !== s.tipo) { z.tipo = "Almofada"; z.rot = undefined; }
+        // linha com códigos diferentes (capa + almofada): cada código leva a sua quantidade
+        if (z.cod && s.cod && z.cod !== s.cod) {
+          const marca = (c: string, n: number) => (c.includes("×") ? c : `${c} ×${n}`);
+          z.cod = `${marca(z.cod, z.qtd)} · ${marca(s.cod, s.qtd)}`;
+        } else z.cod = z.cod || s.cod;
+        z.conferir = z.conferir || s.conferir;
         const tot = (z.valorUnit || 0) * z.qtd + (s.valorUnit || 0) * s.qtd;
         z.qtd += s.qtd;
         if (tot > 0) z.valorUnit = Math.round((tot / z.qtd) * 100) / 100;

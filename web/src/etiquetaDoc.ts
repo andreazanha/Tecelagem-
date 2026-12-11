@@ -3,6 +3,7 @@
 // (a impressão é o mesmo HTML da prévia, só que sem zoom) e sem nenhum redimensionamento automático.
 import { cnpjBonito, GRUPOS_ORDEM, svgSimbolo, type ModeloComp } from "./etiquetaComposicao";
 import { svgBarcode } from "./barcode";
+import { codigoVisivel } from "../../src/identificacao";
 import qrcode from "qrcode-generator";
 
 export type Fonte = "condensada" | "normal" | "serifa";
@@ -44,7 +45,7 @@ export function valorCampo(c: string, e: DadosDoc, x: CtxDoc): string {
     case "composicao": return (e.composicao || "").trim();
     case "tamanho": return (e.tamanho || "").trim();
     case "produto": return (e.modelo || "").trim();
-    case "ref": return (e.ref || "").trim();
+    case "ref": return codigoVisivel(e.ref || "");
     case "cor": return (e.cor || "").trim();
     case "razao": return (x.fornecedor.razao || "").trim();
     case "cnpj": return cnpjBonito(x.fornecedor.cnpj || "");

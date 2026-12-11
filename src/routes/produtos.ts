@@ -8,6 +8,9 @@ import { enviarPush } from "../push-send";
 import { colsBulk } from "./materiais";
 import { enviarWhatsapp } from "./atendimento";
 import { exigirFuncao, exigirAlgumaPagina } from "../permissoes";
+import { usuarioLogado } from "../sessao";
+import { refsForaDeLinha } from "../catalogo-regras";
+import { travaForaDeLinha } from "../producao-especial";
 
 // Lembrete recorrente (chamado pelo cron): enquanto houver reposição PENDENTE,
 // reenvia o push. A mesma tag substitui o aviso anterior (não empilha).
@@ -101,6 +104,7 @@ export async function verificarReposicao(
   if (!p || !p.ativo) return null;
   const min = Number(p.estoque_min) || 0, est = Number(p.estoque) || 0, base = Number(p.reposicao_qtd) || 0;
   if (min <= 0 || base <= 0 || est > min) return null; // não precisa repor
+  if (p.ref && (await refsForaDeLinha(env)).includes(p.ref.toLowerCase())) return null; // fora de linha não repõe sozinho
   const qtd = qtdRepor(min, base, est);
 
   const ja = await env.DB.prepare(
@@ -353,7 +357,11 @@ async function aprovarReposicao(c: Context<{ Bindings: Env }>) {
   const a = await c.env.DB.prepare("SELECT * FROM reposicao_alertas WHERE id = ?").bind(alertaId).first<Record<string, unknown>>();
   if (!a) return c.json({ error: "alerta não encontrado" }, 404);
   if (a.status !== "pendente") return c.json({ error: "esta reposição já foi resolvida" }, 409);
-  const p = await c.env.DB.prepare("SELECT nome FROM produtos WHERE id = ?").bind(a.produto_id as string).first<{ nome: string }>();
+  const p = await c.env.DB.prepare("SELECT nome, ref FROM produtos WHERE id = ?").bind(a.produto_id as string).first<{ nome: string; ref: string | null }>();
+  // alerta antigo de um modelo que saiu de linha: só com autorização de produção especial
+  const autor = await usuarioLogado(c.env, c);
+  const especial = await travaForaDeLinha(c.env, { id: autor?.id || "", nome: autor?.nome }, [p?.ref || ""], (b as { autorizar_producao_especial?: boolean }).autorizar_producao_especial === true);
+  if ("recusa" in especial) return c.json(especial.recusa, 409);
   let pedidoId = a.pedido_id as string | null;
   let numero = "";
   const qtd = Math.max(0, Math.trunc(Number(a.qtd_sugerida) || 0));
@@ -363,7 +371,7 @@ async function aprovarReposicao(c: Context<{ Bindings: Env }>) {
     const ped = await c.env.DB.prepare("SELECT numero_erp FROM pedidos WHERE id = ?").bind(pedidoId).first<{ numero_erp: string | null }>();
     numero = ped?.numero_erp || "REP-" + pedidoId.slice(0, 6).toUpperCase();
     await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE pedidos SET status = 'novo', bloqueado = 1, observacao = 'Reposição automática de estoque' WHERE id = ?").bind(pedidoId),
+      c.env.DB.prepare("UPDATE pedidos SET status = 'novo', bloqueado = 1, observacao = ? WHERE id = ?").bind(["Reposição automática de estoque", especial.nota].filter(Boolean).join(" "), pedidoId),
       c.env.DB.prepare("UPDATE reposicao_alertas SET status = 'gerado', resolvido_em = datetime('now') WHERE id = ?").bind(alertaId),
     ]);
   } else {
@@ -375,8 +383,8 @@ async function aprovarReposicao(c: Context<{ Bindings: Env }>) {
     await c.env.DB.batch([
       c.env.DB.prepare(
         `INSERT INTO pedidos (id, numero_erp, cliente_nome, tipo, reposicao, data_pedido, observacao, status, bloqueado)
-         VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), 'Reposição automática de estoque', 'novo', 1)`
-      ).bind(pedidoId, numero),
+         VALUES (?, ?, 'REPOSIÇÃO INTERNA', 'auto', 1, date('now'), ?, 'novo', 1)`
+      ).bind(pedidoId, numero, ["Reposição automática de estoque", especial.nota].filter(Boolean).join(" ")),
       c.env.DB.prepare(
         `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, qtd, parte, kit, valor_unit)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'kit', 1, 0)`

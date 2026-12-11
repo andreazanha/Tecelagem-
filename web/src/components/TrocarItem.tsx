@@ -1,5 +1,6 @@
 // TROCAR ITEM — painel na janela do pedido (Separação › Produtos / Itens). Só aparece para quem tem a função "pedido.trocar_item".
 // O servidor faz todas as travas (Syntech, produção em andamento, estoque, duplo clique); aqui é só a tela.
+import { RefProduto } from "./RefProduto";
 import { useEffect, useRef, useState } from "react";
 import { api, type TrocaSituacao, type TrocaHistorico, type TrocaItemLinha, type TrocaOpcao, type TrocaResultado } from "../api";
 import { dialog } from "../ds/dialog";
@@ -70,7 +71,7 @@ export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; n
                 const full = sit?.itens.find((x) => x.id === it.id);
                 return (
                   <tr key={it.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", height: 36 }}>
-                    <td style={{ padding: "6px 10px" }}>{it.ref}</td><td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.produto}</td><td>{it.cor}</td>
+                    <td style={{ padding: "6px 10px" }}><RefProduto valor={it.ref} /></td><td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.produto}</td><td>{it.cor}</td>
                     <td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.tamanho || ""}>{it.tamanho}</td>
                     <td style={{ textAlign: "right" }}>{it.qtd}</td>
                     <td style={{ textAlign: "right", paddingRight: 10 }}>

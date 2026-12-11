@@ -1,3 +1,4 @@
+import { RefProduto } from "../components/RefProduto";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
@@ -83,11 +84,11 @@ function juntarCapaAlmofada(itens: ItemIn[]): ItemProd[] {
 // KT/ED = pronta entrega (separação); demais = produção (tecelagem). Regra do CLAUDE.md §3.2.
 function classificaItens(itens: { ref: string | null; kit?: number | null }[]): { prod: boolean; pe: boolean; both: boolean } {
   let prod = false, pe = false;
-  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (Number(it.kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) pe = true; else prod = true; }
+  for (const it of itens) { const r = String(it.ref || "").toUpperCase().trim(); if (Number(it.kit) === 1 || r.startsWith("KT") || r.startsWith("ED") || /^PE\d/.test(r)) pe = true; else prod = true; }
   return { prod, pe, both: prod && pe };
 }
 // Código de kit do Syntech (MA1076-2, QC…, KC…) = pronta entrega, como o servidor já marca (item.kit=1). KT/ED continua valendo.
-function destinoRef(ref: string | null, kit?: number | boolean | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (Number(kit) === 1 || r.startsWith("KT") || r.startsWith("ED")) ? "pe" : "prod"; }
+function destinoRef(ref: string | null, kit?: number | boolean | null): "pe" | "prod" { const r = String(ref || "").toUpperCase().trim(); return (Number(kit) === 1 || r.startsWith("KT") || r.startsWith("ED") || /^PE\d/.test(r)) ? "pe" : "prod"; }
 // Tamanho como aparece no catálogo (ex.: 50x50 cm). Se vier só o código do Syntech (UN, 2, P…), tira a medida do nome do produto.
 function tamanhoCatalogo(tam: string | null, produto: string | null): string {
   const t = limparEnch(tam);
@@ -334,7 +335,14 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
   useEffect(carregar, [p.id]);
 
   const held = p.status === "aguardando_explosao";
-  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, kit: it.kit })) : [];
+  const itens = det ? det.itens.map((it) => ({ produto: it.produto, ref: it.ref, cor: it.cor, tamanho: it.tamanho, qtd: Number(it.qtd) || 0, kit: it.kit, fora: !!it.fora_de_linha, livre: it.saldo_livre ?? 0 })) : [];
+  // fora de linha que iria para a tecelagem: o PCP precisa ver antes de aprovar
+  const foraNaProducao = itens.filter((it) => it.fora && destinoRef(it.ref, it.kit) !== "pe");
+  const avisoFora = foraNaProducao.length > 0 && (
+    <div className="ds-alerta" role="alert">
+      <b>Produto fora de linha indo para a produção:</b> {foraNaProducao.map((it) => `${it.ref} (pedido ${it.qtd}, saldo livre ${it.livre})`).join("; ")}. Confira antes de aprovar; para decidir depois, use <b>Aceitar (segurar)</b>.
+    </div>
+  );
   const total = itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nPe = (det?.itens || []).filter((it) => destinoRef(it.ref, it.kit) === "pe").reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const nProd = total - nPe;
@@ -384,6 +392,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             carregando ? <div className="ds-muted" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 220 }}>Carregando itens…</div>
               : <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 11, height: 220, color: "var(--ds-muted)" }}><span>Não consegui carregar os itens.</span><button className="ds-btn ds-sm ds-sec" onClick={carregar}><IcoRefresh s={14} />Tentar de novo</button></div>
           ) : passo === "conferencia" ? (<>
+            {avisoFora}
             <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
               <div className="ds-field ds-ro"><label>Cliente</label><input readOnly value={p.cliente_nome} /></div>
               <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
@@ -395,7 +404,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             <table className="ds-itab">
               <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
               <tbody>{itens.map((it, i) => (
-                <tr key={i}><td className="ds-ref">{it.ref || "—"}</td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}</td><td>{it.cor || "—"}</td>
+                <tr key={i}><td className="ds-ref"><RefProduto valor={it.ref} /></td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}{it.fora && <> <span className="ds-badge ds-fora">Fora de linha · saldo {it.livre}</span></>}</td><td>{it.cor || "—"}</td>
                   <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
                   <td>{destinoRef(it.ref, it.kit) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
               ))}</tbody>
@@ -417,6 +426,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
               <DocLinha titulo="Romaneio de tassel" onAbrir={() => setVerTassel(true)} />
             </div>
           </>) : (<>
+            {avisoFora}
             <div className="ds-seclab">Aprovação do pedido</div>
             <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
               <div className="ds-field ds-ro"><label>Pedido</label><input readOnly value={p.numero_erp} /></div>

@@ -1434,12 +1434,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   var CART = carregarCart();
 
   var SECOES = [
-    {key:"pe",     titulo:"Pronta Entrega", sub:"Disponível para envio imediato", test:function(p){return p.pronta_entrega===true;}},
-    {key:"polisoft",titulo:"Linha Polisoft", sub:"", test:function(p){return !p.pronta_entrega&&!p._edicao_limitada&&p.linha==="polisoft";}},
-    {key:"soft",   titulo:"Linha Soft",     sub:"", test:function(p){return !p.pronta_entrega&&!p._edicao_limitada&&p.linha==="soft";}},
-    {key:"natal",  titulo:"Natal",          sub:"Coleção de Natal", test:function(p){return !p.pronta_entrega&&!p._edicao_limitada&&p.linha==="natal";}},
-    {key:"el",     titulo:"Edição Limitada",sub:"Peças exclusivas, em quantidade reduzida", promo:true, test:function(p){return p._edicao_limitada===true;}},
-    {key:"outros", titulo:"Outros",         sub:"", test:function(p){return !p.pronta_entrega&&!p._edicao_limitada&&["polisoft","soft","natal"].indexOf(p.linha)<0;}}
+    // Clássicos e Outlet têm seção própria (vêm marcados em p.colecao); o resto é a coleção atual.
+    {key:"pe",     titulo:"Pronta Entrega", sub:"Disponível para envio imediato", test:function(p){return !p.colecao&&p.pronta_entrega===true;}},
+    {key:"polisoft",titulo:"Linha Polisoft", sub:"", test:function(p){return !p.colecao&&!p.pronta_entrega&&!p._edicao_limitada&&p.linha==="polisoft";}},
+    {key:"soft",   titulo:"Linha Soft",     sub:"", test:function(p){return !p.colecao&&!p.pronta_entrega&&!p._edicao_limitada&&p.linha==="soft";}},
+    {key:"natal",  titulo:"Natal",          sub:"Coleção de Natal", test:function(p){return !p.colecao&&!p.pronta_entrega&&!p._edicao_limitada&&p.linha==="natal";}},
+    {key:"el",     titulo:"Edição Limitada",sub:"Peças exclusivas, em quantidade reduzida", promo:true, test:function(p){return !p.colecao&&p._edicao_limitada===true;}},
+    {key:"outros", titulo:"Outros",         sub:"", test:function(p){return !p.colecao&&!p.pronta_entrega&&!p._edicao_limitada&&["polisoft","soft","natal"].indexOf(p.linha)<0;}},
+    {key:"classico",titulo:"Clássicos",sub:"", colecao:true, test:function(p){return p.colecao==="classico";}},
+    {key:"outlet",  titulo:"Outlet",   sub:"", colecao:true, promo:true, test:function(p){return p.colecao==="outlet";}}
   ];
 
   function brl(v){ v=Number(v)||0; return "R$ "+v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
@@ -1547,10 +1550,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     SECOES.forEach(function(s){
       var ps=lista.filter(s.test); if(!ps.length) return;
       nsec++;
+      if(s.colecao && ps[0].colecao_nome) s.titulo=ps[0].colecao_nome;
       tabs+='<a data-sec="sec-'+s.key+'"'+(s.promo?' class="promo"':'')+'>'+esc(s.titulo)+'</a>';
       chips+='<button type="button" data-sec="sec-'+s.key+'">'+catSvg(s.key)+'<span>'+esc(s.titulo)+'</span></button>';
       var inner;
-      if(s.key==="el"){
+      if(s.colecao){
+        // dentro de Clássicos / Outlet: pronta entrega separada do sob encomenda
+        var grupos2=[["Pronta entrega",ps.filter(function(p){return p.pronta_entrega||temLimiteEstoque(p);})],["Sob encomenda",ps.filter(function(p){return !(p.pronta_entrega||temLimiteEstoque(p));})]];
+        inner=grupos2.filter(function(x){return x[1].length;}).map(function(x){ return '<h3 class="el-sub" style="font-size:15px;font-weight:700;color:var(--t-texto2);letter-spacing:.3px;margin:20px 2px 10px">'+x[0]+'</h3><div class="grade">'+x[1].map(cardProd).join("")+'</div>'; }).join("");
+      } else if(s.key==="el"){
         // Edição Limitada: sub-dividida por categoria (Kits / Peseiras e Mantas / Almofadas)
         var ELORD=["Kits","Peseiras e Mantas","Almofadas"];
         var by={}; ps.forEach(function(p){ var k=elCategoria(p); (by[k]=by[k]||[]).push(p); });
@@ -1816,9 +1824,11 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // ESTOQUE LIMITADO = SÓ por CÓDIGO: KT (kit) ou ED (edição limitada). Qualquer outro produto é
   // SOB ENCOMENDA (ilimitado): NÃO checa, NÃO reserva, NÃO bloqueia por estoque. NÃO usar
   // pronta_entrega (que vem do NOME do grupo do Syntech) pra decidir limite. Ver CLAUDE.md §3.2.
+  // Linha FORA DE LINHA (marcada pelo servidor): só vende o saldo, mesmo sendo um produto que seria sob encomenda.
+  function soEst(p,cod){ return (p&&p.grupos||[]).some(function(g){return (g.linhas||[]).some(function(l){return l.cod===cod && l.so_estoque;});}); }
   function temLimiteEstoque(p){ return !!(p && (p._kit || p._edicao_limitada || p._estoque_limitado)); }
   // Item do CARRINHO é limitado (KT/ED)? usa a marca gravada no add; fallback pelo prefixo do cód.
-  function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED)/i.test(String(it.cod||"")))); }
+  function cartLimitado(it){ return !!(it && (it.lim===true || /^(KT|ED|PE\d)/i.test(String(it.cod||"")))); }
   // só filtra se for KT/ED E houver dados de estoque (senão não esconde nada)
   function filtraEstoque(p){ if(!temLimiteEstoque(p)) return false; var has=false; (p.grupos||[]).forEach(function(g){(g.linhas||[]).forEach(function(l){ if(EST[l.cod]) has=true; });}); return has; }
   // a cor tem estoque em ALGUM tamanho?
@@ -1828,13 +1838,20 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   // texto de estoque por linha, no estilo do catálogo: "7 em estoque" / "últimas 2 unidades".
   function estTxtLinha(cod,idt){
     // SÓ KT/ED consultam estoque; produto sob encomenda não mostra estoque nenhum.
-    if(!temLimiteEstoque(sel.prod)) return "";
+    if(!temLimiteEstoque(sel.prod) && !soEst(sel.prod,cod)) return "";
     if(CONSULTA_COD) return "";   // consulta: só "tem / não tem", nunca quantidade
     var s=estSaldo(cod,idt); if(s==null) return "";
     if(s<=0){ var noCart=(typeof CART!=="undefined")&&CART.some(function(it){ return it.cod===cod&&(Number(it.qtd)||0)>0; }); if(noCart) return '<div class="estx low">no seu carrinho</div>'; return '<div class="estx off">estoque esgotado</div>'; }
     if(s<=3) return '<div class="estx low">'+(s===1?'última unidade':'últimas '+s+' unidades')+'</div>';
     return '<div class="estx">'+s+' em estoque</div>';
   }
+  // regra única de identificação: código pai de kit é só controle interno, nunca aparece
+  var KITP = D.kit_pecas||{};
+  // Código individual das peças de um kit ("KT1088-P · KT1088-A ×2"); "" quando não é kit com composição.
+  function pecasTxt(c){ var l=KITP[String(c==null?"":c).trim().toUpperCase()]; return l ? l.map(function(p){ return p.c+(p.q>1?" ×"+p.q:""); }).join(" · ") : ""; }
+  // O que mostrar como código: o do produto; no kit, os das peças (o código pai nunca aparece).
+  function codTxt(c){ var v=codVisivel(c); if(v) return v; return pecasTxt(c) || (String(c==null?"":c).trim() ? "composição não cadastrada" : ""); }
+  function codVisivel(c){ c=String(c==null?"":c).trim(); return /^(KC|KA|QC|QA|MC|MA)\d|^ED\d+-(KC|KA|QC|QA|MC|MA)\d*$/i.test(c)?"":c; }
   function tamanhosHTML(p){
     var cc=CORES[sel.corId]||{}; var filtra=filtraEstoque(p);
     var grupos=(p.grupos||[]).map(function(g){
@@ -1845,10 +1862,11 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         // King e não no Queen, o Queen não aparece nessa cor. Sem estoque lido ainda (visitante) mostra tudo.
         // Edição Limitada segue mais rígida: sem estoque REAL > 0 nunca aparece.
         var s = filtra ? estSaldo(l.cod,l.id_tamanho) : null;
-        if((filtra || (p && p._edicao_limitada)) && !(s>0)){ delete sel.qtd[k]; return ""; }
+        if(l.so_estoque) s = estSaldo(l.cod,l.id_tamanho);
+        if((filtra || (l.so_estoque && Object.keys(EST).length) || (p && p._edicao_limitada)) && !(s>0)){ delete sel.qtd[k]; return ""; }
         var rot = l.rotulo ? medFmt(l.rotulo) : medFmt(medidaDe(l.id_tamanho));
-        var ctrl = REP_SOVER ? '' : (LIBERADO ? '<div class="stepper" data-k="'+esc(k)+'" data-cod="'+esc(l.cod)+'" data-idt="'+esc(l.id_tamanho)+'"><button data-d="-1">−</button><input type="number" min="0" value="'+q+'"><button data-d="1">+</button></div>' : '<div class="pr" style="opacity:.6;font-size:11px">—</div>');
-        return '<div class="tamrow"><div class="medbox">'+rot+'<div style="font-size:10.5px;color:var(--t-texto2);margin-top:1px;letter-spacing:.2px">cód: '+esc(l.cod)+'</div>'+estTxtLinha(l.cod,l.id_tamanho)+'</div>'+
+        var ctrl = REP_SOVER ? '' : SO_VER[l.cod] ? '<span style="font-size:11px;color:var(--t-texto2)">somente consulta</span>' : (LIBERADO ? '<div class="stepper" data-k="'+esc(k)+'" data-cod="'+esc(l.cod)+'" data-idt="'+esc(l.id_tamanho)+'"><button data-d="-1">−</button><input type="number" min="0" value="'+q+'"><button data-d="1">+</button></div>' : '<div class="pr" style="opacity:.6;font-size:11px">—</div>');
+        return '<div class="tamrow"><div class="medbox">'+rot+(codTxt(l.cod)?'<div style="font-size:10.5px;color:var(--t-texto2);margin-top:1px;letter-spacing:.2px">'+(pecasTxt(l.cod)?'peças: ':'cód: ')+esc(codTxt(l.cod))+'</div>':'')+estTxtLinha(l.cod,l.id_tamanho)+'</div>'+
           '<div class="pr">'+precoVisL(l)+'</div>'+
           ctrl+'</div>';
       }).join("");
@@ -1861,6 +1879,8 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   }
   function prazoHTML(p){
     var est=estoqueProduto(p);
+    // Item de estoque (kit, PE, ED) nunca é "sob encomenda": sem saldo lido ainda, não afirma nada.
+    if(temLimiteEstoque(p) && !(est>0)) return '<div class="prazo">'+(Object.keys(EST).length? 'Sem estoque no momento.' : '')+'</div>';
     return '<div class="prazo">'+(est>0? '📦 Em estoque — envio rápido.' : '🧶 Produção sob encomenda.')+'</div>';
   }
   // Mapa de todas as linhas do produto por "cod|idtam" (pra achar preço/medida a
@@ -1922,6 +1942,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     ligarDetalhe();
   }
   function atualizarCorArea(){
+    var pz=document.querySelector(".prazo"); if(pz && pz.tagName==="DIV") pz.innerHTML=prazoHTML(sel.prod).replace(/<[^>]+>/g,"").replace(/📦 |🧶 /g,"");
     var vis=coresVisiveis(sel.prod); // a cor aberta pode ter zerado (estoque relido ao vivo)
     if(vis.length && !vis.some(function(c){ return String(c.id_cor)===String(sel.corId); })) sel.corId=vis[0].id_cor;
     document.getElementById("cores").innerHTML=coresHTML(sel.prod);
@@ -1946,7 +1967,9 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       // Produto SEM dados de estoque (ex.: linha sob encomenda) não tem teto.
       function limita(v){
         v=Math.max(0,v);
-        var p=sel.prod; if(!temLimiteEstoque(p)) return v;   // sob encomenda: sem teto por estoque
+        var p=sel.prod;
+        if(soEst(p,cod)) return Math.max(0, Math.min(v, estSaldo(cod,idt)||0));
+        if(!temLimiteEstoque(p)) return v;   // sob encomenda: sem teto por estoque
         var teto=tetoCompart(cod,idt,k);
         if(teto==null){
           if(!filtraEstoque(p)) return v;            // sem estoque mapeado → sob encomenda, sem teto
@@ -1972,7 +1995,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       var l=ref.l, g=ref.g, cc=CORES[corId]||{}, preco=precoLinha(l);
       var achou=CART.filter(function(it){return it.cod===l.cod&&it.id_tamanho===l.id_tamanho&&String(it.corId)===String(corId)&&it.regiao===regiao;})[0];
       if(achou){ achou.qtd+=q; } else {
-        CART.push({pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q, lim:temLimiteEstoque(p)});
+        CART.push({lim: l.so_estoque?true:undefined, pid:p.id, nome:p.nome, grupo:g.titulo||"", cod:l.cod, id_tamanho:l.id_tamanho, medida:medidaDe(l.id_tamanho), corId:corId, corNome:cc.nome||"", preco:preco, regiao:regiao, qtd:q, lim:temLimiteEstoque(p)});
       }
       add+=q;
     });
@@ -2319,7 +2342,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   }
   function __hexCor(corId){ var cc=CORES[corId]||{}; return cc.hex||"#cbd5e1"; }
   function __modeloNome(p,fallback){ var nm=(p&&p.nome)||fallback||""; return String(nm).replace(/^\s*kits?\s+/i,"").trim()||String(fallback||"—"); }
-  function __ehKit(it,p){ var r=String(it.ref||"").toUpperCase(); if(/^KT/.test(r)) return true; if(p&&p._kit) return true; var t=String(it.tamanho||it.descricao||""); return /\+/.test(t)&&/(peseira|capa|almofada)/i.test(t); }
+  function __ehKit(it,p){ var r=String(it.ref||"").toUpperCase(); if(/^(KT|PE\d)/.test(r)) return true; if(p&&p._kit) return true; var t=String(it.tamanho||it.descricao||""); return /\+/.test(t)&&/(peseira|capa|almofada)/i.test(t); }
   function __descKit(t){ t=String(t||""); t=t.replace(/\(\s*(com|sem)\s+enchimento\s*\)/ig,"").replace(/[+\-\s]+$/,"").trim(); return t.replace(/(\d)\s*[×xX]\s*(\d)/g,"$1 × $2"); }
   // Agrupa por MODELO + COR (cada grupo com foto e cor reais do catálogo).
   function __grpModeloCor(itens){
@@ -2395,7 +2418,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         var tam = kit ? (__descKit(raw)+enchTxt) : (tp ? (tp+(it.tamanho?(" · "+it.tamanho):"")) : (it.tamanho||it.descricao||"—"));
         nz++;
         var th='<span class="rd-th" onclick="__rdZoom(this)" data-src="'+esc(g.foto||"")+'">'+(g.foto?'<img src="'+esc(g.foto)+'" loading="lazy" onerror="this.remove()">':esc(String(g.modelo||"?").slice(0,1)))+'</span>';
-        rows+='<tr class="i g'+gi+(nz%2?'':' z')+'"><td>'+th+'</td><td class="rd-ref hm">'+esc(String(it.ref||""))+'</td><td>'+(kit?'<span class="rd-kit">Kit</span>':'')+esc(g.modelo)+'</td><td class="hm">'+esc(g.cor||"—")+'</td><td>'+esc(tam)+'</td><td class="r">'+q+'</td><td class="r hm">'+brl(u)+'</td><td class="r">'+brl(tt)+'</td></tr>';
+        rows+='<tr class="i g'+gi+(nz%2?'':' z')+'"><td>'+th+'</td><td class="rd-ref hm">'+esc(codTxt(it.ref))+'</td><td>'+(kit?'<span class="rd-kit">Kit</span>':'')+esc(g.modelo)+'</td><td class="hm">'+esc(g.cor||"—")+'</td><td>'+esc(tam)+'</td><td class="r">'+q+'</td><td class="r hm">'+brl(u)+'</td><td class="r">'+brl(tt)+'</td></tr>';
       });
       totalCalc+=sub;
       var cabec='<tr class="g" data-g="'+gi+'" onclick="__rdToggle('+gi+')"><td colspan="'+(mob?5:8)+'"><span class="ch">'+RD_CHEV+'</span>'+esc(g.modelo)+'<span class="dot" style="background:'+esc(g.hex||"#ccc")+'"></span>'+esc(String(g.cor||"").toUpperCase())+'<span class="mut">'+g.itens.length+(g.itens.length===1?' item':' itens')+' · '+qg+(qg===1?' peça':' peças')+' · subtotal '+brl(sub)+'</span></td></tr>';
@@ -2507,7 +2530,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       var sub=(Number(it.qtd)||0)*precoComJuros(it.preco,jurosCart);
       return '<tr>'+
         '<td class="c-prod" title="'+esc(it.nome)+'">'+esc(it.nome)+'</td>'+
-        '<td class="c-desc" title="'+esc(desc)+'">'+esc(desc)+'</td>'+
+        '<td class="c-desc" title="'+esc(desc)+'">'+esc(desc)+(codTxt(it.cod)?'<div style="font-size:10.5px;color:var(--t-texto2);letter-spacing:.2px">'+esc(codTxt(it.cod))+'</div>':'')+'</td>'+
         '<td class="c-qtd"><div class="stepper mini" data-ix="'+ix+'"><button data-d="-1">−</button><input type="number" min="1" value="'+(Number(it.qtd)||0)+'"><button data-d="1">+</button></div></td>'+
         '<td class="c-val">'+brl(sub)+'</td>'+
         '<td class="c-rm"><button data-rm="'+ix+'" title="Tirar este item" aria-label="Tirar este item"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button></td>'+
@@ -2931,6 +2954,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       try{ carregarPrecos(); }catch(e){}        // preço agora vem do servidor (só a região do cliente)
       try{ atualizarDisponibilidade(); }catch(e){} // estoque ao vivo (estoque saiu do HTML público)
       try{ atualizarStatusReserva(); }catch(e){}   // retoma a contagem da reserva ao entrar
+      try{ EXCL_OK=false; carregarExclusivos(); }catch(e){} // liberações especiais deste cliente
     }
   }
   // Faixa de aviso no topo pra cliente em análise (preços/pedidos ainda bloqueados).
@@ -3075,14 +3099,17 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   var REP_PRAZOS=[], REP_PEDIDO_ID="", REP_PEDIDO_FORMA="", REP_PEDIDO_OBS="", REP_PEDIDO_ENT="";  // formas de pagamento (prazos) + rascunho atual do rep
   var REP_SOVER=false;  // catálogo em modo "só visualização" (rep vê produtos/preços, sem montar pedido)
   // Representante com permissão (ve_exclusivos): junta ao catálogo os produtos exclusivos/private label (sem preço; o preço vem de /precos).
-  var EXCL_OK=false;
+  var EXCL_OK=false, SO_VER={};
   function carregarExclusivos(){
     if(EXCL_OK) return; EXCL_OK=true;
     fetch("/api/loja/catalogo-exclusivos").then(function(r){return r.json();}).then(function(d){
       if(!d||!d.ok||!Array.isArray(d.produtos)||!d.produtos.length) return;
-      d.produtos.forEach(function(p){ if(!findProd(p.id)) PRODUTOS.push(p); });
+      // produto já listado com menos códigos é trocado pelo completo que esta pessoa pode ver
+      d.produtos.forEach(function(p){ for(var i=0;i<PRODUTOS.length;i++){ if(String(PRODUTOS[i].id)===String(p.id)){ PRODUTOS[i]=p; return; } } PRODUTOS.push(p); });
+      (d.so_ver||[]).forEach(function(c){ SO_VER[c]=1; });
       (d.banco_cores||[]).forEach(function(c){ if(!CORES[c.id]) CORES[c.id]=c; });
       (d.banco_tamanhos||[]).forEach(function(t){ if(!TAM[t.id]) TAM[t.id]=t; });
+      for(var k in (d.kit_pecas||{})) KITP[k]=d.kit_pecas[k];
       try{ render(); }catch(e){}
     }).catch(function(){ EXCL_OK=false; });
   }
@@ -3237,7 +3264,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var p=REP_REC_ATUAL; if(!p) return;
     var box=document.getElementById("repRecDet"), pend=!!p.pendente;
     var linhas=(p.itens||[]).map(function(i,ix){
-      var nm=esc(i.produto||i.ref)+(i.ref?' <span class="rr-sub">('+esc(i.ref)+')</span>':'');
+      var nm=esc(i.produto||codVisivel(i.ref))+(codTxt(i.ref)?' <span class="rr-sub">('+esc(codTxt(i.ref))+')</span>':'');
       return '<tr><td>'+nm+'</td><td>'+esc(i.cor||"—")+'</td><td>'+esc(i.tamanho||"—")+'</td>'+
         '<td class="r"><input class="rr-q" type="number" min="0" step="1" inputmode="numeric" data-ix="'+ix+'" value="'+(Number(i.qtd)||0)+'"'+(pend?'':' disabled')+'></td>'+
         '<td class="r">'+brl(i.valor_unit)+'</td><td class="r" id="rrSub'+ix+'">'+brl((Number(i.qtd)||0)*(Number(i.valor_unit)||0))+'</td></tr>';

@@ -20,6 +20,7 @@
 // Tudo em português simples: a tela é pra equipe, não pra programador.
 // ─────────────────────────────────────────────────────────────────────────────
 import { jaExecutada, movimentarUmaVez } from "../mov-seguro";
+import { travaForaDeLinha } from "../producao-especial";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao, exigirAlgumaFuncao, exigirFuncaoRigida } from "../permissoes";
@@ -282,7 +283,8 @@ reposicao.get("/catalogo", async (c) => {
   const peAvulsos = new Map<string, Prod>();
   for (const p of results || []) {
     const ref = String(p.ref || "").trim();
-    if (!/^KT\d/i.test(ref) || Number(p.inativo) === 1 || !/PRONTA/i.test(String(p.grupo || ""))) continue;
+    if (!(/^KT\d/i.test(ref) && /PRONTA/i.test(String(p.grupo || ""))) && !/^PE\d/i.test(ref)) continue;
+    if (Number(p.inativo) === 1) continue;
     if (pecasDeKit.has(up(ref)) || /-A$/i.test(ref) || ehKitPE(ref)) continue;   // peça de kit já listada; almofada nunca
     const nome = String(p.nome || ref).trim();
     const mt = nome.match(/^(CAPA|ALMOFADA|PESEIRA|MANTA)\s+(.+)$/i);
@@ -422,7 +424,7 @@ reposicao.get("/lancamento/:id", async (c) => {
 // body: { itens: [{ tipo:'kit'|'avulso', ref, cor, tamanho?, qtd }], observacao? }
 reposicao.post("/criar", async (c) => {
   const g = await exigirFuncao(c, "estoque.criar_reposicao"); if ("erro" in g) return g.erro;
-  let body: { itens?: { tipo?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number | string }[]; observacao?: string } = {};
+  let body: { itens?: { tipo?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number | string }[]; observacao?: string; autorizar_producao_especial?: boolean } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido", msg: "Não consegui ler a reposição." }, 400); }
   const itensIn = Array.isArray(body.itens) ? body.itens : [];
   const observacao = String(body.observacao || "").trim().slice(0, 400) || null;
@@ -485,6 +487,10 @@ reposicao.post("/criar", async (c) => {
   if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Alguns itens não puderam ser identificados.", detalhe: [...new Set(erros)] }, 422);
   if (!linhas.length) return c.json({ erro: "sem_itens_validos", msg: "Nenhum item válido na reposição." }, 400);
 
+  const especial = await travaForaDeLinha(c.env, g.u, linhas.map((l) => l.ref), body.autorizar_producao_especial === true);
+  if ("recusa" in especial) return c.json(especial.recusa, 409);
+  const obsFinal = [observacao, especial.nota].filter(Boolean).join(" ") || null;
+
   const total = Math.round(linhas.reduce((s, r) => s + r.qtd * r.valor_unit, 0) * 100) / 100;
   const pedidoId = uid();
   const stmts: D1PreparedStatement[] = [];
@@ -492,7 +498,7 @@ reposicao.post("/criar", async (c) => {
     `INSERT INTO pedidos (id, cliente_nome, cliente_id, cliente_cnpj, tipo, reposicao, status, canal, valor_total,
         erp_sync_status, erp_liberado, observacao, data_pedido, created_at)
      VALUES (?, ?, ?, ?, 'pedido', 1, 'aguardando_aprovacao', 'reposicao', ?, 'pendente', 1, ?, datetime('now'), datetime('now'))`
-  ).bind(pedidoId, cli.nome || "BIG TRICOT", cli.id, cli.cnpj || null, total, observacao));
+  ).bind(pedidoId, cli.nome || "BIG TRICOT", cli.id, cli.cnpj || null, total, obsFinal));
   for (const r of linhas) {
     stmts.push(c.env.DB.prepare(
       `INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, cod_cor, tamanho, erp_tamanho, qtd, valor_unit, parte)

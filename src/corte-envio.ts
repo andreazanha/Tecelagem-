@@ -12,6 +12,9 @@ export interface LinhaCorte {
   disponivel: number; // cortada, no Corte, ainda sem romaneio
   onde: string;       // setor onde a linha está (para a tela)
   nome: string;
+  cod?: string;       // código real do produto (só exibição: a chave da linha não muda)
+  rot?: string;       // tipo pela letra do código
+  conferir?: string;
 }
 interface Ficha { setor: string; pecas: number; status: string; iniciado_em: string | null; finalizado_em: string | null; pausado_em: string | null; pausa_seg: number; operador: string | null }
 interface ParteCorte {
@@ -71,7 +74,7 @@ export async function situacaoNoCorte(env: Env, pedido_id: string): Promise<Situ
       const saiu = tudoAqui ? 0 : Math.min(qtd, enviado.get(m.parte + "|" + chave) || 0);
       const disponivel = onde === "corte" && cortadas > 0 && !emEspera ? qtd - saiu : 0;
       return {
-        parte: m.parte, chave, cor: bl.cor, modelo: bl.modelo, tipo: s.tipo, tamanho: s.tamanho, qtd, disponivel,
+        parte: m.parte, chave, cor: bl.cor, modelo: bl.modelo, tipo: s.tipo, tamanho: s.tamanho, qtd, disponivel, cod: s.cod, rot: s.rot, conferir: s.conferir,
         onde: saiu >= qtd && qtd > 0 && onde === "corte" ? "costura" : onde, nome: nomeDoRotulo(chave),
       };
     });

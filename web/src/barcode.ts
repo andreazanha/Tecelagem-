@@ -1,4 +1,5 @@
 import JsBarcode from "jsbarcode";
+import { classe } from "../../src/identificacao";
 
 // Gera o SVG (como texto) de um código de barras Code 128 a partir de um texto
 // (ex.: a referência do produto). Code 128 é lido por leitor USB e pela câmera
@@ -11,7 +12,8 @@ export function svgBarcode(texto: string, opts?: { height?: number; fontSize?: n
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     JsBarcode(svg, code, {
       format: "CODE128",
-      displayValue: opts?.displayValue ?? true,
+      // código PAI do kit (caixa fechada): as barras continuam iguais para o estoque, mas o número não é escrito
+      displayValue: classe(code) === "kit_pai" ? false : opts?.displayValue ?? true,
       fontSize: opts?.fontSize ?? 14,
       textMargin: 1,
       height: opts?.height ?? 40,

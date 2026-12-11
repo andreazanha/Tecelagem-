@@ -14,6 +14,7 @@ import { travaSimulador, ehSimulador, SQL_NAO_TESTE } from "../loja-simulador";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
+import { marcarPecasDosKits } from "../pecas-kit";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
 import { carregarCores } from "../cores-kit";
@@ -25,7 +26,11 @@ import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
 import { repResponsavel, repPorLink, repDoClienteParaLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
-import { refsAguardandoNoCompleto, refsOcultos, refOculta, bloqueioExclusivoCliente } from "../produto-visibilidade";
+import { refsOcultos, refOculta, carregarAgrupa } from "../produto-visibilidade";
+import { liberacoesValidas, liberacoesDe, cobre } from "../catalogo-regras";
+import { bloqueioDeCompra, regraNovaLigada, type Visao , type Pessoa } from "../autorizacao";
+import { refsSoEstoque, faltasForaDeLinha, marcarDeEstoque } from "../catalogo-regras";
+import { temFuncaoPessoal } from "../permissoes";
 import { exigirFuncao } from "../permissoes";
 import { pedirCodigo, validarCodigo, criarTicketSenha, usarTicketSenha, situacaoCanalRapida, origemDe, registrar, chaveDoc } from "../loja-acesso-codigo";
 
@@ -212,6 +217,30 @@ async function sessaoEhInterna(env: Env, sess: SessaoLoja | null): Promise<boole
   const r = await env.DB.prepare("SELECT (COALESCE(interno,0)=1 OR COALESCE(ve_exclusivos,0)=1) AS i FROM representantes WHERE id=?").bind(sess.ref).first<{ i: number }>().catch(() => null);
   return Number(r?.i) === 1;
 }
+// Qual visão do catálogo esta sessão tem (regra em src/autorizacao.ts).
+async function visaoDaSessao(env: Env, sess: SessaoLoja | null): Promise<Visao> {
+  if (!sess || sess.tipo !== "rep") return "publico";
+  const r = await env.DB.prepare("SELECT COALESCE(interno,0) AS i, COALESCE(ve_exclusivos,0) AS v FROM representantes WHERE id=?").bind(sess.ref).first<{ i: number; v: number }>().catch(() => null);
+  if (Number(r?.i) === 1) return sess.via === "equipe_comum" && (await regraNovaLigada(env)) ? "equipe_comum" : "equipe";
+  return Number(r?.v) === 1 ? "rep_autorizado" : "publico";
+}
+// Visão + pessoa logada: liberações especiais e produtos exclusivos valem por pessoa.
+async function pessoaDaSessao(env: Env, sess: SessaoLoja | null): Promise<Pessoa> {
+  const visao = await visaoDaSessao(env, sess);
+  if (!sess) return { visao };
+  if (sess.tipo === "rep") return visao === "equipe" || visao === "equipe_comum" ? { visao } : { visao, repId: sess.ref };
+  const cli = await env.DB.prepare("SELECT id FROM clientes WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1").bind(sess.ref).first<{ id: string }>().catch(() => null);
+  return { visao, clienteId: cli?.id };
+}
+// FORA DE LINHA: sem autorização de produção especial só se vende o que está em estoque (vale mesmo com as reservas
+// desligadas). Devolve o que falta e os códigos que ficam marcados no pedido para nunca virar produção.
+async function conferirForaDeLinha(env: Env, quem: Pessoa, clienteId: string, itens: { ref: string; cor: string; tam: string; qtd: number }[], excluirPedido: string) {
+  const so = await refsSoEstoque(env, quem, clienteId);
+  for (const i of itens) if (/^PE\d/i.test(i.ref.trim())) so.add(i.ref.trim().toLowerCase()); // PE nunca é produzido: sempre conferido
+  const marcar = itens.map((i) => i.ref.trim().toLowerCase()).filter((r) => so.has(r));
+  return { marcar, faltas: marcar.length ? await faltasForaDeLinha(env, itens, so, excluirPedido) : [] };
+}
+const MSG_SEM_ESTOQUE_FL = "Há produto de pronta entrega ou fora de linha sem estoque suficiente. Reduza a quantidade ou remova o item.";
 // Garante o vendedor interno (ve_todos=1, interno=1) e devolve o id.
 async function garantirRepInterno(env: Env): Promise<{ id: string; nome: string }> {
   const ex = await env.DB.prepare("SELECT id, nome FROM representantes WHERE COALESCE(interno,0)=1 LIMIT 1").first<{ id: string; nome: string }>().catch(() => null);
@@ -226,8 +255,21 @@ async function garantirRepInterno(env: Env): Promise<{ id: string; nome: string 
 // O portal junta isso à lista na hora (sem preço/estoque; preço vem de /precos, que também respeita a permissão).
 loja.get("/catalogo-exclusivos", async (c) => {
   const sess = await sessaoLoja(c);
-  if (!sess || sess.tipo !== "rep" || !(await sessaoEhInterna(c.env, sess))) return c.json({ ok: false });
-  try { return c.json({ ok: true, ...(await dadosExclusivosLoja(c.env)) }); } catch { return c.json({ ok: false }); }
+  if (!sess) return c.json({ ok: false });
+  try {
+    const pessoa = await pessoaDaSessao(c.env, sess);
+    const libs = liberacoesDe(await liberacoesValidas(c.env), pessoa);
+    // dono de exclusivo (regra nova) também recebe o próprio produto por aqui
+    const dono = pessoa.clienteId && (await regraNovaLigada(c.env)) ? await c.env.DB.prepare("SELECT 1 AS x FROM catalogo_restricao_cliente WHERE cliente_id=? LIMIT 1").bind(pessoa.clienteId).first() : null;
+    const interna = sess.tipo === "rep" && (await sessaoEhInterna(c.env, sess));
+    if (!interna && !libs.length && !dono) return c.json({ ok: false });
+    const dados = await dadosExclusivosLoja(c.env, pessoa);
+    // liberação "só ver": a loja mostra sem botão de comprar (o servidor também recusa no fechamento)
+    const agr = await carregarAgrupa(c.env);
+    const comprar = libs.filter((l) => l.modo === "comprar");
+    const so_ver = (dados.produtos as { grupos?: { linhas?: { cod?: string }[] }[] }[]).flatMap((p) => (p.grupos || []).flatMap((g) => (g.linhas || []).map((l) => String(l.cod)))).filter((cod) => cobre(libs, agr, cod) && !cobre(comprar, agr, cod));
+    return c.json({ ok: true, ...dados, so_ver });
+  } catch { return c.json({ ok: false }); }
 });
 
 // A equipe (usuário do sistema com permissão de criar pedido) pede para abrir o CATÁLOGO INTERNO: devolve um link de
@@ -238,6 +280,8 @@ loja.post("/interno-lancar", async (c) => {
   const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
   await c.env.DB.prepare("INSERT INTO loja_sessoes (token, tipo, ref, nome, expira_em) VALUES (?, 'lancamento', ?, ?, datetime('now','+3 minutes'))")
     .bind(token, rep.id, String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "")).run();
+  // sem "acesso integral" marcado, a sessão da equipe vê o catálogo comum (só vale com a regra nova ligada)
+  if (!(await temFuncaoPessoal(c.env, (g.u as { id: string }).id, "catalogo.acesso_integral"))) await c.env.DB.prepare("UPDATE loja_sessoes SET via='equipe_comum' WHERE token=?").bind(token).run();
   return c.json({ ok: true, url: new URL(c.req.url).origin + "/catalogo-interno?t=" + token });
 });
 // SIMULADOR (só administrador): link de uso único (3 min) para abrir o catálogo/área do representante numa tela simulada.
@@ -288,14 +332,14 @@ export async function abrirSimulador(env: Env, lancamento: string): Promise<{ ti
 export async function abrirSessaoInterna(env: Env, lancamento: string): Promise<{ token: string; rep: { id: string; nome: string }; quem: string } | null> {
   const t = String(lancamento || "").trim();
   if (!/^[a-f0-9]{40,80}$/.test(t)) return null;
-  const r = await env.DB.prepare("SELECT ref, nome FROM loja_sessoes WHERE token=? AND tipo='lancamento' AND expira_em > datetime('now')").bind(t).first<{ ref: string; nome: string | null }>().catch(() => null);
+  const r = await env.DB.prepare("SELECT ref, nome, via FROM loja_sessoes WHERE token=? AND tipo='lancamento' AND expira_em > datetime('now')").bind(t).first<{ ref: string; nome: string | null; via: string | null }>().catch(() => null);
   await env.DB.prepare("DELETE FROM loja_sessoes WHERE token=?").bind(t).run().catch(() => {}); // uso único
   if (!r) return null;
   const rep = await env.DB.prepare("SELECT id, nome FROM representantes WHERE id=? AND COALESCE(interno,0)=1 AND COALESCE(ativo,1)=1").bind(r.ref).first<{ id: string; nome: string }>().catch(() => null);
   if (!rep) return null;
   const token = await criarSessaoLoja(env, "rep", rep.id, rep.nome);
   // sessão da equipe vale só 12 horas (a do representante normal vale 30 dias)
-  await env.DB.prepare("UPDATE loja_sessoes SET expira_em = datetime('now','+12 hours') WHERE token=?").bind(token).run().catch(() => {});
+  await env.DB.prepare("UPDATE loja_sessoes SET expira_em = datetime('now','+12 hours'), via = ? WHERE token=?").bind(r.via, token).run().catch(() => {});
   return { token, rep, quem: String(r.nome || "") };
 }
 
@@ -969,17 +1013,24 @@ loja.post("/rep-pedido-acao", async (c) => {
     // TRAVA DE ESTOQUE: ao enviar um rascunho do rep pro Syntech, confere/reserva as peças
     // (mesma trava do checkout do cliente), senão esse caminho fugiria do controle.
     // INTERRUPTOR "reservas_ativo": desligado (padrão) → envia o pedido SEM reservar estoque.
+    const donoPed = await c.env.DB.prepare("SELECT cliente_id FROM pedidos WHERE id=?").bind(pid).first<{ cliente_id: string | null }>();
+    const itensFL = (await c.env.DB.prepare("SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?").bind(pid).all<{ ref: string; cor: string; tam: string; qtd: number }>()).results || [];
+    const quem = await pessoaDaSessao(c.env, await sessaoLoja(c));
+    const foraLinha = await conferirForaDeLinha(c.env, quem, String(donoPed?.cliente_id || ""), itensFL.map((i) => ({ ref: String(i.ref || ""), cor: i.cor, tam: i.tam, qtd: Number(i.qtd) || 0 })), pid);
+    if (foraLinha.faltas.length) return c.json({ erro: "sem_estoque", msg: MSG_SEM_ESTOQUE_FL, faltas: foraLinha.faltas }, 409);
     const reservarEstoque = await flagLigado(c.env, FLAG_RESERVAS);
     const itensPed = reservarEstoque ? (((await c.env.DB.prepare("SELECT ref, COALESCE(cor_grade,'') AS cor, COALESCE(erp_tamanho,'') AS tam, qtd FROM pedido_itens WHERE pedido_id=?").bind(pid).all<{ ref: string; cor: string; tam: string; qtd: number }>().catch(() => ({ results: [] as { ref: string; cor: string; tam: string; qtd: number }[] }))).results) || []) : [];
     // Trava ATÔMICA (mesma do checkout do cliente): reserva no MESMO batch do UPDATE pra pendente.
     let reservaStmts: D1PreparedStatement[] = [];
     let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
     if (reservarEstoque) {
-      const rr = await montarReservaAtomica(c.env, pid, itensPed.map((it) => ({ ref: it.ref, cor: it.cor, tam: it.tam, qtd: Number(it.qtd) || 0 })));
+      const rr = await montarReservaAtomica(c.env, pid, itensPed.map((it) => ({ ref: it.ref, cor: it.cor, tam: it.tam, qtd: Number(it.qtd) || 0, doEstoque: foraLinha.marcar.includes(String(it.ref || "").trim().toLowerCase()) })));
       reservaStmts = rr.stmts; alvo = rr.alvo;
     }
     await c.env.DB.batch([
       c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', loja_fase='enviado', loja_cod_prazo=?, loja_forma_desc=COALESCE(?, loja_forma_desc) WHERE id=? AND canal='loja_b2b'").bind(prazo, formaDesc, pid),
+      c.env.DB.prepare("UPDATE pedido_itens SET de_estoque=NULL WHERE pedido_id=?").bind(pid),
+      ...marcarDeEstoque(c.env, pid, foraLinha.marcar),
       ...reservaStmts,
     ]);
     const faltas = alvo.length ? await faltasDaReserva(c.env, pid, alvo) : [];
@@ -1239,18 +1290,14 @@ loja.post("/pedido", async (c) => {
     resolvidos.push({ ref, nome: String(it.nome || ref), grupo: String(it.grupo || ""), medida, erp_tamanho, corNome, cod_cor, qtd, preco });
   }
   if (!resolvidos.length) return c.json({ erro: "sem_itens_validos", msg: "Não há itens válidos no pedido." }, 400);
-  const internoSess = await sessaoEhInterna(c.env, sess);
-  if (internoSess) { // CATÁLOGO INTERNO: exclusivo / private label só para cliente AUTORIZADO
-    const bloq = await bloqueioExclusivoCliente(c.env, cli.id, resolvidos.map((r) => r.ref));
-    if (bloq) return c.json({ erro: "produto_exclusivo_nao_autorizado", msg: bloq }, 403);
-    const espera = await refsAguardandoNoCompleto(c.env);
-    if (resolvidos.some((r) => refOculta(espera, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido está aguardando liberação. Remova-o e tente de novo." }, 422);
-  } else { // visibilidade comercial (tabela local): exclusivo / private label / interno não saem nos catálogos externos
-    const ocultos = await refsOcultos(c.env);
-    if (resolvidos.some((r) => refOculta(ocultos, r.ref))) return c.json({ erro: "produto_indisponivel", msg: "Algum produto do pedido não está disponível no catálogo. Remova-o e tente de novo." }, 422);
-  }
+  const visao = await pessoaDaSessao(c.env, sess);
+  const bloqueio = await bloqueioDeCompra(c.env, visao, cli.id, resolvidos.map((r) => r.ref));
+  if (bloqueio) return c.json({ erro: bloqueio.erro, msg: bloqueio.msg }, bloqueio.status);
   // Se faltou identificar a cor/produto de algum item, NÃO grava (evita pedido errado no Syntech).
   if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Alguns itens não puderam ser identificados automaticamente. Fale com a Big Tricot.", detalhe: [...new Set(erros)] }, 422);
+
+  const foraLinha = await conferirForaDeLinha(c.env, visao, cli.id, resolvidos.map((r) => ({ ref: r.ref, cor: r.corNome, tam: r.erp_tamanho, qtd: r.qtd })), String(pedidoEditar || ""));
+  if (foraLinha.faltas.length) return c.json({ erro: "sem_estoque", msg: MSG_SEM_ESTOQUE_FL, faltas: foraLinha.faltas }, 409);
 
   // PREÇO AUTORITATIVO — o servidor RECALCULA o preço pela região do cliente, nunca confia no
   // it.preco que veio do navegador (senão dá pra mandar um preço menor e fraudar). Reusa o mesmo
@@ -1262,7 +1309,7 @@ loja.post("/pedido", async (c) => {
   const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
   let precoReprecificados = 0, precoNaoAchados = 0;
   try {
-    const catal = await gerarCatalogoSite(c.env, internoSess);
+    const catal = await gerarCatalogoSite(c.env, visao);
     const medDoTam = new Map<string, string>();
     for (const t of (catal.banco_tamanhos || [])) medDoTam.set(String(t.id), String(t.medida || t.nome || ""));
     type LinhaCat = { cod?: string; id_tamanho?: string; sul?: number; norte?: number };
@@ -1306,7 +1353,7 @@ loja.post("/pedido", async (c) => {
   let reservaStmts: D1PreparedStatement[] = [];
   let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
   if (reservarEstoque) {
-    const rr = await montarReservaAtomica(c.env, pedidoId, resolvidos.map((r) => ({ ref: r.ref, cor: r.corNome, tam: r.erp_tamanho, qtd: r.qtd })));
+    const rr = await montarReservaAtomica(c.env, pedidoId, resolvidos.map((r) => ({ ref: r.ref, cor: r.corNome, tam: r.erp_tamanho, qtd: r.qtd, doEstoque: foraLinha.marcar.includes(r.ref.trim().toLowerCase()) })));
     reservaStmts = rr.stmts; alvo = rr.alvo;
   }
   // JANELA DE 12h = FLUXO DO CARRINHO: vale para QUALQUER carrinho com itens (Edição Limitada, kit
@@ -1357,6 +1404,7 @@ loja.post("/pedido", async (c) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unico')`
     ).bind(uid(), pedidoId, r.nome, r.ref, r.corNome, r.cod_cor, r.medida, r.erp_tamanho, r.qtd, r.preco));
   }
+  stmts.push(...marcarDeEstoque(c.env, pedidoId, foraLinha.marcar));
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(dataEntrega, pedidoEditar || pedidoId));
   if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
@@ -1445,7 +1493,7 @@ loja.get("/disponibilidade", async (c) => {
   if (!sess) return c.json({ ok: false, itens: {} }, 401);
   try {
     await expirarCarrinhosVencidos(c.env).catch(() => 0); // solta carrinhos vencidos antes de medir
-    const cat = await gerarCatalogoSite(c.env, await sessaoEhInterna(c.env, sess));
+    const cat = await gerarCatalogoSite(c.env, await pessoaDaSessao(c.env, sess));
     return c.json({ ok: true, atualizadoMs: cat.estoque.atualizadoMs, itens: cat.estoque.itens });
   } catch {
     return c.json({ ok: false, itens: {} });
@@ -1477,7 +1525,7 @@ loja.get("/precos", async (c) => {
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const precos: Record<string, { p: number; p0: number; pn?: number; pn0?: number }> = {};
   try {
-    const doc = await gerarDocSite(c.env, await sessaoEhInterna(c.env, sess));
+    const doc = await gerarDocSite(c.env, await pessoaDaSessao(c.env, sess));
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];
@@ -1683,6 +1731,7 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
   if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
     await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
   }
+  await marcarPecasDosKits(c.env, blocos);
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   const nomeArq = nomeArquivoPedido(ped);
   const nomeAscii = nomeArq.replace(/[^ -~]/g, "_").replace(/"/g, "");
@@ -2120,7 +2169,8 @@ loja.post("/rep-recebido-salvar", async (c) => {
   const prazo = String(b.cod_prazo ?? p.prazo).trim().slice(0, 20), forma = String(b.forma_desc ?? p.forma).trim().slice(0, 120), obs = String(b.observacao ?? p.obs).trim().slice(0, 400);
 
   const reservar = (await flagLigado(c.env, FLAG_RESERVAS)) && !p.perdida && !!p.expira; // só refaz a reserva se ela ainda está ativa
-  const montar = (lista: { ref: string | null; cor: string | null; erp_tam: string | null; qtd: number }[]) => montarReservaAtomica(c.env, id, lista.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0 })));
+  const doSaldo = await refsSoEstoque(c.env, await pessoaDaSessao(c.env, await sessaoLoja(c)), String(p.cliente_id || ""));
+  const montar = (lista: { ref: string | null; cor: string | null; erp_tam: string | null; qtd: number }[]) => montarReservaAtomica(c.env, id, lista.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0, doEstoque: doSaldo.has(String(i.ref || "").trim().toLowerCase()) })));
   const stmts: D1PreparedStatement[] = [];
   for (const i of atuais) {
     const f = finais.find((x) => x.id === i.id);
@@ -2177,14 +2227,17 @@ loja.post("/rep-recebido-acao", async (c) => {
   // sem mexer na janela configurada. Interruptor de reservas desligado → não há reserva a validar.
   const reservar = await flagLigado(c.env, FLAG_RESERVAS);
   const itens = await itensConf(c.env, id);
+  const foraLinha = await conferirForaDeLinha(c.env, await pessoaDaSessao(c.env, await sessaoLoja(c)), String(p.cliente_id || ""), itens.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0 })), id);
+  if (foraLinha.faltas.length) return c.json({ erro: "sem_estoque", msg: MSG_SEM_ESTOQUE_FL, faltas: foraLinha.faltas }, 409);
   let alvo: Awaited<ReturnType<typeof montarReservaAtomica>>["alvo"] = [];
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare("UPDATE pedidos SET erp_sync_status='pendente', vendedor=?, loja_fase='enviado', erp_liberado=0, rep_conf_fase=NULL, rep_conf_em=datetime('now'), reserva_perdida_em=NULL WHERE id=? AND canal='loja_b2b' AND erp_sync_status='conferencia' AND rep_resp_id=?").bind(rep.nome, id, rep.id),
   ];
   if (reservar) {
-    const rr = await montarReservaAtomica(c.env, id, itens.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0 })));
+    const rr = await montarReservaAtomica(c.env, id, itens.map((i) => ({ ref: String(i.ref || ""), cor: String(i.cor || ""), tam: String(i.erp_tam || ""), qtd: Number(i.qtd) || 0, doEstoque: foraLinha.marcar.includes(String(i.ref || "").trim().toLowerCase()) })));
     alvo = rr.alvo; stmts.push(...rr.stmts);
   }
+  stmts.push(...marcarDeEstoque(c.env, id, foraLinha.marcar));
   const res = await c.env.DB.batch(stmts);
   if (!mudou(res[0])) {
     // alguém já tratou entre a leitura e a escrita: a reserva refeita acima pertence a um pedido que não é mais nosso → só limpa se cancelado

@@ -195,10 +195,15 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 - Movimentação igual em menos de 2 minutos pede confirmação; movimentações diferentes do mesmo produto passam normalmente.
 - A proteção fica no **servidor e no banco**, nunca só na tela. Rota nova de estoque entra em `scripts/teste-estoque-movimentos.mjs`.
 
-**🔒 RESERVA DE ESTOQUE (KT/ED e peças de kit, sempre em `erp_reserva`):** segura em carrinho salvo (`rascunho`, com validade), aguardando o representante
-(`conferencia`, com validade), `pendente`, `enviado`, aprovado/separado e `producao`. **Aprovar no Syntech NÃO solta** (o Syntech só baixa no faturamento).
-Cancelado solta na hora; **faturado** solta depois que o estoque é lido de novo (`erp_reserva.liberar_apos`, no máximo 24h). Teste: `scripts/teste-reserva-estoque.mjs`.
-Pedido digitado **direto no Syntech** não cria reserva aqui.
+- **🚫 FORA DE LINHA (regra do André):** continua à venda **enquanto houver estoque** (respeitando quem pode ver) e **sai dos catálogos quando zera**.
+  **Não produz sob encomenda nem repõe** sem autorização de produção especial (`travaForaDeLinha`). Cadastro, fotos, códigos e pedidos antigos ficam.
+  **Não** é Edição Limitada: são classificações diferentes.
+- **🔒 RESERVA DE ESTOQUE (11/12/2026):** vale para **todo item vendido pelo saldo** (KT, ED, PE, peças de kit e fora de linha, este por
+  `pedido_itens.de_estoque`), sempre em `erp_reserva` (nunca um segundo controle). Segura em carrinho salvo (`rascunho`, com validade),
+  aguardando o representante (`conferencia`, com validade), `pendente`, `enviado`, aprovado/separado e `producao`. **Aprovar no Syntech NÃO solta**
+  (o Syntech só baixa no faturamento). Cancelado solta na hora; **faturado** solta depois que o estoque é lido de novo (`erp_reserva.liberar_apos`,
+  no máximo 24h). Pedido digitado **direto no Syntech** não cria reserva aqui. Testes: `scripts/teste-reserva-estoque.mjs` e
+  `scripts/teste-reserva-fora-de-linha.mjs`.
 
 ### 3.3 Comissão
 - A comissão é controlada **no Syntech**, então o pedido da loja precisa **levar o representante**

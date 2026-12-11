@@ -207,7 +207,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     if (estava || prodCache[k]) return;
     setProdCache((p) => ({ ...p, [k]: "loading" }));
     Promise.all(partesDe(c).map((x) => api.detalheProducao(x.pedido_id, x.parte))).then((ds) => {
-      const flat: ItemRow[] = ds.flatMap((d) => d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd })));
+      const flat: ItemRow[] = ds.flatMap((d) => d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd })));
       setProdCache((p) => ({ ...p, [k]: flat }));
     }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
@@ -382,7 +382,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
       .then((ds) => {
         if (!vivo) return;
         const d = ds[0];
-        const flat: ItemRow[] = ds.flatMap((x) => x.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
+        const flat: ItemRow[] = ds.flatMap((x) => x.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
         setItens(flat);
         const porSetor = new Map<string, number>();
         for (const x of ds) for (const l of (x.localizacoes || []) as Loc[]) porSetor.set(l.setor, (porSetor.get(l.setor) || 0) + (Number(l.pecas) || 0));
