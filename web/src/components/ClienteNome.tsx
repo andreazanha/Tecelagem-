@@ -14,7 +14,7 @@ const igual = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLo
 /** Decide o que vai em cada linha. Sem fantasia cadastrada, o nome atual do pedido continua sendo o destaque. */
 export function partesCliente(c: ClienteIds): { fantasia: string; razao: string } {
   const nome = (c.cliente_nome || c.cliente || "").trim();
-  const fant = (c.cliente_fantasia || "").trim();
+  const fant = /[^\s\-\u2013\u2014_.*\/\\0]/.test(c.cliente_fantasia || "") && (c.cliente_fantasia || "").trim().length > 1 ? (c.cliente_fantasia || "").trim() : "";
   const razao = (c.cliente_razao || "").trim();
   const destaque = fant || nome;
   // a razão só aparece se existir e for diferente do destaque (senão repetiria o mesmo texto)

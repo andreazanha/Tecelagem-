@@ -2,6 +2,7 @@
 // tarefas, timeline e regras recalculadas ao abrir (sem cron nesta 1ª versão).
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { fantasiaValida } from "../cliente-razao";
 
 export const funil = new Hono<{ Bindings: Env }>();
 
@@ -153,7 +154,7 @@ funil.get("/", async (c) => {
     const vermelho = (etapa === "negociacao" && diasParado >= 7) || (!semAlerta && diasParado > 15);
 
     return {
-      id: k.id, cliente_id: k.cliente_id, nome: k.nome, cliente_fantasia: (k.cliente_id && cadPorId.get(k.cliente_id)?.fantasia) || "", cliente_razao: (k.cliente_id && cadPorId.get(k.cliente_id)?.razao_social) || "", cidade: k.cidade, uf: k.uf, whatsapp: k.whatsapp,
+      id: k.id, cliente_id: k.cliente_id, nome: k.nome, cliente_fantasia: fantasiaValida(k.cliente_id && cadPorId.get(k.cliente_id)?.fantasia), cliente_razao: (k.cliente_id && cadPorId.get(k.cliente_id)?.razao_social) || "", cidade: k.cidade, uf: k.uf, whatsapp: k.whatsapp,
       etapa, responsavel: k.responsavel, valor_estimado: k.valor_estimado, probabilidade: k.probabilidade,
       retorno_em: k.retorno_em, motivo_perdido: k.motivo_perdido, tentativas: k.tentativas,
       diasParado, proxTarefa: proxTar, semTarefa, alerta, vermelho, retornoVencido,
@@ -221,7 +222,7 @@ funil.get("/:id", async (c) => {
     }));
   }
   const cad = card.cliente_id ? await c.env.DB.prepare("SELECT fantasia, razao_social FROM clientes WHERE id = ?").bind(card.cliente_id).first<{ fantasia: string | null; razao_social: string | null }>().catch(() => null) : null;
-  return c.json({ ...card, cliente_fantasia: cad?.fantasia || "", cliente_razao: cad?.razao_social || "", tarefas, timeline, pedidos });
+  return c.json({ ...card, cliente_fantasia: fantasiaValida(cad?.fantasia), cliente_razao: cad?.razao_social || "", tarefas, timeline, pedidos });
 });
 
 // ── SINCRONIZAR clientes da base → cartões ──────────────────────────────────────

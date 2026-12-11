@@ -8,6 +8,7 @@
 //     vencer. (O antigo "1h após criar" foi REMOVIDO.)
 //   • pedido já enviado ao Syntech (sync != rascunho) nunca recebe aviso de reserva.
 import type { Env } from "./index";
+import { fantasiaValida } from "./cliente-razao";
 import { flagLigado, FLAG_CRM_POPUP, FLAG_RESERVAS, FLAG_AVISO_CARRINHO } from "./flags";
 import { protegerNoturno, dentroJanelaEnvio } from "./noite";
 
@@ -120,7 +121,7 @@ async function registrar(env: Env, pedidoId: string, evento: string, tel: string
 async function nomeCliMsg(env: Env, clienteId: string | null, nome: string): Promise<string> {
   if (!clienteId) return nome;
   const c = await env.DB.prepare("SELECT COALESCE(fantasia,'') AS f, COALESCE(razao_social,'') AS r FROM clientes WHERE id=? LIMIT 1").bind(clienteId).first<{ f: string; r: string }>().catch(() => null);
-  const dest = (c?.f || nome || '').trim();
+  const dest = (fantasiaValida(c?.f) || nome || '').trim();
   const rz = (c?.r || '').trim();
   return rz && rz.toLowerCase() !== dest.toLowerCase() ? `${dest} (Razão social: ${rz})` : dest;
 }

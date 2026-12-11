@@ -46,7 +46,7 @@ const SW: Record<string, string> = {
 
 /** Nome fantasia em destaque + razão social logo abaixo (padrão único do sistema). Sem fantasia, o nome do pedido segue como destaque. */
 export function identCliente(p: { cliente: string; razaoSocial?: string; fantasia?: string }): { fantasia: string; razao: string } {
-  const f = (p.fantasia || p.cliente || "").trim();
+  const f = (p.fantasia && /[^\s\-\u2013\u2014_.*\/\\0]/.test(p.fantasia) && p.fantasia.trim().length > 1 ? p.fantasia : p.cliente || "").trim();
   const r = (p.razaoSocial || "").trim();
   return { fantasia: f, razao: r && r.toLowerCase() !== f.toLowerCase() ? r : "" };
 }
