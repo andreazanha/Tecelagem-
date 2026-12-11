@@ -4138,7 +4138,8 @@ export async function dadosExclusivosLoja(env: Env, visao: Visao | Pessoa = "equ
 export async function construirLojaHtml(env: Env, repPortal = false, interno = false): Promise<string> {
   let dados: { produtos: unknown[]; kit_pecas?: unknown; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
-    const doc = await gerarDocSite(env, interno);
+    // Área do representante (vendas.): a lista nasce com o público "Representante" (escondidos só dele). Sem a regra nova ligada isso não muda nada.
+    const doc = await gerarDocSite(env, repPortal && !interno ? { visao: "publico", alvo: "representante" } : interno);
     const normais = Array.isArray(doc.produtos) ? (doc.produtos as unknown[]) : [];
     const elDoc = doc.edicao_limitada as { produtos?: unknown[] } | undefined;
     const limitada = elDoc && Array.isArray(elDoc.produtos) ? elDoc.produtos : [];

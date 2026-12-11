@@ -108,10 +108,36 @@ export async function salvarVitrine(env: Env, bruto: unknown): Promise<Vitrine> 
 }
 
 // O que a loja nova recebe junto com os produtos: seções da página inicial, páginas de categoria e as categorias criadas no painel.
+// COLEÇÕES do catálogo (página Coleções da Gestão): só aparecem as ATIVAS e PUBLICADAS. Rascunho e "futura" nunca aparecem, mesmo
+// com a data marcada: a data é só lembrete, quem publica é o Master mudando o estado para Publicada. Cada grupo (Normal, ED, KT,
+// CL, PE) tem a sua coleção por modelo; um produto que o público não pode ver nunca entra (a lista parte do doc já filtrado).
+export async function colecoesDaLoja(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string): Promise<{ colecoes: { key: string; nome: string; descricao: string; imagem: string }[]; de: Record<string, string> }> {
+  const cols = (await env.DB.prepare("SELECT id, nome, descricao, imagem FROM catalogo_colecao WHERE ativa=1 AND estado='publicada' ORDER BY ordem, nome").all<{ id: number; nome: string; descricao: string | null; imagem: string | null }>().catch(() => ({ results: [] as { id: number; nome: string; descricao: string | null; imagem: string | null }[] }))).results || [];
+  if (!cols.length) return { colecoes: [], de: {} };
+  const legado = new Map<string, number>();
+  for (const r of (await env.DB.prepare("SELECT modelo, colecao_id FROM catalogo_modelo WHERE colecao_id IS NOT NULL").all<{ modelo: string; colecao_id: number }>().catch(() => ({ results: [] as { modelo: string; colecao_id: number }[] }))).results || []) legado.set(String(r.modelo), r.colecao_id);
+  const porGrupo = new Map<string, number | null>();
+  for (const r of (await env.DB.prepare("SELECT grupo, modelo, colecao_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; colecao_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; colecao_id: number | null }[] }))).results || []) porGrupo.set(chaveGrupo(r.grupo, r.modelo), r.colecao_id);
+  const el = doc.edicao_limitada as { produtos?: ProdDoc[] } | undefined;
+  const lista = [...((doc.produtos as ProdDoc[]) || []).map((p) => ({ p, ed: false })), ...((el?.produtos || []).map((p) => ({ p, ed: true })))];
+  const ativas = new Set(cols.map((c) => c.id));
+  const de: Record<string, string> = {};
+  for (const { p, ed } of lista) {
+    const id = String(p.id || ""); if (!id || de[id]) continue;
+    const modelo = modeloDe(id);
+    const doGrupo = porGrupo.get(chaveGrupo(ed ? "ed" : grupoDoCodigo(id), modelo));
+    const col = doGrupo !== undefined ? doGrupo : legado.get(modelo);
+    if (col && ativas.has(col)) de[id] = "k" + col;
+  }
+  const usadas = new Set(Object.values(de));
+  return { colecoes: cols.filter((c) => usadas.has("k" + c.id)).map((c) => ({ key: "k" + c.id, nome: c.nome, descricao: c.descricao || "", imagem: c.imagem || "" })), de };
+}
+
 export async function vitrineDaLoja(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string) {
   const { categorias: nomes, produtos } = await catalogoDaVitrine(env, doc, modeloDe);
+  const col = await colecoesDaLoja(env, doc, modeloDe);
   const v = completar(await lerVitrine(env), nomes);
   const de: Record<string, string[]> = {};
-  for (const p of produtos) { const extras = p.categorias.filter((k) => /^c\d+$/.test(k)); if (extras.length) de[p.id] = extras; }
-  return { inicio: v.inicio, categorias: v.categorias, nomes, de };
+  for (const p of produtos) { const extras = p.categorias.filter((k) => /^c\d+$/.test(k)); if (col.de[p.id]) extras.push(col.de[p.id]); if (extras.length) de[p.id] = extras; }
+  return { inicio: v.inicio, categorias: v.categorias, nomes, de, colecoes: col.colecoes };
 }

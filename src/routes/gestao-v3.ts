@@ -4,6 +4,7 @@ import { Hono, type Context } from "hono";
 import type { Env } from "../index";
 import { soMaster } from "./visibilidade";
 import { gerarCatalogoSite } from "./integracao";
+import { registrarHistorico } from "../catalogo-historico";
 import { codigosEscondidos, regraNovaLigada, type Pessoa } from "../autorizacao";
 import { CATEGORIAS, nomesCategorias, carregarSituacao, chaveModelo, liberacoesValidas, liberacoesDe, cobre, refsDoCadastro, type Categoria } from "../catalogo-regras";
 import { carregarAgrupa, refOculta, SQL_EXCLUSIVO_AUTO } from "../produto-visibilidade";
@@ -44,6 +45,10 @@ gestaoV3.post("/situacao", async (c) => {
   const quem = quemE(g.u);
   const base = new Map((await todos<{ chave: string; categoria: string | null; linha: string | null }>(c.env, "SELECT chave, categoria, linha FROM catalogo_situacao")).map((r) => [r.chave, r]));
   const atual = new Map((await todos<{ chave: string; categoria: string | null; linha: string | null }>(c.env, "SELECT chave, categoria, linha FROM " + t)).map((r) => [r.chave, r]));
+  for (const k of chaves) {
+    const a0 = atual.get(k) || (b.rascunho ? base.get(k) : undefined);
+    await registrarHistorico(c.env, g.u, "colecao", k, (b.rascunho ? "Rascunho: " : "") + "Vitrine/linha do modelo", `${a0?.categoria || "atual"} · ${a0?.linha || "em_linha"}`, `${categoria ?? a0?.categoria ?? "atual"} · ${linha === "segue" ? "em_linha" : linha ?? a0?.linha ?? "em_linha"}`);
+  }
   await lotes(c.env, chaves.map((k) => {
     const a = atual.get(k) || (b.rascunho ? base.get(k) : undefined);
     const cat = categoria ?? a?.categoria ?? "atual";
@@ -71,6 +76,7 @@ gestaoV3.post("/publicar", async (c) => {
     c.env.DB.prepare("INSERT INTO catalogo_situacao (chave, categoria, linha, por, em) SELECT chave, COALESCE(categoria,'atual'), linha, ?, datetime('now') FROM catalogo_rascunho WHERE 1 ON CONFLICT(chave) DO UPDATE SET categoria=excluded.categoria, linha=excluded.linha, por=excluded.por, em=excluded.em").bind(quem),
     c.env.DB.prepare("DELETE FROM catalogo_rascunho"),
   ]);
+  await registrarHistorico(c.env, g.u, "colecao", "rascunho inteiro", "Publicou o rascunho", `${antes.length} situação(ões) anteriores guardadas`, `${Number(n?.n)} mudança(s) publicadas`);
   return c.json({ ok: true, n: Number(n?.n) });
 });
 
@@ -128,6 +134,7 @@ gestaoV3.post("/liberacao", async (c) => {
   const quem = quemE(g.u);
   await lotes(c.env, chaves.map((k) => c.env.DB.prepare("INSERT INTO catalogo_liberacao (id, alvo, chave, para, rep_id, cliente_id, modo, validade, motivo, criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,datetime('now'),?)")
     .bind(crypto.randomUUID(), alvo, k, para, rep || null, cli || null, modo, validade, motivo || null, quem)));
+  await registrarHistorico(c.env, g.u, "visibilidade", chaves.slice(0, 8).join(", "), "Liberação especial (" + alvo + ")", "sem liberação", `para ${para} ${rep || cli} · ${modo}${validade ? " até " + validade : ""}`);
   return c.json({ ok: true, n: chaves.length });
 });
 
@@ -135,6 +142,7 @@ gestaoV3.post("/liberacao/revogar", async (c) => {
   const g = await soMaster(c, "catalogo.liberar"); if ("erro" in g) return g.erro;
   const b = await corpo<{ id?: string }>(c);
   const r = await c.env.DB.prepare("UPDATE catalogo_liberacao SET revogado_em=datetime('now'), revogado_por=? WHERE id=? AND revogado_em IS NULL").bind(quemE(g.u), String(b.id || "")).run();
+  if (r.meta.changes) await registrarHistorico(c.env, g.u, "visibilidade", String(b.id || ""), "Revogou liberação especial", "valendo", "revogada");
   return r.meta.changes ? c.json({ ok: true }) : c.json({ error: "nao_achei", msg: "Essa liberação já tinha sido revogada." }, 404);
 });
 

@@ -164,7 +164,7 @@ export function TelaLiberacoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }
   const nomeDe = (k: string) => grupos.find((g) => g.modelo === k)?.nome || "";
   return (
     <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
-      <p className="rj-nota" style={{ marginTop: 0 }}>Para liberar: na lista de Produtos, marque os modelos e clique em <b>Liberar para…</b> (ou abra o modelo, em Coleção e venda).</p>
+      <p className="rj-nota" style={{ marginTop: 0 }}>Para liberar: na lista de um grupo (Normal, ED, KT, CL, PE), marque os modelos e clique em <b>Liberar para…</b> (ou abra o modelo e use as liberações especiais da ficha).</p>
       <label style={{ display: "inline-flex", gap: 6, alignItems: "center", textTransform: "none", letterSpacing: 0, fontSize: 13, marginBottom: 8 }}><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Mostrar também vencidas e revogadas (histórico)</label>
       <TabelaLiberacoes v3={v3} lista={lista} nomeDe={nomeDe} />
       <div className="ds-seclab" style={{ marginTop: 24 }}>Ver como outra pessoa</div>
@@ -200,7 +200,7 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
         <thead><tr><th>Coleção</th><th>Nome mostrado no catálogo</th><th>Modelos</th><th>Pronta entrega</th><th>Sob encomenda</th><th>Fora de linha</th></tr></thead>
         <tbody>{cats.map((k) => { const l = grupos.filter((g) => de(g.modelo) === k); const disp = l.map((g) => disponibilidade(refsDe(g))); return (
           <tr key={k}>
-            <td><b>{k === "atual" ? "Atual" : k === "classico" ? "Clássicos" : "Outlet"}</b></td>
+            <td><b>{k === "atual" ? "Atual" : k === "classico" ? "Clássicos" : "Edição Limitada"}</b></td>
             <td><input style={{ ...sel, width: "100%" }} aria-label={"Nome da coleção " + k} value={nomes[k] ?? d.nomes[k]} onChange={(e) => setNomes((n) => ({ ...n, [k]: e.target.value }))} /></td>
             <td>{l.length + (k === "atual" ? 0 : ed.filter((x) => de("ed" + x.modelo) === k).length)}</td>
             <td>{disp.filter((x) => x !== "Sob encomenda").length}</td>
@@ -211,7 +211,7 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
       <button type="button" className="ds-btn ds-pri" style={{ marginTop: 8 }} disabled={!Object.keys(nomes).length} onClick={async () => { if (await v3.enviar("/v3/nomes", nomes)) setNomes({}); }}>Salvar nomes</button>
 
       <div className="ds-seclab" style={{ marginTop: 24 }}>Próxima coleção (rascunho)</div>
-      {!d.rascunho.length ? <p className="rj-nota">Nada preparado. Na lista de Produtos, marque os modelos, ligue <b>Preparar no rascunho</b> e escolha a coleção de destino.</p> : <>
+      {!d.rascunho.length ? <p className="rj-nota">Nada preparado. Na lista de um grupo, marque os modelos, ligue <b>Preparar no rascunho</b> e escolha a coleção de destino.</p> : <>
         <table className="ds-table" style={{ width: "100%", maxWidth: 860, background: "#fff" }}>
           <thead><tr><th>Produto</th><th>Hoje</th><th>Depois de publicar</th></tr></thead>
           <tbody>{d.rascunho.map((x) => { const a = sitDe(d, x.chave); return (
@@ -244,16 +244,18 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
 }
 
 // ───────── "Coleção e venda" na ficha do modelo ─────────
-export function FichaColecao({ v3, g }: { v3: V3; g: GrupoModelo }) {
+// refsGrupo: quando a ficha é de UM grupo (Normal, KT, CL...), as liberações especiais valem só para os códigos dele.
+export function FichaColecao({ v3, g, refsGrupo }: { v3: V3; g: GrupoModelo; refsGrupo?: string[] }) {
   const d = v3.d;
   const [lib, setLib] = useState<{ alvo: "modelo" | "codigo"; chave: string; nome: string } | null>(null);
   if (!d) return <div>{v3.erro || "Carregando…"}</div>;
   const m = sitDe(d, g.modelo);
-  const refs = refsDe(g);
+  const refs = refsGrupo || refsDe(g);
+  const doGrupo = !!refsGrupo;
   return (<>
-    <div className="ds-seclab">Coleção e venda</div>
+    <div className="ds-seclab">{doGrupo ? "Vitrine, linha e disponibilidade" : "Coleção e venda"}</div>
     <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-      <label style={rot}>Coleção
+      <label style={rot}>{doGrupo ? "Seção da vitrine (modelo inteiro)" : "Coleção"}
         <select style={{ ...sel, minWidth: 180 }} value={m?.categoria || "atual"} onChange={(e) => v3.enviar("/v3/situacao", { chaves: [g.modelo], categoria: e.target.value })}>
           {(Object.keys(d.nomes) as Categoria[]).map((k) => <option key={k} value={k}>{d.nomes[k]}</option>)}</select></label>
       <label style={rot} title="Fora de linha: vende só o estoque e some do catálogo quando zerar. Não produz nem repõe sem autorização.">Linha (modelo inteiro)
@@ -271,10 +273,10 @@ export function FichaColecao({ v3, g }: { v3: V3; g: GrupoModelo }) {
           <td><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setLib({ alvo: "codigo", chave: r, nome: r })}>Liberar só este</button></td></tr>
       ))}</tbody>
     </table>
-    <div className="ds-seclab" style={{ marginTop: 18 }}>Liberações especiais deste modelo</div>
-    <button type="button" className="ds-btn ds-pri" style={{ marginBottom: 8 }} onClick={() => setLib({ alvo: "modelo", chave: g.modelo, nome: g.nome })}>Nova liberação</button>
-    <TabelaLiberacoes v3={v3} lista={liberacoesDoItem(d, [g.modelo, ...refs]).filter((l) => l.situacao === "valendo")} />
-    {lib && <JanelaLiberar v3={v3} alvo={lib.alvo} itens={[{ chave: lib.chave, nome: lib.nome }]} onFechar={() => setLib(null)} onFeito={() => setLib(null)} />}
+    <div className="ds-seclab" style={{ marginTop: 18 }}>{doGrupo ? "Liberações especiais só deste grupo" : "Liberações especiais deste modelo"}</div>
+    <button type="button" className="ds-btn ds-pri" style={{ marginBottom: 8 }} onClick={() => setLib(doGrupo ? { alvo: "codigo", chave: "", nome: "" } : { alvo: "modelo", chave: g.modelo, nome: g.nome })}>Nova liberação</button>
+    <TabelaLiberacoes v3={v3} lista={liberacoesDoItem(d, doGrupo ? refs : [g.modelo, ...refs]).filter((l) => l.situacao === "valendo")} />
+    {lib && <JanelaLiberar v3={v3} alvo={lib.alvo} itens={doGrupo && !lib.chave ? refs.filter((r) => !codigoPai(r)).map((r) => ({ chave: r, nome: r })) : [{ chave: lib.chave, nome: lib.nome }]} onFechar={() => setLib(null)} onFeito={() => setLib(null)} />}
   </>);
 }
 

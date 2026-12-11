@@ -7,7 +7,7 @@ export type GrupoOuNenhum = GrupoCat | "sem_grupo";
 export const NOME_GRUPO: Record<GrupoOuNenhum, string> = { normal: "Normal", ed: "ED", kt: "KT", cl: "CL", pe: "PE", sem_grupo: "Sem grupo confirmado" };
 export const DESCRICAO_GRUPO: Record<GrupoOuNenhum, string> = {
   normal: "Linha regular, sob encomenda",
-  ed: "Edição Limitada (Outlet)",
+  ed: "Edição Limitada (a antiga Outlet)",
   kt: "Kits comerciais e seus componentes",
   cl: "Exclusivos de clientes e private label",
   pe: "Pronta entrega",
@@ -24,3 +24,6 @@ export function grupoDoCodigo(ref: unknown): GrupoOuNenhum {
   if (/^\d/.test(r)) return "normal";
   return "sem_grupo";
 }
+
+// Em que grupo está um anúncio da loja (a loja guarda o kit à parte; a Edição Limitada vem pela categoria).
+export const grupoDoProd = (p: { id: string; kit?: boolean; categoria?: string }): GrupoOuNenhum => (p.kit ? "kt" : p.categoria === "Edição Limitada" ? "ed" : grupoDoCodigo(p.id));

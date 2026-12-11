@@ -10,7 +10,7 @@ const SECOES: Record<string, { nome: string; sobre: string }> = {
   lancamentos: { nome: "Lançamentos", sobre: "Os produtos que você escolher aqui, na ordem escolhida." },
   pronta: { nome: "Pronta Entrega", sobre: "Automática: mostra os produtos de pronta entrega." },
   destaques: { nome: "Destaques", sobre: "Os produtos que você escolher aqui, na ordem escolhida." },
-  colecoes: { nome: "Coleções", sobre: "Automática: usa as coleções cadastradas em Categorias e coleções." },
+  colecoes: { nome: "Coleções", sobre: "Automática: usa as coleções criadas na página Coleções." },
 };
 const escolhe = (k: string) => k === "lancamentos" || k === "destaques";
 

@@ -10,7 +10,10 @@ import { useMemo, useState, useRef } from "react";
 import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
 import FotosAba from "./FotosAba";
-import CategoriasAba from "./CategoriasAba";
+import PaginaCategorias from "./PaginaCategorias";
+import PaginaColecoes from "./PaginaColecoes";
+import HistoricoCatalogo from "../components/HistoricoCatalogo";
+import PaginasCategorias from "../components/PaginasCategorias";
 import GestaoGrupo, { type EstadoLista } from "./GestaoGrupo";
 import { GRUPOS, type GrupoCat } from "../components/grupos";
 import BannersAba from "./BannersAba";
@@ -19,6 +22,7 @@ import { useFotosLoja, prodsDoModelo } from "../components/ModeloCampos";
 import AgruparJanela from "../components/AgruparJanela";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import FichaModelo from "../components/FichaModelo";
+import FichaGrupo, { type LinhaGrupo } from "../components/FichaGrupo";
 import VisibilidadeAba from "./VisibilidadeAba";
 import { useVisibilidade } from "../components/useVisibilidade";
 import { agruparModelos, situacaoGrupo, type GrupoModelo } from "../components/ModelosAgrupados";
@@ -27,16 +31,15 @@ import { useGestaoV3, BarraMassa, TelaLiberacoes, TelaColecoes, ConfigRegra, sit
 import { api } from "../api";
 import "../tecelagem-nova.css";
 
-type Aba = GrupoCat | "categorias" | "colecoes" | "inicio" | "banners" | "config" | "produtos" | "visibilidade" | "liberacoes" | "limitada" | "fotos";
+type Aba = GrupoCat | "categorias" | "colecoes" | "inicio" | "banners" | "paginas" | "config" | "produtos" | "visibilidade" | "liberacoes" | "limitada" | "fotos";
 // Menu por TIPO de produto (Normal, ED, KT, CL, PE) e depois as áreas gerais. "Telas antigas" é provisório: as funções delas
 // passam para a ficha de cada modelo (etapas 2 e 4) e esse item sai do menu. Nada foi apagado.
 const AREAS: [string, [Aba, string][]][] = [
   ["Normal", [["normal", "Normal"]]], ["ED", [["ed", "ED"]]], ["KT", [["kt", "KT"]]], ["CL", [["cl", "CL"]]], ["PE", [["pe", "PE"]]],
   ["Categorias", [["categorias", "Categorias"]]],
   ["Coleções", [["colecoes", "Coleções"]]],
-  ["Aparência", [["inicio", "Página inicial"], ["banners", "Banners"]]],
+  ["Aparência", [["inicio", "Página inicial"], ["banners", "Banners"], ["paginas", "Páginas das categorias"]]],
   ["Configurações", [["config", "Configurações"]]],
-  ["Telas antigas (provisório)", [["produtos", "Lista"], ["visibilidade", "Quem vê"], ["liberacoes", "Liberações"], ["limitada", "Edição Limitada"], ["fotos", "Fotos e vídeos"]]],
 ];
 const ehGrupo = (a: Aba): a is GrupoCat => (GRUPOS as readonly string[]).includes(a);
 const ICO = {
@@ -68,7 +71,7 @@ export default function GestaoCatalogos() {
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [ficha, setFicha] = useState<string | null>(null);
-  const [fichaGrp, setFichaGrp] = useState<GrupoModelo | null>(null); // ficha aberta a partir da lista de um grupo
+  const [fichaGrp, setFichaGrp] = useState<LinhaGrupo | null>(null); // ficha aberta a partir da lista de um grupo
   const [estadosLista, setEstadosLista] = useState<Record<string, EstadoLista>>({}); // busca, seleção e rolagem de cada grupo
   const [agrupando, setAgrupando] = useState(false);
   const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
@@ -123,13 +126,14 @@ export default function GestaoCatalogos() {
               <button type="button" onClick={() => setCfgCat(((["Interno", "Representante", "Cliente"] as const)[ci]))}>Configurar</button>
             </span>
           ))}
-          <span className="tnv-fsp" /><span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span>
+          <span className="tnv-fsp" />{typeof location !== "undefined" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && <span className="ds-ambiente-teste" style={{ marginRight: 12 }}>Ambiente de teste</span>}<span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span>
         </div>
-        <div className="gc-tabs">{AREAS.map(([nm, subs]) => <button key={nm} type="button" className={subs.some(([k]) => k === aba) ? "on" : ""} onClick={() => { if (!subs.some(([k]) => k === aba)) setAba(subs[0][0]); }}>{nm}</button>)}</div>
+        <div className="gc-tabs">{AREAS.map(([nm, subs]) => <button key={nm} type="button" className={subs.some(([k]) => k === aba) ? "on" : ""} onClick={() => { setFichaGrp(null); if (!subs.some(([k]) => k === aba)) setAba(subs[0][0]); }}>{nm}</button>)}</div>
         {AREAS.filter(([, subs]) => subs.length > 1 && subs.some(([k]) => k === aba)).map(([nm, subs]) => <div key={nm} className="tnv-tools"><span className="gc-seg">{subs.map(([k, n]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{n}</button>)}</span></div>)}
-        {ehGrupo(aba) && <GestaoGrupo key={aba} grupo={aba} v={v} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
+        {ehGrupo(aba) && fichaGrp && <FichaGrupo key={aba + fichaGrp.modelo} grupo={aba} g={fichaGrp} v={v} v3={v3} fotos={fotos} onFechar={() => setFichaGrp(null)} />}
+        {ehGrupo(aba) && !fichaGrp && <GestaoGrupo key={aba} grupo={aba} v={v} v3={v3} agrupar={() => setAgrupando(true)} mudarVis={mudarVisMassa} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
         {aba === "liberacoes" && <TelaLiberacoes v3={v3} grupos={grupos} />}
-        {aba === "colecoes" && <TelaColecoes v3={v3} grupos={grupos} />}
+        {aba === "colecoes" && <PaginaColecoes v={v} v3={v3} grupos={grupos} />}
 
         {aba === "produtos" && (
           <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -172,25 +176,36 @@ export default function GestaoCatalogos() {
         {aba === "limitada" && <EdicaoLimitadaAba aoMudar={v.carregar} />}
         {aba === "inicio" && <PaginaInicialAba onSujo={marcar} irBanners={() => setAba("banners")} />}
         {aba === "fotos" && <FotosAba agrupados={v.agrupados} onSujo={marcar} />}
-        {aba === "categorias" && <CategoriasAba v={v} onSujo={marcar} />}
+        {aba === "categorias" && <PaginaCategorias v={v} prods={fotos.prods} />}
+        {aba === "paginas" && <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}><PaginasCategorias onSujo={marcar} /></div>}
         {aba === "banners" && <BannersAba onSujo={marcar} />}
         {aba === "config" && (
-          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
-            <p className="rj-nota" style={{ marginTop: 0 }}>As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente). Abaixo, as regras da <b>loja B2B e das reservas</b>.</p>
-            <div className="rj-s">Quem vê e quem compra</div>
+          <div className="gc-pag">
+            <p className="gc-mut" style={{ marginTop: 0 }}>Regras gerais do catálogo. Nada aqui lista produtos: o produto se configura na ficha dele. As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente).</p>
+            <div className="ds-seclab">Acessos e permissões</div>
+            <p className="gc-mut">Quem pode ver tudo, alterar, publicar e liberar é definido em Acessos (menu do sistema). Alterações de catálogo são sempre do Master. A regra de quem vê o quê:</p>
             <ConfigRegra v3={v3} />
-            <div className="rj-s">Envio dos pedidos ao Syntech</div>
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Conferir o que cada um vê</div>
+            <p className="gc-mut">Escolha um representante ou cliente e veja o catálogo como ele vê (só consulta, não altera nada).</p>
+            <div className="gc-vit"><TelaLiberacoes v3={v3} grupos={grupos} /></div>
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Integração com o Syntech</div>
+            <p className="gc-mut">O catálogo só insere o pedido novo no Syntech. Aprovar e faturar continuam manuais, dentro do Syntech. Produtos, preços, estoques e categorias do Syntech chegam automáticos e são somente leitura aqui.</p>
             <EnvioSyntech />
-            <div className="rj-s">Limpeza de testes</div>
-            <LimpezaTestes />
-            <div className="rj-s">Carteira dos representantes</div>
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Regras comerciais e carteira</div>
             <CarteiraRegras />
-            <div className="rj-s">Loja B2B / Reserva</div>
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Reservas de estoque e loja B2B</div>
+            <p className="gc-mut">Só KT e ED têm estoque limitado e reserva; os demais são sob encomenda.</p>
             <LojaB2B />
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Histórico de alterações</div>
+            <p className="gc-mut">Quem mudou o quê e quando: categorias, coleções, visibilidade, fotos e condições comerciais, com o valor de antes e o de depois.</p>
+            <HistoricoCatalogo />
+            <div className="ds-seclab" style={{ marginTop: 20 }}>Manutenção (restrita)</div>
+            <p className="gc-mut">Funções que apagam dados. Pedem confirmação por escrito e valem só para pedidos de teste escolhidos por você.</p>
+            <LimpezaTestes />
           </div>
         )}
       </div>
-      {(fichaGrp || fichaG) && <FichaModelo g={(fichaGrp || fichaG)!} v={v} v3={v3} onFechar={() => { setFicha(null); setFichaGrp(null); }} />}
+      {fichaG && !fichaGrp && <FichaModelo g={fichaG} v={v} v3={v3} onFechar={() => { setFicha(null); setFichaGrp(null); }} />}
       {agrupando && <AgruparJanela grupos={grupos} onFechar={() => setAgrupando(false)} onFeito={v.carregar} />}
       {cfgCat && <CatalogoConfig inicial={cfgCat} onFechar={() => setCfgCat(null)} irAba={setAba} />}
     </div>

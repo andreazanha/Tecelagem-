@@ -12,7 +12,10 @@ import { refsEsgotados, refsDoCadastro, liberacoesValidas, liberacoesDe, cobre, 
 //  equipe_comum   = Catálogo Interno sem acesso integral: o mesmo que o representante, mais o "uso interno"
 export type Visao = "publico" | "rep_autorizado" | "equipe" | "equipe_comum";
 // Pessoa = a visão + quem está logado (as liberações especiais e a propriedade são por pessoa).
-export type Pessoa = Quem & { visao: Visao };
+// alvo: qual catálogo esta pessoa está vendo (interno, representante ou cliente). Se faltar, deduz-se da visão e de quem está logado.
+// forcarAlvo: aplica as regras por público mesmo com a regra nova desligada (só para a pré-visualização na Gestão).
+export type Alvo = "interno" | "representante" | "cliente";
+export type Pessoa = Quem & { visao: Visao; alvo?: Alvo; forcarAlvo?: boolean };
 export const pessoaDe = (v: boolean | Visao | Pessoa): Pessoa => (typeof v === "object" ? v : { visao: v === true ? "equipe" : v === false ? "publico" : v });
 export const visaoDe = (v: boolean | Visao | Pessoa): Visao => pessoaDe(v).visao;
 
@@ -49,8 +52,29 @@ async function escondidosDaVisao(env: Env, visao: Visao, comprando: boolean): Pr
 
 // Códigos que esta pessoa NÃO enxerga (ou, com comprarPara, não pode vender/comprar para aquele cliente).
 // Usar com refOculta, que também olha o código-pai.
+// Público do catálogo: Interno (equipe com regra comum), Representante ou Cliente. Equipe com acesso integral vê tudo: sem alvo.
+export function alvoDe(quem: Pessoa): Alvo | null {
+  if (quem.alvo) return quem.alvo;
+  if (quem.visao === "equipe") return null;
+  if (quem.visao === "equipe_comum") return "interno";
+  if (quem.visao === "rep_autorizado") return "representante";
+  return quem.repId && !quem.clienteId ? "representante" : "cliente";
+}
+// O que o Master escondeu SÓ para este público (tabela catalogo_visib_alvo). Vale com a regra nova ligada.
+async function escondidosPorAlvo(env: Env, quem: Pessoa): Promise<Set<string>> {
+  const alvo = alvoDe(quem);
+  if (!alvo) return new Set();
+  if (!quem.forcarAlvo && !(await regraNovaLigada(env))) return new Set();
+  const rows = (await env.DB.prepare("SELECT chave FROM catalogo_visib_alvo WHERE alvo=?").bind(alvo).all<{ chave: string }>().catch(() => ({ results: [] as { chave: string }[] }))).results || [];
+  return new Set(rows.map((r) => String(r.chave || "").trim().toLowerCase()).filter(Boolean));
+}
 export async function codigosEscondidos(env: Env, v: boolean | Visao | Pessoa, comprarPara?: string): Promise<Set<string>> {
   const quem = pessoaDe(v);
+  const base = await codigosEscondidosBase(env, quem, comprarPara);
+  const extra = await escondidosPorAlvo(env, quem);
+  return extra.size ? new Set([...base, ...extra]) : base;
+}
+async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: string): Promise<Set<string>> {
   const escondidos = await escondidosDaVisao(env, quem.visao, comprarPara !== undefined);
   if (!escondidos.size || (!quem.repId && !quem.clienteId && comprarPara === undefined)) return escondidos;
   const libs = liberacoesDe(await liberacoesValidas(env), quem, comprarPara);
