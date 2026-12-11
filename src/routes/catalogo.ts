@@ -613,7 +613,7 @@ prestadores.delete("/:nome", async (c) => {
 // ── Cadastro de Costura (serviço + valor) ────────────────────────────────────
 export const costura = new Hono<{ Bindings: Env }>();
 
-const CAMPOS_SERVICO = "s.nome, s.valor, s.agrupamento, s.cliente_id, c.nome AS cliente_nome, s.natureza, s.aplicacao, s.ativo, (SELECT COUNT(*) FROM costura_produto p WHERE p.servico = s.nome) AS produtos";
+const CAMPOS_SERVICO = "s.nome, s.valor, s.agrupamento, s.cliente_id, c.nome AS cliente_nome, s.natureza, s.aplicacao, s.ativo, s.substitui, (SELECT COUNT(*) FROM costura_produto p WHERE p.servico = s.nome) AS produtos";
 costura.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(`SELECT ${CAMPOS_SERVICO} FROM costura s LEFT JOIN clientes c ON c.id = s.cliente_id ORDER BY s.nome`).all();
   return c.json(results);
@@ -677,11 +677,11 @@ costura.post("/produtos", async (c) => {
 });
 
 costura.post("/", async (c) => {
-  const b = await c.req.json<{ nome?: string; valor?: number | string; agrupamento?: string; cliente_id?: string | null; natureza?: string; aplicacao?: string; ativo?: number | boolean }>();
+  const b = await c.req.json<{ nome?: string; valor?: number | string; agrupamento?: string; cliente_id?: string | null; natureza?: string; aplicacao?: string; ativo?: number | boolean; substitui?: string | null }>();
   const nome = (b.nome || "").trim();
   if (!nome) return c.json({ error: "nome é obrigatório" }, 400);
-  const antes = await c.env.DB.prepare("SELECT cliente_id, natureza, aplicacao, ativo FROM costura WHERE nome=?").bind(nome)
-    .first<{ cliente_id: string | null; natureza: string; aplicacao: string; ativo: number }>();
+  const antes = await c.env.DB.prepare("SELECT cliente_id, natureza, aplicacao, ativo, substitui FROM costura WHERE nome=?").bind(nome)
+    .first<{ cliente_id: string | null; natureza: string; aplicacao: string; ativo: number; substitui: string | null }>();
   const valor = Math.max(0, Number(b.valor) || 0);
   const ag = ["peseira_manta", "almofada_capa", "todas"].includes(b.agrupamento || "") ? b.agrupamento! : "todas";
   // campo não enviado = mantém o que estava
@@ -689,11 +689,12 @@ costura.post("/", async (c) => {
   const natureza = b.natureza === undefined ? antes?.natureza || "principal" : b.natureza === "complementar" ? "complementar" : "principal";
   const aplicacao = b.aplicacao === undefined ? antes?.aplicacao || "automatica" : b.aplicacao === "manual" ? "manual" : "automatica";
   const ativo = b.ativo === undefined ? Number(antes?.ativo ?? 1) : b.ativo ? 1 : 0;
+  const substitui = b.substitui === undefined ? antes?.substitui ?? null : (b.substitui && b.substitui !== nome ? b.substitui : null);
   await c.env.DB.prepare(
-    `INSERT INTO costura (nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo) VALUES (?,?,?,?,?,?,?)
+    `INSERT INTO costura (nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo, substitui) VALUES (?,?,?,?,?,?,?,?)
      ON CONFLICT(nome) DO UPDATE SET valor=excluded.valor, agrupamento=excluded.agrupamento, cliente_id=excluded.cliente_id,
-       natureza=excluded.natureza, aplicacao=excluded.aplicacao, ativo=excluded.ativo`
-  ).bind(nome, valor, ag, cliente, natureza, aplicacao, ativo).run();
+       natureza=excluded.natureza, aplicacao=excluded.aplicacao, ativo=excluded.ativo, substitui=excluded.substitui`
+  ).bind(nome, valor, ag, cliente, natureza, aplicacao, ativo, substitui).run();
   return c.json({ nome, valor, agrupamento: ag, cliente_id: cliente, natureza, aplicacao, ativo }, 201);
 });
 

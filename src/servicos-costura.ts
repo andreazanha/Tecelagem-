@@ -2,14 +2,16 @@
 // reposição por defeito. O cliente vem do cadastro (id) e o produto da referência — nunca de palavras no nome.
 //   SÓ entra o serviço VINCULADO ao produto (aba "Serviços de produção" / "Vincular a produtos"). Nada é acrescentado
 //   por a peça ser peseira, manta ou almofada. O valor é o do cadastro (ou o próprio do vínculo).
+//   O agrupamento (tipo da peça) NÃO barra o que foi vinculado; só serve para repartir um kit, que tem peças diferentes.
 //   Serviço exclusivo de um cliente nunca entra em outro. Entre dois principais vale o do cliente; empate = avisa.
+//   `substitui`: serviço que não é cobrado junto na mesma peça (peseira Artelassê R$ 0,80 no lugar da Etiqueta R$ 0,50).
 import type { Env } from "./index";
 import { romaneioCostura, type Catalogo, type ItemBase } from "./classificar";
 import type { ServicoLinha } from "./pdf";
 
 export interface Servico {
   nome: string; valor: number; agrupamento: string; cliente_id: string | null;
-  natureza: string; aplicacao: string; ativo: number;
+  natureza: string; aplicacao: string; ativo: number; substitui?: string | null;
 }
 export type ItemServico = ItemBase & { origem?: string | null; origem_cliente?: string | null };
 export type PedidoServico = { id: string; numero_erp?: string | null; codigo_pai?: string | null; cliente_id?: string | null; cliente_cnpj?: string | null; cliente_nome?: string | null };
@@ -18,7 +20,7 @@ export type Calculo = { linhas: ServicoLinha[]; totalValor: number; avisos: stri
 export const normRef = (r: unknown) => String(r || "").trim().toUpperCase();
 
 export async function cadastroServicos(env: Env): Promise<Servico[]> {
-  const { results } = await env.DB.prepare("SELECT nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo FROM costura ORDER BY nome").all<Servico>();
+  const { results } = await env.DB.prepare("SELECT nome, valor, agrupamento, cliente_id, natureza, aplicacao, ativo, substitui FROM costura ORDER BY nome").all<Servico>();
   return results || [];
 }
 
@@ -69,9 +71,10 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
     const r = romaneioCostura([it], reposicao, cat);
     const cliente = clientes.get(String(it.origem || "").trim()) || null;
     const nomeItem = [it.ref, it.produto].filter(Boolean).join(" · ");
-    for (const [familia, qtd] of [["peseira_manta", r.peseirasMantas], ["almofada_capa", r.almofadasCapas], ["outros", r.outros]] as const) {
-      if (qtd <= 0) continue;
-      const serve = (s: Servico) => (s.agrupamento === familia || s.agrupamento === "todas") && (!s.cliente_id || s.cliente_id === cliente) && s.aplicacao !== "manual";
+    const familias = ([["peseira_manta", r.peseirasMantas], ["almofada_capa", r.almofadasCapas], ["outros", r.outros]] as const).filter(([, q]) => q > 0);
+    const kit = familias.length > 1;
+    for (const [familia, qtd] of familias) {
+      const serve = (s: Servico) => (!kit || s.agrupamento === familia || s.agrupamento === "todas") && (!s.cliente_id || s.cliente_id === cliente) && s.aplicacao !== "manual";
       const escolhidos: { s: Servico; valor: number }[] = [];
       for (const v of vinculos.get(normRef(it.ref)) || []) {
         const s = cadastro.find((x) => x.nome === v.servico);
@@ -85,7 +88,9 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
         avisos.add(`${nomeItem}: há mais de um serviço principal (${principais.map((e) => e.s.nome).join(" e ")}). Nenhum deles foi cobrado — defina o correto nos serviços do produto.`);
         principais = [];
       }
-      const finais = [...principais, ...escolhidos.filter((e) => e.s.natureza === "complementar")];
+      const juntos = [...principais, ...escolhidos.filter((e) => e.s.natureza === "complementar")];
+      const fora = new Set(juntos.map((e) => e.s.substitui).filter(Boolean));
+      const finais = juntos.filter((e) => !fora.has(e.s.nome));
       if (!finais.length) {
         avisos.add(`${nomeItem}: nenhum serviço de costura vinculado (${qtd} peça(s)).`);
         if (normRef(it.ref)) semServico.add(normRef(it.ref));

@@ -5,6 +5,8 @@ ALTER TABLE costura ADD COLUMN natureza TEXT NOT NULL DEFAULT 'principal';   -- 
 ALTER TABLE costura ADD COLUMN aplicacao TEXT NOT NULL DEFAULT 'automatica'; -- automatica | manual
 ALTER TABLE costura ADD COLUMN ativo INTEGER NOT NULL DEFAULT 1;
 
+ALTER TABLE costura ADD COLUMN substitui TEXT;                               -- não cobrar junto com este serviço
+
 -- Serviços vinculados a uma referência (só o vinculado entra no romaneio) (aba "Serviços de produção" do produto). valor NULL = o do cadastro.
 CREATE TABLE IF NOT EXISTS costura_produto (
   ref        TEXT NOT NULL,
@@ -35,5 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_romaneio_correcao ON romaneio_correcao(romaneio_i
 -- Exclusividade pedida pelo André (11/12/2026). NENHUM produto é vinculado aqui: os vínculos são definidos na tela
 -- "Serviços por Produto".
 UPDATE costura SET natureza = 'complementar' WHERE nome = 'Etiqueta';
+-- Na peseira Artelassê a etiqueta é o próprio serviço de R$ 0,80: nunca soma os R$ 0,50.
+UPDATE costura SET substitui = 'Etiqueta' WHERE nome = 'Peseira Artelasse';
 UPDATE costura SET cliente_id = (SELECT id FROM clientes WHERE cnpj = '53482931000130' LIMIT 1)
  WHERE nome IN ('Capas Artelasse', 'Peseira Artelasse');

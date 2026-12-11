@@ -653,6 +653,12 @@ export function CosturaCadastro() {
                 {clientes.map((x) => <option key={x.id} value={x.id}>{x.nome}{x.cnpj ? " · " + x.cnpj : ""}</option>)}
               </select>
             </Campo>
+            <Campo label="Não cobrar junto com">
+              <select value={jan.c.substitui || ""} onChange={(e) => setJan({ ...jan, c: { ...jan.c, substitui: e.target.value } })}>
+                <option value="">— nenhum —</option>
+                {lista.filter((x) => x.nome !== jan.c.nome).map((x) => <option key={x.nome} value={x.nome}>{x.nome}</option>)}
+              </select>
+            </Campo>
             <Campo label="Tipo">
               <select value={jan.c.natureza || "principal"} onChange={(e) => setJan({ ...jan, c: { ...jan.c, natureza: e.target.value } })}>
                 <option value="principal">Principal (um por peça)</option>

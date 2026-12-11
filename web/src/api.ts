@@ -276,7 +276,7 @@ export interface Costura {
   nome: string;
   valor: number;
   agrupamento?: string; // peseira_manta | almofada_capa | todas
-  cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; produtos?: number;
+  cliente_id?: string | null; cliente_nome?: string | null; natureza?: string; aplicacao?: string; ativo?: number; substitui?: string | null; produtos?: number;
 }
 export type ProdutoServicos = { tipo?: string | null; clientes?: string | null; pedidos?: string | null; ref: string; nome: string | null; servicos: { nome: string; valor: number | null }[] };
 export type CorrecaoDados = { numero: string; cliente: string | null; costureira: string | null; total_pecas: number; servicos: { nome: string; qtd: number; valorUnit: number }[]; total_valor: number; pago: boolean; podeFinanceiro: boolean; historico: { antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }[] };
