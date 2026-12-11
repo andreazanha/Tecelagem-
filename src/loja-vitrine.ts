@@ -3,6 +3,7 @@
 // usa em SECOES); as extras são as de catalogo_categoria. A loja atual não lê isto: vale para a loja nova.
 // Nada aqui toca em produto, preço, estoque ou visibilidade.
 import type { Env } from "./index";
+import { grupoDoCodigo, chaveGrupo } from "./catalogo-grupos";
 
 export const SECOES_INICIO = ["banner", "categorias", "lancamentos", "pronta", "destaques", "colecoes"] as const;
 export const CATEGORIAS_SYNTECH: [string, string][] = [["pe", "Pronta Entrega"], ["polisoft", "Linha Polisoft"], ["soft", "Linha Soft"], ["natal", "Natal"], ["el", "Edição Limitada"], ["outros", "Outros"]];
@@ -35,6 +36,8 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
   const extras = (await env.DB.prepare("SELECT id, nome FROM catalogo_categoria WHERE ativa=1 ORDER BY ordem, nome").all<{ id: number; nome: string }>()).results || [];
   const doModelo = new Map<string, number>();
   for (const r of (await env.DB.prepare("SELECT modelo, categoria_id FROM catalogo_modelo WHERE categoria_id IS NOT NULL").all<{ modelo: string; categoria_id: number }>()).results || []) doModelo.set(String(r.modelo), r.categoria_id);
+  const porGrupo = new Map<string, number | null>();
+  for (const r of (await env.DB.prepare("SELECT grupo, modelo, categoria_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null }[] }))).results || []) porGrupo.set(chaveGrupo(r.grupo, r.modelo), r.categoria_id);
   const vistos = new Set<string>();
   const produtos: ProdutoVitrine[] = [];
   for (const p of lista) {
@@ -42,7 +45,9 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
     if (!id || vistos.has(id)) continue;
     vistos.add(id);
     const cats = [categoriaSyntech(p)];
-    const extra = doModelo.get(modeloDe(id));
+    const modelo = modeloDe(id);
+    const doGrupo = porGrupo.get(chaveGrupo(p._edicao_limitada ? "ed" : grupoDoCodigo(id), modelo));
+    const extra = doGrupo !== undefined ? doGrupo ?? undefined : doModelo.get(modelo);
     if (extra) cats.push("c" + extra);
     produtos.push({ id, nome: String(p.nome || id), foto: String(p.foto || ""), categorias: cats });
   }

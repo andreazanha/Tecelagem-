@@ -9,6 +9,7 @@ import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgru
 import { regraNovaLigada } from "../autorizacao";
 import { temFuncaoPessoal } from "../permissoes";
 import { gestaoV3 } from "./gestao-v3";
+import { grupoDoCodigo, GRUPOS } from "../catalogo-grupos";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -161,7 +162,8 @@ visibilidade.get("/", async (c) => {
   const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
   let ponte: unknown = null;
   try { const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='ponte_produtos_conferencia'").first<{ valor: string | null }>(); ponte = r?.valor ? JSON.parse(r.valor) : null; } catch { ponte = null; }
-  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+  const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }[] }))).results || []);
+  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, grupo_cfg: grupoCfg, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
 });
 
 // AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
@@ -378,6 +380,43 @@ visibilidade.post("/modelo-cfg", async (c) => {
   await c.env.DB.prepare("INSERT INTO catalogo_modelo (modelo, categoria_id, colecao_id, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(modelo) DO UPDATE SET categoria_id=excluded.categoria_id, colecao_id=excluded.colecao_id, atualizado_em=datetime('now')")
     .bind(modelo, b.categoria_id ?? null, b.colecao_id ?? null).run();
   return c.json({ ok: true });
+});
+
+// Categoria comercial de um modelo DENTRO de um grupo (Normal, ED, KT, CL, PE). Cada grupo é independente: antes de mudar
+// um, os outros grupos do mesmo modelo recebem uma cópia do valor que já valia, para não mudarem junto. Não toca no
+// Syntech nem no código do produto. Vários modelos de uma vez (lote). Só Master / permissão do catálogo.
+visibilidade.post("/grupo-cfg", async (c) => {
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ grupo?: string; modelos?: string[]; categoria_id?: number | null }>().catch(() => ({} as { grupo?: string; modelos?: string[]; categoria_id?: number | null }));
+  const grupo = String(b.grupo || "");
+  if (!(GRUPOS as readonly string[]).includes(grupo)) return c.json({ error: "grupo_invalido", msg: "Grupo inválido." }, 400);
+  const modelos = [...new Set((Array.isArray(b.modelos) ? b.modelos : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))].slice(0, 500);
+  if (!modelos.length) return c.json({ error: "sem_modelos", msg: "Escolha pelo menos um modelo." }, 400);
+  const cat = b.categoria_id == null ? null : Number(b.categoria_id);
+  if (cat !== null) {
+    const ok = await c.env.DB.prepare("SELECT 1 AS x FROM catalogo_categoria WHERE id=?").bind(cat).first();
+    if (!ok) return c.json({ error: "categoria_inexistente", msg: "Essa categoria não existe mais." }, 400);
+  }
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "");
+  const agr = await carregarAgrupa(c.env);
+  const gruposDoModelo = new Map<string, Set<string>>();
+  for (const r of (await c.env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || []) {
+    const m = (agr.get(baseDoRef(r.ref))?.modelo ?? modeloDe(r.ref)).toLowerCase();
+    (gruposDoModelo.get(m) || gruposDoModelo.set(m, new Set()).get(m)!).add(grupoDoCodigo(r.ref));
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (const m of modelos) {
+    const antigo = await c.env.DB.prepare("SELECT categoria_id, colecao_id FROM catalogo_modelo WHERE modelo=?").bind(m).first<{ categoria_id: number | null; colecao_id: number | null }>().catch(() => null);
+    for (const outro of gruposDoModelo.get(m) || []) {
+      if (outro === grupo || !(GRUPOS as readonly string[]).includes(outro) || !antigo) continue;
+      stmts.push(c.env.DB.prepare("INSERT OR IGNORE INTO catalogo_modelo_grupo (grupo, modelo, categoria_id, colecao_id, atualizado_em, atualizado_por) VALUES (?,?,?,?,datetime('now'),?)").bind(outro, m, antigo.categoria_id, antigo.colecao_id, "cópia ao separar os grupos"));
+    }
+    stmts.push(c.env.DB.prepare("INSERT INTO catalogo_modelo_grupo (grupo, modelo, categoria_id, colecao_id, atualizado_em, atualizado_por) VALUES (?,?,?,?,datetime('now'),?) ON CONFLICT(grupo, modelo) DO UPDATE SET categoria_id=excluded.categoria_id, atualizado_em=datetime('now'), atualizado_por=excluded.atualizado_por").bind(grupo, m, cat, antigo?.colecao_id ?? null, quem));
+    // o grupo Normal continua refletido no cadastro antigo (outras telas ainda leem de lá)
+    if (grupo === "normal") stmts.push(c.env.DB.prepare("INSERT INTO catalogo_modelo (modelo, categoria_id, colecao_id, atualizado_em) VALUES (?,?,?,datetime('now')) ON CONFLICT(modelo) DO UPDATE SET categoria_id=excluded.categoria_id, atualizado_em=datetime('now')").bind(m, cat, antigo?.colecao_id ?? null));
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, n: modelos.length });
 });
 
 // Define a visibilidade de um modelo. 'publico' = remove a marcação (volta a aparecer).

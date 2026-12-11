@@ -1,7 +1,7 @@
 // Dados e ações da GESTÃO DE CATÁLOGOS (compartilhados pelas abas): visibilidade dos produtos, produtos novos
 // aguardando liberação, ficha comercial por modelo e categorias/coleções. Mesmas rotas /api/visibilidade.
 import { useCallback, useEffect, useState } from "react";
-import { api, type VisItem, type VisFicha, type VisOpcao, type PonteProdutos } from "../api";
+import { api, type VisItem, type VisFicha, type VisOpcao, type PonteProdutos, type VisGrupoCfg } from "../api";
 import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 
@@ -12,6 +12,7 @@ export function useVisibilidade() {
   const [itens, setItens] = useState<VisItem[] | null>(null);
   const [fotosBase, setFotosBase] = useState("");
   const [fichas, setFichas] = useState<Record<string, VisFicha>>({});
+  const [grupoCfg, setGrupoCfg] = useState<VisGrupoCfg[]>([]);
   const [categorias, setCategorias] = useState<VisOpcao[]>([]);
   const [colecoes, setColecoes] = useState<VisOpcao[]>([]);
   const [ponte, setPonte] = useState<PonteProdutos | null>(null);
@@ -21,7 +22,7 @@ export function useVisibilidade() {
   const carregar = useCallback(() => {
     setErro("");
     api.visibilidadeListar().then((r) => {
-      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setCategorias(r.categorias || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
+      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setGrupoCfg(r.grupo_cfg || []); setCategorias(r.categorias || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
     }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
   }, []);
   useEffect(carregar, [carregar]);
@@ -86,6 +87,6 @@ export function useVisibilidade() {
   }
 
   const agrupados = new Set((itens || []).filter((i) => i.agrupado).map((i) => i.modelo.toLowerCase()));
-  return { agrupados, itens, ponte, fotosBase, fichas, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
+  return { agrupados, itens, ponte, fotosBase, fichas, grupoCfg, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
 }
 export type VisCtx = ReturnType<typeof useVisibilidade>;

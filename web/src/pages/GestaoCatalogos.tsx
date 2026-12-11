@@ -11,6 +11,8 @@ import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
 import FotosAba from "./FotosAba";
 import CategoriasAba from "./CategoriasAba";
+import GestaoGrupo, { type EstadoLista } from "./GestaoGrupo";
+import { GRUPOS, type GrupoCat } from "../components/grupos";
 import BannersAba from "./BannersAba";
 import CatalogoConfig from "../components/CatalogoConfig";
 import { useFotosLoja, prodsDoModelo } from "../components/ModeloCampos";
@@ -25,15 +27,18 @@ import { useGestaoV3, BarraMassa, TelaLiberacoes, TelaColecoes, ConfigRegra, sit
 import { api } from "../api";
 import "../tecelagem-nova.css";
 
-type Aba = "produtos" | "visibilidade" | "liberacoes" | "limitada" | "colecoes" | "fotos" | "inicio" | "banners" | "categorias" | "config";
-// Cinco áreas; as que têm mais de uma tela mostram uma segunda linha de escolha.
+type Aba = GrupoCat | "categorias" | "colecoes" | "inicio" | "banners" | "config" | "produtos" | "visibilidade" | "liberacoes" | "limitada" | "fotos";
+// Menu por TIPO de produto (Normal, ED, KT, CL, PE) e depois as áreas gerais. "Telas antigas" é provisório: as funções delas
+// passam para a ficha de cada modelo (etapas 2 e 4) e esse item sai do menu. Nada foi apagado.
 const AREAS: [string, [Aba, string][]][] = [
-  ["Produtos", [["produtos", "Lista"], ["visibilidade", "Quem vê"], ["liberacoes", "Liberações"], ["limitada", "Edição Limitada"]]],
+  ["Normal", [["normal", "Normal"]]], ["ED", [["ed", "ED"]]], ["KT", [["kt", "KT"]]], ["CL", [["cl", "CL"]]], ["PE", [["pe", "PE"]]],
+  ["Categorias", [["categorias", "Categorias"]]],
   ["Coleções", [["colecoes", "Coleções"]]],
-  ["Fotos e vídeos", [["fotos", "Fotos e vídeos"]]],
-  ["Aparência", [["inicio", "Página inicial"], ["banners", "Banners"], ["categorias", "Categorias extras"]]],
+  ["Aparência", [["inicio", "Página inicial"], ["banners", "Banners"]]],
   ["Configurações", [["config", "Configurações"]]],
+  ["Telas antigas (provisório)", [["produtos", "Lista"], ["visibilidade", "Quem vê"], ["liberacoes", "Liberações"], ["limitada", "Edição Limitada"], ["fotos", "Fotos e vídeos"]]],
 ];
+const ehGrupo = (a: Aba): a is GrupoCat => (GRUPOS as readonly string[]).includes(a);
 const ICO = {
   interno: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />,
   rep: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,
@@ -55,7 +60,7 @@ export default function GestaoCatalogos() {
   const marcarModelos = (ms: string[], on: boolean) => setMarcados((s) => { const n = new Set(s); for (const m of ms) if (on) n.add(m); else n.delete(m); return n; });
   const mudarVisMassa = async (gs: GrupoModelo[], vis: string) => { for (const x of gs.flatMap((g) => g.itens)) { const r = await api.visibilidadeSalvar(x.base, vis, x.obs); if (r.error) { await dialog.erro("Não foi possível gravar", r.msg || r.error); break; } } await v.carregar(); };
   const fotos = useFotosLoja();
-  const [aba, setAbaDireto] = useState<Aba>("produtos");
+  const [aba, setAbaDireto] = useState<Aba>("normal");
   const sujo = useRef(false); // aba com mudanças ainda não salvas
   const setAba = async (a: Aba) => { if (a === aba) return; if (sujo.current && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "As mudanças desta aba serão perdidas.", okLabel: "Sair sem salvar", perigo: true }))) return; sujo.current = false; setAbaDireto(a); };
   const marcar = (s: boolean) => { sujo.current = s; };
@@ -63,6 +68,8 @@ export default function GestaoCatalogos() {
   const [filtro, setFiltro] = useState<"todos" | "publicos" | "restritos" | "pendentes">("todos");
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [ficha, setFicha] = useState<string | null>(null);
+  const [fichaGrp, setFichaGrp] = useState<GrupoModelo | null>(null); // ficha aberta a partir da lista de um grupo
+  const [estadosLista, setEstadosLista] = useState<Record<string, EstadoLista>>({}); // busca, seleção e rolagem de cada grupo
   const [agrupando, setAgrupando] = useState(false);
   const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
 
@@ -120,6 +127,7 @@ export default function GestaoCatalogos() {
         </div>
         <div className="gc-tabs">{AREAS.map(([nm, subs]) => <button key={nm} type="button" className={subs.some(([k]) => k === aba) ? "on" : ""} onClick={() => { if (!subs.some(([k]) => k === aba)) setAba(subs[0][0]); }}>{nm}</button>)}</div>
         {AREAS.filter(([, subs]) => subs.length > 1 && subs.some(([k]) => k === aba)).map(([nm, subs]) => <div key={nm} className="tnv-tools"><span className="gc-seg">{subs.map(([k, n]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{n}</button>)}</span></div>)}
+        {ehGrupo(aba) && <GestaoGrupo key={aba} grupo={aba} v={v} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
         {aba === "liberacoes" && <TelaLiberacoes v3={v3} grupos={grupos} />}
         {aba === "colecoes" && <TelaColecoes v3={v3} grupos={grupos} />}
 
@@ -182,7 +190,7 @@ export default function GestaoCatalogos() {
           </div>
         )}
       </div>
-      {fichaG && <FichaModelo g={fichaG} v={v} v3={v3} onFechar={() => setFicha(null)} />}
+      {(fichaGrp || fichaG) && <FichaModelo g={(fichaGrp || fichaG)!} v={v} v3={v3} onFechar={() => { setFicha(null); setFichaGrp(null); }} />}
       {agrupando && <AgruparJanela grupos={grupos} onFechar={() => setAgrupando(false)} onFeito={v.carregar} />}
       {cfgCat && <CatalogoConfig inicial={cfgCat} onFechar={() => setCfgCat(null)} irAba={setAba} />}
     </div>

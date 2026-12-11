@@ -394,6 +394,13 @@
 .gc-tabs{ display:flex; padding:0 12px; border-bottom:1px solid var(--ds-line); background:#fff; overflow:auto; flex:none; }
 .gc-tabs button{ border:0; background:none; padding:9px 14px; font:600 14px inherit; color:var(--ds-muted); cursor:pointer; white-space:nowrap; border-bottom:2px solid transparent; }
 .gc-tabs button.on{ color:var(--ds-teal-ink); border-bottom-color:var(--ds-teal); }
+/* Lista de um grupo da Gestão de Catálogos (Normal, ED, KT, CL, PE) */
+.gc-dica{ font-size:12.5px; color:var(--ds-muted); margin-left:6px; }
+.gc-lote{ min-height:40px; box-sizing:border-box; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:7px 14px; background:var(--ds-teal-soft); border-bottom:1px solid var(--ds-line); font-size:13.5px; color:var(--ds-ink-2); flex:none; }
+.gc-lote .sp{ flex:1; }
+.gc-grupo{ table-layout:fixed; user-select:none; }
+.gc-grupo td{ padding:6px 12px; }
+.gc-grupo td.n, .gc-grupo th.n{ text-align:right; font-variant-numeric:tabular-nums; }
 .gc-bar{ display:flex; gap:8px; align-items:center; padding:8px 12px; flex-wrap:wrap; flex:none; }
 .gc-bar input{ flex:1 1 260px; min-width:200px; max-width:420px; height:32px; border:1px solid #cfd7e3; border-radius:5px; padding:0 10px; font:inherit; font-size:14px; }
 .gc-chip{ height:30px; padding:0 12px; border:1px solid var(--ds-line); border-radius:5px; background:#fff; font:600 13px inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
