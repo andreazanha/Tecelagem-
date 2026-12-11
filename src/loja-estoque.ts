@@ -129,6 +129,10 @@ export async function explodirPedido(env: Env, itens: { ref: string; cor: string
 // (Mesmo filtro é usado no desconto do catálogo e na trava atômica.)
 export const FILTRO_RESERVA_ATIVA =
   "( COALESCE(p.erp_sync_status,'') IN ('pendente','erro','enviado','producao') " +
+  // aguardando o representante: segura só dentro da validade (vencida, não conta, mesmo se a rotina atrasar)
+  "  OR (COALESCE(p.erp_sync_status,'')='conferencia' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now'))" +
+  // faturado: segura até o saldo do Syntech ser lido de novo (ver liberar_apos)
+  "  OR (COALESCE(p.erp_sync_status,'')='faturado' AND EXISTS (SELECT 1 FROM erp_reserva rl WHERE rl.pedido_id=p.id AND rl.liberar_apos IS NOT NULL))" +
   "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND p.reserva_expira_em IS NOT NULL AND p.reserva_expira_em > datetime('now'))" +
   "  OR (COALESCE(p.erp_sync_status,'')='rascunho' AND EXISTS (SELECT 1 FROM loja_pedido_devolucao dv WHERE dv.pedido_id=p.id AND dv.encerrada_em IS NULL)) )";
 
@@ -466,6 +470,14 @@ function montarUnidade(tipo: "kit" | "avulso", ref: string, modelo: string, cor:
   return { tipo, ref, modelo, cor, disponivel, saldo, reservado, minimo, ideal: idealN, falta, necessidade, limitante, status, op_aberta: !!op, op_numero: op?.numero || "", op_qtd: op?.qtd || 0, em_producao: Math.max(0, Number(emProducao) || 0) };
 }
 
+// Garantia para a reserva de pedido faturado não ficar presa se o estoque do Syntech parar de ser lido:
+// depois de 24h ela sai de qualquer jeito. Roda no cron de 5 min.
+export async function liberarFaturadosAntigos(env: Env): Promise<number> {
+  const r = await env.DB.prepare("DELETE FROM erp_reserva WHERE liberar_apos IS NOT NULL AND liberar_apos <= datetime('now','-24 hours')")
+    .run().catch(() => ({ meta: { changes: 0 } }));
+  return (r.meta && (r.meta.changes as number)) || 0;
+}
+
 // EXPIRAÇÃO DO CARRINHO (Etapa 2) — ao vencer a janela de 12h (sem prorrogação válida e sem ter
 // sido enviado ao Syntech), ESVAZIA o carrinho por completo: apaga a reserva, os itens e o
 // próprio rascunho, INCLUSIVE os produtos sob encomenda (que não reservam estoque, mas moram no
@@ -497,6 +509,10 @@ export async function expirarCarrinhosVencidos(env: Env): Promise<number> {
 // Syntech) NÃO é liberado aqui por tempo/sincronização nenhuma — fica protegido até uma
 // liberação confiável (cancelamento) ou conferência manual. Sem teto de dias.
 export async function limparReservasRefletidas(env: Env): Promise<number> {
+  // FATURADO: o saldo recém-lido do Syntech já tem a baixa. Os 5 minutos de folga evitam soltar por
+  // uma leitura que começou antes do faturamento.
+  const rf = await env.DB.prepare("DELETE FROM erp_reserva WHERE liberar_apos IS NOT NULL AND liberar_apos <= datetime('now','-5 minutes')")
+    .run().catch(() => ({ meta: { changes: 0 } }));
   const r = await env.DB.prepare(
     `DELETE FROM erp_reserva WHERE pedido_id IN (
        SELECT rv.pedido_id FROM erp_reserva rv LEFT JOIN pedidos p ON p.id = rv.pedido_id
@@ -522,5 +538,5 @@ export async function limparReservasRefletidas(env: Env): Promise<number> {
              AND COALESCE(e.tamanho,'')=COALESCE(erp_reserva.tamanho,'')
         ) <= baixa_saldo_ref - qtd`
   ).run().catch(() => ({ meta: { changes: 0 } }));
-  return ((r.meta && (r.meta.changes as number)) || 0) + ((rb.meta && (rb.meta.changes as number)) || 0);
+  return ((rf.meta && (rf.meta.changes as number)) || 0) + ((r.meta && (r.meta.changes as number)) || 0) + ((rb.meta && (rb.meta.changes as number)) || 0);
 }
