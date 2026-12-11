@@ -885,7 +885,7 @@ export async function gerarRomaneioCostura(
   rom: RomaneioCostura,
   servicos: ServicoLinha[] = [],
   totalValor = 0,
-  opts: { volumes?: string; dataSaida?: string; dataRetorno?: string; geradoPor?: string; qrToken?: string } = {}
+  opts: { volumes?: string; dataSaida?: string; dataRetorno?: string; geradoPor?: string; qrToken?: string; revisao?: string } = {}
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const reg = await doc.embedFont(StandardFonts.Helvetica);
@@ -933,6 +933,7 @@ export async function gerarRomaneioCostura(
     if (opts.qrToken) TR("escaneie p/ baixa", ix + iw, top + 53, 6, reg, MUTE);
     TR(`ROMANEIO Nº ${ped.numero}`, ix + iw - qrR, top + 18, 13, bld, INK);
     TR(`Emitido em ${opts.dataSaida || ped.emissao}${opts.geradoPor ? ` · por ${opts.geradoPor}` : ""}`, ix + iw - qrR, top + 31, 8, reg, MUTE);
+    if (opts.revisao) TR(opts.revisao, ix + iw - qrR, top + 40, 7, bld, SLATE);
     seg(ix, top + 42, ix + iw - qrR - 2, top + 42, LINEC2, 0.8);
 
     // Bloco de dados (2 colunas).

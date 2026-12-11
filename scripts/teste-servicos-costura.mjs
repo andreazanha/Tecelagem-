@@ -41,7 +41,7 @@ function novoBanco() {
     },
   };
   const arquivos = new Map();
-  const env = { DB, BUCKET: { put: async (k, v) => arquivos.set(k, v), get: async (k) => (arquivos.has(k) ? { body: arquivos.get(k) } : null) } };
+  const env = { DB, BUCKET: { put: async (k, v) => arquivos.set(k, v), get: async (k) => (arquivos.has(k) ? { body: arquivos.get(k), arrayBuffer: async () => arquivos.get(k) } : null) } };
   return { db, env, arquivos };
 }
 
@@ -313,6 +313,76 @@ console.log("\n8) Correção de romaneio JÁ PAGO");
   const aj = c.todos("SELECT * FROM romaneios_costura WHERE pedido_id LIKE 'avulso-ajuste-%'");
   const tela = JSON.stringify((await c.chamar("GET", "/romaneios/pagamentos")).j.costureiras);
   ok(r.s === 200 && aj.length === 1 && aj[0].total_valor === 45 && tela.includes(aj[0].pedido_id), "diferença para mais entra uma vez em A pagar", [r.j, aj]);
+}
+
+
+console.log("\n9) Vínculo permanente: configurado uma vez, vale em todo pedido; por tamanho; correção de romaneio");
+{
+  const { c, todos } = await mundo();
+  c.db.exec("DELETE FROM costura_produto; DELETE FROM costura_isento");
+  // configura UMA vez, com nenhum pedido novo em produção
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "AL-P", "BE-C", "BE-P"], servicos: [{ nome: "Costura Almofadas" }] });
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-P", "BE-P"], servicos: [{ nome: "Etiqueta" }] });
+  // referência que nem tem pedido em produção também pode ser configurada
+  let r = await c.chamar("POST", "/costura/produtos", { refs: ["SEM-PEDIDO"], servicos: [{ nome: "Costura Almofadas" }] });
+  const sem = await c.chamar("GET", "/costura/produtos?ref=SEM-PEDIDO");
+  ok(r.s === 200 && c.todos("SELECT * FROM costura_produto WHERE ref='SEM-PEDIDO'").length === 1, "referência sem pedido em produção pode ser configurada", [r.j, sem.j]);
+  // segundo pedido com a MESMA referência
+  c.db.exec(`INSERT INTO pedidos (id,numero_erp,cliente_nome,status,tipo) VALUES ('P2','C2002','Outro Cliente','novo','venda');
+    INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,parte,kit) VALUES ('p2a','P2','ALMOFADA ALFA','AL-C','AREIA','45X45',12,'unico',0);
+    INSERT INTO producao (pedido_id,parte,setor,status,pecas) VALUES ('P2','parte-1','corte','pronto',12)`);
+  const v1 = (await c.chamar("GET", "/romaneios/P")).j, v2 = (await c.chamar("GET", "/romaneios/P2")).j;
+  const cap = (v) => (v.servicos || []).find((s) => s.nome === "Costura Almofadas");
+  ok(!v1.pendencias.length && !v2.pendencias.length && cap(v1)?.qtd === 45 && cap(v2)?.qtd === 12, "dois pedidos com a mesma referência usam a mesma configuração, sem configurar de novo", [cap(v1), cap(v2), v2.pendencias]);
+  // some a tela e volte: continua salvo (lido do banco, sem estado de tela)
+  const depois = (await c.chamar("GET", "/costura/produtos?ref=AL-C")).j[0];
+  ok(depois.servicos.length === 1 && depois.servicos[0].nome === "Costura Almofadas", "a configuração continua salva ao reabrir", depois);
+  // pelo tamanho: 45X45 de AL-C usa outro serviço; os demais tamanhos seguem o geral
+  c.db.exec("INSERT INTO costura (nome,valor,agrupamento) VALUES ('Costura Especial',8,'almofada_capa')");
+  r = await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], tamanho: "45x45", servicos: [{ nome: "Costura Especial" }] });
+  const e1 = (await c.chamar("GET", "/romaneios/P")).j, e2 = (await c.chamar("GET", "/romaneios/P2")).j;
+  const esp = (v) => (v.servicos || []).find((s) => s.nome === "Costura Especial");
+  ok(r.s === 200 && esp(e1)?.qtd === 20 && esp(e1)?.valorUnit === 8 && esp(e2)?.qtd === 12 , "configuração por tamanho vale nos dois pedidos e substitui só aquele tamanho", [r.j, e1.servicos]);
+  console.log(JSON.stringify(e1.servicos));
+  ok(cap(e1)?.qtd === 25, "os outros produtos do pedido continuam com o serviço geral", e1.servicos);
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], tamanho: "45X45", modo: "remover", servicos: [] });
+  ok(!esp((await c.chamar("GET", "/romaneios/P")).j) && c.todos("SELECT * FROM costura_produto_tamanho").length === 0, "remover a regra do tamanho volta ao geral");
+  r = await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], tamanho: "45X45", modo: "isentar", servicos: [] });
+  ok(r.s === 400, "'sem serviço remunerado' não vale por tamanho");
+
+  // correção de romaneio emitido
+  const enviado = await c.enviar("Ana", await todos());
+  ok(enviado.s === 200, "romaneio gerado", enviado.j);
+  const foto = () => JSON.stringify([c.todos("SELECT * FROM romaneio_linhas ORDER BY rowid"), c.todos("SELECT * FROM producao ORDER BY pedido_id, parte, setor"), c.todos("SELECT * FROM producao_pecas ORDER BY rowid"), c.todos("SELECT numero,costureira,total_pecas,data_saida FROM romaneios_costura ORDER BY numero")]);
+  const antes = foto(), estq = JSON.stringify(c.todos("SELECT * FROM erp_estoque"));
+  const romId = c.todos("SELECT pedido_id FROM romaneios_costura")[0].pedido_id;
+  const tela = (await c.chamar("GET", `/romaneios/emitido/costura/${romId}/servicos`)).j;
+  ok(tela.produtos?.length && tela.produtos.every((p) => p.ref && p.produto && p.tamanho && p.qtd > 0) && tela.servicos.length && tela.costureira === "Ana", "a tela de correção mostra produtos, referências, tamanhos, quantidades, serviços e costureira", tela);
+  c.db.exec("UPDATE costura SET valor=6 WHERE nome='Costura Almofadas'"); // o cadastro mudou depois do romaneio
+  const previa = (await c.chamar("GET", `/romaneios/emitido/costura/${romId}/recalcular`)).j;
+  ok(previa.totalValor > previa.original && previa.diferenca === Math.round((previa.totalValor - previa.original) * 100) / 100 && foto() === antes, "recalcular só mostra a prévia (original, novo e diferença) e não grava", previa);
+  const corr = await c.chamar("POST", `/romaneios/emitido/costura/${romId}/servicos`, { linhas: previa.servicos, motivo: "Corrigido pelo cadastro", total_anterior: previa.original });
+  const h = c.todos("SELECT * FROM romaneio_correcao");
+  ok(corr.s === 200 && h.length === 1 && h[0].usuario && h[0].criado_em && h[0].antes_valor === previa.original && h[0].depois_valor === previa.totalValor, "correção grava quem, quando, antes, depois e motivo", [corr.j, h]);
+  ok(foto() === antes && JSON.stringify(c.todos("SELECT * FROM erp_estoque")) === estq, "quantidades, produção, movimentação, costureira e estoque ficaram intactos");
+  ok(c.arquivos.has(`pedidos/${romId}/romaneio-costura-rev0.pdf`) && c.arquivos.has(`pedidos/${romId}/romaneio-costura.pdf`), "o PDF original fica guardado e o corrigido é gerado");
+  const antigo = await c.chamar("GET", `/romaneios/emitido/costura/${romId}/pdf/0`);
+  ok(antigo.s === 200, "dá para abrir a versão anterior", antigo.s);
+  r = await c.chamar("GET", `/romaneios/emitido/costura/${romId}/recalcular`);
+  c.db.exec("DELETE FROM costura_produto WHERE ref='AL-C'");
+  r = await c.chamar("GET", `/romaneios/emitido/costura/${romId}/recalcular`);
+  ok(r.j.pendencias?.length, "recalcular avisa se algum produto perdeu o vínculo", r.j);
+}
+
+{
+  console.log("\n10) Capas e Peseira da Artelassê vinculadas juntas ao mesmo produto");
+  const { c, cliente } = await mundo();
+  cliente("ARTELASSE", "cA");
+  c.db.exec("DELETE FROM costura_produto");
+  await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "AL-P", "BE-C", "BE-P"], servicos: [{ nome: "Capas Artelasse" }, { nome: "Peseira Artelasse" }] });
+  const v = (await c.chamar("GET", "/romaneios/P")).j;
+  const q = (n) => (v.servicos.find((s) => s.nome === n) || {}).qtd;
+  ok(!v.pendencias.length && q("Capas Artelasse") === 45 && q("Peseira Artelasse") === 25 && !q("Etiqueta"), "cada peça cobra o serviço da sua família, sem Etiqueta na peseira", v.servicos);
 }
 
 rmSync(dir, { recursive: true, force: true });

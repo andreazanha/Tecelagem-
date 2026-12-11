@@ -16,6 +16,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
   const [marcados, setMarcados] = useState<string[]>([]);
   const [escolha, setEscolha] = useState<Record<string, string>>({}); // serviço → valor digitado ("" = o do cadastro)
   const [salvando, setSalvando] = useState(false);
+  const [tamanho, setTamanho] = useState(""); // "" = todos os tamanhos da referência
   const chave = (refs || []).join("|");
 
   const carregar = async () => {
@@ -34,10 +35,20 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
   useEffect(() => { if (!refs) setMarcados([]); }, [busca, filtro, producao]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lista = produtos || [];
+  const unico = marcados.length === 1 ? lista.find((p) => p.ref === marcados[0]) : undefined;
+  const tamanhosDoUnico = unico?.tamanhos || [];
+  useEffect(() => { setTamanho(""); }, [marcados.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ao escolher um tamanho, mostra o que já está configurado só para ele
+  useEffect(() => {
+    if (!unico) return;
+    const lista2 = tamanho ? (unico.porTamanho || []).filter((x) => x.tamanho === tamanho) : unico.servicos.map((s) => ({ nome: s.nome, valor: s.valor }));
+    setEscolha(Object.fromEntries(lista2.map((s) => [s.nome, s.valor == null ? "" : String(s.valor)])));
+  }, [tamanho]); // eslint-disable-line react-hooks/exhaustive-deps
   const marcar = (r: string) => setMarcados((m) => (m.includes(r) ? m.filter((x) => x !== r) : [...m, r]));
   const valorDe = (v: { nome: string; valor?: number | null }) => v.valor ?? servicos.find((s) => s.nome === v.nome)?.valor ?? 0;
-  const vinculados = (p: ProdutoServicos) => p.servicos.length
-    ? p.servicos.map((s) => <span key={s.nome} className="srv-tag">{s.nome} <b>{brl(valorDe(s))}</b>{s.valor != null ? " (próprio)" : ""}</span>)
+  const porTam = (p: ProdutoServicos) => (p.porTamanho || []).map((s) => <span key={s.tamanho + s.nome} className="srv-tag">{s.tamanho}: {s.nome} <b>{brl(valorDe(s))}</b></span>);
+  const vinculados = (p: ProdutoServicos) => p.servicos.length || p.porTamanho?.length
+    ? <>{p.servicos.map((s) => <span key={s.nome} className="srv-tag">{s.nome} <b>{brl(valorDe(s))}</b>{s.valor != null ? " (próprio)" : ""}</span>)}{porTam(p)}</>
     : p.isento ? <span className="srv-tag">Sem serviço remunerado</span> : <span className="srv-falta">Não configurado</span>;
 
   async function salvar(modo: "substituir" | "acrescentar" | "remover") {
@@ -45,12 +56,13 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
     const sel = Object.entries(escolha).map(([nome, valor]) => ({ nome, valor: valor === "" ? null : Number(valor) }));
     if (modo !== "remover" && !sel.length) return void dialog.alerta("Marque pelo menos um serviço.");
     const nomes = sel.map((x) => x.nome).join(", ");
-    const texto = modo === "remover" ? (sel.length ? `Tirar ${nomes} de ${marcados.length} produto(s).` : `${marcados.length} produto(s) ficam sem nenhum serviço de costura.`)
+    const alvoTxt = tamanho ? ` (somente o tamanho ${tamanho})` : "";
+    const texto = alvoTxt + " " + (modo === "remover" ? (sel.length ? `Tirar ${nomes} de ${marcados.length} produto(s).` : `${marcados.length} produto(s) ficam sem nenhum serviço de costura.`)
       : modo === "acrescentar" ? `${marcados.length} produto(s) recebem ${nomes}. Os outros vínculos continuam.`
-      : `${marcados.length} produto(s) passam a usar somente: ${nomes}.`;
+      : `${marcados.length} produto(s) passam a usar somente: ${nomes}.`);
     if (!(await dialog.confirmar({ titulo: modo === "remover" ? "Remover vínculos" : "Vincular serviços", okLabel: "Confirmar", texto }))) return;
     setSalvando(true);
-    try { await api.salvarProdutosServicos(marcados, sel, modo); setEscolha({}); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
+    try { await api.salvarProdutosServicos(marcados, sel, modo, tamanho); if (!tamanho) setEscolha({}); await carregar(); dialog.sucesso("Salvo", "Vale para os próximos romaneios. Os já emitidos não mudam."); } catch (e) { await falhou(e); } finally { setSalvando(false); }
   }
 
   async function isentar() {
@@ -62,6 +74,14 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
 
   const painelServicos = (
     <div>
+      {tamanhosDoUnico.length > 0 && (
+        <label className="srv-tam">Vale para
+          <select value={tamanho} onChange={(e) => setTamanho(e.target.value)}>
+            <option value="">Todos os tamanhos</option>
+            {tamanhosDoUnico.map((t) => <option key={t} value={t}>Só o tamanho {t}</option>)}
+          </select>
+        </label>
+      )}
       <div className="ds-pw-lbl">Serviços (valor em branco = o do cadastro)</div>
       <div className="srv-lista">
         {servicos.filter((s) => s.ativo !== 0).map((s) => {
@@ -77,7 +97,7 @@ export function ServicosDeProdutos({ refs }: { refs?: string[] }) {
       </div>
       <div className="srv-botoes">
         <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("remover")}>{Object.keys(escolha).length ? "Remover estes" : "Remover todos"}</button>
-        <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={isentar}>Sem serviço remunerado</button>
+        <button type="button" className="ds-btn ds-sec" disabled={salvando || !!tamanho} title={tamanho ? "Vale para a referência toda" : undefined} onClick={isentar}>Sem serviço remunerado</button>
         <button type="button" className="ds-btn ds-sec" disabled={salvando} onClick={() => salvar("acrescentar")}>Acrescentar</button>
         <button type="button" className="ds-btn ds-pri" disabled={salvando} onClick={() => salvar("substituir")}>{salvando ? "Salvando…" : "Substituir"}</button>
       </div>
@@ -155,6 +175,15 @@ export function CorrigirRomaneio({ id, onFechar, onSalvo }: { id: string; onFech
 
   const total = Math.round(linhas.reduce((t, l) => t + l.qtd * l.valorUnit, 0) * 100) / 100;
   const dif = d ? Math.round((total - d.total_valor) * 100) / 100 : 0;
+  const [previa, setPrevia] = useState<Awaited<ReturnType<typeof api.recalcularRomaneio>> | null>(null);
+  async function recalcular() {
+    try { setPrevia(await api.recalcularRomaneio(id)); } catch (e) { await falhou(e); }
+  }
+  function usarPrevia() {
+    if (!previa) return;
+    setLinhas(previa.servicos.map((s) => ({ nome: s.nome, qtd: s.qtd, valorUnit: s.valorUnit })));
+    setPrevia(null);
+  }
   const mudar = (i: number, p: Partial<Linha>) => setLinhas((l) => l.map((x, j) => (j === i ? { ...x, ...p } : x)));
 
   async function salvar() {
@@ -174,13 +203,20 @@ export function CorrigirRomaneio({ id, onFechar, onSalvo }: { id: string; onFech
 
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
-      <div className="ds-pw defr-janela srv-janela" role="dialog" aria-modal="true" aria-label="Editar serviços e valores">
-        <div className="ds-pw-t"><span className="ds-pw-tt">Editar serviços e valores{d ? " · Romaneio " + d.numero : ""}</span><button type="button" className="ds-pw-x" title="fechar" onClick={onFechar}>✕</button></div>
+      <div className="ds-pw defr-janela srv-janela" role="dialog" aria-modal="true" aria-label="Corrigir serviços e valores">
+        <div className="ds-pw-t"><span className="ds-pw-tt">Corrigir serviços e valores{d ? " · Romaneio " + d.numero : ""}</span><button type="button" className="ds-pw-x" title="fechar" onClick={onFechar}>✕</button></div>
         {d && <div className="ds-pw-sub"><b>{d.cliente || "—"}</b> · {d.costureira || "—"} · <b>{d.total_pecas}</b> peças enviadas (não mudam){d.pago ? <> · <b>já pago</b></> : null}</div>}
         <div className="ds-pw-b">
           {!d ? <div className="tnv-vaz2">Carregando…</div> : (
             <>
               {d.pago && !d.podeFinanceiro && <div className="ds-rmsg er">Este romaneio já foi pago. Só o administrador lança a correção financeira.</div>}
+              {!!d.produtos?.length && (
+                <table className="ds-rt">
+                  <thead><tr><th>Referência</th><th>Produto</th><th>Tamanho</th><th className="n">Enviadas</th></tr></thead>
+                  <tbody>{d.produtos.map((p, i) => <tr key={i}><td className="ds-cod">{p.ref || "—"}</td><td>{p.produto}</td><td>{p.tamanho || "—"}</td><td className="n">{p.qtd}</td></tr>)}</tbody>
+                </table>
+              )}
+              <div className="ds-pw-lbl">Serviços cobrados (original {brl(d.total_valor)})</div>
               <table className="ds-rt">
                 <thead><tr><th>Serviço</th><th className="n">Qtd</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th><th></th></tr></thead>
                 <tbody>
@@ -201,7 +237,25 @@ export function CorrigirRomaneio({ id, onFechar, onSalvo }: { id: string; onFech
                   <tr className="ds-tot"><td colSpan={3}>TOTAL</td><td className="n">{brl(total)}</td><td></td></tr>
                 </tbody>
               </table>
-              <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setLinhas((x) => [...x, { nome: "", qtd: 1, valorUnit: 0 }])}>Adicionar serviço</button>
+              <div className="srv-botoes">
+                <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setLinhas((x) => [...x, { nome: "", qtd: 1, valorUnit: 0 }])}>Adicionar serviço</button>
+                <button type="button" className="ds-btn ds-sm ds-sec" onClick={recalcular}>Recalcular pelos serviços cadastrados nos produtos</button>
+              </div>
+              {previa && (
+                <div className="srv-pend">
+                  <div className="srv-pend-t">Prévia pelo cadastro dos produtos (nada foi salvo)</div>
+                  {previa.pendencias.length > 0 ? (
+                    <p>Não dá para recalcular: {previa.pendencias.map((p) => [p.ref, p.tamanhos.join(", ")].filter(Boolean).join(" ")).join("; ")} ainda sem serviço configurado.</p>
+                  ) : (
+                    <>
+                      <table className="ds-rt"><thead><tr><th>Serviço</th><th className="n">Qtd</th><th className="n">Vl Unit.</th><th className="n">Vl Total</th></tr></thead>
+                        <tbody>{previa.servicos.map((s, i) => <tr key={i}><td>{s.nome}</td><td className="n">{s.qtd}</td><td className="n">{brl(s.valorUnit)}</td><td className="n">{brl(s.total)}</td></tr>)}</tbody></table>
+                      <p>Original <b>{brl(previa.original)}</b> → pelo cadastro <b>{brl(previa.totalValor)}</b> · diferença <b>{brl(previa.diferenca)}</b></p>
+                      <button type="button" className="ds-btn ds-sm ds-pri" onClick={usarPrevia}>Usar estes serviços</button>
+                    </>
+                  )}
+                </div>
+              )}
               <p className="srv-resumo">Antes <b>{brl(d.total_valor)}</b> → depois <b>{brl(total)}</b>{dif ? <> · diferença <b>{brl(dif)}</b></> : null}</p>
               <div className="ds-field"><label>Motivo da correção</label><input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></div>
               {d.historico.length > 0 && (

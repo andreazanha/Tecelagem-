@@ -313,7 +313,7 @@ export function RomaneiosGerados() {
                           ? <IcBtn d={D.undo} title="Desfazer o retorno" onClick={() => marcarRetorno(e, false)} />
                           : <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} title="Marcar como retornado" onClick={() => marcarRetorno(e, true)}>Registrar retorno</button>}
                         <IcBtn d={D.pen} title="Editar" onClick={() => setEditar(e)} />
-                        {e.tipo === "costura" && <IcBtn d={D.receipt} title="Editar serviços e valores" onClick={() => setCorrigir(e.pedido_id)} />}
+                        {e.tipo === "costura" && <IcBtn d={D.receipt} title="Corrigir serviços e valores" onClick={() => setCorrigir(e.pedido_id)} />}
                         <IcBtn d={D.trash} title="Excluir" perigo onClick={() => excluir(e)} />
                       </div>
                     </td>

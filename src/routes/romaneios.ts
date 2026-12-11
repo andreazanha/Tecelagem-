@@ -399,12 +399,12 @@ romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
 });
 
 // Regera o PDF a partir do snapshot salvo (cabeçalho + linhas).
-async function regenerarPdf(env: Env, tipo: string, id: string) {
+async function regenerarPdf(env: Env, tipo: string, id: string, revisao = "") {
   const r = await env.DB.prepare(`SELECT * FROM ${tabelaDe(tipo)} WHERE pedido_id = ?`).bind(id).first<Record<string, string>>();
   if (!r) return;
   const ped = await env.DB.prepare("SELECT vendedor, data_pedido, data_entrega FROM pedidos WHERE id=?").bind(id.split("~")[0]).first<{ vendedor: string | null; data_pedido: string | null; data_entrega: string | null }>();
   const info: PedidoInfo = { cliente: r.cliente || "—", representante: ped?.vendedor || "—", numero: r.numero, emissao: ped?.data_pedido ? br(ped.data_pedido) : br(r.data_saida), entrega: ped?.data_entrega ? br(ped.data_entrega) : "" };
-  const opts = { volumes: r.volumes || "", dataSaida: br(r.data_saida), dataRetorno: r.data_retorno ? br(r.data_retorno) : "", geradoPor: r.gerado_por || undefined, qrToken: `BTROM|${tipo}|${id}` };
+  const opts = { volumes: r.volumes || "", dataSaida: br(r.data_saida), dataRetorno: r.data_retorno ? br(r.data_retorno) : "", geradoPor: r.gerado_por || undefined, qrToken: `BTROM|${tipo}|${id}`, revisao };
   if (tipo === "tassel") {
     const linhas = JSON.parse(r.linhas || "[]");
     const bytes = await gerarRomaneioTassel(info, r.prestador || "", { linhas, totalTasseis: Number(r.total_tasseis) || 0, totalValor: Number(r.total_valor) || 0 }, opts);
@@ -433,14 +433,49 @@ async function situacaoDaCorrecao(env: Env, id: string) {
   return { r, servicos, valor, historico: results || [] };
 }
 
+/** Produtos, tamanhos e quantidades que SAÍRAM neste romaneio (lidos dos lotes gravados; só leitura). */
+async function itensEnviados(env: Env, id: string) {
+  const { results: lin } = await env.DB.prepare("SELECT parte, chave, qtd FROM romaneio_linhas WHERE romaneio_id=? AND qtd>0").bind(id).all<{ parte: string; chave: string; qtd: number }>();
+  if (!lin?.length) return { itens: [] as ItemServico[], ped: null as Record<string, string> | null, cat: null as ReturnType<typeof criarCatalogo> | null };
+  const base = id.split("~")[0];
+  const ped = await env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(base).first<Record<string, string>>();
+  const { results: todos } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit, origem, origem_cliente FROM pedido_itens WHERE pedido_id=?").bind(base).all<ItemServico>();
+  const cat = await catalogoDe(env);
+  return { itens: itensDoEnvio(todos || [], lin, cat), ped, cat };
+}
+
 romaneios.get("/emitido/costura/:id/servicos", async (c) => {
   const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
   const s = await situacaoDaCorrecao(c.env, c.req.param("id"));
   if (!s) return c.json({ error: "nao_encontrado", msg: "Romaneio não encontrado." }, 404);
+  const env = await itensEnviados(c.env, c.req.param("id"));
+  const prod = new Map<string, { ref: string; produto: string; tamanho: string; qtd: number }>();
+  for (const i of env.itens) { const k = [i.ref, i.produto, i.tamanho].join("|"); const p = prod.get(k) || { ref: String(i.ref || ""), produto: String(i.produto || ""), tamanho: String(i.tamanho || ""), qtd: 0 }; p.qtd += Number(i.qtd) || 0; prod.set(k, p); }
   return c.json({
+    produtos: [...prod.values()],
     numero: s.r.numero, cliente: s.r.cliente, costureira: s.r.costureira, total_pecas: s.r.total_pecas, servicos: s.servicos, total_valor: s.valor,
     pago: !!s.r.pagamento_id, podeFinanceiro: !!g.u.admin, historico: s.historico.map(({ depois_servicos: _, ...h }) => h),
   });
+});
+
+// PDF de uma versão anterior (0 = original emitido).
+romaneios.get("/emitido/costura/:id/pdf/:rev", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
+  const o = await c.env.BUCKET.get(`pedidos/${c.req.param("id")}/romaneio-costura-rev${Number(c.req.param("rev")) || 0}.pdf`);
+  if (!o) return c.json({ error: "nao_encontrado", msg: "Essa versão não está guardada." }, 404);
+  return new Response(await o.arrayBuffer(), { headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline" } });
+});
+
+// Prévia: o que o romaneio cobraria HOJE pelos serviços cadastrados nos produtos, com as quantidades que saíram. Não grava nada.
+romaneios.get("/emitido/costura/:id/recalcular", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const s = await situacaoDaCorrecao(c.env, id);
+  if (!s) return c.json({ error: "nao_encontrado", msg: "Romaneio não encontrado." }, 404);
+  const e = await itensEnviados(c.env, id);
+  if (!e.itens.length || !e.ped || !e.cat) return c.json({ error: "sem_itens", msg: "Este romaneio é antigo ou avulso e não guarda os produtos enviados. Edite os serviços à mão." }, 409);
+  const calc = await calcularServicos(c.env, e.ped as unknown as PedidoServico, e.itens, !!Number(e.ped.reposicao), e.cat);
+  return c.json({ servicos: calc.linhas, totalValor: calc.totalValor, pendencias: calc.pendencias, original: s.valor, diferenca: arred(calc.totalValor - s.valor) });
 });
 
 romaneios.post("/emitido/costura/:id/servicos", async (c) => {
@@ -479,7 +514,13 @@ romaneios.post("/emitido/costura/:id/servicos", async (c) => {
         .bind(id, s.r.total_valor, "rom-corr:" + corrId),
       log(null, null),
       c.env.DB.prepare("UPDATE romaneios_costura SET servicos=?, total_valor=?, updated_at=datetime('now') WHERE pedido_id=?").bind(JSON.stringify(linhas), total, id),
-    ], { ok: true, totalValor: total, url: `/api/pedidos/${id}/pdf/romaneio-costura` }, async () => { await regenerarPdf(c.env, "costura", id); });
+    ], { ok: true, totalValor: total, url: `/api/pedidos/${id}/pdf/romaneio-costura` }, async () => {
+      // guarda a versão anterior do PDF e gera a revisada, com o número da revisão
+      const rev = Number((await c.env.DB.prepare("SELECT COUNT(*) AS n FROM romaneio_correcao WHERE romaneio_id=?").bind(id).first<{ n: number }>())?.n) || 1;
+      const antigo = await c.env.BUCKET.get(`pedidos/${id}/romaneio-costura.pdf`);
+      if (antigo) await c.env.BUCKET.put(`pedidos/${id}/romaneio-costura-rev${rev - 1}.pdf`, await antigo.arrayBuffer(), { httpMetadata: { contentType: "application/pdf" } });
+      await regenerarPdf(c.env, "costura", id, `REVISÃO ${rev} · corrigido em ${br(new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10))}`);
+    });
     return resp;
   }
 
