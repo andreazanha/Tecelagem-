@@ -3,6 +3,7 @@ import { api, type CardExpedicao } from "../api";
 import { dialog } from "../ds/dialog";
 import { brLong, opCodigo, tipoDe, parseVolumes, totalPeso, TRANSPORTADORAS, transpNome, slugTransp } from "../expedicaoUtil";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // TRANSPORTE — visual padrão dos setores (faixa azul-marinho, abas compactas com contadores, tabela única, rodapé de ações fixo).
 // Regras preservadas: pedidos com NF entram em "Aguardando transportadora"; "Enviar" atribui a transportadora (status enviado);
@@ -54,7 +55,7 @@ export function Transporte() {
   const q = busca.trim().toLowerCase();
   const passa = (c: CardExpedicao) => !q
     || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q)
-    || (c.cliente_nome || "").toLowerCase().includes(q) || (c.nf_numero || "").toLowerCase().includes(q);
+    || casaCliente(c, q) || (c.nf_numero || "").toLowerCase().includes(q);
   const filtrados = useMemo(() => cards.filter(passa), [cards, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const histF = useMemo(() => hist.filter(passa), [hist, q]); // eslint-disable-line react-hooks/exhaustive-deps
   const aguardando = filtrados.filter((c) => !c.transportadora);
@@ -150,7 +151,7 @@ export function Transporte() {
                     <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (marc ? " open" : "")} onClick={() => toggle(c.pedido_id)} style={{ cursor: "pointer" }}>
                       <td onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (marc ? " on" : "")} onClick={() => toggle(c.pedido_id)} /></td>
                       <td><b className="tnv-num">{opCodigo(c)}</b>{t.label !== "—" && <div style={{ fontSize: 11, color: "var(--muted)" }}>{t.label}</div>}</td>
-                      <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={c.cliente_nome}>{c.cliente_nome}</td>
+                      <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={c.cliente_nome}><ClienteNome c={c} /></td>
                       <td>{cidade || "—"}</td>
                       <td className="tnv-num">{c.nf_numero || "—"}</td>
                       <td className="r tnv-num" style={{ fontWeight: 700 }}>{c.pecas || 0}</td>

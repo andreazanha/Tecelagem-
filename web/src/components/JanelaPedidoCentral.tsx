@@ -2,6 +2,7 @@
 // estoque. Reaproveita o que já existe (cliente, pedido, produção por setor, expedição) via GET /api/integracao/loja-pedidos/:id/completo.
 // Abas desta etapa: Resumo · Produtos · Produção · Documentos. (Financeiro, Lembretes e Histórico entram nas próximas etapas.)
 import { BotaoReposicaoDefeito } from "./ReposicaoDefeito";
+import ClienteNome from "./ClienteNome";
 import { RefProduto } from "./RefProduto";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type LojaPedido, type LojaPedidoCompleto, type LembretePedido } from "../api";
@@ -105,7 +106,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
         <div className="ds-pj-head">
           <div><span className="ds-label">Código</span><span className="ds-v">{codigo}</span></div>
           <div><span className="ds-label">Nº Syntech</span><span className="ds-v">{pedido.erp_numero ? String(pedido.erp_numero) : "—"}</span></div>
-          <div style={{ gridColumn: "span 2" }}><span className="ds-label">Cliente</span><span className="ds-v">{pedido.cliente_nome || "—"}</span></div>
+          <div style={{ gridColumn: "span 2" }}><span className="ds-label">Cliente</span><span className="ds-v"><ClienteNome c={pedido} /></span></div>
           <div><span className="ds-label">Situação</span><span className="ds-v">{rotulo}</span></div>
           <div><span className="ds-label">Setor atual</span><span className="ds-v">{pedido.prod_setor ? String(pedido.prod_setor) : "—"}</span></div>
           <div><span className="ds-label">Recebido em</span><span className="ds-v">{dataHora(pedido.created_at || pedido.data_pedido)}</span></div>

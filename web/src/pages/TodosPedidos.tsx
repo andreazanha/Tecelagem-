@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, type PedidoTimeline } from "../api";
 import { brLong, dur, FASE_INFO, FASES_ORDEM, transpNome } from "../expedicaoUtil";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // TODOS OS PEDIDOS (menu Produção) — rastreio geral no visual padrão dos setores: faixa azul-marinho, abas por fase com
 // contadores, tabela única agrupada por mês, rodapé fixo e janela com a linha do tempo. Só leitura (mesmos dados de antes).
@@ -66,7 +67,7 @@ export function TodosPedidos() {
 
   const meses = useMemo(() => [...new Set(pedidos.map(mesDe).filter((m) => m !== "sem-data"))].sort().reverse(), [pedidos]);
   const q = busca.trim().toLowerCase();
-  const base = useMemo(() => pedidos.filter((o) => (!mes || mesDe(o) === mes) && (!q || (o.numero_erp || "").toLowerCase().includes(q) || (o.codigo_pai || "").toLowerCase().includes(q) || (o.cliente_nome || "").toLowerCase().includes(q))), [pedidos, mes, q]);
+  const base = useMemo(() => pedidos.filter((o) => (!mes || mesDe(o) === mes) && (!q || (o.numero_erp || "").toLowerCase().includes(q) || (o.codigo_pai || "").toLowerCase().includes(q) || casaCliente(o, q))), [pedidos, mes, q]);
   const linhas = useMemo(() => base.filter((o) => (!aba || o.faseAtual === aba) && (!situacao || (o.situacoes || []).includes(situacao)) && (!parte || (o.partesNoSetor || []).includes(parte)) && (!soUrg || o.prioridade)), [base, aba, situacao, parte, soUrg]);
   const grupos = useMemo(() => {
     const m = new Map<string, PedidoTimeline[]>();
@@ -135,7 +136,7 @@ export function TodosPedidos() {
                       return (
                         <tr key={o.pedido_id} className={n++ % 2 ? "alt" : ""} onClick={() => setAberto(o)} title="Ver a linha do tempo">
                           <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }} title={opCod(o)}><b className="tnv-num">{opCod(o)}</b></td>
-                          <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{o.cliente_nome}</td>
+                          <td style={{ whiteSpace: "nowrap", textOverflow: "ellipsis" }}><ClienteNome c={o} /></td>
                           <td>{o.tipo}</td>
                           <td className="r tnv-num" style={{ fontWeight: 700 }}>{o.pecas}</td>
                           <td style={{ fontWeight: 600 }}>{nomeFase(o.faseAtual)}</td>

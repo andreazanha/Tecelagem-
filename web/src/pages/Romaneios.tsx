@@ -9,6 +9,7 @@ import {
   Busca, RomaneioAvulso, RomaneiosGerados, RelatoriosPagamento, CosturaCadastro, TasseisCadastro, DescontosCadastro, PrestadoresCadastro,
 } from "./RomaneiosTelas";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // ROMANEIOS — módulo no padrão visual dos setores: cabeçalho azul-marinho, abas curtas em uma linha e,
 // abaixo, a tela da aba (tabela compacta / indicadores / janelas internas). Só aparência: a lógica
@@ -86,7 +87,7 @@ function RomaneiosPedidos() {
   const q = busca.trim().toLowerCase();
   const base = tipo === "tassel" ? itens.filter((p) => p.temTassel) : itens;
   const lista = q
-    ? base.filter((p) => p.numero.toLowerCase().includes(q) || (p.cliente_nome || "").toLowerCase().includes(q))
+    ? base.filter((p) => p.numero.toLowerCase().includes(q) || casaCliente(p, q))
     : base;
   const qtdDe = (p: RomaneioPedido) => (tipo === "tassel" ? p.tasselTasseis ?? 0 : p.totalPecas) || 0;
   const valorDe = (p: RomaneioPedido) => (tipo === "tassel" ? p.tasselValor ?? 0 : p.valorEstimado ?? 0);
@@ -123,7 +124,7 @@ function RomaneiosPedidos() {
               ) : lista.map((p, i) => (
                 <tr key={p.pedido_id} className={i % 2 ? "alt" : ""} onClick={() => setAberto(p)} title="clique para abrir o romaneio">
                   <td><span className="tnv-cnum tnv-num">{p.numero}</span></td>
-                  <td><span className="tnv-cli" title={p.cliente_nome}>{p.cliente_nome}</span></td>
+                  <td><span className="tnv-cli" title={p.cliente_nome}><ClienteNome c={p} /></span></td>
                   <td><span className="tnv-parte">{p.reposicao ? "Reposição" : "Pedido"}</span></td>
                   <td><span className="tnv-dt tnv-num">{br(p.data_entrega)}</span></td>
                   <td className="r"><span className="tnv-num">{qtdDe(p)}</span></td>
@@ -262,7 +263,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
         </div>
-        <div className="ds-pw-sub">{pedido.cliente_nome} · entrega <b>{br(pedido.data_entrega)}</b>{data?.parcial && !ehTassel ? <> · <b>Parcial</b>{data.coresParciais?.length ? <> — {data.coresParciais.join(", ")}</> : null}</> : null}</div>
+        <div className="ds-pw-sub"><ClienteNome c={pedido} linha /> · entrega <b>{br(pedido.data_entrega)}</b>{data?.parcial && !ehTassel ? <> · <b>Parcial</b>{data.coresParciais?.length ? <> — {data.coresParciais.join(", ")}</> : null}</> : null}</div>
 
         <div className="ds-pw-b">
           {erro && <div className="ds-rmsg er">{erro}</div>}
@@ -458,7 +459,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
         <div className="ds-dlg-bg" style={{ zIndex: 130 }} onMouseDown={(e) => { if (e.target === e.currentTarget && !gerando) setConfirmar(false); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Confirmar geração do romaneio</span></div>
-            <div className="ds-pw-sub">Romaneio Nº <b>{pedido.numero}</b> · {pedido.cliente_nome}</div>
+            <div className="ds-pw-sub">Romaneio Nº <b>{pedido.numero}</b> · <ClienteNome c={pedido} linha /></div>
             <div className="ds-pw-b">
               <p style={{ margin: "0 0 10px", fontSize: 14, color: "var(--ds-ink)" }}>Para concluir a geração do romaneio, é necessário realizar a impressão.{envia ? <> Ao confirmar, <b>{nEscolhidas} peças saem do Corte e vão para {pessoa}</b>.</> : null}</p>
               <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: impConfirmada ? "var(--ds-green)" : impresso ? "var(--ds-blue)" : "var(--ds-orange-ink)" }}>{impConfirmada ? "Impressão confirmada" : impresso ? "Impressão solicitada" : "Aguardando impressão"}</p>

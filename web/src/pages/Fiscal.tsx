@@ -7,6 +7,7 @@ import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
 import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // Fiscal: pedidos com Expedição finalizada chegam aqui. O Fiscal vê as medidas/volumes, cota o frete
 // (texto pronto p/ a transportadora) e marca "NF emitida" → o pedido vai p/ Transporte.
@@ -61,6 +62,7 @@ function montarTextoTransp(c: CardExpedicao, vols: Volume[], peso: number, cub: 
   const d = dadosCliente(c);
   const L: string[] = [];
   L.push(`Cliente: ${d.razao || "—"}`);
+  if ((c.cliente_fantasia || "").trim() && (c.cliente_fantasia || "").trim().toLowerCase() !== (d.razao || "").trim().toLowerCase()) L.push(`Nome fantasia: ${(c.cliente_fantasia || "").trim()}`);
   L.push(`Pedido: ${c.numero_erp || c.codigo_pai || "—"}`);
   L.push(`CNPJ DEST: ${d.cnpj ? fmtCnpj(d.cnpj) : NI}`);
   L.push(`CEP DEST: ${d.cep ? fmtCep(d.cep) : NI}`);
@@ -135,7 +137,7 @@ export function Fiscal() {
             (c) =>
               (c.numero_erp || "").toLowerCase().includes(q) ||
               (c.codigo_pai || "").toLowerCase().includes(q) ||
-              (c.cliente_nome || "").toLowerCase().includes(q) ||
+              casaCliente(c, q) ||
               (c.nf_numero || "").toLowerCase().includes(q)
           )
         : cards,
@@ -192,7 +194,7 @@ export function Fiscal() {
                   return (
                     <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (atrasado ? " s-late" : "")} onClick={() => setJanela(c)} title="clique p/ abrir o pedido">
                       <td><span className="tnv-cnum tnv-num">{opCodigo(c)}</span></td>
-                      <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
+                      <td><span className="tnv-cli" title={c.cliente_nome}><ClienteNome c={c} /></span></td>
                       <td className="r"><span className="tnv-num">{c.pecas || 0}</span></td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
                       <td className="r"><span className="tnv-num">{vols.length || "—"}</span></td>
@@ -425,7 +427,7 @@ function NfModal({ card, onFechar, onConfirmar }: { card: CardExpedicao; onFecha
           <span className="ds-pw-tt">NF emitida → Transporte</span>
           <button className="ds-pw-x" title="fechar" onClick={onFechar}><Ic d={D.x} s={14} /></button>
         </div>
-        <div className="ds-pw-sub">{opCodigo(card)} · {card.cliente_nome}</div>
+        <div className="ds-pw-sub">{opCodigo(card)} · <ClienteNome c={card} /></div>
         <div className="ds-pw-b">
           <div className="ds-field" style={{ marginBottom: 14 }}>
             <label>Número da NF</label>

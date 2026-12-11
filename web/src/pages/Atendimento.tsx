@@ -1460,6 +1460,7 @@ function ConvMini({ c, foto, colunas, onMover, onAbrir, onLembrete, onAgendar, o
         <div className="ds-at-id">
           <div className="fx-nm" title={telBonito(c.telefone)}>{pessoa}</div>
           {linhaLoja && <div className="fx-sub" title={linhaLoja}>{loja ? <IcoAt n="loja" size={12} /> : null}{linhaLoja}</div>}
+          {c.razao_social && c.razao_social.trim().toLowerCase() !== (c.nome || "").trim().toLowerCase() && <div className="fx-sub ds-cli-rz" title={c.razao_social}>Razão social: {c.razao_social}</div>}
         </div>
       </div>
       {onAgendar && agOpen && (() => {

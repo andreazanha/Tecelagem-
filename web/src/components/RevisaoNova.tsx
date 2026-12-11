@@ -19,6 +19,7 @@ import {
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -159,7 +160,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     urg: daRev.filter(ehUrgente).length,
   };
   const q = busca.trim().toLowerCase();
-  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q);
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || casaCliente(c, q);
   let linhas = daRev.filter(matchBusca);
   if (filtro === "ar") linhas = linhas.filter((c) => { const s = sitDe(c); return s === "ar" || s === "def"; });
   else if (filtro === "rev" || filtro === "agu") linhas = linhas.filter((c) => sitDe(c) === filtro);
@@ -251,7 +252,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}</span></span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} /></span></span></td>,
       tipo: <td><span className="tnv-parte" title={c.rom_id ? `Romaneio ${c.rom_numero} · costureira ${c.costureira || "—"}` : undefined}>{CAT_NOME[cat]}{cat === "ped" ? " · " + (c.rom_partes && c.rom_partes.length > 1 ? "Parte 1 e 2" : parte) : ""}{c.rom_id ? <span style={{ display: "block", fontSize: 11, color: "var(--ds-muted)" }}>{c.costureira || "sem costureira"} · {c.rom_numero}</span> : null}</span></td>,
       revisora: <td><span className="tnv-parte">{sitDe(c) === "agu" ? "—" : rev || "A distribuir"}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
@@ -457,7 +458,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           {abas[aba] === "Dados Gerais" && (
             <div className="tnv-gf">
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span></div>
-              <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
+              <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
               <div className="f"><span className="k">Tipo:</span><span className="v">{CAT_NOME[catDe(card)]}{basePart(card.parte) === "parte-unica" ? " · Única · Galga " + galgaDe(card) : basePart(card.parte) === "parte-2" ? " · Parte 2" : basePart(card.parte) === "parte-1" ? " · Parte 1" : ""}</span></div>
               {card.rom_id && <div className="f"><span className="k">Romaneio:</span><span className="v tnv-num">{card.rom_numero} · costureira {card.costureira || "—"}</span></div>}
               <div className="f"><span className="k">Revisora:</span><span className="v">{rev || "A distribuir"}</span></div>
@@ -474,7 +475,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
           {abas[aba] === "Pedidos Reunidos" && (
             <div className="tnv-ptbl">
               <div className="ph" style={{ gridTemplateColumns: "120px 1fr" }}><span>Pedido</span><span>Cliente</span></div>
-              {reunidos.map((r, i) => <div key={r} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: "120px 1fr" }}><span className="pref tnv-num">{r}</span><span>{card.cliente_nome}</span></div>)}
+              {reunidos.map((r, i) => <div key={r} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: "120px 1fr" }}><span className="pref tnv-num">{r}</span><span><ClienteNome c={card} linha /></span></div>)}
             </div>
           )}
           {abas[aba] === "Produtos / Itens" && (

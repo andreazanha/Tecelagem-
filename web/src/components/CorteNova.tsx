@@ -26,6 +26,7 @@ import {
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, efetivoJunto, temDuasPartes, type CardJunto, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean; w?: number } = {}) => (s: number) => (
@@ -231,7 +232,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
   const divCount = (k: "todas" | "p1" | "p2" | "kit") => naTela.filter((c) => k === "todas" || colDe(c) === k).length;
 
   const q = busca.trim().toLowerCase();
-  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q);
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || casaCliente(c, q);
   let linhas = daTab.filter(matchBusca);
   if (filtro === "prod" || filtro === "pronto" || filtro === "lib") linhas = linhas.filter((c) => estado(c) === filtro);
   else if (filtro === "urg") linhas = linhas.filter(ehUrgente);
@@ -331,7 +332,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} />{ehUnica(c) && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parteLabel: <td><span className="tnv-parte">{parteLabel}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
@@ -589,7 +590,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
           {abas[aba] === "Dados Gerais" && (
             <div className="tnv-gf">
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span>{expl ? <span className="chip-expl">{card.codigo_pai ? "EXPL-" + card.codigo_pai : n}</span> : <span className="v tnv-num">{n}</span>}</div>
-              <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
+              <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
               <div className="f"><span className="k">Parte:</span><span className="v">{parteLabel}</span></div>
               <div className="f"><span className="k">Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>
               <div className="f"><span className="k">Peças:</span><span className="v tnv-num">{pad2(card.pecas)}</span>{expl && card._reunidos && <><span className="k" style={{ width: "auto", marginLeft: 14 }}>Pedidos reunidos:</span><span className="v tnv-num">{card._reunidos.length}</span></>}</div>

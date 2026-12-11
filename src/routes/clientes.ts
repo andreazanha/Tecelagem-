@@ -56,7 +56,7 @@ clientes.get("/", async (c) => {
     return c.json(results);
   }
   const { results: cliAll } = await c.env.DB.prepare(
-    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, loja_regiao, ultima_compra, ultimo_faturamento, prospectado_em, vendedor_interno, origem, codigo_erp, created_at FROM clientes ORDER BY nome"
+    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, loja_regiao, ultima_compra, ultimo_faturamento, prospectado_em, vendedor_interno, origem, codigo_erp, razao_social, fantasia, created_at FROM clientes ORDER BY nome"
   ).all<ClienteRow>();
   // Representantes NÃO são clientes: exclui da lista quem tem o mesmo documento (CPF/CNPJ) de um rep
   // (ex.: um representante que também se cadastrou como cliente no Syntech).
@@ -320,7 +320,7 @@ clientes.get("/:id/link-catalogo", async (c) => {
 clientes.get("/:id", async (c) => {
   const id = c.req.param("id");
   const cli = await c.env.DB.prepare(
-    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, ultima_compra, ultimo_faturamento, razao_social, cnpj_situacao, cnpj_checado_em, vendedor_interno, created_at FROM clientes WHERE id = ?"
+    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, ultima_compra, ultimo_faturamento, razao_social, fantasia, cnpj_situacao, cnpj_checado_em, vendedor_interno, created_at FROM clientes WHERE id = ?"
   ).bind(id).first<ClienteRow>();
   if (!cli) return c.json({ error: "cliente não encontrado" }, 404);
   return c.json(await fichaDoCliente(c.env, cli));

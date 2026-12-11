@@ -3,6 +3,7 @@
 // uma observação opcional. O cronômetro só para DEPOIS de confirmar — cancelar/fechar não pausa.
 // Não cria regra de negócio: só chama api.pausarProducao (que valida no backend e grava o histórico).
 import { useEffect, useRef, useState } from "react";
+import ClienteNome from "../components/ClienteNome";
 import { api, type CardProducao } from "../api";
 
 const IcPause = ({ s = 16 }: { s?: number }) => (
@@ -72,7 +73,7 @@ export function JanelaPausa({ card, setor, onFechar, onConfirmado }: {
           <button className="ds-pw-x" title="fechar" disabled={salvando} onClick={onFechar}><IcX /></button>
         </div>
         <div className="ds-pw-sub">
-          Pedido <b>{numCompacto(card)}</b> · {card.cliente_nome || "—"} · {parteLabel(card.parte)}{tempo ? <> · <b>{tempo}</b></> : null}
+          Pedido <b>{numCompacto(card)}</b> · <ClienteNome c={card} /> · {parteLabel(card.parte)}{tempo ? <> · <b>{tempo}</b></> : null}
         </div>
         <div className="ds-pw-b">
           <p className="ds-pw-lbl">Motivo da pausa <span className="req">*</span></p>

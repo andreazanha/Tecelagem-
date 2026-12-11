@@ -18,6 +18,7 @@ import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import { RomaneioModal } from "../pages/Romaneios";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
+import ClienteNome, { casaCliente } from "./ClienteNome";
 
 const SETOR_LABEL: Record<string, string> = {
   tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte",
@@ -466,7 +467,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
         (c) =>
           (c.numero_erp || "").toLowerCase().includes(q) ||
           (c.codigo_pai || "").toLowerCase().includes(q) ||
-          (c.cliente_nome || "").toLowerCase().includes(q) ||
+          casaCliente(c, q) ||
           (c.codigo_terceiro || "").toLowerCase().includes(q)
       )
     : cards;
@@ -788,7 +789,7 @@ function PainelTecelagem({ cfg, cards, onAbrir, onAcao, onLiberar }: {
     if (ehBloq(c)) {
       return (
         <div key={c.pedido_id + c.parte} className="tecn-row bloq" onClick={() => setBloqPop(c)} title="pedido bloqueado — falar com o PCP">
-          <div className="tecn-idcli"><span className="tecn-lk">🔒</span><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span></div>
+          <div className="tecn-idcli"><span className="tecn-lk">🔒</span><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli"><ClienteNome c={c} /></span></div>
           <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
           <span className="tecn-dt">{br(prazoDe(c))}</span>
           <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
@@ -799,7 +800,7 @@ function PainelTecelagem({ cfg, cards, onAbrir, onAcao, onLiberar }: {
     }
     return (
       <div key={c.pedido_id + c.parte} className={"tecn-row" + (prod ? " prod" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{ehUnica(c) && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, letterSpacing: 0.3, color: "#6d28d9", background: "#ede9fe", borderRadius: 4, padding: "1px 5px" }}>ÚNICA</span>}</div>
+        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli"><ClienteNome c={c} /></span>{ehUnica(c) && <span style={{ marginLeft: 6, fontSize: 9, fontWeight: 800, letterSpacing: 0.3, color: "#6d28d9", background: "#ede9fe", borderRadius: 4, padding: "1px 5px" }}>ÚNICA</span>}</div>
         <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
         <span className="tecn-dt">{br(prazoDe(c))}</span>
         <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
@@ -949,7 +950,7 @@ function PainelCorte({ cfg, cards, onAbrir, onAcao, onRomaneio }: {
     return (
       <div key={c.pedido_id + c.parte} className={"tecn-crow" + (prod ? " prod" : "")} onClick={() => onAbrir(c)} title="clique p/ ver o pedido">
         <span className={"tecn-ptag " + tg.cls}>{tg.txt}</span>
-        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli">{c.cliente_nome || "—"}</span>{prod && <span className="tecn-badge" style={{ marginLeft: 8 }}>✂️ Cortando</span>}</div>
+        <div className="tecn-idcli"><span className="tecn-num">{numDe(c)}</span><span className="tecn-dot">•</span><span className="tecn-cli"><ClienteNome c={c} /></span>{prod && <span className="tecn-badge" style={{ marginLeft: 8 }}>✂️ Cortando</span>}</div>
         <span className="tecn-pcs">{pad2(c.pecas)} pçs</span>
         <span className={"tecn-dias " + dd.cls}>{dd.txt}</span>
         <span className="tecn-act">
@@ -1198,7 +1199,7 @@ function PainelTec({
                     <TagCard c={c} />
                     <span className="tp-live">● {gerundio.toLowerCase()}</span>
                   </div>
-                  <div className="tp-lcli">{c.cliente_nome}</div>
+                  <div className="tp-lcli"><ClienteNome c={c} /></div>
                   <div className="tp-lmeta">
                     {c.pecas} pç · 👤 {c.operador || "—"}{desde(c.iniciado_em) ? " · " + desde(c.iniciado_em) : ""}
                   </div>
@@ -1245,7 +1246,7 @@ function PainelTec({
                     {!!c.prioridade && <span className="tp-live prio">★ na frente</span>}
                     <span className="tp-live">● {gerundio.toLowerCase()}</span>
                   </div>
-                  <div className="tp-lcli">{c.cliente_nome}</div>
+                  <div className="tp-lcli"><ClienteNome c={c} /></div>
                   <div className="tp-lmeta">
                     {c.pecas} pç · 👤 {c.operador || "—"}{desde(c.iniciado_em) ? " · " + desde(c.iniciado_em) : ""}
                   </div>
@@ -1324,7 +1325,7 @@ function PainelTec({
                     {!!c.prioridade && <span className="tp-live prio">★ na frente</span>}
                     <span className="tp-live">● {gerundio.toLowerCase()}</span>
                   </div>
-                  <div className="tp-lcli">{c.cliente_nome}</div>
+                  <div className="tp-lcli"><ClienteNome c={c} /></div>
                   <div className="tp-lmeta">
                     {c.pecas} pç · 👤 {c.operador || "—"}{desde(c.iniciado_em) ? " · " + desde(c.iniciado_em) : ""}
                   </div>
@@ -1433,7 +1434,7 @@ function PainelCol({
                 {!!c.prioridade && <span className="tp-live prio">★ na frente</span>}
                 <span className="tp-live">● {gerundio.toLowerCase()}</span>
               </div>
-              <div className="tp-ccli">{c.cliente_nome}</div>
+              <div className="tp-ccli"><ClienteNome c={c} /></div>
               <div className="tp-cmeta">
                 {c.pecas} pç · 👤 {c.operador || "—"}{desde(c.iniciado_em) ? " · " + desde(c.iniciado_em) : ""}
               </div>
@@ -1599,7 +1600,7 @@ function FilaModal({
                       {urg === "crit" && <span className="fila-selo crit">CRÍTICO</span>}
                       {urg === "baixo" && <span className="fila-selo baixo">BAIXO</span>}
                     </div>
-                    <div className="fila-cli">{c.cliente_nome}</div>
+                    <div className="fila-cli"><ClienteNome c={c} /></div>
                     <div className="fila-meta">
                       {c.pecas} pç
                       {pe === "separado" ? " · sai do estoque" : ""}
@@ -1927,7 +1928,7 @@ function Coluna({
               </div>
               <div className="kcard-bd">
                 <div className="kcard-row1">
-                  <span className="kcard-cli">{c.cliente_nome}</span>
+                  <span className="kcard-cli"><ClienteNome c={c} /></span>
                   <span className={"kstatus " + c.status}>{stLabel(c.status)}</span>
                 </div>
                 {c.op && (
@@ -2162,7 +2163,7 @@ function CardModal({
               </span>
             ) : (
               <span className="modal-cli">
-                {card.cliente_nome}
+                <ClienteNome c={card} />
                 {card.op && (
                   <button
                     className="modal-cli-edit"
@@ -2415,7 +2416,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
           {aba === "dados" && (
             <div>
               <div className="ds-opw-gf">
-                <span><span className="k">Cliente: </span><span className="v">{det?.cliente_nome || card.cliente_nome || "—"}</span></span>
+                <span><span className="k">Cliente: </span><span className="v"><ClienteNome c={det?.cliente_fantasia || det?.cliente_razao ? det : card} /></span></span>
                 <span><span className="k">Representante: </span><span className="v">{det?.vendedor || "—"}</span></span>
                 <span><span className="k">{num.includes(",") ? "Pedidos: " : "Pedido: "}</span><span className="v ds-num">{num}</span></span>
                 <span><span className="k">Parte: </span><span className="v">{parteLabel}{ehRep(card) ? " · Reposição" : ""}</span></span>

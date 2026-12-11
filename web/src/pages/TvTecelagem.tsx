@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type TvTecelagemData } from "../api";
 import "../tv-tecelagem.css";
+import ClienteNome from "../components/ClienteNome";
 
 const FOTO_PADRAO = "/maquina-tecelagem.webp";
 const nf = (n: number) => n.toLocaleString("pt-BR");
@@ -216,7 +217,7 @@ export function TvTecelagem() {
                 {d.emProducao.map((p, i) => (
                   <tr key={i}>
                     <td className="gold">{p.numero || "—"}</td>
-                    <td>{p.cliente}</td>
+                    <td><ClienteNome c={p} /></td>
                     <td>{p.quantidade} peças</td>
                     <td>{inicioFmt(p.dataInicio)}</td>
                     <td>{brDM(p.previsao)}</td>

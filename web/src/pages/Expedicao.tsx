@@ -7,6 +7,7 @@ import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
 // medidas/pesos/volumes e expedir (envia ao Fiscal). Visual no padrão dos demais setores.
@@ -58,7 +59,7 @@ export function Expedicao() {
             (c) =>
               (c.numero_erp || "").toLowerCase().includes(q) ||
               (c.codigo_pai || "").toLowerCase().includes(q) ||
-              (c.cliente_nome || "").toLowerCase().includes(q)
+              casaCliente(c, q)
           )
         : cards,
     [cards, q]
@@ -108,7 +109,7 @@ export function Expedicao() {
                   return (
                     <tr key={c.pedido_id} className={(i % 2 ? "alt" : "") + (atrasado ? " s-late" : "")}>
                       <td><span className="tnv-cnum tnv-num">{opCodigo(c)}</span></td>
-                      <td><span className="tnv-cli" title={c.cliente_nome}>{c.cliente_nome}</span></td>
+                      <td><span className="tnv-cli" title={c.cliente_nome}><ClienteNome c={c} /></span></td>
                       <td className="r"><span className="tnv-num" title={c.pecas_fisicas ? `${c.pecas_fisicas} peças físicas (kits abertos) · ${c.pecas || 0} itens do pedido` : undefined}>{c.pecas_fisicas || c.pecas || 0}</span>{c.pecas_fisicas && c.pecas_fisicas !== (c.pecas || 0) ? <span className="muted" style={{ display: "block", fontSize: 11 }}>{c.pecas || 0} itens</span> : null}</td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
                       <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>

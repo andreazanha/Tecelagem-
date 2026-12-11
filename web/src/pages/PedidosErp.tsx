@@ -6,6 +6,7 @@ import { verPdf } from "../ds/pdfView";
 import { conferirAntesDeEnviar } from "../ds/conferirAntes";
 import { getUser } from "../auth";
 import { RomaneioModal } from "./Romaneios";
+import ClienteNome from "../components/ClienteNome";
 
 type Versao = "producao" | "cliente" | "pronta";
 
@@ -241,7 +242,7 @@ export function JanelaProduzirExplodir({ pedidos, onFechar, onMudou }: { pedidos
               <div className="ds-seclab">{config.modo === "produzir" ? "Pedido" : "Pedidos nesta explosão"}</div>
               {config.pedidos.map((p) => (
                 <div key={p.id} style={{ border: "1px solid var(--ds-line)", borderRadius: "var(--ds-radius-sm)", padding: "12px 13px", marginBottom: 11 }}>
-                  <div style={{ marginBottom: config.temBoth[p.id] ? 9 : 0 }}><b className="ds-num">{p.numero_erp}</b> <span className="ds-muted" style={{ fontSize: 13 }}>· {p.cliente_nome}{p.cidade ? ` · ${cidadeUf(p)}` : ""} · {p.pecas} peças</span></div>
+                  <div style={{ marginBottom: config.temBoth[p.id] ? 9 : 0 }}><b className="ds-num">{p.numero_erp}</b> <span className="ds-muted" style={{ fontSize: 13 }}>· <ClienteNome c={p} linha />{p.cidade ? ` · ${cidadeUf(p)}` : ""} · {p.pecas} peças</span></div>
                   {config.temBoth[p.id] ? (
                     <>
                       <div className="ds-muted" style={{ fontSize: 12.5, marginBottom: 8 }}>Tem produção <b style={{ color: "var(--ds-ink)" }}>e</b> pronta entrega — como enviar a pronta entrega?</div>
@@ -394,7 +395,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
           ) : passo === "conferencia" ? (<>
             {avisoFora}
             <div className="ds-fgrid ds-c3" style={{ marginBottom: 14 }}>
-              <div className="ds-field ds-ro"><label>Cliente</label><input readOnly value={p.cliente_nome} /></div>
+              <div className="ds-field ds-ro"><label>Cliente</label><div className="ds-ro-cli"><ClienteNome c={p} sinalizar /></div></div>
               <div className="ds-field ds-ro"><label>Representante</label><input readOnly value={p.representante || "—"} /></div>
               <div className="ds-field ds-ro"><label>Cidade / UF</label><input readOnly value={(p.cidade || "").trim() ? `${p.cidade}${p.uf ? "/" + p.uf : ""}` : "—"} /></div>
               <div className="ds-field ds-ro"><label>Emissão</label><input readOnly value={dataBR(p.data_pedido)} /></div>

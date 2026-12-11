@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type CrmNotificacao } from "../api";
+import ClienteNome from "./ClienteNome";
 
 function brl(v?: number | null): string {
   if (v == null) return "—";
@@ -63,7 +64,7 @@ export function CrmPedidoPopup() {
             {fila.length > 1 && <span style={{ marginLeft: "auto", background: "rgba(255,255,255,.2)", borderRadius: 999, padding: "1px 8px", fontSize: 12 }}>{fila.length}</span>}
           </div>
           <div style={{ padding: "12px 14px", color: "#2c2721", lineHeight: 1.55 }}>
-            <div>Cliente: <b>{n.cliente_nome || "—"}</b></div>
+            <div>Cliente: <b><ClienteNome c={n} /></b></div>
             <div>Pedido nº <b>{n.numero_erp || "—"}</b></div>
             {n.valor_total != null && <div>Valor total: <b>{brl(n.valor_total)}</b></div>}
             <div>Peças: <b>{Number(n.pecas) || 0}</b></div>
@@ -88,7 +89,7 @@ export function CrmPedidoPopup() {
                 <tbody>
                   {hist.map((h) => (
                     <tr key={h.id}>
-                      <td>{h.cliente_nome || "—"}{h.visto_em ? "" : " 🔵"}</td>
+                      <td><ClienteNome c={h} />{h.visto_em ? "" : " 🔵"}</td>
                       <td>{h.numero_erp || "—"}</td>
                       <td style={{ textAlign: "center" }}>{Number(h.pecas) || 0}</td>
                       <td>{dataHora(h.recebido_em || h.criado_em)}</td>

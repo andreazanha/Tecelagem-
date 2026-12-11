@@ -11,6 +11,7 @@ import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type 
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina } from "../permissoes";
 import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
+import { comIdentCliente } from "../cliente-razao";
 import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -404,6 +405,8 @@ async function regenerarPdf(env: Env, tipo: string, id: string, revisao = "") {
   if (!r) return;
   const ped = await env.DB.prepare("SELECT vendedor, data_pedido, data_entrega FROM pedidos WHERE id=?").bind(id.split("~")[0]).first<{ vendedor: string | null; data_pedido: string | null; data_entrega: string | null }>();
   const info: PedidoInfo = { cliente: r.cliente || "—", representante: ped?.vendedor || "—", numero: r.numero, emissao: ped?.data_pedido ? br(ped.data_pedido) : br(r.data_saida), entrega: ped?.data_entrega ? br(ped.data_entrega) : "" };
+  // reimpressão operacional: acrescenta a razão social pelo pedido de origem (o romaneio já emitido não muda no histórico)
+  { const pOrig = await env.DB.prepare("SELECT cliente_nome, cliente_id, cliente_codigo, cliente_cnpj FROM pedidos WHERE id = ?").bind(String(id).split("~")[0]).first<{ cliente_nome: string; cliente_id: string | null; cliente_codigo: string | null; cliente_cnpj: string | null }>().catch(() => null); if (pOrig && String(pOrig.cliente_nome || "").trim() === String(r.cliente || "").trim()) await comIdentCliente(env, info, pOrig); }
   const opts = { volumes: r.volumes || "", dataSaida: br(r.data_saida), dataRetorno: r.data_retorno ? br(r.data_retorno) : "", geradoPor: r.gerado_por || undefined, qrToken: `BTROM|${tipo}|${id}`, revisao };
   if (tipo === "tassel") {
     const linhas = JSON.parse(r.linhas || "[]");
@@ -815,6 +818,7 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const dataRetornoISO = (body.dataRetorno || "").trim();
   const dataSaidaISO = new Date().toISOString().slice(0, 10);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega) };
+  await comIdentCliente(c.env, info, ped as never);
   const bytes = await gerarRomaneioCostura(info, prestador, rom, linhas, totalValor, {
     volumes, dataSaida: br(dataSaidaISO), dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "", geradoPor: por.porNome || undefined, qrToken: `BTROM|costura|${romId}`,
   });
@@ -928,6 +932,7 @@ romaneios.post("/:id/tassel", async (c) => {
     emissao: br(ped.data_pedido),
     entrega: br(ped.data_entrega),
   };
+  await comIdentCliente(c.env, info, ped as never);
   const bytes = await gerarRomaneioTassel(info, prestador, tassel, {
     volumes,
     dataSaida: br(dataSaidaISO),

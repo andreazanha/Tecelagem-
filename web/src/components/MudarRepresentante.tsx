@@ -1,6 +1,7 @@
 // MUDAR O REPRESENTANTE de um pedido do catálogo (só administrador): ele passa a aparecer na área do representante escolhido.
 // Já no Syntech: nada muda lá. Ainda não enviado: vai ao Syntech já com o novo representante (comissão).
 import { useEffect, useState } from "react";
+import ClienteNome from "./ClienteNome";
 import { api, type LojaPedido } from "../api";
 import { dialog } from "../ds/dialog";
 
@@ -28,7 +29,7 @@ export default function MudarRepresentante({ pedido, onFechar, onFeito }: { pedi
       <div className="rj" role="dialog" aria-label="Mudar representante" style={{ width: "min(520px,96vw)", height: "auto", maxHeight: "92vh" }}>
         <div className="rj-h"><b>Mudar representante{pedido.erp_numero ? " · pedido nº " + pedido.erp_numero : ""}</b><button type="button" onClick={onFechar}>Fechar</button></div>
         <div className="rj-b">
-          <p className="rj-nota" style={{ marginTop: 0 }}>Cliente: <b>{pedido.cliente_nome || "—"}</b><br />Hoje está com: <b>{atual || "Cliente direto (sem representante)"}</b></p>
+          <p className="rj-nota" style={{ marginTop: 0 }}>Cliente: <b><ClienteNome c={pedido} /></b><br />Hoje está com: <b>{atual || "Cliente direto (sem representante)"}</b></p>
           <label className="rj-fl" style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 4 }}>
             Passar para
             <select value={rep} onChange={(e) => setRep(e.target.value)} disabled={!reps} style={{ height: 34 }}>

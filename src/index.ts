@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { enriquecerCliente, mapasCliente } from "./cliente-razao";
 import { paginasParaGravar } from "./travas-escrita";
 import { cors } from "hono/cors";
 import { pedidos } from "./routes/pedidos";
@@ -202,6 +203,26 @@ app.use("/api/*", async (c, next) => {
   if (tokenHeader && !lerCookie(c.req.header("cookie"), COOKIE_SESSAO)) {
     c.header("Set-Cookie", `${COOKIE_SESSAO}=${encodeURIComponent(tokenHeader)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`, { append: true });
   }
+});
+
+// Razão social ao lado do nome fantasia: acrescenta cliente_fantasia/cliente_razao/cliente_cod/cliente_doc em todo objeto da API que tem cliente_nome (src/cliente-razao.ts). Só acrescenta campos; não grava nada.
+app.use("/api/*", async (c, next) => {
+  await next();
+  try {
+    const p = new URL(c.req.url).pathname;
+    if (c.req.method !== "GET" && c.req.method !== "POST") return;
+    if (p.startsWith("/api/integracao") || p.startsWith("/api/placar") || p.startsWith("/api/health")) return;
+    const res = c.res;
+    if (!res || res.status !== 200 || !(res.headers.get("content-type") || "").includes("application/json")) return;
+    const len = Number(res.headers.get("content-length") || 0);
+    if (len > 4_000_000) return;
+    const texto = await res.clone().text();
+    if (!texto.includes("cliente_nome") && !texto.includes("\"cliente\":")) return;
+    const dados = JSON.parse(texto);
+    enriquecerCliente(dados, await mapasCliente(c.env));
+    const h = new Headers(res.headers); h.delete("content-length");
+    c.res = new Response(JSON.stringify(dados), { status: res.status, headers: h });
+  } catch { /* nunca derruba a resposta original */ }
 });
 
 app.get("/api/health", (c) =>

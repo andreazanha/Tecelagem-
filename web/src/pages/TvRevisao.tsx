@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type TvRevisaoData } from "../api";
 import { Donut, BarsH, type Slice } from "../components/charts";
 import "../tv-costura.css";
+import ClienteNome from "../components/ClienteNome";
 
 const CORES = ["#38bdf8", "#a855f7", "#22c55e", "#fbbf24", "#ec4899", "#06b6d4"];
 const nf = (n: number) => n.toLocaleString("pt-BR");
@@ -221,7 +222,7 @@ export function TvRevisao() {
               <div className="li" key={i}>
                 <span className="ic ok"><Ic n="check" s={18} /></span>
                 <span className="op">#{u.numero || "—"}</span>
-                <span className="cli">{u.cliente}</span>
+                <span className="cli"><ClienteNome c={u} /></span>
                 <span className="pc">{u.pecas} peças</span>
                 <span className="hr">{hm(u.finalizado_em)}</span>
               </div>
@@ -236,7 +237,7 @@ export function TvRevisao() {
               <div className="li" key={i}>
                 <span className="ic cal"><Ic n="cal" s={18} /></span>
                 <span className="op">#{u.numero || "—"}</span>
-                <span className="cli">{u.cliente}</span>
+                <span className="cli"><ClienteNome c={u} /></span>
                 <span className="dt2">{brDM(u.data_entrega)}</span>
               </div>
             ))}

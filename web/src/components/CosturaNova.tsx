@@ -17,6 +17,7 @@ import {
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPartes, temDuasPartes, type CardJunto, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -160,7 +161,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     hoje: daCost.filter(ehHoje).length,
   };
   const q = busca.trim().toLowerCase();
-  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q) || (romDe(c)?.numero || "").toLowerCase().includes(q);
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || casaCliente(c, q) || (romDe(c)?.numero || "").toLowerCase().includes(q);
   let linhas = daCost.filter(matchBusca);
   if (filtro === "atr") linhas = linhas.filter(ehAtrasado);
   else if (filtro === "hoje") linhas = linhas.filter(ehHoje);
@@ -230,7 +231,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       romaneio: <td><span className="tnv-cnum tnv-num">{rom?.numero || "—"}</span></td>,
       pedido: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{basePart(c.parte) === "parte-unica" && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} />{basePart(c.parte) === "parte-unica" && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       costureira: <td><span className="tnv-parte">{nomeCost(c) === "—" ? "Sem costureira" : nomeCost(c)}{basePart(c.parte) === "pronta-entrega" ? " · estoque" : ""}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       retorno: <td><span className={"tnv-dt tnv-num" + (atr ? " tnv-late" : "")}>{brLong(retornoDe(c))}{atr ? " · atrasado" : ""}</span></td>,
@@ -429,7 +430,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
             <div className="tnv-gf">
               <div className="f"><span className="k">Romaneio:</span><span className="v tnv-num">{rom?.numero || "—"}</span></div>
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span></div>
-              <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
+              <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
               <div className="f"><span className="k">Costureira:</span><span className="v">{(card.operador || "").trim() || "—"}</span></div>
               <div className="f"><span className="k">Parte:</span><span className="v">{parteLabel}</span></div>
               <div className="f"><span className="k">Retorno:</span><span className="v tnv-num">{brLong(retorno)}</span><span className="k" style={{ width: "auto", marginLeft: 14 }}>Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>
