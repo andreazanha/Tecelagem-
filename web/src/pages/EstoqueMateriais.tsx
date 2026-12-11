@@ -61,12 +61,13 @@ export function EstoqueMateriais() {
     if (isNaN(q) || ((movTipo === "entrada" || movTipo === "saida") && q <= 0)) { dialog.alerta("Informe a quantidade."); return; }
     // "saida" na tela = "baixa" no servidor (tira do saldo).
     const tipoApi = movTipo === "saida" ? "baixa" : movTipo;
+    if (movTipo === "ajuste" && !movMotivo.trim()) { dialog.alerta("Escreva o motivo do ajuste."); return; }
     setSalvando(true);
     try {
       const r = await api.movMaterial(mov.id, { tipo: tipoApi, quantidade: q, alvo: movAlvo, motivo: movMotivo.trim() || undefined });
       setItens((xs) => xs.map((x) => (x.id === mov.id ? { ...x, saldo: r.saldo, caixas: r.caixas } : x)));
       setMov(null);
-    } catch { dialog.alerta("Não consegui salvar o movimento."); }
+    } catch (e) { const m = (e as Error)?.message || ""; dialog.alerta(m.startsWith("Nada foi") ? m : "Não consegui salvar o movimento."); }
     finally { setSalvando(false); }
   }
   const idDe = (m: Material) => [m.cor, m.tamanho].filter(Boolean).join(" · ") || m.nome;
@@ -162,7 +163,7 @@ export function EstoqueMateriais() {
               <input type="number" min={0} step="any" autoFocus value={movQtd} placeholder="ex.: 200" onChange={(e) => setMovQtd(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") salvarMov(); }} />
             </label>
             <label className="campo">
-              <span className="campo-label">Observação (opcional)</span>
+              <span className="campo-label">{movTipo === "ajuste" ? "Motivo do ajuste (obrigatório)" : "Observação (opcional)"}</span>
               <input value={movMotivo} placeholder="ex.: nota 1234 / fornecedor" onChange={(e) => setMovMotivo(e.target.value)} />
             </label>
             <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 12, gap: 8 }}>

@@ -134,14 +134,14 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 
   const hoje = new Date().toISOString().slice(0, 10);
   const key = (c: CardProducao) => c.pedido_id + c.parte;
-  const romDe = (c: CardProducao) => roms.get(c.pedido_id) || null;
+  const romDe = (c: CardProducao) => roms.get(c.rom_id || c.pedido_id) || null;
   const retornoDe = (c: CardProducao) => (romDe(c)?.data_retorno || "").slice(0, 10) || null;
   const ehAtrasado = (c: CardProducao) => { const r = retornoDe(c); return !!r && r < hoje; };
   const ehHoje = (c: CardProducao) => retornoDe(c) === hoje;
   const nomeCost = (c: CardProducao) => (c.operador || "").trim() || "—";
 
   // Só o que está EM COSTURA (aguardando/fazendo). Defeito fica na Revisão.
-  const naTela = umaLinhaPorPedido(cards.filter((c) => c.status === "aguardando" || c.status === "fazendo"));
+  const naTela = umaLinhaPorPedido(cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito"));
   const daTab = naTela.filter((c) => tab === "todos" || (tab === "rep" ? ehRepOuKit(c) : !ehRepOuKit(c)));
 
   // Filtro das costureiras: cadastro (cfg.pessoas) + nomes que aparecem nos cards + "Sem costureira".
@@ -213,6 +213,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   }
 
   function situCel(c: CardProducao) {
+    if (c.status === "defeito") return <span className="tnv-sit def"><Icon i={I.needle} s={12} />Voltou com defeito</span>;
     if (c.status === "fazendo") return <span className="tnv-sit prod"><Icon i={I.needle} s={12} />Costurando{c.iniciado_em ? <span className="tnv-num" style={{ fontWeight: 600, marginLeft: 4 }}>{hhmm(efetivoMs(c))}</span> : null}</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando costura</span>;
   }
@@ -395,7 +396,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
   }, [card.pedido_id, card.parte]);
 
   const n = expl ? "Explosão " + (card.codigo_pai || "") : numCompacto(card);
-  const situ = card.status === "fazendo" ? { t: "Costurando", c: "prod" } : { t: "Aguardando costura", c: "lib" };
+  const situ = card.status === "defeito" ? { t: "Voltou com defeito", c: "lock" } : card.status === "fazendo" ? { t: "Costurando", c: "prod" } : { t: "Aguardando costura", c: "lib" };
   const parteLabel = temDuasPartes((card as CardJunto).juntas) ? "Parte 1 + Parte 2" : ehRep(card) ? "Reposição" : basePart(card.parte) === "pronta-entrega" ? "Kit · Pronta entrega" : basePart(card.parte) === "parte-2" ? "Parte 2" : basePart(card.parte) === "parte-unica" ? "Única · Galga " + galgaDe(card) : "Parte 1";
   const aqui = locData?.aqui || String(card.setor || "costura");
   const showLoc = temLocalizacoes(locData?.localizacoes);

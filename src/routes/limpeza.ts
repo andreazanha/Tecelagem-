@@ -1,6 +1,9 @@
 // LIMPEZA DE TESTES (só administrador): apaga, de uma vez, os pedidos que a pessoa marcar — para começar a usar pra
 // valer. Antes de apagar, guarda uma cópia de cada linha em limpeza_backup. NÃO escreve nada no Syntech.
 // Etiquetas de código de barras NÃO são apagadas: sem a ordem, elas voltam a poder dar entrada.
+import { temRomaneioPago } from "../pagamento-costura";
+import { estornarProntaEntrega } from "./produtos";
+import { liberarReposicao } from "../reposicao-seguranca";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
@@ -40,6 +43,7 @@ limpeza.post("/apagar", async (c) => {
   const lote = crypto.randomUUID();
   const autor = { id: u.id, nome: u.nome };
   let apagados = 0;
+  const recusados: string[] = [];
   for (const id of ids) {
     const ped = await c.env.DB.prepare("SELECT * FROM pedidos WHERE id=?").bind(id).first<Record<string, unknown>>();
     if (!ped) continue;
@@ -47,6 +51,12 @@ limpeza.post("/apagar", async (c) => {
     const lidas = await c.env.DB.batch<Record<string, unknown>>(FILHAS.map((t) => c.env.DB.prepare(`SELECT * FROM ${t} WHERE pedido_id=?`).bind(id)));
     lidas.forEach((r, i) => (r.results || []).forEach((x) => copias.push([FILHAS[i], x])));
     const lancamentos = [...new Set((lidas[FILHAS.indexOf("producao_op_estoque")].results || []).map((x) => String(x.lancamento_id || "")).filter(Boolean))];
+    if (await temRomaneioPago(c.env, id)) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: tem romaneio já pago à costureira`); continue; }
+    if (await c.env.DB.prepare("SELECT 1 AS x FROM romaneios_costura WHERE (pedido_id=?1 OR pedido_id LIKE ?1||'~%') AND retornou=1 AND COALESCE(excluido,0)=0 LIMIT 1").bind(id).first()) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: tem romaneio devolvido pela costureira`); continue; }
+    // reposição com Pedido de Compra ou estoque movimentado não sai em massa
+    const trava = await liberarReposicao(c.env, id, u);
+    if (!trava.ok) { recusados.push(`${ped.numero_erp || id.slice(0, 6)}: ${trava.body.msg}`); continue; }
+    await estornarProntaEntrega(c.env, id);
     // material que o pedido tenha consumido volta para o estoque (mesma regra da exclusão de um pedido)
     await estornarPedido(c.env, id, autor).catch(() => {});
     const guarda = (t: string, x: unknown) => c.env.DB.prepare("INSERT INTO limpeza_backup (lote, por, tabela, dados) VALUES (?,?,?,?)").bind(lote, u.nome, t, JSON.stringify(x));
@@ -65,5 +75,5 @@ limpeza.post("/apagar", async (c) => {
     }
     apagados++;
   }
-  return c.json({ ok: true, apagados });
+  return c.json({ ok: true, apagados, msg: recusados.length ? "Não excluídos — " + recusados.join(" | ") : undefined });
 });

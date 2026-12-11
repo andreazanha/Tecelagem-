@@ -1,6 +1,7 @@
 // Assistente (copiloto) do Big Tricot: responde perguntas em português usando os
 // NÚMEROS REAIS do sistema. O backend monta um "retrato" atual dos dados e a IA
 // (Workers AI) só interpreta/explica — não inventa número.
+import { usuarioLogado } from "../sessao";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { limparVendedor } from "./comercial";
@@ -64,6 +65,8 @@ async function retrato(env: Env): Promise<string> {
 }
 
 assistente.post("/", async (c) => {
+  const eu = await usuarioLogado(c.env, c);
+  if (!eu?.admin) return c.json({ error: "so_administrador" }, 403); // o resumo mostra o sistema inteiro
   const b = await c.req.json<{ pergunta?: string }>().catch(() => ({}) as { pergunta?: string });
   const pergunta = (b.pergunta || "").trim();
   if (!pergunta) return c.json({ error: "faça uma pergunta" }, 400);

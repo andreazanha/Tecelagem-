@@ -2,6 +2,7 @@
 // Categorias são CADASTRÁVEIS (material_categorias): os 6 padrão (forro, zíper,
 // etiqueta, encarte, embalagem, refil) já vêm semeados e o usuário cria novos.
 // Cada material tem saldo/mínimo/preço → base pras COMPRAS (saldo < mínimo).
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { exigirFuncao } from "../permissoes";
@@ -408,6 +409,7 @@ materiais.post("/bulk", async (c) => {
 
 // Movimenta o estoque do material (entrada de compra, baixa manual, ajuste).
 materiais.post("/:id/mov", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const id = c.req.param("id");
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const tipo = String(b.tipo ?? "entrada").trim();
@@ -423,12 +425,16 @@ materiais.post("/:id/mov", async (c) => {
   // entrada soma; baixa subtrai; ajuste DEFINE (delta = alvo − atual).
   const delta = tipo === "entrada" ? Math.abs(qtd) : tipo === "baixa" ? -Math.abs(qtd) : qtd - atual;
   const novo = Math.max(0, atual + delta);
-  await c.env.DB.batch([
-    c.env.DB.prepare(`UPDATE materiais SET ${alvo === "caixas" ? "caixas" : "saldo"} = ? WHERE id = ?`).bind(novo, id),
+  const col = alvo === "caixas" ? "caixas" : "saldo";
+  const motivo = str(b.motivo);
+  if (tipo === "ajuste" && !motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  return movimentarUmaVez(c, { tipo, alvo, qtd, motivo }, [
+    tipo === "ajuste"
+      ? c.env.DB.prepare(`UPDATE materiais SET ${col} = ? WHERE id = ?`).bind(novo, id)
+      : c.env.DB.prepare(`UPDATE materiais SET ${col} = MAX(0, COALESCE(${col},0) + ?) WHERE id = ?`).bind(delta, id),
     c.env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(uid(), id, tipo, delta, str(b.motivo), alvo === "caixas" ? "caixas" : "material", g.u.id, g.u.nome),
-  ]);
-  return c.json({ id, saldo: alvo === "caixas" ? mat.saldo : novo, caixas: alvo === "caixas" ? novo : mat.caixas });
+      .bind(uid(), id, tipo, delta, motivo, alvo === "caixas" ? "caixas" : "material", g.u.id, g.u.nome),
+  ], { id, saldo: alvo === "caixas" ? mat.saldo : novo, caixas: alvo === "caixas" ? novo : mat.caixas });
 });
 
 // Histórico de movimentos de um material (livro-razão), inclui as baixas/estornos

@@ -1,13 +1,16 @@
 import { Hono, type Context } from "hono";
+import { jaExecutada, movimentarUmaVez } from "../mov-seguro";
 import type { Env } from "../index";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
 import { pixPayload } from "../pix";
-import { linhasForaDoSetor } from "./producao";
+import { linhasForaDoSetor, origensDosLotes } from "./producao";
 import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type SituacaoCorte } from "../corte-envio";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina } from "../permissoes";
+import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
+import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
 
@@ -58,21 +61,23 @@ function montarServicos(servicos: CosturaServico[], rom: RomaneioCostura): { lin
   return { linhas, totalValor };
 }
 
-// Constrói as linhas a partir de uma EDIÇÃO manual (qtd/serviço informados na tela),
-// puxando os valores do cadastro. Usado quando o usuário edita o romaneio.
-async function linhasCosturaDe(env: Env, entrada: { nome?: string; qtd?: number | string }[]): Promise<ServicoLinha[]> {
-  const map = new Map<string, { valor: number; agrupamento: string }>();
-  for (const s of await servicosCostura(env)) map.set(s.nome, { valor: Number(s.valor) || 0, agrupamento: s.agrupamento });
-  return entrada
-    .filter((l) => Number(l.qtd) > 0 && (l.nome || "").trim())
-    .map((l) => {
-      const nome = (l.nome || "").trim();
-      const qtd = Math.max(0, Math.trunc(Number(l.qtd) || 0));
-      const cad = map.get(nome);
-      const valorUnit = cad?.valor || 0;
-      return { nome, agrupamento: cad?.agrupamento || "todas", qtd, valorUnit, total: qtd * valorUnit };
-    });
+// A lista vinda da tela precisa conter os serviços dos produtos SEM mudança; o que sobrar é serviço ADICIONAL (qualquer
+// serviço do cadastro, com quantidade inteira; sai como linha própria no romaneio). Qualquer outra coisa → null.
+function servicosAdicionais(cadastro: CosturaServico[], base: ServicoLinha[], entrada: { nome?: string; qtd?: number | string }[]): ServicoLinha[] | null {
+  const falta = new Map(base.map((l) => [l.nome, l.qtd]));
+  const extras: ServicoLinha[] = [];
+  for (const e of entrada) {
+    const nome = String(e.nome || "").trim(), qtd = Number(e.qtd);
+    if (!nome || !Number.isInteger(qtd) || qtd <= 0) return null;
+    if (falta.get(nome) === qtd) { falta.delete(nome); continue; } // é a própria linha do produto
+    const s = cadastro.find((x) => x.nome === nome);
+    if (!s) return null;
+    const valorUnit = Math.max(0, Number(s.valor) || 0);
+    extras.push({ nome: base.some((l) => l.nome === nome) ? `${nome} (adicional)` : nome, agrupamento: s.agrupamento, qtd, valorUnit, total: qtd * valorUnit });
+  }
+  return falta.size ? null : extras;
 }
+
 async function linhasTasselDe(env: Env, entrada: { cor?: string; tamanho?: string; qtd?: number | string }[]) {
   const valores = await tabelaTassel(env);
   return entrada
@@ -187,15 +192,16 @@ interface EmitidoRow {
   retornou: number;
 }
 // Resumo de pagamento por prestador (costureira/tasselista) num mês.
-async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: string) {
+async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: string, ids: string[] = []) {
   const pcol = pessoaCol(tipo);
   const { results } = await env.DB.prepare(
     `SELECT pedido_id, numero, ${pcol} AS pessoa, ${qtdCol(tipo)} AS total_pecas, total_valor,
             data_saida, data_retorno, data_retorno_real, retornou
-       FROM ${tabelaDe(tipo)} WHERE excluido = 0 ORDER BY ${pcol}, data_saida`
+       FROM ${tabelaDe(tipo)} WHERE excluido = 0${tipo === "costura" ? " AND pagamento_id IS NULL" : ""} ORDER BY ${pcol}, data_saida`
   ).all<EmitidoRow>();
   let filtrados = mes ? results.filter((r) => (r.data_saida || "").slice(0, 7) === mes) : results;
   if (costureira) filtrados = filtrados.filter((r) => (r.pessoa || "") === costureira);
+  if (ids.length) filtrados = filtrados.filter((r) => ids.includes(r.pedido_id));
   const porPessoa = new Map<string, { costureira: string; romaneios: EmitidoRow[]; totalPecas: number; totalValor: number; pendentes: number; pendentePecas: number; pendenteValor: number }>();
   for (const r of filtrados) {
     const nome = r.pessoa || (tipo === "tassel" ? "— sem prestador —" : "— sem costureira —");
@@ -214,7 +220,7 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
   }
   // Descontos (lançamentos) do período/tipo — abatem do líquido a pagar.
   const { results: descs } = await env.DB.prepare(
-    "SELECT id, pessoa, descricao, valor, data FROM descontos WHERE excluido = 0 AND tipo = ?"
+    "SELECT id, pessoa, descricao, valor, data FROM descontos WHERE excluido = 0 AND pagamento_id IS NULL AND tipo = ?"
   )
     .bind(tipo)
     .all<{ id: string; pessoa: string; descricao: string | null; valor: number; data: string | null }>();
@@ -237,7 +243,18 @@ async function resumoPagamento(env: Env, mes: string, tipo: string, costureira: 
   return { mes, tipo, grupos, totalGeral };
 }
 
+// Pagamento das costureiras (a pagar, pagar, estornar, comprovante).
+romaneios.route("/pagamentos", pagamentoCostura);
+
 // PAGAMENTO (JSON). Registrado ANTES de "/:id" para não cair na rota com parâmetro.
+// Valores pagos, descontos e chave Pix: só para quem tem a tela de Romaneios.
+for (const caminho of ["/pagamento", "/pagamento/pdf", "/recibo/pdf", "/descontos", "/descontos-fixos"]) {
+  romaneios.get(caminho, async (c, next) => {
+    const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
+    await next();
+  });
+}
+
 romaneios.get("/pagamento", async (c) => {
   const r = await resumoPagamento(c.env, c.req.query("mes") || "", tipoOk(c.req.query("tipo") || ""), c.req.query("costureira") || "");
   return c.json(r);
@@ -287,17 +304,17 @@ romaneios.post("/descontos", async (c) => {
   if (!pessoa) return c.json({ error: "Escolha a costureira/prestador do desconto." }, 400);
   const valor = Math.max(0, Number(b.valor) || 0);
   if (valor <= 0) return c.json({ error: "Informe o valor do desconto." }, 400);
+  const feita = await jaExecutada(c); if (feita) return feita;
   const id = crypto.randomUUID();
   const data = (b.data || "").trim() || new Date().toISOString().slice(0, 10);
-  await c.env.DB.prepare(
+  return movimentarUmaVez(c, b, [c.env.DB.prepare(
     "INSERT INTO descontos (id, pessoa, tipo, descricao, valor, data) VALUES (?, ?, ?, ?, ?, ?)"
-  )
-    .bind(id, pessoa, tipoOk(b.tipo || ""), (b.descricao || "").trim() || null, valor, data)
-    .run();
-  return c.json({ id, pessoa, valor, data }, 201);
+  ).bind(id, pessoa, tipoOk(b.tipo || ""), (b.descricao || "").trim() || null, valor, data)], { id, pessoa, valor, data });
 });
 romaneios.post("/descontos/:id/excluir", async (c) => {
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
+  if (await c.env.DB.prepare("SELECT 1 AS x FROM descontos WHERE id = ? AND pagamento_id IS NOT NULL").bind(c.req.param("id")).first())
+    return c.json({ error: "desconto_pago", msg: "Este desconto já entrou num pagamento. Estorne o pagamento antes." }, 409);
   await c.env.DB.prepare("UPDATE descontos SET excluido = ? WHERE id = ?").bind(b.excluido ? 1 : 0, c.req.param("id")).run();
   return c.json({ ok: true, excluido: !!b.excluido });
 });
@@ -333,6 +350,19 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   const b = await c.req.json<{ retornou?: boolean; usuario?: string }>().catch(() => ({}) as { retornou?: boolean; usuario?: string });
   const v = b.retornou ? 1 : 0;
   const quem = (b.usuario || "").trim() || null;
+  // COSTURA: o retorno é do romaneio — só os lotes dele vão para a Revisão (src/romaneio-retorno.ts).
+  if (tipo === "costura") {
+    const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.finalizar", "producao.voltar"]); if ("erro" in g) return g.erro;
+    try {
+      if (b.retornou) await retornarRomaneio(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+      else await desfazerRetorno(c.env, id, { id: g.u.id, nome: quem || g.u.nome });
+    } catch (e) {
+      if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409);
+      throw e;
+    }
+    const f = await c.env.DB.prepare("SELECT numero, cliente, costureira AS pessoa FROM romaneios_costura WHERE pedido_id = ?").bind(id).first<{ numero: string; cliente: string; pessoa: string }>();
+    return c.json({ ok: true, retornou: !!v, tipo, numero: f?.numero, cliente: f?.cliente, pessoa: f?.pessoa });
+  }
   // Ao marcar retorno guarda QUEM e a DATA/HORA; ao desmarcar, limpa os dois.
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)}
@@ -355,10 +385,27 @@ romaneios.post("/emitido/:tipo/:id/retorno", async (c) => {
   return c.json({ ok: true, retornou: !!v, tipo, numero: r.numero, cliente: r.cliente, pessoa: r.pessoa });
 });
 
+const MSG_RETORNADO = "Este romaneio já voltou. Desfaça o retorno antes de editar ou excluir.";
+async function jaRetornou(env: Env, tipo: string, id: string) {
+  const tabela = tipo === "tassel" ? "romaneios_tassel" : "romaneios_costura";
+  return !!(await env.DB.prepare(`SELECT 1 AS x FROM ${tabela} WHERE pedido_id=? AND retornou=1`).bind(id).first());
+}
+
 // Soft-delete / restaurar (para o undo/redo).
 romaneios.post("/emitido/:tipo/:id/excluir", async (c) => {
   const tipo = tipoOk(c.req.param("tipo"));
   const b = await c.req.json<{ excluido?: boolean }>().catch(() => ({}) as { excluido?: boolean });
+  const romId = c.req.param("id");
+  if (tipo === "costura" && await romaneioPago(c.env, romId)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
+  if (b.excluido && await jaRetornou(c.env, tipo, romId)) return c.json({ error: "romaneio_retornado", msg: MSG_RETORNADO }, 409);
+  if (!b.excluido && tipo === "costura" && !romId.startsWith("avulso-")) {
+    const pedido = romId.split("~")[0];
+    const este = await c.env.DB.prepare("SELECT total_pecas AS n FROM romaneios_costura WHERE pedido_id=? AND excluido=1").bind(romId).first<{ n: number }>();
+    const outros = await c.env.DB.prepare("SELECT COALESCE(SUM(total_pecas),0) AS n FROM romaneios_costura WHERE (pedido_id=? OR pedido_id LIKE ?) AND pedido_id<>? AND COALESCE(excluido,0)=0")
+      .bind(pedido, pedido + "~%", romId).first<{ n: number }>();
+    if (este && Number(outros?.n) > 0 && Number(outros?.n) + Number(este.n) > (await situacaoNoCorte(c.env, pedido)).total)
+      return c.json({ error: "pecas_em_outro_romaneio", msg: "Essas peças já estão em outro romaneio. Restaurar este pagaria a mesma peça duas vezes." }, 409);
+  }
   await c.env.DB.prepare(`UPDATE ${tabelaDe(tipo)} SET excluido = ?, updated_at = datetime('now') WHERE pedido_id = ?`)
     .bind(b.excluido ? 1 : 0, c.req.param("id"))
     .run();
@@ -391,6 +438,8 @@ romaneios.put("/emitido/:tipo/:id", async (c) => {
   const b = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string });
+  if (tipo === "costura" && await romaneioPago(c.env, id)) return c.json({ error: "romaneio_pago", msg: MSG_PAGO }, 409);
+  if (await jaRetornou(c.env, tipo, id)) return c.json({ error: "romaneio_retornado", msg: MSG_RETORNADO }, 409);
   await c.env.DB.prepare(
     `UPDATE ${tabelaDe(tipo)} SET ${pessoaCol(tipo)} = ?, volumes = ?, data_retorno = ?, updated_at = datetime('now') WHERE pedido_id = ?`
   )
@@ -406,8 +455,16 @@ romaneios.get("/recibo/pdf", async (c) => {
   const tipo = tipoOk(c.req.query("tipo") || "");
   const costureira = (c.req.query("costureira") || "").trim();
   if (!costureira) return c.json({ error: "Escolha a costureira/prestador para o recibo." }, 400);
-  const resumo = await resumoPagamento(c.env, mes, tipo, costureira);
+  const ids = (c.req.query("ids") || "").split(",").filter(Boolean);
+  const resumo = await resumoPagamento(c.env, mes, tipo, costureira, ids);
   const grupo = resumo.grupos[0];
+  // com romaneios escolhidos na tela, os descontos são só os marcados
+  if (grupo && c.req.query("descontos") !== undefined) {
+    const d = (c.req.query("descontos") || "").split(",");
+    grupo.descontos = grupo.descontos.filter((x) => d.includes(x.id));
+    grupo.descontosValor = grupo.descontos.reduce((s, x) => s + (x.valor || 0), 0);
+    grupo.liquido = grupo.totalValor - grupo.descontosValor;
+  }
   const bruto = grupo ? grupo.totalValor : 0;
   const descontoValor = grupo ? grupo.descontosValor : 0;
   const valor = grupo ? grupo.liquido : 0; // líquido = paga via Pix
@@ -420,7 +477,7 @@ romaneios.get("/recibo/pdf", async (c) => {
   const payload = temPix ? pixPayload({ chave, nome: costureira, cidade: prest?.cidade || "BRASIL", valor }) : "";
   const nomesMes = ["", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const [ano, mm] = mes.split("-");
-  const mesLabel = mm ? `${nomesMes[Number(mm)] || mm}/${ano}` : "todos os meses";
+  const mesLabel = mm ? `${nomesMes[Number(mm)] || mm}/${ano}` : ids.length ? "romaneios selecionados" : "todos os meses";
   const bytes = await gerarReciboPagamento({
     costureira,
     mesLabel,
@@ -481,6 +538,7 @@ romaneios.post("/avulso", async (c) => {
   const entrada = (b.linhas || []).filter((l) => Number(l.qtd) > 0);
   if (!entrada.length) return c.json({ error: "Adicione pelo menos uma linha com quantidade." }, 400);
 
+  const feita = await jaExecutada(c); if (feita) return feita;
   const id = `avulso-${crypto.randomUUID()}`;
   const info: PedidoInfo = { cliente, representante: "—", numero, emissao: br(dataSaidaISO), entrega: "" };
   const opts = { volumes, dataSaida: br(dataSaidaISO), dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "", geradoPor: geradoPor || undefined, qrToken: `BTROM|${tipo}|${id}` };
@@ -498,14 +556,12 @@ romaneios.post("/avulso", async (c) => {
     const totalValor = linhas.reduce((s, l) => s + l.total, 0);
     const tassel = { linhas, totalTasseis, totalValor };
     const bytes = await gerarRomaneioTassel(info, prestador, tassel, opts);
-    await c.env.BUCKET.put(`pedidos/${id}/romaneio-tassel.pdf`, bytes, { httpMetadata: { contentType: "application/pdf" } });
-    await c.env.DB.prepare(
+    return movimentarUmaVez(c, b, [c.env.DB.prepare(
       `INSERT INTO romaneios_tassel (pedido_id, numero, cliente, prestador, volumes, total_tasseis, total_valor, data_saida, data_retorno, linhas, gerado_por)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-      .bind(id, numero, cliente, prestador || null, volumes || null, totalTasseis, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(linhas), geradoPor)
-      .run();
-    return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-tassel`, totalValor });
+    ).bind(id, numero, cliente, prestador || null, volumes || null, totalTasseis, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(linhas), geradoPor)],
+      { ok: true, url: `/api/pedidos/${id}/pdf/romaneio-tassel`, totalValor },
+      async () => { await c.env.BUCKET.put(`pedidos/${id}/romaneio-tassel.pdf`, bytes, { httpMetadata: { contentType: "application/pdf" } }); });
   }
 
   // costura
@@ -522,14 +578,12 @@ romaneios.post("/avulso", async (c) => {
   const totalPecas = servicos.reduce((s, l) => s + l.qtd, 0);
   const rom = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
   const bytes = await gerarRomaneioCostura(info, prestador, rom, servicos, totalValor, opts);
-  await c.env.BUCKET.put(`pedidos/${id}/romaneio-costura.pdf`, bytes, { httpMetadata: { contentType: "application/pdf" } });
-  await c.env.DB.prepare(
+  return movimentarUmaVez(c, b, [c.env.DB.prepare(
     `INSERT INTO romaneios_costura (pedido_id, numero, cliente, costureira, volumes, total_pecas, total_valor, data_saida, data_retorno, servicos, gerado_por)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(id, numero, cliente, prestador || null, volumes || null, totalPecas, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(servicos), geradoPor)
-    .run();
-  return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor });
+  ).bind(id, numero, cliente, prestador || null, volumes || null, totalPecas, totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(servicos), geradoPor)],
+    { ok: true, url: `/api/pedidos/${id}/pdf/romaneio-costura`, totalValor },
+    async () => { await c.env.BUCKET.put(`pedidos/${id}/romaneio-costura.pdf`, bytes, { httpMetadata: { contentType: "application/pdf" } }); });
 });
 
 // ── ENVIO DO CORTE PARA A COSTURA (correção C1014) ─────────────────────────────────────────────────────────────
@@ -591,9 +645,11 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const s = await situacaoNoCorte(c.env, id);
   const itens = escolher(s, Array.isArray(body.itens) ? body.itens : undefined);
   const escolhidas = itens.reduce((t, i) => t + i.qtd, 0);
-  const tudo = escolhidas === s.total;
   const pendente = await romaneioPendente(c.env, id, s);
-  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome };
+  const origens = new Map<string, string>();
+  for (const parte of new Set(itens.map((i) => i.parte)))
+    for (const [chave, v] of await origensDosLotes(c.env, id, parte, ped as { numero_erp?: string | null; codigo_pai?: string | null })) origens.set(parte + "|" + chave, v);
+  const por = { porId: g.u.id, porNome: (body.usuario || "").trim() || g.u.nome, origens };
 
   if (pendente) {
     if (escolhidas > pendente.pecas)
@@ -613,16 +669,19 @@ async function enviarDoCorte(c: Context<{ Bindings: Env }>) {
   const { results: todos } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, parte, kit FROM pedido_itens WHERE pedido_id = ?").bind(id).all<ItemBase>();
   const cat = await catalogoDe(c.env);
   const itensRom = itensDoEnvio(todos, itens, cat);
-  let rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
-  let linhas: ServicoLinha[];
-  let totalValor: number;
+  const rom = romaneioCostura(itensRom, !!Number(ped.reposicao), cat);
+  const cadastro = await servicosCostura(c.env);
+  let { linhas, totalValor } = montarServicos(cadastro, rom);
+  // "Editar itens": pode INCLUIR serviços adicionais; os serviços dos produtos (quantidade vinda dos lotes) são travados.
   if (Array.isArray(body.servicos) && body.servicos.length) {
-    if (!tudo) return c.json({ error: "romaneio_parcial_sem_edicao", msg: "Romaneio parcial não pode ser editado à mão — ele reflete exatamente o que está sendo enviado." }, 409);
-    linhas = await linhasCosturaDe(c.env, body.servicos);
+    const extras = servicosAdicionais(cadastro, linhas, body.servicos);
+    if (!extras)
+      return c.json({ error: "quantidade_travada", msg: "As quantidades dos produtos vêm dos lotes enviados e não podem ser alteradas. Dá para incluir serviços adicionais." }, 409);
+    linhas = [...linhas, ...extras];
+    if (linhas.some((l) => l.qtd > rom.totalPecas))
+      return c.json({ error: "acima_das_pecas", msg: `Este envio tem ${rom.totalPecas} peças: nenhum serviço do romaneio pode passar disso.` }, 409);
     totalValor = linhas.reduce((t, l) => t + l.total, 0);
-    const totalPecas = linhas.reduce((t, l) => t + l.qtd, 0);
-    rom = { peseirasMantas: 0, almofadasCapas: 0, outros: totalPecas, totalPecas };
-  } else ({ linhas, totalValor } = montarServicos(await servicosCostura(c.env), rom));
+  }
   if (rom.totalPecas <= 0) return c.json({ error: "Pedido sem peças de produção para o romaneio." }, 400);
 
   // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (nunca sobrescreve o anterior).
@@ -711,6 +770,8 @@ romaneios.post("/:id/tassel", async (c) => {
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] });
+  const jaRetornou = await c.env.DB.prepare("SELECT 1 AS x FROM romaneios_tassel WHERE pedido_id=? AND retorno_em IS NOT NULL AND COALESCE(excluido,0)=0").bind(id).first();
+  if (jaRetornou) return c.json({ error: "ja_retornado", msg: "O tassel deste pedido já retornou e está na conta a pagar. Desfaça o retorno antes de gerar de novo." }, 409);
   const geradoPor = (body.usuario || "").trim() || null;
   // Edição: se vier `linhas`, usa o ajuste do usuário; senão, calcula do pedido.
   let tassel: { linhas: { cor: string; tamanho: "G" | "P"; tasseis: number; valorUnit: number; total: number }[]; totalTasseis: number; totalValor: number };

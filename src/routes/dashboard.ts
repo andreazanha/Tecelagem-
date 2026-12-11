@@ -179,6 +179,14 @@ dashboard.get("/", async (c) => {
   });
 });
 
+// O que o setor FEZ no período vem do histórico: contar só o que continua parado nele zerava a TV
+// quando a peça era finalizada e já enviada adiante. (Parte desmembrada depois vira "parte#...".)
+const PERIODO = { dia: "date(em)=date('now')", mes: "strftime('%Y-%m',em)=strftime('%Y-%m','now')", ano: "strftime('%Y',em)=strftime('%Y','now')" };
+const feitos = (setor: "tecelagem" | "costura" | "revisao", p: keyof typeof PERIODO) =>
+  `(SELECT DISTINCT pedido_id, parte FROM producao_eventos WHERE setor='${setor}' AND status='pronto' AND ${PERIODO[p]}) e`;
+const pecasFeitas = (setor: "tecelagem" | "costura" | "revisao", p: keyof typeof PERIODO) =>
+  `SELECT COALESCE(SUM(pr.pecas),0) n FROM ${feitos(setor, p)} JOIN producao pr ON pr.pedido_id=e.pedido_id AND (pr.parte=e.parte OR pr.parte LIKE e.parte||'#%')`;
+
 // ── Painel de TV do setor TECELAGEM (tema preto & dourado) ───────────────────
 dashboard.get("/tecelagem", async (c) => {
   const db = c.env.DB;
@@ -189,13 +197,13 @@ dashboard.get("/tecelagem", async (c) => {
   const topo = {
     aguardando: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='aguardando'`)).n || 0,
     emTecimento: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='fazendo'`)).n || 0,
-    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND date(pr.finalizado_em)=date('now')`)).n || 0,
+    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM ${feitos("tecelagem", "dia")}`)).n || 0,
   };
 
   const pecas = {
-    hoje: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND date(pr.finalizado_em)=date('now')`)).n || 0,
-    mes: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND strftime('%Y-%m',pr.finalizado_em)=strftime('%Y-%m','now')`)).n || 0,
-    ano: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND strftime('%Y',pr.finalizado_em)=strftime('%Y','now')`)).n || 0,
+    hoje: (await one(`${pecasFeitas("tecelagem", "dia")}`)).n || 0,
+    mes: (await one(`${pecasFeitas("tecelagem", "mes")}`)).n || 0,
+    ano: (await one(`${pecasFeitas("tecelagem", "ano")}`)).n || 0,
     maquinasEmUso: (await one(`SELECT COUNT(DISTINCT pr.maquina) n FROM producao pr WHERE ${S} AND pr.status='fazendo' AND pr.maquina IS NOT NULL AND pr.maquina<>''`)).n || 0,
     maquinasTotal: 7,
   };
@@ -254,8 +262,8 @@ dashboard.get("/costura", async (c) => {
     costureirasTotal: (await one("SELECT COUNT(*) n FROM operadores WHERE setor='costura'")).n || 0,
     pedidosComCostureiras: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.operador IS NOT NULL AND pr.operador<>''`)).n || 0,
     pecasEmCostura: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='fazendo'`)).n || 0,
-    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND date(pr.finalizado_em)=date('now')`)).n || 0,
-    acumuladoAno: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND strftime('%Y',pr.finalizado_em)=strftime('%Y','now')`)).n || 0,
+    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM ${feitos("costura", "dia")}`)).n || 0,
+    acumuladoAno: (await one(`${pecasFeitas("costura", "ano")}`)).n || 0,
     maquinasOperacao: 0,
     maquinasTotal: 48,
   };
@@ -318,15 +326,15 @@ dashboard.get("/revisao", async (c) => {
     revisadorasTotal: (await one("SELECT COUNT(*) n FROM operadores WHERE setor='revisao'")).n || 0,
     pedidosEmRevisao: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='fazendo'`)).n || 0,
     pecasEmRevisao: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='fazendo'`)).n || 0,
-    totalDia: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND date(pr.finalizado_em)=date('now')`)).n || 0,
-    totalMes: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND strftime('%Y-%m',pr.finalizado_em)=strftime('%Y-%m','now')`)).n || 0,
-    totalAno: (await one(`SELECT COALESCE(SUM(pr.pecas),0) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND strftime('%Y',pr.finalizado_em)=strftime('%Y','now')`)).n || 0,
+    totalDia: (await one(`${pecasFeitas("revisao", "dia")}`)).n || 0,
+    totalMes: (await one(`${pecasFeitas("revisao", "mes")}`)).n || 0,
+    totalAno: (await one(`${pecasFeitas("revisao", "ano")}`)).n || 0,
   };
 
   const status = {
     emRevisao: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='fazendo'`)).n || 0,
     aguardando: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='aguardando'`)).n || 0,
-    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM producao pr WHERE ${S} AND pr.status='pronto' AND date(pr.finalizado_em)=date('now')`)).n || 0,
+    finalizadosHoje: (await one(`SELECT COUNT(*) n FROM ${feitos("revisao", "dia")}`)).n || 0,
   };
 
   const linhas = (await all(

@@ -1,9 +1,10 @@
 import { Hono } from "hono";
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import type { Context } from "hono";
 import type { Env } from "../index";
 import { DEFAULT_PARTE1, norm } from "../classificar";
 import { colsBulk } from "./materiais";
-import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida } from "../permissoes";
+import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida, exigirAlgumaPagina } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
 import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
@@ -449,6 +450,7 @@ cores.delete("/:nome", async (c) => {
 // Entrada/baixa/ajuste manual do saldo de fio de uma cor, com registro no
 // ledger (material_mov, fonte 'fio'). A baixa por pedido é automática.
 cores.post("/:nome/mov", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const nome = decodeURIComponent(c.req.param("nome")).trim();
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const tipo = String(b.tipo ?? "entrada").trim();
@@ -463,12 +465,14 @@ cores.post("/:nome/mov", async (c) => {
   const delta = tipo === "entrada" ? Math.abs(qtd) : tipo === "baixa" ? -Math.abs(qtd) : qtd - atual;
   const novo = Math.max(0, atual + delta);
   const motivo = String(b.motivo ?? "").trim() || null;
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE cores SET saldo = ? WHERE nome = ?").bind(novo, nome),
+  if (tipo === "ajuste" && !motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  return movimentarUmaVez(c, { tipo, qtd, motivo }, [
+    tipo === "ajuste"
+      ? c.env.DB.prepare("UPDATE cores SET saldo = ? WHERE nome = ?").bind(novo, nome)
+      : c.env.DB.prepare("UPDATE cores SET saldo = MAX(0, COALESCE(saldo,0) + ?) WHERE nome = ?").bind(delta, nome),
     c.env.DB.prepare("INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, ?, ?, ?, 'fio', ?, ?)")
       .bind(crypto.randomUUID(), nome, tipo, delta, motivo, gEst.u.id, gEst.u.nome),
-  ]);
-  return c.json({ nome, saldo: novo });
+  ], { nome, saldo: novo });
 });
 
 // Extrato de fio de uma cor (entradas manuais + baixas/estornos por pedido).
@@ -557,7 +561,9 @@ prestadores.get("/", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT id, nome, telefone, servico, obs, pix, cidade, tipo, setor, email, COALESCE(ativo,1) AS ativo FROM prestadores ORDER BY nome"
   ).all<Record<string, unknown>>();
-  return c.json(results.map((r) => ({ ...r, ativo: !!(r.ativo as number) })));
+  // a chave Pix só vai para quem cuida do pagamento; os outros setores usam só os nomes
+  const vePix = !("erro" in await exigirAlgumaPagina(c, ["romaneios", "cadastros", "acessos"]));
+  return c.json(results.map((r) => ({ ...r, pix: vePix ? r.pix : null, ativo: !!(r.ativo as number) })));
 });
 
 // TIPO (gestão) → serviço (motor de romaneio/pagamento): mantém costura/tassel funcionando.
@@ -766,12 +772,24 @@ usuarios.post("/", async (c) => {
   if (!b.id && !ex && !(b.senha || "").trim()) return c.json({ error: "senha_obrigatoria", msg: "Crie a senha do novo usuário." }, 400);
   const senha = b.senha && b.senha.trim() ? await hashSenha(b.senha.trim()) : (ex?.senha || "");
   const id = ex?.id || b.id || crypto.randomUUID();
-  const paginas = JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []);
+  // Quem não pode mexer em permissões não mexe nas telas: salvar nome/senha por ele apagava todas as telas da pessoa
+  // (a tela manda a lista vazia e grava as permissões num segundo passo, que era recusado).
+  const podeTelas = !!gU.u.admin || (await permissoesDoUsuario(c.env, gU.u.id)).funcoes.has("admin.permissoes");
+  const atuais = podeTelas ? null : await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id = ?").bind(id).first<{ paginas: string | null }>();
+  const paginas = podeTelas ? JSON.stringify(Array.isArray(b.paginas) ? b.paginas : []) : (atuais?.paginas || "[]");
   const admin = b.admin ? 1 : 0;
   // Só administrador concede admin ou mexe em conta de administrador (quem só tem a função não vira nem rebaixa admin).
   if (!gU.u.admin) {
     const alvo = await c.env.DB.prepare("SELECT admin FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ admin: number }>();
     if (admin || alvo?.admin) return c.json({ error: "so_admin_mexe_em_admin" }, 403);
+    // ninguém aumenta o próprio acesso, nem dá a outra pessoa uma tela que não tem
+    const eu = await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id=?").bind(gU.u.id).first<{ paginas: string | null }>();
+    const antes = await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE usuario = ? OR id = ?").bind(usuario, b.id || "").first<{ paginas: string | null }>();
+    const lista = (s?: string | null) => { try { const a = JSON.parse(s || "[]"); return Array.isArray(a) ? (a as string[]) : []; } catch { return []; } };
+    const novas = (Array.isArray(b.paginas) ? (b.paginas as string[]) : []).filter((p) => !lista(antes?.paginas).includes(p));
+    const minhas = lista(eu?.paginas);
+    if (novas.length && (ex?.id === gU.u.id || b.id === gU.u.id || novas.some((p) => !minhas.includes(p))))
+      return c.json({ error: "so_admin_amplia_acesso", msg: "Só o administrador pode liberar essas telas." }, 403);
   }
   const email = (b.email || "").trim() || null;
   // Se o admin digitou uma senha aqui, ela já vale (senha_definida=1). Se deixou em branco num
@@ -798,6 +816,8 @@ usuarios.post("/", async (c) => {
   )
     .bind(id, nome, usuario, senha, admin, paginas, email, senhaDef)
     .run();
+  // conta nova criada por quem não é administrador nasce sem funções (não herda o acesso "antigo", que pode tudo)
+  if (!gU.u.admin && !ex) await c.env.DB.prepare("UPDATE usuarios SET perm_configurado=1 WHERE id=?").bind(id).run();
   return c.json({ id, nome, usuario, admin: !!admin, paginas: JSON.parse(paginas), email }, 201);
 });
 

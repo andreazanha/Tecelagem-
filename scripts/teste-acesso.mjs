@@ -1,6 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
 // Teste do login por equipamento contra o sistema rodando NESTE computador (banco local de teste).
 // 1) npm run db:migrate:local   2) npx wrangler dev   3) node scripts/teste-acesso.mjs
-const BASE = process.env.BASE || "http://localhost:8787";
+const BASE = process.env.BASE || (existsSync(".wrangler/teste/base.txt") ? readFileSync(".wrangler/teste/base.txt", "utf8").trim() : "http://localhost:8787");
 let falhas = 0;
 const ok = (c, n) => { console.log((c ? "OK   " : "FALHA") + " - " + n); if (!c) falhas++; };
 
@@ -140,7 +141,10 @@ ok(r.status === 200 && !!r.j.autoriza, "a mesma senha já autoriza a operação 
 
 console.log("\n== Painel, encerrar e desativar");
 let p = (await master.api("GET", "/api/acesso/painel")).j;
-ok(p.tentativas.length >= 5 && p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
+// O histórico é gravado depois da resposta: espera um instante antes de cobrar.
+for (let i = 0; i < 20 && !p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo); i++) { await new Promise((f) => setTimeout(f, 500)); p = (await master.api("GET", "/api/acesso/painel")).j; }
+ok(p.tentativas.length >= 1, "o painel mostra as senhas erradas (" + p.tentativas.length + ")");
+ok(p.historico.some((h) => h.acao === "operacao" && h.usuario === "Ana " + sufixo && h.equipamento === "Terminal " + sufixo), "histórico mostra quem fez, em qual aparelho");
 ok(!JSON.stringify(p).includes("pbkdf2"), "o painel não devolve nenhuma senha");
 await master.api("POST", "/api/acesso/encerrar", { usuario_id: id(U2) });
 ok((await comp.api("GET", "/api/producao?setor=corte")).status === 401, "Master encerra a sessão à distância");

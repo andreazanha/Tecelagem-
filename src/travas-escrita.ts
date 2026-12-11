@@ -23,6 +23,7 @@ const TRAVAS: Trava[] = [
   r("atendimento" + RESTO, ["atendimento", "atendimento-gestor", "treinar-ia", "comercial", "representantes", "pedidos", "cadastros", "produtos"]),
   // Romaneios: dinheiro (descontos, avulso, alterar/excluir emitido). O envio do Corte (POST /romaneios/:id) segue como era.
   r("romaneios/(?:descontos(?:-fixos)?|avulso)" + RESTO, ["romaneios"]),
+  r("romaneios/[^/]+/tassel", ["romaneios", "pedidos"]),
   r("romaneios/emitido/[^/]+/[^/]+(?:/excluir)?", ["romaneios"]),
   r("romaneios/emitido/[^/]+/[^/]+/retorno", ["romaneios", "costura"]),
 ];

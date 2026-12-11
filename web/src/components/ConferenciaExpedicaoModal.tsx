@@ -224,7 +224,7 @@ export function ConferenciaBipagemModal({
   const semItens = !carregando && !erro && total === 0;
   const completo = semItens || (total > 0 && bipados >= total);
   // implantação: bipagem da Separação desligada pelo administrador → o botão libera sem bipar (o servidor marca as peças e grava a auditoria)
-  const semBipar = fase === "separacao" && conf?.exige_bipagem === false && !completo && total > 0;
+  const semBipar = fase === "separacao" && conf?.exige_bipagem === false && !conf?.exige_etiqueta && !completo && total > 0;
   const pct = total ? Math.round((bipados / total) * 100) : 0;
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor

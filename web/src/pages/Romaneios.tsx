@@ -143,7 +143,7 @@ function RomaneiosPedidos() {
 }
 
 // Modal de UM romaneio (costura OU tassel) — itens editáveis + gerar PDF.
-type ServEdit = { nome: string; agrupamento: string; qtd: number; valorUnit: number };
+type ServEdit = { nome: string; agrupamento: string; qtd: number; valorUnit: number; extra?: boolean };
 type TasEdit = { cor: string; tamanho: string; tasseis: number; valorUnit: number };
 export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { pedido: RomaneioPedido; tipo: "costura" | "tassel"; parcial?: boolean; onFechar: () => void; onGerado?: (prestador: string) => void }) {
   const ehTassel = tipo === "tassel";
@@ -161,8 +161,9 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
   const [impresso, setImpresso] = useState(false); // impressão SOLICITADA (o sistema não enxerga a impressora)
   const [impConfirmada, setImpConfirmada] = useState(false); // operador confirmou que imprimiu
   const [editando, setEditando] = useState(false);
-  // Envio parcial: quantidade escolhida por linha (parte + produto).
-  const [escolha, setEscolha] = useState<Record<string, number>>({});
+  // Envio parcial: lotes marcados (parte + produto). O lote vai inteiro, sem digitar quantidade (docs/24).
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const alternar = (k: string) => setMarcados((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   // itens editáveis + cadastros (para valores ao adicionar)
   const [serv, setServ] = useState<ServEdit[]>([]);
   const [tas, setTas] = useState<TasEdit[]>([]);
@@ -189,10 +190,13 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
   const chaveSel = (l: { parte: string; chave: string }) => l.parte + "|" + l.chave;
   // Há peças deste pedido no Corte: gerar o romaneio de costura É enviar (uma operação só).
   const envia = !ehTassel && (data?.corte?.disponivel || 0) > 0;
-  const escolhidos = linhasCorte.map((l) => ({ ...l, n: Math.min(l.disponivel, Math.max(0, escolha[chaveSel(l)] || 0)) })).filter((l) => l.n > 0);
-  const nEscolhidas = parcial ? escolhidos.reduce((t, l) => t + l.n, 0) : data?.corte?.disponivel || 0;
+  const escolhidos = linhasCorte.filter((l) => marcados.has(chaveSel(l)));
+  const nEscolhidas = parcial ? escolhidos.reduce((t, l) => t + l.disponivel, 0) : data?.corte?.disponivel || 0;
+  const nFicam = Math.max(0, (data?.corte?.disponivel || 0) - nEscolhidas);
+  const duasPartes = new Set(linhasCorte.map((l) => l.parte)).size > 1;
+  const nomeParte = (p: string) => p.replace(/^parte-unica/, "Única").replace(/^parte-/, "Parte ").replace(/#.*$/, "");
   const noRomaneio = envia ? data?.corte?.noRomaneio || null : null;
-  const falta = envia && !pessoa ? "Escolha a costureira." : envia && parcial && !nEscolhidas ? "Informe quantas peças enviar." : "";
+  const falta = envia && !pessoa ? "Escolha a costureira." : envia && parcial && !nEscolhidas ? "Marque os lotes que vão ser enviados." : "";
   async function gerar(registrar: boolean, o?: { abrir?: boolean; onImprimir?: () => void }): Promise<boolean> {
     setErro(""); setOk(""); setGerando(registrar ? "gerar" : "ver");
     try {
@@ -200,10 +204,13 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
       const opts = editando
         ? ehTassel
           ? { ...base, linhas: tas.filter((l) => l.tasseis > 0 && l.cor.trim()).map((l) => ({ cor: l.cor, tamanho: l.tamanho, qtd: l.tasseis })) }
-          : { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) }
+          : base
         : base;
-      const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.n })) : undefined;
-      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...opts, ...(itens ? { itens } : {}) });
+      // Costura: se houver serviço ADICIONAL, vai a lista inteira (o servidor confere que os dos produtos não mudaram).
+      const comExtras = !ehTassel && !parcial && serv.some((s) => s.extra && s.qtd > 0 && s.nome);
+      const corpo = comExtras ? { ...base, servicos: serv.filter((s) => s.qtd > 0 && s.nome).map((s) => ({ nome: s.nome, qtd: s.qtd })) } : opts;
+      const itens = parcial && !ehTassel ? escolhidos.map((l) => ({ parte: l.parte, chave: l.chave, qtd: l.disponivel })) : undefined;
+      const r = ehTassel ? await api.gerarRomaneioTassel(pedido.pedido_id, opts) : await api.gerarRomaneioCostura(pedido.pedido_id, { ...corpo, ...(itens ? { itens } : {}) });
       if (o?.abrir !== false) await abrirPdf(r.url, "romaneio.pdf", o?.onImprimir);
       if (registrar) {
         setOk(envia ? "✓ Peças enviadas para a costura e romaneio salvo." : "✓ Romaneio gerado e salvo na base (pendente até retornar).");
@@ -218,7 +225,6 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
   const agrDeServ = (nome: string) => servCad.find((s) => s.nome === nome)?.agrupamento || "todas";
   const valDeTas = (cor: string, tam: string) => valorDoTassel(valTassel, cor, tam.toUpperCase());
   const totServ = serv.reduce((s, l) => s + l.qtd * l.valorUnit, 0);
-  const pecServ = serv.reduce((s, l) => s + l.qtd, 0);
   const totTas = tas.reduce((s, l) => s + l.tasseis * l.valorUnit, 0);
   const tasTot = tas.reduce((s, l) => s + l.tasseis, 0);
 
@@ -259,21 +265,28 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
           {parcial && envia && (
             <>
               <div className="ds-rsec">
-                <span className="ds-pw-lbl" style={{ margin: 0 }}>Peças disponíveis no Corte — {nEscolhidas} de {data?.corte?.disponivel} escolhidas</span>
-                <button className="ds-btn ds-sm ds-sec" onClick={() => setEscolha(nEscolhidas === data?.corte?.disponivel ? {} : Object.fromEntries(linhasCorte.map((l) => [chaveSel(l), l.disponivel])))}>{nEscolhidas === data?.corte?.disponivel ? "Limpar" : "Marcar tudo"}</button>
+                <span className="ds-pw-lbl" style={{ margin: 0 }}>Lotes disponíveis no Corte — o lote vai inteiro</span>
+                <span className="ds-rsec-acoes">
+                  <button className="ds-btn ds-sm ds-sec" disabled={escolhidos.length === linhasCorte.length} onClick={() => setMarcados(new Set(linhasCorte.map(chaveSel)))}>Selecionar todos</button>
+                  <button className="ds-btn ds-sm ds-sec" disabled={!escolhidos.length} onClick={() => setMarcados(new Set())}>Limpar seleção</button>
+                </span>
               </div>
               <table className="ds-rt">
-                <thead><tr><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="n">No Corte</th><th className="n">Enviar</th></tr></thead>
+                <thead><tr><th className="ck"></th><th>Produto</th><th>Cor</th><th>Tamanho</th>{duasPartes && <th>Parte</th>}<th className="n">Peças</th></tr></thead>
                 <tbody>
-                  {linhasCorte.map((l) => (
-                    <tr key={chaveSel(l)}>
-                      <td><span className="b">{l.tipo} {l.modelo}</span></td>
-                      <td>{l.cor}</td>
-                      <td>{l.tamanho}</td>
-                      <td className="n">{l.disponivel}</td>
-                      <td className="n"><input className="n" type="number" min={0} max={l.disponivel} style={{ width: 72 }} value={escolha[chaveSel(l)] || ""} onChange={(e) => setEscolha((a) => ({ ...a, [chaveSel(l)]: Math.min(l.disponivel, Math.max(0, Math.trunc(Number(e.target.value) || 0))) }))} /></td>
-                    </tr>
-                  ))}
+                  {linhasCorte.map((l) => {
+                    const k = chaveSel(l), on = marcados.has(k);
+                    return (
+                      <tr key={k} className={"ds-click" + (on ? " ds-sel" : "")} aria-selected={on} onClick={() => alternar(k)}>
+                        <td className="ck"><input type="checkbox" checked={on} onChange={() => alternar(k)} onClick={(e) => e.stopPropagation()} aria-label={"Selecionar " + l.nome} /></td>
+                        <td><span className="b">{l.tipo} {l.modelo}</span></td>
+                        <td>{l.cor}</td>
+                        <td>{l.tamanho}</td>
+                        {duasPartes && <td>{nomeParte(l.parte)}</td>}
+                        <td className="n b">{l.disponivel}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </>
@@ -329,17 +342,17 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                   {serv.map((s, i) => (
                     <tr key={i}>
                       <td>
-                        {editando
+                        {editando && s.extra
                           ? <select value={s.nome} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, nome: e.target.value, valorUnit: valDeServ(e.target.value), agrupamento: agrDeServ(e.target.value) } : x))}>
                               <option value="">— serviço —</option>
                               {servCad.map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
                             </select>
                           : <span className="b">{s.nome} <span style={{ fontWeight: 400, color: "var(--ds-muted)" }}>· {agrupLabel(s.agrupamento)}</span></span>}
                       </td>
-                      <td className="n">{editando ? <input className="n" type="number" min={0} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="b">{s.qtd}</span>}</td>
+                      <td className="n">{editando && s.extra ? <input className="n" type="number" min={0} step={1} value={s.qtd || ""} onChange={(e) => setServ((a) => a.map((x, j) => j === i ? { ...x, qtd: Number(e.target.value) } : x))} /> : <span className="b">{s.qtd}</span>}</td>
                       <td className="n">{brl(s.valorUnit)}</td>
                       <td className="n b">{brl(s.qtd * s.valorUnit)}</td>
-                      {editando && <td><button className="ds-rx" title="Remover" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button></td>}
+                      {editando && <td>{s.extra && <button className="ds-rx" title="Remover" onClick={() => setServ((a) => a.filter((_, j) => j !== i))}>✕</button>}</td>}
                     </tr>
                   ))}
                   {serv.length === 0 && !editando && (
@@ -350,14 +363,14 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                   )}
                   <tr className="ds-tot">
                     <td>TOTAL GERAL</td>
-                    <td className="n">{serv.length ? pecServ : data.totalPecas} pç</td>
+                    <td className="n">{data.totalPecas} pç</td>
                     <td></td>
                     <td className="n">{serv.length ? brl(totServ) : "—"}</td>
                     {editando && <td></td>}
                   </tr>
                 </tbody>
               </table>
-              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0 }])}>+ Adicionar serviço</button>}
+              {editando && <button className="ds-btn ds-sm ds-out" style={{ marginTop: 8 }} onClick={() => setServ((a) => [...a, { nome: "", agrupamento: "todas", qtd: 0, valorUnit: 0, extra: true }])}>+ Adicionar serviço</button>}
               {serv.length === 0 && !editando && (
                 <p className="ds-pw-hint">
                   Cadastre os serviços com valor na aba <b>&nbsp;Serviços Costura&nbsp;</b> (com o agrupamento) para os valores saírem pré-fixados.
@@ -366,6 +379,14 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
             </>
           )}
         </div>
+
+        {parcial && envia && (
+          <div className="ds-resumo" aria-live="polite">
+            <span>Selecionados: <b>{escolhidos.length}</b> de {linhasCorte.length} lotes</span>
+            <span>Vão para a costura: <b>{nEscolhidas}</b> peças</span>
+            <span>Ficam no Corte: <b>{nFicam}</b> peças</span>
+          </div>
+        )}
 
         <div className="ds-df">
           <button className="ds-btn ds-sec" onClick={onFechar}>Fechar</button>

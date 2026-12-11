@@ -16,7 +16,7 @@ import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiqueta
 // ─────────────────────────────────────────────────────────────────────────────
 
 type Aba = "lancamento" | "historico" | "inteligente";
-type Col = { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" };
+type Col = { sku: string; codigo: string; titulo: string; medidas: string; tipo: "kit" | "avulso" };
 type ItemSel = { ref: string; nome: string; sku: string; cor: string; tam: string; label: string; tipo: "kit" | "avulso"; qtd: number };
 const keyDe = (ref: string, sku: string, cor: string, tam: string) => `${ref}|${sku}|${cor}|${tam}`;
 type Passo = "selecao" | "conferencia" | "aprovacao";
@@ -26,6 +26,8 @@ const brData = (s: string | null) => {
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : s;
 };
+// Nome do item na tela: o que o servidor monta pela regra única (src/nomes-produto).
+const nomeDe = (i: { titulo: string; medidas: string }) => `${i.titulo} ${i.medidas}`.trim();
 const soInt = (v: string) => Math.max(0, Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0));
 
 export function Reposicao() {
@@ -124,7 +126,7 @@ export function Reposicao() {
 
   // Auto-atualiza o Histórico enquanto houver lote "Aguardando integração" (a ponte roda a cada ~2 min):
   // assim a situação/número do Pedido de Compra aparece sozinho, sem precisar clicar.
-  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao" || l.status === "aguardando_recebimento"), [lotes]);
+  const temIntegrando = useMemo(() => lotes.some((l) => l.status === "aguardando_integracao" || l.status === "integrando" || l.status === "aguardando_recebimento"), [lotes]);
   useEffect(() => {
     if (aba !== "historico" || !temIntegrando) return;
     const t = setInterval(() => { carregarLotes(); carregarLista(); }, 15000);
@@ -156,7 +158,7 @@ export function Reposicao() {
     const map = new Map<string, Col>(); const ordem: string[] = [];
     for (const cc of selModelo.cores) for (const it of cc.itens) {
       const k = `${it.sku}|${it.codigo}`;
-      if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, label: it.label, tipo: it.tipo }); ordem.push(k); }
+      if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, titulo: it.titulo, medidas: it.medidas, tipo: it.tipo }); ordem.push(k); }
     }
     return ordem.map((k) => map.get(k)!);
   }, [selModelo]);
@@ -222,10 +224,10 @@ export function Reposicao() {
     const p = produto, c = cor, i = item, k = keyDe(p.ref, i.sku, c.nome, i.codigo);
     jaLidas.current.add(cod);
     let total = 1;
-    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: i.label, tipo: i.tipo, qtd: total } }; });
+    setItens((m) => { total = (m[k]?.qtd || 0) + 1; return { ...m, [k]: { ref: p.ref, nome: p.nome, sku: i.sku, cor: c.nome, tam: i.codigo, label: nomeDe(i), tipo: i.tipo, qtd: total } }; });
     setBipadas((l) => [...l, { k, cod }]);
     setCategoria(p.categoria); setBusca(""); setModeloRef(p.ref);
-    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${i.label || i.codigo}` });
+    setBip({ ok: true, msg: `${cod} somada: ${p.nome} · ${c.nome} · ${nomeDe(i)}` });
   }
   function desfazerLeitura() {
     const u = bipadas[bipadas.length - 1]; if (!u) return;
@@ -323,21 +325,30 @@ export function Reposicao() {
     else if (e.key === "Enter") { e.preventDefault(); gradeRef.current?.querySelector<HTMLInputElement>("input[data-rpqi]")?.focus(); }
   };
 
+  // Mesma aprovação reenviada usa a mesma chave (o servidor não cria duas vezes).
+  const envio = useRef({ conteudo: "", chave: "" });
   async function aprovar() {
     if (!linhas.length || !win) return;
     setSalvando(true);
     try {
       const body = linhas.map(([k, it]) => ({ ref: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd, etiquetas: bipsDe(k).map((b) => b.cod) }));
-      const r = await api.reposicaoProduzir(body, win.modoPronto ? "pronto" : "produzir");
+      const modo = win.modoPronto ? "pronto" : "produzir";
+      const conteudo = modo + JSON.stringify(body);
+      if (envio.current.conteudo !== conteudo) envio.current = { conteudo, chave: crypto.randomUUID() };
+      let r = await api.reposicaoProduzir(body, modo, envio.current.chave);
+      if (r.error === "possivel_duplicada") {
+        if (!(await dialog.confirmar({ titulo: "Possível duplicidade", texto: r.msg || "", okLabel: "É uma nova, criar", perigo: true }))) { setSalvando(false); return; }
+        r = await api.reposicaoProduzir(body, modo, envio.current.chave, true);
+      }
       if (r.error) { dialog.erro("Não consegui criar a reposição.", r.msg); setSalvando(false); return; }
       dialog.sucesso(win.modoPronto ? "Estoque pronto enviado — foi pra Aguardando lançamento." : "Reposição criada — foi pra produção (tecelagem).", `${r.criadas ?? 0} item(ns).`);
+      envio.current = { conteudo: "", chave: "" };
       setWin(null); limpar(); carregarLista();
       if (win.modoPronto) { setAba("lancamento"); carregarLanc(); }
     } catch (e) { dialog.erro("Não consegui criar a reposição.", e instanceof Error ? e.message : undefined); }
     finally { setSalvando(false); }
   }
 
-  const kpiAguard = useMemo(() => lista.filter((p) => p.sync === "pendente" || p.sync === "aguardando").length, [lista]);
 
   // Peças totais de uma OP (kit já explodido nas peças pelo backend).
   const opPecas = (o: PreparaEntradaOp) => o.itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
@@ -347,12 +358,12 @@ export function Reposicao() {
   async function lancar() {
     const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
     if (!ids.length) return;
-    if (!(await dialog.confirmar({ titulo: "Aprovar lançamento?", texto: `Vai lançar ${ids.length} lote(s) · ${selPecasLanc} peças. Tira da fila e registra o lote (na R3 vira Pedido de Compra no Syntech). Não mexe no estoque.`, okLabel: "Aprovar lançamento" }))) return;
+    if (!(await dialog.confirmar({ titulo: "Aprovar lançamento?", texto: `Vai lançar ${ids.length} lote(s) · ${selPecasLanc} peças. Tira da fila e registra o lote (depois ele vira Pedido de Compra no Syntech). Não mexe no estoque.`, okLabel: "Aprovar lançamento" }))) return;
     setLancando(true);
     try {
       const r = await api.reposicaoLancar(ids);
       if (r.error) { dialog.erro("Não consegui lançar.", r.msg); setLancando(false); return; }
-      dialog.sucesso(`Lançamento aprovado — ${r.pecas} peças em ${r.ops} lote(s).`, "Fica aguardando a integração (R3).");
+      dialog.sucesso(`Lançamento aprovado — ${r.pecas} peças em ${r.ops} lote(s).`, compraLigado ? "Aguardando o Pedido de Compra no Syntech." : "Aguardando a integração com o Syntech ser ligada.");
       setSelLanc(new Set()); carregarLanc(); carregarLista();
     } catch (e) { dialog.erro("Não consegui lançar.", e instanceof Error ? e.message : undefined); }
     finally { setLancando(false); }
@@ -399,7 +410,7 @@ export function Reposicao() {
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
             : (
               <table className="rp-grid">
-                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.label || c.codigo}{c.tipo === "avulso" ? <><br /><span style={{ fontWeight: 400, textTransform: "none" }}>(avulsa)</span></> : null}</th>)}</tr></thead>
+                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span></th>)}</tr></thead>
                 <tbody>{selModelo.cores.map((cc) => (
                   <tr key={cc.nome}><td className="cor">{cc.nome}</td>
                     {colunas.map((c) => {
@@ -409,7 +420,7 @@ export function Reposicao() {
                       return (<td key={c.sku + c.codigo} className="cell">
                         <input data-rpqi inputMode="numeric" readOnly={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length > 0} title={bipsDe(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo)).length ? "Quantidade da bipagem: use Desfazer última ou remova ao lado" : undefined} className={q > 0 ? "has" : ""} value={q ? String(q) : ""} placeholder="0"
                           onFocus={(e) => e.currentTarget.select()} onKeyDown={onEnter}
-                          onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: it.label, tipo: it.tipo }, e.target.value)} />
+                          onChange={(e) => setQtyKey(keyDe(selModelo.ref, it.sku, cc.nome, it.codigo), { ref: selModelo.ref, nome: selModelo.nome, sku: it.sku, cor: cc.nome, tam: it.codigo, label: nomeDe(it), tipo: it.tipo }, e.target.value)} />
                       </td>);
                     })}
                   </tr>))}
@@ -457,7 +468,7 @@ export function Reposicao() {
         <div className="ds-field ds-ro"><label>Destino</label><input readOnly value={win!.modoPronto ? "Aguardando lançamento" : "Produção interna (PCP)"} /></div>
       </div>
       <div className="ds-field"><label>Observação (opcional)</label><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: reposição coleção verão" /></div>
-      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win!.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. (Integração Syntech desligada.)</div>
+      <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só é criado quando você clica em <b>{win!.modoPronto ? "Aprovar lançamento" : "Aprovar reposição"}</b>. Fechar ou cancelar não cria nada e não mexe no estoque. {compraLigado ? "Integração Syntech ativa." : "Integração Syntech desligada."}</div>
     </>
   );
 
@@ -474,10 +485,10 @@ export function Reposicao() {
       </div>
 
       <div className="ds-kpis" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-        <Kpi cor="red" ic="alert" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech (R2/R3)" />
+        <Kpi cor="red" ic="alert" label="Abaixo do mínimo" valor="—" dica="depende do saldo do Syntech" />
         <Kpi cor="teal" ic="yarn" label="Em produção" valor="—" dica="reposição em fabricação" />
-        <Kpi cor="amber" ic="check" label="Aguardando lançamento" valor={String(kpiAguard)} />
-        <Kpi cor="blue" ic="truck" label="Aguardando recebimento" valor="—" dica="depois da integração (R3)" />
+        <Kpi cor="amber" ic="check" label="Aguardando lançamento" valor={String(prontasLanc.length)} />
+        <Kpi cor="blue" ic="truck" label="Aguardando recebimento" valor="—" dica="depois da integração" />
       </div>
 
       <div className="ds-syncbar">
@@ -509,7 +520,7 @@ export function Reposicao() {
               </div>
             ))}
         </div>
-      ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — entra nas etapas R2/R3.")
+      ) : aba === "inteligente" ? emBreve("A reposição inteligente (mínimo / ideal / saldo) lê o saldo do Syntech — ainda não está pronta.")
         : (
           <>
             <div className="ds-table ds-m-lista">
@@ -533,7 +544,7 @@ export function Reposicao() {
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
             )}
-            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; na <b>R3</b> ele vira o Pedido de Compra no Syntech (por ora fica aguardando integração). Não mexe no estoque.</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque.</div>
           </>
         )}
 
@@ -642,6 +653,7 @@ const HIST_COLS = "minmax(140px,1fr) 120px 90px 140px 180px";
 const LANC_COLS = "44px 120px minmax(180px,1fr) 90px 160px";
 function loteBadge(status: string, erro: string | null) {
   if (status === "erro") return <span className="ds-badge" style={{ color: "var(--ds-red)", background: "#fde8e8" }} title={erro || ""}>Erro de integração</span>;
+  if (status === "cancelado") return <span className="ds-badge ds-paus" title={erro || ""}>Cancelado</span>;
   if (status === "entrada_confirmada") return <span className="ds-badge ds-prod">Entrada confirmada</span>;
   if (status === "aguardando_recebimento") return <span className="ds-badge ds-tec">Aguardando recebimento</span>;
   return <span className="ds-badge ds-paus">Aguardando integração</span>;

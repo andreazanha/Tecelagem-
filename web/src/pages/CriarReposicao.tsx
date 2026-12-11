@@ -50,12 +50,12 @@ export function CriarReposicao() {
   }, [produtos, categoria, busca]);
   const sel = useMemo(() => produtos.find((p) => p.ref === ref) || null, [produtos, ref]);
 
-  const setQtd = (p: ReposicaoProduto, cor: { nome: string }, it: { sku: string; codigo: string; label: string; tipo: "kit" | "avulso" }, v: string) => {
+  const setQtd = (p: ReposicaoProduto, cor: { nome: string }, it: { sku: string; codigo: string; titulo: string; medidas: string; tipo: "kit" | "avulso" }, v: string) => {
     const k = keyDe(p.ref, it.sku, cor.nome, it.codigo);
     const q = Math.trunc(Number(String(v).replace(/[^\d]/g, "")) || 0);
     setItens((m) => {
       const n = { ...m };
-      if (q > 0) n[k] = { prodRef: p.ref, prodNome: p.nome, sku: it.sku, cor: cor.nome, tam: it.codigo, label: it.label, tipo: it.tipo, qtd: q };
+      if (q > 0) n[k] = { prodRef: p.ref, prodNome: p.nome, sku: it.sku, cor: cor.nome, tam: it.codigo, label: `${it.titulo} ${it.medidas}`.trim(), tipo: it.tipo, qtd: q };
       else delete n[k];
       return n;
     });
@@ -97,7 +97,7 @@ export function CriarReposicao() {
       const r = await api.reposicaoCriar(body, observacao.trim() || undefined);
       if (r.ok) { setMsg({ tipo: "ok", texto: r.aviso || "Reposição criada." }); setItens({}); setObservacao(""); carregarLista(); }
       else setMsg({ tipo: "erro", texto: r.msg || r.erro || "Não consegui criar.", detalhe: r.detalhe });
-    } catch { setMsg({ tipo: "erro", texto: "Erro de conexão ao criar a reposição." }); }
+    } catch (e) { const m = (e as Error)?.message || ""; setMsg({ tipo: "erro", texto: m.startsWith("Nada foi") ? m : "Erro de conexão ao criar a reposição." }); }
     finally { setSalvando(false); }
   };
   const cancelar = async (id: string) => {
@@ -216,8 +216,8 @@ export function CriarReposicao() {
                               <tr key={t.sku + "|" + t.codigo} className={val ? "rpx-r on" : "rpx-r"}>
                                 <td className="rpx-td-peca">
                                   {t.tipo === "kit" && <span className="rpx-kit">kit</span>}
-                                  <span className="rpx-peca-nm">{t.label}</span>
-                                  {t.sub && <span className="rpx-peca-sub">{t.sub}</span>}
+                                  <span className="rpx-peca-nm">{t.titulo}</span>
+                                  <span className="rpx-peca-sub">{t.medidas}</span>
                                 </td>
                                 <td className="rpx-td-sku">{t.sku}</td>
                                 <td className={"rpx-td-disp" + (t.saldo === 0 ? " zero" : "")}>{t.saldo == null ? "—" : t.saldo}</td>

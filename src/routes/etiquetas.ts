@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { exigirFuncao } from "../permissoes";
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
@@ -18,37 +20,38 @@ etiquetas.get("/", async (c) => {
 
 // Entrada (recebido da gráfica): soma no saldo, criando a linha se não existir.
 etiquetas.post("/entrada", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const b = (await c.req.json<{ produto?: string; itens?: { tamanho?: string; cor?: string; quantidade?: number }[] }>().catch(() => ({}))) as { produto?: string; itens?: { tamanho?: string; cor?: string; quantidade?: number }[] };
   const produto = (b.produto || "").trim();
   if (!produto) return c.json({ error: "produto é obrigatório" }, 400);
-  const stmts = [];
-  let n = 0;
-  for (const it of b.itens || []) {
-    const tam = (it.tamanho || "").trim();
-    const cor = (it.cor || "").trim();
-    const q = Number(it.quantidade);
-    if (!tam || !cor || !q || isNaN(q) || q <= 0) continue;
-    stmts.push(c.env.DB.prepare(
-      `INSERT INTO etiqueta_estoque (produto, tamanho, cor, saldo) VALUES (?, ?, ?, ?)
-       ON CONFLICT(produto, tamanho, cor) DO UPDATE SET saldo = saldo + excluded.saldo`
-    ).bind(produto, tam, cor, q));
-    n++;
-  }
-  if (stmts.length) await c.env.DB.batch(stmts);
-  return c.json({ ok: true, itens: n });
+  const itens = (b.itens || [])
+    .map((it) => ({ tam: (it.tamanho || "").trim(), cor: (it.cor || "").trim(), q: Number(it.quantidade) }))
+    .filter((it) => it.tam && it.cor && it.q > 0);
+  if (!itens.length) return c.json({ ok: true, itens: 0 });
+  const stmts = itens.map((it) => c.env.DB.prepare(
+    `INSERT INTO etiqueta_estoque (produto, tamanho, cor, saldo) VALUES (?, ?, ?, ?)
+     ON CONFLICT(produto, tamanho, cor) DO UPDATE SET saldo = saldo + excluded.saldo`
+  ).bind(produto, it.tam, it.cor, it.q));
+  return movimentarUmaVez(c, { produto, itens }, stmts, { ok: true, itens: itens.length });
 });
 
 // Ajuste manual: DEFINE o saldo (e o mínimo) de uma combinação.
 etiquetas.post("/ajuste", async (c) => {
-  const b = (await c.req.json<{ produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number }>().catch(() => ({}))) as { produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number };
+  const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+  const b = (await c.req.json<{ produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number }>().catch(() => ({}))) as { produto?: string; tamanho?: string; cor?: string; saldo?: number; minimo?: number; motivo?: string };
   const produto = (b.produto || "").trim(), tam = (b.tamanho || "").trim(), cor = (b.cor || "").trim();
   if (!produto || !tam || !cor) return c.json({ error: "produto, tamanho e cor são obrigatórios" }, 400);
   const saldo = Math.max(0, Number(b.saldo) || 0);
   const minimo = Math.max(0, Number(b.minimo) || 0);
-  await c.env.DB.prepare(
+  const motivo = String(b.motivo || "").trim();
+  if (!motivo) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  const antes = await c.env.DB.prepare("SELECT saldo FROM etiqueta_estoque WHERE produto=? AND tamanho=? AND cor=?").bind(produto, tam, cor).first<{ saldo: number }>();
+  await c.env.DB.batch([c.env.DB.prepare(
+    "INSERT INTO material_mov (id, material_id, tipo, quantidade, motivo, fonte, usuario_id, usuario_nome) VALUES (?, ?, 'ajuste', ?, ?, 'etiqueta', ?, ?)"
+  ).bind(crypto.randomUUID(), [produto, tam, cor].join(" · "), saldo - (Number(antes?.saldo) || 0), motivo, g.u.id, g.u.nome), c.env.DB.prepare(
     `INSERT INTO etiqueta_estoque (produto, tamanho, cor, saldo, minimo) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(produto, tamanho, cor) DO UPDATE SET saldo = excluded.saldo, minimo = excluded.minimo`
-  ).bind(produto, tam, cor, saldo, minimo).run();
+  ).bind(produto, tam, cor, saldo, minimo)]);
   return c.json({ ok: true });
 });
 

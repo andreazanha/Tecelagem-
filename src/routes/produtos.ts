@@ -1,12 +1,13 @@
 // Área de PRODUTOS: catálogo, estoque, ficha técnica, insumos, baixa de insumos
 // e histórico. Tudo em tabelas novas — não toca no fluxo de pedidos/produção.
+import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import { Hono, type Context } from "hono";
 import type { Env } from "../index";
 import { gerarRelatorioEstoque, type LinhaEstoque } from "../pdf";
 import { enviarPush } from "../push-send";
 import { colsBulk } from "./materiais";
 import { enviarWhatsapp } from "./atendimento";
-import { exigirFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaPagina } from "../permissoes";
 
 // Lembrete recorrente (chamado pelo cron): enquanto houver reposição PENDENTE,
 // reenvia o push. A mesma tag substitui o aviso anterior (não empilha).
@@ -152,6 +153,23 @@ export async function localizacaoProducao(env: Env, pedidoId: string) {
   return results;
 }
 
+/** Pedido apagado: devolve ao estoque o que a pronta entrega tinha baixado (uma vez só). */
+export async function estornarProntaEntrega(env: Env, pedidoId: string) {
+  const { results } = await env.DB.prepare("SELECT produto_id, qtd, pedido_numero FROM produto_mov WHERE pedido_id=? AND origem='pronta-entrega' AND tipo='saida'")
+    .bind(pedidoId).all<{ produto_id: string; qtd: number; pedido_numero: string | null }>();
+  if (!results?.length) return;
+  const stmts = [env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind("estorno-pronta:" + pedidoId)];
+  for (const m of results) {
+    stmts.push(
+      env.DB.prepare("INSERT INTO produto_mov (id, produto_id, tipo, origem, qtd, pedido_id, pedido_numero, observacao) VALUES (?, ?, 'entrada', 'estorno', ?, ?, ?, 'Pedido excluído: pronta entrega devolvida')")
+        .bind(crypto.randomUUID(), m.produto_id, m.qtd, pedidoId, m.pedido_numero),
+      env.DB.prepare("UPDATE produtos SET estoque = estoque + ?, atualizado_em = datetime('now') WHERE id = ?").bind(m.qtd, m.produto_id),
+    );
+  }
+  try { await env.DB.batch(stmts); }
+  catch (e) { if (!String(e).includes("chaves_operacao")) throw e; }
+}
+
 // Baixa AUTOMÁTICA das peças de PRONTA ENTREGA no estoque de produtos (ao gerar os PDFs).
 // Idempotente: se já baixou este pedido, não repete. Retorna o que ficou sem vínculo.
 type ProdEstoque = ProdLite & { estoque: number };
@@ -173,6 +191,8 @@ export async function baixaProntaEntrega(
   const insuficientes: (ItemLite & { qtd: number; tinha: number; faltou: number })[] = [];
   const alertas: { id: string; nome: string; qtd: number; estoque: number; min: number }[] = [];
   let baixados = 0;
+  const saidas: D1PreparedStatement[] = [];
+  const mexidos: string[] = [];
   for (const it of kitItens) {
     const qtd = Math.max(0, Math.trunc(Number(it.qtd) || 0));
     if (qtd <= 0) continue;
@@ -181,17 +201,25 @@ export async function baixaProntaEntrega(
     // produto existe mas sem estoque suficiente → registra (o cliente vai saber que está em produção)
     const tinha = Number(match.estoque) || 0;
     if (tinha < qtd) insuficientes.push({ ...it, qtd, tinha, faltou: qtd - tinha });
-    await env.DB.batch([
+    saidas.push(
       env.DB.prepare(
         `INSERT INTO produto_mov (id, produto_id, tipo, origem, qtd, pedido_id, pedido_numero, observacao)
          VALUES (?, ?, 'saida', 'pronta-entrega', ?, ?, ?, ?)`
       ).bind(uid(), match.id, qtd, pedido.id, pedido.numero, `Baixa automática (pronta entrega) — pedido ${pedido.numero}`),
       env.DB.prepare("UPDATE produtos SET estoque = estoque - ?, atualizado_em = datetime('now') WHERE id = ?").bind(qtd, match.id),
-    ]);
+    );
     match.estoque = tinha - qtd;
+    mexidos.push(match.id);
     baixados++;
-    const al = await verificarReposicao(env, match.id); // bateu o mínimo? abre alerta de reposição
-    if (al) alertas.push(al);
+  }
+  if (saidas.length) {
+    // a chave por pedido entra no mesmo lote: duas aprovações ao mesmo tempo baixam uma vez só
+    try { await env.DB.batch([env.DB.prepare("INSERT INTO chaves_operacao (chave) VALUES (?)").bind("pronta:" + pedido.id), ...saidas]); }
+    catch (e) {
+      if (String(e).includes("chaves_operacao")) return { baixados: 0, jaBaixado: true, semVinculo: [], insuficientes: [], alertas: [] };
+      throw e;
+    }
+    for (const id of mexidos) { const al = await verificarReposicao(env, id); if (al) alertas.push(al); } // bateu o mínimo?
   }
   await log(env, "estoque", `Baixa automática pronta entrega ${pedido.numero}: ${baixados} produto(s)${semVinculo.length ? ` · ${semVinculo.length} sem vínculo` : ""}`, null, pedido.id);
   return { baixados, jaBaixado: false, semVinculo, insuficientes, alertas };
@@ -621,46 +649,57 @@ produtos.delete("/:id/foto", async (c) => {
 
 // MOVIMENTAÇÃO de estoque (entrada/saída avulsa ou ajuste).
 produtos.post("/:id/mov", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const id = c.req.param("id");
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const tipo = b.tipo === "saida" ? "saida" : "entrada";
   const origem = ["avulsa", "ajuste"].includes(String(b.origem)) ? String(b.origem) : "avulsa";
   const qtd = num(b.qtd);
   if (qtd <= 0) return c.json({ error: "quantidade deve ser maior que zero" }, 400);
+  if (origem === "ajuste") {
+    const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+    if (!String(b.observacao || "").trim()) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  }
   const p = await c.env.DB.prepare("SELECT nome, estoque, unidade FROM produtos WHERE id = ?").bind(id).first<{ nome: string; estoque: number; unidade: string }>();
   if (!p) return c.json({ error: "produto não encontrado" }, 404);
   const delta = tipo === "entrada" ? qtd : -qtd;
   const movId = uid();
-  await c.env.DB.batch([
+  const observacao = String(b.observacao || "").trim() || null;
+  const resposta: Record<string, unknown> = { ok: true, mov_id: movId, estoque: Number(p.estoque) + delta, alerta: null };
+  return movimentarUmaVez(c, { tipo, origem, qtd, observacao }, [
     c.env.DB.prepare(
       `INSERT INTO produto_mov (id, produto_id, tipo, origem, qtd, usuario, observacao) VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).bind(movId, id, tipo, origem, qtd, (String(b.usuario || "").trim() || null), String(b.observacao || "").trim() || null),
+    ).bind(movId, id, tipo, origem, qtd, (String(b.usuario || "").trim() || null), observacao),
     c.env.DB.prepare("UPDATE produtos SET estoque = estoque + ?, atualizado_em = datetime('now') WHERE id = ?").bind(delta, id),
-  ]);
-  await log(c.env, "estoque", `${tipo === "entrada" ? "Entrada" : "Saída"} ${qtd} ${p.unidade} — ${p.nome} (${origem})`, b.usuario as string, id);
-  // Saída pode ter atingido o mínimo → abre alerta de reposição.
-  const alerta = tipo === "saida" ? await verificarReposicao(c.env, id) : null;
-  return c.json({ ok: true, mov_id: movId, estoque: Number(p.estoque) + delta, alerta });
+  ], resposta, async () => {
+    await log(c.env, "estoque", `${tipo === "entrada" ? "Entrada" : "Saída"} ${qtd} ${p.unidade} — ${p.nome} (${origem})`, b.usuario as string, id);
+    // Saída pode ter atingido o mínimo → abre alerta de reposição.
+    resposta.alerta = tipo === "saida" ? await verificarReposicao(c.env, id) : null;
+  });
 });
 
 // ENTRADA POR PEDIDO: cria entradas a partir dos itens escolhidos de um pedido.
 produtos.post("/entrada-pedido", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const b = await c.req.json<{ pedido_id?: string; pedido_numero?: string; usuario?: string; itens?: { produto_id?: string; qtd?: number; observacao?: string }[] }>().catch(() => ({}) as Record<string, never>);
   const itens = (b.itens || []).filter((i) => i.produto_id && num(i.qtd) > 0);
   if (!itens.length) return c.json({ error: "selecione ao menos um item com produto e quantidade" }, 400);
   const criadas: { produto_id: string; mov_id: string; qtd: number }[] = [];
+  const stmts: D1PreparedStatement[] = [];
   for (const it of itens) {
     const qtd = num(it.qtd);
     const movId = uid();
-    await c.env.DB.batch([
+    stmts.push(
       c.env.DB.prepare(
         `INSERT INTO produto_mov (id, produto_id, tipo, origem, qtd, pedido_id, pedido_numero, usuario, observacao)
          VALUES (?, ?, 'entrada', 'pedido', ?, ?, ?, ?, ?)`
       ).bind(movId, it.produto_id!, qtd, b.pedido_id || null, b.pedido_numero || null, (b.usuario || "").trim() || null, (it.observacao || "").trim() || null),
       c.env.DB.prepare("UPDATE produtos SET estoque = estoque + ?, atualizado_em = datetime('now') WHERE id = ?").bind(qtd, it.produto_id!),
-    ]);
+    );
     criadas.push({ produto_id: it.produto_id!, mov_id: movId, qtd });
   }
+  const conteudo = { pedido: b.pedido_id || b.pedido_numero || null, itens: itens.map((i) => [i.produto_id, num(i.qtd), i.observacao || ""]) };
+  return movimentarUmaVez(c, conteudo, stmts, { ok: true, criadas }, async () => {
   await log(c.env, "estoque", `Entrada por pedido ${b.pedido_numero || ""}: ${criadas.length} produto(s)`, b.usuario, b.pedido_id);
 
   // Aviso automático no WhatsApp (um ou mais números cadastrados em config 'estoque_whatsapp'):
@@ -685,8 +724,7 @@ produtos.post("/entrada-pedido", async (c) => {
       }
     }
   } catch { /* aviso é best-effort */ }
-
-  return c.json({ ok: true, criadas });
+  });
 });
 
 // Números de WhatsApp que recebem o aviso automático de ENTRADA no estoque.
@@ -732,6 +770,7 @@ export async function cadastrarProdutosDoPedido(env: Env, pedidoId: string, usua
 
 // CADASTRO AUTOMÁTICO a partir de um pedido (botão manual / pedidos antigos).
 produtos.post("/cadastrar-do-pedido", async (c) => {
+  const g = await exigirAlgumaPagina(c, ["producao", "passadoria", "corte", "costura", "revisao", "expedicao", "produtos", "cadastros", "pedidos"]); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ pedido_id?: string; usuario?: string }>().catch(() => ({}) as { pedido_id?: string; usuario?: string });
   if (!b.pedido_id) return c.json({ error: "pedido_id é obrigatório" }, 400);
   const r = await cadastrarProdutosDoPedido(c.env, b.pedido_id, b.usuario);
@@ -814,7 +853,12 @@ produtos.post("/mov/:movId/baixar-insumos", async (c) => {
     baixados++;
   }
   stmts.push(c.env.DB.prepare("UPDATE produto_mov SET insumos_baixados = 1 WHERE id = ?").bind(movId));
-  await c.env.DB.batch(stmts);
+  // o banco (gatilho) recusa o lote inteiro se os insumos desta entrada já saíram
+  try { await c.env.DB.batch(stmts); }
+  catch (e) {
+    if (String(e).includes("insumos_ja_baixados")) return c.json({ error: "os insumos desta entrada já foram baixados" }, 409);
+    throw e;
+  }
   await log(c.env, "baixa", `Baixa de insumos: ${prod?.nome || ""} × ${qtdEntrada} (${baixados} insumo(s))`, b.usuario, mov.produto_id as string);
   return c.json({ ok: true, baixados });
 });
@@ -953,23 +997,29 @@ insumos.delete("/:id", async (c) => {
 
 // Movimentação de estoque do insumo (entrada/saída avulsa ou ajuste).
 insumos.post("/:id/mov", async (c) => {
+  const feita = await jaExecutada(c); if (feita) return feita;
   const id = c.req.param("id");
   const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
   const tipo = b.tipo === "saida" ? "saida" : "entrada";
   const origem = ["avulsa", "ajuste"].includes(String(b.origem)) ? String(b.origem) : "avulsa";
   const qtd = num(b.qtd);
   if (qtd <= 0) return c.json({ error: "quantidade deve ser maior que zero" }, 400);
+  if (origem === "ajuste") {
+    const g = await exigirFuncao(c, "estoque.ajuste"); if ("erro" in g) return g.erro;
+    if (!String(b.observacao || "").trim()) return c.json({ error: "motivo_obrigatorio", msg: "Escreva o motivo do ajuste." }, 400);
+  }
   const i = await c.env.DB.prepare("SELECT nome, estoque, unidade FROM insumos WHERE id = ?").bind(id).first<{ nome: string; estoque: number; unidade: string }>();
   if (!i) return c.json({ error: "insumo não encontrado" }, 404);
   const delta = tipo === "entrada" ? qtd : -qtd;
-  await c.env.DB.batch([
+  const observacao = String(b.observacao || "").trim() || null;
+  return movimentarUmaVez(c, { tipo, origem, qtd, observacao }, [
     c.env.DB.prepare(
       `INSERT INTO insumo_mov (id, insumo_id, tipo, origem, qtd, usuario, observacao) VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).bind(uid(), id, tipo, origem, qtd, (String(b.usuario || "").trim() || null), String(b.observacao || "").trim() || null),
+    ).bind(uid(), id, tipo, origem, qtd, (String(b.usuario || "").trim() || null), observacao),
     c.env.DB.prepare("UPDATE insumos SET estoque = estoque + ?, atualizado_em = datetime('now') WHERE id = ?").bind(delta, id),
-  ]);
-  await log(c.env, "insumo", `${tipo === "entrada" ? "Entrada" : "Saída"} ${qtd} ${i.unidade} — ${i.nome} (${origem})`, b.usuario as string, id);
-  return c.json({ ok: true, estoque: Number(i.estoque) + delta });
+  ], { ok: true, estoque: Number(i.estoque) + delta }, async () => {
+    await log(c.env, "insumo", `${tipo === "entrada" ? "Entrada" : "Saída"} ${qtd} ${i.unidade} — ${i.nome} (${origem})`, b.usuario as string, id);
+  });
 });
 
 // ── FORNECEDORES (base para ordem de compra) ─────────────────────────────────

@@ -371,12 +371,14 @@ export function ImpressaoEtiquetas() {
 
   // Códigos ÚNICOS das peças (C1010-013…) de cada pedido: a etiqueta de Expedição passa a levar o código da PEÇA, não o do produto.
   const [codigosPeca, setCodigosPeca] = useState<Record<string, UnidadeCodigo[]>>({});
+  // Com "Exigir etiqueta do estoque" ligado, peça de kit que ainda não saiu do estoque não é impressa.
+  const [retemKit, setRetemKit] = useState<Record<string, boolean>>({});
   useEffect(() => {
     if (tipoEtq !== "expedicao") { setCodigosPeca({}); return; }
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => [id, (c.pecas || []).filter((p) => p.nivel === "peca").map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null }))] as const).catch(() => [id, []] as const)))
+    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null }))] as const; }).catch(() => [id, []] as const)))
       .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
@@ -484,6 +486,7 @@ export function ImpressaoEtiquetas() {
               out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc, codigo: pc.codigo });
           qtd -= kitsComCodigo.length;
         }
+        if (casador && r.kit && retemKit[pid]) qtd = 0; // o restante ainda está no estoque
         if (r.kit) {
           const ki = kitInfo(r.modelo, r.tamanho);
           const nome = "Kit " + cap(ki.nome);
@@ -515,11 +518,17 @@ export function ImpressaoEtiquetas() {
       });
     }
     return out;
-  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca]);
+  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
   const kitsSemReceita = useMemo(() => tipoEtq !== "composicao" || kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => String(r.ref)))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
   const etqs = useMemo(() => cells.filter(Boolean) as Etq[], [cells]);
+  // Kits deste pedido que ficaram de fora porque ainda não saíram do estoque (para avisar quem imprime).
+  const kitsNoEstoque = useMemo(() => tipoEtq !== "expedicao" || kitInteiro || !incluirKits ? 0 : rows.reduce((n, r, i) => {
+    if (!r.kit || !retemKit[r.pedido_id] || !codigosPeca[r.pedido_id] || !(linhas[i]?.incluir ?? true)) return n;
+    const saidos = casadorDeCodigos(codigosPeca[r.pedido_id]).kits({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: linhas[i]?.qtd ?? Math.trunc(r.qtd) }).length;
+    return n + Math.max(0, (linhas[i]?.qtd ?? Math.trunc(r.qtd)) - saidos);
+  }, 0), [rows, linhas, retemKit, codigosPeca, tipoEtq, kitInteiro, incluirKits]);
   // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
   const semComp = modoImp === "folha" || tipoEtq === "costura" || tipoEtq === "composicao" ? etqs.filter((e) => !e.composicao).length : 0;
   // Células finais = espaços pulados (folha usada) + células (etiquetas + separadores).
@@ -1112,6 +1121,7 @@ export function ImpressaoEtiquetas() {
           <span>Peças: <b className="tnv-num">{totalPecas}</b></span>
           <span>Etiquetas: <b className="tnv-num">{etqs.length}</b></span>
           <span>{modoImp === "termica" ? "Fileiras" : "Páginas"}: <b className="tnv-num">{qtdFolhas}</b></span>
+          {kitsNoEstoque > 0 && <span className="et-semcomp" title="A etiqueta das peças só imprime depois de o kit ser separado (saída do estoque).">Kits ainda no estoque, sem etiqueta: <b className="tnv-num">{kitsNoEstoque}</b></span>}
           {semComp > 0 && <span className="et-semcomp" title="Sem composição no Syntech nem no cadastro: sai sem o fio.">Sem composição: <b className="tnv-num">{semComp}</b></span>}
           <span className="sp" />
           <button className="ds-btn ds-sec" disabled={!nSel} onClick={limparSelecao}>Limpar seleção</button>

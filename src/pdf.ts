@@ -1275,7 +1275,7 @@ export async function gerarReciboPagamento(d: ReciboDados): Promise<Uint8Array> 
   } else {
     R(ix, y, iw, 30, hx("#fff7ed"));
     RB(ix, y, iw, 30, hx("#fed7aa"), 0.8);
-    T("⚠ Cadastre a chave Pix do prestador em Romaneios › Prestadores para o QR Code aparecer.", ix + 12, y + 19, 9.5, bld, hx("#b45309"));
+    T("Atenção: cadastre a chave Pix do prestador em Romaneios › Prestadores para o QR Code aparecer.", ix + 12, y + 19, 9.5, bld, hx("#b45309"));
     y += 50;
   }
 
@@ -1821,4 +1821,65 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
   }
   T(`TOTAL A SEPARAR: ${total} ${total === 1 ? "peça" : "peças"}`, ix, y + 8, 10, bld, hx("#374151"));
   return doc.save();
+}
+
+// ── Comprovante de pagamento das costureiras (romaneios incluídos, descontos e líquido) ──
+export interface ComprovanteDados {
+  costureira: string; data: string; bruto: number; descontos: number; liquido: number; usuario: string | null;
+  estornado_em: string | null; estornado_por: string | null; estorno_motivo: string | null;
+  itens: {
+    romaneios: { numero: string; cliente: string | null; total_pecas: number; total_valor: number; data_saida: string | null; data_retorno: string | null; servicos: { nome: string; qtd: number; valorUnit: number; total: number }[] }[];
+    descontos: { descricao: string | null; valor: number; data: string | null }[];
+  };
+}
+export async function gerarComprovantePagamento(d: ComprovanteDados): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const reg = await doc.embedFont(StandardFonts.Helvetica);
+  const bld = await doc.embedFont(StandardFonts.HelveticaBold);
+  const M = 40, iw = A4W - 2 * M;
+  const dia = (s: string | null) => (s ? s.slice(0, 10).split("-").reverse().join("/") : "-");
+  // a fonte do PDF só aceita o alfabeto latino
+  const limpo = (s: unknown) => String(s ?? "").replace(/[^\x20-\xFF]/g, " ");
+  let page = doc.addPage([A4W, A4H]);
+  let y = 40;
+  const T = (s: string, x: number, size: number, f: PDFFont, c = INK) => page.drawText(limpo(s), { x, y: A4H - y, size, font: f, color: c });
+  const TR = (s: string, size: number, f: PDFFont, c = INK, xr = M + iw) => T(s, xr - f.widthOfTextAtSize(limpo(s), size), size, f, c);
+  const linha = () => page.drawLine({ start: { x: M, y: A4H - y }, end: { x: M + iw, y: A4H - y }, thickness: 0.6, color: LINEC });
+  const cabe = (h: number) => { if (y + h > A4H - 50) { page = doc.addPage([A4W, A4H]); y = 50; } };
+
+  T("BIG TRICOT", M, 18, bld, NAVY); TR("COMPROVANTE DE PAGAMENTO - COSTURA", 12, bld, NAVY); y += 16;
+  T(`Emitido em ${geradoEm()}`, M, 8.5, reg, MUTE); y += 20;
+  if (d.estornado_em) {
+    T(`PAGAMENTO ESTORNADO em ${dia(d.estornado_em)} por ${d.estornado_por || "-"}`, M, 11, bld, REDC); y += 14;
+    for (const l of wrap(limpo("Motivo: " + (d.estorno_motivo || "-")), reg, 10, iw)) { cabe(14); T(l, M, 10, reg, REDC); y += 13; }
+    y += 6;
+  }
+  T("Costureira:", M, 10, reg, MUTE); T(d.costureira, M + 70, 12, bld); TR(`Pago em ${dia(d.data)}`, 11, bld); y += 16;
+  T("Registrado por:", M, 10, reg, MUTE); T(d.usuario || "-", M + 80, 10, reg); y += 14; linha(); y += 18;
+
+  for (const r of d.itens.romaneios) {
+    cabe(48 + 13 * r.servicos.length);
+    T(`Romaneio ${r.numero}`, M, 10.5, bld); T(fit(limpo(r.cliente || "-"), reg, 9.5, 220), M + 130, 9.5, reg);
+    TR(money(r.total_valor), 10.5, bld); y += 13;
+    T(`Saída ${dia(r.data_saida)}  ·  Retorno ${dia(r.data_retorno)}  ·  ${r.total_pecas} peças`, M, 8.5, reg, MUTE); y += 13;
+    for (const s of r.servicos) {
+      cabe(13);
+      T(fit(limpo(s.nome), reg, 9, 260), M + 12, 9, reg); T(`${s.qtd} x ${money(s.valorUnit)}`, M + 300, 9, reg); TR(money(s.total), 9, reg); y += 12;
+    }
+    y += 4; linha(); y += 16;
+  }
+  if (d.itens.descontos.length) {
+    cabe(30); T("Descontos", M, 10.5, bld); y += 14;
+    for (const x of d.itens.descontos) {
+      cabe(13); T(fit(limpo(`${dia(x.data)}  ${x.descricao || "Desconto"}`), reg, 9, 380), M + 12, 9, reg); TR("- " + money(x.valor), 9, reg); y += 12;
+    }
+    y += 6; linha(); y += 16;
+  }
+  cabe(110);
+  T(`Valor bruto (${d.itens.romaneios.length} romaneio(s))`, M, 10, reg); TR(money(d.bruto), 10, reg); y += 14;
+  T("Descontos", M, 10, reg); TR("- " + money(d.descontos), 10, reg); y += 18;
+  T("Valor líquido pago", M, 13, bld, NAVY); TR(money(d.liquido), 13, bld, NAVY); y += 50;
+  page.drawLine({ start: { x: M, y: A4H - y }, end: { x: M + iw * 0.6, y: A4H - y }, thickness: 0.6, color: MUTE }); y += 13;
+  T(`${d.costureira} - assinatura`, M, 9, reg, MUTE);
+  return await doc.save();
 }

@@ -6,6 +6,7 @@ import { historico } from "../historico";
 import { ScannerBaixa } from "../components/ScannerBaixa";
 import { dialog } from "../ds/dialog";
 import { abrirPdf, brl, br, dthora, AGRUP, agrupLabel, pdfUrl } from "../romaneiosUtil";
+import { PagamentoCostureiras } from "./PagamentoCostureiras";
 
 /* ── ícones monocromáticos (Lucide) ─────────────────────────────────────── */
 const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
@@ -31,7 +32,7 @@ export const D = {
 export function Busca({ valor, onChange, placeholder }: { valor: string; onChange: (v: string) => void; placeholder: string }) {
   return <label className="tnv-search"><Ic d={D.search} s={16} /><input value={valor} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} /></label>;
 }
-function Janela({ titulo, sub, onFechar, onSalvar, salvando, okLabel, children, largura }: {
+export function Janela({ titulo, sub, onFechar, onSalvar, salvando, okLabel, children, largura }: {
   titulo: string; sub?: string; onFechar: () => void; onSalvar: () => void; salvando?: boolean; okLabel: string; children: ReactNode; largura?: number;
 }) {
   return (
@@ -51,7 +52,7 @@ function Janela({ titulo, sub, onFechar, onSalvar, salvando, okLabel, children, 
     </div>
   );
 }
-const Campo = ({ label, children }: { label: string; children: ReactNode }) => <div className="ds-field"><label>{label}</label>{children}</div>;
+export const Campo = ({ label, children }: { label: string; children: ReactNode }) => <div className="ds-field"><label>{label}</label>{children}</div>;
 const IcBtn = ({ d, title, onClick, perigo }: { d: string; title: string; onClick: () => void; perigo?: boolean }) => (
   <button className={"tnv-ibtn" + (perigo ? " danger" : "")} title={title} onClick={onClick}><Ic d={d} s={15} /></button>
 );
@@ -370,10 +371,26 @@ function EditarEmitidoModal({ emitido, onFechar, onSalvo }: { emitido: EmitidoRo
 /* ============================================================================
    PAGAMENTOS (fim do mês, por prestador) — mesma lógica financeira de antes
    ========================================================================== */
+// Costureiras têm controle de pago (aguardando · a pagar · pagos); o tassel segue no relatório por mês.
 export function RelatoriosPagamento() {
+  const [qual, setQual] = useState<"costura" | "tassel">("costura");
+  return (
+    <>
+      <div className="tnv-tools">
+        <div className="rm-chips">
+          <button className={"rm-chip" + (qual === "costura" ? " on" : "")} onClick={() => setQual("costura")}>Costureiras</button>
+          <button className={"rm-chip" + (qual === "tassel" ? " on" : "")} onClick={() => setQual("tassel")}>Tassel</button>
+        </div>
+      </div>
+      {qual === "costura" ? <PagamentoCostureiras /> : <RelatorioTassel />}
+    </>
+  );
+}
+
+function RelatorioTassel() {
   const [data, setData] = useState<PagamentoData | null>(null);
   const [mes, setMes] = useState(() => new Date().toISOString().slice(0, 7));
-  const [tipo, setTipo] = useState<"costura" | "tassel">("costura");
+  const tipo = "tassel" as "costura" | "tassel";
   const [costureira, setCostureira] = useState("");
   const [pessoas, setPessoas] = useState<string[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -417,10 +434,6 @@ export function RelatoriosPagamento() {
   return (
     <>
       <div className="tnv-tools">
-        <div className="rm-chips">
-          <button className={"rm-chip" + (tipo === "costura" ? " on" : "")} onClick={() => setTipo("costura")}>Costureiras</button>
-          <button className={"rm-chip" + (tipo === "tassel" ? " on" : "")} onClick={() => setTipo("tassel")}>Tassel</button>
-        </div>
         <label className="rm-inl"><span>Mês (data de saída)</span><input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></label>
         <label className="rm-inl"><span>{tipo === "tassel" ? "Prestador" : "Costureira"}</span>
           <select value={costureira} onChange={(e) => setCostureira(e.target.value)}>

@@ -1,3 +1,4 @@
+import { getToken } from "./auth";
 // Web Push no navegador: registrar o service worker, pedir permissão e inscrever
 // o aparelho para receber o aviso de "pedido novo" (mesmo com o sistema fechado).
 
@@ -39,7 +40,7 @@ export async function ativarPush(): Promise<{ ok: boolean; erro?: string }> {
     try { usuario = JSON.parse(localStorage.getItem("usuario") || "null")?.nome; } catch { /* ignore */ }
     await fetch("/api/push/subscribe", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
       body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, usuario }),
     });
     return { ok: true };

@@ -798,7 +798,10 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
           const linhas = listaDeLinhas();
           const porCor = new Map<string, Linha[]>();
           for (const l of linhas) porCor.set(l.cor, [...(porCor.get(l.cor) || []), l]);
-          const somaSel = linhas.filter((g) => !g.enviada && sel.has(g.chave)).reduce((s, g) => s + g.pecas, 0);
+          const disponiveis = linhas.filter((g) => !g.enviada);
+          const nSel = disponiveis.filter((g) => sel.has(g.chave)).length;
+          const somaSel = disponiveis.filter((g) => sel.has(g.chave)).reduce((s, g) => s + g.pecas, 0);
+          const somaFica = disponiveis.reduce((s, g) => s + g.pecas, 0) - somaSel;
           const variosModelos = new Set(linhas.map((l) => l.modelo)).size > 1;
           const caixa = (on: boolean) => <span className={"tnv-parc-ck" + (on ? " on" : "")}>{on && <Icon i={I.check} s={12} />}</span>;
           return (
@@ -806,7 +809,11 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
               <div className="tnv-parc" onClick={(e) => e.stopPropagation()}>
                 <div className="tnv-parc-h"><Icon i={I.down} s={15} />Enviar peças prontas pra Passadoria<button className="x" onClick={() => setParcialOn(false)}><Icon i={I.x} s={14} /></button></div>
                 <div className="tnv-parc-b">
-                  <p><b>Marque</b> o que já terminou: a cor inteira ou só um tamanho. Ao <b>concluir</b>, vai pra Passadoria e o resto <b>continua tecendo</b>.</p>
+                  <p><b>Marque</b> o que já terminou: a cor inteira ou só um tamanho. Cada lote vai <b>inteiro</b>. Ao <b>concluir</b>, vai pra Passadoria e o resto <b>continua tecendo</b>.</p>
+                  <div className="tnv-parc-acoes">
+                    <button type="button" className="tnv-ab sec sm" disabled={ocupado || nSel === disponiveis.length} onClick={() => setSel(new Set(disponiveis.map((l) => l.chave)))}>Selecionar todos</button>
+                    <button type="button" className="tnv-ab sec sm" disabled={ocupado || !nSel} onClick={() => setSel(new Set())}>Limpar seleção</button>
+                  </div>
                   {!linhas.length && <div className="tnv-det-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens nesta parte."}</div>}
                   {[...porCor].map(([cor, ls]) => {
                     const disp = ls.filter((l) => !l.enviada);
@@ -837,6 +844,11 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
                       </div>
                     );
                   })}
+                </div>
+                <div className="ds-resumo" aria-live="polite">
+                  <span>Selecionados: <b>{nSel}</b> de {disponiveis.length} lotes</span>
+                  <span>Vão: <b>{somaSel}</b> peças</span>
+                  <span>Ficam: <b>{somaFica}</b> peças</span>
                 </div>
                 <div className="tnv-parc-f">
                   <button className="tnv-ab sec sm" disabled={ocupado} onClick={() => setParcialOn(false)}>Cancelar</button>

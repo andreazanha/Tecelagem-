@@ -1840,6 +1840,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
     var grupos=(p.grupos||[]).map(function(g){
       var rows=(g.linhas||[]).map(function(l){
         var k=qKey(l.cod,l.id_tamanho); var q=sel.qtd[k]||0;
+        if((l.sem_cores||[]).indexOf(sel.corId)>=0){ delete sel.qtd[k]; return ""; } // esta referência não tem a cor
         // KT/ED (estoque limitado): cor/tamanho ZERADO SOME da tela (regra do André): se a cor tem no
         // King e não no Queen, o Queen não aparece nessa cor. Sem estoque lido ainda (visitante) mostra tudo.
         // Edição Limitada segue mais rígida: sem estoque REAL > 0 nunca aparece.
@@ -1855,7 +1856,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       // EL: cada tamanho vira um cartãozinho unindo capa + almofada (fica claro que é o par).
       return '<div class="grp'+(p&&p._edicao_limitada?' grp-el':'')+'"><div class="t">'+esc(g.desc||g.titulo||"Itens")+'</div>'+rows+'</div>';
     }).join("");
-    if(!grupos) grupos='<div class="estx off" style="padding:10px 0">Sem opções em estoque nesta cor.</div>';
+    if(!grupos) grupos='<div class="estx off" style="padding:10px 0">'+(filtra?'Sem opções em estoque nesta cor.':'Nenhum tamanho nesta cor.')+'</div>';
     return '<div class="lbl">'+(REP_SOVER?'Tamanhos e preços':'Escolha os tamanhos')+' — <b>'+esc(cc.nome||"")+'</b></div>'+grupos;
   }
   function prazoHTML(p){
