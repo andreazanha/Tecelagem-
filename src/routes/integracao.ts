@@ -262,8 +262,9 @@ integracao.post("/pedido", async (c) => {
   // CATÁLOGO/KITS NÃO PRODUZEM: se este número do ERP corresponde a um pedido da LOJA (canal
   // 'loja_b2b'), ele é VENDA DE ESTOQUE — NÃO pode virar pedido de produção (senão um kit/pedido do
   // catálogo entra na tecelagem, como aconteceu com o Celine). Aqui só marcamos a APROVAÇÃO real
-  // (status do cliente vira "Confirmado") e soltamos a reserva (o Syntech já baixou o estoque).
-  // Best-effort/idempotente: re-envio da ponte mantém a 1ª data e é no-op na reserva.
+  // (status do cliente vira "Confirmado"). A reserva CONTINUA: o Syntech só baixa o estoque no
+  // faturamento; quem solta é /loja-pedidos-status (faturado ou cancelado).
+  // Best-effort/idempotente: re-envio da ponte mantém a 1ª data.
   const lojaPed = await c.env.DB.prepare(
     `SELECT id, cliente_cnpj FROM pedidos
       WHERE canal='loja_b2b' AND CAST(erp_numero AS TEXT)=CAST(? AS TEXT)
@@ -277,12 +278,7 @@ integracao.post("/pedido", async (c) => {
   }
   if (lojaPed?.id) {
     try {
-      await c.env.DB.batch([
-        c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=?").bind(lojaPed.id),
-        c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(lojaPed.id),
-        c.env.DB.prepare("INSERT INTO reserva_historico (id, pedido_id, evento, telefone, detalhe) VALUES (?,?,?,?,?)")
-          .bind(uid(), lojaPed.id, "liberacao_aprovacao", null, `nº ${numero} aprovado no Syntech - reserva liberada`),
-      ]);
+      await c.env.DB.prepare("UPDATE pedidos SET aprovado_erp_em=COALESCE(aprovado_erp_em, datetime('now')) WHERE id=?").bind(lojaPed.id).run();
       // JÁ NA APROVAÇÃO (status 10): a venda da loja cai em "Pedidos Syntech" pra conferência/
       // separação — não espera mais o faturamento. Idempotente (não duplica quando faturar) e
       // respeita a blindagem do Celine (KT/ED → separação; número → tecelagem). NÃO baixa estoque
@@ -4402,7 +4398,7 @@ integracao.get("/loja-pedidos-abertos", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, erp_numero FROM pedidos
       WHERE canal='loja_b2b' AND COALESCE(erp_sync_status,'')='enviado' AND erp_numero IS NOT NULL
-      ORDER BY erp_sync_em DESC LIMIT 200`
+      ORDER BY EXISTS(SELECT 1 FROM erp_reserva rv WHERE rv.pedido_id=pedidos.id) DESC, COALESCE(erp_status_em,'') ASC, erp_sync_em DESC LIMIT 200`
   ).all<{ id: string; erp_numero: number }>().catch(() => ({ results: [] as { id: string; erp_numero: number }[] }));
   return c.json({ pedidos: (results || []).map((r) => ({ id: r.id, numero_erp: r.erp_numero })) });
 });
@@ -4445,10 +4441,12 @@ integracao.post("/loja-pedidos-status", async (c) => {
       aprovados++;
       conferir.push(id); // já cai em "Pedidos Syntech" na aprovação (idempotente mais abaixo)
     }
-    // TERMINAL (faturado ou cancelado): solta a reserva (faturado já baixou; cancelado nunca baixou)
-    // e fecha o ciclo no nosso lado.
+    // TERMINAL: cancelado solta a reserva na hora (nunca baixou). Faturado só marca a reserva e ela
+    // sai depois que o estoque for lido de novo (limparReservasRefletidas), para não vender duas vezes.
     if (cancelado || faturado) {
-      stmts.push(c.env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id IN (SELECT id FROM pedidos WHERE id=? AND canal='loja_b2b')").bind(id));
+      stmts.push(c.env.DB.prepare(cancelado
+        ? "DELETE FROM erp_reserva WHERE pedido_id IN (SELECT id FROM pedidos WHERE id=? AND canal='loja_b2b')"
+        : "UPDATE erp_reserva SET liberar_apos=COALESCE(liberar_apos, datetime('now')) WHERE pedido_id IN (SELECT id FROM pedidos WHERE id=? AND canal='loja_b2b')").bind(id));
       stmts.push(c.env.DB.prepare("UPDATE pedidos SET erp_sync_status=? WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'')='enviado'").bind(cancelado ? "cancelado" : "faturado", id));
       soltas++;
     }
