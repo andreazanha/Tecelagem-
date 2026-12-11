@@ -174,12 +174,7 @@ console.log("\n1) Solicitar, aprovar e nada do pedido mudar");
   ok((await mover(c, id, "concluir", "costura")).s === 409, "não conclui antes da Revisão");
 
   console.log("\n3) Romaneio novo e pagamento só com autorização");
-  {
-    c.db.exec("CREATE TABLE _vinc AS SELECT * FROM costura_produto; DELETE FROM costura_produto");
-    const b = await como(c, "tk", "POST", `/reposicao-defeito/${id}/romaneio`, { costureira: "Cida" });
-    ok(b.s === 409 && b.j.error === "servicos_pendentes", "reposição sem serviço configurado: romaneio bloqueado", b.j);
-    c.db.exec("INSERT INTO costura_produto SELECT * FROM _vinc; DROP TABLE _vinc");
-  }
+  // (regra padrão por tipo da peça: reposição sem vínculo não bloqueia; só tipo não identificado bloqueia — testado em teste-servicos-costura)
   r = await como(c, "tk", "POST", `/reposicao-defeito/${id}/romaneio`, { costureira: "Cida" });
   await como(c, "tk", "POST", `/reposicao-defeito/${id}/romaneio`, { costureira: "Cida" });
   const romNovo = r.j.romaneio;
