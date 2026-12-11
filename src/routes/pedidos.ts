@@ -1,9 +1,11 @@
 import { medidaNoCadastro } from "../medida-cadastro";
+import { travaForaDeLinha } from "../producao-especial";
 import { temRomaneioPago } from "../pagamento-costura";
 import { confereNumerica } from "../acesso";
 import { liberarReposicao, type Confirmacao } from "../reposicao-seguranca";
 import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
+import { classe, codigoDaPeca, nomeDaPeca, tipoDaPeca } from "../identificacao";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { registrar } from "../pedido-historico";
 import { Hono } from "hono";
@@ -33,6 +35,7 @@ import {
 } from "../classificar";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
 import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
+import { marcarPecasDosKits } from "../pecas-kit";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
 import { gerarDocSite } from "./integracao";
 import { capacidades } from "../central-perm";
@@ -335,6 +338,7 @@ pedidos.post("/previa", async (c) => {
     const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
     const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
     // TECELAGEM junta capa+almofada; REVISÃO mantém separado.
+    await marcarPecasDosKits(c.env, blocosFinais);
     partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
   }
   const pdf = await mergePdfs(partes);
@@ -518,16 +522,6 @@ pedidos.get("/etiquetas", async (c) => {
 // peças distintas forem bipadas. NADA disto é escrito no Syntech.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Tipo da peça principal pela largura (mesma regra da produção/etiquetas).
-// Etiqueta/bipagem: até 60×60 Almofada; largura até 100 cm Peseira (90×200 também); acima de 100 Manta (decisão do André).
-function pcTipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta";
-}
 function pcFmt(s: string): string { return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim(); }
 function pcKitNome(produto: string): string {
   const p = (produto || "").replace(/^\s*KIT\s+/i, "").trim();
@@ -539,7 +533,8 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
   const nome = (produto || "").toUpperCase();
   const pecas: { tipo: string; tamanho: string }[] = [];
   const mainSize = (tamanho || "").trim();
-  if (mainSize) pecas.push({ tipo: pcTipoPrincipal(mainSize), tamanho: pcFmt(mainSize) });
+  // sem receita no Syntech não há código da peça principal: o tipo não é adivinhado pela medida
+  if (mainSize) pecas.push({ tipo: "Peça principal", tamanho: pcFmt(mainSize) });
   const count = parseInt(nome.match(/\+\s*(\d+)/)?.[1] || "0", 10);
   const almSize = (nome.match(/\+\s*\d+\s*-?\s*(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
   const vazio = /\bCAPA\b/.test(nome) || /S\/\s*ENCH/.test(nome) || /\bSEM\s+ENCH/.test(nome);
@@ -549,27 +544,26 @@ function pcKitPecas(produto: string, tamanho: string | null): { tipo: string; ta
 }
 
 // Peças de um kit pela receita do Syntech (capa, peseira, almofada…), com a medida de cada uma.
-async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string }[]> {
+async function pecasDaReceita(env: Env, kitRef: string): Promise<{ tipo: string; tamanho: string; ref?: string; nome?: string }[]> {
   const { results } = await env.DB.prepare(
-    "SELECT r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
-  ).bind(kitRef).all<{ q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
-  const out: { tipo: string; tamanho: string }[] = [];
+    "SELECT r.componente_ref AS comp, r.quantidade AS q, r.tamanho AS tam, p.nome AS nome, p.tamanhos AS tamanhos FROM erp_kit_receita r LEFT JOIN erp_produtos p ON p.ref=r.componente_ref WHERE upper(r.kit_ref)=upper(?) ORDER BY r.componente_ref"
+  ).bind(kitRef).all<{ comp: string; q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
+  const out: { tipo: string; tamanho: string; ref: string; nome: string }[] = [];
   for (const r of results || []) {
-    const t = tipoPeca(r.nome || "");
     let medida = String(r.tam || "").trim();
     try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* fica o código */ }
-    // A peça principal costuma vir no Syntech só com o nome do modelo ("KORA"): aí o tipo sai da medida.
-    const tipo = t === "outro" ? pcTipoPrincipal(medida.replace(/×/g, "X")) : t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t.charAt(0).toUpperCase() + t.slice(1);
-    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida) });
+    // regra única: o código da peça (P, M, C, A) e, sem letra, o nome do cadastro
+    const tipo = tipoDaPeca(r.comp, r.nome).tipo || "Peça";
+    for (let i = 0; i < Math.max(1, Math.trunc(Number(r.q) || 1)); i++) out.push({ tipo, tamanho: pcFmt(medida), ref: String(r.comp || "").trim().toUpperCase(), nome: String(r.nome || "").trim() });
   }
   // Ordem fixa dos códigos do kit: a peça PRINCIPAL (peseira/manta) vem primeiro, depois almofadas/capas — a mesma ordem das
   // etiquetas já impressas e coladas. NÃO mudar sem refazer as etiquetas (o código de cada peça depende desta ordem).
-  const principal = (t: string) => (t === "Peseira" || t === "Manta" ? 0 : 1);
+  const principal = (t: string) => (t === "Capa" || t === "Almofada" ? 1 : 0);
   out.sort((x, y) => principal(x.tipo) - principal(y.tipo));
   return out;
 }
 
-type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string };
+type Unidade = { nivel: "kit" | "peca"; grupo: number | null; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; componente_ref?: string | null; componente_nome?: string | null };
 
 // Na fase Separação, quem trabalha nela (envia o pedido adiante) ou tem a tela de Estoque também confere e bipa; a Expedição segue como era.
 const funcoesDaFase = (fase: unknown) => (fase === "separacao" ? [...FUNCOES_CONFERENCIA, "producao.enviar", "estoque"] : FUNCOES_CONFERENCIA);
@@ -597,16 +591,19 @@ export async function unidadesEsperadas(env: Env, pedidoId: string, itensOverrid
     // kit = tem receita no Syntech; sem receita, KT/ED é peça avulsa do estoque (uma etiqueta do começo ao fim)
     if (daReceita.length || (it.kit && !ehKtEd(it.ref))) {
       const nome = pcKitNome(it.produto);
-      const pecas = daReceita.length ? daReceita : pcKitPecas(it.produto, it.tamanho);
+      const pecas: { tipo: string; tamanho: string; ref?: string; nome?: string }[] = daReceita.length ? daReceita
+        // kit (código pai) sem composição no Syntech: nunca se deduzem as peças pelo nome. Fica UM item por kit, sinalizado, para a conferência.
+        : classe(it.ref) === "kit_pai" ? [{ tipo: "Kit sem composição", tamanho: pcFmt((it.tamanho || "").trim()) }]
+        : pcKitPecas(it.produto, it.tamanho);
       const medida = daReceita.length ? daReceita.map((x) => x.tamanho).filter((v, i, a) => a.indexOf(v) === i).join(" + ") : pcFmt((it.tamanho || "").trim());
       for (let k = 0; k < q; k++) {
         kitN++;
         unidades.push({ nivel: "kit", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: medida, tipo: "Kit" });
         for (const pc of pecas)
-          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo });
+          unidades.push({ nivel: "peca", grupo: kitN, produto: nome, ref: it.ref, cor: it.cor, tamanho: pc.tamanho, tipo: pc.tipo, componente_ref: pc.ref || null, componente_nome: pc.nome || null });
       }
     } else {
-      const tipo = (it.produto || "").trim().split(/\s+/)[0] || "Peça";
+      const tipo = tipoDaPeca(it.ref, it.produto).tipo || (it.produto || "").trim().split(/\s+/)[0] || "Peça";
       // avulsa guardada com o código do tamanho (9EP): a etiqueta mostra a medida (120×180)
       const medida = await medidaNoCadastro(env, String(it.ref || ""), (it.tamanho || "").trim());
       for (let u = 0; u < q; u++)
@@ -660,8 +657,8 @@ export async function garantirCodigos(env: Env, id: string, regerar: boolean): P
     const codigo = unit.nivel === "kit" ? `${pref}-K${unit.grupo}` : `${pref}-${String(++pecaSeq).padStart(3, "0")}`;
     const kitFlag = unit.nivel === "kit" || unit.grupo != null ? 1 : 0;
     return env.DB.prepare(
-      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo);
+      "INSERT OR IGNORE INTO peca_codigo (codigo, pedido_id, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, componente_ref, componente_nome) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
+    ).bind(codigo, id, seq, unit.produto, unit.ref, unit.cor, unit.tamanho, unit.tipo, kitFlag, unit.nivel, unit.grupo, unit.componente_ref || null, unit.componente_nome || null);
   });
   if (stmts.length) await env.DB.batch(stmts);
   return true;
@@ -677,8 +674,10 @@ pedidos.get("/:id/conferencia", async (c) => {
   const ok = await garantirCodigos(c.env, id, c.req.query("regerar") === "1");
   if (!ok) return c.json({ error: "pedido não encontrado" }, 404);
   const e = colEstado(fase);
+  // nome do kit no cadastro (o da peça é encurtado): usado só para sinalizar divergência
+  const nomesKit = new Map(((await c.env.DB.prepare("SELECT upper(ref) AS ref, nome FROM erp_produtos WHERE upper(ref) IN (SELECT upper(ref) FROM peca_codigo WHERE pedido_id=? AND grupo IS NOT NULL)").bind(id).all<{ ref: string; nome: string }>()).results || []).map((x) => [x.ref, x.nome]));
   const { results: cods } = await c.env.DB.prepare(
-    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, ${e.em} AS marcado_em, ${e.por} AS marcado_por
+    `SELECT codigo, seq, produto, ref, cor, tamanho, tipo, kit, nivel, grupo, etiqueta, componente_ref, componente_nome, ${e.em} AS marcado_em, ${e.por} AS marcado_por
        FROM peca_codigo WHERE pedido_id = ? AND ${filtroFase(fase)} ORDER BY seq`
   ).bind(id).all<Record<string, unknown>>();
   const ped = await c.env.DB.prepare("SELECT numero_erp, cliente_nome FROM pedidos WHERE id = ?").bind(id).first<{ numero_erp: string | null; cliente_nome: string | null }>();
@@ -688,7 +687,13 @@ pedidos.get("/:id/conferencia", async (c) => {
     const grupo = r.grupo as number | null;
     const doKit = r.nivel === "peca" && grupo != null;
     const estoque = doKit ? temReceita(kits, r.ref as string) : saiDoEstoque(kits, r as unknown as { nivel: string; grupo: number | null; ref: string | null }, ped?.numero_erp || null);
-    return { ...r, etiqueta: r.etiqueta ? "BT" + String(r.etiqueta).padStart(6, "0") : null, estoque, kit_separado: doKit ? separados.has(grupo as number) : true, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por };
+    // identificação (regra única): código e nome REAIS da peça; o código pai do kit não sai para a tela
+    const u2 = r as unknown as { ref: string | null; componente_ref: string | null; componente_nome: string | null; tipo: string };
+    const codigo_produto = codigoDaPeca({ ref: u2.ref, grupo, componente_ref: u2.componente_ref });
+    const nome_peca = doKit ? nomeDaPeca(u2.componente_nome, u2.tipo, u2.componente_ref) : String((r as { produto?: unknown }).produto || "");
+    const sem_composicao = classe(u2.ref) === "kit_pai" && !temReceita(kits, u2.ref);
+    const conferir = sem_composicao ? null : tipoDaPeca(u2.componente_ref || (grupo == null ? u2.ref : ""), u2.componente_ref ? u2.componente_nome : nome_peca, doKit ? nomesKit.get(String(u2.ref || "").toUpperCase()) : "").aviso;
+    return { ...r, codigo_produto, nome_peca, sem_composicao, conferir, etiqueta: r.etiqueta ? "BT" + String(r.etiqueta).padStart(6, "0") : null, estoque, kit_separado: doKit ? separados.has(grupo as number) : true, bipado: !!r.marcado_em, bipado_em: r.marcado_em, bipado_por: r.marcado_por };
   });
   return c.json({
     exige_etiqueta: await exigeEtiqueta(c.env),
@@ -737,13 +742,13 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     return null;
   };
   const row = await c.env.DB.prepare(
-    `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
-  ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; marcado_em: string | null }>();
+    `SELECT codigo, pedido_id, produto, ref, cor, tamanho, tipo, nivel, grupo, componente_ref, componente_nome, ${e.em} AS marcado_em FROM peca_codigo WHERE codigo = ?`
+  ).bind(codigo).first<{ codigo: string; pedido_id: string; produto: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; nivel: string; grupo: number | null; componente_ref: string | null; marcado_em: string | null }>();
   if (!row) {
     // NÃO é um código ÚNICO de peça (C…-013) nem etiqueta BT: código de PRODUTO (MA1076-2, KT…, ED…) NUNCA marca nada —
     // a mesma etiqueta serve para várias peças e poderia ser bipada várias vezes. Regra do André.
     const temRef = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ? AND upper(trim(ref)) = upper(trim(?))`
+      `SELECT COUNT(*) AS n FROM peca_codigo WHERE pedido_id = ?1 AND (upper(trim(ref)) = upper(trim(?2)) OR upper(trim(componente_ref)) = upper(trim(?2)))`
     ).bind(id, codigo).first<{ n: number }>();
     if (Number(temRef?.n || 0) > 0) {
       const dica = `Esta etiqueta (${codigo}) não tem o código único da peça. Nada foi marcado. Reimprima as etiquetas (Impressão de etiquetas › Expedição) ou digite o código único da peça (ex.: ${id ? ((await c.env.DB.prepare("SELECT codigo FROM peca_codigo WHERE pedido_id=? ORDER BY seq LIMIT 1").bind(id).first<{ codigo: string }>())?.codigo || "C1010-013") : "C1010-013"}).`;
@@ -781,7 +786,8 @@ pedidos.post("/:id/conferencia-bipar", async (c) => {
     return c.json({ status: "ja_bipada", peca: row, por: q?.por || null, em: q?.em || null, ...(await progresso(c.env, id, fase)) });
   }
   await aoBipar(c.env, id);
-  return c.json({ status: "ok", peca: { ...row, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
+  const identificada = { codigo_produto: codigoDaPeca(row), nome_peca: row.grupo != null && row.nivel === "peca" ? nomeDaPeca((row as { componente_nome?: string | null }).componente_nome, row.tipo, (row as { componente_ref?: string | null }).componente_ref) : row.produto };
+  return c.json({ status: "ok", peca: { ...row, ...identificada, bipado_em: new Date().toISOString() }, ...(await progresso(c.env, id, fase)) });
 });
 
 // Desfaz a bipagem de um código numa fase (correção de engano).
@@ -900,6 +906,10 @@ pedidos.post("/", async (c) => {
   // Reposição = produz os kits; cliente = pronta-entrega já no estoque (junto/separado).
   const reposicao = b.reposicao ? 1 : 0;
   const entrega_pe = b.entrega_pe === "separado" ? "separado" : b.entrega_pe === "junto" ? "junto" : null;
+
+  const especial = await travaForaDeLinha(c.env, g.u, (b.itens || []).filter((i) => !i.kit || !!b.reposicao).map((i) => String(i.ref || "")), (b as { autorizar_producao_especial?: boolean }).autorizar_producao_especial === true);
+  if ("recusa" in especial) return c.json(especial.recusa, 409);
+  if (especial.nota) b.observacao = [b.observacao, especial.nota].filter(Boolean).join(" ");
 
   const id = crypto.randomUUID();
   const stmts: D1PreparedStatement[] = [];
@@ -1398,6 +1408,7 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
     const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
     // TECELAGEM junta capa + almofada (mesma peça na máquina); REVISÃO (noMerge) mantém separado.
     const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
+    await marcarPecasDosKits(c.env, blocosFinais);
     const bytes = await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao");
     const key = `pedidos/${id}/${job.tipo}.pdf`;
     await c.env.BUCKET.put(key, bytes, { httpMetadata: { contentType: "application/pdf" } });
@@ -1588,6 +1599,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
       const coresOrg = await coresParaPdf(c.env, coresUsadas(sub));
       const fotosOrg = await fotosProdutoDoPedido(c.env, blocosOrg.map((b) => b.modelo));
       if (blocosOrg.some((b) => !fotosOrg[(b.modelo || "").toUpperCase().trim()])) await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocosOrg, fotosOrg);
+      await marcarPecasDosKits(c.env, blocosOrg);
       partes.push(await gerarPdfCliente(infoOrg, blocosOrg, coresOrg, fotosOrg));
     }
     const pdf = await mergePdfs(partes);
@@ -1599,6 +1611,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   if (blocos.some((b) => !fotosProduto[(b.modelo || "").toUpperCase().trim()])) {
     await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
   }
+  await marcarPecasDosKits(c.env, blocos);
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   return new Response(bytes, {
     headers: {
@@ -1645,6 +1658,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
     for (const job of jobs) {
       const codigo = codigoParte(numero, TIPOS_PDF[job.tipo]?.suf ?? "");
       const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
+      await marcarPecasDosKits(c.env, blocosFinais);
       out.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
     }
     return out;
@@ -1693,20 +1707,20 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
     ).bind(ref).all<{ cref: string; q: number; tam: string | null; nome: string | null; tamanhos: string | null }>();
     const mi = resolverModelo(it, modelos);
     if (rec && rec.length) {
-      const linhas: SepLinha[] = rec.map((r) => {
-        const t = tipoPeca(r.nome || "");
-        const produto = t === "peseira" && /MANTA/i.test(r.nome || "") ? "Manta" : t === "outro" ? "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+      const linhas: (SepLinha & { aviso?: string | null })[] = rec.map((r) => {
+        const id = tipoDaPeca(r.cref, r.nome, it.produto); // regra única: código da peça, depois o cadastro
+        const produto = id.tipo || "Peça";
         let medida = String(r.tam || "").trim();
         try { const m = (JSON.parse(r.tamanhos || "[]") as { tamanho?: string; medida?: string }[]).find((x) => String(x.tamanho || "").trim().toLowerCase() === medida.toLowerCase()); if (m?.medida && m.medida.length <= 14) medida = m.medida; } catch { /* mantém o código */ }
-        return { produto, ref: r.cref, tamanho: pcFmt(medida), cor, qtd: Math.max(1, Math.trunc(Number(r.q) || 1)) * q };
-      }).sort((x, y) => (/^(Peseira|Manta)$/.test(x.produto) ? 0 : 1) - (/^(Peseira|Manta)$/.test(y.produto) ? 0 : 1) || x.ref.localeCompare(y.ref));
+        return { aviso: id.aviso, produto, ref: r.cref, tamanho: pcFmt(medida), cor, qtd: Math.max(1, Math.trunc(Number(r.q) || 1)) * q };
+      }).sort((x, y) => (/^(Capa|Almofada)$/.test(x.produto) ? 1 : 0) - (/^(Capa|Almofada)$/.test(y.produto) ? 1 : 0) || x.ref.localeCompare(y.ref));
+      const conferir = linhas.filter((l) => l.aviso).map((l) => l.ref);
       const porKit = linhas.reduce((n, l) => n + l.qtd, 0) / q;
       const ench = /^[A-Z]A\d/i.test(ref) || (/ENCH/i.test(it.produto || "") && !/S\/\s*ENCH|SEM\s+ENCH/i.test(it.produto || ""));
-      grupos.push({ titulo: pcKitNome(it.produto), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}`, linhas });
+      grupos.push({ titulo: pcKitNome(it.produto), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}${conferir.length ? " · CONFERIR TIPO: " + conferir.join(", ") : ""}`, linhas });
     } else {
       // peça avulsa do estoque (KT/ED) ou kit sem receita: uma linha só
-      const t = tipoPeca(it.produto || "");
-      const produto = t === "outro" ? String(it.produto || "").trim().split(/\s+/)[0] || "Peça" : t.charAt(0).toUpperCase() + t.slice(1);
+      const produto = tipoDaPeca(ref, it.produto).tipo || String(it.produto || "").trim().split(/\s+/)[0] || "Peça";
       grupos.push({ titulo: String(it.produto || ref), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " peça" : " peças"), comp: mi?.composicao || "", nota: "Peça avulsa do estoque", linhas: [{ produto, ref, tamanho: pcFmt(String(it.tamanho || "").trim()), cor, qtd: q }] });
     }
   }
@@ -1822,6 +1836,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   // documento ÚNICO: agrupa TODOS os itens juntos (sem Parte 1/2).
   const blocos = agrupar(itens, modelos);
   const cores = await coresParaPdf(c.env, coresUsadas(itens));
+  await marcarPecasDosKits(c.env, blocos);
   const pdf = await gerarPdfCliente(info, blocos, cores);
   return new Response(pdf, {
     headers: {

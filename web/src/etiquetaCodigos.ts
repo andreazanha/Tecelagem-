@@ -1,7 +1,7 @@
 // Qual CÓDIGO ÚNICO vai em cada etiqueta de Expedição. Regra: a etiqueta descreve EXATAMENTE a peça gravada no código
 // (o tipo e a medida saem do próprio registro). Nunca se atribui código "pela ordem" nem só pela referência/cor.
-export type UnidadeCodigo = { codigo: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; grupo: number | null };
-export type PecaEtiqueta = { codigo: string; tipo: string; tamanho: string };
+export type UnidadeCodigo = { codigo: string; ref: string | null; cor: string | null; tamanho: string; tipo: string; grupo: number | null; codigo_produto?: string; nome_peca?: string; sem_composicao?: boolean };
+export type PecaEtiqueta = { codigo: string; tipo: string; tamanho: string; codigo_produto?: string; nome_peca?: string; sem_composicao?: boolean };
 export type LinhaEtiqueta = { ref: string | null; cor: string | null; tamanho: string | null; qtd: number };
 
 const igual = (t: string | null | undefined) => String(t || "").trim().toUpperCase();
@@ -14,7 +14,7 @@ export function casadorDeCodigos(unidades: UnidadeCodigo[]) {
     /** Até `qtd` kits desta ref+cor, cada um com as SUAS peças. Vazio quando a linha não é de kit. */
     kits(l: LinhaEtiqueta): PecaEtiqueta[][] {
       const grupos = [...new Set(livres.filter((u) => u.grupo != null && mesmo(u, l)).map((u) => u.grupo))].slice(0, l.qtd);
-      const out = grupos.map((g) => livres.filter((u) => u.grupo === g).map((u) => ({ codigo: u.codigo, tipo: u.tipo, tamanho: u.tamanho })));
+      const out = grupos.map((g) => livres.filter((u) => u.grupo === g).map((u) => ({ codigo: u.codigo, tipo: u.tipo, tamanho: u.tamanho, codigo_produto: u.codigo_produto, nome_peca: u.nome_peca, sem_composicao: u.sem_composicao })));
       livres = livres.filter((u) => u.grupo == null || !grupos.includes(u.grupo));
       return out;
     },

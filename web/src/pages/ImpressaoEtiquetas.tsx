@@ -3,6 +3,7 @@ import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "
 import { api, type Pedido } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
+import { classe, codigoVisivel, nomeDaPeca, tipoDaPeca } from "../../../src/identificacao";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
@@ -114,17 +115,6 @@ function cap(s: string): string {
 function fmtMedida(s: string): string {
   return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim();
 }
-// Tipo da peça principal pela largura (mesma regra da produção, classificar.ts):
-// ≤75 cm → Peseira; acima → Manta; pequena (≤60×60) → Almofada. Aceita medida
-// em metros (n < 10 vira cm, ex.: 2,20 → 220).
-function tipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta"; // até 100 cm de largura = Peseira (90×200 também); Manta só acima de 100
-}
 // Peças de um kit = 1 principal (peseira/manta, tamanho no campo tamanho) +
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
 // marcado com "CAPA" ou "S/ ENCHIMENTO" (sem enchimento) → "Capa"; kit CHEIO
@@ -146,7 +136,7 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
     if (pecas.length) return pecas;
   }
   const mainSize = (tamanho || "").trim();
-  if (mainSize) pecas.push({ tipo: tipoPrincipal(mainSize), tamanho: fmtMedida(mainSize) });
+  if (mainSize) pecas.push({ tipo: "Peça principal", tamanho: fmtMedida(mainSize) }); // sem código, o tipo não é adivinhado pela medida
   // "+2- 55X35" = 2 peças. "+ 55X35" / "+ 50X50" (sem hífen) é só a MEDIDA: o kit da Big leva sempre 2.
   const almSize = (nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
   const count = parseInt(nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1] || (almSize ? "2" : "0"), 10);
@@ -378,7 +368,7 @@ export function ImpressaoEtiquetas() {
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null }))] as const; }).catch(() => [id, []] as const)))
+    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null, codigo_produto: p.codigo_produto, nome_peca: p.nome_peca, sem_composicao: p.sem_composicao }))] as const; }).catch(() => [id, []] as const)))
       .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
@@ -482,11 +472,17 @@ export function ImpressaoEtiquetas() {
         if (kitsComCodigo.length) {
           const nome = r.kit ? "Kit " + cap(kitInfo(r.modelo, r.tamanho).nome) : r.modelo;
           for (const pecas of kitsComCodigo)
-            for (const pc of pecas)
-              out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc, codigo: pc.codigo });
+            for (const pc of pecas) {
+              if (pc.sem_composicao) continue; // sem composição não há código real: não sai etiqueta de peça
+              // etiqueta identifica a PEÇA: código e nome do cadastro dela (regra única), nunca o do kit
+              const titulo = [pc.codigo_produto, pc.nome_peca].filter(Boolean).join(" · ") || nome;
+              out.push({ cliente: r.cliente, modelo: titulo, tamanho: pc.codigo_produto ? pc.tamanho : `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: pc.codigo_produto || "", kit: true, pid, doc: r.doc, codigo: pc.codigo });
+            }
           qtd -= kitsComCodigo.length;
         }
         if (casador && r.kit && retemKit[pid]) qtd = 0; // o restante ainda está no estoque
+        // kit (código pai) sem composição no Syntech: nunca se deduzem as peças pelo nome
+        if (r.kit && !kitInteiro && classe(r.ref) === "kit_pai" && !receitas[String(r.ref || "").trim().toUpperCase()]?.length) qtd = 0;
         if (r.kit) {
           const ki = kitInfo(r.modelo, r.tamanho);
           const nome = "Kit " + cap(ki.nome);
@@ -500,18 +496,24 @@ export function ImpressaoEtiquetas() {
             const rec = receitas[String(r.ref || "").trim().toUpperCase()];
             if (rec?.length) for (let n = 0; n < qtd; n++) for (const c of rec) for (let q = 0; q < Math.max(1, Math.round(c.quantidade)); q++)
               out.push({ cliente: r.cliente, modelo: c.nome || c.ref, tamanho: medidaComponente(r.tamanho, c), cor: r.cor, composicao: c.composicao || composicao, ref: c.ref, kit: true, pid, doc: r.doc });
+          } else if (receitas[String(r.ref || "").trim().toUpperCase()]?.length) {
+            // Kit com composição no Syntech: cada peça leva o código e o nome DELA (regra única).
+            for (let n = 0; n < qtd; n++) for (const c of receitas[String(r.ref).trim().toUpperCase()]) for (let q = 0; q < Math.max(1, Math.round(c.quantidade)); q++) {
+              const id = tipoDaPeca(c.ref, c.nome);
+              out.push({ cliente: r.cliente, modelo: [c.ref, nomeDaPeca(c.nome, id.tipo, c.ref)].filter(Boolean).join(" · "), tamanho: medidaComponente(r.tamanho, c), cor: r.cor, composicao, ref: c.ref, kit: true, pid, doc: r.doc });
+            }
           } else {
             // Cada kit vira as peças: 1 peseira/manta + as almofadas.
             const pecas = kitPecas(r.modelo, r.tamanho, r.ref);
             for (let n = 0; n < qtd; n++)
               for (const pc of pecas)
-                out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
+                out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: codigoVisivel(r.ref), kit: true, pid, doc: r.doc });
           }
         } else {
           // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
-          const avulsoEdKt = /^(KT|ED)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
+          const avulsoEdKt = /^(KT|ED|PE\d)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
-          const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          const subEtq = avulsoEdKt ? `${tipoDaPeca(r.ref, r.modelo).tipo} ${fmtMedida(r.tamanho || "")}`.trim() : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc, codigo: casador?.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }) });
         }
@@ -520,7 +522,7 @@ export function ImpressaoEtiquetas() {
     return out;
   }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
-  const kitsSemReceita = useMemo(() => tipoEtq !== "composicao" || kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => String(r.ref)))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
+  const kitsSemReceita = useMemo(() => kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (tipoEtq === "composicao" || classe(r.ref) === "kit_pai") && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => "Kit " + kitInfo(r.modelo, r.tamanho).nome + (r.cor ? " " + r.cor : "")))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
   const etqs = useMemo(() => cells.filter(Boolean) as Etq[], [cells]);
   // Kits deste pedido que ficaram de fora porque ainda não saíram do estoque (para avisar quem imprime).
@@ -815,7 +817,7 @@ export function ImpressaoEtiquetas() {
     for (const e of etqs) { const k = soDig(e.doc) + "|" + e.modelo + "|" + e.tamanho; if (visto.has(k)) continue; visto.add(k); const r = modeloPara({ doc: e.doc, modelo: e.modelo, tamanho: e.tamanho }); if (r.erro) out.add((e.cliente || e.modelo) + ": " + r.erro); else if (r.amb) out.add("Mais de um modelo serve para " + (e.cliente || "este pedido") + " (" + r.amb.join(", ") + "). Usando " + r.m?.nome + ". Vincule um só ao cliente para evitar dúvida."); }
     const semMed = [...new Set(etqs.filter((e) => !(e.tamanho || "").trim()).map((e) => (e.modelo || "") + (e.ref ? " (" + e.ref + ")" : "")))];
     if (semMed.length) out.add("Sem medida do produto no pedido nem no cadastro do Syntech (não imprime): " + semMed.join(", ") + ".");
-    if (kitsSemReceita.length) out.add("Kit sem receita no cadastro do Syntech, sem etiqueta: " + kitsSemReceita.join(", ") + ".");
+    if (kitsSemReceita.length) out.add("Composição não cadastrada no Syntech, sem etiqueta de peça: " + kitsSemReceita.join(", ") + ".");
     return [...out].slice(0, 6);
   }, [etqs, modelos, modeloId, modeloAuto, tipoEtq, kitsSemReceita]); // eslint-disable-line react-hooks/exhaustive-deps
   const compPrev = docAtivo ? (
@@ -957,6 +959,7 @@ export function ImpressaoEtiquetas() {
                   <label className="et-ck" title="Gera 1 etiqueta do KIT inteiro (com o código de barras do kit, pra guardar/achar no estoque), em vez das etiquetas das peças.">
                     <input type="checkbox" checked={kitInteiro} onChange={(e) => setKitInteiro(e.target.checked)} /> 1 etiqueta por kit (kit inteiro)
                   </label>
+                  {tipoEtq !== "composicao" && kitsSemReceita.length > 0 && <div className="et-info" role="alert">Composição não cadastrada no Syntech, sem etiqueta de peça: <b>{kitsSemReceita.join(", ")}</b>.</div>}
                   {qtdKitsOT > 0 && <div className="et-info" title="Kits com código OT são desmembrados automaticamente (peseira/manta + almofadas).">OT: {qtdKitsOT} kit(s) → {qtdKitsOT * 3} etiquetas (automático)</div>}
                 </div>
               )}

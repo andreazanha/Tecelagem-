@@ -217,7 +217,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     if (estava || prodCache[k]) return;
     setProdCache((p) => ({ ...p, [k]: "loading" }));
     api.detalheProducao(c.pedido_id, c.parte).then((d) => {
-      const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd })));
+      const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd })));
       setProdCache((p) => ({ ...p, [k]: flat }));
     }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
@@ -411,7 +411,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
     api.detalheProducao(card.pedido_id, card.parte)
       .then((d) => {
         if (!vivo) return;
-        const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
+        const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
         setItens(flat);
         setLocData((d.localizacoes && d.localizacoes.length)
           ? { aqui: String(d.aqui || card.setor || "revisao"), localizacoes: d.localizacoes as Loc[], total: Number(d.pecas_total) || flat.reduce((s, x) => s + x.qtd, 0) }

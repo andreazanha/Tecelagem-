@@ -10,12 +10,13 @@ import { DescricaoModelo, prodsDoModelo, useFotosLoja } from "./ModeloCampos";
 import GaleriaModelo from "./GaleriaModelo";
 import type { VisCtx } from "./useVisibilidade";
 import ClientesAutorizados from "./ClientesAutorizados";
+import { FichaColecao, type V3 } from "./gestaoV3";
 
-type Sec = "pub" | "fotos" | "var" | "desc" | "vis" | "dados" | "tec";
+type Sec = "col" | "pub" | "fotos" | "var" | "desc" | "vis" | "dados" | "tec";
 const sel = { height: 30, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 8px", font: "inherit", fontSize: 13.5, background: "#fff" } as const;
 
-export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: VisCtx; onFechar: () => void }) {
-  const [sec, setSec] = useState<Sec>("pub");
+export default function FichaModelo({ g, v, v3, onFechar }: { g: GrupoModelo; v: VisCtx; v3: V3; onFechar: () => void }) {
+  const [sec, setSec] = useState<Sec>("col");
   const nav = useNavigate();
   const fotos = useFotosLoja();
   const sujo = useRef(false); // galeria com mudanças não publicadas
@@ -50,6 +51,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
         <div className="gc-wh"><b>{g.nome}{!pend ? " · " + g.modelo : ""}</b><span className="gc-st">{status}</span><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={fechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div className="gc-wm">
           <div className="gc-nav">
+            {!ehPendente(g) && <Item id="col" nome="Coleção e venda" />}
             <Item id="pub" nome="Publicação" ck={aguarda || pend ? "pe" : "ok"} />
             <Item id="fotos" nome="Fotos e vídeos" ck={temFoto ? "ok" : "pe"} />
             <Item id="var" nome="Tamanhos e variações" ck="ok" />
@@ -60,6 +62,7 @@ export default function FichaModelo({ g, v, onFechar }: { g: GrupoModelo; v: Vis
             <Item id="tec" nome="Ficha técnica" />
           </div>
           <div className="gc-wb">
+            {sec === "col" && !pend && <FichaColecao v3={v3} g={g} />}
             {sec === "pub" && (<>
               <div className="ds-seclab">Publicação nos catálogos</div>
               {pend ? <div className="gc-rule">Este código está fora do padrão e não é ligado a nenhum modelo. O catálogo o ignora. Corrija ou desative no Syntech.</div> : (<>

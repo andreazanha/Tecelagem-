@@ -24,8 +24,8 @@ export async function stmtsProducaoDaLoja(env: Env, lojaId: string, numero: stri
   const p = await env.DB.prepare("SELECT COALESCE(cliente_nome,'') AS cliente_nome, COALESCE(vendedor,'') AS vendedor, data_pedido, data_entrega, observacao FROM pedidos WHERE id=? AND canal='loja_b2b'")
     .bind(lojaId).first<{ cliente_nome: string; vendedor: string; data_pedido: string | null; data_entrega: string | null; observacao: string | null }>();
   if (!p) return null;
-  const itens = (await env.DB.prepare("SELECT COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
-    .bind(lojaId).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number | null; kit: number; cod_cor: number | null; valor_unit: number | null }>()).results || [];
+  const itens = (await env.DB.prepare("SELECT COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, ref, cor_grade, tamanho, erp_tamanho, qtd, COALESCE(kit,0) AS kit, cod_cor, COALESCE(valor_unit,0) AS valor_unit, COALESCE(de_estoque,0) AS de_estoque FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
+    .bind(lojaId).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number | null; kit: number; cod_cor: number | null; valor_unit: number | null; de_estoque: number }>()).results || [];
   if (!itens.length) return null;
   const id = uid();
   const stmts: D1PreparedStatement[] = [
@@ -35,7 +35,7 @@ export async function stmtsProducaoDaLoja(env: Env, lojaId: string, numero: stri
   const kits = await consumoDosKits(env); // código de KIT (QC/KC/MC…) tem receita: sai do estoque, nunca é tecido
   for (const it of itens) {
     const sigla = String(it.ref || "").trim().toUpperCase();
-    const separar = Number(it.kit) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED") || temReceita(kits, sigla);
+    const separar = Number(it.kit) === 1 || Number(it.de_estoque) === 1 || sigla.startsWith("KT") || sigla.startsWith("ED") || /^PE\d/.test(sigla) || temReceita(kits, sigla);
     stmts.push(env.DB.prepare("INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, qtd, kit, cod_cor, valor_unit, parte) VALUES (?,?,?,?,?,?,?,?,?,?,?, 'unico')")
       .bind(uid(), id, it.produto, it.ref, it.cor_grade, it.tamanho, it.erp_tamanho, it.qtd, separar ? 1 : 0, it.cod_cor, Number(it.valor_unit) || 0));
   }

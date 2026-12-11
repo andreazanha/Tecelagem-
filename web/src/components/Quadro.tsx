@@ -2362,7 +2362,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
   const total = blocos.reduce((a, b) => a + (b.total || 0), 0);
 
   // Peças já TECIDAS: marca item a item (quadradinho) e soma. Fica salvo no pedido.
-  type BlocoDet = { modelo: string; ref: string; comp: string; cor: string; total: number; sizes: { tipo: string; tamanho: string; qtd: number }[] };
+  type BlocoDet = { modelo: string; ref: string; rotRef?: string; comp: string; cor: string; total: number; sizes: { tipo: string; tamanho: string; qtd: number }[] };
   const chaveDe = (b: BlocoDet, s: { tipo: string; tamanho: string }) =>
     [b.modelo, b.ref, b.cor, b.comp, s.tipo, s.tamanho].map((x) => String(x ?? "")).join("|");
   const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
@@ -2443,7 +2443,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
                   return (
                     <div className={"ds-row ds-opw-row ds-item" + (alt ? " ds-alt" : "") + (marcada ? " ds-run" : "")} key={i + "-" + j} style={marcada ? { background: "var(--ds-teal-soft)" } : undefined}>
                       <span className="rf"><svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>{b.ref || "—"}</span>
-                      <span>{(s.tipo ? s.tipo + " " : "") + b.modelo}</span>
+                      <span>{(s.cod ? s.cod + " | " : "") + ((s.rot || s.tipo) ? (s.rot || s.tipo) + " " : "") + b.modelo}</span>
                       <span><span className="ds-opw-sw" style={{ background: "#cbd2dc" }} />{b.cor || "—"}</span>
                       <span className="q">{s.tamanho}</span>
                       <span className="r q">{s.qtd}</span>

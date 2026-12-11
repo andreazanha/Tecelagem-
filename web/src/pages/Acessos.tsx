@@ -536,15 +536,15 @@ function AbaTelas({ admin, setoresAtivos, acesso, gerais, setGerais }: { admin: 
 }
 
 function AbaFuncoes({ admin, funcoes, setFuncoes }: { admin: boolean; funcoes: Set<string>; setFuncoes: (f: (s: Set<string>) => Set<string>) => void }) {
-  const [cat, setCat] = useState(CATEGORIAS_FUNCAO[0].id);
+  const lista = admin ? CATEGORIAS_FUNCAO.filter((g) => g.pessoal) : CATEGORIAS_FUNCAO; // administrador só marca as pessoais
+  const [cat, setCat] = useState(lista[0].id);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<"todas" | "sim" | "nao">("todas");
-  if (admin) return <div className="acx-vazio">O administrador executa todas as funções. Esta aba não se aplica.</div>;
   const q = busca.trim().toLowerCase();
-  const c = CATEGORIAS_FUNCAO.find((x) => x.id === cat) || CATEGORIAS_FUNCAO[0];
+  const c = lista.find((x) => x.id === cat) || lista[0];
   const passa = (f: { key: string; label: string; desc?: string }) => (!q || (f.label + " " + (f.desc || "")).toLowerCase().includes(q)) && (filtro === "todas" || (filtro === "sim") === funcoes.has(f.key));
   // Com busca, procura em todos os grupos.
-  const blocos = q ? CATEGORIAS_FUNCAO.map((g) => ({ g, fs: g.funcoes.filter(passa) })).filter((b) => b.fs.length) : [{ g: c, fs: c.funcoes.filter(passa) }];
+  const blocos = q ? lista.map((g) => ({ g, fs: g.funcoes.filter(passa) })).filter((b) => b.fs.length) : [{ g: c, fs: c.funcoes.filter(passa) }];
   const alterna = (k: string) => setFuncoes((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   async function marcarGrupo(keys: string[], on: boolean) {
     if (on && keys.some((k) => FUNCOES_SENSIVEIS.has(k) && !funcoes.has(k))) {
@@ -558,7 +558,7 @@ function AbaFuncoes({ admin, funcoes, setFuncoes }: { admin: boolean; funcoes: S
     <div className="acx-split">
       <div>
         <div className="ds-search" style={{ marginBottom: 8 }}>{Ico.search}<input style={{ width: "100%" }} placeholder="Buscar função" value={busca} onChange={(e) => setBusca(e.target.value)} /></div>
-        <div className="acx-lst">{CATEGORIAS_FUNCAO.map((g) => { const m = g.funcoes.filter((f) => funcoes.has(f.key)).length; return (
+        <div className="acx-lst">{lista.map((g) => { const m = g.funcoes.filter((f) => funcoes.has(f.key)).length; return (
           <button key={g.id} className={cat === g.id && !q ? "ds-on" : ""} onClick={() => { setCat(g.id); setBusca(""); }}><span>{g.titulo}</span><span className="acx-cnt">{m}/{g.funcoes.length}</span></button>); })}</div>
       </div>
       <div>
@@ -582,7 +582,7 @@ function AbaFuncoes({ admin, funcoes, setFuncoes }: { admin: boolean; funcoes: S
             </table>
           </div>
         ))}
-        <p className="ds-muted acx-sm">Acesso à tela e permissão para agir dentro dela são coisas separadas. Estas funções são as que já existem no sistema; nada foi criado nem alterado.</p>
+        <p className="ds-muted acx-sm">Acesso à tela e permissão para agir dentro dela são coisas separadas. {admin ? "O administrador já faz o resto; só estas precisam ser marcadas para a própria pessoa, e valem quando a regra nova do catálogo estiver ligada." : "As permissões “pessoa a pessoa” valem quando a regra nova do catálogo estiver ligada."}</p>
       </div>
     </div>
   );

@@ -29,7 +29,7 @@
     function ic(n){ return '<svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true">'+SV[n]+'</svg>'; }
 
     // ---------- categorias ----------
-    function nomeCat(k){ var c=(VT.nomes||[]).filter(function(x){return x.key===k;})[0]; if(c) return c.nome; var s=SECOES.filter(function(x){return x.key===k;})[0]; return s?s.titulo:k; }
+    function nomeCat(k){ var c=(VT.nomes||[]).filter(function(x){return x.key===k;})[0]; if(c) return c.nome; var s=SECOES.filter(function(x){return x.key===k;})[0]; if(s&&s.colecao){ var p=PRODUTOS.filter(function(x){return x.colecao===k&&x.colecao_nome;})[0]; if(p) return p.colecao_nome; } return s?s.titulo:k; }
     function pagina(k){ return (VT.categorias||[]).filter(function(x){return x.key===k;})[0] || {key:k, visivel:true}; }
     // KT/ED zerado em TODAS as cores sai da vitrine (regra do André). Sem estoque lido ainda (visitante) nada some.
     function esgotado(p){

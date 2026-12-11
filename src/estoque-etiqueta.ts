@@ -20,7 +20,7 @@ export async function gravarExigeEtiqueta(env: Env, ligado: boolean) {
 const texto = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 const digitos = (s: unknown) => String(s ?? "").replace(/\(.*?\)/g, "").replace(/\D/g, "");
 const sigla = (ref: unknown) => String(ref ?? "").trim().toUpperCase();
-export const ehKtEd = (ref: unknown) => /^(KT|ED)/.test(sigla(ref));
+export const ehKtEd = (ref: unknown) => /^(KT|ED|PE\d)/.test(sigla(ref));
 // almofada de Edição Limitada sai pela CAPA (mesma peça física), como na reserva de estoque
 const refFisica = (ref: unknown) => { const r = sigla(ref); return /^ED\d/.test(r) && r.endsWith("A") ? r.slice(0, -1) + "C" : r; };
 

@@ -68,7 +68,14 @@ export const CHAVES_FUNCAO = new Set<string>([
   // Central de Pedidos e Produção (janela do pedido)
   "central.valores", "central.financeiro", "central.historico", "central.lembretes", "central.imprimir",
   "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao",
+  // Gestão de Catálogos: PESSOAIS (nem administrador nem usuário nunca configurado ganham sem a marca)
+  "catalogo.acesso_integral", "catalogo.alterar", "catalogo.publicar", "catalogo.liberar",
 ]);
+
+// Só vale se estiver marcada para a própria pessoa.
+export async function temFuncaoPessoal(env: Env, usuarioId: string, chave: string): Promise<boolean> {
+  return !!(await env.DB.prepare("SELECT 1 AS x FROM usuario_permissoes WHERE usuario_id=? AND permissao=?").bind(usuarioId, chave).first().catch(() => null));
+}
 
 export interface PermsUsuario {
   configurado: boolean;
