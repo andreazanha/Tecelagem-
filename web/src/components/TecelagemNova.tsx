@@ -304,7 +304,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
     if (estavaAberto || dc._itens || prodCache[k]) return;
     setProdCache((p) => ({ ...p, [k]: "loading" }));
     api.detalheProducao(c.pedido_id, c.parte).then((d) => {
-      const flat: ItemDemo[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
+      const flat: ItemDemo[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd })));
       setProdCache((p) => ({ ...p, [k]: flat }));
     }).catch(() => setProdCache((p) => ({ ...p, [k]: [] })));
   }
@@ -673,7 +673,7 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
       .then((d) => {
         if (!vivo) return;
         const flat: ItemDemo[] = (d.blocos || []).flatMap((b) =>
-          (b.sizes || []).map((s) => ({ ref: b.ref || "—", desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, tipo: s.tipo, chave: s.chave, tassel: s.tassel })));
+          (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", hex: "", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao, tipo: s.tipo, chave: s.chave, tassel: s.tassel })));
         setItensReais(flat);
         // VISÃO COMPLETA: guarda o resumo por localização (só quando o pedido usa parcial).
         setLocData((d.localizacoes && d.localizacoes.length)

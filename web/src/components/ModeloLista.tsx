@@ -41,16 +41,18 @@ const Lapis = () => (
 );
 const Seta = () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 6 6 6-6 6" /></svg>;
 
-export default function ModeloLista({ grupos, abertos, alternar, fotosBase, fotoDe, onEditar, vazio, max = 400 }: {
+export default function ModeloLista({ grupos, abertos, alternar, fotosBase, fotoDe, onEditar, vazio, max = 400, marcados, marcar, colecao, disp }: {
   grupos: GrupoModelo[]; abertos: Set<string>; alternar: (modelo: string) => void; fotosBase: string; fotoDe?: (g: GrupoModelo) => string;
   onEditar: (g: GrupoModelo) => void; vazio: ReactNode; max?: number;
+  marcados: Set<string>; marcar: (modelos: string[], on: boolean) => void; colecao: (g: GrupoModelo) => ReactNode; disp: (g: GrupoModelo) => string;
 }) {
+  const visiveis = grupos.slice(0, max).filter((g) => !ehPendente(g)).map((g) => g.modelo);
   return (
     <table className="tnv-grid gc-grid" style={{ width: "100%" }}>
-      <colgroup><col style={{ width: 40 }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "6%" }} /><col style={{ width: "9%" }} /><col style={{ width: "11%" }} /><col style={{ width: "9%" }} /><col style={{ width: "15%" }} /><col style={{ width: "8%" }} /></colgroup>
-      <thead><tr><th /><th><div className="thin">Ref.</div></th><th><div className="thin">Modelo</div></th><th className="c"><div className="thin">Var.</div></th><th className="c"><div className="thin">Interno</div></th><th className="c"><div className="thin">Representante</div></th><th className="c"><div className="thin">Cliente</div></th><th><div className="thin">Situação</div></th><th className="c"><div className="thin">Ações</div></th></tr></thead>
+      <colgroup><col style={{ width: 34 }} /><col style={{ width: 40 }} /><col style={{ width: "9%" }} /><col style={{ width: "22%" }} /><col style={{ width: "6%" }} /><col style={{ width: "13%" }} /><col style={{ width: "12%" }} /><col style={{ width: "9%" }} /><col style={{ width: "11%" }} /><col style={{ width: "9%" }} /><col style={{ width: "15%" }} /><col style={{ width: "8%" }} /></colgroup>
+      <thead><tr><th className="c"><input type="checkbox" aria-label="Selecionar todos" checked={visiveis.length > 0 && visiveis.every((m) => marcados.has(m))} onChange={(e) => marcar(visiveis, e.target.checked)} /></th><th /><th><div className="thin">Ref.</div></th><th><div className="thin">Modelo</div></th><th className="c"><div className="thin">Var.</div></th><th><div className="thin">Coleção</div></th><th><div className="thin">Disponibilidade</div></th><th className="c"><div className="thin">Interno</div></th><th className="c"><div className="thin">Representante</div></th><th className="c"><div className="thin">Cliente</div></th><th><div className="thin">Situação</div></th><th className="c"><div className="thin">Ações</div></th></tr></thead>
       <tbody>
-        {grupos.length === 0 ? <tr><td colSpan={9}><div className="gc-vazio">{vazio}</div></td></tr> : grupos.slice(0, max).flatMap((g, gi) => {
+        {grupos.length === 0 ? <tr><td colSpan={12}><div className="gc-vazio">{vazio}</div></td></tr> : grupos.slice(0, max).flatMap((g, gi) => {
           const aberta = abertos.has(g.modelo);
           const sit = situacaoGrupo(g);
           const pend = ehPendente(g);
@@ -63,10 +65,12 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, foto
           const ic: "ok" | "par" | "no" = pend ? "no" : !esperando ? "ok" : esperando === codigosDoModelo(g).length ? "no" : "par";
           const linhas: ReactNode[] = [
             <tr key={"m" + g.modelo} className={(gi % 2 ? "alt " : "") + "gm" + (aberta ? " open" : "")} onClick={() => alternar(g.modelo)}>
+              <td className="c" onClick={(e) => e.stopPropagation()}>{!pend && <input type="checkbox" aria-label={"Selecionar " + g.nome} checked={marcados.has(g.modelo)} onChange={(e) => marcar([g.modelo], e.target.checked)} />}</td>
               <td className="gc-t"><Miniatura g={g} fotosBase={fotosBase} foto={fotoDe ? fotoDe(g) : ""} /></td>
               <td><span className={"gc-seta" + (aberta ? " o" : "")}><Seta /></span><span className="tnv-num">{ref}</span></td>
               <td title={g.nome}><b className="gc-nm">{g.nome}</b></td>
               <td className="c tnv-num">{g.itens.length}</td>
+              <td>{colecao(g)}</td><td>{disp(g)}</td>
               <td className="c"><Vi v={ic} dica={pend || ic !== "ok" ? dica("Interno") : "Publicado no catálogo Interno"} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Representante")} /></td>
               <td className="c"><Vi v={rc} dica={dica("do Cliente")} /></td>
@@ -75,7 +79,7 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, foto
             </tr>,
           ];
           if (aberta) linhas.push(
-            <tr key={"s" + g.modelo} className="gs"><td colSpan={9}>
+            <tr key={"s" + g.modelo} className="gs"><td colSpan={12}>
               <table className="gc-sub">
                 <colgroup><col style={{ width: "13%" }} /><col style={{ width: "30%" }} /><col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "16%" }} /><col /></colgroup>
                 <thead><tr><th>Código</th><th>Produto</th><th>Grupo</th><th>Tipo de produto</th><th>Tamanhos</th><th>Visibilidade</th></tr></thead>

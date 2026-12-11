@@ -16,7 +16,7 @@ type Modelo = { chave: string; nome: string; codigos: string[]; colunas: Coluna[
 const CATEGORIAS = ["Pronta Entrega", "Edição Limitada", "Outros códigos"] as const;
 type Categoria = (typeof CATEGORIAS)[number];
 // Mesma regra do sistema: só KT (kit de pronta entrega) e ED (edição limitada) têm estoque limitado.
-const categoriaDe = (ref: string): Categoria => (/^ED\d/i.test(ref) ? "Edição Limitada" : /^KT/i.test(ref) ? "Pronta Entrega" : "Outros códigos");
+const categoriaDe = (ref: string): Categoria => (/^ED\d/i.test(ref) ? "Edição Limitada" : /^(KT|PE\d)/i.test(ref) ? "Pronta Entrega" : "Outros códigos");
 // Modelo = prefixo + número do código (KT1082-C e KT1082-P → KT1082; 1058A e 1058P → 1058).
 const modeloDe = (ref: string) => (ref.toUpperCase().match(/^[A-Z]*\d+/)?.[0] || ref.toUpperCase());
 const PECAS = ["Peseira", "Manta", "Capa", "Almofada"];

@@ -1,4 +1,5 @@
 import { BotaoReposicaoDefeito } from "../components/ReposicaoDefeito";
+import { RefProduto } from "../components/RefProduto";
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, tipoLabel, PARTES, type Pedido, type PedidoItem, type AvisoPedido } from "../api";
@@ -202,7 +203,7 @@ export function PedidoDetalhe() {
               {itens.map((it) => (
                 <tr key={it.id}>
                   <td className="strong">{it.produto}</td>
-                  <td>{it.ref || "—"}</td>
+                  <td><RefProduto valor={it.ref} /></td>
                   <td>{it.cor_grade || "—"}</td>
                   <td>{it.tamanho || "—"}</td>
                   <td className="num">{it.qtd}</td>

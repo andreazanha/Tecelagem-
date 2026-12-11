@@ -55,6 +55,7 @@ genérico ou "feito por IA".
 | Indicador (KPI) | `.ds-kpis` + `.ds-kpi` (`.ds-ic` + `.ds-ic-blue/green/orange/teal/red`, `.ds-kl`, `.ds-kn`, `.ds-on`) |
 | Filtro | `.ds-filter` (`.ds-ft`, `.ds-clr`) |
 | Situação de produção | `.ds-badge` + `.ds-prod/paus/lib/tec/lock`; explosão: `.ds-chip-expl` |
+| Aviso antes de confirmar; fora de linha | `.ds-alerta`; `.ds-badge.ds-fora` |
 | Formulário | `.ds-field` (label + input/select/textarea); busca: `.ds-search` |
 | Janela interna | `.ds-win` + `.ds-win-t` (`.ds-tt`, `.ds-mw`, `.ds-wc`, `.ds-cl`) + `.ds-win-tabs` (`.ds-tab`, `.ds-on`) + `.ds-win-body` + `.ds-win-foot` |
 | Título / rótulo | `.ds-title`, `.ds-h`, `.ds-label`, `.ds-muted`, `.ds-num` |

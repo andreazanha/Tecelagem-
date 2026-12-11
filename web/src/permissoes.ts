@@ -3,7 +3,7 @@
 // só para a tela. Função nova = adicionar uma linha aqui e a mesma chave no backend.
 
 export interface FuncaoDef { key: string; label: string; desc?: string }
-export interface CategoriaFuncao { id: string; titulo: string; icon: string; funcoes: FuncaoDef[] }
+export interface CategoriaFuncao { id: string; titulo: string; icon: string; funcoes: FuncaoDef[]; pessoal?: boolean }
 
 export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   {
@@ -109,6 +109,14 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
     ],
   },
   {
+    id: "gestao_catalogos", titulo: "Gestão de Catálogos (pessoa a pessoa)", icon: "🗂️", pessoal: true, funcoes: [
+      { key: "catalogo.acesso_integral", label: "Acesso integral ao catálogo", desc: "no Catálogo Interno vê também exclusivos e private label (ver não dá direito de vender)" },
+      { key: "catalogo.alterar", label: "Alterar o catálogo", desc: "mudar visibilidade, agrupamento, fotos e página inicial" },
+      { key: "catalogo.publicar", label: "Publicar no catálogo", desc: "liberar produto novo e publicar ou programar Edição Limitada" },
+      { key: "catalogo.liberar", label: "Liberar produto para cliente ou representante", desc: "autorizar quem compra um exclusivo" },
+    ],
+  },
+  {
     id: "admin", titulo: "Administração", icon: "🔐", funcoes: [
       { key: "admin.usuarios", label: "Cadastrar / editar usuários" },
       { key: "admin.setores", label: "Cadastrar / editar setores" },
@@ -118,7 +126,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
 ];
 
 // Todas as chaves (para "Marcar TUDO").
-export const TODAS_FUNCOES: string[] = CATEGORIAS_FUNCAO.flatMap((c) => c.funcoes.map((f) => f.key));
+export const TODAS_FUNCOES: string[] = CATEGORIAS_FUNCAO.filter((c) => !c.pessoal).flatMap((c) => c.funcoes.map((f) => f.key));
 
 // Setor → chaves de tela (espelha src/permissoes.ts). Usado para pré-preencher o acesso de um
 // usuário legado a partir das telas que ele já enxerga, para que salvar NÃO tire acesso dele.

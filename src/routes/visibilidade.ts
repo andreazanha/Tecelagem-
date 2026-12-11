@@ -6,6 +6,9 @@ import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, 
 import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine } from "../loja-vitrine";
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados, foraPadrao, modeloDe } from "../produto-visibilidade";
+import { regraNovaLigada } from "../autorizacao";
+import { temFuncaoPessoal } from "../permissoes";
+import { gestaoV3 } from "./gestao-v3";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -20,12 +23,36 @@ const VALIDAS = new Set(["publico", "exclusivo", "private_label", "interno"]);
 const limpaNome = (n: string) => String(n || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|PESEIRA E MANTA|KITS?)\s+/i, "").replace(/\s+(KING|QUEEN|MANTA)\b.*$/i, "").replace(/\s*\+.*$/, "").trim();
 const baseDe = (ref: string) => baseDoRef(ref);
 
-async function soMaster(c: import("hono").Context<{ Bindings: Env }>) {
+// Leitura e telas: só o Master. Gravação com a regra nova ligada: vale a marca pessoal (nem o Master entra sem ela).
+export async function soMaster(c: import("hono").Context<{ Bindings: Env }>, funcao?: "catalogo.alterar" | "catalogo.publicar" | "catalogo.liberar") {
   const u = await usuarioLogado(c.env, c);
   if (!u) return { erro: c.json({ error: "sessao_invalida", relogar: true }, 401) };
-  if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos produtos exclusivos." }, 403) };
+  if (funcao && (await regraNovaLigada(c.env))) {
+    if (!(await temFuncaoPessoal(c.env, u.id, funcao))) return { erro: c.json({ error: "sem_permissao", chave: funcao, msg: "Você não tem essa permissão do catálogo. Peça para marcar em Acessos." }, 403) };
+  } else if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos produtos exclusivos." }, 403) };
   return { u };
 }
+
+visibilidade.route("/v3", gestaoV3);
+
+// ── CHAVE DA REGRA NOVA (só administrador). Desligada = tudo como antes. ──
+const PESSOAIS = ["catalogo.alterar", "catalogo.publicar", "catalogo.liberar"];
+visibilidade.get("/regra-nova", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  return c.json({ ligada: await regraNovaLigada(c.env) });
+});
+visibilidade.post("/regra-nova", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ ligada?: boolean }>().catch(() => ({} as { ligada?: boolean }));
+  if (b.ligada) { // trava contra ficar todo mundo de fora: alguém precisa ter cada permissão antes de ligar
+    for (const k of PESSOAIS) {
+      const tem = await c.env.DB.prepare("SELECT 1 AS x FROM usuario_permissoes p JOIN usuarios u ON u.id=p.usuario_id WHERE p.permissao=? AND COALESCE(u.bloqueado,0)=0 LIMIT 1").bind(k).first();
+      if (!tem) return c.json({ error: "falta_permissao", chave: k, msg: "Antes de ligar, marque em Acessos quem pode alterar, publicar e liberar o catálogo." }, 409);
+    }
+  }
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('catalogo_regra_nova', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(b.ligada ? "1" : "0").run();
+  return c.json({ ok: true, ligada: !!b.ligada });
+});
 
 // ── GALERIA DO PRODUTO (várias fotos e vídeos, gerais ou por cor) ──
 type ProdDoc = { id?: string; nome?: string; foto?: string; fotoDescricao?: string; video?: string; cores?: { id_cor?: string }[] };
@@ -52,7 +79,7 @@ visibilidade.get("/midia/:modelo", async (c) => {
   return c.json({ nome: String(achado.p.nome || id), publicada, itens, cores: achado.cores, max: { fotos: MAX_FOTOS, videos: MAX_VIDEOS } });
 });
 visibilidade.put("/midia/:modelo", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const id = c.req.param("modelo");
   const body = await c.req.json<{ itens?: unknown }>().catch(() => ({} as { itens?: unknown }));
   const r = validarMidias(body.itens);
@@ -70,7 +97,7 @@ visibilidade.get("/vitrine", async (c) => {
   return c.json({ vitrine: completar(await lerVitrine(c.env), cat.categorias), ...cat });
 });
 visibilidade.put("/vitrine", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ vitrine?: unknown }>().catch(() => ({} as { vitrine?: unknown }));
   if (!b.vitrine || typeof b.vitrine !== "object") return c.json({ error: "invalido", msg: "Nada para salvar." }, 400);
   return c.json({ ok: true, vitrine: await salvarVitrine(c.env, b.vitrine) });
@@ -140,7 +167,7 @@ visibilidade.get("/", async (c) => {
 // AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
 // (ou o grupo que um deles já tenha). Só organização: não altera cadastros do Syntech, fotos, descrições nem visibilidade.
 visibilidade.post("/agrupar", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ bases?: string[]; nome?: string }>().catch(() => ({} as { bases?: string[]; nome?: string }));
   const bases = [...new Set((Array.isArray(b.bases) ? b.bases : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))];
   const nome = String(b.nome || "").trim().slice(0, 80);
@@ -159,7 +186,7 @@ visibilidade.post("/agrupar", async (c) => {
   return c.json({ ok: true, modelo: alvo, n: juntar.size });
 });
 visibilidade.post("/desagrupar", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ base?: string }>().catch(() => ({} as { base?: string }));
   const base = String(b.base || "").trim().toLowerCase();
   if (!base) return c.json({ error: "base_invalida" }, 400);
@@ -221,7 +248,7 @@ visibilidade.get("/edicao-limitada", async (c) => {
 });
 // DESCONTO POR MODELO da Edição Limitada. pct = número 0–90 (0 = sem desconto) ou null/"" (volta a valer o desconto geral). Só Master.
 visibilidade.post("/edicao-limitada/desconto", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.publicar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ modelos?: string[]; pct?: number | string | null }>().catch(() => ({} as { modelos?: string[]; pct?: number | string | null }));
   const vazio = b.pct === null || b.pct === undefined || String(b.pct).trim() === "";
   const pct = vazio ? null : Number(String(b.pct).replace(",", "."));
@@ -238,7 +265,7 @@ visibilidade.post("/edicao-limitada/desconto", async (c) => {
   return c.json({ ok: true, n });
 });
 visibilidade.post("/edicao-limitada/acao", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.publicar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ modelos?: string[]; acao?: string; data?: string; hora?: string }>().catch(() => ({} as { modelos?: string[]; acao?: string; data?: string; hora?: string }));
   const acao = String(b.acao || "");
   if (!["publicar", "programar", "aguardar", "retirar"].includes(acao)) return c.json({ error: "acao_invalida" }, 400);
@@ -278,7 +305,7 @@ async function refsDoModelo(c: import("hono").Context<{ Bindings: Env }>, modelo
   return todos.map((r) => String(r.ref)).filter((r) => !ehED(r) && (agr.get(baseDoRef(r))?.modelo ?? modeloDe(r)) === modelo);
 }
 visibilidade.post("/liberar", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.publicar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ modelo?: string; aguardar?: boolean; sem_kt?: boolean }>().catch(() => ({} as { modelo?: string; aguardar?: boolean; sem_kt?: boolean }));
   const modelo = String(b.modelo || "").trim().toLowerCase();
   if (!modelo || modelo.startsWith("fora:")) return c.json({ error: "modelo_invalido", msg: "Esse código está fora do padrão e não pode ser liberado." }, 400);
@@ -304,7 +331,7 @@ visibilidade.get("/restricao", async (c) => {
   return c.json({ clientes: results });
 });
 visibilidade.post("/restricao", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.liberar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ modelo?: string; cliente_id?: string; remover?: boolean }>().catch(() => ({} as { modelo?: string; cliente_id?: string; remover?: boolean }));
   const modelo = String(b.modelo || "").trim().toLowerCase(), cid = String(b.cliente_id || "").trim();
   if (!modelo || !cid) return c.json({ error: "dados_invalidos" }, 400);
@@ -325,7 +352,7 @@ visibilidade.get("/clientes", async (c) => {
 
 // CATEGORIAS e COLEÇÕES (organização comercial). tipo = 'categoria' | 'colecao'. Só Master.
 visibilidade.post("/lista", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }>().catch(() => ({} as { tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }));
   const t = b.tipo === "colecao" ? "catalogo_colecao" : b.tipo === "categoria" ? "catalogo_categoria" : "";
   if (!t) return c.json({ error: "tipo_invalido" }, 400);
@@ -344,7 +371,7 @@ visibilidade.post("/lista", async (c) => {
 });
 // Categoria/coleção de um MODELO.
 visibilidade.post("/modelo-cfg", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ modelo?: string; categoria_id?: number | null; colecao_id?: number | null }>().catch(() => ({} as { modelo?: string; categoria_id?: number | null; colecao_id?: number | null }));
   const modelo = String(b.modelo || "").trim().toLowerCase();
   if (!modelo || modelo.length > 40) return c.json({ error: "modelo_invalido" }, 400);
@@ -355,7 +382,7 @@ visibilidade.post("/modelo-cfg", async (c) => {
 
 // Define a visibilidade de um modelo. 'publico' = remove a marcação (volta a aparecer).
 visibilidade.post("/", async (c) => {
-  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ base?: string; visibilidade?: string; obs?: string }>().catch(() => ({} as { base?: string; visibilidade?: string; obs?: string }));
   const base = String(b.base || "").trim().toLowerCase();
   const vis = String(b.visibilidade || "").trim();

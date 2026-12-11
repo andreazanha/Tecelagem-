@@ -3,6 +3,7 @@ import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "
 import { api, type Pedido } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
+import { classe, codigoVisivel, nomeDaPeca, tipoDaPeca } from "../../../src/identificacao";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
@@ -17,7 +18,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; pid?: string; doc?: string | null; codigo?: string };
+type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string };
 
 // Configuração da folha de etiquetas (tudo em milímetros). Casa com as folhas
 // de etiqueta adesiva comuns (tipo Pimaco): tamanho da folha + margem + tamanho
@@ -114,17 +115,6 @@ function cap(s: string): string {
 function fmtMedida(s: string): string {
   return (s || "").replace(/[xX]/g, "×").replace(/\./g, ",").trim();
 }
-// Tipo da peça principal pela largura (mesma regra da produção, classificar.ts):
-// ≤75 cm → Peseira; acima → Manta; pequena (≤60×60) → Almofada. Aceita medida
-// em metros (n < 10 vira cm, ex.: 2,20 → 220).
-function tipoPrincipal(tamanho: string): string {
-  const m = (tamanho || "").toUpperCase().replace(/\s/g, "").match(/^([\d.,]+)X([\d.,]+)/);
-  if (!m) return "Peça";
-  const cm = (x: string) => { const n = parseFloat(x.replace(",", ".")); return n < 10 ? Math.round(n * 100) : Math.round(n); };
-  const W = cm(m[1]), H = cm(m[2]);
-  if (W <= 60 && H <= 60) return "Almofada";
-  return W <= 100 ? "Peseira" : "Manta"; // até 100 cm de largura = Peseira (90×200 também); Manta só acima de 100
-}
 // Peças de um kit = 1 principal (peseira/manta, tamanho no campo tamanho) +
 // N almofadas descritas no nome como "+2-55X35". Kit VAZIO (só a capa) vem
 // marcado com "CAPA" ou "S/ ENCHIMENTO" (sem enchimento) → "Capa"; kit CHEIO
@@ -146,7 +136,7 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
     if (pecas.length) return pecas;
   }
   const mainSize = (tamanho || "").trim();
-  if (mainSize) pecas.push({ tipo: tipoPrincipal(mainSize), tamanho: fmtMedida(mainSize) });
+  if (mainSize) pecas.push({ tipo: "Peça principal", tamanho: fmtMedida(mainSize) }); // sem código, o tipo não é adivinhado pela medida
   // "+2- 55X35" = 2 peças. "+ 55X35" / "+ 50X50" (sem hífen) é só a MEDIDA: o kit da Big leva sempre 2.
   const almSize = (nome.match(/\+\s*\d+(?:\s*-\s*|\s+)(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || nome.match(/(\d[\d.,]*\s*X\s*\d[\d.,]*)/i)?.[1] || "").replace(/\s+/g, "");
   const count = parseInt(nome.match(/\+\s*(\d+)(?!\s*[Xx\d.,])/)?.[1] || (almSize ? "2" : "0"), 10);
@@ -157,6 +147,18 @@ function kitPecas(produto: string, tamanho: string | null, ref?: string | null):
   return pecas.length ? pecas : [{ tipo: "Peça", tamanho: fmtMedida(mainSize) }];
 }
 // Etiqueta de EXPEDIÇÃO com código único: layout sem corte (linhas com altura fixa em mm + fonte ajustada por medição).
+// A etiqueta da caixa é a ÚNICA que escreve o código pai do kit (decisão do André, 11/12/2026); peça avulsa usa o código dela.
+// CAIXA FECHADA DO KIT: o estoque guarda só as CAPAS (nunca almofada cheia). Ex.: "1- Peseira 70×250 + 2 Capas 55×35".
+function textoCaixaKit(pecas: { tipo: string; tamanho: string }[], reserva: string): string {
+  if (!pecas.length || pecas.some((p) => !/^(Peseira|Manta|Capa|Almofada)$/.test(p.tipo))) return reserva;
+  const g = new Map<string, { n: number; tipo: string; tamanho: string }>();
+  for (const p of pecas) {
+    const tipo = p.tipo === "Almofada" ? "Capa" : p.tipo, k = tipo + p.tamanho;
+    const x = g.get(k) || { n: 0, tipo, tamanho: p.tamanho };
+    x.n++; g.set(k, x);
+  }
+  return [...g.values()].map((x, i) => `${x.n}${i ? "" : "-"} ${x.tipo}${x.n > 1 ? "s" : ""} ${x.tamanho}`).join(" + ");
+}
 function etqPecaHtml(e: Etq, w: number, h: number): string {
   const tipoTam = e.kit ? (e.tamanho || "—") : (descLinhaTermica(e.ref, e.tamanho).texto || "—");
   return etiquetaPecaHtml({ nome: e.kit ? e.modelo : modeloLinha(e.modelo), tipoTam, cor: e.cor || "—", cliente: e.cliente || "", codigo: e.codigo || "" }, w, h);
@@ -171,6 +173,12 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     const valorBarra = e.codigo || e.ref;
     const bc = (mostrarBarra && valorBarra) ? `<div class="bc">${svgBarcode(valorBarra, { height: 50, fontSize: 13, width: 3 })}</div>` : "";
     const cu = (mostrarBarra && e.codigo) ? `<div class="cu">${e.codigo}</div>` : "";
+    if (e.caixa) {
+      return `<div class="topo"><span class="mod">${e.modelo}</span>${e.ref ? `<span class="ref">Ref: ${e.ref}</span>` : ""}</div>
+        <div class="lin tam"><b>${e.tamanho || "—"}</b></div>
+        <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+        ${bc}`;
+    }
     if (e.kit) {
       return `${cu}<div class="mod">${e.modelo}</div>
         <div class="lin"><b>${e.tamanho || "—"}</b>${compTerm}</div>
@@ -378,7 +386,7 @@ export function ImpressaoEtiquetas() {
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null }))] as const; }).catch(() => [id, []] as const)))
+    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null, codigo_produto: p.codigo_produto, nome_peca: p.nome_peca, sem_composicao: p.sem_composicao }))] as const; }).catch(() => [id, []] as const)))
       .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
@@ -482,11 +490,17 @@ export function ImpressaoEtiquetas() {
         if (kitsComCodigo.length) {
           const nome = r.kit ? "Kit " + cap(kitInfo(r.modelo, r.tamanho).nome) : r.modelo;
           for (const pecas of kitsComCodigo)
-            for (const pc of pecas)
-              out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc, codigo: pc.codigo });
+            for (const pc of pecas) {
+              if (pc.sem_composicao) continue; // sem composição não há código real: não sai etiqueta de peça
+              // etiqueta identifica a PEÇA: código e nome do cadastro dela (regra única), nunca o do kit
+              const titulo = [pc.codigo_produto, pc.nome_peca].filter(Boolean).join(" · ") || nome;
+              out.push({ cliente: r.cliente, modelo: titulo, tamanho: pc.codigo_produto ? pc.tamanho : `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: pc.codigo_produto || "", kit: true, pid, doc: r.doc, codigo: pc.codigo });
+            }
           qtd -= kitsComCodigo.length;
         }
         if (casador && r.kit && retemKit[pid]) qtd = 0; // o restante ainda está no estoque
+        // kit (código pai) sem composição no Syntech: nunca se deduzem as peças pelo nome
+        if (r.kit && !kitInteiro && classe(r.ref) === "kit_pai" && !receitas[String(r.ref || "").trim().toUpperCase()]?.length) qtd = 0;
         if (r.kit) {
           const ki = kitInfo(r.modelo, r.tamanho);
           const nome = "Kit " + cap(ki.nome);
@@ -494,24 +508,30 @@ export function ImpressaoEtiquetas() {
             // ETIQUETA DO KIT INTEIRO: 1 por kit, com a composição e o código de barras do kit
             // (para bipar e guardar/achar o kit no estoque).
             for (let n = 0; n < qtd; n++)
-              out.push({ cliente: r.cliente, modelo: nome, tamanho: ki.comp, cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
+              out.push({ cliente: r.cliente, modelo: nome, tamanho: textoCaixaKit(kitPecas(r.modelo, r.tamanho, r.ref), ki.comp), cor: r.cor, composicao, ref: r.ref, kit: true, caixa: true, pid, doc: r.doc });
           } else if (tipoEtq === "composicao") {
             // Etiqueta de composição: UMA por componente físico do kit, com referência/tamanho/composição do cadastro real (receita do Syntech).
             const rec = receitas[String(r.ref || "").trim().toUpperCase()];
             if (rec?.length) for (let n = 0; n < qtd; n++) for (const c of rec) for (let q = 0; q < Math.max(1, Math.round(c.quantidade)); q++)
               out.push({ cliente: r.cliente, modelo: c.nome || c.ref, tamanho: medidaComponente(r.tamanho, c), cor: r.cor, composicao: c.composicao || composicao, ref: c.ref, kit: true, pid, doc: r.doc });
+          } else if (receitas[String(r.ref || "").trim().toUpperCase()]?.length) {
+            // Kit com composição no Syntech: cada peça leva o código e o nome DELA (regra única).
+            for (let n = 0; n < qtd; n++) for (const c of receitas[String(r.ref).trim().toUpperCase()]) for (let q = 0; q < Math.max(1, Math.round(c.quantidade)); q++) {
+              const id = tipoDaPeca(c.ref, c.nome);
+              out.push({ cliente: r.cliente, modelo: [c.ref, nomeDaPeca(c.nome, id.tipo, c.ref)].filter(Boolean).join(" · "), tamanho: medidaComponente(r.tamanho, c), cor: r.cor, composicao, ref: c.ref, kit: true, pid, doc: r.doc });
+            }
           } else {
             // Cada kit vira as peças: 1 peseira/manta + as almofadas.
             const pecas = kitPecas(r.modelo, r.tamanho, r.ref);
             for (let n = 0; n < qtd; n++)
               for (const pc of pecas)
-                out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: r.ref, kit: true, pid, doc: r.doc });
+                out.push({ cliente: r.cliente, modelo: nome, tamanho: `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: codigoVisivel(r.ref), kit: true, pid, doc: r.doc });
           }
         } else {
           // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
-          const avulsoEdKt = /^(KT|ED)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
+          const avulsoEdKt = /^(KT|ED|PE\d)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
-          const subEtq = avulsoEdKt ? `${tipoPrincipal(r.tamanho || "")} ${fmtMedida(r.tamanho || "")}` : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          const subEtq = avulsoEdKt ? `${tipoDaPeca(r.ref, r.modelo).tipo} ${fmtMedida(r.tamanho || "")}`.trim() : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc, codigo: casador?.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }) });
         }
@@ -520,7 +540,7 @@ export function ImpressaoEtiquetas() {
     return out;
   }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
-  const kitsSemReceita = useMemo(() => tipoEtq !== "composicao" || kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => String(r.ref)))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
+  const kitsSemReceita = useMemo(() => kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (tipoEtq === "composicao" || classe(r.ref) === "kit_pai") && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => "Kit " + kitInfo(r.modelo, r.tamanho).nome + (r.cor ? " " + r.cor : "")))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
   const etqs = useMemo(() => cells.filter(Boolean) as Etq[], [cells]);
   // Kits deste pedido que ficaram de fora porque ainda não saíram do estoque (para avisar quem imprime).
@@ -560,6 +580,9 @@ export function ImpressaoEtiquetas() {
   const cssEt = `.et{position:absolute;overflow:hidden;box-sizing:border-box;padding:1.4mm 2.2mm;display:flex;flex-direction:column;justify-content:flex-start;gap:0.5mm;font-family:Arial,Helvetica,sans-serif}
     .mod{font-size:${(cfg.fonte * 1.3).toFixed(1)}pt;font-weight:800;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .lin{font-size:${cfg.fonte}pt;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lin.tam{white-space:normal;line-height:1.15;flex:none}
+    .lin.tam~.bc{flex:1 1 0;min-height:6mm;display:flex;align-items:flex-end} .lin.tam~.bc svg{height:100%;max-height:10.5mm}
+    .topo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;column-gap:2mm;white-space:nowrap} .topo .mod{min-width:0;white-space:normal} .ref{flex:none;margin-left:auto;font-size:${cfg.fonte}pt;font-weight:700}
     .lin b{color:#111}
     .lin .comp{color:#555;font-weight:400}
     .cli{margin-top:1mm;font-size:${(cfg.fonte * 0.95).toFixed(1)}pt;font-weight:700;color:#111;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -791,12 +814,12 @@ export function ImpressaoEtiquetas() {
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
                 {verBarra && e.codigo ? <svg viewBox={`0 0 ${(termW2 * 3.7795).toFixed(1)} ${(termica.h * 3.7795).toFixed(1)}`} style={{ width: "100%", height: "100%", display: "block" }}><foreignObject x="0" y="0" width="100%" height="100%"><div dangerouslySetInnerHTML={{ __html: `<div style="padding:1.4mm 2.2mm;width:${termW2}mm;height:${termica.h}mm;box-sizing:border-box">${etqPecaHtml(e, termW2, termica.h)}</div>` }} /></foreignObject></svg> : null}
                 {!(verBarra && e.codigo) && <>
-                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}</div>
+                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
                 {e.kit
-                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
+                  ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, ...(e.caixa ? { whiteSpace: "normal" as const } : {}) }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
                 <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
-                {e.cliente ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
+                {e.cliente && !e.caixa ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
                 {verBarra && (e.codigo || e.ref) ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.codigo || e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
                 </>}
               </div>
@@ -815,7 +838,7 @@ export function ImpressaoEtiquetas() {
     for (const e of etqs) { const k = soDig(e.doc) + "|" + e.modelo + "|" + e.tamanho; if (visto.has(k)) continue; visto.add(k); const r = modeloPara({ doc: e.doc, modelo: e.modelo, tamanho: e.tamanho }); if (r.erro) out.add((e.cliente || e.modelo) + ": " + r.erro); else if (r.amb) out.add("Mais de um modelo serve para " + (e.cliente || "este pedido") + " (" + r.amb.join(", ") + "). Usando " + r.m?.nome + ". Vincule um só ao cliente para evitar dúvida."); }
     const semMed = [...new Set(etqs.filter((e) => !(e.tamanho || "").trim()).map((e) => (e.modelo || "") + (e.ref ? " (" + e.ref + ")" : "")))];
     if (semMed.length) out.add("Sem medida do produto no pedido nem no cadastro do Syntech (não imprime): " + semMed.join(", ") + ".");
-    if (kitsSemReceita.length) out.add("Kit sem receita no cadastro do Syntech, sem etiqueta: " + kitsSemReceita.join(", ") + ".");
+    if (kitsSemReceita.length) out.add("Composição não cadastrada no Syntech, sem etiqueta de peça: " + kitsSemReceita.join(", ") + ".");
     return [...out].slice(0, 6);
   }, [etqs, modelos, modeloId, modeloAuto, tipoEtq, kitsSemReceita]); // eslint-disable-line react-hooks/exhaustive-deps
   const compPrev = docAtivo ? (
@@ -957,6 +980,7 @@ export function ImpressaoEtiquetas() {
                   <label className="et-ck" title="Gera 1 etiqueta do KIT inteiro (com o código de barras do kit, pra guardar/achar no estoque), em vez das etiquetas das peças.">
                     <input type="checkbox" checked={kitInteiro} onChange={(e) => setKitInteiro(e.target.checked)} /> 1 etiqueta por kit (kit inteiro)
                   </label>
+                  {tipoEtq !== "composicao" && kitsSemReceita.length > 0 && <div className="et-info" role="alert">Composição não cadastrada no Syntech, sem etiqueta de peça: <b>{kitsSemReceita.join(", ")}</b>.</div>}
                   {qtdKitsOT > 0 && <div className="et-info" title="Kits com código OT são desmembrados automaticamente (peseira/manta + almofadas).">OT: {qtdKitsOT} kit(s) → {qtdKitsOT * 3} etiquetas (automático)</div>}
                 </div>
               )}

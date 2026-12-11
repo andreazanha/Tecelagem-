@@ -96,6 +96,8 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
 }
 
 export type ItemConsumo = { ref: string; cor: string; tam: string; qtd: number };
+// doEstoque: item vendido pelo saldo mesmo sem prefixo KT/ED/PE (pedido_itens.de_estoque).
+export type ItemReserva = ItemConsumo & { doEstoque?: boolean };
 
 // Explode os itens do pedido nas PEÇAS FÍSICAS (ref|cor|tam → qtd). Item que é kit vira as
 // peças da receita; item avulso/produto direto consome ele mesmo.
@@ -123,7 +125,8 @@ export async function explodirPedido(env: Env, itens: { ref: string; cor: string
 }
 
 // Filtro das reservas que CONTAM contra a disponibilidade (uma peça física). Regra aprovada:
-//  • pendente/erro/enviado SEMPRE contam — ENVIADO (recebido no Syntech) NÃO expira sozinho,
+//  • faturado conta só até a próxima leitura do estoque (liberar_apos);
+//  • pendente/erro/conferência/enviado SEMPRE contam — ENVIADO (recebido no Syntech) NÃO expira sozinho,
 //    fica protegido até uma liberação CONFIÁVEL (cancelamento/exclusão) — sem teto de dias;
 //  • rascunho (carrinho) conta só enquanto a janela de 12h está ativa.
 // (Mesmo filtro é usado no desconto do catálogo e na trava atômica.)
@@ -163,12 +166,12 @@ export const ehRefEL = (ref: string): boolean => /^ED\d/i.test(String(ref || "")
 // entrega (ref KT). O kit (uma capa) é vendido como pronta entrega; quem BAIXA de verdade são as
 // peças KT, mapeadas pela receita (erp_kit_receita). Vale para TODOS os kits. Produtos normais,
 // produção e outras categorias NÃO reservam — seguem como hoje.
-export const ehRefReservavel = (ref: string): boolean => ehRefEL(ref) || /^KT/i.test(String(ref || "").trim());
+export const ehRefReservavel = (ref: string): boolean => ehRefEL(ref) || /^(KT|PE\d)/i.test(String(ref || "").trim());
 
 // Explode o pedido nas PEÇAS FÍSICAS e mantém só as que RESERVAM: rastreadas (têm saldo no espelho)
 // E reserváveis (Edição Limitada ED… ou peça de kit KT…). Produto SOB ENCOMENDA (sem linha no
 // espelho) e produto de OUTRA categoria ficam de fora — não travam estoque.
-export async function explodirAlvo(env: Env, itens: { ref: string; cor: string; tam: string; qtd: number }[]): Promise<ItemConsumo[]> {
+export async function explodirAlvo(env: Env, itens: ItemReserva[]): Promise<ItemConsumo[]> {
   const consumo = await explodirPedido(env, itens);
   if (!consumo.size) return [];
   const refs = [...new Set([...consumo.values()].map((c) => c.ref))];
@@ -181,7 +184,25 @@ export async function explodirAlvo(env: Env, itens: { ref: string; cor: string; 
   }
   // GATE: só reserva peça rastreada E reservável (Edição Limitada ED… ou peça de kit KT…). Assim a
   // janela de 12h só abre quando há peça reservável; carrinho sem nenhuma dessas nunca cria/expira reserva.
-  return [...consumo.values()].filter((c) => rastreado.has(c.ref.toLowerCase()) && ehRefReservavel(c.ref));
+  // PE sem saldo informado pelo Syntech não é vendável (não existe "pronta entrega" sem estoque).
+  const chave = (c: ItemConsumo) => `${c.ref}|${c.cor}|${c.tam}`.toLowerCase();
+  // Vendido do estoque (ex.: fora de linha) reserva com qualquer código; sem saldo no espelho, a trava recusa.
+  const doEstoque = new Set([...(await explodirPedido(env, itens.filter((i) => i.doEstoque))).values()].map(chave));
+  const alvo = new Map<string, ItemConsumo>();
+  for (const c of consumo.values()) {
+    const marcado = doEstoque.has(chave(c));
+    if (!marcado && !((rastreado.has(c.ref.toLowerCase()) || /^PE\d/i.test(c.ref)) && ehRefReservavel(c.ref))) continue;
+    // almofada sem saldo próprio consome a capa (o estoque é controlado pela capa)
+    let ref = c.ref;
+    if (marcado && !rastreado.has(ref.toLowerCase()) && /\dA$/i.test(ref)) {
+      const capa = ref.slice(0, -1) + (ref.endsWith("a") ? "c" : "C");
+      if (await env.DB.prepare("SELECT 1 AS x FROM erp_estoque WHERE lower(ref)=lower(?) LIMIT 1").bind(capa).first()) ref = capa;
+    }
+    const k = chave({ ...c, ref });
+    const e = alvo.get(k) || { ...c, ref, qtd: 0 };
+    e.qtd += c.qtd; alvo.set(k, e);
+  }
+  return [...alvo.values()];
 }
 
 // TRAVA ATÔMICA (Etapa 7) — monta os statements que gravam a reserva de forma SEGURA contra
@@ -190,7 +211,7 @@ export async function explodirAlvo(env: Env, itens: { ref: string; cor: string; 
 // batch. Assim dois clientes/representantes disputando a MESMA última unidade (inclusive via kits
 // que dividem a mesma peça, pois explodirPedido agrega tudo na peça física) nunca reservam além do
 // saldo — o 2º INSERT simplesmente não grava nada. Os statements entram no MESMO batch do pedido.
-export async function montarReservaAtomica(env: Env, pedidoId: string, itens: { ref: string; cor: string; tam: string; qtd: number }[]):
+export async function montarReservaAtomica(env: Env, pedidoId: string, itens: ItemReserva[]):
   Promise<{ stmts: D1PreparedStatement[]; alvo: ItemConsumo[] }> {
   const alvo = await explodirAlvo(env, itens);
   const stmts: D1PreparedStatement[] = [env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pedidoId)];

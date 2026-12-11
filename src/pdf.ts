@@ -1,3 +1,4 @@
+import { codigoVisivel } from "./identificacao";
 // Gera o PDF de produção/pronta-entrega no padrão Big Tricot (pdf-lib, roda no Worker).
 import {
   PDFDocument,
@@ -310,7 +311,7 @@ export async function gerarPdfParte(
       ? b.guias.map((g) => `${g.guia} ${g.cor}`).join("  ·  ")
       : "";
     const guiaH = guiaTxt ? 18 : 0;
-    const blocoH = 26 + guiaH + 16 + b.sizes.length * 18 + 10;
+    const blocoH = 26 + guiaH + 16 + b.sizes.length * 18 + b.sizes.filter((s) => (s.cod || "").includes("KT") && (s.cod || "").includes(" ")).length * 11 + 10;
     if (y + blocoH > A4H - 70) {
       page = doc.addPage([A4W, A4H]);
       y = headerCont();
@@ -324,7 +325,7 @@ export async function gerarPdfParte(
     // Código COM o prefixo KT/ED quando houver (o pessoal da produção distingue PE × produção
     // pelo prefixo). codigoBase já mantém KT/ED e tira só a letra final (A/C); aqui tiramos o
     // traço solto que sobra. Produção (sem KT/ED) continua mostrando só o número.
-    const refProd = (codigoBase(b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
+    const refProd = (codigoBase(b.rotRef || b.ref) || "—").replace(/[\s·.\-_]+$/, "") || "—";
     T(refProd, tx, y + 17, 10, bld); tx += bld.widthOfTextAtSize(refProd, 10) + 10;
     if (b.comp) T(b.comp, tx, y + 17, 8.5, bld, REDC);
     const corKey = (b.cor || "").toUpperCase();
@@ -368,31 +369,38 @@ export async function gerarPdfParte(
     ry += 18;
     for (const s of b.sizes) {
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
+      const prodTxt = `${(s.rot || s.tipo) ? (s.rot || s.tipo) + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
       // A composição fica logo depois do NOME do produto (Peseira 100% Acrílico 70X250), não depois do tamanho.
       // Composições diferentes no mesmo modelo/cor: mostra a de CADA linha (sem valores financeiros).
-      const tipoTxt = (s.tipo || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
+      // divergência entre código e cadastro: aviso no vão entre a quantidade e o 1º quadradinho
+      if (s.conferir) T("CONFERIR TIPO", qpx + 66, ry + 14, 7, bld, REDC);
+      const emBaixo = (s.cod || "").includes("KT") && (s.cod || "").includes(" "); // peças de um kit: segunda linha
+      if (emBaixo) T("Peças: " + s.cod, ix + 10, ry + 25, 8.5, reg, hx("#4b5563"));
+      const codTxt = s.cod && !emBaixo ? s.cod + " |" : "";
+      let x0 = ix + 10;
+      if (codTxt) { T(codTxt, x0, ry + 14, 8.5, bld); x0 += bld.widthOfTextAtSize(codTxt, 8.5) + 5; }
+      const tipoTxt = (s.rot || s.tipo || "").replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ").replace(/\s+/g, " ").trim();
       if (s.comp && tipoTxt && prodTxt.startsWith(tipoTxt)) {
         const resto = prodTxt.slice(tipoTxt.length).trim();
-        let x = ix + 10;
+        let x = x0;
         T(tipoTxt, x, ry + 14, 10, bld);
         x += bld.widthOfTextAtSize(tipoTxt, 10) + 6;
         T(s.comp, x, ry + 14, 8, bld, REDC);
         x += bld.widthOfTextAtSize(s.comp, 8) + 6;
         if (resto) T(resto, x, ry + 14, 10, bld);
       } else {
-        T(prodTxt, ix + 10, ry + 14, 10, bld);
+        T(prodTxt, x0, ry + 14, 10, bld);
         if (s.comp) T(s.comp, ix + 10 + bld.widthOfTextAtSize(prodTxt, 10) + 8, ry + 14, 8, bld, REDC);
       }
       RB(qpx, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Quantidade pedida
       T(`${s.qtd} ${s.qtd === 1 ? "peça" : "peças"}`, qpx + 18, ry + 14, 10, bld, QBLUE);
       RB(cEnv - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2);  // ☐ Enviado
       RB(cPass - 5.5, ry + 5, 11, 11, hx("#9aa3b2"), 1.2); // ☐ Passadoria
-      L(ix, ry + 19, ix + iw, hx("#eef0f4"), 0.8);
-      ry += 18;
+      L(ix, ry + 19 + (emBaixo ? 11 : 0), ix + iw, hx("#eef0f4"), 0.8);
+      ry += emBaixo ? 29 : 18;
     }
     y = ry + 10;
   }
@@ -476,7 +484,7 @@ function agruparPorModeloCor(blocos: Bloco[]): Bloco[] {
     g.total += b.total;
     g.valorTotal = (g.valorTotal || 0) + (b.valorTotal || 0);
     if (!g.comp && b.comp) g.comp = b.comp;
-    const rb = codigoBase(b.ref); // só o número, sem a letra A/C
+    const rb = b.rotRef || codigoBase(b.ref); // só o número, sem a letra A/C (kit: nunca o código pai)
     if (rb && !g._refs.includes(rb)) g._refs.push(rb);
   }
   return ordem.map((k) => {
@@ -647,7 +655,7 @@ export async function gerarPdfCliente(
   for (const b of grupos) {
     const prodImg = prodImgs.get((b.modelo || "").toUpperCase().trim());
     const hh = prodImg ? 58 : 26; // card mais alto quando tem foto do produto
-    const blocoH = hh + 16 + b.sizes.length * 18 + 24;
+    const blocoH = hh + 16 + b.sizes.length * 18 + b.sizes.filter((s) => (s.cod || "").includes(" ")).length * 11 + 24;
     if (y + blocoH > A4H - 70) {
       page = doc.addPage([A4W, A4H]);
       y = headerCont();
@@ -665,7 +673,8 @@ export async function gerarPdfCliente(
     T("Modelo:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Modelo:", 9.5) + 6;
     T(b.modelo, tx, linhaModelo, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
     T("Ref:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
-    T(b.ref || "—", tx, linhaModelo, 10, bld); tx += bld.widthOfTextAtSize(b.ref || "—", 10) + 10;
+    const refCli = b.rotRef || b.ref || "—";
+    T(refCli, tx, linhaModelo, 10, bld); tx += bld.widthOfTextAtSize(refCli, 10) + 10;
     // Composição do fio NÃO aparece na via do cliente (pedido do André).
     // if (b.comp) T("· " + b.comp, tx, linhaModelo, 8.5, bld, REDC);
     // Cor: bolinha com a FOTO + nome. Quando tem foto do produto, vai na 2ª linha do card.
@@ -690,16 +699,20 @@ export async function gerarPdfCliente(
     for (const s of b.sizes) {
       const vu = s.valorUnit || 0;
       // Sem "(com enchimento)"/"(sem enchimento)": a equipe já sabe que capa é sem enchimento.
-      const prodTxt = `${s.tipo ? s.tipo + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
+      const prodTxt = `${(s.rot || s.tipo) ? (s.rot || s.tipo) + " " : ""}${s.tamanho}${s.tassel ? " COM TASSEL" : ""}`
         .replace(/\s*\(\s*(com|sem)\s+enchimento\s*\)\s*/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
-      T(prodTxt, ix + 10, ry + 14, 10, bld);
+      // vários códigos (peças do kit): vão numa segunda linha, para não encostar na quantidade
+      const emBaixo = (s.cod || "").includes(" ");
+      T((s.cod && !emBaixo ? s.cod + " | " : "") + prodTxt, ix + 10, ry + 14, 10, bld);
+      if (emBaixo) T("Peças: " + s.cod, ix + 10, ry + 25, 8.5, reg, hx("#4b5563"));
       TR(String(s.qtd), cQtd + 26, ry + 14, 10, bld, QBLUE);
       TR(vu ? money(vu) : "—", cUnit, ry + 14, 9.5, reg);
       TR(vu ? money(s.qtd * vu) : "—", cTot, ry + 14, 9.5, bld);
-      L(ix, ry + 19, ix + iw, hx("#eef0f4"), 0.8);
-      ry += 18;
+      const alt = emBaixo ? 11 : 0;
+      L(ix, ry + 19 + alt, ix + iw, hx("#eef0f4"), 0.8);
+      ry += 18 + alt;
     }
     // subtotal do bloco
     TR(`Subtotal: ${money(b.valorTotal || 0)}`, cTot, ry + 14, 9.5, bld, NAVY);
@@ -1387,7 +1400,7 @@ export async function gerarRelatorioEstoque(linhas: LinhaEstoque[]): Promise<Uin
       const sobra = mn > 0 && saldo > 0;
       if (falta) R(ix, y, iw, 17, REDBG); // destaca linha em falta
       T(fit(l.nome, bld, 9.5, cRef - ix - 12), ix + 6, y + 13, 9.5, bld, falta ? RED : INK);
-      T(l.tipo === "kit" ? "KIT " + (l.ref || "—") : (l.ref || "—"), cRef, y + 13, 8.5, reg, SLATE);
+      T(l.tipo === "kit" ? ("KIT " + codigoVisivel(l.ref || "")).trim() : (l.ref || "—"), cRef, y + 13, 8.5, reg, SLATE);
       T(fit(`${l.cor || "—"}${l.tamanho ? " · " + l.tamanho : ""}`, reg, 8.5, cEst - cCT - 40), cCT, y + 13, 8.5, reg, SLATE);
       TR(`${qt(est)} ${l.unidade || ""}`, cEst, y + 13, 9, bld, INK);
       TR(mn ? qt(mn) : "—", cMin, y + 13, 9, reg, SLATE);

@@ -3,9 +3,10 @@
 // tabela é 'publico'. 'exclusivo' / 'private_label' / 'interno' somem do catálogo, dos preços, do estoque
 // e NÃO podem ser pedidos nem por chamada direta à API (o filtro mora na geração do catálogo, que alimenta tudo).
 import type { Env } from "./index";
+import { refsEsgotados } from "./catalogo-regras";
 
 // Código AVULSO (prefixo fora do padrão, ex.: CL1090-C): cada código é um produto; a letra final NÃO junta com outro.
-export const codigoAvulso = (ref: string): boolean => !/^(ED|KT|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim());
+export const codigoAvulso = (ref: string): boolean => !/^(ED|KT|PE|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim());
 const baseDe = (ref: string) => codigoAvulso(ref) ? String(ref || "").trim().toLowerCase() : (String(ref || "").toLowerCase().replace(/[a-z]+$/, "") || String(ref || "").toLowerCase());
 
 // REGRA AUTOMÁTICA (vem do Syntech, sem ninguém marcar): produto com Classificação EXCLUSIVO, ou do grupo de cliente
@@ -133,7 +134,7 @@ export async function refsOcultos(env: Env): Promise<Set<string>> {
   const auto = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE " + SQL_EXCLUSIVO_AUTO)
     .all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
   const aguardando = await refsAguardando(env);
-  return new Set([...[...rows, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean), ...aguardando]);
+  return new Set([...[...rows, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean), ...aguardando, ...(await refsEsgotados(env))]); // fora de linha só some quando zera o estoque
 }
 // Oculta se o código completo OU o código-pai (sem a letra final: 8019 de 8019A/8019C) estiver marcado.
 export function refOculta(set: Set<string>, ref: string): boolean {

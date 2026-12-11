@@ -21,10 +21,19 @@ import VisibilidadeAba from "./VisibilidadeAba";
 import { useVisibilidade } from "../components/useVisibilidade";
 import { agruparModelos, situacaoGrupo, type GrupoModelo } from "../components/ModelosAgrupados";
 import PaginaInicialAba from "./PaginaInicialAba";
+import { useGestaoV3, BarraMassa, TelaLiberacoes, TelaColecoes, ConfigRegra, sitDe, disponibilidade, liberacoesDoItem } from "../components/gestaoV3";
+import { api } from "../api";
 import "../tecelagem-nova.css";
 
-type Aba = "produtos" | "inicio" | "fotos" | "categorias" | "banners" | "visibilidade" | "limitada" | "config";
-const ABAS: [Aba, string][] = [["produtos", "Produtos"], ["inicio", "Página inicial"], ["fotos", "Fotos e vídeos"], ["categorias", "Categorias e coleções"], ["banners", "Banners"], ["visibilidade", "Visibilidade"], ["limitada", "Edição Limitada"], ["config", "Configurações"]];
+type Aba = "produtos" | "visibilidade" | "liberacoes" | "limitada" | "colecoes" | "fotos" | "inicio" | "banners" | "categorias" | "config";
+// Cinco áreas; as que têm mais de uma tela mostram uma segunda linha de escolha.
+const AREAS: [string, [Aba, string][]][] = [
+  ["Produtos", [["produtos", "Lista"], ["visibilidade", "Quem vê"], ["liberacoes", "Liberações"], ["limitada", "Edição Limitada"]]],
+  ["Coleções", [["colecoes", "Coleções"]]],
+  ["Fotos e vídeos", [["fotos", "Fotos e vídeos"]]],
+  ["Aparência", [["inicio", "Página inicial"], ["banners", "Banners"], ["categorias", "Categorias extras"]]],
+  ["Configurações", [["config", "Configurações"]]],
+];
 const ICO = {
   interno: <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />,
   rep: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></>,
@@ -41,6 +50,10 @@ const CATALOGOS = [
 
 export default function GestaoCatalogos() {
   const v = useVisibilidade();
+  const v3 = useGestaoV3();
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const marcarModelos = (ms: string[], on: boolean) => setMarcados((s) => { const n = new Set(s); for (const m of ms) if (on) n.add(m); else n.delete(m); return n; });
+  const mudarVisMassa = async (gs: GrupoModelo[], vis: string) => { for (const x of gs.flatMap((g) => g.itens)) { const r = await api.visibilidadeSalvar(x.base, vis, x.obs); if (r.error) { await dialog.erro("Não foi possível gravar", r.msg || r.error); break; } } await v.carregar(); };
   const fotos = useFotosLoja();
   const [aba, setAbaDireto] = useState<Aba>("produtos");
   const sujo = useRef(false); // aba com mudanças ainda não salvas
@@ -105,7 +118,10 @@ export default function GestaoCatalogos() {
           ))}
           <span className="tnv-fsp" /><span style={{ fontSize: 12, color: "#9fb0cc" }}>Só o Master · não é alterado pelo Syntech</span>
         </div>
-        <div className="gc-tabs">{ABAS.map(([k, nm]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{nm}</button>)}</div>
+        <div className="gc-tabs">{AREAS.map(([nm, subs]) => <button key={nm} type="button" className={subs.some(([k]) => k === aba) ? "on" : ""} onClick={() => { if (!subs.some(([k]) => k === aba)) setAba(subs[0][0]); }}>{nm}</button>)}</div>
+        {AREAS.filter(([, subs]) => subs.length > 1 && subs.some(([k]) => k === aba)).map(([nm, subs]) => <div key={nm} className="tnv-tools"><span className="gc-seg">{subs.map(([k, n]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{n}</button>)}</span></div>)}
+        {aba === "liberacoes" && <TelaLiberacoes v3={v3} grupos={grupos} />}
+        {aba === "colecoes" && <TelaColecoes v3={v3} grupos={grupos} />}
 
         {aba === "produtos" && (
           <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
@@ -134,10 +150,11 @@ export default function GestaoCatalogos() {
                 <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#c2410c" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="8" /><path d="M12 4v16" /></svg> Parcial</span>
               </span>
             </div>
+            <BarraMassa v3={v3} grupos={grupos} marcados={marcados} limpar={() => setMarcados(new Set())} mudarVis={mudarVisMassa} />
             <div className="tnv-tblbox" style={{ flex: 1, minHeight: 0 }}>
               <div className="tnv-scroll">
                 {v.erro ? <div className="tnv-vaz2">{v.erro}</div> : !v.itens ? <div className="tnv-vaz2">Carregando…</div>
-                  : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} fotoDe={fotoDe} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" />}
+                  : <ModeloLista grupos={linhas} abertos={abertosEf} alternar={alternar} fotosBase={v.fotosBase} fotoDe={fotoDe} onEditar={(g) => setFicha(g.modelo)} vazio="— nada neste filtro" marcados={marcados} marcar={marcarModelos} disp={(g) => disponibilidade(g.itens.flatMap((x) => x.refs))} colecao={(g) => { const s = sitDe(v3.d, g.modelo); const nLib = liberacoesDoItem(v3.d, [g.modelo, ...g.itens.flatMap((x) => x.refs)]).filter((l) => l.situacao === "valendo").length; return <span>{v3.d?.nomes[s?.categoria || "atual"] || "…"}{s?.linha === "fora_de_linha" && <span className="gc-sit pe" style={{ marginLeft: 6 }}>Fora de linha</span>}{nLib > 0 && <span className="gc-sit" style={{ marginLeft: 6 }} title="Liberações especiais valendo">{nLib} lib.</span>}</span>; }} />}
               </div>
             </div>
             <div className="tnv-foot"><span>Exibindo: <b>{linhas.length}</b> modelos · <b>{nVar}</b> variações{cat ? <> · categoria <b>{cat}</b></> : null}</span><span className="sp" /><span className="env" title="A ponte compara todos os códigos do Syntech com os nossos a cada rodada (2 min).">{!v.ponte ? "Ponte de produtos: sem conferência ainda" : (() => { const min = Math.max(0, Math.round((Date.now() - new Date(v.ponte.quando).getTime()) / 60000)); return `Ponte de produtos: conferido há ${min} min · Syntech ${v.ponte.total_syntech} · aqui ${v.ponte.total_nosso}` + (v.ponte.n_faltando ? ` · faltando ${v.ponte.n_faltando}` : " · nada faltando") + (v.ponte.n_fantasmas ? ` · ${v.ponte.n_fantasmas} só aqui` : ""); })()}</span></div>
@@ -152,6 +169,8 @@ export default function GestaoCatalogos() {
         {aba === "config" && (
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "14px 18px" }}>
             <p className="rj-nota" style={{ marginTop: 0 }}>As informações de cada catálogo ficam no botão <b>Configurar</b> da barra do topo (Interno, Representante ou Cliente). Abaixo, as regras da <b>loja B2B e das reservas</b>.</p>
+            <div className="rj-s">Quem vê e quem compra</div>
+            <ConfigRegra v3={v3} />
             <div className="rj-s">Envio dos pedidos ao Syntech</div>
             <EnvioSyntech />
             <div className="rj-s">Limpeza de testes</div>
@@ -163,7 +182,7 @@ export default function GestaoCatalogos() {
           </div>
         )}
       </div>
-      {fichaG && <FichaModelo g={fichaG} v={v} onFechar={() => setFicha(null)} />}
+      {fichaG && <FichaModelo g={fichaG} v={v} v3={v3} onFechar={() => setFicha(null)} />}
       {agrupando && <AgruparJanela grupos={grupos} onFechar={() => setAgrupando(false)} onFeito={v.carregar} />}
       {cfgCat && <CatalogoConfig inicial={cfgCat} onFechar={() => setCfgCat(null)} irAba={setAba} />}
     </div>

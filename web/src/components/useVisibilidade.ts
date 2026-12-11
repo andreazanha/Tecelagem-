@@ -6,7 +6,7 @@ import { dialog } from "../ds/dialog";
 import { ROTULO_VIS, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 
 // MODELO = número do modelo no código do Syntech (igual ao servidor): 1092A / ED1092-A / KC1092-1 → "1092".
-export const modeloDe = (ref: string) => { if (!/^(ED|KT|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim())) return String(ref || "").trim().toLowerCase(); const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
+export const modeloDe = (ref: string) => { if (!/^(ED|KT|PE|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim())) return String(ref || "").trim().toLowerCase(); const m = String(ref || "").trim().match(/^[A-Za-z]{0,2}(\d{3,6})/); return m ? m[1] : String(ref || "").trim().toLowerCase(); };
 
 export function useVisibilidade() {
   const [itens, setItens] = useState<VisItem[] | null>(null);

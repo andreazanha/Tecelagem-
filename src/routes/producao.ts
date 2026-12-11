@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { marcarPecasDosKits } from "../pecas-kit";
 import { retidoPeloPcp } from "../trava-pcp";
 import { anexarEsperas } from "../producao-linha-unica";
 import type { Env } from "../index";
@@ -641,6 +642,7 @@ producao.get("/:pedido_id/:parte", async (c) => {
     .first();
   if (!card) return c.json({ error: "não encontrado" }, 404);
   const juntos = await blocosDaParte(c.env, pedido_id, parte, card as { numero_erp?: string | null; codigo_pai?: string | null });
+  await marcarPecasDosKits(c.env, juntos); // kit aparece com o código real de cada peça
   // ENVIO PARCIAL POR COR: se o pedido já mandou cores pra frente, cada setor vê só as cores
   // que estão nele (a remessa na Passadoria mostra a cor enviada; a Tecelagem, o que falta).
   const ficha = await lerFicha(c.env, pedido_id, parte);

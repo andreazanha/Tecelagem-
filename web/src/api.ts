@@ -531,6 +531,11 @@ export interface ExpedicaoUpdate {
 //  • expedicao = bipa cada PEÇA física (kit explodido + avulsas) — tudo que sai.
 export type FaseConf = "expedicao" | "separacao";
 export interface PecaExpedicao {
+  codigo_produto?: string; // código REAL da peça (regra única); nunca o código pai do kit
+  nome_peca?: string;
+  sem_composicao?: boolean;
+  conferir?: string | null; // divergência entre código, nome e tipo
+  componente_ref?: string | null;
   codigo: string;
   seq: number;
   produto: string;
@@ -624,6 +629,7 @@ export interface LinhaCorte {
   parte: string; chave: string; cor: string; modelo: string; tipo: string; tamanho: string;
   qtd: number; disponivel: number; onde: string; nome: string;
   grupo: "peseira_manta" | "almofada_capa" | "outros";
+  cod?: string; rot?: string; conferir?: string;
 }
 export interface RomaneioData extends RomaneioPedido {
   corte?: { total: number; disponivel: number; linhas: LinhaCorte[]; noRomaneio: { numero: string; costureira: string | null; pecas: number } | null };
@@ -830,6 +836,14 @@ async function excluirComTrava(url: string, method: "POST" | "DELETE", corpo: Re
   if (!confirmar || !motivo) throw new Error("Exclusão não autorizada. Nada foi apagado.");
   return enviar({ ...corpo, confirmar, motivo });
 }
+// Modelo fora de linha: o servidor recusa; quem pode autorizar confirma a produção especial e reenvia.
+async function comProducaoEspecial(r: Response, reenviar: () => Promise<Response>): Promise<Response> {
+  if (r.status !== 409) return r;
+  const b = (await r.clone().json().catch(() => ({}))) as { error?: string; msg?: string; pode_autorizar?: boolean };
+  if (b.error !== "fora_de_linha" || !b.pode_autorizar) return r;
+  const sim = await dialog.confirmar({ titulo: "Autorizar produção especial?", texto: b.msg || "", okLabel: "Autorizar" });
+  return sim ? reenviar() : r;
+}
 // Movimentação de estoque: a mesma operação (clique duplo, internet que caiu) vai com a mesma chave,
 // e o servidor movimenta uma vez só. A chave só é trocada depois de uma resposta definitiva.
 const pendentes = new Map<string, string>();
@@ -920,7 +934,7 @@ export interface PcpNotificacao {
 }
 export interface ErpPendenteDetalhe {
   pedido: { id: string; numero_erp: string; cliente_nome: string; data_pedido: string | null; data_entrega: string | null };
-  itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit?: number; valor_unit?: number }[];
+  itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit?: number; valor_unit?: number; fora_de_linha?: boolean; saldo_livre?: number }[];
 }
 export interface LojaPedido {
   id: string; cliente_nome: string | null; cliente_cnpj: string | null;
@@ -1103,12 +1117,10 @@ export const api = {
   limpezaApagar: (ids: string[], confirmo: string) => jsonPost("/api/limpeza/apagar", { ids, confirmo }).then((r) => j<{ ok?: boolean; apagados?: number; msg?: string }>(r)),
   excluirPedido: (id: string) =>
     excluirComTrava(`/api/pedidos/${id}`, "DELETE").then((r) => j<{ ok: boolean }>(r)),
-  criarPedido: (body: NovoPedidoBody) =>
-    fetch("/api/pedidos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }).then((r) => j<{ id: string }>(r)),
+  criarPedido: (body: NovoPedidoBody) => {
+    const enviar = (extra: Record<string, unknown> = {}) => fetch("/api/pedidos", { method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() }, body: JSON.stringify({ ...body, ...extra }) });
+    return enviar().then((r) => comProducaoEspecial(r, () => enviar({ autorizar_producao_especial: true }))).then((r) => j<{ id: string }>(r));
+  },
   atualizarPedido: (id: string, body: NovoPedidoBody) =>
     fetch(`/api/pedidos/${id}`, {
       method: "PUT",
@@ -1615,7 +1627,7 @@ export const api = {
           codigo_terceiro?: string | null;
           aqui?: string; // setor desta visão (pra colorir a localização)
           localizacoes?: { setor: string; pecas: number }[]; // resumo: quantas peças em cada setor
-          blocos: { modelo: string; ref: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; chave?: string; localizacao?: string; em_espera?: boolean; tassel?: boolean }[] }[];
+          blocos: { modelo: string; ref: string; rotRef?: string; comp: string; cor: string; total: number; localizacao?: string; sizes: { tipo: string; tamanho: string; qtd: number; rot?: string; cod?: string; conferir?: string; chave?: string; localizacao?: string; em_espera?: boolean; tassel?: boolean }[] }[];
         }
       >(r)
     ),
@@ -1667,6 +1679,8 @@ export const api = {
   acessosLojaEnviarWhats: (tipo: "cliente" | "rep", id: string, telefone: string, senha: string) => jsonPost("/api/acessos-loja/enviar-whatsapp", { tipo, id, telefone, senha }).then((r) => j<{ ok?: boolean; motivo?: string; error?: string; msg?: string }>(r)),
   acessosLojaBloquear: (tipo: "cliente" | "rep", id: string, bloquear: boolean) => jsonPost("/api/acessos-loja/bloquear", { tipo, id, bloquear }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   acessosLojaCorrigirDoc: (tipo: "cliente" | "rep", id: string, documento: string) => jsonPost("/api/acessos-loja/corrigir-documento", { tipo, id, documento }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
+  // Gestão de Catálogos V3: devolve a resposta crua (a tela mostra a mensagem do servidor quando recusa).
+  catalogoV3: (caminho: string, corpo?: unknown): Promise<Response> => (corpo === undefined ? fetch("/api/visibilidade" + caminho) : jsonPost("/api/visibilidade" + caminho, corpo)),
   visibilidadeListar: () => fetch(`/api/visibilidade`).then((r) => j<VisResposta>(r)),
   catalogoInternoLancar: () => jsonPost("/api/loja/interno-lancar", {}).then((r) => j<{ ok?: boolean; url?: string; error?: string }>(r)),
   visRestricaoListar: (modelo: string) => fetch(`/api/visibilidade/restricao?modelo=${encodeURIComponent(modelo)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string }[] }>(r)),
@@ -1863,7 +1877,7 @@ export const api = {
   reposicaoEtiquetaLer: (codigo: string) =>
     fetch("/api/reposicao/etiquetas/" + encodeURIComponent(codigo)).then((r) => j<{ ok?: boolean; codigo?: string; sku?: string; cor?: string; tamanho?: string; usada_em?: string | null; usada_por?: string | null; error?: string; msg?: string }>(r)),
   reposicaoProduzir: (itens: { ref: string; cor: string; tamanho?: string; tipo: "kit" | "avulso"; modelo: string; qtd: number; etiquetas?: string[] }[], modo: "produzir" | "pronto", chave?: string, confirmar_duplicada?: boolean) =>
-    jsonPost("/api/integracao/reposicao-produzir", { itens, modo, chave, confirmar_duplicada }).then(async (r) => {
+    jsonPost("/api/integracao/reposicao-produzir", { itens, modo, chave, confirmar_duplicada }).then((r) => comProducaoEspecial(r, () => jsonPost("/api/integracao/reposicao-produzir", { itens, modo, chave, confirmar_duplicada, autorizar_producao_especial: true }))).then(async (r) => {
       type Resp = { ok?: boolean; criadas?: number; modo?: string; error?: string; msg?: string };
       if (r.status === 409) { const b = (await r.clone().json()) as Resp; if (b.error === "possivel_duplicada") return b; }
       return j<Resp>(r);
@@ -1894,7 +1908,7 @@ export const api = {
   reposicaoLimiteSalvar: (limite: number) =>
     jsonPost("/api/integracao/reposicao-limite", { limite }).then((r) => j<{ ok: boolean; limite: number }>(r)),
   reposicaoAprovar: (itens: { ref: string; cor: string; tamanho?: string; tipo: string; modelo: string; qtd: number }[]) =>
-    jsonPost("/api/integracao/reposicao-aprovar", { itens }).then((r) => j<{ ok?: boolean; criadas?: number; puladas?: number; total_pecas?: number; ops?: { numero: string }[]; error?: string }>(r)),
+    jsonPost("/api/integracao/reposicao-aprovar", { itens }).then((r) => comProducaoEspecial(r, () => jsonPost("/api/integracao/reposicao-aprovar", { itens, autorizar_producao_especial: true }))).then((r) => j<{ ok?: boolean; criadas?: number; puladas?: number; total_pecas?: number; ops?: { numero: string }[]; error?: string }>(r)),
   // Diagnóstico do Syntech (estrutura das procedures/tabelas de estoque) — pra planejar a Etapa 4.
   diagSyntechEstoque: () =>
     fetch("/api/integracao/diag?pedido=estoque").then((r) =>
@@ -1908,7 +1922,7 @@ export const api = {
       j<{ pronto?: boolean; aviso?: string; quando?: string | null; total_procedures?: number; procedures?: Record<string, string>; geradores?: { nome: string; valor: number | null }[]; total_tabelas?: number; tabelas?: Record<string, string[]>; contagem?: Record<string, number | null>; amostras?: Record<string, Record<string, unknown>[]>; erros?: string[] }>(r)),
   // Cria a ordem de produção (reposição que entra na esteira). Recusa se já houver OP aberta.
   producaoOpCriar: (u: { ref: string; cor: string; tamanho?: string; tipo: string; modelo: string; qtd: number }) =>
-    jsonPost("/api/integracao/producao-op", u).then((r) => j<{ ok?: boolean; pedido_id?: string; numero?: string; error?: string }>(r)),
+    jsonPost("/api/integracao/producao-op", u).then((r) => comProducaoEspecial(r, () => jsonPost("/api/integracao/producao-op", { ...u, autorizar_producao_especial: true }))).then((r) => j<{ ok?: boolean; pedido_id?: string; numero?: string; error?: string }>(r)),
   producaoOpCancelar: (id: string) =>
     excluirComTrava("/api/integracao/producao-op-cancelar", "POST", { id }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   // Exclui de vez uma OP (inclusive já iniciada) — pra limpar OPs de teste.
@@ -2400,7 +2414,7 @@ export const api = {
     fetch(`/api/produtos/log${tipo ? "?tipo=" + tipo : ""}`).then((r) => j<ProdutoLog[]>(r)),
   listarReposicao: () => fetch("/api/produtos/reposicao").then((r) => j<RepAlerta[]>(r)),
   aprovarReposicao: (alertaId: string) =>
-    jsonPost(`/api/produtos/reposicao/${alertaId}/aprovar`, { usuario: quemSou() }).then((r) => j<{ ok: boolean; pedido_id: string; numero: string }>(r)),
+    jsonPost(`/api/produtos/reposicao/${alertaId}/aprovar`, { usuario: quemSou() }).then((r) => comProducaoEspecial(r, () => jsonPost(`/api/produtos/reposicao/${alertaId}/aprovar`, { usuario: quemSou(), autorizar_producao_especial: true }))).then((r) => j<{ ok: boolean; pedido_id: string; numero: string }>(r)),
   ignorarReposicao: (alertaId: string) =>
     jsonPost(`/api/produtos/reposicao/${alertaId}/ignorar`, {}).then((r) => j<{ ok: boolean }>(r)),
 
@@ -2486,7 +2500,7 @@ export const api = {
   // ── Reposição de estoque (manual) ───────────────────────────────────────
   reposicaoCatalogo: () => fetch("/api/reposicao/catalogo").then((r) => j<ReposicaoCatalogo>(r)),
   reposicaoCriar: (itens: ReposicaoItemIn[], observacao?: string) =>
-    movimentar("/api/reposicao/criar", { itens, observacao }).then((r) => j<ReposicaoCriarResp>(r)),
+    movimentar("/api/reposicao/criar", { itens, observacao }).then((r) => comProducaoEspecial(r, () => movimentar("/api/reposicao/criar", { itens, observacao, autorizar_producao_especial: true }))).then((r) => j<ReposicaoCriarResp>(r)),
   reposicaoLista: () => fetch("/api/reposicao/lista").then((r) => j<{ lista: ReposicaoPedido[]; syntech_ligado: boolean }>(r)),
   reposicaoCancelar: (id: string) => jsonPost("/api/reposicao/cancelar", { id }).then((r) => j<{ ok?: boolean; erro?: string; msg?: string }>(r)),
   reposicaoSyntechFlag: (ligar: boolean) => jsonPost("/api/reposicao/syntech-flag", { ligar }).then((r) => j<{ ok?: boolean; ligado?: boolean; erro?: string; msg?: string }>(r)),
