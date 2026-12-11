@@ -3,6 +3,7 @@ import { api, type Representante, type ComercialVendas, type ComercialDetalhe, t
 import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
+import ClienteNome from "../components/ClienteNome";
 
 type Aba = "visao" | "representantes" | "vendas" | "relatorios" | "automacoes";
 
@@ -178,7 +179,7 @@ function DetalheRep({ detalhe, carregando }: { detalhe: ComercialDetalhe | null;
       <tbody>
         {detalhe.pedidos.map((p) => (
           <tr key={p.id}>
-            <td>{p.numero || "—"}</td><td>{p.cliente}</td><td>{dataBr(p.data)}</td>
+            <td>{p.numero || "—"}</td><td><ClienteNome c={p} /></td><td>{dataBr(p.data)}</td>
             <td style={{ textAlign: "right" }}>{nInt(p.pecas)}</td><td style={{ textAlign: "right" }}>{brl(p.valor)}</td>
             <td style={{ textAlign: "center" }}>{p.clienteNovo ? <span className="rj-tag ok">Novo</span> : <span className="rj-tag">Recorrente</span>}</td>
           </tr>

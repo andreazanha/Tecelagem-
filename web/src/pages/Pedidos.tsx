@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, tipoLabel, type Pedido } from "../api";
+import { api, tipoLabel, type Pedido } from "../api";import ClienteNome, { casaCliente } from "../components/ClienteNome";
 import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
 
 
@@ -38,7 +38,7 @@ export function Pedidos() {
         (p) =>
           (p.numero_erp || "").toLowerCase().includes(q) ||
           (p.codigo_pai || "").toLowerCase().includes(q) ||
-          (p.cliente_nome || "").toLowerCase().includes(q) ||
+          casaCliente(p, q) ||
           (p.codigo_terceiro || "").toLowerCase().includes(q)
       )
     : pedidos;
@@ -104,7 +104,7 @@ export function Pedidos() {
                       )}
                     </td>
                     <td className="strong" data-label="Cliente">
-                      {p.cliente_nome}
+                      <ClienteNome c={p} />
                     </td>
                     <td data-label="Tipo">
                       <span className="chip">{tipoLabel(p.tipo)}</span>

@@ -8,6 +8,7 @@
 //     vencer. (O antigo "1h após criar" foi REMOVIDO.)
 //   • pedido já enviado ao Syntech (sync != rascunho) nunca recebe aviso de reserva.
 import type { Env } from "./index";
+import { fantasiaValida } from "./cliente-razao";
 import { flagLigado, FLAG_CRM_POPUP, FLAG_RESERVAS, FLAG_AVISO_CARRINHO } from "./flags";
 import { protegerNoturno, dentroJanelaEnvio } from "./noite";
 
@@ -116,6 +117,15 @@ async function registrar(env: Env, pedidoId: string, evento: string, tel: string
   } catch { /* histórico nunca derruba o fluxo */ }
 }
 
+/** Nome do cliente nas mensagens ao representante: fantasia e, se houver, "(Razão social: ...)". Sem vínculo/cadastro, mantém o nome do pedido. */
+async function nomeCliMsg(env: Env, clienteId: string | null, nome: string): Promise<string> {
+  if (!clienteId) return nome;
+  const c = await env.DB.prepare("SELECT COALESCE(fantasia,'') AS f, COALESCE(razao_social,'') AS r FROM clientes WHERE id=? LIMIT 1").bind(clienteId).first<{ f: string; r: string }>().catch(() => null);
+  const dest = (fantasiaValida(c?.f) || nome || '').trim();
+  const rz = (c?.r || '').trim();
+  return rz && rz.toLowerCase() !== dest.toLowerCase() ? `${dest} (Razão social: ${rz})` : dest;
+}
+
 // Destinatário do aviso: representante (por nome) quando é pedido de rep; senão o cliente.
 async function destinoDoPedido(env: Env, p: { vendedor: string; cliente_id: string | null; cliente_nome: string }):
   Promise<{ tel: string; ehRep: boolean; cliente: string } | null> {
@@ -128,7 +138,7 @@ async function destinoDoPedido(env: Env, p: { vendedor: string; cliente_id: stri
   if (p.vendedor) {
     const rep = await env.DB.prepare("SELECT whatsapp FROM representantes WHERE lower(nome)=lower(?) LIMIT 1").bind(p.vendedor).first<{ whatsapp: string | null }>().catch(() => null);
     const tel = usarTeste ? teste : digits(rep?.whatsapp);
-    return tel ? { tel, ehRep: true, cliente: p.cliente_nome } : null;
+    return tel ? { tel, ehRep: true, cliente: await nomeCliMsg(env, p.cliente_id, p.cliente_nome) } : null;
   }
   const cli = await env.DB.prepare("SELECT COALESCE(whatsapp,'') AS w, COALESCE(telefone,'') AS t, COALESCE(nome,'') AS nome FROM clientes WHERE id=? LIMIT 1").bind(p.cliente_id).first<{ w: string; t: string; nome: string }>().catch(() => null);
   const tel = usarTeste ? teste : (digits(cli?.w) || digits(cli?.t));
@@ -147,11 +157,11 @@ export type ProrrogaRes =
   | { ok: false; motivo: "sem_reserva" | "expirado" | "opcao_invalida" | "ja_prorrogado" | "nao_aplicou"; expMs?: number; ehRep?: boolean; opts?: [number, number][] };
 export async function prorrogarPedido(env: Env, pedidoId: string, opt: number, exigirOferta: boolean): Promise<ProrrogaRes> {
   const p = await env.DB.prepare(
-    `SELECT COALESCE(vendedor,'') AS vendedor, COALESCE(cliente_nome,'') AS cliente_nome,
+    `SELECT COALESCE(vendedor,'') AS vendedor, cliente_id, COALESCE(cliente_nome,'') AS cliente_nome,
             reserva_iniciada_em AS ini, reserva_expira_em AS exp, COALESCE(reserva_prorrogacoes,0) AS prorr,
             COALESCE(erp_sync_status,'') AS sync, reserva_aviso2_em AS a2
        FROM pedidos WHERE id=? AND canal='loja_b2b' LIMIT 1`
-  ).bind(pedidoId).first<{ vendedor: string; cliente_nome: string; ini: string | null; exp: string | null; prorr: number; sync: string; a2: string | null }>().catch(() => null);
+  ).bind(pedidoId).first<{ vendedor: string; cliente_id: string | null; cliente_nome: string; ini: string | null; exp: string | null; prorr: number; sync: string; a2: string | null }>().catch(() => null);
   if (!p || p.sync !== "rascunho") return { ok: false, motivo: "sem_reserva" };
   const iniMs = fromSql(p.ini), expMs = fromSql(p.exp);
   const ehRep = !!p.vendedor;
@@ -172,7 +182,7 @@ export async function prorrogarPedido(env: Env, pedidoId: string, opt: number, e
        WHERE id=? AND canal='loja_b2b' AND COALESCE(erp_sync_status,'')='rascunho' AND reserva_expira_em > datetime('now') ${cond}`
   ).bind(toSqlUTC(novoExpMs), toSqlUTC(baseMs), prot.protegido ? 1 : 0, pedidoId).run();
   if (Number((r as { meta?: { changes?: number } })?.meta?.changes ?? 0) <= 0) return { ok: false, motivo: "nao_aplicou", expMs, ehRep, opts };
-  return { ok: true, horas, novoExpMs, ehRep, cliente: p.cliente_nome };
+  return { ok: true, horas, novoExpMs, ehRep, cliente: ehRep ? await nomeCliMsg(env, p.cliente_id, p.cliente_nome) : p.cliente_nome };
 }
 
 // Varredura dos avisos — chamada pelo cron */5. Envia o aviso de PROTEÇÃO NOTURNA (1×, para

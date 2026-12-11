@@ -2,6 +2,7 @@
 // representante, confirmar, reenviar, cancelar), no padrão do Design System. O controle do envio automático e o "excluir
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
+import ClienteNome from "../components/ClienteNome";
 import { useNavigate } from "react-router-dom";
 import { api, type LojaPedido, type ErpPendente, type CapCentral } from "../api";
 import PedirValor from "../components/PedirValor";
@@ -144,7 +145,7 @@ export function LojaPedidos() {
   const linhas = todos.filter((p) => (!filtro || grupoDe(p) === filtro) && (!rep || p.vendedor === rep)
     && (!recDe || dia(p.created_at || p.data_pedido) >= recDe) && (!recAte || dia(p.created_at || p.data_pedido) <= recAte)
     && (!entDe || dia(p.data_entrega) >= entDe) && (!entAte || (!!dia(p.data_entrega) && dia(p.data_entrega) <= entAte))
-    && (!q || [p.cliente_nome, p.cliente_cnpj, p.erp_numero, p.producao_numero, String(p.id).slice(0, 8), p.vendedor].some((v) => String(v || "").toLowerCase().includes(q))))
+    && (!q || [p.cliente_nome, p.cliente_fantasia, p.cliente_razao, p.cliente_cod, p.cliente_cnpj, p.erp_numero, p.producao_numero, String(p.id).slice(0, 8), p.vendedor].some((v) => String(v || "").toLowerCase().includes(q))))
     // Pendentes no topo; quando a produção começa o pedido desce sozinho. Dentro de cada grupo, mais novo primeiro.
     .sort((a, b) => ordemDe(a) - ordemDe(b) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
   const p = ver ? (todos.find((x) => x.id === ver.id) || ver) : null; // o pedido aberto na janela (sempre a versão mais nova da lista)
@@ -257,7 +258,7 @@ export function LojaPedidos() {
           {verDiretos && diretos.map((x, i) => (
             <div key={x.id} className={"ds-row ds-dt-row ds-b ds-urg" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: "120px minmax(200px,1fr) 90px 110px 130px" }}>
               <span className="ds-num">{x.numero_erp}</span>
-              <span className="ds-dt-cli"><span className="ds-cn">{x.cliente_nome || "—"}</span><span className="ds-cs">{x.representante || "sem representante"}</span></span>
+              <span className="ds-dt-cli"><span className="ds-cn"><ClienteNome c={x} /></span><span className="ds-cs">{x.representante || "sem representante"}</span></span>
               <span className="ds-r ds-num">{x.pecas}</span>
               <span className="ds-num">{x.data_entrega ? x.data_entrega.slice(0, 10).split("-").reverse().join("/") : "—"}</span>
               <span><button type="button" className="ds-btn ds-sm ds-pri" onClick={() => setProduzir(x)}>Conferir</button></span>
@@ -281,7 +282,7 @@ export function LojaPedidos() {
                   <span className="ds-c"><button type="button" className={"ds-chk" + (on ? " ds-on" : "")} title="Selecionar" style={{ width: 20, height: 20 }} /></span>
                   <span><button type="button" className={"ds-cod" + (x.producao_numero ? "" : " ds-semcod")} title="Abrir o pedido" onClick={(e) => { e.stopPropagation(); abrirItens(x); }}>{codigoDe(x)}</button></span>
                   <span className="ds-num">{dataHora(x.created_at || x.data_pedido)}</span>
-                  <span className="ds-dt-cli"><span className="ds-cn">{x.teste ? "[TESTE] " : ""}{x.cliente_nome || "—"}</span><span className="ds-cs">{x.cliente_cnpj || "sem CNPJ"}</span></span>
+                  <span className="ds-dt-cli"><span className="ds-cn">{x.teste ? "[TESTE] " : ""}<ClienteNome c={x} /></span><span className="ds-cs">{x.cliente_cnpj || "sem CNPJ"}</span></span>
                   <span>{x.vendedor || "Cliente direto"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{x.pecas ?? "—"}</span>
                   <span className="ds-r ds-num">{brl(x.valor_total)}</span>

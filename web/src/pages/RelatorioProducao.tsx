@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type RelProducaoDetalhado, type RelProdEvento } from "../api";
+import ClienteNome from "../components/ClienteNome";
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 // Rótulo amigável de cada fase (setor).
@@ -112,7 +113,7 @@ export function RelatorioProducao() {
                   return (
                     <tr key={ev.id} style={irregular ? { background: "#fff7f7" } : undefined}>
                       <td className="muted" style={{ whiteSpace: "nowrap" }}>{dataHora(ev.em)}</td>
-                      <td className="strong">{pedidoLabel(ev)}{ev.cliente_nome ? <span className="muted" style={{ fontWeight: 400 }}> · {ev.cliente_nome}</span> : ""}</td>
+                      <td className="strong">{pedidoLabel(ev)}{ev.cliente_nome ? <span className="muted" style={{ fontWeight: 400 }}> · <ClienteNome c={ev} linha /></span> : ""}</td>
                       <td className="muted">{ev.parte}</td>
                       <td>{rotSetor(ev.setor)}</td>
                       <td style={{ whiteSpace: "nowrap" }}>{rotAcao(ev.status)}</td>

@@ -1244,3 +1244,12 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .gc-ab.on{ background:#1f9d57; border-color:#1f9d57; color:#fff; }
 .gc-ab.off{ background:#e5e9ef; color:#8b97a8; text-decoration:line-through; }
 .gc-ab:disabled{ cursor:not-allowed; opacity:.75; }
+
+/* Cliente: nome fantasia em destaque e razão social logo abaixo, menor (componente <ClienteNome/>) */
+.ds-cli{ display:inline-flex; flex-direction:column; min-width:0; max-width:100%; line-height:1.25; vertical-align:top; }
+.ds-cli-f{ color:inherit; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ds-cli-rz{ font-size:11px; font-weight:400; color:var(--ds-ink-3, #64748b); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ds-cli-rz.ds-cli-sem{ font-style:italic; opacity:.8; }
+.ds-cli.ds-cli-lin{ flex-direction:row; align-items:baseline; gap:6px; }
+.ds-cli.ds-cli-quebra .ds-cli-f, .ds-cli.ds-cli-quebra .ds-cli-rz{ white-space:normal; }
+.ds-field.ds-ro .ds-ro-cli{ min-height:32px; display:flex; align-items:center; padding:2px 8px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:var(--ds-bg-soft, #f5f6f8); font-size:13px; }

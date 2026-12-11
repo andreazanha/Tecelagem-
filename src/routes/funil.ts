@@ -2,6 +2,7 @@
 // tarefas, timeline e regras recalculadas ao abrir (sem cron nesta 1ª versão).
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { fantasiaValida } from "../cliente-razao";
 
 export const funil = new Hono<{ Bindings: Env }>();
 
@@ -68,6 +69,10 @@ async function logar(env: Env, cardId: string, tipo: string, texto: string, auto
 // e move automaticamente Ativo→Inativo por tempo sem comprar (120 dias).
 funil.get("/", async (c) => {
   const { results: cards } = await c.env.DB.prepare("SELECT * FROM funil_cards").all<CardRow>();
+  // nome fantasia + raz�o social do cadastro (s� leitura; cart�o sem cliente vinculado fica como est�)
+  type CadCli = { id: string; fantasia: string | null; razao_social: string | null };
+  const { results: cadCli } = await c.env.DB.prepare("SELECT id, fantasia, razao_social FROM clientes").all<CadCli>().catch(() => ({ results: [] as CadCli[] }));
+  const cadPorId = new Map(cadCli.map((x) => [x.id, x]));
 
   // Próxima tarefa aberta de cada cartão (a que vence primeiro) + se tem alguma.
   const { results: tar } = await c.env.DB.prepare(
@@ -149,7 +154,7 @@ funil.get("/", async (c) => {
     const vermelho = (etapa === "negociacao" && diasParado >= 7) || (!semAlerta && diasParado > 15);
 
     return {
-      id: k.id, cliente_id: k.cliente_id, nome: k.nome, cidade: k.cidade, uf: k.uf, whatsapp: k.whatsapp,
+      id: k.id, cliente_id: k.cliente_id, nome: k.nome, cliente_fantasia: fantasiaValida(k.cliente_id && cadPorId.get(k.cliente_id)?.fantasia), cliente_razao: (k.cliente_id && cadPorId.get(k.cliente_id)?.razao_social) || "", cidade: k.cidade, uf: k.uf, whatsapp: k.whatsapp,
       etapa, responsavel: k.responsavel, valor_estimado: k.valor_estimado, probabilidade: k.probabilidade,
       retorno_em: k.retorno_em, motivo_perdido: k.motivo_perdido, tentativas: k.tentativas,
       diasParado, proxTarefa: proxTar, semTarefa, alerta, vermelho, retornoVencido,
@@ -216,7 +221,8 @@ funil.get("/:id", async (c) => {
       situacao: situ.get(p.id) || (p.status === "novo" ? "novo" : "producao"),
     }));
   }
-  return c.json({ ...card, tarefas, timeline, pedidos });
+  const cad = card.cliente_id ? await c.env.DB.prepare("SELECT fantasia, razao_social FROM clientes WHERE id = ?").bind(card.cliente_id).first<{ fantasia: string | null; razao_social: string | null }>().catch(() => null) : null;
+  return c.json({ ...card, cliente_fantasia: fantasiaValida(cad?.fantasia), cliente_razao: cad?.razao_social || "", tarefas, timeline, pedidos });
 });
 
 // ── SINCRONIZAR clientes da base → cartões ──────────────────────────────────────

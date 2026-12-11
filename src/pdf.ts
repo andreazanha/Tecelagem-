@@ -44,8 +44,16 @@ const SW: Record<string, string> = {
   COLMEIA: "#d8a23f", COBRE: "#b5651d", "OFF-WHITE": "#f4efe3", "OFF WHITE": "#f4efe3",
 };
 
+/** Nome fantasia em destaque + razão social logo abaixo (padrão único do sistema). Sem fantasia, o nome do pedido segue como destaque. */
+export function identCliente(p: { cliente: string; razaoSocial?: string; fantasia?: string }): { fantasia: string; razao: string } {
+  const f = (p.fantasia && /[^\s\-\u2013\u2014_.*\/\\0]/.test(p.fantasia) && p.fantasia.trim().length > 1 ? p.fantasia : p.cliente || "").trim();
+  const r = (p.razaoSocial || "").trim();
+  return { fantasia: f, razao: r && r.toLowerCase() !== f.toLowerCase() ? r : "" };
+}
+
 export interface PedidoInfo {
   cliente: string;
+  fantasia?: string; // nome fantasia do cadastro (destaque); a razão social vem em razaoSocial
   representante: string;
   numero: string; // código principal — código pai (OP-xxxx) ou número do pedido único
   pedidos?: string; // números originais quando é OP consolidada (ex.: "3756, 3768")
@@ -53,7 +61,7 @@ export interface PedidoInfo {
   entrega: string;
   observacao?: string; // exibida em VERMELHO no cabeçalho
   // Dados do cliente para o cabeçalho da Ordem de Produção (opcionais).
-  razaoSocial?: string; // razão social (usada no lugar do nome quando houver)
+  razaoSocial?: string; // razão social: sai numa linha própria logo abaixo do nome fantasia
   cnpj?: string;
   telefone?: string;
   endereco?: string; // logradouro, número - complemento - bairro (uma linha)
@@ -255,7 +263,7 @@ export async function gerarPdfParte(
       T(fit(v, bld, 10, iw - 140 - 4), ix + 140, y, 10, bld, vc);
       y += 20;
     };
-    info("CLIENTE", ped.razaoSocial && ped.razaoSocial.trim() ? ped.razaoSocial : ped.cliente);
+    { const ic = identCliente(ped); info("CLIENTE", ic.fantasia); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } }
     // Cidade + representante: a produção/tecelagem pede esses dois no cabeçalho.
     if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
     if (ped.cidadeUf && ped.cidadeUf.trim()) info("CIDADE", ped.cidadeUf);
@@ -605,7 +613,7 @@ export async function gerarPdfCliente(
       y += 18;
     };
     // Cliente (razão social quando houver) — linha inteira (costuma ser longo).
-    rowFull("CLIENTE", ped.razaoSocial && ped.razaoSocial.trim() ? ped.razaoSocial : ped.cliente);
+    { const ic = identCliente(ped); rowFull("CLIENTE", ic.fantasia); if (ic.razao) { lab("RAZÃO SOCIAL", ix); const ls = wrap(ic.razao, bld, 9.5, ix + iw - vL).slice(0, 2); ls.forEach((l, k) => T(l, vL, y + k * 11.5, 9.5, bld, INK)); y += 7 + ls.length * 11.5; } }
     const temCnpj = !!(ped.cnpj && ped.cnpj.trim());
     const temTel = !!(ped.telefone && ped.telefone.trim());
     if (temCnpj || temTel) rowPair("CNPJ", ped.cnpj || "—", temTel ? "TELEFONE" : "", ped.telefone || "");
@@ -791,10 +799,10 @@ export async function gerarRomaneioTassel(
     const lab = (x: number, yy: number, t: string) => T(t, x, yy, 8, bld, SLATE);
     const val = (x: number, yy: number, t: string, max: number) => T(fit(t, reg, 9, max), x, yy, 9, reg, INK);
     lab(ix, iy, "Cliente:");
-    val(ix + 48, iy, ped.cliente, iw * 0.42);
+    { const ic = identCliente(ped); val(ix + 48, iy, ic.fantasia, iw * 0.42); if (ic.razao) wrap(`Razão social: ${ic.razao}`, reg, 7, iw * 0.52 - 48).slice(0, 2).forEach((ln, k) => T(ln, ix + 48, iy + 8.5 + k * 7.5, 7, reg, MUTE)); }
     lab(rx, iy, "Pedido:");
     val(rx + 48, iy, `#${ped.numero}`, iw * 0.40);
-    iy += 13;
+    iy += identCliente(ped).razao ? (wrap(`Razão social: ${identCliente(ped).razao}`, reg, 7, iw * 0.52 - 48).length > 1 ? 28 : 21) : 13;
     lab(ix, iy, "Prestador:");
     T(prestador || "______________________", ix + 56, iy, 9, bld, INK);
     lab(rx, iy, "Volumes:");
@@ -943,12 +951,14 @@ export async function gerarRomaneioCostura(
     const val = (x: number, yy: number, t: string, max: number) => T(fit(t, reg, 9.5, max), x, yy, 9.5, reg, INK);
     // Cliente (pode quebrar em 2 linhas)
     lab(ix, iy, "Cliente:");
-    const clLines = wrap(ped.cliente, reg, 9.5, iw * 0.40);
-    T(clLines[0] || "—", ix + 50, iy, 9.5, reg, INK);
-    if (clLines[1]) T(fit(clLines[1], reg, 9.5, iw * 0.40), ix + 50, iy + 11, 9.5, reg, INK);
+    const ic2 = identCliente(ped);
+    // fantasia em destaque; razão social logo abaixo, menor, quebrando em até 2 linhas (nomes empresariais longos não são cortados)
+    T(fit(ic2.fantasia || "—", reg, 9.5, iw * 0.40), ix + 50, iy, 9.5, reg, INK);
+    const rzLines = ic2.razao ? wrap(`Razão social: ${ic2.razao}`, reg, 7.5, iw * 0.40).slice(0, 2) : [];
+    rzLines.forEach((ln, k) => T(ln, ix + 50, iy + 10 + k * 8.5, 7.5, reg, MUTE));
     lab(rx, iy, "Pedido:");
     val(rx + 52, iy, `#${ped.numero}`, iw * 0.40);
-    iy += 22;
+    iy += 22 + (rzLines.length > 1 ? 8 : 0);
     lab(ix, iy, "Costureira:");
     T(prestador || "______________________", ix + 62, iy, 9.5, bld, INK);
     lab(rx, iy, "Volumes:");
@@ -1584,6 +1594,7 @@ export interface PedidoLojaItem { produto: string; cor: string; tamanho: string;
 export interface PedidoLojaPdf {
   numero: string;
   cliente: string;
+  razaoSocial?: string; // sai numa linha própria logo abaixo do nome fantasia
   cnpj?: string;
   representante?: string;
   formaPagamento?: string;
@@ -1665,6 +1676,7 @@ export async function gerarPdfPedidoLoja(
     y += 22;
   };
   info("CLIENTE", d.cliente || "—");
+  if (d.razaoSocial && d.razaoSocial.trim() && d.razaoSocial.trim().toLowerCase() !== (d.cliente || "").trim().toLowerCase()) info("RAZÃO SOCIAL", d.razaoSocial.trim());
   if (d.cnpj) info("CNPJ", d.cnpj);
   if (d.representante) info("REPRESENTANTE", d.representante);
   if (d.formaPagamento) info("FORMA DE PAGAMENTO", d.formaPagamento);
@@ -1777,7 +1789,7 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
   TR(`Gerado em ${geradoEm()}`, ix + iw, 80, 8, reg, hx("#8fa0b8"));
   let y = bh + 26;
   const info = (k: string, v: string, vc = INK) => { T(k, ix, y, 8.5, bld, MUTE); T(fit(v, bld, 10, iw - 144), ix + 140, y, 10, bld, vc); y += 20; };
-  info("CLIENTE", ped.razaoSocial && ped.razaoSocial.trim() ? ped.razaoSocial : ped.cliente);
+  { const ic = identCliente(ped); info("CLIENTE", ic.fantasia); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } }
   if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
   info("PEDIDO", ped.numero);
   T("DATAS", ix, y, 8.5, bld, MUTE);

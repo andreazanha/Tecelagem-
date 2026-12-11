@@ -1,6 +1,7 @@
 // LIBERAR PEDIDO (cadeado do PCP): escolhe QUEM está liberando e confirma com a senha dessa pessoa.
 // A regra é do servidor (/api/pedidos/:id/liberar): só quem tem a função pcp.liberar aparece e assina.
 import { useEffect, useState } from "react";
+import ClienteNome from "../components/ClienteNome";
 import { api, type CardProducao } from "../api";
 import { getUser } from "../auth";
 import { jaIdentificou } from "../acesso";
@@ -67,7 +68,7 @@ export function JanelaLiberar({ card, onFechar, onFeito }: { card: CardProducao;
           <span className="ds-pw-tt">Liberar pedido {num}</span>
           <button type="button" className="ds-pw-x" title="Fechar" disabled={salvando} onClick={onFechar}><IcX /></button>
         </div>
-        <div className="ds-pw-sub"><b>{card.cliente_nome || "—"}</b> · {card.pecas} peças</div>
+        <div className="ds-pw-sub"><b><ClienteNome c={card} /></b> · {card.pecas} peças</div>
         <div className="ds-pw-b">
           <div className="ds-field">
             <label htmlFor="libQuem">Usuário</label>

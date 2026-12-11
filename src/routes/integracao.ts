@@ -232,9 +232,36 @@ async function garantirConferenciaVenda(env: Env, lojaId: string): Promise<boole
 type ItemIn = { produto?: string; ref?: string; cor?: string; tamanho?: string; qtd?: number | string; preco?: number | string };
 type PedidoIn = {
   numero?: string | number; data?: string; data_entrega?: string; vendedor?: string;
-  cliente?: { nome?: string; cnpj?: string; cidade?: string; uf?: string } | string;
+  cliente?: { nome?: string; cnpj?: string; cidade?: string; uf?: string; codigo?: string | number; fantasia?: string } | string;
   itens?: ItemIn[];
 };
+
+// ── VÍNCULO PEDIDO → CLIENTE (só leitura no Syntech): a ponte manda o COD_CLI dos pedidos que já estão aqui sem código.
+// Só PREENCHE cliente_codigo vazio (e o CNPJ vazio); nunca mexe em valor, item, data, etapa ou nome. Serve pra achar a razão social no cadastro.
+integracao.get("/pedidos-sem-cliente-codigo", async (c) => {
+  if (!tokenPonteOk(c.env, c.req.header("X-Integracao-Token") || "")) return c.json({ error: "nao_autorizado" }, 401);
+  const { results } = await c.env.DB.prepare(
+    "SELECT DISTINCT numero_erp AS numero FROM pedidos WHERE COALESCE(cliente_codigo,'')='' AND COALESCE(erp_integracao,0)=1 AND COALESCE(numero_erp,'')<>'' ORDER BY numero_erp DESC LIMIT 400"
+  ).all<{ numero: string }>();
+  return c.json({ numeros: results.map((r) => r.numero) });
+});
+integracao.post("/pedidos-cliente-codigo", async (c) => {
+  if (!tokenPonteOk(c.env, c.req.header("X-Integracao-Token") || "")) return c.json({ error: "nao_autorizado" }, 401);
+  const b = await c.req.json<{ itens?: { numero?: string | number; cod_cli?: string | number; cnpj?: string }[] }>().catch(() => ({} as { itens?: { numero?: string | number; cod_cli?: string | number; cnpj?: string }[] }));
+  const itens = (Array.isArray(b.itens) ? b.itens : []).slice(0, 500);
+  const stmts: D1PreparedStatement[] = [];
+  for (const i of itens) {
+    const num = str(i.numero), cod = str(i.cod_cli);
+    if (!num || !cod) continue;
+    const doc = (str(i.cnpj) || "").replace(/\D/g, "");
+    stmts.push(c.env.DB.prepare(
+      "UPDATE pedidos SET cliente_codigo=?, cliente_cnpj=CASE WHEN COALESCE(cliente_cnpj,'')='' AND ?<>'' THEN ? ELSE cliente_cnpj END WHERE numero_erp=? AND COALESCE(erp_integracao,0)=1 AND COALESCE(cliente_codigo,'')=''"
+    ).bind(cod, doc, doc, num));
+  }
+  let n = 0;
+  for (let k = 0; k < stmts.length; k += 50) { const r = await c.env.DB.batch(stmts.slice(k, k + 50)); for (const x of r) n += x.meta?.changes ?? 0; }
+  return c.json({ ok: true, recebidos: itens.length, atualizados: n });
+});
 
 // ── PORTA DE ENTRADA: recebe um pedido do ERP (via ponte) ───────────────────────
 integracao.post("/pedido", async (c) => {
@@ -299,9 +326,9 @@ integracao.post("/pedido", async (c) => {
   const pedidoId = uid();
   const stmts = [
     c.env.DB.prepare(
-      `INSERT INTO pedidos (id, numero_erp, cliente_nome, vendedor, tipo, data_pedido, data_entrega, status, erp_integracao, created_at)
-       VALUES (?, ?, ?, ?, 'pedido', ?, ?, 'aguardando_aprovacao', 1, datetime('now'))`
-    ).bind(pedidoId, numero, clienteNome, str(b.vendedor), str(b.data), str(b.data_entrega)),
+      `INSERT INTO pedidos (id, numero_erp, cliente_nome, cliente_codigo, cliente_cnpj, vendedor, tipo, data_pedido, data_entrega, status, erp_integracao, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pedido', ?, ?, 'aguardando_aprovacao', 1, datetime('now'))`
+    ).bind(pedidoId, numero, clienteNome, str(cliente.codigo), (str(cliente.cnpj) || "").replace(/\D/g, "") || null, str(b.vendedor), str(b.data), str(b.data_entrega)),
   ];
   let nItens = 0;
   for (const it of itens) {

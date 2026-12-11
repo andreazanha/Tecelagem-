@@ -135,13 +135,17 @@ console.log("\n1) Só o vinculado entra");
   const { c, cliente, serv } = await mundo();
   c.db.exec("DELETE FROM costura_produto");
   let v = await c.ver();
-  ok(!v.servicos.length && v.pendencias.length === 4 && v.pendencias.every((p) => p.ref && p.nome && p.tamanhos.length && p.qtd), "sem vínculo: nada é acrescentado; pendência traz referência, nome e tamanho", [v.servicos, v.pendencias]);
+  ok(!v.pendencias.length && (await serv()) === PADRAO, "sem vínculo: vale a regra padrão pelo tipo da peça (capa/almofada R$ 5,00; peseira R$ 0,50)", [v.servicos, v.pendencias]);
+  c.db.exec("UPDATE pedido_itens SET produto='ENFEITE DIVERSO' WHERE ref='BE-P'");
+  v = await c.ver();
+  ok(v.pendencias.length === 1 && v.pendencias[0].ref === "BE-P" && /tipo da peça/.test(v.pendencias[0].motivo), "tipo da peça não identificado: pendência, nunca por suposição", v.pendencias);
+  c.db.exec("UPDATE pedido_itens SET produto='PESEIRA BETA' WHERE ref='BE-P'");
   c.db.exec("INSERT INTO costura_produto (ref,servico) VALUES ('AL-C','Costura Almofadas'),('AL-C','Etiqueta')");
-  ok((await serv()) === "Costura Almofadas:20x5 | Etiqueta:20x0.5", "o vínculo vale mesmo sendo de outro tipo de peça", await serv());
+  ok((await serv()) === "Costura Almofadas:45x5 | Etiqueta:45x0.5", "o vínculo é exceção: vale no produto vinculado e os demais seguem a regra padrão", await serv());
   c.db.exec("DELETE FROM costura_produto; INSERT INTO costura_produto (ref,servico) VALUES ('AL-P','Peseira Artelasse'),('AL-P','Etiqueta'),('BE-P','Etiqueta')");
   c.db.exec("UPDATE costura SET substitui='Etiqueta' WHERE nome='Peseira Artelasse'");
   cliente("ARTELASSE", "cA");
-  ok((await serv()) === "Etiqueta:15x0.5 | Peseira Artelasse:10x0.8", "peseira Artelassê: 0,80 sem somar os 0,50 na mesma peça", await serv());
+  ok((await serv()) === "Capas Artelasse:45x6 | Etiqueta:15x0.5 | Peseira Artelasse:10x0.8", "peseira Artelassê: 0,80 sem somar os 0,50 na mesma peça (capas pela regra padrão do cliente)", await serv());
   soArtelasse(c);
   cliente("ARTELASSE", "cA");
   ok((await serv()) === ART, "Artelassê: peseira a R$ 0,80 sem etiqueta", await serv());
@@ -160,7 +164,7 @@ console.log("\n2) Caso do C1002 (20 capas + 7 mantas de outro cliente)");
   c.db.exec("DELETE FROM pedido_itens; DELETE FROM costura_produto; INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,tamanho,qtd,parte,kit) VALUES ('a','P','CAPA GRID 50X50','CL5062-C','AVELÃ','50X50',10,'unico',0),('b','P','CAPA GRID 55X35','CL5062-CT','AVELÃ','55X35',10,'unico',0),('m','P','MANTA GRID','CL5062-P','AVELÃ','1.20X1.80',7,'unico',0)");
   await c.chamar("POST", "/costura/produtos", { refs: ["CL5062-C", "CL5062-CT"], servicos: [{ nome: "Costura Almofadas" }] });
   let v = await c.ver();
-  ok(v.totalValor === 100 && v.pendencias.map((p) => p.ref).join() === "CL5062-P", "capas R$ 100,00 e a manta pede vínculo", [v.totalValor, v.pendencias]);
+  ok(v.totalValor === 103.5 && !v.pendencias.length, "capas R$ 100,00 e a manta pela regra padrão (etiqueta R$ 0,50 × 7)", [v.totalValor, v.pendencias]);
   await c.chamar("POST", "/costura/produtos", { refs: ["CL5062-P"], servicos: [{ nome: "Etiqueta" }] });
   v = await c.ver();
   ok(v.totalValor === 103.5 && !v.pendencias.length, "com a etiqueta vinculada à manta: R$ 103,50", [v.totalValor, v.pendencias]);
@@ -179,7 +183,7 @@ console.log("\n3) Alterar o vínculo pelo cadastro");
   await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], servicos: [{ nome: "Costura Almofadas" }, { nome: "Acabamento" }] });
   ok((await serv()).includes("Acabamento:20x1"), "vários serviços no mesmo produto", await serv());
   await c.chamar("POST", "/costura/produtos", { refs: ["AL-C"], servicos: [] });
-  ok((await serv()).includes("Costura Almofadas:25x5.5"), "remover o vínculo tira o serviço", await serv());
+  ok((await serv()).includes("Costura Almofadas:45x5.5"), "remover o vínculo volta à regra padrão", await serv());
 }
 
 console.log("\n3b) Tela de configuração: filtros, acrescentar e remover");
@@ -199,7 +203,7 @@ console.log("\n3b) Tela de configuração: filtros, acrescentar e remover");
   l = await lista("filtro=com&busca=al-c");
   ok(l[0]?.servicos.length === 1 && l[0].servicos[0].nome === "Costura Almofadas", "remover só o escolhido", l);
   await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], modo: "remover", servicos: [] });
-  ok((await lista("filtro=com")).length === 0 && (await serv()) === "", "remover todos");
+  ok((await lista("filtro=com")).length === 0, "remover todos");
 }
 
 console.log("\n4) Sem serviço, dois principais, inativo e manual");
@@ -219,8 +223,8 @@ console.log("\n4) Sem serviço, dois principais, inativo e manual");
 {
   const { c, todos } = await mundo();
   c.db.exec("DELETE FROM costura_produto");
-  let r = await c.enviar("Ana", await todos());
-  ok(r.s === 409 && r.j.pendencias.length === 4 && /AL-C/.test(r.j.msg) && !c.roms().length, "sem configuração: bloqueado com a lista", r.j);
+  let r;
+  { const v0 = await c.ver(); ok(!v0.pendencias.length && v0.totalValor === 237.5, "sem configuração: regra padrão, sem bloqueio", [v0.pendencias, v0.totalValor]); }
   await c.chamar("POST", "/costura/produtos", { refs: ["AL-C", "BE-C"], servicos: [{ nome: "Costura Almofadas" }] });
   await c.chamar("POST", "/costura/produtos", { refs: ["AL-P", "BE-P"], modo: "isentar" });
   const lista = async (q) => (await c.chamar("GET", "/costura/produtos?" + q)).j;

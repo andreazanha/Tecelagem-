@@ -13,6 +13,7 @@ import { basePart, galgaDe, ehRep, ehConsolidada, numCompacto } from "./Quadro";
 import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, type Loc } from "./parcial-visao";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
   <svg width={s} height={s} viewBox="0 0 24 24" fill={o.fill ? "currentColor" : "none"} stroke={o.fill ? "none" : "currentColor"} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -125,7 +126,7 @@ export function PainelAprovacaoTecelagem({ cards, onLiberar, onPrioridade, onRec
   const divCount = (k: "todas" | Div) => naTela.filter((c) => k === "todas" || colDe(c) === k).length;
 
   const q = busca.trim().toLowerCase();
-  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || (c.cliente_nome || "").toLowerCase().includes(q) || (c.codigo_terceiro || "").toLowerCase().includes(q);
+  const matchBusca = (c: CardProducao) => !q || (c.numero_erp || "").toLowerCase().includes(q) || (c.codigo_pai || "").toLowerCase().includes(q) || casaCliente(c, q) || (c.codigo_terceiro || "").toLowerCase().includes(q);
   let linhas = daTab.filter(matchBusca);
   if (filtro === "ret") linhas = linhas.filter(retido);
   else if (filtro === "lib") linhas = linhas.filter((c) => !retido(c));
@@ -194,7 +195,7 @@ export function PainelAprovacaoTecelagem({ cards, onLiberar, onPrioridade, onRec
     const cell: Record<ColKey, ReactNode> = {
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl">{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
-      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={c.cliente_nome || ""}>{c.cliente_nome || "—"}{basePart(c.parte) === "parte-unica" && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
+      cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} />{basePart(c.parte) === "parte-unica" && !ehRep(c) && <span className="tnv-uni">ÚNICA</span>}</span></span></td>,
       parte: <td><span className="tnv-parte">{parteLabel(c)}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
@@ -370,7 +371,7 @@ function JanelaPedido({ card, podeLiberar, onLiberar, onClose, onRecarregar }: {
           {abas[aba] === "Dados Gerais" && (
             <div className="tnv-gf">
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span></div>
-              <div className="f"><span className="k">Cliente:</span><span className="v">{card.cliente_nome}</span></div>
+              <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
               <div className="f"><span className="k">Parte:</span><span className="v">{parteLabel(card)}</span></div>
               <div className="f"><span className="k">Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>
               <div className="f"><span className="k">Peças:</span><span className="v tnv-num">{pad2(card.pecas)}</span></div>
@@ -385,7 +386,7 @@ function JanelaPedido({ card, podeLiberar, onLiberar, onClose, onRecarregar }: {
           {abas[aba] === "Pedidos Reunidos" && (
             <div className="tnv-ptbl">
               <div className="ph" style={{ gridTemplateColumns: "120px 1fr" }}><span>Pedido</span><span>Cliente</span></div>
-              {reunidos.map((r, i) => <div key={r} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: "120px 1fr" }}><span className="pref tnv-num">{r}</span><span>{card.cliente_nome}</span></div>)}
+              {reunidos.map((r, i) => <div key={r} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: "120px 1fr" }}><span className="pref tnv-num">{r}</span><span><ClienteNome c={card} linha /></span></div>)}
             </div>
           )}
           {abas[aba] === "Produtos / Itens" && (

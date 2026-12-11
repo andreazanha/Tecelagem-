@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, type FunilCard, type FunilBoard, type FunilCardDetalhe, type FunilEtapa } from "../api";
+import ClienteNome from "../components/ClienteNome";
 import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
 
 
@@ -245,7 +246,7 @@ function CardMini({ c, arrastando, onAbrir, onPointerDown, onPointerMove, onPoin
     <div className={"fx-card " + cls} style={arrastando ? { opacity: 0.5 } : undefined}
       onClick={onAbrir}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
-      <div className="fx-nm">{c.nome}</div>
+      <div className="fx-nm"><ClienteNome c={{ cliente_nome: c.nome, cliente_fantasia: c.cliente_fantasia, cliente_razao: c.cliente_razao }} /></div>
       <div className="fx-sub">{[c.cidade, c.uf].filter(Boolean).join(" · ") || "—"}</div>
       <div className="fx-chips">
         {c.etapa === "negociacao" && c.valor_estimado != null && (
@@ -341,7 +342,7 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
               <button className="modal-x" onClick={onFechar}>✕</button>
             </span>
           </div>
-          <div className="modal-hd-title">{d?.nome || "Carregando…"}</div>
+          <div className="modal-hd-title">{d ? <ClienteNome c={{ cliente_nome: d.nome, cliente_fantasia: d.cliente_fantasia, cliente_razao: d.cliente_razao }} /> : "Carregando…"}</div>
           <div className="modal-hd-sub">{d ? ([d.cidade, d.uf].filter(Boolean).join(" · ") || "—") : ""}{d?.responsavel ? ` · 🧑 ${d.responsavel}` : ""}</div>
         </div>
         {!d ? <div className="modal-bd"><div className="pad muted">Carregando…</div></div> : (

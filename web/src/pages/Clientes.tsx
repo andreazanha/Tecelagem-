@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
 import { api, type ClienteCrm, type ClienteFicha as TFicha } from "../api";
-import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
+import ClienteNome from "../components/ClienteNome";import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
 
 
 const brl = (n?: number) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
@@ -163,7 +163,7 @@ export function Clientes() {
     if (!q) return [] as ClienteCrm[];
     const dig = q.replace(/\D/g, "");
     return lista.filter((c) =>
-      semAcento(c.nome).includes(q) || semAcento(c.cidade || "").includes(q) || semAcento(c.representante || "").includes(q) ||
+      semAcento(c.nome).includes(q) || semAcento(c.fantasia || "").includes(q) || semAcento(c.razao_social || "").includes(q) || semAcento(String(c.codigo_erp || "")).includes(q) || semAcento(c.cidade || "").includes(q) || semAcento(c.representante || "").includes(q) ||
       (dig.length >= 3 && ((c.whatsapp || "").replace(/\D/g, "").includes(dig) || (c.cnpj || "").replace(/\D/g, "").includes(dig)))
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -204,7 +204,7 @@ export function Clientes() {
         <td style={{ textAlign: "center", width: 34 }} onClick={(e) => e.stopPropagation()}>
           <input type="checkbox" checked={selCli.has(c.id)} onChange={() => toggleSel(c.id)} title="Selecionar (campanha / atribuir vendedor)" />
         </td>
-        <td><div className="cli-nm">{c.nome}{(c.origem === "syntech" || (c.codigo_erp && String(c.codigo_erp).trim())) ? <span title="Está no Syntech (sincronizado pela ponte)" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: "#0e7490", background: "#cffafe", borderRadius: 6, padding: "1px 6px", whiteSpace: "nowrap" }}>🔗 Syntech</span> : null}{c.prospectado_em ? <span title={`Prospectado em ${dataBr(c.prospectado_em)}`} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: "#7c3aed", background: "#f3e8ff", borderRadius: 6, padding: "1px 6px", whiteSpace: "nowrap" }}>🎯 {dataBr(c.prospectado_em)}</span> : null}</div><div className="muted2">{[c.cidade, c.uf].filter(Boolean).join(" · ") || "—"}</div></td>
+        <td><div className="cli-nm"><ClienteNome c={{ cliente_nome: c.nome, cliente_fantasia: c.fantasia, cliente_razao: c.razao_social }} />{(c.origem === "syntech" || (c.codigo_erp && String(c.codigo_erp).trim())) ? <span title="Está no Syntech (sincronizado pela ponte)" style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: "#0e7490", background: "#cffafe", borderRadius: 6, padding: "1px 6px", whiteSpace: "nowrap" }}>🔗 Syntech</span> : null}{c.prospectado_em ? <span title={`Prospectado em ${dataBr(c.prospectado_em)}`} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 700, color: "#7c3aed", background: "#f3e8ff", borderRadius: 6, padding: "1px 6px", whiteSpace: "nowrap" }}>🎯 {dataBr(c.prospectado_em)}</span> : null}</div><div className="muted2">{[c.cidade, c.uf].filter(Boolean).join(" · ") || "—"}</div></td>
         <td>{c.representante ? <span className="rep-cli">🧑‍💼 {c.representante}</span> : <span className="muted2">—</span>}</td>
         <td>{c.vendedor_interno_nome ? <span className="rep-cli" style={{ background: "#eef2ff", color: "#3730a3" }}>👤 {c.vendedor_interno_nome}</span> : <span className="muted2">—</span>}</td>
         <td>{c.whatsapp ? (
@@ -251,7 +251,7 @@ export function Clientes() {
       <div className="page-head">
         <div><h1>Clientes</h1><div className="breadcrumb">Comercial › Clientes</div></div>
         <div className="row-gap" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-          <input className="busca-ped" placeholder="🔎 Buscar nome, cidade, WhatsApp, CNPJ…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: "1 1 240px", minWidth: 0 }} />
+          <input className="busca-ped" placeholder="🔎 Buscar fantasia, razão social, cidade, WhatsApp, CNPJ, código…" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ flex: "1 1 240px", minWidth: 0 }} />
           <button className="btn btn-soft" onClick={() => setImportar(true)}>📥 Importar planilha</button>
           <button className="btn btn-soft" disabled={checandoCnpj} onClick={checarCnpjs} title="Consulta a Receita: marca CNPJ inativo/baixado e preenche cidade/UF/razão que estiverem em branco. Roda um lote agora; o resto vai sozinho aos poucos.">{checandoCnpj ? "🔎 Checando…" : "🔎 Checar CNPJs"}</button>
           <button className="btn btn-soft" disabled={checandoCnpj} onClick={restaurarReps} title="Corrige os representantes que ficaram com o nome comprido do ERP (importação), voltando pro nome curto do vendedor dos pedidos.">🧑‍💼 Restaurar representantes</button>
@@ -526,7 +526,7 @@ export function ClienteFicha() {
           <div className="frow"><span className="k">E-mail</span> {f.email || "—"}</div>
           <div className="frow"><span className="k">Cidade</span> {[f.cidade, f.uf].filter(Boolean).join(" · ") || "—"}</div>
           <div className="frow"><span className="k">CNPJ</span> {f.cnpj || "—"}</div>
-          {f.razao_social && <div className="frow"><span className="k">Razão social</span> {f.razao_social}</div>}
+          {(f.fantasia || f.razao_social) && <div className="frow"><span className="k">Nome fantasia</span> {f.fantasia || "—"}</div>}{f.razao_social && <div className="frow"><span className="k">Razão social</span> {f.razao_social}</div>}
           {f.cnpj && <div className="frow"><span className="k">Situação CNPJ</span> {f.cnpj_situacao
             ? <span style={{ fontWeight: 700, color: f.cnpj_situacao.toUpperCase().includes("ATIVA") ? "#059669" : "#dc2626" }}>{f.cnpj_situacao.toUpperCase().includes("ATIVA") ? "✅ " : "⚠️ "}{f.cnpj_situacao}</span>
             : <span className="muted2">— (na fila pra checar)</span>}</div>}

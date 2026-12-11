@@ -45,6 +45,7 @@ import { baixaProntaEntrega, estornarProntaEntrega, localizacaoProducao, cadastr
 import { consumoDoPedido, baixarPorPedido, estornarPedido } from "../estoque-baixa";
 import { ehClienteInterno } from "./funil";
 import { limparVendedor } from "./comercial";
+import { comIdentCliente } from "../cliente-razao";
 
 export const pedidos = new Hono<{ Bindings: Env }>();
 
@@ -59,6 +60,10 @@ function br(iso?: string | null): string {
 // acha o cliente pelo pedido do catálogo de mesmo número e, por fim, pelo nome exato (que é único no cadastro).
 async function clienteDoPedido(env: Env, ped: Record<string, string>): Promise<string | null> {
   if (ped.cliente_id) return ped.cliente_id;
+  // Identificador confiável primeiro: código do cliente no Syntech, depois CNPJ (nunca por semelhança de nome).
+  if (ped.cliente_codigo) { const r = await env.DB.prepare("SELECT id FROM clientes WHERE codigo_erp = ? LIMIT 2").bind(String(ped.cliente_codigo)).all<{ id: string }>(); if (r.results.length === 1) return r.results[0].id; }
+  const doc = String(ped.cliente_cnpj || "").replace(/\D/g, "");
+  if (doc.length >= 11) { const r = await env.DB.prepare("SELECT id FROM clientes WHERE REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'-',''),'/','') = ? LIMIT 2").bind(doc).all<{ id: string }>(); if (r.results.length === 1) return r.results[0].id; }
   const nome = String(ped.cliente_nome || "").trim();
   if (!nome) return null;
   const loja = ped.numero_erp ? await env.DB.prepare(
@@ -1320,6 +1325,7 @@ pedidos.post("/:id/romaneio-tassel", async (c) => {
     emissao: br(ped.data_pedido),
     entrega: br(ped.data_entrega),
   };
+  await comIdentCliente(c.env, info, ped as never);
   const bytes = await gerarRomaneioTassel(info, prestador, rom);
   await c.env.BUCKET.put(`pedidos/${id}/romaneio-tassel.pdf`, bytes, {
     httpMetadata: { contentType: "application/pdf" },
@@ -1366,11 +1372,11 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
   const clienteId = await clienteDoPedido(c.env, ped);
   const cli = clienteId
     ? await c.env.DB.prepare(
-        "SELECT razao_social, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
+        "SELECT razao_social, fantasia, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
       )
         .bind(clienteId)
         .first<{
-          razao_social: string | null;
+          razao_social: string | null; fantasia: string | null;
           cnpj: string | null;
           cep: string | null;
           cidade: string | null;
@@ -1392,6 +1398,7 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
     entrega: br(ped.data_entrega),
     observacao: ped.observacao || "",
     razaoSocial: cli?.razao_social || "",
+    fantasia: cli?.fantasia || "",
     cnpj: cli?.cnpj || ped.cliente_cnpj || "",
     telefone: cli?.telefone || ped.cliente_fone || "",
     endereco: enderecoLinha(cli),
@@ -1572,11 +1579,11 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   const clienteId = await clienteDoPedido(c.env, ped);
   const cli = clienteId
     ? await c.env.DB.prepare(
-        "SELECT razao_social, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
+        "SELECT razao_social, fantasia, cnpj, cep, cidade, uf, endereco, numero, complemento, bairro, telefone FROM clientes WHERE id = ?"
       )
         .bind(clienteId)
         .first<{
-          razao_social: string | null; cnpj: string | null; cep: string | null; cidade: string | null; uf: string | null;
+          razao_social: string | null; fantasia: string | null; cnpj: string | null; cep: string | null; cidade: string | null; uf: string | null;
           endereco: string | null; numero: string | null; complemento: string | null; bairro: string | null; telefone: string | null;
         }>()
     : null;
@@ -1589,6 +1596,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     entrega: br(ped.data_entrega),
     observacao: ped.observacao || "",
     razaoSocial: cli?.razao_social || "",
+    fantasia: cli?.fantasia || "",
     cnpj: cli?.cnpj || ped.cliente_cnpj || "",
     telefone: cli?.telefone || ped.cliente_fone || "",
     endereco: enderecoLinha(cli),
@@ -1664,6 +1672,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
     for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
     const cores = await coresParaPdf(c.env, coresUsadas(sub));
     const info: PedidoInfo = { cliente, representante: ped.vendedor || "—", numero, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
+    await comIdentCliente(c.env, info, { cliente_nome: cliente, ...(cliente === ped.cliente_nome ? { cliente_id: ped.cliente_id, cliente_codigo: ped.cliente_codigo, cliente_cnpj: ped.cliente_cnpj } : {}) });
     const out: Uint8Array[] = [];
     for (const job of jobs) {
       const codigo = codigoParte(numero, TIPOS_PDF[job.tipo]?.suf ?? "");
@@ -1706,6 +1715,7 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   if (!kitItens.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
   const info: PedidoInfo = { cliente: ped.cliente_nome, representante: ped.vendedor || "—", numero: baseNum, emissao: br(ped.data_pedido), entrega: br(ped.data_entrega), observacao: ped.observacao || "" };
+  await comIdentCliente(c.env, info, ped as never);
   // ROMANEIO DE SEPARAÇÃO: cada kit com as peças que saem do estoque (receita do Syntech), uma linha por peça.
   const grupos: SepGrupo[] = [];
   for (const it of kitItens) {
@@ -1843,6 +1853,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     entrega: br(ped.data_entrega),
     observacao: ped.observacao || "",
   };
+  await comIdentCliente(c.env, info, ped as never);
   // documento ÚNICO: agrupa TODOS os itens juntos (sem Parte 1/2).
   const blocos = agrupar(itens, modelos);
   const cores = await coresParaPdf(c.env, coresUsadas(itens));

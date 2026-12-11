@@ -44,7 +44,7 @@ export interface PedidoItem {
 export interface Pedido {
   id: string;
   numero_erp?: string | null;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   vendedor?: string | null;
   codigo_terceiro?: string | null;
   codigo_pai?: string | null;
@@ -63,7 +63,7 @@ export interface Pedido {
 
 export interface NovoPedidoBody {
   numero_erp?: string;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   cliente_cnpj?: string;
   cliente_cidade?: string;
   cliente_uf?: string;
@@ -315,6 +315,7 @@ export interface ClienteCrm {
   loja_regiao?: string | null;     // 'sul' | 'norte' — região de preço na loja B2B
   origem?: string | null;          // 'syntech' = veio da ponte; 'loja' = cadastro online
   codigo_erp?: string | null;      // código do cliente no Syntech (preenchido pela ponte)
+  fantasia?: string | null;        // nome fantasia (do Syntech); a razão social vem em razao_social
   created_at?: string | null;
   ultimo_faturamento?: string | null;
   razao_social?: string | null;
@@ -329,7 +330,7 @@ export interface ClienteCrm {
   ticket?: number;
 }
 export interface CrmNotificacao {
-  id: string; pedido_id: string | null; cliente_id: string | null; numero_erp: string | null; cliente_nome: string | null;
+  id: string; pedido_id: string | null; cliente_id: string | null; numero_erp: string | null; cliente_nome: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   representante: string | null; valor_total: number | null; pecas: number | null;
   recebido_em: string | null; criado_em: string; visto_em?: string | null;
 }
@@ -353,6 +354,7 @@ export type FunilEtapa =
 export interface FunilCardBase { conversa_id?: string | null }
 export interface FunilCard extends FunilCardBase {
   id: string;
+  cliente_fantasia?: string | null; cliente_razao?: string | null;
   cliente_id: string | null;
   nome: string;
   cidade: string | null;
@@ -377,7 +379,7 @@ export interface FunilCard extends FunilCardBase {
 // ── Robô de atendimento (WhatsApp) ───────────────────────────────────────────
 export interface AtendColuna { id: string; label: string; cor: string; custom?: boolean }
 export interface AtendConversa {
-  id: string; telefone: string; nome: string | null; estado: string; coluna: string;
+  id: string; telefone: string; nome: string | null; razao_social?: string | null; estado: string; coluna: string;
   setor: string | null; cnpj: string | null; cidade: string | null; uf: string | null;
   lojista: number | null; cliente_id?: string | null; responsavel: string | null; atualizado_em: string; ultima_in_em?: string | null; ultima_out_em?: string | null; encerrado_em?: string | null; coluna_manual?: string | null; ultima_msg: string | null;
   tipo: string | null; representante: string | null; origem: string | null; contato_nome: string | null; autorizado: number | null; interessado: number | null;
@@ -421,7 +423,7 @@ export interface CardProducao {
   pausa_seg?: number; // segundos já acumulados em pausas anteriores
   pausa_motivo?: string | null; // motivo da pausa em curso (vem do histórico aberto) — mostra na linha
   numero_erp?: string | null;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   codigo_terceiro?: string | null;
   codigo_pai?: string | null;
   data_pedido?: string | null;
@@ -480,7 +482,7 @@ export interface CardExpedicao {
   entrou_em: string;
   numero_erp: string | null;
   codigo_pai: string | null;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   data_pedido: string | null;
   data_entrega: string | null;
   observacao: string | null;
@@ -503,7 +505,7 @@ export interface PedidoTimeline {
   pedido_id: string;
   numero_erp: string | null;
   codigo_pai: string | null;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   data_pedido: string | null;
   data_entrega: string | null;
   created_at: string;
@@ -598,7 +600,7 @@ export interface ChatParResumo {
 export interface RomaneioPedido {
   pedido_id: string;
   numero: string;
-  cliente_nome: string;
+  cliente_nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   data_pedido: string | null;
   data_entrega: string | null;
   reposicao: boolean;
@@ -898,7 +900,7 @@ export interface RelProdEvento {
   id: number; em: string; pedido_id: string; parte: string; setor: string; status: string;
   operador: string | null; agente: string | null; agente_setor: string | null;
   duracao_seg: number | null; suspeito: number; fora_setor: number;
-  numero_erp: string | null; codigo_pai: string | null; cliente_nome: string | null;
+  numero_erp: string | null; codigo_pai: string | null; cliente_nome: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
 }
 export interface RelProducaoDetalhado {
   resumo: { total: number; suspeitos: number; fora: number; pessoas: number } | null;
@@ -937,6 +939,7 @@ export interface ErpPendenteDetalhe {
   itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit?: number; valor_unit?: number; fora_de_linha?: boolean; saldo_livre?: number }[];
 }
 export interface LojaPedido {
+  cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   id: string; cliente_nome: string | null; cliente_cnpj: string | null;
   valor_total: number | null; data_pedido: string | null; created_at: string | null;
   erp_sync_status: string; erp_liberado: number; erp_numero: number | null; erp_sync_erro: string | null;

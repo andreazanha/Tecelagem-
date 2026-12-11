@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CardExpedicao, Volume } from "../api";
 import { opCodigo, parseVolumes, totalPeso } from "../expedicaoUtil";
+import ClienteNome from "./ClienteNome";
 
 const VAZIO: Volume = { tipo: "Caixa", altura: "", largura: "", comprimento: "", peso: "" };
 
@@ -49,7 +50,7 @@ export function MedidasModal({
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
         </div>
-        <div className="ds-pw-sub">{card.cliente_nome} · o Fiscal visualiza este formulário para cotar o frete e emitir a NF.</div>
+        <div className="ds-pw-sub"><ClienteNome c={card} linha /> · o Fiscal visualiza este formulário para cotar o frete e emitir a NF.</div>
 
         <div className="ds-pw-b">
           <table className="ds-rt">
