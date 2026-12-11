@@ -211,7 +211,9 @@ app.use("/api/*", async (c, next) => {
   try {
     const p = new URL(c.req.url).pathname;
     if (c.req.method !== "GET" && c.req.method !== "POST") return;
-    if (p.startsWith("/api/integracao") || p.startsWith("/api/placar") || p.startsWith("/api/health")) return;
+    // /api/integracao é da ponte e da loja pública (não enriquece), exceto estas telas internas que mostram cliente:
+    const telaInterna = /^\/api\/integracao\/(loja-pedidos|reservas-protegidas|pcp-notificacoes|producao-necessidade|estoque-baixa-lista|reposicao-lancamentos|pendentes)(\/|$)/.test(p) && !c.req.header("X-Integracao-Token");
+    if ((p.startsWith("/api/integracao") && !telaInterna) || p.startsWith("/api/placar") || p.startsWith("/api/health")) return;
     const res = c.res;
     if (!res || res.status !== 200 || !(res.headers.get("content-type") || "").includes("application/json")) return;
     const len = Number(res.headers.get("content-length") || 0);
