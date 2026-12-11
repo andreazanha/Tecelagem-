@@ -13,7 +13,13 @@ type Mapas = { em: number; porNome: Map<string, CliRef | null>; porCod: Map<stri
 let cache: Mapas | null = null;
 
 type Linha = { id: string; nome: string | null; razao_social: string | null; fantasia: string | null; codigo_erp: string | null; cnpj: string | null };
-const ref = (c: Linha): CliRef => ({ fantasia: t(c.fantasia), razao: t(c.razao_social), cod: t(c.codigo_erp), doc: soDig(c.cnpj) });
+/** Fantasia do Syntech às vezes vem como "0", "-" ou "." (campo vazio de fato): isso não é nome, não vai pra tela. */
+export function fantasiaValida(v: unknown): string {
+  const s = String(v ?? "").trim();
+  if (s.length < 2 || /^[\s\-\u2013\u2014_.*\/\\0]+$/.test(s) || /^(n\/?a|null|undefined|nao tem|n\u00e3o tem|sem fantasia|nenhum|x+)$/i.test(s)) return "";
+  return s;
+}
+const ref = (c: Linha): CliRef => ({ fantasia: fantasiaValida(c.fantasia), razao: t(c.razao_social), cod: t(c.codigo_erp), doc: soDig(c.cnpj) });
 
 /** Mapas de busca (cache curto de 60 s por instância). */
 export async function mapasCliente(env: Env) {
