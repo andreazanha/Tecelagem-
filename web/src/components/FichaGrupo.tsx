@@ -138,6 +138,10 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
                   <option value={0}>— sem coleção —</option>{cols.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                   {col != null && !cols.some((c) => c.id === col) && <option value={col}>(coleção desativada)</option>}
                 </select></td></tr>
+              <tr><td>Tarja</td><td>
+                <input key={k0 + (cfg?.tarja || "")} defaultValue={cfg?.tarja || ""} maxLength={24} placeholder="Ex.: Novidade (vazio = sem tarja)" aria-label="Tarja neste grupo" disabled={gravando} style={{ ...sel, minWidth: 240 }}
+                  onBlur={async (e) => { const t = e.target.value.trim(); if (t === (cfg?.tarja || "")) return; setGravando(true); try { const r = await api.visibilidadeGrupoTarja(grupo, chaves, t || null); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); } catch (er) { await dialog.erro("Não consegui salvar.", (er as Error).message); } setGravando(false); v.carregar(); }} />
+                <span className="gc-mut"> texto sobre a foto do produto no catálogo, igual ao selo “Últimas unidades”; vale só para {NOME_GRUPO[grupo]}</span></td></tr>
               <tr><td>Publicação</td><td>
                 {pend ? <span className="gc-mut">Código fora do padrão: o catálogo o ignora. Corrija ou desative no Syntech.</span> : (<>
                   <b>{status}</b>{" "}

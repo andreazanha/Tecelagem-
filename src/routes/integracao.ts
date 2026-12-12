@@ -36,6 +36,7 @@ import { codigosEscondidos, pessoaDe, regraNovaLigada, type Visao, type Pessoa }
 import { travaForaDeLinha } from "../producao-especial";
 import { refsSoEstoque, refsForaDeLinha, saldoForaDeLinha, refsUltimasUnidades } from "../catalogo-regras";
 import { carregarSituacao, nomesCategorias, chaveModelo } from "../catalogo-regras";
+import { grupoDoCodigo as grupoDoCodigoTarja } from "../catalogo-grupos";
 import { classe } from "../identificacao";
 import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
@@ -3690,6 +3691,21 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       }
     }
   } catch { /* selo: nunca derruba o catálogo */ }
+
+  // TARJA PERSONALIZADA (texto escolhido na Gestão, por modelo e por grupo): vai sobre a foto, igual ao selo acima.
+  try {
+    if (!gestao) {
+      const rt = (await env.DB.prepare("SELECT grupo, modelo, tarja FROM catalogo_modelo_grupo WHERE tarja IS NOT NULL AND tarja <> ''").all<{ grupo: string; modelo: string; tarja: string }>()).results || [];
+      if (rt.length) {
+        const mapa = new Map(rt.map((r) => [String(r.grupo) + ":" + String(r.modelo).toLowerCase(), r.tarja]));
+        for (const p of produtos as unknown as { id?: string; _edicao_limitada?: boolean; tarja?: string }[]) {
+          const id = String(p.id || ""); if (!id) continue;
+          const t = mapa.get((p._edicao_limitada ? "ed" : grupoDoCodigoTarja(id)) + ":" + modeloDoRef(id).toLowerCase());
+          if (t) p.tarja = t;
+        }
+      }
+    }
+  } catch { /* tarja: nunca derruba o catálogo */ }
 
   // COLEÇÃO (Clássicos / Outlet): só muda a seção onde o produto aparece. Sem marca = coleção atual.
   try {

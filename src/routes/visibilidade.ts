@@ -172,7 +172,7 @@ visibilidade.get("/", async (c) => {
   const lista = async (t: string) => ((await c.env.DB.prepare("SELECT id, nome, ordem, ativa" + (t === "catalogo_colecao" ? ", descricao, imagem, estado, publica_em" : "") + " FROM " + t + " ORDER BY ordem, nome").all<{ id: number; nome: string; ordem: number; ativa: number }>().catch(() => ({ results: [] as { id: number; nome: string; ordem: number; ativa: number }[] }))).results || []);
   let ponte: unknown = null;
   try { const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='ponte_produtos_conferencia'").first<{ valor: string | null }>(); ponte = r?.valor ? JSON.parse(r.valor) : null; } catch { ponte = null; }
-  const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }[] }))).results || []);
+  const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id, tarja FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null; tarja: string | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null; tarja: string | null }[] }))).results || []);
   // clientes donos de modelos exclusivos (o grupo CL junta as variantes da mesma família só quando o dono é o mesmo)
   const donos = (await c.env.DB.prepare("SELECT r.modelo, r.cliente_id AS id, COALESCE(cl.nome,'(cliente removido)') AS nome FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id=r.cliente_id").all<{ modelo: string; id: string; nome: string }>().catch(() => ({ results: [] as { modelo: string; id: string; nome: string }[] }))).results || [];
   const cats = await lista("catalogo_categoria");
@@ -591,6 +591,31 @@ visibilidade.post("/grupo-cfg", async (c) => {
   }
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, n: modelos.length });
+});
+
+// TARJA PERSONALIZADA: texto livre que aparece sobre a foto do produto no catálogo (igual ao selo "Últimas unidades"). Por modelo e por grupo.
+// Vazio/null = sem tarja. Só organiza o catálogo; não altera produto, preço, estoque nem o Syntech.
+visibilidade.post("/grupo-tarja", async (c) => {
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ grupo?: string; modelos?: string[]; tarja?: string | null }>().catch(() => ({} as { grupo?: string; modelos?: string[]; tarja?: string | null }));
+  const grupo = String(b.grupo || "");
+  if (!(GRUPOS as readonly string[]).includes(grupo)) return c.json({ error: "grupo_invalido", msg: "Grupo inválido." }, 400);
+  const modelos = [...new Set((Array.isArray(b.modelos) ? b.modelos : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))].slice(0, 500);
+  if (!modelos.length) return c.json({ error: "sem_modelos", msg: "Escolha pelo menos um modelo." }, 400);
+  let tarja = b.tarja == null ? "" : String(b.tarja).replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 24);
+  if (tarja) tarja = tarja.charAt(0).toUpperCase() + tarja.slice(1);
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "");
+  const stmts: D1PreparedStatement[] = [];
+  for (const m of modelos) {
+    const antes = await c.env.DB.prepare("SELECT tarja FROM catalogo_modelo_grupo WHERE grupo=? AND modelo=?").bind(grupo, m).first<{ tarja: string | null }>().catch(() => null);
+    if ((antes?.tarja || "") === tarja) continue;
+    await registrarHistorico(c.env, g.u, "comercial", grupo + " · " + m, "Tarja personalizada", antes?.tarja || "sem tarja", tarja || "sem tarja");
+    // linha nova herda categoria/coleção do cadastro antigo (para não apagar o que já valia)
+    const legado = await c.env.DB.prepare("SELECT categoria_id, colecao_id FROM catalogo_modelo WHERE modelo=?").bind(m).first<{ categoria_id: number | null; colecao_id: number | null }>().catch(() => null);
+    stmts.push(c.env.DB.prepare("INSERT INTO catalogo_modelo_grupo (grupo, modelo, categoria_id, colecao_id, tarja, atualizado_em, atualizado_por) VALUES (?,?,?,?,?,datetime('now'),?) ON CONFLICT(grupo, modelo) DO UPDATE SET tarja=excluded.tarja, atualizado_em=datetime('now'), atualizado_por=excluded.atualizado_por").bind(grupo, m, grupo === "normal" ? legado?.categoria_id ?? null : null, grupo === "normal" ? legado?.colecao_id ?? null : null, tarja || null, quem));
+  }
+  if (stmts.length) await c.env.DB.batch(stmts);
+  return c.json({ ok: true, n: stmts.length });
 });
 
 // Define a visibilidade de um modelo. 'publico' = remove a marcação (volta a aparecer).
