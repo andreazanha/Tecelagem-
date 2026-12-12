@@ -39,16 +39,17 @@
       return cs.length>0 && !cs.some(function(c){ return corComEstoque(p,c.id_cor); });
     }
     function disponiveis(){ return PRODUTOS.filter(function(p){ return !esgotado(p); }); }
-    function produtosDa(k){
+    function produtosDa(k, semFiltroEstoque){
       var s=SECOES.filter(function(x){return x.key===k;})[0], pg=pagina(k), inc=pg.incluir||[];
-      var l=disponiveis().filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; var so=(VT.so||{})[p.id]; if(so) return so===k; if(s && s.test(p)) return true; return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
+      var l=(semFiltroEstoque?PRODUTOS:disponiveis()).filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; var so=(VT.so||{})[p.id]; if(so) return so===k; if(s && s.test(p)) return true; return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
       l.sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),"pt"); });
       if(pg.manual&&pg.ordem&&pg.ordem.length){ var o=pg.ordem; l.sort(function(a,b){ var i=o.indexOf(String(a.id)), j=o.indexOf(String(b.id)); return (i<0?9999:i)-(j<0?9999:j); }); }
       return l;
     }
     function categorias(){
       var ordem=(VT.categorias||[]).map(function(c){return c.key;}); SECOES.forEach(function(s){ if(ordem.indexOf(s.key)<0) ordem.push(s.key); });
-      return ordem.filter(function(k){ return pagina(k).visivel!==false && produtosDa(k).length; });
+      return ordem.filter(function(k){ return pagina(k).visivel!==false && produtosDa(k, EST_AGUARDA).length; });
+      /* enquanto o estoque carrega, o MENU conta todos os produtos (kits/ED só somem das páginas): assim o menu não vai aparecendo aos poucos */
     }
     function rotuloProduto(p){
       if(p._kit) return p._edicao_limitada?"Edição Limitada · Kit":"Kit pronta entrega";
