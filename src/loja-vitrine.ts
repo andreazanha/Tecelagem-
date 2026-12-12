@@ -39,7 +39,11 @@ function categoriaSyntech(p: ProdDoc): string {
 export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string): Promise<{ categorias: CategoriaInfo[]; produtos: ProdutoVitrine[] }> {
   const el = doc.edicao_limitada as { produtos?: ProdDoc[] } | undefined;
   const lista = [...((doc.produtos as ProdDoc[]) || []), ...((el?.produtos || []).map((p) => ({ ...p, _edicao_limitada: true })))];
-  const extras = (await env.DB.prepare("SELECT id, nome FROM catalogo_categoria WHERE ativa=1 ORDER BY ordem, nome").all<{ id: number; nome: string }>()).results || [];
+  const todasCat = (await env.DB.prepare("SELECT id, nome, ativa FROM catalogo_categoria ORDER BY ordem, nome").all<{ id: number; nome: string; ativa: number }>()).results || [];
+  /* categoria criada INATIVA que é a ligação com uma do Syntech (mesmo nome) continua valendo como a do Syntech; as outras inativas são ignoradas */
+  const nomesSyntech = new Set(CATEGORIAS_SYNTECH.map(([, n]) => chaveNomeCategoria(n)));
+  const extras = todasCat.filter((c) => c.ativa === 1 || nomesSyntech.has(chaveNomeCategoria(c.nome)));
+  const inativaSemSyntech = new Set(todasCat.filter((c) => c.ativa !== 1 && !nomesSyntech.has(chaveNomeCategoria(c.nome))).map((c) => c.id));
   const doModelo = new Map<string, number>();
   for (const r of (await env.DB.prepare("SELECT modelo, categoria_id FROM catalogo_modelo WHERE categoria_id IS NOT NULL").all<{ modelo: string; categoria_id: number }>()).results || []) doModelo.set(String(r.modelo), r.categoria_id);
   const porGrupo = new Map<string, number | null>();
@@ -62,7 +66,8 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
     const cats = [categoriaSyntech(p)];
     const modelo = modeloDe(id);
     const doGrupo = porGrupo.get(chaveGrupo(p._edicao_limitada ? "ed" : grupoDoCodigo(id), modelo));
-    const extra = doGrupo !== undefined ? doGrupo ?? undefined : doModelo.get(modelo);
+    let extra = doGrupo !== undefined ? doGrupo ?? undefined : doModelo.get(modelo);
+    if (extra && inativaSemSyntech.has(extra)) extra = undefined; /* categoria inativa: o modelo fica na categoria do Syntech (não some) */
     if (extra) { const k = apelido.get(extra) || "c" + extra; if (!cats.includes(k)) cats.push(k); }
     produtos.push({ id, nome: String(p.nome || id), foto: String(p.foto || ""), categorias: cats });
   }
