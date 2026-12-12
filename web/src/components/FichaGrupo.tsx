@@ -2,11 +2,12 @@
 // Fotos e vídeos · personalização comercial (categoria, coleção, descrição, publicação) · quem vê · produtos e tamanhos.
 // Cada grupo é independente: aqui só entram os anúncios e os códigos DESTE grupo (o KT não mexe no Normal do mesmo nome).
 // Nada daqui altera código, preço, estoque ou o Syntech (o que vem de lá aparece marcado e somente leitura).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type LojaImagemProduto, type VisItem } from "../api";
 import { dialog } from "../ds/dialog";
 import { Syn } from "../ds/Syn";
+import { OpcoesCategoria, categoriaEscolhida } from "./CategoriaSelect";
 import { ROTULO_VIS, rotuloGrupo, type GrupoModelo, type Vis } from "./ModelosAgrupados";
 import { codigosDoModelo, ehAguardando, ehPendente } from "./ModeloLista";
 import { DescricaoModelo, modeloDoProd, type useFotosLoja } from "./ModeloCampos";
@@ -20,21 +21,28 @@ import type { VisCtx } from "./useVisibilidade";
 const sel = { height: 30, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 8px", font: "inherit", fontSize: 13.5, background: "#fff" } as const;
 export type LinhaGrupo = GrupoModelo & { chaves?: string[]; cliente?: string };
 
-export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
-  grupo: GrupoOuNenhum; g: LinhaGrupo; v: VisCtx; v3: V3; fotos: ReturnType<typeof useFotosLoja>; onFechar: () => void;
+export type NavegacaoFicha = { pos: number; total: number; anterior: (() => void) | null; proximo: (() => void) | null };
+export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao }: {
+  grupo: GrupoOuNenhum; g: LinhaGrupo; v: VisCtx; v3: V3; fotos: ReturnType<typeof useFotosLoja>; onFechar: () => void; navegacao?: NavegacaoFicha | null;
 }) {
   const nav = useNavigate();
   const [sujo, setSujo] = useState(false); // galeria com mudanças ainda não publicadas
   const [gravando, setGravando] = useState(false);
+  const acoesGaleria = useRef<{ publicar: () => Promise<boolean> } | null>(null);
   const [versaoGaleria, setVersaoGaleria] = useState(0); // remonta a galeria depois de copiar fotos de outro grupo
   const chaves = g.chaves || [g.modelo];
   const k0 = chaves[0];
   const pend = ehPendente(g), aguarda = ehAguardando(g);
   const refs = refsDosItens(g.itens);
-  const fechar = async () => {
-    if (sujo && !(await dialog.confirmar({ titulo: "Descartar o que não foi publicado?", texto: "As mudanças na galeria de fotos e vídeos serão perdidas.", okLabel: "Descartar", perigo: true }))) return;
-    onFechar();
-  };
+  // Antes de sair deste modelo (voltar à lista ou trocar de modelo): se a galeria tem mudanças sem publicar, pergunta. Nunca publica sozinho.
+  async function podeSair(): Promise<boolean> {
+    if (!sujo) return true;
+    const r = await dialog.escolher("Fotos e vídeos ainda não publicados", "Você mexeu na galeria deste modelo e não publicou. O que prefere fazer?", [{ valor: "publicar", label: "Publicar galeria" }, { valor: "descartar", label: "Descartar mudanças" }, { valor: "ficar", label: "Continuar editando" }]);
+    if (r === "publicar") return (await acoesGaleria.current?.publicar()) ?? false;
+    return r === "descartar";
+  }
+  const fechar = async () => { if (await podeSair()) onFechar(); };
+  const ir = async (f: (() => void) | null) => { if (f && !gravando && (await podeSair())) f(); };
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !sujo) onFechar(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onFechar, sujo]);
 
   // anúncios (produtos da loja) deste modelo E deste grupo — é isso que mantém os grupos independentes
@@ -94,6 +102,13 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
         <QuemVe refs={refs} ef={v.efetiva} />
         <span className="sp" />
         <span className="gc-fdica">{DESCRICAO_GRUPO[grupo]}</span>
+        {navegacao && (
+          <span className="gc-fnav" role="navigation" aria-label="Navegar entre os modelos da lista">
+            <button type="button" className="ds-btn ds-sm ds-sec" disabled={!navegacao.anterior || gravando} onClick={() => ir(navegacao.anterior)}>‹ Anterior</button>
+            <span className="gc-fpos" aria-live="polite">{navegacao.pos} de {navegacao.total}</span>
+            <button type="button" className="ds-btn ds-sm ds-pri" disabled={!navegacao.proximo || gravando} onClick={() => ir(navegacao.proximo)}>Próximo ›</button>
+          </span>
+        )}
       </div>
 
       <div className="gc-fb">
@@ -104,7 +119,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
             {prodsGrupo.length > 0 && <CopiarFotos grupo={grupo} numero={numero} destinos={prodsGrupo} todos={fotos.prods || []} sujo={sujo} aoCopiar={() => { fotos.recarregar(); setVersaoGaleria((n) => n + 1); }} />}
             {fotos.erro ? <div className="gc-vazio">{fotos.erro}</div> : !fotos.prods ? <div className="gc-vazio">Carregando…</div>
               : !prodsGrupo.length ? <div className="gc-rule">Nenhum anúncio do grupo <b>{NOME_GRUPO[grupo]}</b> deste modelo aparece na lista de imagens do catálogo ainda (produto novo aguardando, ou kit sem anúncio). As fotos ficam disponíveis assim que ele entrar. As fotos de outros grupos do mesmo nome não são mostradas aqui.</div>
-              : <GaleriaModelo key={versaoGaleria} prods={prodsGrupo} recarregar={() => { fotos.recarregar(); v.carregar(); }} onSujo={setSujo} />}
+              : <GaleriaModelo key={versaoGaleria} prods={prodsGrupo} recarregar={() => { fotos.recarregar(); v.carregar(); }} onSujo={setSujo} acoes={acoesGaleria} />}
           </section>
 
           {/* DIREITA: personalização, publicação, quem vê */}
@@ -114,10 +129,10 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
               <tr><td>Nome <Syn /></td><td><b>{g.nome}</b> <span className="gc-mut">· vem do Syntech, não é alterado aqui</span></td></tr>
               <tr><td>Códigos <Syn /></td><td title={refs.join(", ")}>{refs.join(" · ")}</td></tr>
               <tr><td>Categoria</td><td>
-                <select style={{ ...sel, minWidth: 240 }} value={cat ?? 0} disabled={gravando} aria-label="Categoria neste grupo" onChange={(e) => gravar({ categoria_id: Number(e.target.value) || null })}>
-                  <option value={0}>— sem categoria —</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                <select style={{ ...sel, minWidth: 240 }} value={cat ?? 0} disabled={gravando} aria-label="Categoria neste grupo" onChange={async (e) => { const id = await categoriaEscolhida(v, e.target.value); if (id !== undefined) gravar({ categoria_id: id }); }}>
+                  <OpcoesCategoria v={v} nomeSyntech={prodsGrupo[0]?.categoria} />
                   {cat != null && !cats.some((c) => c.id === cat) && <option value={cat}>(categoria desativada)</option>}
-                </select> <span className="gc-mut">só organiza o catálogo; vale só para {NOME_GRUPO[grupo]}</span></td></tr>
+                </select> <span className="gc-mut">{cat == null ? "no catálogo vale a original do Syntech; " : "substitui a do Syntech só no catálogo (o cadastro de lá não muda); "}vale só para {NOME_GRUPO[grupo]}</span></td></tr>
               <tr><td>Coleção</td><td>
                 <select style={{ ...sel, minWidth: 240 }} value={col ?? 0} disabled={gravando} aria-label="Coleção neste grupo" onChange={(e) => gravar({ colecao_id: Number(e.target.value) || null })}>
                   <option value={0}>— sem coleção —</option>{cols.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
@@ -192,7 +207,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
 
         <section>
           <div className="ds-seclab">Linha e liberações especiais <span className="gc-mut" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· seção da vitrine e linha valem para o modelo inteiro; as liberações valem só para este grupo</span></div>
-          {pend ? null : <div style={{ maxWidth: 900 }}><FichaColecao v3={v3} g={g} refsGrupo={refsVenda} /></div>}
+          {pend ? null : <div style={{ maxWidth: 900 }}><FichaColecao v3={v3} g={g} refsGrupo={refsVenda} situacaoGrupo={{ atual: (() => { const s = new Set(refsVenda.map((r) => v.situacao[r.toLowerCase()] || "em_linha")); return s.size === 1 ? [...s][0] : "em_linha"; })(), salvar: async (l) => { const r = await api.visibilidadeSituacaoSalvar(grupo, chaves, l); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); v.carregar(); } }} /></div>}
         </section>
       </div>
 

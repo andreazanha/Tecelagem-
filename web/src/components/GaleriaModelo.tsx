@@ -25,7 +25,7 @@ async function versoes(arquivo: File): Promise<{ url: string; media: string; min
   return { url, ...(await copiasInteiras(arquivo)), aviso: lado < PEQUENA ? `${arquivo.name}: ${w} × ${h}` : "" };
 }
 
-export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: LojaImagemProduto[]; recarregar: () => void; onSujo?: (sujo: boolean) => void }) {
+export default function GaleriaModelo({ prods, recarregar, onSujo, acoes }: { prods: LojaImagemProduto[]; recarregar: () => void; onSujo?: (sujo: boolean) => void; acoes?: { current: { publicar: () => Promise<boolean> } | null } }) {
   const [pid, setPid] = useState("");
   const atual = prods.find((p) => p.id === pid) || prods[0];
   const id = atual?.id || "";
@@ -133,12 +133,13 @@ export default function GaleriaModelo({ prods, recarregar, onSujo }: { prods: Lo
     if (!(await dialog.confirmar({ titulo: "Excluir da galeria?", texto: "Só vale depois de publicar a galeria.", okLabel: "Excluir", perigo: true }))) return;
     setItens((l) => l.filter((i) => i.k !== k)); setVer(0);
   }
-  async function publicar(lista: Item[]) {
+  async function publicar(lista: Item[]): Promise<boolean> {
     setBusy("Publicando…");
-    try { const r = await api.midiaPublicar(id, semChave(lista)); if (!r.ok) throw new Error(r.msg || r.error || ""); carregar(); recarregar(); dialog.sucesso(lista.length ? "Galeria publicada" : "Voltou ao automático", "Já vale no catálogo."); }
-    catch (e) { dialog.erro("Não consegui publicar.", (e as Error).message); }
+    try { const r = await api.midiaPublicar(id, semChave(lista)); if (!r.ok) throw new Error(r.msg || r.error || ""); carregar(); recarregar(); dialog.sucesso(lista.length ? "Galeria publicada" : "Voltou ao automático", "Já vale no catálogo."); return true; }
+    catch (e) { dialog.erro("Não consegui publicar.", (e as Error).message); return false; }
     finally { setBusy(""); }
   }
+  if (acoes) acoes.current = { publicar: () => publicar(itens) }; // a ficha pede para publicar só quando o usuário escolhe "Publicar" ao trocar de modelo
   async function automatico() {
     if (await dialog.confirmar({ titulo: "Voltar ao automático?", texto: "A galeria publicada deste produto é apagada e ele volta a mostrar a foto e o vídeo de antes. As amostras de cor não mudam.", okLabel: "Voltar", perigo: true })) publicar([]);
   }

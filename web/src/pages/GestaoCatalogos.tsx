@@ -130,7 +130,12 @@ export default function GestaoCatalogos() {
         </div>
         <div className="gc-tabs">{AREAS.map(([nm, subs]) => <button key={nm} type="button" className={subs.some(([k]) => k === aba) ? "on" : ""} onClick={() => { setFichaGrp(null); if (!subs.some(([k]) => k === aba)) setAba(subs[0][0]); }}>{nm}</button>)}</div>
         {AREAS.filter(([, subs]) => subs.length > 1 && subs.some(([k]) => k === aba)).map(([nm, subs]) => <div key={nm} className="tnv-tools"><span className="gc-seg">{subs.map(([k, n]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{n}</button>)}</span></div>)}
-        {ehGrupo(aba) && fichaGrp && <FichaGrupo key={aba + fichaGrp.modelo} grupo={aba} g={fichaGrp} v={v} v3={v3} fotos={fotos} onFechar={() => setFichaGrp(null)} />}
+        {ehGrupo(aba) && fichaGrp && (() => {
+          // Anterior/Próximo seguem a lista como estava na tela (grupo, ordem, busca e filtros); a ficha remonta no novo modelo, no topo.
+          const lista = estadosLista[aba]?.linhas || [], i = lista.findIndex((x) => x.modelo === fichaGrp.modelo);
+          const nav = i < 0 ? null : { pos: i + 1, total: lista.length, anterior: i > 0 ? () => setFichaGrp(lista[i - 1]) : null, proximo: i < lista.length - 1 ? () => setFichaGrp(lista[i + 1]) : null };
+          return <FichaGrupo key={aba + fichaGrp.modelo} grupo={aba} g={fichaGrp} v={v} v3={v3} fotos={fotos} navegacao={nav} onFechar={() => setFichaGrp(null)} />;
+        })()}
         {ehGrupo(aba) && !fichaGrp && <GestaoGrupo key={aba} grupo={aba} v={v} v3={v3} agrupar={() => setAgrupando(true)} mudarVis={mudarVisMassa} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
         {aba === "liberacoes" && <TelaLiberacoes v3={v3} grupos={grupos} />}
         {aba === "colecoes" && <PaginaColecoes v={v} v3={v3} grupos={grupos} />}

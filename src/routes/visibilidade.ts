@@ -4,14 +4,14 @@ import { usuarioLogado } from "../sessao";
 import { registrarHistorico, nomesDeOpcoes } from "../catalogo-historico";
 import { gerarDocSite } from "./integracao";
 import { midiasDoProduto, validarMidias, publicarMidias, MAX_FOTOS, MAX_VIDEOS, type Midia } from "../loja-midia";
-import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine } from "../loja-vitrine";
+import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine, chaveNomeCategoria, CATEGORIAS_SYNTECH } from "../loja-vitrine";
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados, foraPadrao, modeloDe, refOculta } from "../produto-visibilidade";
 import { regraNovaLigada, codigosEscondidos } from "../autorizacao";
-import { refsDoCadastro } from "../catalogo-regras";
+import { refsDoCadastro, carregarSituacao, linhaDe, chaveLinha, refsEsgotados, type LinhaComercial } from "../catalogo-regras";
 import { temFuncaoPessoal } from "../permissoes";
 import { gestaoV3 } from "./gestao-v3";
-import { grupoDoCodigo, GRUPOS } from "../catalogo-grupos";
+import { grupoDoCodigo, GRUPOS, chaveGrupo } from "../catalogo-grupos";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -175,7 +175,10 @@ visibilidade.get("/", async (c) => {
   const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }[] }))).results || []);
   // clientes donos de modelos exclusivos (o grupo CL junta as variantes da mesma família só quando o dono é o mesmo)
   const donos = (await c.env.DB.prepare("SELECT r.modelo, r.cliente_id AS id, COALESCE(cl.nome,'(cliente removido)') AS nome FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id=r.cliente_id").all<{ modelo: string; id: string; nome: string }>().catch(() => ({ results: [] as { modelo: string; id: string; nome: string }[] }))).results || [];
-  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, grupo_cfg: grupoCfg, donos, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+  const cats = await lista("catalogo_categoria");
+  // Categorias do Syntech como OPÇÕES de escolha (sem recriar): se já existe uma criada com o mesmo nome, vem o id dela (é a mesma categoria).
+  const categoriasSyntech = CATEGORIAS_SYNTECH.filter(([k]) => k !== "outros").map(([key, nome]) => ({ key, nome, id: (cats as { id: number; nome: string }[]).find((x) => chaveNomeCategoria(x.nome) === chaveNomeCategoria(nome))?.id ?? null }));
+  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, grupo_cfg: grupoCfg, donos, categorias: cats, categorias_syntech: categoriasSyntech, colecoes: await lista("catalogo_colecao") });
 });
 
 // AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
@@ -375,7 +378,7 @@ visibilidade.get("/clientes", async (c) => {
 // CATEGORIAS e COLEÇÕES (organização comercial). tipo = 'categoria' | 'colecao'. Só Master.
 visibilidade.post("/lista", async (c) => {
   const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
-  const b = await c.req.json<{ tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null }>().catch(() => ({} as { tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null }));
+  const b = await c.req.json<{ tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null; usarDoSyntech?: boolean }>().catch(() => ({} as { tipo?: string; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null }));
   const t = b.tipo === "colecao" ? "catalogo_colecao" : b.tipo === "categoria" ? "catalogo_categoria" : "";
   if (!t) return c.json({ error: "tipo_invalido" }, 400);
   if (b.excluir && b.id) {
@@ -391,6 +394,19 @@ visibilidade.post("/lista", async (c) => {
   const nome = String(b.nome || "").trim().slice(0, 80);
   if (!nome) return c.json({ error: "nome_obrigatorio" }, 400);
   const areaL = t === "catalogo_colecao" ? "colecao" : "categoria";
+  // SEM CATEGORIA REPETIDA NO MENU: o mesmo nome (sem acento/caixa/"Linha") de outra categoria criada ou de uma do Syntech é recusado.
+  // Para usar uma categoria do Syntech na hora de vincular modelos, o botão da tela manda usarDoSyntech (cria a ligação com o mesmo nome).
+  if (t === "catalogo_categoria") {
+    const ch = chaveNomeCategoria(nome);
+    const doSyn = CATEGORIAS_SYNTECH.find(([, n]) => chaveNomeCategoria(n) === ch);
+    const outras = (await c.env.DB.prepare("SELECT id, nome FROM catalogo_categoria").all<{ id: number; nome: string }>().catch(() => ({ results: [] as { id: number; nome: string }[] }))).results || [];
+    const igual = outras.find((o) => o.id !== (b.id || 0) && chaveNomeCategoria(o.nome) === ch);
+    const nomeAtual = b.id ? outras.find((o) => o.id === b.id)?.nome : undefined;
+    const mudouNome = !b.id || chaveNomeCategoria(nomeAtual || "") !== ch;
+    if (mudouNome && igual && (b as { usarDoSyntech?: boolean }).usarDoSyntech) return c.json({ ok: true, id: igual.id });
+    if (mudouNome && igual) return c.json({ error: "categoria_repetida", msg: `Já existe a categoria "${igual.nome}". Use a que já existe.` }, 409);
+    if (mudouNome && doSyn && !(b as { usarDoSyntech?: boolean }).usarDoSyntech) return c.json({ error: "categoria_do_syntech", msg: `"${doSyn[1]}" já é uma categoria do Syntech. Use o botão "Usar para vincular modelos" na lista do Syntech, sem criar de novo.` }, 409);
+  }
   const antesL = b.id ? await c.env.DB.prepare("SELECT * FROM " + t + " WHERE id=?").bind(b.id).first<Record<string, unknown>>().catch(() => null) : null;
   if (b.id) {
     const campos: Record<string, unknown> = { nome, ordem: b.ordem, ativa: b.ativa == null ? undefined : (b.ativa ? 1 : 0), descricao: b.descricao, imagem: b.imagem, estado: b.estado, publica_em: b.publica_em };
@@ -408,7 +424,8 @@ visibilidade.post("/lista", async (c) => {
   }
   else {
     await registrarHistorico(c.env, g.u, areaL, nome, "Criada", "—", nome);
-    await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+    const ins = await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+    return c.json({ ok: true, id: Number((ins.meta as { last_row_id?: number }).last_row_id) || undefined });
   }
   return c.json({ ok: true });
 });
@@ -469,6 +486,42 @@ visibilidade.post("/alvo", async (c) => {
 
 // QUEM VÊ de verdade, por código: 1 = aparece, 0 = não aparece, para Interno (equipe sem acesso integral), Representante e Cliente
 // (os dois com a visão comum). Só LÊ: usa a mesma regra do catálogo (codigosEscondidos). Não grava nada.
+// SITUAÇÃO COMERCIAL (Em linha · Fora de linha · Futuro lançamento) por código, e o que está com/sem estoque entre os fora de linha.
+// Só leitura: quem grava é o POST abaixo. A marca é por GRUPO e fica em catalogo_situacao.linha (o mesmo controle de linha de sempre).
+visibilidade.get("/situacao-comercial", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const sit = await carregarSituacao(c.env), agr = await carregarAgrupa(c.env);
+  const refs = await refsDoCadastro(c.env);
+  const esgotadas = new Set(await refsEsgotados(c.env));
+  const linha: Record<string, LinhaComercial> = {}, semEstoque: string[] = [];
+  for (const r of refs) { const l = linhaDe(sit, agr, r); if (l === "em_linha") continue; linha[r.toLowerCase()] = l; if (l === "fora_de_linha" && esgotadas.has(r.toLowerCase())) semEstoque.push(r.toLowerCase()); }
+  return c.json({ ok: true, linha, sem_estoque: semEstoque });
+});
+const NOME_LINHA: Record<string, string> = { em_linha: "Em linha", fora_de_linha: "Fora de linha", futuro: "Futuro lançamento" };
+visibilidade.post("/situacao-comercial", async (c) => {
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ grupo?: string; modelos?: string[]; linha?: string }>().catch(() => ({} as { grupo?: string; modelos?: string[]; linha?: string }));
+  const grupo = String(b.grupo || "");
+  if (!(GRUPOS as readonly string[]).includes(grupo)) return c.json({ error: "grupo_invalido", msg: "Grupo inválido." }, 400);
+  if (!["em_linha", "fora_de_linha", "futuro"].includes(String(b.linha))) return c.json({ error: "linha_invalida", msg: "Escolha a situação." }, 400);
+  const modelos = [...new Set((Array.isArray(b.modelos) ? b.modelos : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))].slice(0, 500);
+  if (!modelos.length) return c.json({ error: "sem_modelos", msg: "Escolha pelo menos um modelo." }, 400);
+  const nova = String(b.linha);
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "");
+  const atuais = new Map(((await c.env.DB.prepare("SELECT chave, linha FROM catalogo_situacao").all<{ chave: string; linha: string | null }>().catch(() => ({ results: [] as { chave: string; linha: string | null }[] }))).results || []).map((r) => [r.chave, r.linha]));
+  const stm: D1PreparedStatement[] = [];
+  for (const m of modelos) {
+    const chave = chaveGrupo(grupo, m);
+    const antes = atuais.get(chave) || "em_linha";
+    if (antes === nova) continue;
+    await registrarHistorico(c.env, g.u, "comercial", grupo.toUpperCase() + " · " + m, "Situação comercial", NOME_LINHA[antes] || antes, NOME_LINHA[nova]);
+    // Em linha = sem marca (volta ao padrão). A categoria/coleção da vitrine desse registro não muda.
+    stm.push(c.env.DB.prepare("INSERT INTO catalogo_situacao (chave, categoria, linha, por, em) VALUES (?, 'atual', ?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET linha=excluded.linha, por=excluded.por, em=excluded.em").bind(chave, nova === "em_linha" ? null : nova, quem));
+  }
+  if (stm.length) await c.env.DB.batch(stm);
+  return c.json({ ok: true, n: stm.length });
+});
+
 visibilidade.get("/efetiva", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   const refs = await refsDoCadastro(c.env);
@@ -476,8 +529,21 @@ visibilidade.get("/efetiva", async (c) => {
     const por: Record<string, string> = {};
     for (const r of refs) por[r.toLowerCase()] = (refOculta(interno, r) ? "0" : "1") + (refOculta(rep, r) ? "0" : "1") + (refOculta(cli, r) ? "0" : "1");
     return por; };
+  // SEM ESTOQUE: KT / ED / PE são limitados — sem saldo nenhum o catálogo NÃO mostra (nem para a equipe). O indicador não pode ficar
+  // verde nesse caso: um quarto marcador (0) diz "sem estoque", e a tela mostra tudo cinza com esse aviso. Almofada (…A) usa o saldo da capa (…C).
+  // Mede só o saldo lido do Syntech (as reservas de pedidos em andamento não entram aqui).
+  const saldos = new Map<string, number>();
+  for (const r of ((await c.env.DB.prepare("SELECT lower(ref) AS ref, COALESCE(SUM(saldo),0) AS s FROM erp_estoque GROUP BY lower(ref)").all<{ ref: string; s: number }>().catch(() => ({ results: [] as { ref: string; s: number }[] }))).results || [])) saldos.set(r.ref, Number(r.s) || 0);
+  const limitado = (r: string) => /^(KT|ED\d|PE\d)/i.test(r);
+  const saldoDaPeca = (r: string) => { const k = r.toLowerCase(); const capa = /a$/.test(k) ? saldos.get(k.slice(0, -1) + "c") : undefined; return Math.max(saldos.get(k) ?? 0, capa ?? 0); };
+  const baseDe = (r: string) => (/\d{3,5}/.exec(r)?.[0] || r).toLowerCase();
+  const limitadasPorBase = new Map<string, string[]>();
+  for (const r of refs) if (limitado(r)) { const b = baseDe(r); limitadasPorBase.set(b, [...(limitadasPorBase.get(b) || []), r]); }
+  const semEstoqueBase = new Set<string>();
+  for (const [b, l] of limitadasPorBase) if (l.every((r) => saldoDaPeca(r) <= 0)) semEstoqueBase.add(b);
+  const marca = (por: Record<string, string>) => { for (const r of refs) if (semEstoqueBase.has(baseDe(r))) por[r.toLowerCase()] = "000" + "0"; return por; };
   // por = o que vale HOJE; nova = como ficará com a regra nova ligada (inclui o que foi escondido por público)
-  return c.json({ ok: true, por: await calc(false), nova: await calc(true), regra_nova: await regraNovaLigada(c.env) });
+  return c.json({ ok: true, por: marca(await calc(false)), nova: marca(await calc(true)), regra_nova: await regraNovaLigada(c.env), sem_estoque: [...semEstoqueBase] });
 });
 
 // Categoria comercial de um modelo DENTRO de um grupo (Normal, ED, KT, CL, PE). Cada grupo é independente: antes de mudar

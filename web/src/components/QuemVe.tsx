@@ -6,6 +6,7 @@ export type Nivel = 0 | 1 | 2;
 export const NOME_NIVEL = ["bloqueado", "liberado em parte", "liberado"] as const;
 export const NOME_CAT = ["Interno", "Representante", "Cliente"] as const;
 
+export const semEstoque = (refs: string[], ef: Record<string, string>) => { const l = refs.map((r) => ef[r.toLowerCase()]).filter(Boolean); return l.length > 0 && l.every((s) => s[3] === "0"); };
 export const nivelDeRefs = (refs: string[], ef: Record<string, string>, pos: 0 | 1 | 2): Nivel => {
   const l = refs.map((r) => ef[r.toLowerCase()]).filter(Boolean);
   if (!l.length) return 0;
@@ -16,10 +17,11 @@ export const refsDosItens = (itens: VisItem[]) => itens.flatMap((x) => (x.refs.l
 
 export function QuemVe({ refs, ef }: { refs: string[]; ef: Record<string, string> }) {
   const n = ([0, 1, 2] as const).map((i) => nivelDeRefs(refs, ef, i));
-  const txt = NOME_CAT.map((nm, i) => nm + ": " + NOME_NIVEL[n[i]]);
+  const sem = semEstoque(refs, ef);
+  const txt = sem ? ["Sem estoque: não aparece em nenhum catálogo até entrar saldo (a liberação cadastrada continua)."] : NOME_CAT.map((nm, i) => nm + ": " + NOME_NIVEL[n[i]]);
   return (
     <span className="gc-vis" role="img" aria-label={txt.join(" · ")} title={txt.join("\n")}>
-      {(["I", "R", "C"] as const).map((l, i) => <i key={l} className={"n" + n[i]}>{l}</i>)}
+      {(["I", "R", "C"] as const).map((l, i) => <i key={l} className={"n" + n[i]}>{l}</i>)}{sem && <em className="gc-sem">sem estoque</em>}
     </span>
   );
 }

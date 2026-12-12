@@ -4,7 +4,7 @@
 // A REGRA NOVA fica atrás da chave config 'catalogo_regra_nova' = '1'. Desligada, nada muda em relação a antes.
 import type { Env } from "./index";
 import { refsOcultos, refsAguardandoNoCompleto, bloqueioExclusivoCliente, refOculta, refsAguardando, carregarAgrupa, modeloCom, SQL_EXCLUSIVO_AUTO } from "./produto-visibilidade";
-import { refsEsgotados, refsDoCadastro, liberacoesValidas, liberacoesDe, cobre, type Quem } from "./catalogo-regras";
+import { refsEsgotados, refsDoCadastro, refsFuturos, liberacoesValidas, liberacoesDe, cobre, type Quem } from "./catalogo-regras";
 
 //  publico        = cliente e representante comum
 //  rep_autorizado = representante marcado "vê exclusivos"
@@ -72,7 +72,8 @@ export async function codigosEscondidos(env: Env, v: boolean | Visao | Pessoa, c
   const quem = pessoaDe(v);
   const base = await codigosEscondidosBase(env, quem, comprarPara);
   const extra = await escondidosPorAlvo(env, quem);
-  return extra.size ? new Set([...base, ...extra]) : base;
+  const futuros = await refsFuturos(env); // futuro lançamento: fora de todos os catálogos comerciais até a publicação autorizada
+  return extra.size || futuros.length ? new Set([...base, ...extra, ...futuros]) : base;
 }
 async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: string): Promise<Set<string>> {
   const escondidos = await escondidosDaVisao(env, quem.visao, comprarPara !== undefined);
