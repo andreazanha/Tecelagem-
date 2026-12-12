@@ -31,7 +31,8 @@ export async function nomesCategorias(env: Env): Promise<Record<Categoria, strin
 export type LinhaComercial = "em_linha" | "fora_de_linha" | "futuro";
 export const chaveLinha = (agr: Agrupa, ref: string): string => chaveGrupo(grupoDoCodigo(ref), modeloCom(agr, ref));
 export const linhaDe = (sit: Map<string, Situacao>, agr: Agrupa, ref: string): LinhaComercial => {
-  const l = sit.get(low(ref))?.linha ?? sit.get(chaveLinha(agr, ref))?.linha;
+  /* marcas feitas pela tela antiga (chave só com o modelo, ex.: "8019") continuam valendo, mas só para o grupo Normal */
+  const l = sit.get(low(ref))?.linha ?? sit.get(chaveLinha(agr, ref))?.linha ?? (grupoDoCodigo(ref) === "normal" ? sit.get(low(modeloCom(agr, ref)))?.linha : undefined);
   return l === "fora_de_linha" || l === "futuro" ? l : "em_linha";
 };
 export const foraDeLinha = (sit: Map<string, Situacao>, agr: Agrupa, ref: string): boolean => linhaDe(sit, agr, ref) === "fora_de_linha";
