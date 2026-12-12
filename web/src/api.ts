@@ -1692,7 +1692,7 @@ export const api = {
   visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
   visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false, grupo = "") => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt, ...(grupo ? { grupo } : {}) }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
-  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null; usarDoSyntech?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeEfetiva: () => fetch("/api/visibilidade/efetiva").then((r) => j<{ ok?: boolean; por?: Record<string, string>; nova?: Record<string, string>; regra_nova?: boolean }>(r)),
   visibilidadeAlvo: () => fetch("/api/visibilidade/alvo").then((r) => j<{ ok?: boolean; regra_nova?: boolean; esconde?: { chave: string; alvo: string }[] }>(r)),
   visibilidadeAlvoSalvar: (chaves: string[], alvo: "interno" | "representante" | "cliente", esconder: boolean) => fetch("/api/visibilidade/alvo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chaves, alvo, esconder }) }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
@@ -2784,8 +2784,8 @@ export type DiagAcessos = {
 
 export type Destino = { tipo: "nenhum" | "produto" | "categoria" | "link"; valor: string };
 export type SecaoInicio = { key: string; ligada: boolean; produtos: string[] };
-export type PaginaCategoria = { key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string; botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[] };
-export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[] };
+export type PaginaCategoria = { key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string; botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[]; ocultaEm?: ("interno" | "representante" | "cliente")[] };
+export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[]; ordemMenu?: Record<"interno" | "representante" | "cliente", string[]> };
 export type VitrineDados = { vitrine: Vitrine; categorias: { key: string; nome: string; extra: boolean }[]; produtos: { id: string; nome: string; foto: string; categorias: string[] }[]; error?: string; msg?: string };
 export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean; enq?: string };
 export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };

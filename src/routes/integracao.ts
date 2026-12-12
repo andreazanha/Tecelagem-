@@ -4199,7 +4199,7 @@ export async function construirLojaHtml(env: Env, repPortal = false, interno = f
       whatsapp = String(w?.valor || "").replace(/\D+/g, "");
     } catch { whatsapp = ""; }
     dados = { produtos: [...normais, ...limitada], kit_pecas: doc.kit_pecas, banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
-    try { dados.vitrine = await vitrineDaLoja(env, doc as Record<string, unknown>, modeloDoRef); } catch { /* sem vitrine a loja usa o padrão */ }
+    try { dados.vitrine = await vitrineDaLoja(env, doc as Record<string, unknown>, modeloDoRef, interno ? "interno" : repPortal ? "representante" : "cliente"); } catch { /* sem vitrine a loja usa o padrão */ }
     // 🔒 SEGURANÇA: preço e estoque NÃO vão no HTML público (qualquer visitante via as duas
     // regiões e o saldo no código-fonte). A estrutura (produtos/cores/tamanhos/seções/flags
     // _kit/_edicao_limitada) continua. O preço vem de /api/loja/precos e o estoque de

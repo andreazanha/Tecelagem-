@@ -41,7 +41,7 @@
     function disponiveis(){ return PRODUTOS.filter(function(p){ return !esgotado(p); }); }
     function produtosDa(k){
       var s=SECOES.filter(function(x){return x.key===k;})[0], pg=pagina(k), inc=pg.incluir||[];
-      var l=disponiveis().filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; if(s) return s.test(p); return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
+      var l=disponiveis().filter(function(p){ if(inc.indexOf(String(p.id))>=0) return true; if(s && s.test(p)) return true; return ((VT.de||{})[p.id]||[]).indexOf(k)>=0; });
       l.sort(function(a,b){ return String(a.nome).localeCompare(String(b.nome),"pt"); });
       if(pg.manual&&pg.ordem&&pg.ordem.length){ var o=pg.ordem; l.sort(function(a,b){ var i=o.indexOf(String(a.id)), j=o.indexOf(String(b.id)); return (i<0?9999:i)-(j<0?9999:j); }); }
       return l;

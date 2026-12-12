@@ -13,16 +13,22 @@ export type Destino = { tipo: "nenhum" | "produto" | "categoria" | "link"; valor
 export type PaginaCategoria = {
   key: string; visivel: boolean; banner: string; bannerMobile: string; titulo: string; descricao: string;
   botao: string; destino: Destino; manual: boolean; ordem: string[]; incluir: string[];
+  ocultaEm: Alvo[]; // públicos para os quais a categoria NÃO aparece no menu (a página continua existindo)
 };
-export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[] };
+export type Alvo = "interno" | "representante" | "cliente";
+export const ALVOS_MENU: Alvo[] = ["interno", "representante", "cliente"];
+// ordemMenu: a ordem do menu em cada catálogo (Interno / Representante / Cliente). Vazia = usa a ordem geral.
+export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[]; ordemMenu: Record<Alvo, string[]> };
 export type ProdutoVitrine = { id: string; nome: string; foto: string; categorias: string[] };
 export type CategoriaInfo = { key: string; nome: string; extra: boolean };
 
 type ProdDoc = { id?: string; nome?: string; foto?: string; linha?: string; pronta_entrega?: boolean; _edicao_limitada?: boolean };
 
 export const paginaPadrao = (key: string): PaginaCategoria =>
-  ({ key, visivel: true, banner: "", bannerMobile: "", titulo: "", descricao: "", botao: "", destino: { tipo: "nenhum", valor: "" }, manual: false, ordem: [], incluir: [] });
+  ({ key, visivel: true, banner: "", bannerMobile: "", titulo: "", descricao: "", botao: "", destino: { tipo: "nenhum", valor: "" }, manual: false, ordem: [], incluir: [], ocultaEm: [] });
 
+// Nome sem acento, caixa nem "Linha ": "Pronta Entrega" criada à mão e a do Syntech são a MESMA categoria no menu.
+export const chaveNomeCategoria = (n: string) => String(n || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/^linha\s+/, "").replace(/\s+/g, " ").trim();
 function categoriaSyntech(p: ProdDoc): string {
   if (p._edicao_limitada) return "el";
   if (p.pronta_entrega) return "pe";
@@ -38,6 +44,15 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
   for (const r of (await env.DB.prepare("SELECT modelo, categoria_id FROM catalogo_modelo WHERE categoria_id IS NOT NULL").all<{ modelo: string; categoria_id: number }>()).results || []) doModelo.set(String(r.modelo), r.categoria_id);
   const porGrupo = new Map<string, number | null>();
   for (const r of (await env.DB.prepare("SELECT grupo, modelo, categoria_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null }[] }))).results || []) porGrupo.set(chaveGrupo(r.grupo, r.modelo), r.categoria_id);
+  // MENU SEM REPETIÇÃO: categoria criada com o mesmo nome de uma do Syntech (ou de outra já criada) vira a mesma entrada.
+  // Os modelos já vinculados continuam vinculados; só some a repetição no menu.
+  const porNome = new Map<string, string>(CATEGORIAS_SYNTECH.map(([k, n]) => [chaveNomeCategoria(n), k]));
+  const apelido = new Map<number, string>();
+  for (const e of extras) {
+    const ch = chaveNomeCategoria(e.nome);
+    const ja = porNome.get(ch);
+    if (ja) apelido.set(e.id, ja); else porNome.set(ch, "c" + e.id);
+  }
   const vistos = new Set<string>();
   const produtos: ProdutoVitrine[] = [];
   for (const p of lista) {
@@ -48,12 +63,12 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
     const modelo = modeloDe(id);
     const doGrupo = porGrupo.get(chaveGrupo(p._edicao_limitada ? "ed" : grupoDoCodigo(id), modelo));
     const extra = doGrupo !== undefined ? doGrupo ?? undefined : doModelo.get(modelo);
-    if (extra) cats.push("c" + extra);
+    if (extra) { const k = apelido.get(extra) || "c" + extra; if (!cats.includes(k)) cats.push(k); }
     produtos.push({ id, nome: String(p.nome || id), foto: String(p.foto || ""), categorias: cats });
   }
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
   return {
-    categorias: [...CATEGORIAS_SYNTECH.map(([key, nome]) => ({ key, nome, extra: false })), ...extras.map((c) => ({ key: "c" + c.id, nome: c.nome, extra: true }))],
+    categorias: [...CATEGORIAS_SYNTECH.map(([key, nome]) => ({ key, nome, extra: false })), ...extras.filter((c) => !apelido.has(c.id)).map((c) => ({ key: "c" + c.id, nome: c.nome, extra: true }))],
     produtos,
   };
 }
@@ -64,7 +79,7 @@ const endereco = (v: unknown) => { const u = String(v ?? "").trim(); return u.le
 
 // Normaliza qualquer entrada (salva ou vinda da tela): completa o que falta e descarta o que é inválido.
 export function normalizar(bruto: unknown): Vitrine {
-  const b = (bruto && typeof bruto === "object" ? bruto : {}) as { inicio?: unknown; categorias?: unknown };
+  const b = (bruto && typeof bruto === "object" ? bruto : {}) as { inicio?: unknown; categorias?: unknown; ordemMenu?: unknown };
   const inicio: SecaoInicio[] = [];
   for (const x of (Array.isArray(b.inicio) ? b.inicio : []) as Record<string, unknown>[]) {
     const key = String(x?.key || "");
@@ -82,9 +97,13 @@ export function normalizar(bruto: unknown): Vitrine {
       key, visivel: x.visivel !== false, banner: endereco(x.banner), bannerMobile: endereco(x.bannerMobile),
       titulo: texto(x.titulo, 120), descricao: texto(x.descricao, 600), botao: texto(x.botao, 40),
       destino: { tipo: valor ? tipo : "nenhum", valor }, manual: !!x.manual, ordem: ids(x.ordem, 300), incluir: ids(x.incluir, 300),
+      ocultaEm: ALVOS_MENU.filter((a) => (Array.isArray(x.ocultaEm) ? (x.ocultaEm as unknown[]) : []).includes(a)),
     });
   }
-  return { inicio, categorias };
+  const om = (b.ordemMenu && typeof b.ordemMenu === "object" ? b.ordemMenu : {}) as Record<string, unknown>;
+  const ordemMenu = { interno: [], representante: [], cliente: [] } as Record<Alvo, string[]>;
+  for (const a of ALVOS_MENU) ordemMenu[a] = [...new Set((Array.isArray(om[a]) ? (om[a] as unknown[]) : []).map((k) => String(k)).filter((k) => /^(pe|polisoft|soft|natal|el|outros|c\d{1,9})$/.test(k)))];
+  return { inicio, categorias, ordemMenu };
 }
 
 // Junta o salvo com as categorias que existem hoje: mantém a ordem salva, acrescenta as novas no fim.
@@ -92,7 +111,7 @@ export function completar(v: Vitrine, cats: CategoriaInfo[]): Vitrine {
   const existe = new Set(cats.map((c) => c.key));
   const categorias = v.categorias.filter((c) => existe.has(c.key));
   for (const c of cats) if (!categorias.some((x) => x.key === c.key)) categorias.push(paginaPadrao(c.key));
-  return { inicio: v.inicio, categorias };
+  return { inicio: v.inicio, categorias, ordemMenu: v.ordemMenu };
 }
 
 export async function lerVitrine(env: Env): Promise<Vitrine> {
@@ -133,11 +152,15 @@ export async function colecoesDaLoja(env: Env, doc: Record<string, unknown>, mod
   return { colecoes: cols.filter((c) => usadas.has("k" + c.id)).map((c) => ({ key: "k" + c.id, nome: c.nome, descricao: c.descricao || "", imagem: c.imagem || "" })), de };
 }
 
-export async function vitrineDaLoja(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string) {
+export async function vitrineDaLoja(env: Env, doc: Record<string, unknown>, modeloDe: (id: string) => string, alvo: Alvo = "cliente") {
   const { categorias: nomes, produtos } = await catalogoDaVitrine(env, doc, modeloDe);
   const col = await colecoesDaLoja(env, doc, modeloDe);
   const v = completar(await lerVitrine(env), nomes);
   const de: Record<string, string[]> = {};
-  for (const p of produtos) { const extras = p.categorias.filter((k) => /^c\d+$/.test(k)); if (col.de[p.id]) extras.push(col.de[p.id]); if (extras.length) de[p.id] = extras; }
-  return { inicio: v.inicio, categorias: v.categorias, nomes, de, colecoes: col.colecoes };
+  for (const p of produtos) { const extras = p.categorias.slice(1); /* as do Syntech vindas do vínculo entram igual às criadas */ if (col.de[p.id]) extras.push(col.de[p.id]); if (extras.length) de[p.id] = extras; }
+  // MENU DESTE CATÁLOGO: a ordem e a visibilidade escolhidas na Gestão para quem está vendo (Interno / Representante / Cliente).
+  const ordem = v.ordemMenu[alvo] || [];
+  const posicao = (k: string) => { const i = ordem.indexOf(k); return i < 0 ? 100000 + v.categorias.findIndex((c) => c.key === k) : i; };
+  const categorias = [...v.categorias].sort((a, b) => posicao(a.key) - posicao(b.key)).map((c) => ({ ...c, visivel: c.visivel && !c.ocultaEm.includes(alvo) }));
+  return { inicio: v.inicio, categorias, nomes, de, colecoes: col.colecoes };
 }
