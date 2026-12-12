@@ -10,6 +10,7 @@ import type { VisCtx } from "../components/useVisibilidade";
 import { QuemVe, refsDosItens } from "../components/QuemVe";
 import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
 import { BarraMassa, type V3 } from "../components/gestaoV3";
+import { OpcoesCategoria, categoriaEscolhida } from "../components/CategoriaSelect";
 
 const sel = { height: 28, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 6px", font: "inherit", fontSize: 13, background: "#fff", maxWidth: "100%" } as const;
 
@@ -25,7 +26,7 @@ const refBase = (g: GrupoModelo): string => {
   return ref.replace(/[A-Za-z]+$/, "").replace(/-$/, "") || g.modelo;
 };
 
-export type EstadoLista = { busca: string; sel: string[]; rolagem: number };
+export type EstadoLista = { busca: string; sel: string[]; rolagem: number; filtroSit?: string; linhas?: (GrupoModelo & { chaves: string[]; cliente: string })[] }; // linhas = a lista como estava na tela (ordem, busca e filtros) para a ficha navegar Anterior/Próximo
 
 // Uma linha da lista. Nos grupos comuns é um MODELO; no CL é "cliente + família" (as variantes do mesmo dono e da mesma
 // família ficam juntas; exclusivos de clientes diferentes nunca se misturam). 'chaves' = os modelos do cadastro por trás.
@@ -44,13 +45,14 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const [loteCat, setLoteCat] = useState("");
   const [loteCol, setLoteCol] = useState("");
   const [loteSit, setLoteSit] = useState("");
-  const [filtroSit, setFiltroSit] = useState("");
+  const [filtroSit, setFiltroSit] = useState(estado.filtroSit || "");
+  const snap = useRef<{ linhas: Linha[]; filtroSit: string }>({ linhas: estado.linhas || [], filtroSit: estado.filtroSit || "" });
   const [gravando, setGravando] = useState(false);
   const [verED, setVerED] = useState(false); // ED: publicação, agenda e desconto da Edição Limitada
   const rolagem = useRef<HTMLDivElement>(null);
   const toque = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   useEffect(() => { if (rolagem.current) rolagem.current.scrollTop = estado.rolagem; }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => guardar({ busca, sel: [...marcados], rolagem: rolagem.current?.scrollTop ?? 0 }), [busca, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => guardar({ busca, sel: [...marcados], rolagem: rolagem.current?.scrollTop ?? 0, filtroSit: snap.current.filtroSit, linhas: snap.current.linhas }), [busca, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const donosPor = useMemo(() => { const m = new Map<string, string[]>(); for (const d of v.donos || []) (m.get(d.modelo) || m.set(d.modelo, []).get(d.modelo)!).push(d.id + "|" + d.nome); return m; }, [v.donos]);
   const grupos: Linha[] = useMemo(() => {
@@ -85,8 +87,14 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   };
   const passa = (g: Linha) => { const x = sitDe(g); return !filtroSit || (filtroSit === "em_linha" ? x.s === "em_linha" : filtroSit === "fora_com" ? x.s === "fora_de_linha" && x.estoque : filtroSit === "fora_sem" ? x.s === "fora_de_linha" && !x.estoque : x.s === "futuro"); };
   const linhas = grupos.filter(casa).filter(passa);
+  snap.current = { linhas, filtroSit };
   const nVar = (g: GrupoModelo) => g.itens.reduce((a, x) => a + x.refs.length, 0);
 
+  const synDe = (g: Linha) => (prods || []).find((p) => g.chaves.includes(p.modelo || "") && grupoDoProd(p) === grupo)?.categoria || "";
+  async function escolherCat(modelos: string[], valor: string) {
+    const id = await categoriaEscolhida(v, valor); if (id === undefined) return;
+    await gravar(modelos, { categoria_id: id });
+  }
   async function gravar(modelos: string[], campos: { categoria_id?: number | null; colecao_id?: number | null }) {
     setGravando(true);
     try {
@@ -129,8 +137,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
           <label>Categoria:&nbsp;
             <select style={sel} disabled={marcados.size === 0} value={loteCat} onChange={(e) => setLoteCat(e.target.value)} aria-label="Categoria para aplicar nos selecionados">
               <option value="">— não mudar —</option>
-              <option value="0">Sem categoria</option>
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              <OpcoesCategoria v={v} />
             </select>
           </label>
           <label>Coleção:&nbsp;
@@ -200,9 +207,8 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
                         </span>); })()}
                       </td>
                       <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                        <select style={{ ...sel, width: "100%" }} value={cur ?? 0} disabled={gravando} aria-label={`Categoria de ${g.nome}`} onChange={(e) => gravar(g.chaves, { categoria_id: Number(e.target.value) || null })}>
-                          <option value={0}>— sem categoria —</option>
-                          {cats.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                        <select style={{ ...sel, width: "100%" }} value={cur ?? 0} disabled={gravando} aria-label={`Categoria de ${g.nome}`} onChange={(e) => escolherCat(g.chaves, e.target.value)}>
+                          <OpcoesCategoria v={v} nomeSyntech={synDe(g)} />
                           {cur != null && !cats.some((c) => c.id === cur) && <option value={cur}>(categoria desativada)</option>}
                         </select>
                       </td>

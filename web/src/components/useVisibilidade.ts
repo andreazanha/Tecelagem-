@@ -20,6 +20,7 @@ export function useVisibilidade() {
   const [situacao, setSituacao] = useState<Record<string, "fora_de_linha" | "futuro">>({}); // código → situação comercial (sem marca = em linha)
   const [semEstoque, setSemEstoque] = useState<Set<string>>(new Set()); // fora de linha SEM saldo livre
   const [categorias, setCategorias] = useState<VisOpcao[]>([]);
+  const [catSyntech, setCatSyntech] = useState<{ key: string; nome: string; id: number | null }[]>([]);
   const [colecoes, setColecoes] = useState<VisOpcao[]>([]);
   const [ponte, setPonte] = useState<PonteProdutos | null>(null);
   const [erro, setErro] = useState("");
@@ -28,7 +29,7 @@ export function useVisibilidade() {
   const carregar = useCallback(() => {
     setErro("");
     api.visibilidadeListar().then((r) => {
-      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setGrupoCfg(r.grupo_cfg || []); setDonos(r.donos || []); setCategorias(r.categorias || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
+      setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setGrupoCfg(r.grupo_cfg || []); setDonos(r.donos || []); setCategorias(r.categorias || []); setCatSyntech(r.categorias_syntech || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
     }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
     api.visibilidadeEfetiva().then((r) => { setEfetiva(r.nova || r.por || {}); setRegraNova(!!r.regra_nova); }).catch(() => setEfetiva({}));
     api.visibilidadeSituacao().then((r) => { setSituacao(r.linha || {}); setSemEstoque(new Set(r.sem_estoque || [])); }).catch(() => { setSituacao({}); setSemEstoque(new Set()); });
@@ -96,6 +97,6 @@ export function useVisibilidade() {
   }
 
   const agrupados = new Set((itens || []).filter((i) => i.agrupado).map((i) => i.modelo.toLowerCase()));
-  return { situacao, semEstoque, agrupados, itens, ponte, fotosBase, fichas, grupoCfg, donos, efetiva, esconde, regraNova, categorias, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
+  return { situacao, semEstoque, agrupados, itens, ponte, fotosBase, fichas, grupoCfg, donos, efetiva, esconde, regraNova, categorias, catSyntech, colecoes, erro, busy, carregar, mudar, mudarLote, liberar, salvarCfg };
 }
 export type VisCtx = ReturnType<typeof useVisibilidade>;

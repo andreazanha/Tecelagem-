@@ -156,11 +156,12 @@ export async function vitrineDaLoja(env: Env, doc: Record<string, unknown>, mode
   const { categorias: nomes, produtos } = await catalogoDaVitrine(env, doc, modeloDe);
   const col = await colecoesDaLoja(env, doc, modeloDe);
   const v = completar(await lerVitrine(env), nomes);
-  const de: Record<string, string[]> = {};
-  for (const p of produtos) { const extras = p.categorias.slice(1); /* as do Syntech vindas do vínculo entram igual às criadas */ if (col.de[p.id]) extras.push(col.de[p.id]); if (extras.length) de[p.id] = extras; }
+  const de: Record<string, string[]> = {}, so: Record<string, string> = {};
+  /* categoria escolhida na Gestão SUBSTITUI a do Syntech no catálogo (o cadastro do Syntech não muda): so[id] = única categoria do produto */
+  for (const p of produtos) { if (p.categorias[1]) so[p.id] = p.categorias[1]; const extras = p.categorias.slice(1); /* as do Syntech vindas do vínculo entram igual às criadas */ if (col.de[p.id]) extras.push(col.de[p.id]); if (extras.length) de[p.id] = extras; }
   // MENU DESTE CATÁLOGO: a ordem e a visibilidade escolhidas na Gestão para quem está vendo (Interno / Representante / Cliente).
   const ordem = v.ordemMenu[alvo] || [];
   const posicao = (k: string) => { const i = ordem.indexOf(k); return i < 0 ? 100000 + v.categorias.findIndex((c) => c.key === k) : i; };
   const categorias = [...v.categorias].sort((a, b) => posicao(a.key) - posicao(b.key)).map((c) => ({ ...c, visivel: c.visivel && !c.ocultaEm.includes(alvo) }));
-  return { inicio: v.inicio, categorias, nomes, de, colecoes: col.colecoes };
+  return { inicio: v.inicio, categorias, nomes, de, so, colecoes: col.colecoes };
 }

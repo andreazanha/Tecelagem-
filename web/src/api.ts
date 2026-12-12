@@ -2798,7 +2798,7 @@ export type PonteProdutos = { quando: string; versao?: string; total_syntech: nu
 export type HistoricoItem = { id: number; em: string; usuario: string; area: string; alvo: string; acao: string; antes: string; depois: string };
 export type VisGrupoCfg = { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null };
 export type VisDono = { modelo: string; id: string; nome: string };
-export type VisResposta = { grupo_cfg?: VisGrupoCfg[]; donos?: VisDono[]; itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
+export type VisResposta = { grupo_cfg?: VisGrupoCfg[]; donos?: VisDono[]; itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; categorias_syntech?: { key: string; nome: string; id: number | null }[]; colecoes?: VisOpcao[] };
 export type ModeloED = { desconto?: number | null; modelo: string; nome: string; refs: string[]; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
 export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
 

@@ -1259,3 +1259,7 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .ds-cli.ds-cli-lin{ flex-direction:row; align-items:baseline; gap:6px; }
 .ds-cli.ds-cli-quebra .ds-cli-f, .ds-cli.ds-cli-quebra .ds-cli-rz{ white-space:normal; }
 .ds-field.ds-ro .ds-ro-cli{ min-height:32px; display:flex; align-items:center; padding:2px 8px; border:1px solid var(--ds-line); border-radius:var(--ds-radius-sm); background:var(--ds-bg-soft, #f5f6f8); font-size:13px; }
+
+/* Navegação Anterior / Próximo na ficha do modelo (barra superior fixa da ficha) */
+.gc-fnav{ display:inline-flex; align-items:center; gap:8px; flex:none; }
+.gc-fpos{ font-size:13px; color:var(--ds-muted); min-width:56px; text-align:center; font-variant-numeric:tabular-nums; }

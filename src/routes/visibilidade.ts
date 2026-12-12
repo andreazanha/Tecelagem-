@@ -175,7 +175,10 @@ visibilidade.get("/", async (c) => {
   const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null }[] }))).results || []);
   // clientes donos de modelos exclusivos (o grupo CL junta as variantes da mesma família só quando o dono é o mesmo)
   const donos = (await c.env.DB.prepare("SELECT r.modelo, r.cliente_id AS id, COALESCE(cl.nome,'(cliente removido)') AS nome FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id=r.cliente_id").all<{ modelo: string; id: string; nome: string }>().catch(() => ({ results: [] as { modelo: string; id: string; nome: string }[] }))).results || [];
-  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, grupo_cfg: grupoCfg, donos, categorias: await lista("catalogo_categoria"), colecoes: await lista("catalogo_colecao") });
+  const cats = await lista("catalogo_categoria");
+  // Categorias do Syntech como OPÇÕES de escolha (sem recriar): se já existe uma criada com o mesmo nome, vem o id dela (é a mesma categoria).
+  const categoriasSyntech = CATEGORIAS_SYNTECH.filter(([k]) => k !== "outros").map(([key, nome]) => ({ key, nome, id: (cats as { id: number; nome: string }[]).find((x) => chaveNomeCategoria(x.nome) === chaveNomeCategoria(nome))?.id ?? null }));
+  return c.json({ itens, fotos_base: fotosBase, ponte, fichas, grupo_cfg: grupoCfg, donos, categorias: cats, categorias_syntech: categoriasSyntech, colecoes: await lista("catalogo_colecao") });
 });
 
 // AGRUPAR / SEPARAR produtos (manual). bases = códigos-pai (ex.: ["6644","6645"]). O modelo resultante usa o menor código
@@ -400,6 +403,7 @@ visibilidade.post("/lista", async (c) => {
     const igual = outras.find((o) => o.id !== (b.id || 0) && chaveNomeCategoria(o.nome) === ch);
     const nomeAtual = b.id ? outras.find((o) => o.id === b.id)?.nome : undefined;
     const mudouNome = !b.id || chaveNomeCategoria(nomeAtual || "") !== ch;
+    if (mudouNome && igual && (b as { usarDoSyntech?: boolean }).usarDoSyntech) return c.json({ ok: true, id: igual.id });
     if (mudouNome && igual) return c.json({ error: "categoria_repetida", msg: `Já existe a categoria "${igual.nome}". Use a que já existe.` }, 409);
     if (mudouNome && doSyn && !(b as { usarDoSyntech?: boolean }).usarDoSyntech) return c.json({ error: "categoria_do_syntech", msg: `"${doSyn[1]}" já é uma categoria do Syntech. Use o botão "Usar para vincular modelos" na lista do Syntech, sem criar de novo.` }, 409);
   }
@@ -420,7 +424,8 @@ visibilidade.post("/lista", async (c) => {
   }
   else {
     await registrarHistorico(c.env, g.u, areaL, nome, "Criada", "—", nome);
-    await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+    const ins = await c.env.DB.prepare("INSERT INTO " + t + " (nome, ordem, ativa) VALUES (?, COALESCE(?, (SELECT COALESCE(MAX(ordem),0)+1 FROM " + t + ")), 1)").bind(nome, b.ordem ?? null).run();
+    return c.json({ ok: true, id: Number((ins.meta as { last_row_id?: number }).last_row_id) || undefined });
   }
   return c.json({ ok: true });
 });
