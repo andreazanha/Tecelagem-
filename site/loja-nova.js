@@ -90,9 +90,9 @@
       return '<div class="nv-bolas">'+cs.slice(0,4).map(function(c){ var f=corFotoDe(p,c.id_cor); return '<i style="'+(f?"background-image:"+esc(fundo(f)):"background:"+esc((CORES[c.id_cor]||{}).hex||"#ddd"))+'"></i>'; }).join("")+(cs.length>4?'<span>+ '+(cs.length-4)+' cores</span>':'')+'</div>';
     }
     function cartao(p,selo){
-      var f=p.fotoMini||p.foto;
+      var f=p.fotoMini||p.foto; if(p.ultimas_unidades) selo="Últimas unidades"; // fora de linha com saldo: selo automático (sem desconto)
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
-        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em>'+esc(selo)+'</em>':'')+'</div>'+
+        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em'+(p.ultimas_unidades?' class="ult"':'')+'>'+esc(selo)+'</em>':'')+'</div>'+
         '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }
@@ -147,6 +147,7 @@
         else if(s.key==="lancamentos"){ var a=porIds(s.produtos); if(a.length) html+=secao("Lançamentos", grade(a,"Lançamento")); }
         else if(s.key==="destaques"){ var d=porIds(s.produtos); if(d.length) html+=secao("Destaques", grade(d)); }
         else if(s.key==="pronta"){ var pe=porIds(s.produtos); if(!pe.length) pe=produtosDa("pe").slice(0,8); if(pe.length) html+=secao("Pronta Entrega", grade(pe,"Pronta entrega"), "#/c/pe", true); }
+        else if(s.key==="ultimas"){ var ul=disponiveis().filter(function(p){return p.ultimas_unidades;}); if(ul.length) html+=secao("Últimas unidades", grade(ul.slice(0,8))); }
         else if(s.key==="colecoes"){ (VT.colecoes||[]).forEach(function(c){ var l=produtosDa(c.key); if(l.length) html+=secao(c.nome, grade(l.slice(0,4)), "#/c/"+c.key); }); }
       });
       $("app").innerHTML=html;
@@ -271,7 +272,7 @@
       $("sheet").innerHTML='<div class="nv-pbar"><button type="button" class="nv-volta">'+ic("esq")+'Voltar para '+esc(ORIGEM.nome)+'</button><span>Produto '+(v.i+1)+' de '+v.total+'</span><div class="nv-viz">'+viz(v.ant,"e")+viz(v.prox,"d")+'</div></div>'+
         '<div class="nv-prod"><div class="nv-gal" id="nvGal"></div><div class="nv-info">'+
           '<div class="nv-ph"><div class="nv-linha">'+esc(rotuloProduto(p))+'</div><button type="button" class="nv-bt2" id="nvShare">'+ic("link")+'Compartilhar</button></div>'+
-          '<h1 class="serif">'+esc(p.nome)+'</h1>'+(p.composicao?'<div class="nv-comp">'+esc(p.composicao)+'</div>':'')+prazoHTML(p).replace(/📦 |🧶 /g,"")+
+          '<h1 class="serif">'+esc(p.nome)+'</h1>'+(p.ultimas_unidades?'<div class="nv-ult"><b>Últimas unidades</b><span>Disponível enquanto durar o estoque. Produto sem reposição.</span></div>':'')+(p.composicao?'<div class="nv-comp">'+esc(p.composicao)+'</div>':'')+prazoHTML(p).replace(/📦 |🧶 /g,"")+
           '<div class="montar"><div class="nv-aviso nv-esg">Produto sem estoque no momento.</div><div class="lbl">'+(REP_SOVER?'Cores':'Escolha a cor')+'</div><div class="cores" id="cores">'+coresHTML(p)+'</div><div id="corfoto">'+corFotoHTML(p)+'</div><div id="tamanhos">'+tamanhosHTML(p)+'</div>'+
           (REP_SOVER?'<div class="nv-aviso">'+(CONSULTA_COD?'Catálogo para consulta. Para comprar, fale com o seu representante.':'Só visualização. Para montar o pedido, volte e escolha um cliente.')+'</div>':
             LIBERADO?'<div class="nv-comprar"><div class="resumo" id="resumo">'+resumoHTML(p)+'</div><button class="addcart" id="addcart">Adicionar ao carrinho</button></div>':

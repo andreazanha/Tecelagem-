@@ -39,7 +39,7 @@ gestaoV3.post("/situacao", async (c) => {
   const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
   const chaves = lerChaves(b.chaves);
   const categoria = b.categoria && CATEGORIAS.includes(b.categoria as Categoria) ? b.categoria : null;
-  const linha = b.linha === "em_linha" || b.linha === "fora_de_linha" || b.linha === "segue" ? b.linha : null;
+  const linha = b.linha === "em_linha" || b.linha === "fora_de_linha" || b.linha === "futuro" || b.linha === "segue" ? b.linha : null;
   if (!chaves.length || (!categoria && !linha)) return c.json({ error: "nada", msg: "Escolha os produtos e o que mudar." }, 400);
   const t = b.rascunho ? "catalogo_rascunho" : "catalogo_situacao";
   const quem = quemE(g.u);

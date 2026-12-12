@@ -67,9 +67,6 @@ export function BarraMassa({ v3, grupos, marcados, limpar, mudarVis }: { v3: V3;
       <select style={sel} value="" aria-label="Coleção dos selecionados" onChange={(e) => e.target.value && mudar({ categoria: e.target.value }, "Mover para " + nomes[e.target.value as Categoria])}>
         <option value="">Coleção…</option>{(Object.keys(nomes) as Categoria[]).map((k) => <option key={k} value={k}>{nomes[k]}</option>)}
       </select>
-      <select style={sel} value="" aria-label="Linha dos selecionados" onChange={(e) => e.target.value && mudar({ linha: e.target.value }, e.target.value === "fora_de_linha" ? "Tirar de linha" : "Voltar para a linha")}>
-        <option value="">Linha…</option><option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option>
-      </select>
       <select style={sel} value="" aria-label="Quem vê os selecionados" onChange={async (e) => { const vis = e.target.value; if (!vis) return; if (await dialog.confirmar({ titulo: `Mudar quem vê ${gs.length} modelo(s)?`, texto: lista, okLabel: "Aplicar" })) { await mudarVis(gs, vis); limpar(); } }}>
         <option value="">Quem vê…</option><option value="publico">Público</option><option value="exclusivo">Exclusivo de cliente</option><option value="private_label">Private label</option><option value="interno">Uso interno</option>
       </select>
@@ -245,7 +242,7 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
 
 // ───────── "Coleção e venda" na ficha do modelo ─────────
 // refsGrupo: quando a ficha é de UM grupo (Normal, KT, CL...), as liberações especiais valem só para os códigos dele.
-export function FichaColecao({ v3, g, refsGrupo }: { v3: V3; g: GrupoModelo; refsGrupo?: string[] }) {
+export function FichaColecao({ v3, g, refsGrupo, situacaoGrupo }: { v3: V3; g: GrupoModelo; refsGrupo?: string[]; situacaoGrupo?: { atual: string; salvar: (l: "em_linha" | "fora_de_linha" | "futuro") => void } }) {
   const d = v3.d;
   const [lib, setLib] = useState<{ alvo: "modelo" | "codigo"; chave: string; nome: string } | null>(null);
   if (!d) return <div>{v3.erro || "Carregando…"}</div>;
@@ -258,18 +255,22 @@ export function FichaColecao({ v3, g, refsGrupo }: { v3: V3; g: GrupoModelo; ref
       <label style={rot}>{doGrupo ? "Seção da vitrine (modelo inteiro)" : "Coleção"}
         <select style={{ ...sel, minWidth: 180 }} value={m?.categoria || "atual"} onChange={(e) => v3.enviar("/v3/situacao", { chaves: [g.modelo], categoria: e.target.value })}>
           {(Object.keys(d.nomes) as Categoria[]).map((k) => <option key={k} value={k}>{d.nomes[k]}</option>)}</select></label>
-      <label style={rot} title="Fora de linha: vende só o estoque e some do catálogo quando zerar. Não produz nem repõe sem autorização.">Linha (modelo inteiro)
+      {situacaoGrupo
+        ? <label style={rot} title="Em linha: segue vendendo e pode repor. Fora de linha: vende só o estoque (selo Últimas unidades), sem reposição. Futuro lançamento: não aparece em nenhum catálogo até virar Em linha.">Situação comercial (só neste grupo)
+            <select style={{ ...sel, minWidth: 200 }} value={situacaoGrupo.atual} onChange={(e) => situacaoGrupo.salvar(e.target.value as "em_linha")}>
+              <option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option><option value="futuro">Futuro lançamento</option></select></label>
+        : <label style={rot} title="Fora de linha: vende só o estoque e some do catálogo quando zerar. Não produz nem repõe sem autorização.">Linha (modelo inteiro)
         <select style={{ ...sel, minWidth: 180 }} value={m?.linha || "em_linha"} onChange={(e) => v3.enviar("/v3/situacao", { chaves: [g.modelo], linha: e.target.value })}>
-          <option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option></select></label>
+          <option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option></select></label>}
       <div style={rot}>Disponibilidade (vem do código)<span style={{ fontSize: 14, color: "#1f2937", height: 30, display: "flex", alignItems: "center" }}>{disponibilidade(refs)}</span></div>
     </div>
-    {m?.linha === "fora_de_linha" && <p style={{ margin: "0 0 12px", fontSize: 13, color: "#475569" }}>Fora de linha: vende só o que está em estoque e sai do catálogo quando zerar. Não produz nem repõe. Produção especial só com autorização (liberação "Ver e comprar").</p>}
+    {(situacaoGrupo ? situacaoGrupo.atual : m?.linha) === "fora_de_linha" && <p style={{ margin: "0 0 12px", fontSize: 13, color: "#475569" }}>Fora de linha: vende só o que está em estoque e sai do catálogo quando zerar. Não produz nem repõe. Produção especial só com autorização (liberação "Ver e comprar").</p>}
     <table className="gc-sub" style={{ background: "#fff", maxWidth: 640 }}>
       <thead><tr><th>Código</th><th>Disponibilidade</th><th>Linha deste código</th><th /></tr></thead>
       <tbody>{refs.filter((r) => !codigoPai(r)).map((r) => (
         <tr key={r}><td><b>{r}</b></td><td>{disponibilidade([r])}</td>
           <td><select style={{ ...sel, height: 28 }} aria-label={"Linha do código " + r} value={sitDe(d, r)?.linha || "segue"} onChange={(e) => v3.enviar("/v3/situacao", { chaves: [r], linha: e.target.value })}>
-            <option value="segue">Igual ao modelo</option><option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option></select></td>
+            <option value="segue">Igual ao modelo</option><option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option><option value="futuro">Futuro lançamento</option></select></td>
           <td><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setLib({ alvo: "codigo", chave: r, nome: r })}>Liberar só este</button></td></tr>
       ))}</tbody>
     </table>

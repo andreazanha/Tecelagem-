@@ -8,10 +8,10 @@ import { catalogoDaVitrine, completar, lerVitrine, salvarVitrine, chaveNomeCateg
 import { regrasCarteira, salvarRegrasCarteira, type Regras } from "../carteira-historico";
 import { SQL_EXCLUSIVO_AUTO, MOTIVO_EXCLUSIVO_AUTO, refsAguardando, carregarAgrupa, baseDoRef, codigoAvulso, medidaDaDescricao, promoverEdAgendados, foraPadrao, modeloDe, refOculta } from "../produto-visibilidade";
 import { regraNovaLigada, codigosEscondidos } from "../autorizacao";
-import { refsDoCadastro } from "../catalogo-regras";
+import { refsDoCadastro, carregarSituacao, linhaDe, chaveLinha, refsEsgotados, type LinhaComercial } from "../catalogo-regras";
 import { temFuncaoPessoal } from "../permissoes";
 import { gestaoV3 } from "./gestao-v3";
-import { grupoDoCodigo, GRUPOS } from "../catalogo-grupos";
+import { grupoDoCodigo, GRUPOS, chaveGrupo } from "../catalogo-grupos";
 
 // PRODUTOS EXCLUSIVOS / RESTRITOS — cadastro LOCAL (só Master) de quais modelos NÃO aparecem nos catálogos
 // externos (cliente e representante), nem nos preços, estoque e pedidos. O Syntech só fornece os produtos; esta
@@ -481,6 +481,42 @@ visibilidade.post("/alvo", async (c) => {
 
 // QUEM VÊ de verdade, por código: 1 = aparece, 0 = não aparece, para Interno (equipe sem acesso integral), Representante e Cliente
 // (os dois com a visão comum). Só LÊ: usa a mesma regra do catálogo (codigosEscondidos). Não grava nada.
+// SITUAÇÃO COMERCIAL (Em linha · Fora de linha · Futuro lançamento) por código, e o que está com/sem estoque entre os fora de linha.
+// Só leitura: quem grava é o POST abaixo. A marca é por GRUPO e fica em catalogo_situacao.linha (o mesmo controle de linha de sempre).
+visibilidade.get("/situacao-comercial", async (c) => {
+  const g = await soMaster(c); if ("erro" in g) return g.erro;
+  const sit = await carregarSituacao(c.env), agr = await carregarAgrupa(c.env);
+  const refs = await refsDoCadastro(c.env);
+  const esgotadas = new Set(await refsEsgotados(c.env));
+  const linha: Record<string, LinhaComercial> = {}, semEstoque: string[] = [];
+  for (const r of refs) { const l = linhaDe(sit, agr, r); if (l === "em_linha") continue; linha[r.toLowerCase()] = l; if (l === "fora_de_linha" && esgotadas.has(r.toLowerCase())) semEstoque.push(r.toLowerCase()); }
+  return c.json({ ok: true, linha, sem_estoque: semEstoque });
+});
+const NOME_LINHA: Record<string, string> = { em_linha: "Em linha", fora_de_linha: "Fora de linha", futuro: "Futuro lançamento" };
+visibilidade.post("/situacao-comercial", async (c) => {
+  const g = await soMaster(c, "catalogo.alterar"); if ("erro" in g) return g.erro;
+  const b = await c.req.json<{ grupo?: string; modelos?: string[]; linha?: string }>().catch(() => ({} as { grupo?: string; modelos?: string[]; linha?: string }));
+  const grupo = String(b.grupo || "");
+  if (!(GRUPOS as readonly string[]).includes(grupo)) return c.json({ error: "grupo_invalido", msg: "Grupo inválido." }, 400);
+  if (!["em_linha", "fora_de_linha", "futuro"].includes(String(b.linha))) return c.json({ error: "linha_invalida", msg: "Escolha a situação." }, 400);
+  const modelos = [...new Set((Array.isArray(b.modelos) ? b.modelos : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean))].slice(0, 500);
+  if (!modelos.length) return c.json({ error: "sem_modelos", msg: "Escolha pelo menos um modelo." }, 400);
+  const nova = String(b.linha);
+  const quem = String((g.u as { nome?: string; usuario?: string }).nome || (g.u as { usuario?: string }).usuario || "");
+  const atuais = new Map(((await c.env.DB.prepare("SELECT chave, linha FROM catalogo_situacao").all<{ chave: string; linha: string | null }>().catch(() => ({ results: [] as { chave: string; linha: string | null }[] }))).results || []).map((r) => [r.chave, r.linha]));
+  const stm: D1PreparedStatement[] = [];
+  for (const m of modelos) {
+    const chave = chaveGrupo(grupo, m);
+    const antes = atuais.get(chave) || "em_linha";
+    if (antes === nova) continue;
+    await registrarHistorico(c.env, g.u, "comercial", grupo.toUpperCase() + " · " + m, "Situação comercial", NOME_LINHA[antes] || antes, NOME_LINHA[nova]);
+    // Em linha = sem marca (volta ao padrão). A categoria/coleção da vitrine desse registro não muda.
+    stm.push(c.env.DB.prepare("INSERT INTO catalogo_situacao (chave, categoria, linha, por, em) VALUES (?, 'atual', ?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET linha=excluded.linha, por=excluded.por, em=excluded.em").bind(chave, nova === "em_linha" ? null : nova, quem));
+  }
+  if (stm.length) await c.env.DB.batch(stm);
+  return c.json({ ok: true, n: stm.length });
+});
+
 visibilidade.get("/efetiva", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   const refs = await refsDoCadastro(c.env);

@@ -1201,6 +1201,11 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .gc-vis{ display:inline-flex; gap:3px; }
 .gc-vis i{ font-style:normal; font-size:10.5px; font-weight:700; width:20px; height:20px; line-height:18px; text-align:center; border-radius:4px; border:1px solid var(--ds-line); box-sizing:border-box; }
 .gc-vis i.n2{ background:var(--ds-green); border-color:var(--ds-green); color:#fff; }
+.gc-sit{ display:inline-flex; align-items:center; gap:6px; }
+.gc-sit i{ font-style:normal; font-size:10.5px; font-weight:600; padding:0 6px; line-height:18px; border-radius:4px; white-space:nowrap; }
+.gc-sit i.u{ background:var(--ds-amber-soft); color:var(--ds-orange-ink); }
+.gc-sit i.z{ background:var(--ds-red-soft); color:var(--ds-red); }
+.gc-sit i.f{ background:var(--ds-blue-soft); color:var(--ds-blue); }
 .gc-vis .gc-sem{ font-style:normal; font-size:10.5px; font-weight:600; margin-left:6px; padding:0 6px; line-height:18px; border-radius:4px; background:var(--ds-amber-soft); color:var(--ds-orange-ink); white-space:nowrap; }
 .gc-vis i.n1{ background:var(--ds-orange-soft); border-color:var(--ds-orange); color:var(--ds-orange-ink); }
 .gc-vis i.n0{ background:var(--ds-surface); border-color:var(--ds-rowline); color:var(--ds-faint); text-decoration:line-through; }

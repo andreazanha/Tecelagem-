@@ -192,7 +192,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar }: {
 
         <section>
           <div className="ds-seclab">Linha e liberações especiais <span className="gc-mut" style={{ textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>· seção da vitrine e linha valem para o modelo inteiro; as liberações valem só para este grupo</span></div>
-          {pend ? null : <div style={{ maxWidth: 900 }}><FichaColecao v3={v3} g={g} refsGrupo={refsVenda} /></div>}
+          {pend ? null : <div style={{ maxWidth: 900 }}><FichaColecao v3={v3} g={g} refsGrupo={refsVenda} situacaoGrupo={{ atual: (() => { const s = new Set(refsVenda.map((r) => v.situacao[r.toLowerCase()] || "em_linha")); return s.size === 1 ? [...s][0] : "em_linha"; })(), salvar: async (l) => { const r = await api.visibilidadeSituacaoSalvar(grupo, chaves, l); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); v.carregar(); } }} /></div>}
         </section>
       </div>
 

@@ -44,6 +44,9 @@ body.nv .nv-sec.alt{background:var(--t-fundo-alt)}
 .nv-foto.enc img{object-fit:cover}
 .nv-sem{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:60px; color:var(--t-borda-forte)}
 .nv-foto.ok .nv-sem{display:none}
+.nv-foto em.ult{background:var(--ink); color:#fff; letter-spacing:.04em; text-transform:uppercase}
+.nv-ult{display:flex; flex-direction:column; gap:2px; border-left:3px solid var(--ink); padding:6px 12px; margin:6px 0 10px; font-size:13.5px; color:var(--muted)}
+.nv-ult b{color:var(--ink); letter-spacing:.04em; text-transform:uppercase; font-size:12px}
 .nv-foto em{position:absolute; left:10px; top:10px; background:#fff; color:var(--ink); font:700 11.5px inherit; font-style:normal; border-radius:3px; padding:5px 8px}
 .nv-nome{font-size:24px; font-weight:600; margin-top:10px; line-height:1.1; text-transform:capitalize; overflow-wrap:anywhere}
 .nv-linha{font-size:12.5px; color:var(--muted)}

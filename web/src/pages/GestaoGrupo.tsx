@@ -43,6 +43,8 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const [marcados, setMarcados] = useState<Set<string>>(new Set(estado.sel));
   const [loteCat, setLoteCat] = useState("");
   const [loteCol, setLoteCol] = useState("");
+  const [loteSit, setLoteSit] = useState("");
+  const [filtroSit, setFiltroSit] = useState("");
   const [gravando, setGravando] = useState(false);
   const [verED, setVerED] = useState(false); // ED: publicação, agenda e desconto da Edição Limitada
   const rolagem = useRef<HTMLDivElement>(null);
@@ -74,7 +76,15 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const fotosDe = (g: Linha) => (prods || []).filter((p) => g.chaves.includes(p.modelo || "") && grupoDoProd(p) === grupo).reduce((a, p) => a + nFotos(p), 0);
   const q = busca.trim().toLowerCase();
   const casa = (g: Linha) => !q || g.cliente.toLowerCase().includes(q) || g.modelo.includes(q) || g.nome.toLowerCase().includes(q) || g.itens.some((x) => x.base.includes(q) || x.refs.some((r) => r.toLowerCase().includes(q)) || x.nome.toLowerCase().includes(q));
-  const linhas = grupos.filter(casa);
+  // SITUAÇÃO COMERCIAL do modelo (Em linha · Fora de linha · Futuro lançamento): vem do controle de linha que já existia, POR GRUPO.
+  const sitDe = (g: Linha): { s: "em_linha" | "fora_de_linha" | "futuro" | "misto"; estoque: boolean } => {
+    const refs = g.itens.flatMap((x) => x.refs.map((r) => r.toLowerCase()));
+    const ss = new Set(refs.map((r) => v.situacao[r] || "em_linha"));
+    const s = ss.size > 1 ? "misto" : ([...ss][0] || "em_linha");
+    return { s, estoque: s === "fora_de_linha" && refs.some((r) => !v.semEstoque.has(r)) };
+  };
+  const passa = (g: Linha) => { const x = sitDe(g); return !filtroSit || (filtroSit === "em_linha" ? x.s === "em_linha" : filtroSit === "fora_com" ? x.s === "fora_de_linha" && x.estoque : filtroSit === "fora_sem" ? x.s === "fora_de_linha" && !x.estoque : x.s === "futuro"); };
+  const linhas = grupos.filter(casa).filter(passa);
   const nVar = (g: GrupoModelo) => g.itens.reduce((a, x) => a + x.refs.length, 0);
 
   async function gravar(modelos: string[], campos: { categoria_id?: number | null; colecao_id?: number | null }) {
@@ -85,6 +95,12 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
     } catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
     setGravando(false);
     v.carregar();
+  }
+  async function gravarSit(modelos: string[], linha: "em_linha" | "fora_de_linha" | "futuro") {
+    setGravando(true);
+    try { const r = await api.visibilidadeSituacaoSalvar(grupo, modelos, linha); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); }
+    catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
+    setGravando(false); v.carregar();
   }
   const clicar = (g: Linha, e: React.MouseEvent) => {
     const mais = e.ctrlKey || e.metaKey || e.shiftKey;
@@ -98,6 +114,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
       <div className="tnv-tools">
         <label className="tnv-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou referência…" aria-label="Buscar por nome ou referência" /></label>
+        <label className="gc-dica" style={{ margin: 0, order: 2 }}>Situação:&nbsp;<select style={sel} value={filtroSit} onChange={(e) => setFiltroSit(e.target.value)} aria-label="Filtrar por situação comercial"><option value="">Todas</option><option value="em_linha">Em linha</option><option value="fora_com">Fora de linha com estoque</option><option value="fora_sem">Fora de linha sem estoque</option><option value="futuro">Futuro lançamento</option></select></label>
         <span className="tnv-fsp" style={{ order: 2 }} />
         <button type="button" className="ds-btn ds-sm ds-sec" style={{ order: 3 }} title="Juntar à mão códigos que são o mesmo modelo" onClick={agrupar}>Agrupar modelos</button>
         {grupo === "ed" && <button type="button" className={"ds-btn ds-sm " + (verED ? "ds-pri" : "ds-sec")} style={{ order: 3 }} onClick={() => setVerED((x) => !x)}>{verED ? "Voltar à lista" : "Publicação e descontos da Edição Limitada"}</button>}
@@ -123,7 +140,23 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
               {cols.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
             </select>
           </label>
-          <button type="button" className="ds-btn ds-sm ds-pri" disabled={(!loteCat && !loteCol) || gravando || marcados.size === 0} onClick={async () => {
+          <label>Situação:&nbsp;
+            <select style={sel} disabled={marcados.size === 0} value={loteSit} onChange={(e) => setLoteSit(e.target.value)} aria-label="Situação comercial para aplicar nos selecionados">
+              <option value="">— não mudar —</option><option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option><option value="futuro">Futuro lançamento</option>
+            </select>
+          </label>
+          <button type="button" className="ds-btn ds-sm ds-pri" disabled={(!loteCat && !loteCol && !loteSit) || gravando || marcados.size === 0} onClick={async () => {
+            const alvos = linhas.filter((g) => marcados.has(g.modelo));
+            if (loteSit) {
+              // PRÉVIA: mostra os modelos e as referências que serão afetados antes de aplicar
+              const nome = { em_linha: "Em linha", fora_de_linha: "Fora de linha", futuro: "Futuro lançamento" }[loteSit as "em_linha"];
+              const lista = alvos.slice(0, 14).map((g) => `• ${g.nome} (${refBase(g)}): ${g.itens.flatMap((x) => x.refs).slice(0, 6).join(", ")}${g.itens.flatMap((x) => x.refs).length > 6 ? "…" : ""}`).join("\n") + (alvos.length > 14 ? `\n… e mais ${alvos.length - 14} modelo(s)` : "");
+              const aviso = loteSit === "futuro" ? "\n\nFuturo lançamento some de TODOS os catálogos até você mudar para Em linha." : loteSit === "fora_de_linha" ? "\n\nFora de linha vende só o estoque e some quando zerar. Sem desconto e sem reposição." : "";
+              if (!(await dialog.confirmar({ titulo: `Mudar para "${nome}" em ${alvos.length} modelo(s)?`, texto: `Vale só para o grupo ${NOME_GRUPO[grupo]}; o mesmo modelo em outro grupo não muda.\n\n${lista}${aviso}`, okLabel: "Aplicar" }))) return;
+              await gravarSit(alvos.flatMap((g) => g.chaves), loteSit as "em_linha"); setLoteSit("");
+              if (!loteCat && !loteCol) return;
+            }
+            if (!loteCat && !loteCol) return;
             const partes = [loteCat && `categoria ${loteCat === "0" ? "(nenhuma)" : `"${nomeCat(Number(loteCat))}"`}`, loteCol && `coleção ${loteCol === "0" ? "(nenhuma)" : `"${cols.find((c) => c.id === Number(loteCol))?.nome || ""}"`}`].filter(Boolean).join(" e ");
             if (!(await dialog.confirmar({ titulo: `Aplicar ${partes} em ${marcados.size} modelo(s)?`, texto: `Vale só para o grupo ${NOME_GRUPO[grupo]}. Os mesmos nomes nos outros grupos não mudam.`, okLabel: "Aplicar" }))) return;
             const campos: { categoria_id?: number | null; colecao_id?: number | null } = {};
@@ -138,10 +171,10 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
         <div className="tnv-scroll" ref={rolagem}>
           {v.erro ? <div className="tnv-vaz2">{v.erro}</div> : !v.itens ? <div className="tnv-vaz2">Carregando…</div> : !linhas.length ? <div className="tnv-vaz2">{q ? "— nada encontrado nesta busca" : `— nenhum produto do grupo ${NOME_GRUPO[grupo]} no Syntech`}</div> : (
             <table className="ds-rt gc-grupo" aria-label={`Modelos do grupo ${NOME_GRUPO[grupo]}`}>
-              <colgroup><col style={{ width: 36 }} /><col style={{ width: 120 }} /><col style={{ width: grupo === "cl" ? 250 : 190 }} /><col style={{ width: 80 }} /><col style={{ width: 64 }} /><col style={{ width: 96 }} /><col style={{ width: 220 }} /><col style={{ width: 220 }} /></colgroup>
+              <colgroup><col style={{ width: 36 }} /><col style={{ width: 120 }} /><col style={{ width: grupo === "cl" ? 250 : 190 }} /><col style={{ width: 80 }} /><col style={{ width: 64 }} /><col style={{ width: 96 }} /><col style={{ width: 210 }} /><col style={{ width: 200 }} /><col style={{ width: 200 }} /></colgroup>
               <thead><tr>
                 <th className="ck"><input type="checkbox" aria-label="Selecionar todos" checked={todos} onChange={() => setMarcados(todos ? new Set() : new Set(linhas.map((g) => g.modelo)))} /></th>
-                <th>Ref. base</th><th>{grupo === "cl" ? "Modelo · cliente" : "Modelo"}</th><th className="n">Variantes</th><th className="n">Fotos</th><th title="Interno · Representante · Cliente">Quem vê</th><th>Categoria</th><th>Coleção</th>
+                <th>Ref. base</th><th>{grupo === "cl" ? "Modelo · cliente" : "Modelo"}</th><th className="n">Variantes</th><th className="n">Fotos</th><th title="Interno · Representante · Cliente">Quem vê</th><th title="Em linha · Fora de linha · Futuro lançamento">Situação comercial</th><th>Categoria</th><th>Coleção</th>
               </tr></thead>
               <tbody>
                 {linhas.map((g) => {
@@ -157,6 +190,15 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
                       <td className="n">{nVar(g)}</td>
                       <td className="n">{prods ? fotosDe(g) : "…"}</td>
                       <td><QuemVe refs={refsDosItens(g.itens)} ef={v.efetiva} /></td>
+                      <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                        {(() => { const x = sitDe(g); return (<span className="gc-sit">
+                          <select style={{ ...sel, width: 128 }} value={x.s === "misto" ? "" : x.s} disabled={gravando} aria-label={`Situação comercial de ${g.nome}`} onChange={(e) => gravarSit(g.chaves, e.target.value as "em_linha")}>
+                            {x.s === "misto" && <option value="">Misto</option>}<option value="em_linha">Em linha</option><option value="fora_de_linha">Fora de linha</option><option value="futuro">Futuro lançamento</option>
+                          </select>
+                          {x.s === "fora_de_linha" && (x.estoque ? <i className="u" title="Aparece nos catálogos com o selo Últimas unidades, enquanto houver saldo.">Últimas un.</i> : <i className="z" title="Sem saldo livre: fora dos catálogos comerciais. Continua aqui para consulta.">sem estoque</i>)}
+                          {x.s === "futuro" && <i className="f" title="Não aparece em nenhum catálogo até virar Em linha.">oculto</i>}
+                        </span>); })()}
+                      </td>
                       <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
                         <select style={{ ...sel, width: "100%" }} value={cur ?? 0} disabled={gravando} aria-label={`Categoria de ${g.nome}`} onChange={(e) => gravar(g.chaves, { categoria_id: Number(e.target.value) || null })}>
                           <option value={0}>— sem categoria —</option>

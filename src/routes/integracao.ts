@@ -34,7 +34,7 @@ import { vitrineDaLoja } from "../loja-vitrine";
 import { modeloDe as modeloDoRef } from "../produto-visibilidade";
 import { codigosEscondidos, pessoaDe, regraNovaLigada, type Visao, type Pessoa } from "../autorizacao";
 import { travaForaDeLinha } from "../producao-especial";
-import { refsSoEstoque, refsForaDeLinha, saldoForaDeLinha } from "../catalogo-regras";
+import { refsSoEstoque, refsForaDeLinha, saldoForaDeLinha, refsUltimasUnidades } from "../catalogo-regras";
 import { carregarSituacao, nomesCategorias, chaveModelo } from "../catalogo-regras";
 import { classe } from "../identificacao";
 import { aplicarMidias } from "../loja-midia";
@@ -3679,6 +3679,17 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       }
     }
   } catch { /* fora de linha: nunca derruba o catálogo (o fechamento do pedido confere de novo) */ }
+
+  // ÚLTIMAS UNIDADES: produto fora de linha que ainda tem saldo livre ganha o selo (automático; sem desconto, sem categoria).
+  try {
+    if (!gestao) {
+      const ult = new Set(await refsUltimasUnidades(env));
+      if (ult.size) {
+        for (const p of produtos as unknown as { grupos?: { linhas?: { cod?: string }[] }[]; ultimas_unidades?: boolean }[])
+          if ((p.grupos || []).some((g) => (g.linhas || []).some((l) => ult.has(String(l.cod || "").toLowerCase())))) p.ultimas_unidades = true;
+      }
+    }
+  } catch { /* selo: nunca derruba o catálogo */ }
 
   // COLEÇÃO (Clássicos / Outlet): só muda a seção onde o produto aparece. Sem marca = coleção atual.
   try {

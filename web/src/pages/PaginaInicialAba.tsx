@@ -11,6 +11,7 @@ const SECOES: Record<string, { nome: string; sobre: string }> = {
   pronta: { nome: "Pronta Entrega", sobre: "Automática: mostra os produtos de pronta entrega." },
   destaques: { nome: "Destaques", sobre: "Os produtos que você escolher aqui, na ordem escolhida." },
   colecoes: { nome: "Coleções", sobre: "Automática: usa as coleções criadas na página Coleções." },
+  ultimas: { nome: "Últimas unidades", sobre: "Automática e opcional: reúne os produtos fora de linha que ainda têm saldo e que aquele catálogo pode mostrar. Não cria categoria." },
 };
 const escolhe = (k: string) => k === "lancamentos" || k === "destaques";
 

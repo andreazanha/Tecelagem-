@@ -5,7 +5,7 @@
 import type { Env } from "./index";
 import { grupoDoCodigo, chaveGrupo } from "./catalogo-grupos";
 
-export const SECOES_INICIO = ["banner", "categorias", "lancamentos", "pronta", "destaques", "colecoes"] as const;
+export const SECOES_INICIO = ["banner", "categorias", "lancamentos", "pronta", "destaques", "colecoes", "ultimas"] as const;
 export const CATEGORIAS_SYNTECH: [string, string][] = [["pe", "Pronta Entrega"], ["polisoft", "Linha Polisoft"], ["soft", "Linha Soft"], ["natal", "Natal"], ["el", "Edição Limitada"], ["outros", "Outros"]];
 
 export type SecaoInicio = { key: string; ligada: boolean; produtos: string[] };
@@ -85,7 +85,7 @@ export function normalizar(bruto: unknown): Vitrine {
     const key = String(x?.key || "");
     if ((SECOES_INICIO as readonly string[]).includes(key) && !inicio.some((s) => s.key === key)) inicio.push({ key, ligada: !!x.ligada, produtos: ids(x.produtos, 60) });
   }
-  for (const key of SECOES_INICIO) if (!inicio.some((s) => s.key === key)) inicio.push({ key, ligada: key !== "colecoes", produtos: [] });
+  for (const key of SECOES_INICIO) if (!inicio.some((s) => s.key === key)) inicio.push({ key, ligada: key !== "colecoes" && key !== "ultimas", produtos: [] });
   const categorias: PaginaCategoria[] = [];
   for (const x of ((Array.isArray(b.categorias) ? b.categorias : []) as Record<string, unknown>[]).slice(0, 80)) {
     const key = String(x?.key || "");

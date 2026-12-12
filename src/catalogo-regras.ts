@@ -4,6 +4,7 @@
 import type { Env } from "./index";
 import { carregarAgrupa, modeloCom, type Agrupa } from "./produto-visibilidade";
 import { consumoDosKits, explodirPedido, FILTRO_RESERVA_ATIVA } from "./loja-estoque";
+import { grupoDoCodigo, chaveGrupo } from "./catalogo-grupos";
 
 export type Categoria = "atual" | "classico" | "outlet";
 export const CATEGORIAS: Categoria[] = ["atual", "classico", "outlet"];
@@ -24,9 +25,16 @@ export async function nomesCategorias(env: Env): Promise<Record<Categoria, strin
   try { return { ...NOMES_PADRAO, ...(v ? JSON.parse(v) : {}) }; } catch { return { ...NOMES_PADRAO }; }
 }
 
-// O código está fora de linha? A marca do próprio código vale mais que a do modelo.
-export const foraDeLinha = (sit: Map<string, Situacao>, agr: Agrupa, ref: string): boolean =>
-  (sit.get(low(ref))?.linha ?? sit.get(chaveModelo(agr, ref))?.linha) === "fora_de_linha";
+// SITUAÇÃO COMERCIAL (aproveita catalogo_situacao.linha): em linha (padrão) · fora de linha · futuro lançamento.
+// Independente de categoria, coleção e grupo. A marca é POR GRUPO (kt:1076 ≠ normal:1076): mudar o KT não muda o Normal.
+// A marca do próprio código vale mais que a do modelo.
+export type LinhaComercial = "em_linha" | "fora_de_linha" | "futuro";
+export const chaveLinha = (agr: Agrupa, ref: string): string => chaveGrupo(grupoDoCodigo(ref), modeloCom(agr, ref));
+export const linhaDe = (sit: Map<string, Situacao>, agr: Agrupa, ref: string): LinhaComercial => {
+  const l = sit.get(low(ref))?.linha ?? sit.get(chaveLinha(agr, ref))?.linha;
+  return l === "fora_de_linha" || l === "futuro" ? l : "em_linha";
+};
+export const foraDeLinha = (sit: Map<string, Situacao>, agr: Agrupa, ref: string): boolean => linhaDe(sit, agr, ref) === "fora_de_linha";
 
 async function refsDoCadastro(env: Env): Promise<string[]> {
   const rows = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE ref IS NOT NULL AND ref <> ''").all<{ ref: string }>()).results || [];
@@ -38,6 +46,22 @@ export async function refsForaDeLinha(env: Env): Promise<string[]> {
   if (![...sit.values()].some((s) => s.linha === "fora_de_linha")) return [];
   const agr = await carregarAgrupa(env);
   return (await refsDoCadastro(env)).filter((r) => foraDeLinha(sit, agr, r)).map(low);
+}
+
+// FUTURO LANÇAMENTO: não aparece em nenhum catálogo comercial (busca, categoria, banner, link direto, preço, pedido) até o Master
+// mudar a situação para "Em linha". Fica visível só na Gestão.
+export async function refsFuturos(env: Env): Promise<string[]> {
+  const sit = await carregarSituacao(env);
+  if (![...sit.values()].some((s) => s.linha === "futuro")) return [];
+  const agr = await carregarAgrupa(env);
+  return (await refsDoCadastro(env)).filter((r) => linhaDe(sit, agr, r) === "futuro").map(low);
+}
+// ÚLTIMAS UNIDADES: fora de linha COM saldo livre (a que ainda aparece no catálogo). Automático, sem categoria manual, sem desconto.
+export async function refsUltimasUnidades(env: Env): Promise<string[]> {
+  const fora = await refsForaDeLinha(env);
+  if (!fora.length) return [];
+  const esgotados = new Set(await refsEsgotados(env));
+  return fora.filter((r) => !esgotados.has(r));
 }
 
 export type Quem = { repId?: string; clienteId?: string };
