@@ -1691,8 +1691,13 @@ export const api = {
   visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
   visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
   visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
-  visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false) => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
-  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false, grupo = "") => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt, ...(grupo ? { grupo } : {}) }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  visibilidadeLista: (b: { tipo: "categoria" | "colecao"; id?: number; nome?: string; ordem?: number; ativa?: boolean; excluir?: boolean; descricao?: string; imagem?: string; estado?: string; publica_em?: string | null }) => jsonPost("/api/visibilidade/lista", b).then((r) => j<{ ok?: boolean; error?: string }>(r)),
+  visibilidadeEfetiva: () => fetch("/api/visibilidade/efetiva").then((r) => j<{ ok?: boolean; por?: Record<string, string>; nova?: Record<string, string>; regra_nova?: boolean }>(r)),
+  visibilidadeAlvo: () => fetch("/api/visibilidade/alvo").then((r) => j<{ ok?: boolean; regra_nova?: boolean; esconde?: { chave: string; alvo: string }[] }>(r)),
+  visibilidadeAlvoSalvar: (chaves: string[], alvo: "interno" | "representante" | "cliente", esconder: boolean) => fetch("/api/visibilidade/alvo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chaves, alvo, esconder }) }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
+  catalogoHistorico: (area = "", q = "", limite = 100) => fetch("/api/visibilidade/historico?area=" + encodeURIComponent(area) + "&q=" + encodeURIComponent(q) + "&limite=" + limite).then((r) => j<{ itens?: HistoricoItem[] }>(r)),
+  visibilidadeGrupoCfg: (grupo: string, modelos: string[], campos: { categoria_id?: number | null; colecao_id?: number | null }) => jsonPost("/api/visibilidade/grupo-cfg", { grupo, modelos, ...campos }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
   visibilidadeModeloCfg: (modelo: string, categoria_id: number | null, colecao_id: number | null) => jsonPost("/api/visibilidade/modelo-cfg", { modelo, categoria_id, colecao_id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeSalvar: (base: string, visibilidade: string, obs?: string) => jsonPost("/api/visibilidade", { base, visibilidade, obs }).then((r) => j<{ ok?: boolean; error?: string; msg?: string }>(r)),
   clienteLinkCatalogo: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/link-catalogo`).then((r) => j<{ ok: boolean; link: string; rep_nome: string }>(r)),
@@ -2785,10 +2790,13 @@ export type VitrineDados = { vitrine: Vitrine; categorias: { key: string; nome: 
 export type Midia = { cor: string; tipo: "foto" | "video"; url: string; media: string; mini: string; oculta: boolean; enq?: string };
 export type GaleriaProduto = { nome: string; publicada: boolean; itens: Midia[]; cores: { id: string; nome: string; amostra: string; hex: string }[]; max: { fotos: number; videos: number }; error?: string; msg?: string };
 
-export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number };
+export type VisOpcao = { id: number; nome: string; ordem: number; ativa: number; descricao?: string | null; imagem?: string | null; estado?: string; publica_em?: string | null };
 export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | null; colecao_id: number | null };
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
-export type VisResposta = { itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
+export type HistoricoItem = { id: number; em: string; usuario: string; area: string; alvo: string; acao: string; antes: string; depois: string };
+export type VisGrupoCfg = { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null };
+export type VisDono = { modelo: string; id: string; nome: string };
+export type VisResposta = { grupo_cfg?: VisGrupoCfg[]; donos?: VisDono[]; itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; colecoes?: VisOpcao[] };
 export type ModeloED = { desconto?: number | null; modelo: string; nome: string; refs: string[]; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
 export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };
 

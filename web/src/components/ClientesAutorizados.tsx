@@ -6,7 +6,8 @@ import { dialog } from "../ds/dialog";
 
 type Cli = { id: string; nome: string; cnpj: string; cidade?: string; uf?: string };
 
-export default function ClientesAutorizados({ modelo }: { modelo: string }) {
+// "modelos": o grupo CL junta variantes da mesma família e do mesmo dono; autorizar/remover vale para todas elas.
+export default function ClientesAutorizados({ modelo, modelos }: { modelo: string; modelos?: string[] }) {
   const [lista, setLista] = useState<Cli[] | null>(null);
   const [q, setQ] = useState("");
   const [achados, setAchados] = useState<Cli[]>([]);
@@ -18,7 +19,7 @@ export default function ClientesAutorizados({ modelo }: { modelo: string }) {
     return () => clearTimeout(t);
   }, [q]);
   async function salvar(c: Cli, remover = false) {
-    try { const r = await api.visRestricaoSalvar(modelo, c.id, remover); if (!r.ok) dialog.erro("Não consegui salvar.", r.error || ""); }
+    try { for (const m of modelos?.length ? modelos : [modelo]) { const r = await api.visRestricaoSalvar(m, c.id, remover); if (!r.ok) { dialog.erro("Não consegui salvar.", r.error || ""); break; } } }
     catch (e) { dialog.erro("Não consegui salvar.", (e as Error).message); }
     setQ(""); setAchados([]); carregar();
   }

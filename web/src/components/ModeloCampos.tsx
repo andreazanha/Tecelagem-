@@ -77,13 +77,13 @@ export function FotosModelo({ prods, recarregar }: { prods: LojaImagemProduto[];
 // DESCRIÇÃO do modelo: para cada anúncio na loja (o avulso e o kit, quando há), mostra o que o catálogo JÁ exibe
 // (categoria e quadros de texto) e o texto a mais da Big (loja_produto_extra.texto, aparece como "Detalhes").
 // O vídeo é cuidado em "Fotos e vídeos"; o link antigo salvo aqui é preservado.
-export function DescricaoModelo({ modelo, agrupados }: { modelo: string; agrupados?: Set<string> }) {
+export function DescricaoModelo({ modelo, agrupados, modelos, soDoGrupo }: { modelo: string; agrupados?: Set<string>; modelos?: string[]; soDoGrupo?: (p: CatalogoProdutoExtra) => boolean }) {
   const [lista, setLista] = useState<CatalogoProdutoExtra[] | null>(null);
   const [erro, setErro] = useState("");
   const [msg, setMsg] = useState("");
   useEffect(() => {
     api.catalogoProdutosExtra()
-      .then((r) => setLista(r.filter((p) => (p.modelo || modeloDoId(p.id, agrupados)) === modelo).sort((a, b) => Number(a.kit) - Number(b.kit))))
+        .then((r) => setLista(r.filter((p) => (modelos || [modelo]).includes(p.modelo || modeloDoId(p.id, agrupados)) && (!soDoGrupo || soDoGrupo(p))).sort((a, b) => Number(a.kit) - Number(b.kit))))
       .catch((e) => setErro((e as Error).message || "Não consegui carregar a descrição."));
   }, [modelo]);
   async function salvar(p: CatalogoProdutoExtra, texto: string) {

@@ -6,6 +6,8 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CatalogoLado } from "./CatalogoLado";
 import { NavLink, Outlet, Link, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { VERSION, VERSION_SHA, VERSION_DATA } from "../version";
+// Só no computador de quem desenvolve (localhost): avisa que NÃO é o sistema de verdade.
+const AMBIENTE_TESTE = typeof location !== "undefined" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
 import { historico } from "../historico";
 import { getUser, setUser, pode, podeAlgum, podeFuncao, funcaoMarcada, podeConferirLoja, getToken } from "../auth";
 import { api, type MaterialCategoriaDef } from "../api";
@@ -1138,7 +1140,7 @@ export function Layout() {
       </main>
       {/* RODAPÉ — barra de status: conexão à esquerda, Big Tricot · versão à direita */}
       <footer className="statusbar">
-        <div className="st-left"><PonteStatus footer /></div>
+        <div className="st-left"><PonteStatus footer />{AMBIENTE_TESTE && <span className="ds-ambiente-teste" style={{ marginLeft: 10 }}>Ambiente de teste · dados de exemplo</span>}</div>
         <div className="st-right">
           <span className="st-brand">Big Tricot</span>
           <span className="st-ver" title={`Versão do sistema · ${VERSION_SHA} · ${VERSION_DATA}`}>{VERSION}</span>

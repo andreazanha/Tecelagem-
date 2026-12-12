@@ -382,7 +382,7 @@ app.get("/catalogo-interno", async (c) => {
   const ab = (await abrirSessaoInterna(c.env, new URL(c.req.url).searchParams.get("t") || "")) || (await sessaoInternaAtual(c));
   if (!ab) return c.html("<!doctype html><meta charset=utf-8><body style=\"font-family:system-ui;padding:32px\"><h3>Link expirado</h3><p>Volte ao sistema e abra o Catálogo Interno de novo (o link vale só 3 minutos e uma vez).</p>", 401, { "Cache-Control": "no-store" });
   try {
-    const html = await construirLojaHtml(c.env, true, true);
+    const html = await construirLojaHtml(c.env, true, true, ab.via === "equipe_comum" ? "equipe_comum" : undefined);
     // guardados do aparelho SEPARADOS para a equipe (token, login, carrinho): nada se mistura com a área do representante
     const separa = "window.__CAT_INTERNO__=true;(function(){try{var P=Storage.prototype;['getItem','setItem','removeItem'].forEach(function(n){var f=P[n];P[n]=function(k){var a=Array.prototype.slice.call(arguments);if(this===window.localStorage&&String(k).indexOf('bt_')===0)a[0]='equipe:'+k;return f.apply(this,a);};});}catch(e){}})();";
     const boot = "<script>" + separa + "try{history.replaceState(null,'','/catalogo-interno');}catch(e){}try{localStorage.setItem('bt_loja_tok'," + JSON.stringify(ab.token) + ");localStorage.setItem('bt_rep'," + JSON.stringify(JSON.stringify({ id: ab.rep.id, nome: ab.rep.nome, email: "", trocar_senha: false })) + ");localStorage.removeItem('bt_cnpj');}catch(e){}document.addEventListener('DOMContentLoaded',function(){var e=document.querySelector('.rep-hello');if(e)e.textContent='Catálogo Interno (equipe)';document.title='Catálogo Interno — Big Tricot';});</script>";

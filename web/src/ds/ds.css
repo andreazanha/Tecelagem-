@@ -394,6 +394,13 @@
 .gc-tabs{ display:flex; padding:0 12px; border-bottom:1px solid var(--ds-line); background:#fff; overflow:auto; flex:none; }
 .gc-tabs button{ border:0; background:none; padding:9px 14px; font:600 14px inherit; color:var(--ds-muted); cursor:pointer; white-space:nowrap; border-bottom:2px solid transparent; }
 .gc-tabs button.on{ color:var(--ds-teal-ink); border-bottom-color:var(--ds-teal); }
+/* Lista de um grupo da Gestão de Catálogos (Normal, ED, KT, CL, PE) */
+.gc-dica{ font-size:12.5px; color:var(--ds-muted); margin-left:6px; }
+.gc-lote{ min-height:40px; box-sizing:border-box; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:7px 14px; background:var(--ds-teal-soft); border-bottom:1px solid var(--ds-line); font-size:13.5px; color:var(--ds-ink-2); flex:none; }
+.gc-lote .sp{ flex:1; }
+.gc-grupo{ table-layout:fixed; user-select:none; }
+.gc-grupo td{ padding:6px 12px; }
+.gc-grupo td.n, .gc-grupo th.n{ text-align:right; font-variant-numeric:tabular-nums; }
 .gc-bar{ display:flex; gap:8px; align-items:center; padding:8px 12px; flex-wrap:wrap; flex:none; }
 .gc-bar input{ flex:1 1 260px; min-width:200px; max-width:420px; height:32px; border:1px solid #cfd7e3; border-radius:5px; padding:0 10px; font:inherit; font-size:14px; }
 .gc-chip{ height:30px; padding:0 12px; border:1px solid var(--ds-line); border-radius:5px; background:#fff; font:600 13px inherit; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
@@ -1187,6 +1194,57 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 /* Serviços por produto: escolha de tamanho */
 .srv-tam{ display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:12px; font-weight:600; color:var(--ds-texto-2); }
 .srv-tam select{ flex:1; min-height:30px; }
+
+/* Gestão de Catálogos — lista por grupo: indicadores "quem vê" (I/R/C) e aviso de ambiente de teste */
+.gc-grupo{ width:auto; }
+.gc-cli{ display:block; font-size:11.5px; font-weight:400; color:var(--ds-muted); line-height:1.2; }
+.gc-vis{ display:inline-flex; gap:3px; }
+.gc-vis i{ font-style:normal; font-size:10.5px; font-weight:700; width:20px; height:20px; line-height:18px; text-align:center; border-radius:4px; border:1px solid var(--ds-line); box-sizing:border-box; }
+.gc-vis i.n2{ background:var(--ds-green); border-color:var(--ds-green); color:#fff; }
+.gc-vis i.n1{ background:var(--ds-orange-soft); border-color:var(--ds-orange); color:var(--ds-orange-ink); }
+.gc-vis i.n0{ background:var(--ds-surface); border-color:var(--ds-rowline); color:var(--ds-faint); text-decoration:line-through; }
+.ds-ambiente-teste{ display:inline-flex; align-items:center; gap:6px; padding:2px 9px; border-radius:4px; background:var(--ds-orange-soft); border:1px solid var(--ds-orange); color:var(--ds-orange-ink); font-size:11.5px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
+
+/* Gestão de Catálogos — ficha completa do modelo (tela cheia, sem abas): "KT | PÉROLA" */
+.gc-ficha{ display:flex; flex-direction:column; flex:1; min-height:0; background:var(--ds-surface); }
+.gc-fh{ display:flex; align-items:center; gap:12px; flex:none; padding:8px 14px; background:var(--ds-colh); border-bottom:1px solid var(--ds-line); flex-wrap:wrap; }
+.gc-fh .sp{ flex:1; }
+.gc-ft{ font-size:17px; color:var(--ds-navy); }
+.gc-fref{ font-size:13px; color:var(--ds-muted); }
+.gc-fst{ font-size:12px; font-weight:700; padding:2px 9px; border-radius:4px; border:1px solid var(--ds-teal-line); background:var(--ds-teal-soft); color:var(--ds-teal-ink); }
+.gc-fdica{ font-size:12.5px; color:var(--ds-muted); }
+.gc-fb{ flex:1; min-height:0; overflow:auto; padding:14px 18px 18px; display:flex; flex-direction:column; gap:20px; }
+.gc-fgrid{ display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:24px; align-items:start; }
+@media (max-width:1280px){ .gc-fgrid{ grid-template-columns:minmax(0,1fr); } }
+.gc-fdef td:first-child{ width:150px; font-weight:700; color:var(--ds-ink-2); }
+.gc-fdef td{ height:40px; white-space:normal; overflow:visible; }
+.gc-mut{ font-size:12.5px; color:var(--ds-muted); font-weight:400; }
+.gc-fall{ display:flex; align-items:center; gap:10px; margin:0 0 8px; font-size:13.5px; }
+.gc-ff{ display:flex; align-items:center; gap:10px; flex:none; padding:8px 14px; border-top:1px solid var(--ds-line); background:var(--ds-ground); font-size:12.5px; color:var(--ds-muted); }
+.gc-ff .sp{ flex:1; }
+.gc-copia{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 10px; font-size:13px; }
+
+/* Gestão de Catálogos — páginas Categorias, Coleções, Aparência e Configurações (uma rolagem, sem cartão grande) */
+.gc-pag{ flex:1; min-height:0; overflow:auto; padding:14px 18px 22px; }
+.gc-tab{ max-width:1100px; }
+.gc-tab td{ white-space:normal; }
+.gc-novo{ display:flex; align-items:center; gap:8px; margin:10px 0 0; }
+.gc-sel td{ background:var(--ds-teal-soft) !important; }
+.gc-col-dados{ display:grid; grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) auto; gap:16px; align-items:start; margin-bottom:14px; font-size:12.5px; font-weight:700; color:var(--ds-ink-2); }
+.gc-col-dados label{ display:flex; flex-direction:column; gap:4px; }
+.gc-col-dados textarea{ min-height:64px; border:1px solid #cfd7e3; border-radius:4px; padding:6px 8px; font:inherit; font-size:13.5px; font-weight:400; resize:vertical; }
+.gc-col-img{ max-width:160px; max-height:90px; object-fit:cover; border:1px solid var(--ds-line); border-radius:4px; }
+.gc-col-listas{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:20px; align-items:start; }
+@media (max-width:1280px){ .gc-col-listas, .gc-col-dados{ grid-template-columns:minmax(0,1fr); } }
+.gc-col-h{ display:flex; align-items:center; gap:8px; margin:0 0 6px; font-size:13.5px; }
+.gc-col-rol{ max-height:300px; overflow:auto; border:1px solid var(--ds-line); }
+.gc-col-previa{ border:1px solid var(--ds-line); background:var(--ds-ground); padding:10px 12px; margin:0 0 8px; font-size:13.5px; } .gc-col-previa img{ max-width:100%; max-height:110px; object-fit:cover; display:block; margin:6px 0; } .gc-col-previa p{ margin:4px 0; }
+.gc-vit{ display:flex; flex-direction:column; max-height:560px; border:1px solid var(--ds-line); }
+.gc-ab{ width:22px; height:20px; padding:0; margin-right:2px; border-radius:3px; border:1px solid var(--ds-line); font:inherit; font-size:11px; font-weight:800; cursor:pointer; }
+.gc-ab.on{ background:#1f9d57; border-color:#1f9d57; color:#fff; }
+.gc-ab.off{ background:#e5e9ef; color:#8b97a8; text-decoration:line-through; }
+.gc-ab:disabled{ cursor:not-allowed; opacity:.75; }
+
 /* Cliente: nome fantasia em destaque e razão social logo abaixo, menor (componente <ClienteNome/>) */
 .ds-cli{ display:inline-flex; flex-direction:column; min-width:0; max-width:100%; line-height:1.25; vertical-align:top; }
 .ds-cli-f{ color:inherit; font:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

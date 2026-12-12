@@ -29,7 +29,7 @@
     function ic(n){ return '<svg class="nv-ic" viewBox="0 0 24 24" aria-hidden="true">'+SV[n]+'</svg>'; }
 
     // ---------- categorias ----------
-    function nomeCat(k){ var c=(VT.nomes||[]).filter(function(x){return x.key===k;})[0]; if(c) return c.nome; var s=SECOES.filter(function(x){return x.key===k;})[0]; if(s&&s.colecao){ var p=PRODUTOS.filter(function(x){return x.colecao===k&&x.colecao_nome;})[0]; if(p) return p.colecao_nome; } return s?s.titulo:k; }
+    function nomeCat(k){ var c=(VT.nomes||[]).filter(function(x){return x.key===k;})[0]; if(c) return c.nome; var cl=(VT.colecoes||[]).filter(function(x){return x.key===k;})[0]; if(cl) return cl.nome; var s=SECOES.filter(function(x){return x.key===k;})[0]; if(s&&s.colecao){ var p=PRODUTOS.filter(function(x){return x.colecao===k&&x.colecao_nome;})[0]; if(p) return p.colecao_nome; } return s?s.titulo:k; }
     function pagina(k){ return (VT.categorias||[]).filter(function(x){return x.key===k;})[0] || {key:k, visivel:true}; }
     // KT/ED zerado em TODAS as cores sai da vitrine (regra do André). Sem estoque lido ainda (visitante) nada some.
     function esgotado(p){
@@ -147,7 +147,7 @@
         else if(s.key==="lancamentos"){ var a=porIds(s.produtos); if(a.length) html+=secao("Lançamentos", grade(a,"Lançamento")); }
         else if(s.key==="destaques"){ var d=porIds(s.produtos); if(d.length) html+=secao("Destaques", grade(d)); }
         else if(s.key==="pronta"){ var pe=porIds(s.produtos); if(!pe.length) pe=produtosDa("pe").slice(0,8); if(pe.length) html+=secao("Pronta Entrega", grade(pe,"Pronta entrega"), "#/c/pe", true); }
-        else if(s.key==="colecoes"){ (VT.nomes||[]).filter(function(c){return c.extra;}).forEach(function(c){ var l=produtosDa(c.key); if(l.length) html+=secao(c.nome, grade(l.slice(0,4)), "#/c/"+c.key); }); }
+        else if(s.key==="colecoes"){ (VT.colecoes||[]).forEach(function(c){ var l=produtosDa(c.key); if(l.length) html+=secao(c.nome, grade(l.slice(0,4)), "#/c/"+c.key); }); }
       });
       $("app").innerHTML=html;
       var b=$("nvBanner"); if(b&&BANNER) b.appendChild(BANNER);

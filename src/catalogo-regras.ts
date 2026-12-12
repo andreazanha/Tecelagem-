@@ -7,7 +7,7 @@ import { consumoDosKits, explodirPedido, FILTRO_RESERVA_ATIVA } from "./loja-est
 
 export type Categoria = "atual" | "classico" | "outlet";
 export const CATEGORIAS: Categoria[] = ["atual", "classico", "outlet"];
-export const NOMES_PADRAO: Record<Categoria, string> = { atual: "Coleção atual", classico: "Clássicos", outlet: "Outlet" };
+export const NOMES_PADRAO: Record<Categoria, string> = { atual: "Coleção atual", classico: "Clássicos", outlet: "Edição Limitada" };
 
 const low = (s: unknown) => String(s ?? "").trim().toLowerCase();
 // Edição Limitada nunca se mistura com o modelo comum de mesmo número (ED1012 ≠ 1012).
