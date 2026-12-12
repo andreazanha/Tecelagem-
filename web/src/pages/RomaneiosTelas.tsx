@@ -8,6 +8,7 @@ import { ScannerBaixa } from "../components/ScannerBaixa";
 import { dialog } from "../ds/dialog";
 import { abrirPdf, brl, br, dthora, AGRUP, agrupLabel, pdfUrl } from "../romaneiosUtil";
 import { PagamentoCostureiras } from "./PagamentoCostureiras";
+import { getUser, podeFuncao } from "../auth";
 
 /* ── ícones monocromáticos (Lucide) ─────────────────────────────────────── */
 const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
@@ -217,6 +218,10 @@ export function RomaneiosGerados() {
   const hoje = new Date().toISOString().slice(0, 10);
   const atrasado = (e: EmitidoRomaneio) => !e.retornou && !!e.data_retorno && e.data_retorno.slice(0, 10) < hoje;
 
+  // Retorno de COSTURA: só quem o servidor aceita vê o botão. Tassel é outro processo e segue como era.
+  const retornaCostura = ["producao.enviar", "producao.finalizar", "producao.voltar"].some((f) => podeFuncao(getUser(), f));
+  const podeRetorno = (e: EmitidoRomaneio) => e.tipo === "tassel" || retornaCostura;
+
   async function marcarRetorno(e: EmitidoRomaneio, retornou: boolean) {
     await api.marcarRetornoRomaneio(e.tipo, e.pedido_id, retornou).catch(() => {});
     historico.registrar({
@@ -309,7 +314,7 @@ export function RomaneiosGerados() {
                     <td>
                       <div className="rm-acts">
                         <IcBtn d={D.eye} title="Ver PDF" onClick={() => abrirPdf(pdfUrl(e), "romaneio-" + e.numero + ".pdf").catch((x) => erro(x, "Não consegui abrir o PDF."))} />
-                        {e.retornou
+                        {!podeRetorno(e) ? null : e.retornou
                           ? <IcBtn d={D.undo} title="Desfazer o retorno" onClick={() => marcarRetorno(e, false)} />
                           : <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} title="Marcar como retornado" onClick={() => marcarRetorno(e, true)}>Registrar retorno</button>}
                         <IcBtn d={D.pen} title="Editar" onClick={() => setEditar(e)} />
