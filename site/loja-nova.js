@@ -92,8 +92,9 @@
     }
     function cartao(p,selo){
       var f=p.fotoMini||p.foto; if(p.ultimas_unidades) selo="Últimas unidades"; // fora de linha com saldo: selo automático (sem desconto)
+      if(p.tarja) selo=p.tarja; // tarja escrita pelo Master na Gestão (vale mais que o selo automático)
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
-        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em'+(p.ultimas_unidades?' class="ult"':'')+'>'+esc(selo)+'</em>':'')+'</div>'+
+        '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em'+((p.ultimas_unidades||p.tarja)?' class="ult"':'')+'>'+esc(selo)+'</em>':'')+'</div>'+
         '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }

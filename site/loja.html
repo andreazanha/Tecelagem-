@@ -1510,7 +1510,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
 
   // ---------- GRID ----------
   // Selo do card: só KT/ED têm estoque; qualquer outro produto é SOB ENCOMENDA (sempre).
-  function badgeHTML(p){ if(p.ultimas_unidades) return '<span class="badge ult">Últimas unidades</span>'; if(!temLimiteEstoque(p)) return '<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; var est=estoqueProduto(p); return est>0?'<span class="badge"><span class="dot"></span>Em estoque</span>':'<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; }
+  function badgeHTML(p){ if(p.tarja) return '<span class="badge ult">'+esc(p.tarja)+'</span>'; if(p.ultimas_unidades) return '<span class="badge ult">Últimas unidades</span>'; if(!temLimiteEstoque(p)) return '<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; var est=estoqueProduto(p); return est>0?'<span class="badge"><span class="dot"></span>Em estoque</span>':'<span class="badge off"><span class="dot"></span>Sob encomenda</span>'; }
   function cardProd(p){
     var mp=menorPreco(p);
     return '<article class="prod" data-id="'+esc(p.id)+'">'+

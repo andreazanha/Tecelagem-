@@ -45,6 +45,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const [loteCat, setLoteCat] = useState("");
   const [loteCol, setLoteCol] = useState("");
   const [loteSit, setLoteSit] = useState("");
+  const [loteTarja, setLoteTarja] = useState("");
   const [filtroSit, setFiltroSit] = useState(estado.filtroSit || "");
   const snap = useRef<{ linhas: Linha[]; filtroSit: string }>({ linhas: estado.linhas || [], filtroSit: estado.filtroSit || "" });
   const [gravando, setGravando] = useState(false);
@@ -103,6 +104,15 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
     } catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
     setGravando(false);
     v.carregar();
+  }
+  async function gravarTarja(texto: string | null) {
+    const alvos = linhas.filter((g) => marcados.has(g.modelo));
+    if (!alvos.length) return;
+    if (!(await dialog.confirmar({ titulo: texto ? `Escrever a tarja "${texto}" em ${alvos.length} modelo(s)?` : `Tirar a tarja de ${alvos.length} modelo(s)?`, texto: "Vale só para o grupo " + NOME_GRUPO[grupo] + ". É só o texto sobre a foto no catálogo; não muda o produto.", okLabel: "Aplicar" }))) return;
+    setGravando(true);
+    try { const r = await api.visibilidadeGrupoTarja(grupo, alvos.flatMap((g) => g.chaves), texto); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); else setLoteTarja(""); }
+    catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
+    setGravando(false); v.carregar();
   }
   async function gravarSit(modelos: string[], linha: "em_linha" | "fora_de_linha" | "futuro") {
     setGravando(true);
@@ -171,6 +181,11 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
             if (loteCol) campos.colecao_id = loteCol === "0" ? null : Number(loteCol);
             await gravar(linhas.filter((g) => marcados.has(g.modelo)).flatMap((g) => g.chaves), campos); setLoteCat(""); setLoteCol("");
           }}>Aplicar</button>
+          <label>Tarja:&nbsp;
+            <input style={{ ...sel, width: 150 }} maxLength={24} disabled={marcados.size === 0} value={loteTarja} onChange={(e) => setLoteTarja(e.target.value)} placeholder="Texto sobre a foto" aria-label="Tarja para aplicar nos selecionados" />
+          </label>
+          <button type="button" className="ds-btn ds-sm ds-pri" disabled={!loteTarja.trim() || gravando || marcados.size === 0} onClick={() => gravarTarja(loteTarja.trim())}>Aplicar tarja</button>
+          <button type="button" className="ds-btn ds-sm ds-sec" disabled={gravando || marcados.size === 0} title="Tira a tarja dos modelos selecionados" onClick={() => gravarTarja(null)}>Tirar tarja</button>
           <button type="button" className="ds-btn ds-sm ds-sec" disabled={marcados.size === 0} onClick={() => setMarcados(new Set())}>Limpar seleção</button>
         </div>
       )}
@@ -193,7 +208,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
                         <input type="checkbox" aria-label={`Selecionar ${g.nome}`} checked={on} onChange={() => setMarcados((s) => { const n = new Set(s); if (n.has(g.modelo)) n.delete(g.modelo); else n.add(g.modelo); return n; })} />
                       </td>
                       <td className="b">{refBase(g)}</td>
-                      <td className="b">{g.nome}{grupo === "cl" && <small className="gc-cli">{g.cliente || "sem cliente vinculado"}</small>}</td>
+                      <td className="b">{g.nome}{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja && <small className="gc-tarja" title="Tarja sobre a foto no catálogo">{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja}</small>}{grupo === "cl" && <small className="gc-cli">{g.cliente || "sem cliente vinculado"}</small>}</td>
                       <td className="n">{nVar(g)}</td>
                       <td className="n">{prods ? fotosDe(g) : "…"}</td>
                       <td><QuemVe refs={refsDosItens(g.itens)} ef={v.efetiva} /></td>
