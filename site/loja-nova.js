@@ -129,7 +129,8 @@
 
     function menu(){
       var h=BASE;
-      $("nvMenu").innerHTML='<a href="#/"'+(/^#\/?$/.test(h)?' class="on"':'')+'>Início</a>'+categorias().map(function(k){ return '<a href="#/c/'+k+'"'+(CAT_ATUAL===k?' class="on"':'')+'>'+esc(nomeCat(k))+'</a>'; }).join("");
+      var aguardaExcl=(typeof EXCL_AGUARDA!=="undefined"&&EXCL_AGUARDA)?'<span class="nv-carregando" role="status">Carregando exclusivos…</span>':'';
+      $("nvMenu").innerHTML='<a href="#/"'+(/^#\/?$/.test(h)?' class="on"':'')+'>Início</a>'+categorias().map(function(k){ return '<a href="#/c/'+k+'"'+(CAT_ATUAL===k?' class="on"':'')+'>'+esc(nomeCat(k))+'</a>'; }).join("")+aguardaExcl;
     }
 
     function aberto(){ return $("modal").classList.contains("show"); }
