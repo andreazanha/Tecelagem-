@@ -41,6 +41,7 @@ import { processarAvisosReserva, processarCarrinhoAbandonado } from "./reserva-a
 import { enviarWhatsapp } from "./routes/atendimento";
 import { loja, abrirSessaoInterna, sessaoInternaAtual, setCookieInterno, abrirSimulador } from "./routes/loja";
 import { reposicao } from "./routes/reposicao";
+import { estoqueSaida } from "./routes/estoque-saida";
 import { reservas } from "./routes/reservas";
 import { limpeza } from "./routes/limpeza";
 import { saldos } from "./routes/saldos";
@@ -275,6 +276,7 @@ app.route("/api/tecelagem", tecelagem);
 app.route("/api/integracao", integracao);
 app.route("/api/loja", loja);
 app.route("/api/reposicao", reposicao);
+app.route("/api/estoque-saida", estoqueSaida);
 app.route("/api/reservas", reservas);
 app.route("/api/saldos", saldos); // livro de saldos da produção parcial (etapa 1, só admin, chave desligada)
 app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)

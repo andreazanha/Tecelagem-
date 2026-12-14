@@ -356,3 +356,10 @@ Já no ar recentemente:
 - Os produtos exclusivos/escondidos do representante chegam depois da página pronta (`/api/loja/catalogo-exclusivos`). Agora eles recebem a **categoria escolhida na Gestão** (antes caíam na do Syntech, ex.: "Linha Polisoft").
 - `src/leitura-unica.ts`: ao montar o catálogo, a mesma leitura vai ao banco **uma vez só** por requisição (os exclusivos caíram de 111 para 41 idas). Qualquer gravação limpa o que foi guardado.
 - Cartão de categoria não mostra mais "0 produtos" enquanto o estoque carrega (fica sem número até chegar).
+
+## Saída de estoque pela etiqueta (14/12/2026 — em cópia de teste, aguardando o André ver)
+- Na janela "Lançar estoque pronto" há **Entrada | Saída**. Quem não é administrador sai **só bipando**; o administrador bipa ou digita e **desfaz**.
+- Motivo obrigatório; cada etiqueta sai uma vez; não sai mais que o livre (saldo do Syntech menos reservas). Etiqueta de kit tira as peças da receita.
+- Nasce um pedido de ajuste (canal 'baixa', cliente "Ajuste de Estoque"); o saldo do Syntech só baixa quando faturado. Desfazer com o ajuste já no Syntech avisa o que fazer lá à mão.
+- Código: `src/routes/estoque-saida.ts`, `web/src/components/SaidaEstoque.tsx`, migração 0319; teste `scripts/teste-saida-estoque.mjs`.
+- **Primeiro uso real:** testar com 1 peça e conferir o pedido no Syntech (o caminho 'baixa' nunca tinha sido usado em produção).

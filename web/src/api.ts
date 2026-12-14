@@ -1940,6 +1940,25 @@ export const api = {
   producaoOpExcluir: (id: string) =>
     excluirComTrava("/api/integracao/producao-op-excluir", "POST", { id }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   // ── Baixa de estoque (ajuste/saída) ──
+  estoqueSaidaEtiqueta: (codigo: string) =>
+    fetch(`/api/estoque-saida/etiqueta?codigo=${encodeURIComponent(codigo)}`, { headers: { ...authHeaders() } }).then((r) =>
+      j<{ ok: boolean; msg?: string; codigo?: string; modelo?: string; cor?: string; tamanho?: string }>(r)),
+  // recusa (etiqueta, saldo, permissão) volta com a mensagem, para a tela mostrar
+  estoqueSaidaDar: (b: { etiquetas: string[]; manual: { ref: string; cor: string; tamanho: string; qtd: number; nome: string }[]; motivo: string }) =>
+    jsonPost("/api/estoque-saida", b).then(async (r) => {
+      type R = { ok?: boolean; numero?: string; msg?: string; error?: string };
+      if (r.status === 400 || r.status === 409) return (await r.json()) as R;
+      return j<R>(r);
+    }),
+  estoqueSaidaRecentes: () =>
+    fetch("/api/estoque-saida/recentes", { headers: { ...authHeaders() } }).then((r) =>
+      j<{ admin: boolean; itens: { id: string; codigo: string | null; modelo: string; cor: string; pecas: number; motivo: string; por: string; quando: string; desfeita: string | null; situacao: string }[] }>(r)),
+  estoqueSaidaDesfazer: (b: { id: string; confirmar?: boolean }) =>
+    jsonPost("/api/estoque-saida/desfazer", b).then(async (r) => {
+      type R = { ok?: boolean; msg?: string; error?: string };
+      if (r.status === 404 || r.status === 409) return (await r.json()) as R;
+      return j<R>(r);
+    }),
   estoqueBaixaLista: (q?: string) =>
     fetch("/api/integracao/estoque-baixa-lista" + (q ? `?q=${encodeURIComponent(q)}` : ""), { headers: { ...authHeaders() } }).then((r) =>
       j<{
