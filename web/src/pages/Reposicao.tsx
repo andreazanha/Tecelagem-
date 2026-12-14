@@ -569,7 +569,7 @@ export function Reposicao() {
               <button type="button" className={"ds-btn ds-sm " + (saindo ? "ds-sec" : "ds-pri")} aria-pressed={!saindo} onClick={() => setSaindo(false)}>Entrada</button>
               <button type="button" className={"ds-btn ds-sm " + (saindo ? "ds-pri" : "ds-sec")} aria-pressed={saindo} onClick={() => setSaindo(true)}>Saída</button>
             </div>}
-            {saindo && win.modoPronto ? <SaidaEstoque onFechar={fecharWin} /> : <>
+            {saindo && win.modoPronto ? <SaidaEstoque onFechar={fecharWin} produtos={produtos} categorias={catsVisiveis(true)} /> : <>
             {!win.etiquetas && <div className="ds-steps">
               <div className={"ds-step" + (win.passo === "selecao" ? " ds-on" : " ds-done")}><span className="ds-stepn">1</span>Seleção</div>
               <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : win.passo === "aprovacao" ? " ds-done" : "")}><span className="ds-stepn">2</span>Conferência</div>

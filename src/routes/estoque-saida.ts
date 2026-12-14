@@ -29,13 +29,34 @@ async function saldo(env: Env, p: { ref: string; cor: string; tamanho: string })
   return { total, reservado, livre: Math.max(0, total - reservado) };
 }
 
+const min = (v: unknown) => String(v ?? "").trim().toLowerCase();
+type Base = { estoque: { ref: string; cor: string; t: string; saldo: number }[]; medidas: Map<string, string>; kits: Awaited<ReturnType<typeof consumoDosKits>> };
+async function carregarBase(env: Env): Promise<Base> {
+  const estoque = (await env.DB.prepare("SELECT ref, COALESCE(cor,'') AS cor, COALESCE(tamanho,'') AS t, COALESCE(saldo,0) AS saldo FROM erp_estoque").all<Base["estoque"][number]>()).results || [];
+  const prods = (await env.DB.prepare("SELECT ref, tamanhos FROM erp_produtos WHERE COALESCE(tamanhos,'')<>''").all<{ ref: string; tamanhos: string }>()).results || [];
+  const medidas = new Map<string, string>();
+  for (const p of prods) {
+    try { for (const x of JSON.parse(p.tamanhos) as { tamanho?: string; medida?: string }[]) if (x?.medida) medidas.set(min(p.ref) + "|" + min(x.tamanho), min(x.medida).replace(/×/g, "x").replace(/\s+/g, "")); } catch { /* sem medida */ }
+  }
+  return { estoque, medidas, kits: await consumoDosKits(env) };
+}
+
 /** Cor e tamanho escritos como no Syntech (a etiqueta guarda a cor em minúsculas, e o banco não casa "ê" com "Ê").
- *  Sem tamanho na receita, vale o único que o Syntech tem daquela peça e cor. */
-async function comoNoSyntech(env: Env, ref: string, cor: string, tam: string): Promise<{ cor: string; tamanho: string }> {
-  const { results } = await env.DB.prepare("SELECT DISTINCT ref, COALESCE(cor,'') AS cor, COALESCE(tamanho,'') AS t FROM erp_estoque WHERE lower(ref)=lower(?)").bind(ref).all<{ cor: string; t: string }>();
-  const mesmas = (results || []).filter((x) => x.cor.trim().toLowerCase() === cor.trim().toLowerCase());
-  const achou = mesmas.find((x) => x.t === tam) || (!tam && mesmas.length === 1 ? mesmas[0] : undefined);
-  return { cor: achou?.cor ?? mesmas[0]?.cor ?? cor, tamanho: achou?.t ?? tam };
+ *  Tamanho: o mesmo código; se não houver, o código da mesma medida; sem tamanho na receita, o único que existe. */
+function comoNoSyntech(base: Base, ref: string, cor: string, tam: string): { ref: string; cor: string; tamanho: string } {
+  const mesmas = base.estoque.filter((x) => min(x.ref) === min(ref) && min(x.cor) === min(cor));
+  const medida = base.medidas.get(min(ref) + "|" + min(tam));
+  const achou = mesmas.find((x) => min(x.t) === min(tam))
+    || (medida ? mesmas.find((x) => base.medidas.get(min(ref) + "|" + min(x.t)) === medida) : undefined)
+    || (!tam && mesmas.length === 1 ? mesmas[0] : undefined);
+  return { ref: achou?.ref ?? mesmas[0]?.ref ?? ref, cor: achou?.cor ?? mesmas[0]?.cor ?? cor, tamanho: achou?.t ?? tam };
+}
+
+/** As peças físicas de UM item: kit = as peças da receita; almofada de Edição Limitada = a capa. */
+function fisicasDe(base: Base, ref: string, cor: string, tam: string) {
+  const receita = [...base.kits].find(([k]) => min(k) === min(ref))?.[1];
+  const lista = receita?.length ? receita : [{ ref: /^ED\d.*A$/i.test(ref) ? ref.replace(/A$/i, "C") : ref, tam, qtd: 1 }];
+  return lista.map((f) => ({ ...comoNoSyntech(base, f.ref, cor, f.tam), qtd: f.qtd }));
 }
 
 type Lida = { numero: number; codigo: string; modelo: string; cor: string; tamanho: string; pecas: Peca[] };
@@ -54,15 +75,9 @@ async function lerParaSaida(env: Env, texto: string): Promise<Lida | Recusa> {
   if (noPedido) return { erro: `A etiqueta ${cod} já saiu no pedido ${noPedido.numero_erp || "?"}.` };
   const det = await env.DB.prepare("SELECT tipo, modelo FROM reposicao_etiquetas WHERE numero=?").bind(n).first<{ tipo: string; modelo: string }>();
   const modelo = det?.modelo || e.sku;
-  let fisicas = [{ ref: e.sku, tam: e.tamanho || "", qtd: 1 }];
-  if (det?.tipo === "kit") {
-    const kits = await consumoDosKits(env);
-    const receita = [...kits].find(([k]) => k.toUpperCase() === e.sku.toUpperCase())?.[1];
-    if (!receita?.length) return { erro: `O kit ${e.sku} está sem a composição das peças. Avise o administrador.` };
-    fisicas = receita;
-  } else if (/^ED\d.*A$/i.test(e.sku)) fisicas = [{ ref: e.sku.replace(/A$/i, "C"), tam: e.tamanho || "", qtd: 1 }]; // almofada de ED = a capa
-  const pecas: Peca[] = [];
-  for (const f of fisicas) pecas.push({ ref: f.ref, ...(await comoNoSyntech(env, f.ref, e.cor, f.tam)), qtd: f.qtd, nome: modelo });
+  const base = await carregarBase(env);
+  if (det?.tipo === "kit" && ![...base.kits].some(([k, f]) => min(k) === min(e.sku) && f.length)) return { erro: `O kit ${e.sku} está sem a composição das peças. Avise o administrador.` };
+  const pecas: Peca[] = fisicasDe(base, e.sku, e.cor, e.tamanho || "").map((f) => ({ ...f, nome: modelo }));
   return { numero: n, codigo: cod, modelo, cor: e.cor, tamanho: e.tamanho, pecas };
 }
 
@@ -71,6 +86,23 @@ estoqueSaida.get("/etiqueta", async (c) => {
   const r = await lerParaSaida(c.env, c.req.query("codigo") || "");
   if ("erro" in r) return c.json({ ok: false, msg: r.erro });
   return c.json({ ok: true, codigo: r.codigo, modelo: r.modelo, cor: r.cor, tamanho: r.tamanho, pecas: r.pecas.length });
+});
+
+// GRADE (só administrador): quanto há livre de cada casa. No kit, quantos kits dá para montar com as peças livres.
+estoqueSaida.post("/disponivel", async (c) => {
+  const g = await exigirFuncao(c, FUNCAO); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ error: "so_admin" }, 403);
+  const b = await c.req.json<{ casas?: { ref: string; cor: string; tamanho: string }[] }>().catch(() => ({} as { casas?: never[] }));
+  const base = await carregarBase(c.env);
+  const { results } = await c.env.DB.prepare(
+    `SELECT rv.ref, COALESCE(rv.cor,'') AS cor, COALESCE(rv.tamanho,'') AS t, rv.qtd AS q FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id WHERE ${FILTRO_RESERVA_ATIVA}`
+  ).all<{ ref: string; cor: string; t: string; q: number }>();
+  const k = (ref: string, cor: string, t: string) => `${min(ref)}|${min(cor)}|${min(t)}`;
+  const livre = new Map<string, number>();
+  for (const x of base.estoque) livre.set(k(x.ref, x.cor, x.t), (livre.get(k(x.ref, x.cor, x.t)) || 0) + Number(x.saldo));
+  for (const x of results || []) livre.set(k(x.ref, x.cor, x.t), (livre.get(k(x.ref, x.cor, x.t)) || 0) - Number(x.q));
+  return c.json({ livres: (b.casas || []).slice(0, 600).map((casa) =>
+    Math.max(0, Math.min(...fisicasDe(base, String(casa.ref), String(casa.cor), String(casa.tamanho || "")).map((f) => Math.floor((livre.get(k(f.ref, f.cor, f.tamanho)) || 0) / f.qtd))))) });
 });
 
 // DAR SAÍDA: etiquetas bipadas e/ou quantidades digitadas (só administrador). Vira UM pedido de ajuste.
@@ -93,10 +125,16 @@ estoqueSaida.post("/", async (c) => {
     numeros.push(r.numero);
     for (const p of r.pecas) linhas.push({ ...p, numero: r.numero });
   }
+  const base = manual.length ? await carregarBase(c.env) : null;
+  const nomes = new Map<string, string>();
+  if (base) for (const p of (await c.env.DB.prepare("SELECT ref, nome FROM erp_produtos").all<{ ref: string; nome: string | null }>()).results || []) nomes.set(min(p.ref), String(p.nome || p.ref));
   for (const m of manual) {
     const ref = String(m.ref ?? "").trim(), cor = String(m.cor ?? "").trim();
     if (!ref || !cor) return c.json({ error: "ref_cor", msg: "Peça digitada sem código ou cor." }, 400);
-    linhas.push({ ref, cor, tamanho: String(m.tamanho ?? "").trim(), qtd: Math.round(Number(m.qtd)), nome: String(m.nome ?? ref).trim(), numero: null });
+    const kit = [...base!.kits].some(([k, f]) => min(k) === min(ref) && f.length);
+    const nome = String(m.nome ?? ref).trim();
+    for (const f of fisicasDe(base!, ref, cor, String(m.tamanho ?? "").trim()))
+      linhas.push({ ref: f.ref, cor: f.cor, tamanho: f.tamanho, qtd: f.qtd * Math.round(Number(m.qtd)), nome: kit ? `${nome} · ${nomes.get(min(f.ref)) || f.ref}` : nome, numero: null });
   }
 
   // soma por peça física e confere o que está livre

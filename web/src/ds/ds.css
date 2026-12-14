@@ -1280,3 +1280,13 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .sd-linha input{ width:100%; text-align:center; }
 .sd-livre{ text-align:right; font-weight:700; }
 .sd-rec .ds-row > span{ min-width:0; white-space:normal; overflow-wrap:anywhere; flex-direction:column; align-items:flex-start; justify-content:center; }
+/* Saída pela grade: quanto há livre embaixo de cada casa */
+.sd-tem{ display:block; font-size:11px; color:var(--ds-muted); line-height:1.3; }
+.sd-pad{ padding:10px 12px; }
+.rp-grid td.cell input:disabled{ background:var(--ds-raised); }
+.sd-corpo .rp-si{ max-width:720px; }
+.rp-op.sd-grade{ grid-template-columns:220px minmax(0,1fr) 260px; }
+.sd-grade .rp-grid thead th{ padding:8px 4px; }
+.sd-grade .rp-grid thead th.corh{ min-width:110px; }
+.sd-grade .rp-grid td.cell{ padding:4px 3px; }
+.sd-grade .rp-grid td.cell input{ width:100%; max-width:60px; }

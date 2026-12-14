@@ -363,3 +363,4 @@ Já no ar recentemente:
 - Nasce um pedido de ajuste (canal 'baixa', cliente "Ajuste de Estoque"); o saldo do Syntech só baixa quando faturado. Desfazer com o ajuste já no Syntech avisa o que fazer lá à mão.
 - Código: `src/routes/estoque-saida.ts`, `web/src/components/SaidaEstoque.tsx`, migração 0319; teste `scripts/teste-saida-estoque.mjs`.
 - **Primeiro uso real:** testar com 1 peça e conferir o pedido no Syntech (o caminho 'baixa' nunca tinha sido usado em produção).
+- **Grade na saída** (14/12/2026, em cópia de teste): o administrador digita na mesma grade da entrada (modelos · cor × tamanho); o kit digitado vira as peças. "Buscar por código" cobre as peças que a grade não mostra (ex.: capa 55×35 avulsa).

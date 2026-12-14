@@ -89,6 +89,16 @@ ok(r.s === 200 && r.j.pecas === 3, "cor com acento (romênia na etiqueta, ROMÊN
 await chamar("adm", "/desfazer", { codigo: "BT000005" });
 db.prepare("DELETE FROM estoque_saida WHERE numero=5").run();
 
+r = await chamar("com", "/disponivel", { casas: [] });
+ok(r.s === 403, "a grade de digitar é só do administrador", r);
+r = await chamar("adm", "/disponivel", { casas: [{ ref: "KC1", cor: "ROMÊNIA", tamanho: "" }, { ref: "KT1-C", cor: "Romênia", tamanho: "5K" }] });
+ok(r.j.livres?.[0] === 2 && r.j.livres?.[1] === 4, "a grade diz quantos kits e quantas capas dá para tirar", r.j);
+r = await chamar("adm", "/", { etiquetas: [], manual: [{ ref: "KC1", cor: "ROMÊNIA", tamanho: "", qtd: 1, nome: "KORA kit" }], motivo: "Perda" });
+ok(r.s === 200 && r.j.pecas === 3, "kit digitado na grade vira as peças dele", r);
+const bx = um("SELECT pedido_id FROM estoque_saida WHERE numero IS NULL ORDER BY rowid DESC LIMIT 1").pedido_id;
+for (const t of ["erp_reserva", "pedido_itens", "estoque_saida"]) db.prepare(`DELETE FROM ${t} WHERE pedido_id=?`).run(bx);
+db.prepare("DELETE FROM pedidos WHERE id=?").run(bx);
+
 r = await chamar("com", "/recentes");
 ok(r.s === 200 && r.j.itens.length === 3 && r.j.admin === false, "a lista mostra 2 etiquetas e 1 digitada", r.j.itens?.length);
 const da2 = r.j.itens.find((i) => i.codigo === "BT000002");
