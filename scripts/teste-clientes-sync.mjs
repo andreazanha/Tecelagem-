@@ -25,4 +25,20 @@ ok(a.endereco === "Rua digitada" && a.cidade === "PATROCINIO", "não troca o que
 ok(n && n.endereco === "Rua do Syntech" && n.inscricao_estadual === "123", "cliente novo já entra completo", n);
 await enviar([{ codigo: "1001101", cnpj: "45450784000198", nome: "FRATELLI" }]);
 ok(db.prepare("SELECT bairro FROM clientes WHERE id='a'").get().bairro === "Centro", "envio sem endereço não apaga nada");
+// Telefone e WhatsApp: o Syntech sempre vale, sem trocar celular por fixo nem aceitar número ruim.
+const fone = async (aqui, la, campo = "whatsapp") => {
+  db.prepare("UPDATE clientes SET " + campo + "=? WHERE id='a'").run(aqui);
+  await enviar([{ codigo: "1001101", cnpj: "45450784000198", nome: "FRATELLI", [campo === "whatsapp" ? "celular" : "fone"]: la }]);
+  return db.prepare("SELECT " + campo + " AS v FROM clientes WHERE id='a'").get().v;
+};
+ok(await fone("3134943070", "31999614767") === "31999614767", "fixo daqui vira o celular do Syntech");
+ok(await fone("22997887914", "22988887777") === "22988887777", "celular alterado à mão volta a ser o do Syntech");
+ok(await fone("35991551926", "3532411592") === "35991551926", "não troca celular por fixo");
+ok(await fone("3532411592", "3533334444") === "3533334444", "fixo por fixo: vale o Syntech");
+ok(await fone("35991551926", "3591551926") === "35991551926", "mesmo número sem o nono dígito não muda");
+ok(await fone("35991551926", "0") === "35991551926", "zero do Syntech não apaga");
+ok(await fone("35991551926", "0000000000") === "35991551926", "número de mentira não apaga");
+ok(await fone("35991551926", "") === "35991551926", "vazio do Syntech não apaga");
+ok(await fone("19996217167", "3532411592", "telefone") === "3532411592", "telefone: vale o Syntech");
+
 console.log(falhas ? falhas + " FALHA(S)" : "TODOS OS TESTES PASSARAM"); process.exit(falhas ? 1 : 0);
