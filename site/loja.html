@@ -3114,6 +3114,12 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
       (d.banco_cores||[]).forEach(function(c){ if(!CORES[c.id]) CORES[c.id]=c; });
       (d.banco_tamanhos||[]).forEach(function(t){ if(!TAM[t.id]) TAM[t.id]=t; });
       for(var k in (d.kit_pecas||{})) KITP[k]=d.kit_pecas[k];
+      // categoria escolhida na Gestão: vale também para os produtos que chegaram agora
+      if(D.vitrine){
+        var de=D.vitrine.de||(D.vitrine.de={}), so=D.vitrine.so||(D.vitrine.so={});
+        for(var i1 in (d.categorias_de||{})) de[i1]=d.categorias_de[i1];
+        for(var i2 in (d.categorias_so||{})) so[i2]=d.categorias_so[i2];
+      }
       try{ render(); }catch(e){}
     }).catch(function(){ EXCL_OK=false; });
   }

@@ -11,6 +11,7 @@ import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import { liberarReposicao, travaDoItem } from "../reposicao-seguranca";
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { comLeituraUnica } from "../leitura-unica";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
@@ -4175,7 +4176,8 @@ export function limparPrecosEstoque(produtos: unknown[]): void {
 }
 // Produtos que o catálogo EXTERNO esconde (exclusivo / private label / uso interno; aguardando NÃO) — para o representante autorizado
 // (representantes.ve_exclusivos=1) ver no portal. Só a diferença entre o catálogo completo e o público, sem preço nem estoque.
-export async function dadosExclusivosLoja(env: Env, visao: Visao | Pessoa = "equipe"): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; kit_pecas: unknown }> {
+export async function dadosExclusivosLoja(envBanco: Env, visao: Visao | Pessoa = "equipe", alvo: "cliente" | "representante" | "interno" = "cliente"): Promise<{ produtos: unknown[]; banco_cores: unknown; banco_tamanhos: unknown; kit_pecas: unknown; categorias_de: Record<string, string[]>; categorias_so: Record<string, string> }> {
+  const env = comLeituraUnica(envBanco); // o catálogo é montado duas vezes: as leituras repetidas vão ao banco uma vez só
   const lista = (d: Record<string, unknown>) => {
     const el = d.edicao_limitada as { produtos?: unknown[] } | undefined;
     return [...(Array.isArray(d.produtos) ? (d.produtos as unknown[]) : []), ...(el && Array.isArray(el.produtos) ? el.produtos : [])] as { id?: string }[];
@@ -4185,11 +4187,23 @@ export async function dadosExclusivosLoja(env: Env, visao: Visao | Pessoa = "equ
   const publico = new Map(lista(await gerarDocSite(env, false)).map((p) => [String(p.id), codigos(p)]));
   const cheio = await gerarDocSite(env, visao);
   const extras = lista(cheio).filter((p) => publico.get(String(p.id)) !== codigos(p));
+  // A categoria escolhida na Gestão também vale para estes produtos, que chegam depois da página pronta
+  // (sem isso eles caíam na categoria do Syntech, ex.: "Linha Polisoft").
+  const categorias_de: Record<string, string[]> = {}, categorias_so: Record<string, string> = {};
+  try {
+    const vit = await vitrineDaLoja(env, cheio as Record<string, unknown>, modeloDoRef, alvo);
+    for (const p of extras) {
+      const id = String(p.id);
+      if (vit.de[id]) categorias_de[id] = vit.de[id];
+      if (vit.so[id]) categorias_so[id] = vit.so[id];
+    }
+  } catch { /* sem vitrine a loja usa o padrão */ }
   limparPrecosEstoque(extras);
-  return { produtos: extras, banco_cores: cheio.banco_cores, banco_tamanhos: cheio.banco_tamanhos, kit_pecas: cheio.kit_pecas };
+  return { produtos: extras, banco_cores: cheio.banco_cores, banco_tamanhos: cheio.banco_tamanhos, kit_pecas: cheio.kit_pecas, categorias_de, categorias_so };
 }
 
-export async function construirLojaHtml(env: Env, repPortal = false, interno = false, viaInterna?: string): Promise<string> {
+export async function construirLojaHtml(envBanco: Env, repPortal = false, interno = false, viaInterna?: string): Promise<string> {
+  const env = comLeituraUnica(envBanco);
   let dados: { produtos: unknown[]; kit_pecas?: unknown; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
     // Área do representante (vendas.): a lista nasce com o público "Representante" (escondidos só dele). Sem a regra nova ligada isso não muda nada.
