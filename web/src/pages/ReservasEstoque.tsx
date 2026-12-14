@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import "../tecelagem-nova.css";
@@ -94,7 +95,7 @@ export function ReservasEstoque() {
                 {linhas.map((r) => (
                   <tr key={r.id} style={{ opacity: r.ativa ? 1 : 0.6 }}>
                     <td><b>{r.ref}</b></td>
-                    <td>{r.cor || "—"}</td>
+                    <td>{escrita(r.cor) || "—"}</td>
                     <td>{r.tamanho || "—"}</td>
                     <td className="r">{r.qtd}</td>
                     <td className="r">{r.saldo ?? "—"}</td>

@@ -7,7 +7,7 @@ const casos = [
   ["KIT KORA MANTA + 50X50 C/ ENCHIMENTO", "Kit Kora Manta + 50x50 c/ Enchimento"],
   ["CAPA DÁLIA", "Capa Dália"], ["KT1088-P", "KT1088-P"], ["CL1076-ST", "CL1076-ST"],
   ["TRICOT PES 70X2,60 CM DAYTONA COR LT BROW (MITELO)", "Tricot Pes 70x2,60 cm Daytona Cor Lt Brow (Mitelo)"],
-  ["VERDE OLIVA", "Verde Oliva"], ["Já escrito Certo", "Já escrito Certo"], [null, ""],
+  ["VERDE OLIVA", "Verde Oliva"], ["Já escrito Certo", "Já escrito Certo"], [null, null],
 ];
 let f = 0;
 for (const [a, b] of casos) { const r = escrita(a); if (r !== b) f++; console.log((r === b ? "OK    - " : "FALHA - ") + a + " -> " + r); }

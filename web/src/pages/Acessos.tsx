@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Prestador, type SetorRow } from "../api";
 import type { Usuario } from "../auth";
@@ -578,7 +579,7 @@ function AbaFuncoes({ admin, funcoes, setFuncoes }: { admin: boolean; funcoes: S
                 {fs.map((f) => (
                   <tr key={f.key}><td><Chk on={funcoes.has(f.key)} onClick={() => alterna(f.key)} /></td>
                     <td>{f.label}{FUNCOES_SENSIVEIS.has(f.key) && <span className="acx-sens">sensível</span>}</td>
-                    <td className="ds-muted">{f.desc || ""}</td></tr>))}</tbody>
+                    <td className="ds-muted">{escrita(f.desc) || ""}</td></tr>))}</tbody>
             </table>
           </div>
         ))}

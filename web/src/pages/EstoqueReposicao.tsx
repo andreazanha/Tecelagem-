@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { Fragment, useEffect, useMemo, useState } from "react";;
 import { api, type UnidadePE } from "../api";
 import { podeFuncao, getUser } from "../auth";import { dialog } from "../ds/dialog";
@@ -183,7 +184,7 @@ export function EstoqueReposicao() {
               <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: SUGCOLS }}><span>Modelo</span><span>Cor</span><span className="ds-r">Disp.</span><span className="ds-r">Mín.</span><span className="ds-r">Ideal</span><span className="ds-r">Produzir</span></div>
               {lote.map((x, i) => (
                 <div key={x.u.ref + "|" + x.u.cor} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: SUGCOLS, height: 44 }}>
-                  <span><b>{x.u.modelo}</b></span><span>{x.u.cor}</span>
+                  <span><b>{escrita(x.u.modelo)}</b></span><span>{escrita(x.u.cor)}</span>
                   <span className="ds-r ds-num">{x.u.disponivel}</span><span className="ds-r ds-num">{x.u.minimo}</span><span className="ds-r ds-num">{x.u.ideal || "—"}</span>
                   <span className="ds-r"><NumEdit valor={x.qtd} destaque onSalvar={(n) => setLote((l) => l && l.map((y, j) => j === i ? { ...y, qtd: n } : y))} /></span>
                 </div>
@@ -216,7 +217,7 @@ export function EstoqueReposicao() {
               <Fragment key={m.modelo}>
                 <div className={"ds-row ds-dt-row ds-b" + (m.precisam > 0 ? " ds-late" : mi % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: COLS, cursor: "pointer" }}
                   onClick={() => setAberto((a) => { const n = new Set(a); n.has(m.modelo) ? n.delete(m.modelo) : n.add(m.modelo); return n; })}>
-                  <span style={{ gap: 8 }}><span>{exp ? "▾" : "▸"}</span><b>{m.modelo}</b><span className="ds-muted" style={{ border: 0, padding: 0, fontSize: 12 }}>{m.ref} · {m.cores.length} cor(es)</span></span>
+                  <span style={{ gap: 8 }}><span>{exp ? "▾" : "▸"}</span><b>{escrita(m.modelo)}</b><span className="ds-muted" style={{ border: 0, padding: 0, fontSize: 12 }}>{m.ref} · {m.cores.length} cor(es)</span></span>
                   <span /><span /><span className="ds-r ds-num"><b>{m.totalDisp}</b></span><span /><span /><span />
                   <span className="ds-r">{m.precisam > 0 ? <span className="ds-badge ds-paus">repor {m.totalNec}</span> : <span className="ds-badge ds-prod">ok</span>}</span>
                 </div>
@@ -226,7 +227,7 @@ export function EstoqueReposicao() {
                   const abaixo = u.status === "abaixo";
                   return (
                     <div key={u.ref + "|" + u.cor} className="ds-row ds-dt-row ds-b" style={{ gridTemplateColumns: COLS, height: 44, background: "var(--ds-zebra)" }}>
-                      <span style={{ paddingLeft: 32 }}>{u.cor || "—"}{u.limitante ? <span className="ds-muted" style={{ fontSize: 11, marginLeft: 6 }}>trava: {u.limitante}</span> : null}</span>
+                      <span style={{ paddingLeft: 32 }}>{escrita(u.cor) || "—"}{u.limitante ? <span className="ds-muted" style={{ fontSize: 11, marginLeft: 6 }}>trava: {u.limitante}</span> : null}</span>
                       <span className="ds-r ds-num">{u.saldo}</span>
                       <span className="ds-r ds-num">{u.reservado || "—"}</span>
                       <span className="ds-r ds-num" style={{ fontWeight: 700, color: critico ? "var(--ds-red)" : abaixo ? "var(--ds-orange)" : "var(--ds-green)" }}>{u.disponivel}</span>

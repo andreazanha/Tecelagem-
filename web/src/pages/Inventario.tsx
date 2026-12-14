@@ -1,6 +1,7 @@
 // Inventário — contagem física do estoque comparada com o saldo do sistema (Syntech).
 // Mostra divergências (contado × sistema) com motivo provável. O ajuste no Syntech depende da
 // escrita (pendente); por ora o inventário conta, aponta divergências e registra.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type InventarioItem } from "../api";import { dialog } from "../ds/dialog";
 
@@ -77,7 +78,7 @@ export function Inventario() {
               <tbody>
                 {lista.map((i) => (
                   <tr key={i.id} style={{ cursor: "pointer" }} onClick={() => setSel(i.id)}>
-                    <td className="strong">{i.nome}</td>
+                    <td className="strong">{escrita(i.nome)}</td>
                     <td className="muted">{i.criado_em}</td>
                     <td className="num">{nf(i.contados)}</td>
                     <td className="num" style={{ color: i.divergentes > 0 ? "#b45309" : "var(--muted)", fontWeight: 700 }}>{nf(i.divergentes)}</td>
@@ -138,8 +139,8 @@ export function Inventario() {
                 const dif = it.diferenca;
                 return (
                   <tr key={k} style={{ background: it.contado != null && dif !== 0 ? "#fffbeb" : undefined }}>
-                    <td className="strong">{it.produto || it.ref} <span className="muted" style={{ fontSize: 11 }}>{it.ref}</span></td>
-                    <td>{it.cor || "—"}</td>
+                    <td className="strong">{escrita(it.produto) || it.ref} <span className="muted" style={{ fontSize: 11 }}>{it.ref}</span></td>
+                    <td>{escrita(it.cor) || "—"}</td>
                     <td>{it.medida || it.tamanho || "—"}</td>
                     <td className="num">{nf(it.sistema)}{it.reservado > 0 ? <span className="muted" style={{ fontSize: 10, display: "block", fontWeight: 400 }}>{it.reservado} res.</span> : null}</td>
                     <td className="num">

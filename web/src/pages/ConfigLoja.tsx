@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { api, type LojaBanner, type CatalogoProdutoExtra, type ZapiConfig } from "../api";
 
@@ -106,7 +107,7 @@ function Banners() {
               <label style={lbl}>Abrir um PRODUTO ao clicar no banner (opcional)</label>
               <select style={inp} value={b.produto_id || ""} onChange={(e) => up(i, "produto_id", e.target.value)}>
                 <option value="">— nenhum (usa o link externo acima, se houver) —</option>
-                {prods.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                {prods.map((p) => <option key={p.id} value={p.id}>{escrita(p.nome)}</option>)}
               </select>
               <div style={{ fontSize: 11.5, color: "#9a8f7a", marginTop: 3 }}>Escolhendo um produto, o banner inteiro abre a janela daquele produto na loja (tem prioridade sobre o link externo).</div>
               <div style={{ marginTop: 10, padding: "10px 12px", background: "#f8f5ef", border: "1px solid #ece3d2", borderRadius: 10 }}>
@@ -204,7 +205,7 @@ function Textos() {
         {lista.slice(0, 300).map((p) => (
           <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "11px 14px", borderBottom: "1px solid #f1ebe0" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{p.nome} {p.kit && <span style={{ fontSize: 11, color: "#ad5033" }}>• kit</span>}</div>
+              <div style={{ fontWeight: 600, fontSize: 14 }}>{escrita(p.nome)} {p.kit && <span style={{ fontSize: 11, color: "#ad5033" }}>• kit</span>}</div>
               <div style={{ fontSize: 12, color: "#9a9185" }}>
                 {p.extra_video ? "🎬 vídeo próprio" : p.tem_video ? "vídeo do catálogo" : "sem vídeo"}
                 {p.extra_texto ? " · 📝 texto próprio" : ""}
@@ -233,7 +234,7 @@ function EditarExtra({ p, onClose, onSalvo }: { p: CatalogoProdutoExtra; onClose
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(44,39,33,.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 16 }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, maxWidth: 520, width: "100%", padding: 22, boxShadow: "0 20px 60px rgba(0,0,0,.3)" }}>
-        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 2 }}>{p.nome}</div>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 2 }}>{escrita(p.nome)}</div>
         <div style={{ fontSize: 12, color: "#9a9185", marginBottom: 12 }}>código {p.id}</div>
         <label style={lbl}>Link do vídeo (mp4)</label>
         <input style={inp} value={video} placeholder="https://.../video.mp4" onChange={(e) => setVideo(e.target.value)} />
@@ -289,7 +290,7 @@ export function LojaB2B() {
     <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 14px", marginBottom: 10, borderRadius: 10, border: "2px solid " + (on(k) ? "#22c55e" : "#e2e8f0"), background: on(k) ? "#f0fdf4" : "#fbfaf7" }}>
       <div style={{ flex: 1 }}>
         <div style={{ fontWeight: 700 }}>{on(k) ? "🟢 " + titulo + " LIGADO" : "⚪ " + titulo + " desligado"}</div>
-        <div style={{ fontSize: 12, color: "#6b645a" }}>{desc}</div>
+        <div style={{ fontSize: 12, color: "#6b645a" }}>{escrita(desc)}</div>
       </div>
       <button type="button" onClick={() => set(k, !on(k))} style={{ ...btnMini(false), borderColor: on(k) ? "#94a3b8" : "#ad5033", color: on(k) ? "#475569" : "#ad5033", fontWeight: 700 }}>{on(k) ? "Desligar" : "Ligar"}</button>
     </div>

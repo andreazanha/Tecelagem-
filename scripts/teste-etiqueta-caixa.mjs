@@ -8,8 +8,9 @@ const esb = createRequire(path.join(raiz, "package.json"))("esbuild");
 const fonte = fs.readFileSync(path.join(raiz, "web/src/pages/ImpressaoEtiquetas.tsx"), "utf8").replace(/\r\n/g, "\n");
 const funcao = (nome) => { const i = fonte.indexOf(`function ${nome}(`); return fonte.slice(i, fonte.indexOf("\n}\n", i) + 3); };
 const js = esb.transformSync(["textoCaixaKit", "conteudoEt"].map(funcao).join("\n"), { loader: "ts" }).code;
-const { textoCaixaKit, conteudoEt } = new Function("svgBarcode", "etqPecaHtml", "descLinhaTermica", "modeloLinha",
-  js + "; return { textoCaixaKit, conteudoEt };")((v) => `<svg data-valor="${v}"></svg>`, () => "PECA", (r, t) => ({ tipo: "", texto: t }), (m) => m);
+const escrita = new Function(esb.transformSync(fs.readFileSync(path.join(raiz, "src/escrita.ts"), "utf8").replace("export function", "function"), { loader: "ts" }).code + "; return escrita;")();
+const { textoCaixaKit, conteudoEt } = new Function("svgBarcode", "etqPecaHtml", "descLinhaTermica", "modeloLinha", "escrita",
+  js + "; return { textoCaixaKit, conteudoEt };")((v) => `<svg data-valor="${v}"></svg>`, () => "PECA", (r, t) => ({ tipo: "", texto: t }), (m) => m, escrita);
 
 let n = 0, falhas = 0;
 const ok = (c, m) => { n++; if (!c) { falhas++; console.log("FALHA", m); } };

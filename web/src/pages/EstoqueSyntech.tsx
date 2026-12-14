@@ -1,6 +1,7 @@
 // Estoque do Syntech (espelho) na mesma grade da Reposição: modelos à esquerda, cor × peça/tamanho no meio e o
 // resumo do modelo à direita. Dois jeitos de ver: SALDO (o número que o Syntech entrega à ponte, para CONFERIR) e
 // DISPONÍVEL (saldo menos o reservado pelos pedidos em aberto). Só leitura — a ponte alimenta a cada ~2 min.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type EstoqueResumoLinha } from "../api";
 import { Syn } from "../ds/Syn";
@@ -157,7 +158,7 @@ export function EstoqueSyntech() {
           <div className="rp-ch">Modelos</div>
           <div className="rp-lf">
             <select aria-label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value as Categoria)}>
-              {CATEGORIAS.map((c) => <option key={c} value={c}>{c} ({cats[c].filter(casa).length})</option>)}
+              {CATEGORIAS.map((c) => <option key={c} value={c}>{escrita(c)} ({cats[c].filter(casa).length})</option>)}
             </select>
             <input aria-label="Buscar" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo, código ou cor" />
           </div>
@@ -166,22 +167,22 @@ export function EstoqueSyntech() {
               : modelos.length === 0 ? <div className="rp-empty">Nada encontrado nesta categoria.</div>
               : modelos.map((m) => (
                 <button type="button" key={m.chave} className={"rp-mrow" + (modelo?.chave === m.chave ? " on" : "")} onClick={() => setEscolhido(m.chave)} title={m.codigos.join(" · ")}>
-                  {m.nome}{m.nome !== m.chave && <span className="cd">{m.chave}</span>}<span className="sp" /><span className={"rp-mb" + (val(m.total) > 0 ? " has" : "")}>{num(val(m.total))}</span>
+                  {escrita(m.nome)}{m.nome !== m.chave && <span className="cd">{m.chave}</span>}<span className="sp" /><span className={"rp-mb" + (val(m.total) > 0 ? " has" : "")}>{num(val(m.total))}</span>
                 </button>
               ))}
           </div>
         </div>
 
         <div className="rp-col mid">
-          <div className="rp-ch">{ver === "saldo" ? "Saldo do Syntech" : "Disponível"} | {modelo?.nome || "—"}</div>
+          <div className="rp-ch">{ver === "saldo" ? "Saldo do Syntech" : "Disponível"} | {escrita(modelo?.nome) || "—"}</div>
           <div className="rp-body">
             {!modelo ? <div className="rp-empty">Escolha um modelo à esquerda.</div>
               : cores.length === 0 ? <div className="rp-empty">Sem saldo registrado no Syntech para este modelo.</div>
               : (
                 <table className="rp-grid">
-                  <thead><tr><th className="corh">Cor</th>{modelo.colunas.map((c) => <th key={c.k}>{c.peca}<br />{c.medida}{[...c.codigos].sort().map((x) => <span className="cod" key={x}>{x}</span>)}</th>)}<th>Total</th></tr></thead>
+                  <thead><tr><th className="corh">Cor</th>{modelo.colunas.map((c) => <th key={c.k}>{escrita(c.peca)}<br />{c.medida}{[...c.codigos].sort().map((x) => <span className="cod" key={x}>{x}</span>)}</th>)}<th>Total</th></tr></thead>
                   <tbody>{cores.map((cc) => { const t = totalCor(cc.cel); return (
-                    <tr key={cc.nome}><td className="cor">{cc.nome}</td>
+                    <tr key={cc.nome}><td className="cor">{escrita(cc.nome)}</td>
                       {modelo.colunas.map((c) => {
                         const s = cc.cel.get(c.k);
                         if (!s) return <td key={c.k} className="block" />;
@@ -211,7 +212,7 @@ export function EstoqueSyntech() {
             {!modelo ? <div className="rp-empty">Nenhum modelo escolhido.</div> : (
               <>
                 <div className="rp-sg">
-                  <div className="rp-sgh">{modelo.nome}</div>
+                  <div className="rp-sgh">{escrita(modelo.nome)}</div>
                   <div className="rp-si"><span className="nm">Disponível</span><b>{num(modelo.total.disp)}</b></div>
                   <div className="rp-si"><span className="nm">Saldo no Syntech</span><b className={modelo.total.saldo < 0 ? "neg" : ""}>{num(modelo.total.saldo)}</b></div>
                   {modelo.total.neg < 0 && <div className="rp-si"><span className="nm">Saldos negativos</span><b className="neg">{num(modelo.total.neg)}</b></div>}
@@ -240,12 +241,12 @@ export function EstoqueSyntech() {
               {janela === "kits" ? (
                 <table className="ds-itab">
                   <thead><tr><th>Kit</th><th>Cor</th><th className="ds-r">Dá pra montar</th><th>Falta</th><th>Sobrando</th></tr></thead>
-                  <tbody>{alertas.map((a, i) => <tr key={i}><td className="ds-ref">{a.kit}</td><td>{a.cor}</td><td className="ds-r">{a.montaveis}</td><td style={{ color: "var(--ds-red)" }}>{a.faltando}</td><td>{a.sobrando.map((s) => `${s.qtd} ${s.peca}`).join(" · ")}</td></tr>)}</tbody>
+                  <tbody>{alertas.map((a, i) => <tr key={i}><td className="ds-ref">{a.kit}</td><td>{escrita(a.cor)}</td><td className="ds-r">{a.montaveis}</td><td style={{ color: "var(--ds-red)" }}>{a.faltando}</td><td>{a.sobrando.map((s) => `${s.qtd} ${s.peca}`).join(" · ")}</td></tr>)}</tbody>
                 </table>
               ) : lista.length === 0 ? <div className="ds-muted" style={{ padding: 24, textAlign: "center" }}>Nenhum item aqui.</div> : (
                 <table className="ds-itab">
                   <thead><tr><th>Produto</th><th>Tamanho</th><th>Cor</th><th className="ds-r">Saldo</th><th className="ds-r">Reservado</th><th className="ds-r">Disponível</th></tr></thead>
-                  <tbody>{lista.map((l, i) => <tr key={i}><td className="ds-ref">{l.produto || l.ref || "—"}{l.ref && l.ref !== l.produto ? <span className="ds-muted"> {l.ref}</span> : null}</td><td>{l.medida || l.codigo_tamanho || l.tamanho || "—"}</td><td>{l.cor || "—"}</td><td className="ds-r">{num(Number(l.saldo) || 0)}</td><td className="ds-r">{num(Number(l.reservado) || 0)}</td><td className="ds-r">{num(Number(l.disponivel) || 0)}</td></tr>)}</tbody>
+                  <tbody>{lista.map((l, i) => <tr key={i}><td className="ds-ref">{escrita(l.produto) || l.ref || "—"}{l.ref && l.ref !== l.produto ? <span className="ds-muted"> {l.ref}</span> : null}</td><td>{l.medida || l.codigo_tamanho || l.tamanho || "—"}</td><td>{escrita(l.cor) || "—"}</td><td className="ds-r">{num(Number(l.saldo) || 0)}</td><td className="ds-r">{num(Number(l.reservado) || 0)}</td><td className="ds-r">{num(Number(l.disponivel) || 0)}</td></tr>)}</tbody>
                 </table>
               )}
             </div>

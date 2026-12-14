@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido } from "../api";
@@ -174,37 +175,37 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     const bc = (mostrarBarra && valorBarra) ? `<div class="bc">${svgBarcode(valorBarra, { height: 50, fontSize: 13, width: 3 })}</div>` : "";
     const cu = (mostrarBarra && e.codigo) ? `<div class="cu">${e.codigo}</div>` : "";
     if (e.caixa) {
-      return `<div class="topo"><span class="mod">${e.modelo}</span>${e.ref ? `<span class="ref">Ref: ${e.ref}</span>` : ""}</div>
+      return `<div class="topo"><span class="mod">${escrita(e.modelo)}</span>${e.ref ? `<span class="ref">Ref: ${e.ref}</span>` : ""}</div>
         <div class="lin tam"><b>${e.tamanho || "—"}</b></div>
-        <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+        <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b></div>
         ${bc}`;
     }
     if (e.kit) {
-      return `${cu}<div class="mod">${e.modelo}</div>
+      return `${cu}<div class="mod">${escrita(e.modelo)}</div>
         <div class="lin"><b>${e.tamanho || "—"}</b>${compTerm}</div>
-        <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+        <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b></div>
         ${e.cliente ? `<div class="cli">${e.cliente}</div>` : ""}
         ${bc}`;
     }
     // Capa/Almofada + medida (ex.: "Almofada 45X45") quando dá pra saber pela ref; senão "Tam: <medida>".
     const d = descLinhaTermica(e.ref, e.tamanho);
     const linha = d.tipo ? `<b>${d.texto || "—"}</b>` : `Tam: <b>${d.texto || "—"}</b>`;
-    return `${cu}<div class="mod">${modeloLinha(e.modelo)}</div>
+    return `${cu}<div class="mod">${escrita(modeloLinha(e.modelo))}</div>
       <div class="lin">${linha}${compTerm}</div>
-      <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+      <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b></div>
       ${e.cliente ? `<div class="cli">${e.cliente}</div>` : ""}
       ${bc}`;
   }
   // FOLHA (Pimaco): como era antes — modelo, tam/cor + composição, e o CLIENTE embaixo. Sem código de barras.
   if (e.kit) {
-    return `<div class="mod">${e.modelo}</div>
+    return `<div class="mod">${escrita(e.modelo)}</div>
       <div class="lin"><b>${e.tamanho || "—"}</b></div>
-      <div class="lin">Cor: <b>${e.cor || "—"}</b><span class="comp">${comp}</span></div>
+      <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b><span class="comp">${comp}</span></div>
       <div class="cli">${e.cliente || ""}</div>`;
   }
-  return `<div class="mod">${modeloLinha(e.modelo)}</div>
+  return `<div class="mod">${escrita(modeloLinha(e.modelo))}</div>
     <div class="lin">Tam: <b>${e.tamanho || "—"}</b><span class="comp">${comp}</span></div>
-    <div class="lin">Cor: <b>${e.cor || "—"}</b></div>
+    <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b></div>
     <div class="cli">${e.cliente || ""}</div>`;
 }
 
@@ -785,18 +786,18 @@ export function ImpressaoEtiquetas() {
         if (e.kit) {
           return (
             <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-              <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{e.modelo}</div>
+              <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{escrita(e.modelo)}</div>
               <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}><b>{e.tamanho || "—"}</b></div>
-              <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
+              <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{escrita(e.cor) || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
               <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
             </div>
           );
         }
         return (
           <div key={k} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
-            <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{modeloLinha(e.modelo)}</div>
+            <div className="a4-mod" style={{ fontSize: fpt(1.3), lineHeight: 1.05 }}>{escrita(modeloLinha(e.modelo))}</div>
             <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Tam: <b>{e.tamanho || "—"}</b>{e.composicao ? <span style={{ color: "#55555e" }}> · {e.composicao}</span> : ""}</div>
-            <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
+            <div className="a4-lin" style={{ fontSize: fpt(1), lineHeight: 1.15 }}>Cor: <b>{escrita(e.cor) || "—"}</b></div>
             <div className="a4-cli" style={{ fontSize: fpt(0.82), lineHeight: 1.15 }}>{e.cliente}</div>
           </div>
         );
@@ -821,11 +822,11 @@ export function ImpressaoEtiquetas() {
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
                 {verBarra && e.codigo ? <svg viewBox={`0 0 ${(termW2 * 3.7795).toFixed(1)} ${(termica.h * 3.7795).toFixed(1)}`} style={{ width: "100%", height: "100%", display: "block" }}><foreignObject x="0" y="0" width="100%" height="100%"><div dangerouslySetInnerHTML={{ __html: `<div style="padding:1.4mm 2.2mm;width:${termW2}mm;height:${termica.h}mm;box-sizing:border-box">${etqPecaHtml(e, termW2, termica.h)}</div>` }} /></foreignObject></svg> : null}
                 {!(verBarra && e.codigo) && <>
-                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? e.modelo : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
+                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? escrita(e.modelo) : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
                 {e.kit
                   ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, ...(e.caixa ? { whiteSpace: "normal" as const } : {}) }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
-                <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{e.cor || "—"}</b></div>
+                <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>Cor: <b>{escrita(e.cor) || "—"}</b></div>
                 {e.cliente && !e.caixa ? <div className="a4-cli" style={{ marginTop: tfpt(1), fontSize: tfpt(0.95), fontWeight: 700, color: "#111", lineHeight: 1.15 }}>{e.cliente}</div> : null}
                 {verBarra && (e.codigo || e.ref) ? <div className="prev-bc" dangerouslySetInnerHTML={{ __html: svgBarcode(e.codigo || e.ref || "", { height: 44, fontSize: 12, width: 2.6 }) }} /> : null}
                 </>}
@@ -850,7 +851,7 @@ export function ImpressaoEtiquetas() {
   }, [etqs, modelos, modeloId, modeloAuto, tipoEtq, kitsSemReceita]); // eslint-disable-line react-hooks/exhaustive-deps
   const compPrev = docAtivo ? (
     <div className="et-comp-prev"><style>{CSS_DOC}</style>
-      <div className="et-comp-aviso">Modelo: <b>{modeloAuto ? "automático (pelo cliente e produto)" : modeloAtivo?.nome}</b>{avisosModelo.map((t, i) => <div key={i} className="et-comp-alerta">{t}</div>)}</div>
+      <div className="et-comp-aviso">Modelo: <b>{modeloAuto ? "automático (pelo cliente e produto)" : escrita(modeloAtivo?.nome)}</b>{avisosModelo.map((t, i) => <div key={i} className="et-comp-alerta">{t}</div>)}</div>
       <div className="et-comp-grade" dangerouslySetInnerHTML={{ __html: fileirasComp.slice((pgAtual - 1) * LINHAS_ROLO, pgAtual * LINHAS_ROLO).map((f) => {
         const { pw, ph } = dimsDoc(f.doc); const nc = colunasDe(f.doc), pageW = nc * pw + (nc - 1) * GAP_COMP; const z = Math.max(0.2, (larg - 30) / (pageW * 3.7795));
         const linha = f.es.map((x, cI) => '<div style="position:absolute;top:0;left:' + cI * (pw + GAP_COMP) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>").join("");
@@ -965,7 +966,7 @@ export function ImpressaoEtiquetas() {
                   <div className="ds-field"><label>Modelo de etiqueta</label>
                     <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
                       <option value="">— escolher um modelo salvo —</option>
-                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{escrita(p.nome)}</option>)}
                     </select>
                   </div>
                   <div className="et-info">Em uso: <b>{cfg.colunas} colunas × {cfg.linhas} linhas</b> ({porPagina} por folha), {cfg.pagina === "carta" ? "Carta" : "A4"}, etiqueta de {String(cfg.larguraEt).replace(".", ",")} × {String(cfg.alturaEt).replace(".", ",")} mm.</div>
@@ -1093,9 +1094,9 @@ export function ImpressaoEtiquetas() {
                               return (
                                 <tr key={i} style={{ opacity: (ln.incluir && !foraKit) ? 1 : 0.45 }} title={foraKit ? "Kit não incluído — marque “Incluir kits”" : undefined}>
                                   <td className="c"><input type="checkbox" checked={ln.incluir} onChange={(e) => setLinha(i, { incluir: e.target.checked })} /></td>
-                                  <td>{r.kit ? <>{kitInfo(r.modelo, r.tamanho).nome} <span className="et-kit">KIT</span></> : r.modelo}</td>
+                                  <td>{r.kit ? <>{escrita(kitInfo(r.modelo, r.tamanho).nome)} <span className="et-kit">KIT</span></> : escrita(r.modelo)}</td>
                                   <td>{r.kit ? kitInfo(r.modelo, r.tamanho).comp : (r.tamanho || "—")}</td>
-                                  <td>{r.cor || "—"}</td>
+                                  <td>{escrita(r.cor) || "—"}</td>
                                   <td className="n"><input type="number" min={0} className="n" value={String(ln.qtd)} onChange={(e) => setLinha(i, { qtd: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} /></td>
                                 </tr>
                               );
@@ -1173,7 +1174,7 @@ export function ImpressaoEtiquetas() {
                   <div className="ds-field" style={{ gridColumn: "span 3" }}><label>Modelo de etiqueta</label>
                     <select value="" onChange={(e) => { if (e.target.value) aplicarPreset(e.target.value); e.currentTarget.value = ""; }}>
                       <option value="">— escolher um modelo salvo —</option>
-                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                      {todosPresets.map((p) => <option key={p.nome} value={p.nome}>{escrita(p.nome)}</option>)}
                     </select>
                   </div>
                   <div className="ds-field" style={{ gridColumn: "span 2" }}><label>Tamanho da folha</label>
@@ -1190,7 +1191,7 @@ export function ImpressaoEtiquetas() {
                   {presets.length > 0 && (
                     <select className="et-delsel" value="" onChange={(e) => { if (e.target.value) excluirPreset(e.target.value); e.currentTarget.value = ""; }}>
                       <option value="">Excluir modelo…</option>
-                      {presets.map((p) => <option key={p.nome} value={p.nome}>{p.nome}</option>)}
+                      {presets.map((p) => <option key={p.nome} value={p.nome}>{escrita(p.nome)}</option>)}
                     </select>
                   )}
                 </div>
@@ -1275,7 +1276,7 @@ export function ImpressaoEtiquetas() {
                   <div className="et-presets">
                     {presets.map((p) => (
                       <div key={p.nome} className="et-preset" onClick={() => salvarPorCima(p.nome)}>
-                        <span>{p.nome}</span>
+                        <span>{escrita(p.nome)}</span>
                         <button className="ds-btn ds-sm ds-sec" onClick={(e) => { e.stopPropagation(); salvarPorCima(p.nome); }}>Salvar aqui</button>
                       </div>
                     ))}

@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import type { Pendencia } from "../api";
 import { ServicosDeProdutos } from "../components/ServicosCostura";
 import { dialog } from "../ds/dialog";
@@ -305,8 +306,8 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                     return (
                       <tr key={k} className={"ds-click" + (on ? " ds-sel" : "")} aria-selected={on} onClick={() => alternar(k)}>
                         <td className="ck"><input type="checkbox" checked={on} onChange={() => alternar(k)} onClick={(e) => e.stopPropagation()} aria-label={"Selecionar " + l.nome} /></td>
-                        <td><span className="b">{l.cod ? l.cod + " | " : ""}{l.rot || l.tipo} {l.modelo}{l.conferir ? " (conferir)" : ""}</span></td>
-                        <td>{l.cor}</td>
+                        <td><span className="b">{l.cod ? l.cod + " | " : ""}{l.rot || l.tipo} {escrita(l.modelo)}{l.conferir ? " (conferir)" : ""}</span></td>
+                        <td>{escrita(l.cor)}</td>
                         <td>{l.tamanho}</td>
                         {duasPartes && <td>{nomeParte(l.parte)}</td>}
                         <td className="n b">{l.disponivel}</td>
@@ -367,7 +368,7 @@ export function RomaneioModal({ pedido, tipo, parcial, onFechar, onGerado }: { p
                 <tbody>
                   {tas.map((l, i) => (
                     <tr key={i}>
-                      <td>{editando ? <input value={l.cor} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, cor: e.target.value, valorUnit: valDeTas(e.target.value, x.tamanho) } : x))} placeholder="Cor" /> : <span className="b">{l.cor || "—"}</span>}</td>
+                      <td>{editando ? <input value={l.cor} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, cor: e.target.value, valorUnit: valDeTas(e.target.value, x.tamanho) } : x))} placeholder="Cor" /> : <span className="b">{escrita(l.cor) || "—"}</span>}</td>
                       <td>{editando ? <select value={l.tamanho} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, tamanho: e.target.value, valorUnit: valDeTas(x.cor, e.target.value) } : x))}><option value="G">G</option><option value="P">P</option></select> : l.tamanho}</td>
                       <td className="n">{editando ? <input className="n" type="number" min={0} value={l.tasseis || ""} onChange={(e) => setTas((a) => a.map((x, j) => j === i ? { ...x, tasseis: Number(e.target.value) } : x))} /> : <span className="b">{l.tasseis}</span>}</td>
                       <td className="n">{l.valorUnit ? brl(l.valorUnit) : "—"}</td>

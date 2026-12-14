@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ReposicaoProduto, type ReposicaoItemIn, type ReposicaoPedido } from "../api";
 import { getUser, podeFuncaoRigida } from "../auth";import { dialog } from "../ds/dialog";
@@ -181,7 +182,7 @@ export function CriarReposicao() {
                 const nv = (p.cores[0]?.itens || []).filter((i) => i.tipo === "kit").length || (p.cores[0]?.itens || []).length;
                 return (
                   <button key={p.ref} className={"rpx-prow" + (ref === p.ref ? " on" : "")} onClick={() => setRef(p.ref)}>
-                    <span className="rpx-prow-nome">{p.nome}</span>
+                    <span className="rpx-prow-nome">{escrita(p.nome)}</span>
                     {nv > 0 && <span className="rpx-prow-n" title={`${nv} variaç${nv === 1 ? "ão" : "ões"}`}>{nv}</span>}
                   </button>
                 );
@@ -196,7 +197,7 @@ export function CriarReposicao() {
             {sel && (
               <>
                 <div className="rpx-chd">
-                  <div className="rpx-chd-nome">{sel.nome}</div>
+                  <div className="rpx-chd-nome">{escrita(sel.nome)}</div>
                   <div className="rpx-chd-ref">{sel.ref}</div>
                 </div>
                 <div className="rpx-tblwrap" ref={tblRef}>
@@ -208,7 +209,7 @@ export function CriarReposicao() {
                       {!sel.cores.length && <tr><td colSpan={4} className="rpx-td-empty">Sem cores cadastradas no ERP.</td></tr>}
                       {sel.cores.map((cc) => (
                         <Fragment key={cc.nome}>
-                          <tr className="rpx-corrow"><td colSpan={4}>{cc.nome}</td></tr>
+                          <tr className="rpx-corrow"><td colSpan={4}>{escrita(cc.nome)}</td></tr>
                           {cc.itens.map((t) => {
                             const k = keyDe(sel.ref, t.sku, cc.nome, t.codigo);
                             const val = itens[k]?.qtd;
@@ -245,10 +246,10 @@ export function CriarReposicao() {
               {!resumo.length && <div className="rpx-items-empty">Nenhum item.<br />Preencha as quantidades ao lado.</div>}
               {resumo.map((p) => (
                 <div key={p.nome} className="rpx-rg">
-                  <div className="rpx-rg-prod">{p.nome}</div>
+                  <div className="rpx-rg-prod">{escrita(p.nome)}</div>
                   {[...p.cores.values()].map((c) => (
                     <div key={c.cor} className="rpx-rg-cor">
-                      <div className="rpx-rg-cornm">{c.cor}</div>
+                      <div className="rpx-rg-cornm">{escrita(c.cor)}</div>
                       {c.itens.map((i) => (
                         <div key={i.k} className="rpx-ri">
                           <span className="rpx-ri-info">
@@ -297,7 +298,7 @@ export function CriarReposicao() {
                   <td className="rpx-hdt">{dataBr(p.data)}</td>
                   <td className="rpx-hpc">{p.pecas}</td>
                   <td><span className={"rpx-tag " + p.sync}>{p.label}</span></td>
-                  <td className="rpx-hit">{p.itens.map((it, i) => <span key={i} className="rpx-hchip">{it.qtd}× {it.produto} {it.cor}{it.tamanho ? " " + it.tamanho : ""}</span>)}{p.erro && <span className="rpx-herr">Erro: {p.erro}</span>}</td>
+                  <td className="rpx-hit">{p.itens.map((it, i) => <span key={i} className="rpx-hchip">{it.qtd}× {escrita(it.produto)} {escrita(it.cor)}{it.tamanho ? " " + it.tamanho : ""}</span>)}{p.erro && <span className="rpx-herr">Erro: {p.erro}</span>}</td>
                   <td className="rpx-hobs">{p.observacao || "—"}</td>
                   <td>{p.sync !== "enviado" && p.sync !== "cancelado" && <button className="rpx-hcancel" onClick={() => cancelar(p.id)}>Cancelar</button>}</td>
                 </tr>

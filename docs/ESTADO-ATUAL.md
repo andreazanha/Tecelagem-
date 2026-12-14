@@ -372,4 +372,4 @@ Já no ar recentemente:
 ## Escrita dos nomes do Syntech (14/12/2026 — aguardando o André publicar)
 - Nomes em MAIÚSCULAS aparecem como se escreve: regra única em `src/escrita.ts` (cópia no `site/loja.html`; `scripts/teste-escrita.mjs` confere as duas).
 - **Só na exibição.** O dado gravado não muda, porque o nome liga fotos, categorias, coleções e fichas. Nunca usar `escrita()` para buscar, comparar ou gravar.
-- Aplicada na Gestão de Catálogos e nos catálogos. **Faltam:** telas de produção e estoque, PDFs e etiquetas.
+- Aplicada na Gestão de Catálogos, catálogos, telas de produção e estoque, PDFs e etiquetas. Ponto novo que mostre nome ou cor do Syntech deve usar `escrita()`.

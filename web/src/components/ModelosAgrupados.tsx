@@ -67,7 +67,7 @@ export default function ModelosAgrupados({ grupos, abertos, alternar, busy, vazi
           n++;
           linhas.push(
             <tr key={"m" + g.modelo} className={n % 2 ? "" : "alt"} style={{ cursor: "pointer", boxShadow: sit === "restrito" ? "inset 4px 0 0 var(--red)" : sit === "misto" ? "inset 4px 0 0 #d97706" : undefined }} onClick={() => alternar(g.modelo)}>
-              <td><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Seta aberta={aberta} /><span className="tnv-num">{g.modelo}</span></span></td>
+              <td><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Seta aberta={aberta} /><span className="tnv-num">{escrita(g.modelo)}</span></span></td>
               <td><span className="tnv-cli" title={g.nome} style={{ fontWeight: 700 }}>{escrita(g.nome)}</span> <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 700, border: "1px solid var(--line)", borderRadius: 4, padding: "1px 7px", color: "#475569", background: "#fff" }}>{g.itens.length} {g.itens.length === 1 ? "variação" : "variações"}</span></td>
               <td><span className="tnv-parte" title={gruposTxt.join(", ")}>{gruposTxt.slice(0, 2).join(", ")}{gruposTxt.length > 2 ? "…" : ""}</span></td>
               {!tresColunas && <td><span className="tnv-parte">—</span></td>}
