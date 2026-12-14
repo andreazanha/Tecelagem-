@@ -358,6 +358,25 @@ export function Reposicao() {
   const opPecas = (o: PreparaEntradaOp) => o.itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const prontasLanc = useMemo(() => lancOps.filter((o) => o.pronta), [lancOps]);
   const selPecasLanc = useMemo(() => lancOps.filter((o) => selLanc.has(o.id)).reduce((s, o) => s + opPecas(o), 0), [lancOps, selLanc]);
+  // EXCLUIR os lotes marcados (só o master): usa a mesma exclusão de pedido do PCP, que guarda cópia e trava
+  // o que já tem Pedido de Compra. Não manda nada para o Syntech e não mexe no estoque.
+  const [excluindo, setExcluindo] = useState(false);
+  const excluirLotes = async () => {
+    const marcados = lancOps.filter((o) => selLanc.has(o.id));
+    const pedidos = [...new Set(marcados.map((o) => o.pedido_id))];
+    if (!pedidos.length) return;
+    const juntos = lancOps.filter((o) => pedidos.includes(o.pedido_id)); // o pedido sai inteiro
+    const pecas = juntos.reduce((s, o) => s + opPecas(o), 0);
+    const extra = juntos.length > marcados.length ? ` Atenção: ${juntos.length - marcados.length} lote(s) do mesmo pedido, não marcados, saem junto.` : "";
+    if (!(await dialog.confirmar({ titulo: "Excluir os lotes?", texto: `Vai excluir ${juntos.length} lote(s) · ${pecas} peças. Não manda nada para o Syntech e não mexe no estoque. Não dá para desfazer por aqui.${extra}`, okLabel: "Excluir", perigo: true }))) return;
+    setExcluindo(true);
+    const erros: string[] = [];
+    for (const id of pedidos) {
+      try { await api.excluirPedido(id); } catch (e) { erros.push((e as Error).message); }
+    }
+    setExcluindo(false); setSelLanc(new Set()); carregarLanc();
+    if (erros.length) dialog.erro(`Não consegui excluir ${erros.length} de ${pedidos.length}.`, erros[0]);
+  };
   const toggleLanc = (id: string) => setSelLanc((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   async function lancar() {
     const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
@@ -544,6 +563,7 @@ export function Reposicao() {
               <div className="ds-actbar">
                 <span className="ds-ai"><b>{[...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length}</b> lote(s) · <b className="ds-num">{selPecasLanc}</b> peças</span>
                 <button className="ds-btn ds-ghost" onClick={() => setSelLanc(new Set())}>Limpar</button>
+                {getUser()?.admin && <button className="ds-btn ds-sec" disabled={excluindo || lancando || selLanc.size === 0} onClick={excluirLotes}>{excluindo ? "Excluindo…" : "Excluir"}</button>}
                 <span className="ds-sp" />
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
