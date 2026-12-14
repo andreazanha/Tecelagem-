@@ -1,4 +1,5 @@
 // REPOSIÇÃO POR DEFEITO — janela de solicitação, acompanhamento (PCP) e faixa dos setores. Só usa o Design System.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { api, type DefReposicao, type DefPedido, type DefDados } from "../api";
 import { dialog } from "../ds/dialog";
@@ -30,7 +31,7 @@ function resumo(r: DefReposicao) {
 
 function imprimirEtiquetas(r: DefReposicao) {
   const W = 50, H = 30;
-  const corpo = r.pecas.map((p) => `<div class="pg">${etiquetaPecaHtml({ pedido: r.numero, nome: p.produto || "Peça", tipoTam: [p.tipo, p.tamanho].filter(Boolean).join(" "), cor: p.cor || "—", cliente: r.cliente_nome || "", codigo: p.codigo_atual }, W, H)}</div>`).join("");
+  const corpo = r.pecas.map((p) => `<div class="pg">${etiquetaPecaHtml({ pedido: r.numero, nome: escrita(p.produto) || "Peça", tipoTam: [p.tipo, p.tamanho].filter(Boolean).join(" "), cor: escrita(p.cor) || "—", cliente: r.cliente_nome || "", codigo: p.codigo_atual }, W, H)}</div>`).join("");
   const w = window.open("", "_blank");
   if (!w) return void dialog.alerta("Permita a janela de impressão no navegador.");
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas ${r.numero}</title><style>@page{size:${W}mm ${H}mm;margin:0}*{box-sizing:border-box}body{margin:0}.pg{width:${W}mm;height:${H}mm;padding:1.4mm 2.2mm;overflow:hidden;page-break-after:always}</style></head><body>${corpo}<script>window.onload=function(){window.print()}</script></body></html>`);
@@ -191,7 +192,7 @@ export function JanelaReposicaoDefeito({ pedidoId, setorInicial, onFechar, onMud
                       {dados.produtos.map((p) => [
                         <tr key={p.chave}>
                           <td className="ds-cod">{p.ref || "—"}</td>
-                          <td><b>{[p.tipo && !p.produto.toUpperCase().startsWith(p.tipo.toUpperCase()) ? p.tipo : "", p.produto].filter(Boolean).join(" · ")}</b> · {p.cor || "—"} · {p.tamanho || "—"}</td>
+                          <td><b>{[p.tipo && !p.produto.toUpperCase().startsWith(p.tipo.toUpperCase()) ? p.tipo : "", p.produto].filter(Boolean).join(" · ")}</b> · {escrita(p.cor) || "—"} · {p.tamanho || "—"}</td>
                           <td>{p.original}</td>
                           <td>{p.repostas}</td>
                           <td>

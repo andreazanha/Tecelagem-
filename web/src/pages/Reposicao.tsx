@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
 import { dialog } from "../ds/dialog";
@@ -358,6 +359,25 @@ export function Reposicao() {
   const opPecas = (o: PreparaEntradaOp) => o.itens.reduce((s, it) => s + (Number(it.qtd) || 0), 0);
   const prontasLanc = useMemo(() => lancOps.filter((o) => o.pronta), [lancOps]);
   const selPecasLanc = useMemo(() => lancOps.filter((o) => selLanc.has(o.id)).reduce((s, o) => s + opPecas(o), 0), [lancOps, selLanc]);
+  // EXCLUIR os lotes marcados (permissão "Excluir pedido"; o servidor só aceita o master): usa a mesma exclusão de pedido do PCP, que guarda cópia e trava
+  // o que já tem Pedido de Compra. Não manda nada para o Syntech e não mexe no estoque.
+  const [excluindo, setExcluindo] = useState(false);
+  const excluirLotes = async () => {
+    const marcados = lancOps.filter((o) => selLanc.has(o.id));
+    const pedidos = [...new Set(marcados.map((o) => o.pedido_id))];
+    if (!pedidos.length) return;
+    const juntos = lancOps.filter((o) => pedidos.includes(o.pedido_id)); // o pedido sai inteiro
+    const pecas = juntos.reduce((s, o) => s + opPecas(o), 0);
+    const extra = juntos.length > marcados.length ? ` Atenção: ${juntos.length - marcados.length} lote(s) do mesmo pedido, não marcados, saem junto.` : "";
+    if (!(await dialog.confirmar({ titulo: "Excluir os lotes?", texto: `Vai excluir ${juntos.length} lote(s) · ${pecas} peças. Não manda nada para o Syntech e não mexe no estoque. Não dá para desfazer por aqui.${extra}`, okLabel: "Excluir", perigo: true }))) return;
+    setExcluindo(true);
+    const erros: string[] = [];
+    for (const id of pedidos) {
+      try { await api.excluirPedido(id); } catch (e) { erros.push((e as Error).message); }
+    }
+    setExcluindo(false); setSelLanc(new Set()); carregarLanc();
+    if (erros.length) dialog.erro(`Não consegui excluir ${erros.length} de ${pedidos.length}.`, erros[0]);
+  };
   const toggleLanc = (id: string) => setSelLanc((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   async function lancar() {
     const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
@@ -392,7 +412,7 @@ export function Reposicao() {
       <div className="rp-col">
         <div className="rp-ch">Modelos</div>
         <div className="rp-lf">
-          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{catsVisiveis(!!win?.modoPronto).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>{catsVisiveis(!!win?.modoPronto).map((c) => <option key={c} value={c}>{escrita(c)}</option>)}</select>
           <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar modelo ou código" />
         </div>
         <div className="rp-body" tabIndex={0} ref={listaRef} onKeyDown={onListaKey} title="use ↑/↓ pra trocar de modelo · Enter vai pra quantidade">
@@ -401,14 +421,14 @@ export function Reposicao() {
             : modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
             : modelos.map((p) => { const n = selDoModelo(p.ref); const on = selModelo?.ref === p.ref; return (
               <div key={p.ref} ref={on ? selRowRef : undefined} className={"rp-mrow" + (on ? " on" : "")} onClick={() => setModeloRef(p.ref)}>
-                {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
+                {escrita(p.nome)}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
               </div>); })}
         </div>
       </div>
 
       {/* CENTRO — grade cor × tamanho */}
       <div className="rp-col mid">
-        <div className="rp-ch">{win?.etiquetas ? "Quantas etiquetas" : "Reposição"} | {selModelo?.nome || "—"}</div>
+        <div className="rp-ch">{win?.etiquetas ? "Quantas etiquetas" : "Reposição"} | {escrita(selModelo?.nome) || "—"}</div>
         <div className="rp-body" ref={gradeRef}>
           {!selModelo ? <div className="rp-empty">Selecione um modelo à esquerda.</div>
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
@@ -416,7 +436,7 @@ export function Reposicao() {
               <table className="rp-grid">
                 <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span></th>)}</tr></thead>
                 <tbody>{selModelo.cores.map((cc) => (
-                  <tr key={cc.nome}><td className="cor">{cc.nome}</td>
+                  <tr key={cc.nome}><td className="cor">{escrita(cc.nome)}</td>
                     {colunas.map((c) => {
                       const it = cc.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
                       if (!it) return <td key={c.sku + c.codigo} className="block" />;
@@ -441,10 +461,10 @@ export function Reposicao() {
           {resumo.length === 0 ? <div className="rp-empty">Nenhum item ainda.<br />Digite as quantidades na grade.</div>
             : resumo.map((g) => (
               <div key={g.ref} className="rp-sg">
-                <div className="rp-sgh">{g.nome}</div>
+                <div className="rp-sgh">{escrita(g.nome)}</div>
                 {g.itens.map((i) => (
                   <div key={i.k} className="rp-si">
-                    <span className="nm">{i.cor} <span className="tm">· {i.label}</span></span>
+                    <span className="nm">{escrita(i.cor)} <span className="tm">· {i.label}</span></span>
                     <input inputMode="numeric" readOnly={bipsDe(i.k).length > 0} value={String(i.qtd)} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setQtyKey(i.k, i.meta, e.target.value)} />
                     <button className="rx" title="remover" onClick={() => { bipsDe(i.k).forEach((b) => jaLidas.current.delete(b.cod)); setBipadas((l) => l.filter((b) => b.k !== i.k)); setQtyKey(i.k, i.meta, "0"); }}>✕</button>
                   </div>
@@ -459,7 +479,7 @@ export function Reposicao() {
 
   const conteudoConferencia = () => (
     <table className="ds-itab"><thead><tr><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
-      <tbody>{linhas.map(([k, it]) => (<tr key={k}><td>{it.nome}</td><td>{it.cor}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
+      <tbody>{linhas.map(([k, it]) => (<tr key={k}><td>{escrita(it.nome)}</td><td>{escrita(it.cor)}</td><td className="ds-num">{it.label || it.tam}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}</tbody>
     </table>
   );
 
@@ -535,7 +555,7 @@ export function Reposicao() {
                   <div key={o.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "")} style={{ gridTemplateColumns: LANC_COLS }}>
                     <span className="ds-c">{o.pronta ? <button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleLanc(o.id)} title="selecionar lote" style={{ width: 20, height: 20 }} /> : <span className="ds-muted" style={{ fontSize: 16 }}>·</span>}</span>
                     <span className="ds-ref" data-t="1">{o.numero || o.pedido_id.slice(0, 6)}</span>
-                    <span data-label="Modelo">{o.modelo}</span>
+                    <span data-label="Modelo">{escrita(o.modelo)}</span>
                     <span className="ds-r ds-num" data-label="Peças" style={{ fontWeight: 700 }}>{opPecas(o)}</span>
                     <span data-b="1">{o.pronta ? <span className="ds-badge ds-tec">Pronta</span> : <span className="ds-badge ds-lib">Em produção</span>}</span>
                   </div>); })}
@@ -544,6 +564,7 @@ export function Reposicao() {
               <div className="ds-actbar">
                 <span className="ds-ai"><b>{[...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length}</b> lote(s) · <b className="ds-num">{selPecasLanc}</b> peças</span>
                 <button className="ds-btn ds-ghost" onClick={() => setSelLanc(new Set())}>Limpar</button>
+                {podeFuncaoRigida(eu, "pedido.excluir") && <button className="ds-btn ds-sec" disabled={excluindo || lancando || selLanc.size === 0} onClick={excluirLotes}>{excluindo ? "Excluindo…" : "Excluir"}</button>}
                 <span className="ds-sp" />
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
@@ -639,7 +660,7 @@ export function Reposicao() {
                           <thead><tr><th>Código</th><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th><th className="ds-r">Preço</th><th className="ds-r">Total</th></tr></thead>
                           <tbody>{det.itens.map((it, k) => (
                             <tr key={k}>
-                              <td className="ds-ref">{it.cod_prod}</td><td>{it.modelo}</td><td>{it.cor}</td>
+                              <td className="ds-ref">{it.cod_prod}</td><td>{escrita(it.modelo)}</td><td>{escrita(it.cor)}</td>
                               <td className="ds-num">{it.tamanho}</td>
                               <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
                               <td className="ds-r ds-num">{it.preco.toFixed(2)}</td>

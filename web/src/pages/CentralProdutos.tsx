@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { ServicosDeProdutos } from "../components/ServicosCostura";
 import { useEffect, useMemo, useState } from "react";
 import { Syn } from "../ds/Syn";
@@ -85,7 +86,7 @@ export function CentralProdutos() {
                     <tr key={m.modelo} className="rj-lk" onClick={() => setAberto(m.modelo)}>
                       <td><Foto src={m.foto} nome={m.nome} /></td>
                       <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600, color: "#4b586b" }}>{m.referencia}</td>
-                      <td><b>{m.nome || "(sem nome)"}</b></td>
+                      <td><b>{escrita(m.nome) || "(sem nome)"}</b></td>
                       <td>{m.composicao}</td>
                       <td>{m.galga || "—"}</td>
                       <td className="r">{m.variacoes}</td>
@@ -201,7 +202,7 @@ function CustoTamanho({ d, modelo, l, onFechar, onSalvo }: { d: CentralModeloDet
   return (
     <div className="rj-bg" style={{ zIndex: 95 }} onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="rj" role="dialog" aria-label="Custo do tamanho" style={{ width: "min(1000px,96vw)", height: "min(820px,95vh)" }}>
-        <div className="rj-h"><b>Custo · {d.nome} · {l.medida}</b><button type="button" onClick={onFechar}>Fechar</button></div>
+        <div className="rj-h"><b>Custo · {escrita(d.nome)} · {l.medida}</b><button type="button" onClick={onFechar}>Fechar</button></div>
         <div className="rj-b">
           {erro && <div className="rj-msg er">{erro}</div>}
           <div className="rj-s">Dados do tamanho</div>
@@ -224,8 +225,8 @@ function CustoTamanho({ d, modelo, l, onFechar, onSalvo }: { d: CentralModeloDet
                   <td>
                     <select className="rj-sel" style={{ width: "100%" }} value={it.ref_id} onChange={(e) => upd(k, { ref_id: e.target.value })}>
                       <option value="">— escolher —</option>
-                      {it.tipo === "material" && (op?.materiais || []).map((m) => <option key={m.id} value={m.id}>{m.nome}{m.unidade ? " · " + m.unidade : ""}</option>)}
-                      {it.tipo === "costura" && (op?.costura || []).map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+                      {it.tipo === "material" && (op?.materiais || []).map((m) => <option key={m.id} value={m.id}>{escrita(m.nome)}{m.unidade ? " · " + m.unidade : ""}</option>)}
+                      {it.tipo === "costura" && (op?.costura || []).map((c) => <option key={c.nome} value={c.nome}>{escrita(c.nome)}</option>)}
                       {it.tipo === "tassel" && (op?.tassel || []).map((t) => <option key={t.tamanho} value={t.tamanho}>Tassel {t.tamanho}</option>)}
                     </select>
                   </td>
@@ -304,7 +305,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
     <div className="rj-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="rj" role="dialog" aria-label="Modelo" style={{ width: "min(1400px,96vw)" }}>
         <div className="rj-h">
-          <b>Modelo {modelo}{d ? ` · ${d.nome}` : ""}</b>
+          <b>Modelo {escrita(modelo)}{d ? ` · ${escrita(d.nome)}` : ""}</b>
           <button type="button" onClick={onFechar}><Ic d={IC_X} size={15} />Fechar</button>
         </div>
         <div className="gc-tabs">
@@ -351,7 +352,7 @@ function JanelaModelo({ modelo, onFechar, onSalvo }: { modelo: string; onFechar:
                   <thead><tr><th>Código</th><th>Cor</th><th>Tamanho</th><th className="r">Peso (kg)</th><th className="r">Tempo (min)</th><th className="r">Materiais na ficha</th><th>Situação</th></tr></thead>
                   <tbody>{d.variacoes.map((v) => (
                     <tr key={v.id}>
-                      <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{v.codigo}</td><td>{v.cor || "—"}</td><td>{v.tamanho || "—"}</td>
+                      <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontWeight: 600 }}>{v.codigo}</td><td>{escrita(v.cor) || "—"}</td><td>{v.tamanho || "—"}</td>
                       <td className="r">{num(v.peso)}</td><td className="r">{v.tempo == null ? "—" : v.tempo}</td><td className="r">{v.materiais}</td>
                       <td>{v.ativo ? <Sit cls="ok" txt="Ativo" /> : <Sit cls="no" txt="Inativo" />}</td>
                     </tr>))}
@@ -457,7 +458,7 @@ function AbaFichaMateriais({ modelo, registrar }: { modelo: string; registrar: (
           {linhas.map((l, i) => (
             <tr key={i}>
               <td><select className="rj-sel" style={fixo} value={l.tipo} onChange={(e) => set(i, { tipo: e.target.value })}><option value="">—</option>{[...new Set([...TIPOS_MAT, l.tipo].filter(Boolean))].map((t) => <option key={t}>{t}</option>)}</select></td>
-              <td><select className="rj-sel" style={fixo} value={l.insumo_id || ""} onChange={(e) => escolher(i, e.target.value)}><option value="">— livre (sem baixa) —</option>{ins.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></td>
+              <td><select className="rj-sel" style={fixo} value={l.insumo_id || ""} onChange={(e) => escolher(i, e.target.value)}><option value="">— livre (sem baixa) —</option>{ins.map((m) => <option key={m.id} value={m.id}>{escrita(m.nome)}</option>)}</select></td>
               <td><input className="rj-sel" style={fixo} value={l.nome} onChange={(e) => set(i, { nome: e.target.value })} placeholder="ex.: Zíper invisível" /></td>
               <td className="r"><input className="rj-sel" style={{ ...fixo, textAlign: "right" }} type="number" min={0} step="any" value={l.qtd_por_unidade} onChange={(e) => set(i, { qtd_por_unidade: Number(e.target.value) })} /></td>
               <td><input className="rj-sel" style={fixo} value={l.unidade} onChange={(e) => set(i, { unidade: e.target.value })} /></td>

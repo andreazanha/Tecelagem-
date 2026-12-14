@@ -252,8 +252,8 @@ function CopiarFotos({ grupo, numero, destinos, todos, sujo, aoCopiar }: { grupo
     <div className="gc-copia">
       {!aberto ? <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setAberto(true)}>Reaproveitar fotos de outro grupo…</button> : (<>
         <span>Copiar de</span>
-        <select style={sel} value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Anúncio de origem"><option value="">— escolher —</option>{fontes.map((p) => <option key={p.id} value={p.id}>{NOME_GRUPO[grupoDoProd(p)]} · {p.nome} ({p.id})</option>)}</select>
-        {destinos.length > 1 && <><span>para</span><select style={sel} value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Anúncio de destino">{destinos.map((p) => <option key={p.id} value={p.id}>{p.nome} ({p.id})</option>)}</select></>}
+        <select style={sel} value={origem} onChange={(e) => setOrigem(e.target.value)} aria-label="Anúncio de origem"><option value="">— escolher —</option>{fontes.map((p) => <option key={p.id} value={p.id}>{NOME_GRUPO[grupoDoProd(p)]} · {escrita(p.nome)} ({p.id})</option>)}</select>
+        {destinos.length > 1 && <><span>para</span><select style={sel} value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Anúncio de destino">{destinos.map((p) => <option key={p.id} value={p.id}>{escrita(p.nome)} ({p.id})</option>)}</select></>}
         <button type="button" className="ds-btn ds-sm ds-pri" disabled={!origem || busy} onClick={copiar}>Copiar</button>
         <button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setAberto(false)}>Cancelar</button>
         <small className="gc-mut">É uma cópia única, não fica ligada à origem.</small>

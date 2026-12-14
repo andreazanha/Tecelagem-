@@ -7,6 +7,7 @@
 // SÓ APARÊNCIA: mesmas ações e regras de antes (Separado → Revisão com bipagem, Desfazer, Entrada
 // feita, Avisar WhatsApp). Não toca em estoque, reservas, leitura de códigos nem no Syntech.
 // ============================================================================
+import { escrita } from "../../../src/escrita";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao, type PreparaEntradaOp } from "../api";
 import { dialog } from "../ds/dialog";
@@ -368,14 +369,14 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
                           <h5>Digite no Syntech</h5>
                           {op ? (
                             <div className="tnv-ptbl2"><div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho (código)</span><span className="r">Qtde</span></div>
-                              {op.itens.map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{it.produto}</span><span>{it.cor || "—"}</span><span className="tnv-num">{it.tamanho || "—"}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                              {op.itens.map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{escrita(it.produto)}</span><span>{escrita(it.cor) || "—"}</span><span className="tnv-num">{it.tamanho || "—"}</span><span className="r tnv-num">{it.qtd}</span></div>)}
                             </div>
                           ) : <div className="tnv-det-vaz">{!entCarregada ? "Consultando a ordem de entrada…" : lancados.get(c.pedido_id) ? "Esta reposição já foi lançada em lote: acompanhe pelo nº do Pedido de Compra." : "Não há ordem de entrada pendente para esta reposição."}</div>}
                         </>) : (<>
                           <h5>Produtos</h5>
                           {prods === "loading" ? <div className="tnv-det-vaz">Carregando itens…</div> : (prods as ItemRow[]).length ? (
                             <div className="tnv-ptbl2"><div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                              {(prods as ItemRow[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                              {(prods as ItemRow[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
                             </div>
                           ) : <div className="tnv-det-vaz">Clique na linha para abrir a janela do pedido e ver os itens.</div>}
                         </>)}
@@ -460,7 +461,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
   const tabelaProdutos = (
     <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
       <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
-      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
     </div>
   );
   const style: CSSProperties = max

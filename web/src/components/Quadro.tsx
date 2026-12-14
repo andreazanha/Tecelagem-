@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { jaIdentificou } from "../acesso";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
@@ -2458,8 +2459,8 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
                   return (
                     <div className={"ds-row ds-opw-row ds-item" + (alt ? " ds-alt" : "") + (marcada ? " ds-run" : "")} key={i + "-" + j} style={marcada ? { background: "var(--ds-teal-soft)" } : undefined}>
                       <span className="rf"><svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth={1.7} viewBox="0 0 24 24"><path d="M3 8c3 1.5 6 1.5 9 0s6-1.5 9 0M3 14c3 1.5 6 1.5 9 0s6-1.5 9 0" /></svg>{b.ref || "—"}</span>
-                      <span>{(s.cod ? s.cod + " | " : "") + ((s.rot || s.tipo) ? (s.rot || s.tipo) + " " : "") + b.modelo}</span>
-                      <span><span className="ds-opw-sw" style={{ background: "#cbd2dc" }} />{b.cor || "—"}</span>
+                      <span>{(s.cod ? s.cod + " | " : "") + ((s.rot || s.tipo) ? (s.rot || s.tipo) + " " : "") + escrita(b.modelo)}</span>
+                      <span><span className="ds-opw-sw" style={{ background: "#cbd2dc" }} />{escrita(b.cor) || "—"}</span>
                       <span className="q">{s.tamanho}</span>
                       <span className="r q">{s.qtd}</span>
                       <span className="c"><button type="button" className={"ds-chk" + (marcada ? " ds-on" : "")} disabled={salvando || !podeTicar} title={!podeTicar ? "Só a Tecelagem marca as peças" : marcada ? "Tecida — clique pra desmarcar" : "Marcar como tecida"} onClick={() => toggleTecida(b as BlocoDet, s)} /></span>
@@ -2678,8 +2679,8 @@ function EntradaEstoqueModal({ card, onFechar, onFeito }: { card: CardProducao; 
               {itens.map((it, i) => (
                 <tr key={i} style={{ opacity: it.produto_id ? 1 : 0.55 }}>
                   <td><input type="checkbox" disabled={!it.produto_id} checked={it.usar} onChange={(e) => setIt(i, { usar: e.target.checked })} /></td>
-                  <td>{it.produto}{it.ref ? ` · ${it.ref}` : ""}{it.cor ? ` · ${it.cor}` : ""}{it.tamanho ? ` · ${it.tamanho}` : ""}</td>
-                  <td>{it.produto_nome ? <span className="strong">{it.produto_nome}</span> : <span className="muted">sem vínculo</span>}</td>
+                  <td>{escrita(it.produto)}{it.ref ? ` · ${it.ref}` : ""}{it.cor ? ` · ${escrita(it.cor)}` : ""}{it.tamanho ? ` · ${it.tamanho}` : ""}</td>
+                  <td>{it.produto_nome ? <span className="strong">{escrita(it.produto_nome)}</span> : <span className="muted">sem vínculo</span>}</td>
                   <td className="num"><input type="number" min={0} step="any" value={it.qtdEdit} disabled={!it.produto_id} onChange={(e) => setIt(i, { qtdEdit: Number(e.target.value) })} className="w-xs num" /></td>
                 </tr>
               ))}

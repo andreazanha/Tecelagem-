@@ -15,6 +15,7 @@
 // • Modo DEMONSTRAÇÃO (demo.ts): quando ligado, usa simulação local (dados fictícios)
 //   — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
+import { escrita } from "../../../src/escrita";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao, type LinhaCorte } from "../api";
 import { dialog } from "../ds/dialog";
@@ -433,7 +434,7 @@ export function PainelCorteNova({ cards: propCards, onAcao, onRomaneio, onPriori
                         <h5 style={{ marginTop: expl ? 10 : 0 }}>Produtos</h5>
                         {prods === "loading" ? <div className="tnv-det-vaz">Carregando itens…</div> : (prods as ItemDemo[]).length ? (
                           <div className="tnv-ptbl2"><div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                            {(prods as ItemDemo[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                            {(prods as ItemDemo[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
                           </div>
                         ) : <div className="tnv-det-vaz">Clique na linha para abrir a janela do pedido e ver os itens.</div>}
                       </div></td></tr>
@@ -565,7 +566,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
   const tabelaProdutos = (
     <div className={"tnv-ptbl" + (showLoc ? " loc" : showSit ? " sit" : "") + (comSel ? " sel" : "")}>
       <div className="ph">{comSel && <span><input type="checkbox" title="Marcar todas" checked={nSel > 0 && nSel === itens.filter(selecionavel).length} onChange={alternarTodas} /></span>}<span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}{showSit && <span>Situação</span>}</div>
-      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}>{comSel && <span>{selecionavel(it) ? <input type="checkbox" checked={sel.has(it.chave as string)} onChange={() => alternarLinha(it.chave as string)} /> : null}</span>}<span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}{showSit && <span><span className={"tnv-loc " + (it.espera ? "atras" : "aqui")}>{it.espera ? "Aguardando corte" : "Cortada"}</span></span>}</div>)}
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}>{comSel && <span>{selecionavel(it) ? <input type="checkbox" checked={sel.has(it.chave as string)} onChange={() => alternarLinha(it.chave as string)} /> : null}</span>}<span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}{showSit && <span><span className={"tnv-loc " + (it.espera ? "atras" : "aqui")}>{it.espera ? "Aguardando corte" : "Cortada"}</span></span>}</div>)}
     </div>
   );
 
@@ -608,7 +609,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
               <div className="ph" style={{ gridTemplateColumns: COLS_TODO }}><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span><span className="r">Dá p/ enviar</span><span>Onde está</span></div>
               {pedidoTodo.map((l, i) => (
                 <div key={l.parte + l.chave} className={"pr" + (i % 2 ? " alt" : "")} style={{ gridTemplateColumns: COLS_TODO }}>
-                  <span>{l.tipo} {l.modelo}</span><span>{l.cor}</span><span className="tnv-num">{l.tamanho}</span><span className="r tnv-num">{l.qtd}</span><span className="r tnv-num">{l.disponivel}</span><span><LocBadge setor={l.onde} aqui="corte" /></span>
+                  <span>{l.tipo} {escrita(l.modelo)}</span><span>{escrita(l.cor)}</span><span className="tnv-num">{l.tamanho}</span><span className="r tnv-num">{l.qtd}</span><span className="r tnv-num">{l.disponivel}</span><span><LocBadge setor={l.onde} aqui="corte" /></span>
                 </div>
               ))}
             </div>

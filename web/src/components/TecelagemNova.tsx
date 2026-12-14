@@ -11,6 +11,7 @@
 // • Modo DEMONSTRAÇÃO (demo.ts): quando ligado, a tela usa uma simulação local
 //   (dados fictícios) — NUNCA grava no banco nem envia ao Syntech.
 // ============================================================================
+import { escrita } from "../../../src/escrita";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type Dispatch, type SetStateAction, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import { dialog } from "../ds/dialog";
@@ -515,7 +516,7 @@ export function PainelTecelagemNova({ cards: propCards, onAcao, onPrioridade, on
                         <h5 style={{ marginTop: expl ? 10 : 0 }}>Produtos</h5>
                         {prods === "loading" ? <div className="tnv-det-vaz">Carregando itens…</div> : (prods as ItemDemo[]).length ? (
                           <div className="tnv-ptbl2"><div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span></div>
-                            {(prods as ItemDemo[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
+                            {(prods as ItemDemo[]).map((it, j) => <div key={j} className={"pr" + (j % 2 ? " alt" : "")}><span className="ref tnv-num">{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span></div>)}
                           </div>
                         ) : <div className="tnv-det-vaz">Clique na linha para abrir a janela do pedido e ver os itens.</div>}
                       </div></td></tr>
@@ -696,7 +697,7 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
   const tabelaProdutos = (
     <div className={"tnv-ptbl" + (showLoc ? " loc" : "")}>
       <div className="ph"><span>Ref.</span><span>Produto</span><span>Cor</span><span>Tamanho</span><span className="r">Qtde</span>{showLoc && <span>Localização</span>}</div>
-      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{it.desc}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{it.cor}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
+      {itens.map((it, i) => <div key={i} className={"pr" + (i % 2 ? " alt" : "")}><span className="pref tnv-num"><Icon i={I.yarn} s={13} />{it.ref}</span><span>{escrita(it.desc)}</span><span><span className="tnv-sw" style={{ background: it.hex || "#cbd2dc" }} />{escrita(it.cor)}</span><span className="tnv-num">{it.tam}</span><span className="r tnv-num">{it.qtd}</span>{showLoc && <span><LocBadge setor={it.loc} aqui={aqui} /></span>}</div>)}
     </div>
   );
 
@@ -825,20 +826,20 @@ function JanelaPedido({ card, demo, mobile, abrirParcial, onAcao, onClose, onDes
                         <button type="button" className={"tnv-parc-ch" + (todas ? " on" : "")} disabled={!disp.length} title="Marcar a cor inteira" onClick={() => marcar(disp.map((l) => l.chave), !todas)}>
                           {disp.length ? caixa(todas) : <span className="tnv-parc-ck done"><Icon i={I.check} s={12} /></span>}
                           <span className="tnv-sw" style={{ background: ls[0].hex || "var(--ds-colh)" }} />
-                          <span className="nm">{cor}</span>
+                          <span className="nm">{escrita(cor)}</span>
                           <span className="pc tnv-num">{total} peças</span>
                         </button>
                         {ls.map((g) => g.enviada ? (
                           <div key={g.chave} className="tnv-parc-ln done">
                             <span className="tnv-parc-ck done"><Icon i={I.check} s={12} /></span>
-                            <span className="tx"><span className="pe">{g.peca}</span>{variosModelos && <span className="mo">{g.modelo}</span>}</span>
+                            <span className="tx"><span className="pe">{escrita(g.peca)}</span>{variosModelos && <span className="mo">{escrita(g.modelo)}</span>}</span>
                             <span className="pc tnv-num">{g.pecas}</span>
                             <span className="feito">enviada</span>
                           </div>
                         ) : (
                           <button key={g.chave} type="button" className={"tnv-parc-ln" + (sel.has(g.chave) ? " on" : "")} onClick={() => marcar([g.chave], !sel.has(g.chave))}>
                             {caixa(sel.has(g.chave))}
-                            <span className="tx"><span className="pe">{g.peca}</span>{variosModelos && <span className="mo">{g.modelo}</span>}</span>
+                            <span className="tx"><span className="pe">{escrita(g.peca)}</span>{variosModelos && <span className="mo">{escrita(g.modelo)}</span>}</span>
                             <span className="pc tnv-num">{g.pecas}</span>
                           </button>
                         ))}

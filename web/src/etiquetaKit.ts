@@ -1,5 +1,6 @@
 // Etiqueta de código de barras dos itens da REPOSIÇÃO (kit inteiro e peça avulsa).
 // Cada etiqueta impressa tem um número ÚNICO criado no servidor (BT000123): a mesma etiqueta não soma duas vezes.
+import { escrita } from "../../src/escrita";
 import { svgBarcode } from "./barcode";
 
 /** Código lido, sem espaços e em maiúsculas (leitor com Caps Lock ligado não atrapalha). */
@@ -41,9 +42,9 @@ export function imprimirEtiquetasKit(lista: EtiquetaKit[], rolo: Rolo) {
     for (let c = 0; c < cols; c++) {
       const e = lista[i + c]; if (!e) continue;
       fileira += `<div class="et" style="left:${c * (w2 + gap)}mm;top:0;width:${w2}mm;height:${h}mm">
-        <div class="mod">${esc(e.modelo)}</div>
+        <div class="mod">${esc(escrita(e.modelo))}</div>
         <div class="lin"><b>${esc(e.linha)}</b></div>
-        <div class="lin">Cor: <b>${esc(e.cor)}</b></div>
+        <div class="lin">Cor: <b>${esc(escrita(e.cor))}</b></div>
         <div class="bc">${svgBarcode(e.barra, { height: 50, fontSize: 13, width: 2 })}</div></div>`;
     }
     body += `<div class="pg" style="width:${pageW}mm;height:${h - 0.4}mm">${fileira}</div>`;

@@ -1,4 +1,5 @@
 // Peças compartilhadas da vitrine do catálogo novo (página inicial, páginas de categoria e banners).
+import { escrita } from "../../../src/escrita";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VitrineDados, type Vitrine, type Destino } from "../api";
 import { dialog } from "../ds/dialog";
@@ -85,14 +86,14 @@ export function ListaProdutos({ escolhidos, produtos, onMudar, podeTirar, adicio
       {adicionar && (
         <div className="bus">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Acrescentar produto: digite o nome ou o código" />
-          {busca && <div className="res">{achados.length === 0 ? <span>Nenhum produto público encontrado.</span> : achados.map((p) => <button key={p.id} type="button" onClick={() => { adicionar(p.id); setQ(""); }}>{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <i />}<b>{p.nome}</b><small>{p.id}</small></button>)}</div>}
+          {busca && <div className="res">{achados.length === 0 ? <span>Nenhum produto público encontrado.</span> : achados.map((p) => <button key={p.id} type="button" onClick={() => { adicionar(p.id); setQ(""); }}>{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <i />}<b>{escrita(p.nome)}</b><small>{p.id}</small></button>)}</div>}
         </div>
       )}
       {escolhidos.length === 0 && <div className="nada">{vazio}</div>}
       {escolhidos.map((id, i) => { const p = por.get(id); return (
         <div key={id} className="lin" draggable onDragStart={() => { arrasta.current = i; }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onMudar(mover(escolhidos, arrasta.current, i)); arrasta.current = -1; }}>
           <span className="n">{i + 1}</span>{p?.foto ? <img src={p.foto} alt="" loading="lazy" draggable={false} /> : <i />}
-          <span className="nm"><b>{p?.nome || id}</b><small>{p ? id : "não aparece no catálogo agora"}</small></span>
+          <span className="nm"><b>{escrita(p?.nome) || id}</b><small>{p ? id : "não aparece no catálogo agora"}</small></span>
           <button type="button" title="Subir" disabled={i === 0} onClick={() => onMudar(mover(escolhidos, i, i - 1))}>▲</button>
           <button type="button" title="Descer" disabled={i === escolhidos.length - 1} onClick={() => onMudar(mover(escolhidos, i, i + 1))}>▼</button>
           {(!podeTirar || podeTirar(id)) ? <button type="button" title="Tirar da lista" onClick={() => onMudar(escolhidos.filter((x) => x !== id))}>✕</button> : <span className="fx" />}
@@ -108,7 +109,7 @@ export function EscolherDestino({ destino, onMudar, produtos, categorias }: { de
       <select value={destino.tipo} onChange={(e) => onMudar({ tipo: e.target.value as Destino["tipo"], valor: "" })}>
         <option value="nenhum">Não faz nada</option><option value="produto">Abre um produto</option><option value="categoria">Abre uma categoria</option><option value="link">Abre um endereço</option>
       </select>
-      {destino.tipo === "produto" && <select value={destino.valor} onChange={(e) => onMudar({ ...destino, valor: e.target.value })}><option value="">Escolha o produto</option>{produtos.map((p) => <option key={p.id} value={p.id}>{p.nome} · {p.id}</option>)}</select>}
+      {destino.tipo === "produto" && <select value={destino.valor} onChange={(e) => onMudar({ ...destino, valor: e.target.value })}><option value="">Escolha o produto</option>{produtos.map((p) => <option key={p.id} value={p.id}>{escrita(p.nome)} · {p.id}</option>)}</select>}
       {destino.tipo === "categoria" && <select value={destino.valor} onChange={(e) => onMudar({ ...destino, valor: e.target.value })}><option value="">Escolha a categoria</option>{categorias.map((c) => <option key={c.key} value={c.key}>{c.nome}</option>)}</select>}
       {destino.tipo === "link" && <input value={destino.valor} onChange={(e) => onMudar({ ...destino, valor: e.target.value })} placeholder="https://…" />}
     </div>

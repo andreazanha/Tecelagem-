@@ -1,5 +1,6 @@
 // ABA FOTOS da Gestão de Catálogos: lista de modelos (com cobertura de fotos por cor) e, ao lado, as fotos do modelo
 // escolhido (foto do produto + uma foto por cor). Usa o mesmo armazenamento da tela "Imagens da loja" (loja_imagem).
+import { escrita } from "../../../src/escrita";
 import { useMemo, useRef, useState } from "react";
 import { useFotosLoja } from "../components/ModeloCampos";
 import GaleriaModelo from "../components/GaleriaModelo";
@@ -33,7 +34,7 @@ export default function FotosAba({ agrupados, onSujo }: { agrupados?: Set<string
         <div style={{ flex: 1, overflow: "auto" }}>
           {erro ? <div className="gc-vazio">{erro}</div> : !prods ? <div className="gc-vazio">Carregando…</div> : lista.map((m) => (
             <div key={m.modelo} onClick={() => escolher(m.modelo)} style={{ display: "flex", alignItems: "center", gap: 10, height: 44, padding: "0 12px", borderBottom: "1px solid #eef1f5", cursor: "pointer", background: sel === m.modelo ? "var(--ds-teal-soft)" : undefined }}>
-              <b style={{ flex: 1, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.nome}</b>
+              <b style={{ flex: 1, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{escrita(m.nome)}</b>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: m.total && m.com === m.total ? "#15803d" : "#c2410c" }}>{m.com}/{m.total} amostras</span>
             </div>
           ))}
@@ -41,7 +42,7 @@ export default function FotosAba({ agrupados, onSujo }: { agrupados?: Set<string
       </div>
       <div style={{ overflow: "auto", padding: "14px 18px" }}>
         {!atual ? <div className="gc-vazio">Escolha um modelo na lista para ver e trocar as fotos.</div> : (<>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}><b style={{ fontSize: 16 }}>{atual.nome} · {atual.modelo}</b><span style={{ color: "var(--ds-muted)", fontSize: 13 }}>{atual.com} de {atual.total} cores com amostra (bolinha)</span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}><b style={{ fontSize: 16 }}>{escrita(atual.nome)} · {escrita(atual.modelo)}</b><span style={{ color: "var(--ds-muted)", fontSize: 13 }}>{atual.com} de {atual.total} cores com amostra (bolinha)</span></div>
           <GaleriaModelo key={atual.modelo} prods={atual.l} recarregar={recarregar} onSujo={(s) => { sujo.current = s; onSujo?.(s); }} />
         </>)}
       </div>

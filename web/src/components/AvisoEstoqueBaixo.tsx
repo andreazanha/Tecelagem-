@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type CompraSugestao } from "../api";
@@ -31,7 +32,7 @@ export function AvisoEstoqueBaixo() {
         <div className="aviso-pop-sub">{lista.length} material(is) abaixo do mínimo — gere a ordem de compra</div>
         <div className="aviso-pop-body" style={{ background: "#fef2f2", borderColor: "#fecaca" }}>
           {topo.map((m, i) => (
-            <div key={i} className="aviso-pop-item">• {m.nome}{m.tamanho ? ` ${m.tamanho}` : ""}{m.cor ? ` (${m.cor})` : ""} — {m.saldo || 0}{un(m.unidade)} / mín {m.minimo || 0}</div>
+            <div key={i} className="aviso-pop-item">• {escrita(m.nome)}{m.tamanho ? ` ${m.tamanho}` : ""}{m.cor ? ` (${escrita(m.cor)})` : ""} — {m.saldo || 0}{un(m.unidade)} / mín {m.minimo || 0}</div>
           ))}
           {lista.length > topo.length && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>+ {lista.length - topo.length} outro(s)…</div>}
         </div>

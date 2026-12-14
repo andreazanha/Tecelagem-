@@ -1,5 +1,6 @@
 // Visão Geral do Estoque — dashboard: quantas peças, valor do estoque (a preço de atacado),
 // nº de produtos/SKUs, quebra por categoria e os produtos de maior valor. Só leitura.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
@@ -87,7 +88,7 @@ export function EstoqueVisao() {
                   {v.top_produtos.map((p, i) => (
                     <tr key={p.ref}>
                       <td className="muted" style={{ textAlign: "center" }}>{i + 1}</td>
-                      <td className="strong">{p.nome} <span className="muted" style={{ fontSize: 11 }}>{p.ref}</span></td>
+                      <td className="strong">{escrita(p.nome)} <span className="muted" style={{ fontSize: 11 }}>{p.ref}</span></td>
                       <td className="num">{nf(p.pecas)}</td>
                       <td className="num" style={{ fontWeight: 700, color: "#166534" }}>{brl(p.valor)}</td>
                     </tr>

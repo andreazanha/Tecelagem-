@@ -2,6 +2,7 @@
 // janela interna). SÓ aparência: o fluxo é o mesmo de antes (1 status por etapa):
 //   aguardando_aprovacao (PCP cria) → gestor confere e COTA → cotando → APROVAR COMPRA (gera PDF + WhatsApp)
 //   → compra_efetuada (aguarda o recebimento) → recebida_parcial / recebida. Dá pra RECUSAR enquanto aguardando/cotando.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { api, type OrdemCompra, type OrdemCompraDetalhe, type OrdemCompraItemRow, type OrdemCompraStatus, type Material } from "../api";
 import { getUser, podeFuncao } from "../auth";
@@ -333,7 +334,7 @@ function DetalheOrdem({ id, podeAprovar, onFechar, onMudou }: { id: string; pode
                       return (
                         <tr key={it.id || i}>
                           <td className="b">{it.codigo || it.mat_codigo || "—"}</td>
-                          <td>{it.nome}{(it.tamanho || it.mat_tamanho) ? ` · ${it.tamanho || it.mat_tamanho}` : ""}{(it.cor || it.mat_cor) ? ` · ${it.cor || it.mat_cor}` : ""}</td>
+                          <td>{it.nome}{(it.tamanho || it.mat_tamanho) ? ` · ${it.tamanho || it.mat_tamanho}` : ""}{(it.cor || it.mat_cor) ? ` · ${escrita(it.cor) || it.mat_cor}` : ""}</td>
                           <td className={"n" + (baixo ? " cmp-baixo" : "")}>{it.saldo != null ? nBR(Number(it.saldo)) : "—"}</td>
                           <td className="n">{it.minimo != null ? nBR(Number(it.minimo)) : "—"}</td>
                           <td className="n">
@@ -381,7 +382,7 @@ function DetalheOrdem({ id, podeAprovar, onFechar, onMudou }: { id: string; pode
                             return lista.map((m) => (
                               <div key={m.id} className="cp-add-i" onClick={() => adicionarMaterial(m)}>
                                 <span className="c">{m.codigo_interno || m.codigo || "—"}</span>
-                                <span className="n">{m.nome}{m.tamanho ? ` · ${m.tamanho}` : ""}{m.cor ? ` · ${m.cor}` : ""}{jaTem.has(m.id) ? " (já na ordem)" : ""}</span>
+                                <span className="n">{m.nome}{m.tamanho ? ` · ${m.tamanho}` : ""}{m.cor ? ` · ${escrita(m.cor)}` : ""}{jaTem.has(m.id) ? " (já na ordem)" : ""}</span>
                                 <span className="e">estoque {m.saldo != null ? nBR(Number(m.saldo)) : "—"}{m.unidade ? " " + m.unidade : ""}</span>
                                 <span className="a">Adicionar</span>
                               </div>
@@ -568,7 +569,7 @@ function ReceberModal({ ordem, itens, onFechar, onRecebido }: { ordem: OrdemComp
                 return (
                   <tr key={it.id} style={falta <= 0 ? { opacity: 0.5 } : undefined}>
                     <td className="b">{it.codigo || it.mat_codigo || "—"}</td>
-                    <td>{it.nome}{(it.tamanho || it.mat_tamanho) ? ` · ${it.tamanho || it.mat_tamanho}` : ""}{(it.cor || it.mat_cor) ? ` · ${it.cor || it.mat_cor}` : ""} <span style={{ color: "var(--ds-muted)" }}>{it.unidade || ""}</span></td>
+                    <td>{it.nome}{(it.tamanho || it.mat_tamanho) ? ` · ${it.tamanho || it.mat_tamanho}` : ""}{(it.cor || it.mat_cor) ? ` · ${escrita(it.cor) || it.mat_cor}` : ""} <span style={{ color: "var(--ds-muted)" }}>{it.unidade || ""}</span></td>
                     <td className="n">{it.saldo != null ? nBR(Number(it.saldo)) : "—"}</td>
                     <td className="n">{nBR(Number(it.qtd) || 0)}</td>
                     <td className="n">{nBR(Number(it.recebido) || 0)}</td>

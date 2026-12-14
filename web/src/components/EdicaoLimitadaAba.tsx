@@ -86,7 +86,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
               <tbody>{linhas.flatMap((m) => [(
                 <tr key={m.modelo} onClick={() => alternar(m.modelo)} style={{ cursor: "pointer", ...(sel.has(m.modelo) ? { background: "var(--teal-soft,#E3F3F1)" } : {}) }}>
                   <td style={{ boxShadow: `inset 3px 0 0 ${COR[m.estado]}` }} onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (sel.has(m.modelo) ? " on" : "")} onClick={() => toggle(m.modelo)} /></td>
-                  <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}><span style={{ display: "inline-block", width: 14, color: "var(--muted,#6B7686)" }}>{abertos.has(m.modelo) ? "▾" : "▸"}</span>ED{m.modelo}</td>
+                  <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}><span style={{ display: "inline-block", width: 14, color: "var(--muted,#6B7686)" }}>{abertos.has(m.modelo) ? "▾" : "▸"}</span>ED{escrita(m.modelo)}</td>
                   <td style={{ fontWeight: 700 }}>{escrita(m.nome) || "(sem nome)"}</td>
                   <td className="r">{m.refs.length}</td>
                   <td className="r" onClick={(e) => e.stopPropagation()}>
@@ -111,7 +111,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
                     <table className="rj-tb" style={{ width: "100%", minWidth: 0 }}>
                       <thead><tr><th style={{ width: 130 }}>Código<Syn /></th><th>Produto<Syn /></th><th style={{ width: 200 }}>Tipo de produto<Syn /></th><th>Tamanhos<Syn /></th></tr></thead>
                       <tbody>{(m.detalhe || m.refs.map((r) => ({ ref: r, nome: "", classe: "", tamanhos: [] as string[] }))).map((d) => (
-                        <tr key={d.ref}><td style={{ fontWeight: 700, fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}>{d.ref}</td><td>{d.nome || "—"}</td><td>{d.classe || "—"}</td><td>{d.tamanhos.join(" · ") || "—"}</td></tr>
+                        <tr key={d.ref}><td style={{ fontWeight: 700, fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}>{d.ref}</td><td>{escrita(d.nome) || "—"}</td><td>{d.classe || "—"}</td><td>{d.tamanhos.join(" · ") || "—"}</td></tr>
                       ))}</tbody>
                     </table>
                   </td></tr>)] : [])

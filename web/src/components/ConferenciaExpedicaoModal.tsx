@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } from "../api";
 import { AVISO_SEM_COMPOSICAO, linhaDaPeca } from "../../../src/identificacao";
@@ -122,7 +123,7 @@ export function ConferenciaBipagemModal({
         aplicar(r.peca?.codigo ?? codigo, true, r.total, r.bipados);
         const p = r.peca;
         // identificação completa do que foi lido: pedido, código da peça, referência, kit, tipo, modelo, cor, tamanho
-        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${linhaDaPeca({ codigo: p.codigo_produto, nome: p.nome_peca || p.produto, medida: p.nivel === "kit" ? "" : p.tamanho })} | ${p.cor || ""}` : codigo}`, sub: p ? `Pedido ${codigoPedido} · Peça ${p.codigo}${p.grupo != null ? ` · Kit ${p.grupo}` : ""} · Conferida` : undefined });
+        setFeedback({ tipo: "ok", msg: `Bipado: ${p ? `${escrita(linhaDaPeca({ codigo: p.codigo_produto, nome: p.nome_peca || p.produto, medida: p.nivel === "kit" ? "" : p.tamanho }))} | ${p.cor || ""}` : codigo}`, sub: p ? `Pedido ${codigoPedido} · Peça ${p.codigo}${p.grupo != null ? ` · Kit ${p.grupo}` : ""} · Conferida` : undefined });
         if (ehEtiquetaUnica(codigo)) api.conferencia(pedidoId, fase).then(setConf).catch(() => {});
       } else if (r.status === "ja_bipada") {
         { const quando = r.em ? new Date(r.em.replace(" ", "T") + "Z").toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""; setFeedback({ tipo: "erro", forte: true, msg: "PRODUTO JÁ BIPADO", sub: `${codigo}${r.por ? ` · bipado por ${r.por}` : ""}${quando ? ` em ${quando}` : ""}. Não conta de novo.` }); }
@@ -239,9 +240,9 @@ export function ConferenciaBipagemModal({
     const W = 50, H = 30; // mm
     const et = (p: PecaExpedicao) => `
       <div class="et">
-        <div class="mod">${[p.codigo_produto, p.nivel === "peca" ? p.nome_peca || p.produto : p.produto].filter(Boolean).join(" · ")}</div>
+        <div class="mod">${[p.codigo_produto, escrita(p.nivel === "peca" ? p.nome_peca || p.produto : p.produto)].filter(Boolean).join(" · ")}</div>
         <div class="lin"><b>${p.nivel === "kit" ? "Kit " : ""}${p.tamanho}</b></div>
-        <div class="lin">Cor: <b>${p.cor || "—"}</b></div>
+        <div class="lin">Cor: <b>${escrita(p.cor) || "—"}</b></div>
         <div class="cods">
           <div class="bc">${svgBarcode(p.codigo, { height: 26, width: 1.2, fontSize: 12 })}</div>
           <div class="qr">${svgQR(p.codigo)}</div>
@@ -350,8 +351,8 @@ export function ConferenciaBipagemModal({
                         <tr className={(gi % 2 ? "alt " : "") + (full ? "full" : "pend")} onClick={() => alternar(k)} title="clique para ver as peças e os códigos">
                           <td className="ch"><span className={"cx-chev" + (open ? " open" : "")}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg></span></td>
                           <td className="mono">{g.amostra.codigo_produto || "—"}</td>
-                          <td className="b">{g.amostra.nivel === "peca" ? g.amostra.nome_peca || g.amostra.produto : g.amostra.produto}{g.amostra.sem_composicao ? <span className="ds-sit ds-sit-alerta" style={{ marginLeft: 8 }}>{AVISO_SEM_COMPOSICAO}</span> : null}{g.amostra.conferir ? <span className="cx-sit pend" style={{ display: "block", fontWeight: 400 }}>{g.amostra.conferir}</span> : null}</td>
-                          <td>{g.amostra.cor || "—"}</td>
+                          <td className="b">{g.amostra.nivel === "peca" ? escrita(g.amostra.nome_peca) || escrita(g.amostra.produto) : escrita(g.amostra.produto)}{g.amostra.sem_composicao ? <span className="ds-sit ds-sit-alerta" style={{ marginLeft: 8 }}>{AVISO_SEM_COMPOSICAO}</span> : null}{g.amostra.conferir ? <span className="cx-sit pend" style={{ display: "block", fontWeight: 400 }}>{g.amostra.conferir}</span> : null}</td>
+                          <td>{escrita(g.amostra.cor) || "—"}</td>
                           <td>{g.amostra.tamanho}</td>
                           <td className="r">{tot}</td>
                           <td className="r b">{bip}</td>

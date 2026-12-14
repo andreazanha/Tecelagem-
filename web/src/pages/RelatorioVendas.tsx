@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type RelatorioVendas as RV } from "../api";
 
@@ -105,9 +106,9 @@ export function RelatorioVendas() {
             <div style={{ fontWeight: 800, marginBottom: 8 }}>🏆 Vale a pena trabalhar</div>
             <div className="row-gap" style={{ gap: 18, flexWrap: "wrap", fontSize: 14 }}>
               {champModelo && <div><div className="muted" style={{ fontSize: 11.5 }}>Modelo mais vendido</div><strong>{nomeModelo(champModelo.produto, champModelo.kit)}</strong>{champModelo.kit ? <SeloKit /> : ""} · {pc(champModelo.pecas)} pç</div>}
-              {champCor && <div><div className="muted" style={{ fontSize: 11.5 }}>Cor mais vendida</div><strong>{champCor.cor}</strong> · {pc(champCor.pecas)} pç</div>}
+              {champCor && <div><div className="muted" style={{ fontSize: 11.5 }}>Cor mais vendida</div><strong>{escrita(champCor.cor)}</strong> · {pc(champCor.pecas)} pç</div>}
               {champTam && <div><div className="muted" style={{ fontSize: 11.5 }}>Tamanho mais vendido</div><strong>{champTam.tamanho}</strong> · {pc(champTam.pecas)} pç</div>}
-              {champCombo && <div><div className="muted" style={{ fontSize: 11.5 }}>Combinação campeã</div><strong>{nomeModelo(champCombo.produto, champCombo.kit)}</strong> · {champCombo.cor} · {champCombo.tamanho} · {pc(champCombo.pecas)} pç</div>}
+              {champCombo && <div><div className="muted" style={{ fontSize: 11.5 }}>Combinação campeã</div><strong>{nomeModelo(champCombo.produto, champCombo.kit)}</strong> · {escrita(champCombo.cor)} · {champCombo.tamanho} · {pc(champCombo.pecas)} pç</div>}
             </div>
           </div>
 
@@ -162,7 +163,7 @@ export function RelatorioVendas() {
                 <thead><tr><th style={{ width: 34 }}>#</th><th>Modelo</th><th>Cor</th><th>Tamanho</th><th className="num">Peças</th><th className="num">R$</th></tr></thead>
                 <tbody>
                   {dados.combos.slice(0, 20).map((c, i) => (
-                    <tr key={i}><td className="muted">{i + 1}</td><td className="strong">{nomeModelo(c.produto, c.kit)}{c.kit ? <SeloKit /> : ""}</td><td>{c.cor}</td><td>{c.tamanho}</td><td className="num" style={{ fontWeight: 700 }}>{pc(c.pecas)}</td><td className="num">{rs(c.valor)}</td></tr>
+                    <tr key={i}><td className="muted">{i + 1}</td><td className="strong">{nomeModelo(c.produto, c.kit)}{c.kit ? <SeloKit /> : ""}</td><td>{escrita(c.cor)}</td><td>{c.tamanho}</td><td className="num" style={{ fontWeight: 700 }}>{pc(c.pecas)}</td><td className="num">{rs(c.valor)}</td></tr>
                   ))}
                 </tbody>
               </table>

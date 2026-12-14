@@ -1,5 +1,6 @@
 // TROCAR ITEM — painel na janela do pedido (Separação › Produtos / Itens). Só aparece para quem tem a função "pedido.trocar_item".
 // O servidor faz todas as travas (Syntech, produção em andamento, estoque, duplo clique); aqui é só a tela.
+import { escrita } from "../../../src/escrita";
 import { RefProduto } from "./RefProduto";
 import { useEffect, useRef, useState } from "react";
 import { api, type TrocaSituacao, type TrocaHistorico, type TrocaItemLinha, type TrocaOpcao, type TrocaResultado } from "../api";
@@ -71,7 +72,7 @@ export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; n
                 const full = sit?.itens.find((x) => x.id === it.id);
                 return (
                   <tr key={it.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", height: 36 }}>
-                    <td style={{ padding: "6px 10px" }}><RefProduto valor={it.ref} /></td><td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.produto}</td><td>{it.cor}</td>
+                    <td style={{ padding: "6px 10px" }}><RefProduto valor={it.ref} /></td><td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{escrita(it.produto)}</td><td>{escrita(it.cor)}</td>
                     <td style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.tamanho || ""}>{it.tamanho}</td>
                     <td style={{ textAlign: "right" }}>{it.qtd}</td>
                     <td style={{ textAlign: "right", paddingRight: 10 }}>
@@ -94,7 +95,7 @@ export function TrocarItem({ pedidoId, numero, onTrocou }: { pedidoId: string; n
               {hist.map((h) => (
                 <tr key={h.id} style={{ borderTop: "1px solid var(--ds-line, #d9dee8)", verticalAlign: "top" }}>
                   <td style={{ padding: "6px 10px", whiteSpace: "nowrap" }}>{dh(h.criado_em)}<br /><span className="ds-muted">{h.usuario_nome}</span></td>
-                  <td>{h.item_antigo.produto} {h.item_antigo.cor} {h.item_antigo.tamanho} ({h.item_antigo.qtd})<br />por <b>{h.item_novo.produto} {h.item_novo.cor} {h.item_novo.tamanho} ({h.item_novo.qtd})</b></td>
+                  <td>{escrita(h.item_antigo.produto)} {escrita(h.item_antigo.cor)} {h.item_antigo.tamanho} ({h.item_antigo.qtd})<br />por <b>{escrita(h.item_novo.produto)} {escrita(h.item_novo.cor)} {h.item_novo.tamanho} ({h.item_novo.qtd})</b></td>
                   <td>{h.motivo}{h.etiquetas_devolvidas.length ? <><br /><span className="ds-muted">Voltaram ao estoque: {h.etiquetas_devolvidas.join(", ")}</span></> : null}</td>
                   <td style={{ textAlign: "right", paddingRight: 10, whiteSpace: "nowrap" }}>{brl(h.valor_antes)} → {brl(h.valor_depois)}</td>
                   <td style={{ paddingRight: 10, whiteSpace: "nowrap" }}><button className="rj-btn" title="Abre a Impressão de etiquetas só com o item novo" onClick={() => window.open("/impressao-etiquetas?pedido=" + encodeURIComponent(numero) + "&ref=" + encodeURIComponent(String(h.item_novo.ref || "")) + "&cor=" + encodeURIComponent(String(h.item_novo.cor || "")), "_blank")}>Imprimir etiqueta do item novo</button></td>
@@ -193,7 +194,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
               <small>As etiquetas do item antigo não valem mais{feito.etiquetas_anuladas?.length ? " (" + feito.etiquetas_anuladas.join(", ") + ")" : ""}. Item novo: {feito.etiquetas_novas?.length ? feito.etiquetas_novas.join(", ") : "as etiquetas são geradas na impressão"}.</small></div></div>
           </>) : (<>
             <div className="rj-s">Item atual</div>
-            <div className="rj-k"><div><b>{item.produto}</b> · {item.cor} · {item.tamanho} · qtd {item.qtd}
+            <div className="rj-k"><div><b>{escrita(item.produto)}</b> · {escrita(item.cor)} · {item.tamanho} · qtd {item.qtd}
               {item.separadas ? <small>{item.separadas} de {item.pecas} peça(s) já separada(s): serão desfeitas (as etiquetas voltam ao estoque).</small> : null}</div></div>
             <div className="rj-s">Item novo</div>
             <div className="rj-g c2">
@@ -233,11 +234,11 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
               </div>
             )}
             {prod && (<>
-              <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {prod.nome}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>
+              <div className="rj-k" style={{ marginTop: 6 }}><div><b>{prod.cod}</b> · {escrita(prod.nome)}<small>{prod.grupo}{prod.limitado ? " · estoque limitado (KT/ED): confere o saldo" : " · sob encomenda: sem limite de estoque"}</small></div><button className="rj-btn" style={{ marginLeft: "auto" }} onClick={() => { setProd(null); setTam(""); setCor(""); }}>Outro produto</button></div>
               <div className="rj-g" style={{ marginTop: 8 }}>
                 <label className="rj-c s2"><span>Tamanho / composição</span><select value={tam} onChange={(e) => escolherTam(prod, e.target.value)}>{prod.limitado && prod.tamanhos.length > 1 && <option value="">Escolha o tamanho</option>}{prod.tamanhos.map((t) => <option key={t.id} value={t.id}>{t.medida}{t.preco ? " — " + brl(t.preco) : ""}{t.disp != null ? (t.disp > 0 ? " — " + t.disp + " em estoque" : " — SEM estoque") : ""}</option>)}</select></label>
                 <label className="rj-c"><span>Quantidade</span><input type="number" min={1} max={maxQtd || 999} value={qtd} onChange={(e) => setQtd(e.target.value)} /></label>
-                <label className="rj-c s2"><span>Cor</span><select value={cor} onChange={(e) => setCor(e.target.value)}><option value="">Escolha a cor</option>{(tam ? coresDoTam(prod, tam) : prod.limitado ? [] : prod.cores).map((c) => <option key={c.id} value={c.id}>{c.nome}{prod.limitado && tam ? " — " + disp(tam, c.id) + " em estoque" : ""}</option>)}</select></label>
+                <label className="rj-c s2"><span>Cor</span><select value={cor} onChange={(e) => setCor(e.target.value)}><option value="">Escolha a cor</option>{(tam ? coresDoTam(prod, tam) : prod.limitado ? [] : prod.cores).map((c) => <option key={c.id} value={c.id}>{escrita(c.nome)}{prod.limitado && tam ? " — " + disp(tam, c.id) + " em estoque" : ""}</option>)}</select></label>
               </div>
             </>)}
             <div className="rj-s">Motivo</div>
@@ -245,7 +246,7 @@ function JanelaTroca({ pedidoId, numero, item, motivos, feito, onFeito, onFechar
               <label className="rj-c"><span>Motivo da troca (obrigatório)</span><select value={motivo} onChange={(e) => setMotivo(e.target.value)}><option value="">Escolha o motivo</option>{motivos.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
               {motivo === "Outro motivo" && <label className="rj-c"><span>Explique</span><input value={outro} onChange={(e) => setOutro(e.target.value)} maxLength={200} /></label>}
             </div>
-            {vf?.ok && <div className="rj-k" style={{ marginTop: 10, borderColor: "var(--ds-teal)" }}><div><b>Disponível.</b><small>{vf.produto} {vf.cor} {vf.tamanho}: {brl(vf.preco)} cada · valor do pedido {brl(vf.valor_antes)} → {brl(vf.valor_depois)}.</small></div></div>}
+            {vf?.ok && <div className="rj-k" style={{ marginTop: 10, borderColor: "var(--ds-teal)" }}><div><b>Disponível.</b><small>{escrita(vf.produto)} {escrita(vf.cor)} {vf.tamanho}: {brl(vf.preco)} cada · valor do pedido {brl(vf.valor_antes)} → {brl(vf.valor_depois)}.</small></div></div>}
             {msg && <div className="rj-er" style={{ marginTop: 10 }}>{msg}</div>}
           </>)}
         </div>

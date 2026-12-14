@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type LojaImagemProduto } from "../api";import { dialog } from "../ds/dialog";
 
@@ -91,7 +92,7 @@ export default function ImagensLoja() {
                     <button key={p.id} onClick={() => setAberto(p.id)} style={linha}>
                       <div style={{ width: 46, height: 46, borderRadius: 8, flexShrink: 0, border: "1px solid #e8dfce", background: p.foto ? `#181615 center/cover url(${JSON.stringify(p.foto)})` : "#efe7d8" }} />
                       <div style={{ flex: 1, minWidth: 0, textAlign: "left" }}>
-                        <div style={{ fontWeight: 600, fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.nome || p.id}</div>
+                        <div style={{ fontWeight: 600, fontSize: 15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{escrita(p.nome) || p.id}</div>
                         <div style={{ fontSize: 12, color: "#a99e8c" }}>{p.id} · {p.cores.length} cor(es)</div>
                       </div>
                       <div style={{ color: "#c3b7a3", fontSize: 22, flexShrink: 0 }}>›</div>
@@ -107,7 +108,7 @@ export default function ImagensLoja() {
           <div onClick={(e) => e.stopPropagation()} style={modal}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{prodAberto.nome || prodAberto.id}</div>
+                <div style={{ fontWeight: 700, fontSize: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{escrita(prodAberto.nome) || prodAberto.id}</div>
                 <div style={{ fontSize: 12, color: "#a99e8c" }}>{prodAberto.id} · {prodAberto.categoria} · {prodAberto.cores.length} cor(es)</div>
               </div>
               <button onClick={() => setAberto(null)} style={{ border: 0, background: "#efe7d8", borderRadius: 999, width: 34, height: 34, fontSize: 18, cursor: "pointer", color: "#6b645a", flexShrink: 0 }}>✕</button>

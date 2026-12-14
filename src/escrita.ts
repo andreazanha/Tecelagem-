@@ -4,8 +4,13 @@
 const MIUDAS = new Set(["a", "as", "o", "os", "e", "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos", "com", "sem", "para", "por", "c"]);
 const SIGLAS = new Set(["KT", "ED", "CL", "PE", "SKU", "OP", "II", "III", "IV"]);
 
-export function escrita(texto: string | null | undefined): string {
-  const s = String(texto ?? "");
+// vazio continua vazio (null/undefined voltam como vieram, para não quebrar o "?? —" de quem chama)
+export function escrita<T extends string | null | undefined>(texto: T): T {
+  return (texto == null ? texto : aplicar(texto)) as T;
+}
+
+function aplicar(texto: string): string {
+  const s = String(texto);
   if (s !== s.toLocaleUpperCase("pt-BR")) return s; // já tem minúscula: alguém escreveu assim de propósito
   let primeira = true;
   // código com traço (CL1076-ST, KT1088-P) fica inteiro como está

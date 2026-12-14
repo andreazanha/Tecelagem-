@@ -1,3 +1,4 @@
+import { escrita } from "./escrita";
 import { codigoVisivel } from "./identificacao";
 // Gera o PDF de produção/pronta-entrega no padrão Big Tricot (pdf-lib, roda no Worker).
 import {
@@ -342,7 +343,7 @@ export async function gerarPdfParte(
     R(ix, y, iw, 26, GREY);
     let tx = ix + 10;
     T("Modelo:", tx, y + 17, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Modelo:", 9.5) + 6;
-    T(b.modelo, tx, y + 17, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
+    T(escrita(b.modelo), tx, y + 17, 11, bld); tx += bld.widthOfTextAtSize(escrita(b.modelo), 11) + 14;
     T("Ref:", tx, y + 17, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
     // Código COM o prefixo KT/ED quando houver (o pessoal da produção distingue PE × produção
     // pelo prefixo). codigoBase já mantém KT/ED e tira só a letra final (A/C); aqui tiramos o
@@ -358,7 +359,7 @@ export async function gerarPdfParte(
     } else {
       Circle(qx + 6, y + 13, 6, hx(cores[corKey]?.hex || SW[corKey] || "#c9cdd3"));
     }
-    T(b.cor, qx + 18, y + 17, 10.5, bld);
+    T(escrita(b.cor), qx + 18, y + 17, 10.5, bld);
     TR(`Total: ${b.total} ${b.total === 1 ? "peça" : "peças"}`, ix + iw - 10, y + 17, 10, bld);
     let ry = y + 26;
     // Faixa das guias de fio (qual cor em cada guia) — só a tecelagem usa.
@@ -693,7 +694,7 @@ export async function gerarPdfCliente(
     const linhaModelo = prodImg ? y + 24 : y + 17;
     let tx = t1;
     T("Modelo:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Modelo:", 9.5) + 6;
-    T(b.modelo, tx, linhaModelo, 11, bld); tx += bld.widthOfTextAtSize(b.modelo, 11) + 14;
+    T(escrita(b.modelo), tx, linhaModelo, 11, bld); tx += bld.widthOfTextAtSize(escrita(b.modelo), 11) + 14;
     T("Ref:", tx, linhaModelo, 9.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref:", 9.5) + 5;
     const refCli = b.rotRef || b.ref || "—";
     T(refCli, tx, linhaModelo, 10, bld); tx += bld.widthOfTextAtSize(refCli, 10) + 10;
@@ -709,7 +710,7 @@ export async function gerarPdfCliente(
     } else {
       Circle(corX + 7, corCy, 7, hx(cores[corKey]?.hex || SW[corKey] || "#c9cdd3"));
     }
-    T(b.cor, corX + 20, corCy + 4, 10.5, bld);
+    T(escrita(b.cor), corX + 20, corCy + 4, 10.5, bld);
     // cabeçalho da tabela
     let ry = y + hh;
     T("PRODUTO / TAMANHO", ix + 10, ry + 13, 8, bld, MUTE);
@@ -843,7 +844,7 @@ export async function gerarRomaneioTassel(
     let ry = ty + headH;
     for (const l of rom.linhas) {
       const yb = ry + rowH / 2 + 3.2; // texto no meio da linha, mesmo com linha baixa
-      T(fit(l.cor || "—", reg, 9, colX[1] - colX[0] - 12), colX[0] + 7, yb, 9, reg);
+      T(fit(escrita(l.cor) || "—", reg, 9, colX[1] - colX[0] - 12), colX[0] + 7, yb, 9, reg);
       T(l.tamanho, colX[1] + 5, yb, 9, bld);
       TR(String(l.tasseis), colX[3] - 7, yb, 9.5, bld, QBLUE);
       TR(l.valorUnit ? money(l.valorUnit) : "—", colX[4] - 7, yb, 9, reg);
@@ -1426,7 +1427,7 @@ export async function gerarRelatorioEstoque(linhas: LinhaEstoque[]): Promise<Uin
       if (falta) R(ix, y, iw, 17, REDBG); // destaca linha em falta
       T(fit(l.nome, bld, 9.5, cRef - ix - 12), ix + 6, y + 13, 9.5, bld, falta ? RED : INK);
       T(l.tipo === "kit" ? ("KIT " + codigoVisivel(l.ref || "")).trim() : (l.ref || "—"), cRef, y + 13, 8.5, reg, SLATE);
-      T(fit(`${l.cor || "—"}${l.tamanho ? " · " + l.tamanho : ""}`, reg, 8.5, cEst - cCT - 40), cCT, y + 13, 8.5, reg, SLATE);
+      T(fit(`${escrita(l.cor) || "—"}${l.tamanho ? " · " + l.tamanho : ""}`, reg, 8.5, cEst - cCT - 40), cCT, y + 13, 8.5, reg, SLATE);
       TR(`${qt(est)} ${l.unidade || ""}`, cEst, y + 13, 9, bld, INK);
       TR(mn ? qt(mn) : "—", cMin, y + 13, 9, reg, SLATE);
       TR((saldo > 0 ? "+" : "") + qt(saldo), cSal, y + 13, 9, bld, falta ? RED : sobra ? BLUE : SLATE);
@@ -1556,7 +1557,7 @@ export async function gerarOrdemCompra(d: OrdemCompraDados): Promise<Uint8Array>
     if (i % 2 === 1) R(ix, y, iw, RH, ZEBRA); // zebra discreta
     const desc = (it.nome || "") +
       (it.tamanho ? " · " + it.tamanho : "") +
-      (it.cor ? " · " + it.cor : "");
+      (escrita(it.cor) ? " · " + escrita(it.cor) : "");
     const cod = String(it.codigo || "");
     const baseY = y + 13;
     T(String(i + 1), cNum + 2, baseY, 8.5, reg, SLATE);
@@ -1720,11 +1721,11 @@ export async function gerarPdfPedidoLoja(
     }
     page.drawRectangle({ x: thumbX, y: A4H - topo - thumbS, width: thumbS, height: thumbS, borderColor: hx("#e3ddd1"), borderWidth: 0.8 });
     // Nome + cor (swatch) + tamanho
-    const nome = fit(it.produto || "—", bld, 12.5, txtMax);
+    const nome = fit(escrita(it.produto) || "—", bld, 12.5, txtMax);
     T(nome, txtX, topo + 14, 12.5, bld, hx("#2c2721"));
     let mx = txtX;
     if (ci.hex) { Circ(txtX + 5, topo + 30, 5, hx(ci.hex)); mx = txtX + 16; }
-    const meta = [it.cor, it.tamanho].filter(Boolean).join("  ·  ");
+    const meta = [escrita(it.cor), it.tamanho].filter(Boolean).join("  ·  ");
     if (meta) T(fit(meta, reg, 9.5, cQtd - 30 - mx), mx, topo + 33, 9.5, reg, hx("#6b7280"));
     // Quantidade / unit / subtotal (alinhados ao centro vertical da linha)
     TC(String(it.qtd), cQtd, topo + 24, 12.5, bld, INK);
@@ -1834,7 +1835,7 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
     T(g.titulo, tx, y + 21, 12.5, bld); tx += bld.widthOfTextAtSize(g.titulo, 12.5) + 8;
     if (g.ref) { T("Ref. " + g.ref, tx, y + 21, 8.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref. " + g.ref, 8.5) + 12; }
     page.drawRectangle({ x: tx, y: A4H - y - 24, width: 11, height: 11, color: swatch(g.cor) });
-    T(fit(g.cor || "—", bld, 12, iw * 0.4), tx + 17, y + 21, 12, bld);
+    T(fit(escrita(g.cor) || "—", bld, 12, iw * 0.4), tx + 17, y + 21, 12, bld);
     TR(g.qtdRotulo, ix + iw - 10, y + 21, 12.5, bld);
     y += 32;
     const sub = [g.comp, g.nota].filter(Boolean).join(" • ");
@@ -1844,10 +1845,10 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
     TR("Qtd.", cQtd + 14, y + 8, 8, bld, INK); T("Sep.", cSep - 8, y + 8, 8, bld, INK); T("Rev.", cRev - 8, y + 8, 8, bld, INK);
     y += 12; L(ix, y, ix + iw, LINEC, 1); y += 4;
     for (const ln of g.linhas) {
-      T(fit(ln.produto, reg, 10, cRef - cProd - 6), cProd, y + 17, 10, reg);
+      T(fit(escrita(ln.produto), reg, 10, cRef - cProd - 6), cProd, y + 17, 10, reg);
       T(fit(ln.ref || "—", bld, 10, cTam - cRef - 6), cRef, y + 17, 10, bld);
       T(ln.tamanho || "—", cTam, y + 17, 10, reg);
-      T(fit(ln.cor || "—", reg, 8, cQtd - cCor - 20), cCor, y + 15, 8, reg);
+      T(fit(escrita(ln.cor) || "—", reg, 8, cQtd - cCor - 20), cCor, y + 15, 8, reg);
       TR(String(ln.qtd), cQtd + 14, y + 17, 12, bld);
       box(cSep, y + 7); box(cRev, y + 7);
       total += ln.qtd;
