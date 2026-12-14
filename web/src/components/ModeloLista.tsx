@@ -1,6 +1,7 @@
 // LISTA DE MODELOS (aba Produtos da Gestão de Catálogos) no padrão ERP da Tecelagem (tnv-grid): uma linha por MODELO,
 // recolhida por padrão; ao expandir, subtabela com as variações (um CÓDIGO por linha: código, produto, grupo, tipo de produto,
 // tamanhos e visibilidade). Só visual: o agrupamento vem do número do modelo no código do Syntech (agruparModelos).
+import { escrita } from "../../../src/escrita";
 import { useState, type ReactNode } from "react";
 import type { VisItem } from "../api";
 import { situacaoGrupo, type GrupoModelo } from "./ModelosAgrupados";
@@ -68,7 +69,7 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, foto
               <td className="c" onClick={(e) => e.stopPropagation()}>{!pend && <input type="checkbox" aria-label={"Selecionar " + g.nome} checked={marcados.has(g.modelo)} onChange={(e) => marcar([g.modelo], e.target.checked)} />}</td>
               <td className="gc-t"><Miniatura g={g} fotosBase={fotosBase} foto={fotoDe ? fotoDe(g) : ""} /></td>
               <td><span className={"gc-seta" + (aberta ? " o" : "")}><Seta /></span><span className="tnv-num">{ref}</span></td>
-              <td title={g.nome}><b className="gc-nm">{g.nome}</b></td>
+              <td title={g.nome}><b className="gc-nm">{escrita(g.nome)}</b></td>
               <td className="c tnv-num">{g.itens.length}</td>
               <td>{colecao(g)}</td><td>{disp(g)}</td>
               <td className="c"><Vi v={ic} dica={pend || ic !== "ok" ? dica("Interno") : "Publicado no catálogo Interno"} /></td>
@@ -86,7 +87,7 @@ export default function ModeloLista({ grupos, abertos, alternar, fotosBase, foto
                 <tbody>{g.itens.flatMap((x: VisItem) => (x.detalhe && x.detalhe.length ? x.detalhe : [{ ref: x.refs[0] || x.base, nome: x.nome, classe: x.classes.join(", "), tamanhos: x.tamanhos }]).map((d) => (
                   <tr key={x.base + "|" + d.ref}>
                     <td><b>{d.ref}</b></td>
-                    <td title={d.nome}>{d.nome || "—"}</td>
+                    <td title={d.nome}>{escrita(d.nome) || "—"}</td>
                     <td>{x.grupo || "—"}</td>
                     <td>{d.classe || "—"}</td>
                     <td title={d.tamanhos.join(", ")}>{d.tamanhos.slice(0, 3).join(" · ") || "—"}{d.tamanhos.length > 3 ? "…" : ""}</td>

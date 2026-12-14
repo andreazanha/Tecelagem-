@@ -2,6 +2,7 @@
 // (ex.: 6644 capa de almofada + 6645 peseira da Paola) em UM modelo — na Gestão e no catálogo (um cartão só).
 // Só organização: não altera cadastros do Syntech, fotos, descrições nem visibilidade.
 // Visual: lista agrupada por NOME DO PRODUTO (recolhida; abre no clique ou na busca) à esquerda; escolhidos e nome à direita.
+import { escrita } from "../../../src/escrita";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { api, type VisItem } from "../api";
 import { dialog } from "../ds/dialog";
@@ -92,7 +93,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
       <tr key={i.base} className={(on ? "on" : n++ % 2 ? "alt" : "") + (filho ? " filho" : "")} onClick={() => marcar([i.base], !on)}>
         <td className="c"><input type="checkbox" checked={on} onClick={(e) => e.stopPropagation()} onChange={() => marcar([i.base], !on)} aria-label={codigos(i)} /></td>
         <td className="cod gcag-cod" title={codigos(i)}>{codigos(i)}</td>
-        <td title={r.nome}>{r.nome}{i.agrupado && <span className="gcag-tag">Já agrupado</span>}</td>
+        <td title={r.nome}>{escrita(r.nome)}{i.agrupado && <span className="gcag-tag">Já agrupado</span>}</td>
         <td title={r.pecas}>{r.pecas || "—"}</td>
         <td title={i.grupo}>{i.grupo || "—"}</td>
       </tr>
@@ -129,7 +130,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
                         <tr className={marcados === bases.length ? "on" : n++ % 2 ? "alt" : ""} onClick={() => abrir(g.chave)}>
                           <td className="c"><input type="checkbox" checked={marcados === bases.length} ref={(el) => { if (el) el.indeterminate = marcados > 0 && marcados < bases.length; }} onClick={(e) => e.stopPropagation()} onChange={() => marcar(bases, marcados < bases.length)} aria-label={"Marcar todos de " + g.nome} /></td>
                           <td className="gcag-cod" title={modelos}><span className={"gc-seta" + (aberto ? " o" : "")}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m9 6 6 6-6 6" /></svg></span>{modelos}<span className="gcag-qt">{g.itens.length} itens</span></td>
-                          <td title={g.nome}><b>{g.nome}</b>{g.restrito && <span className="gcag-tag">Restrito</span>}</td>
+                          <td title={g.nome}><b>{escrita(g.nome)}</b>{g.restrito && <span className="gcag-tag">Restrito</span>}</td>
                           <td title={pecas}>{pecas || "—"}</td>
                           <td title={linhas}>{linhas || "—"}</td>
                         </tr>
@@ -147,7 +148,7 @@ export default function AgruparJanela({ grupos, onFechar, onFeito }: { grupos: G
             <div className="gcag-sel">
               {escolhidos.length === 0 ? <div className="gcag-vz">Marque na lista os códigos que são o mesmo produto.<br />O que já aparece dentro de um modelo não precisa ser agrupado de novo.</div>
                 : escolhidos.map(({ i }) => (
-                  <div className="gcag-it" key={i.base}><div><b title={codigos(i)}>{codigos(i)}</b><small title={resumo(i).nome}>{resumo(i).nome}</small></div><button type="button" onClick={() => marcar([i.base], false)}>Tirar</button></div>
+                  <div className="gcag-it" key={i.base}><div><b title={codigos(i)}>{codigos(i)}</b><small title={resumo(i).nome}>{escrita(resumo(i).nome)}</small></div><button type="button" onClick={() => marcar([i.base], false)}>Tirar</button></div>
                 ))}
             </div>
             <div className="gcag-nome">
