@@ -379,6 +379,9 @@ export function ImpressaoEtiquetas() {
 
   // Códigos ÚNICOS das peças (C1010-013…) de cada pedido: a etiqueta de Expedição passa a levar o código da PEÇA, não o do produto.
   const [codigosPeca, setCodigosPeca] = useState<Record<string, UnidadeCodigo[]>>({});
+  // Enquanto os códigos das peças não chegam, a etiqueta sairia com o código do PRODUTO (a Expedição não consegue bipar): não mostra nem imprime.
+  const [falhaCodigos, setFalhaCodigos] = useState(false);
+  const esperandoCodigos = tipoEtq === "expedicao" && rows.some((r) => r.pedido_id && !String(r.pedido_id).startsWith("pdf:") && !(r.pedido_id in codigosPeca));
   // Com "Exigir etiqueta do estoque" ligado, peça de kit que ainda não saiu do estoque não é impressa.
   const [retemKit, setRetemKit] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -386,8 +389,9 @@ export function ImpressaoEtiquetas() {
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
-    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null, codigo_produto: p.codigo_produto, nome_peca: p.nome_peca, sem_composicao: p.sem_composicao }))] as const; }).catch(() => [id, []] as const)))
-      .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l)); });
+    setFalhaCodigos(false);
+    Promise.all(ids.map((id) => api.conferencia(id, "expedicao").then((c) => { setRetemKit((m) => ({ ...m, [id]: !!c.exige_etiqueta })); return [id, (c.pecas || []).filter((p) => p.nivel === "peca" && !(c.exige_etiqueta && p.grupo != null && p.kit_separado === false)).map((p) => ({ codigo: p.codigo, ref: p.ref ?? null, cor: p.cor ?? null, tamanho: p.tamanho, tipo: p.tipo, grupo: p.grupo ?? null, codigo_produto: p.codigo_produto, nome_peca: p.nome_peca, sem_composicao: p.sem_composicao }))] as const; }).catch(() => { if (vivo) setFalhaCodigos(true); return null; })))
+      .then((l) => { if (vivo) setCodigosPeca(Object.fromEntries(l.filter((x): x is NonNullable<typeof x> => !!x))); });
     return () => { vivo = false; };
   }, [rows, tipoEtq]);
   useEffect(() => {
@@ -716,13 +720,15 @@ export function ImpressaoEtiquetas() {
     }
   }
   // Imprime TUDO, respeitando o modo. Na folha usa finalCells (com o "começar na etiqueta nº").
+  const avisaEspera = () => { if (!esperandoCodigos) return false; dialog.avisar(falhaCodigos ? "Não consegui buscar os códigos das peças." : "Os códigos das peças ainda estão carregando.", falhaCodigos ? "Atualize a tela e tente de novo. Sem eles a etiqueta não bipa na Expedição." : "Espere a prévia aparecer e imprima."); return true; };
   function imprimir() {
+    if (avisaEspera()) return;
     if (modoImp === "termica") { if (tipoEtq === "composicao") imprimirComposicao(etqs); else imprimirTermica(etqs); return; }
     if (finalCells.some(Boolean)) imprimirFolha(finalCells);
   }
   // TESTE: sai só a primeira linha de etiquetas (na folha, na posição em que a impressão começa). Só imprime: nada é gravado.
   function imprimirTeste() {
-    if (!etqs.length) return;
+    if (!etqs.length || avisaEspera()) return;
     if (modoImp === "termica" && tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, colunasDe(docInfo || docAtivo || ({ colunas: 1 } as EtqDoc)))); return; }
     if (modoImp === "termica") { imprimirTermica(etqs.slice(0, Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1)))); return; }
     const i = finalCells.findIndex(Boolean);
@@ -730,6 +736,7 @@ export function ImpressaoEtiquetas() {
   }
   // Imprime só as etiquetas de UM pedido (nem a mais, nem a menos).
   function imprimirPedido(pid: string) {
+    if (avisaEspera()) return;
     const lista = etqs.filter((e) => e.pid === pid);
     if (!lista.length) { dialog.avisar("Esse pedido não tem etiquetas para imprimir.", "Confira os kits e as quantidades."); return; }
     if (modoImp === "termica") { if (tipoEtq === "composicao") imprimirComposicao(lista); else imprimirTermica(lista); }
@@ -1127,11 +1134,11 @@ export function ImpressaoEtiquetas() {
               </div>
             </div>
             <div className="et-prev-area" ref={prevRef}>
-              {temEtq ? (modoImp === "termica" ? (tipoEtq === "composicao" ? compPrev : termicaPrev) : folhaPrev) : (
+              {temEtq && !esperandoCodigos ? (modoImp === "termica" ? (tipoEtq === "composicao" ? compPrev : termicaPrev) : folhaPrev) : (
                 <div className="et-vazio">
                   <Ic d={ICON.printer} s={34} />
-                  <b>{carregando || importando ? "Carregando…" : nPedidos === 0 ? "Selecione os pedidos" : "Nenhuma etiqueta para imprimir"}</b>
-                  {!(carregando || importando) && <span>{nPedidos === 0 ? "Pesquise e marque um ou mais pedidos para ver as etiquetas aqui." : "Confira os itens marcados, as quantidades e a opção de incluir kits."}</span>}
+                  <b>{esperandoCodigos ? (falhaCodigos ? "Não consegui buscar os códigos das peças. Atualize a tela." : "Carregando os códigos das peças…") : carregando || importando ? "Carregando…" : nPedidos === 0 ? "Selecione os pedidos" : "Nenhuma etiqueta para imprimir"}</b>
+                  {!(carregando || importando || esperandoCodigos) && <span>{nPedidos === 0 ? "Pesquise e marque um ou mais pedidos para ver as etiquetas aqui." : "Confira os itens marcados, as quantidades e a opção de incluir kits."}</span>}
                 </div>
               )}
             </div>
@@ -1149,8 +1156,8 @@ export function ImpressaoEtiquetas() {
           {semComp > 0 && <span className="et-semcomp" title="Sem composição no Syntech nem no cadastro: sai sem o fio.">Sem composição: <b className="tnv-num">{semComp}</b></span>}
           <span className="sp" />
           <button className="ds-btn ds-sec" disabled={!nSel} onClick={limparSelecao}>Limpar seleção</button>
-          <button className="ds-btn ds-out" disabled={!temEtq || carregando} onClick={imprimirTeste} title={modoImp === "termica" ? "Imprime só a primeira fileira" : "Imprime só a primeira linha de etiquetas"}>Imprimir teste</button>
-          <button className="ds-btn ds-pri" disabled={!temEtq || carregando} onClick={imprimir}><Ic d={ICON.printer} s={15} />Imprimir etiquetas</button>
+          <button className="ds-btn ds-out" disabled={!temEtq || carregando || esperandoCodigos} onClick={imprimirTeste} title={modoImp === "termica" ? "Imprime só a primeira fileira" : "Imprime só a primeira linha de etiquetas"}>Imprimir teste</button>
+          <button className="ds-btn ds-pri" disabled={!temEtq || carregando || esperandoCodigos} onClick={imprimir}><Ic d={ICON.printer} s={15} />Imprimir etiquetas</button>
         </div>
       </div>
 
