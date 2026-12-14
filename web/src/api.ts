@@ -1950,6 +1950,8 @@ export const api = {
       if (r.status === 400 || r.status === 409) return (await r.json()) as R;
       return j<R>(r);
     }),
+  estoqueSaidaDisponivel: (casas: { ref: string; cor: string; tamanho: string }[]) =>
+    jsonPost("/api/estoque-saida/disponivel", { casas }).then((r) => j<{ livres: number[] }>(r)),
   estoqueSaidaRecentes: () =>
     fetch("/api/estoque-saida/recentes", { headers: { ...authHeaders() } }).then((r) =>
       j<{ admin: boolean; itens: { id: string; codigo: string | null; modelo: string; cor: string; pecas: number; motivo: string; por: string; quando: string; desfeita: string | null; situacao: string }[] }>(r)),
