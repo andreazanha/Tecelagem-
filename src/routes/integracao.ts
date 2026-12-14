@@ -1078,10 +1078,12 @@ integracao.post("/estoque", async (c) => {
   const stmts = itens.map((it) => {
     const ref = norm(it.ref), cor = norm(it.cor), tam = norm(it.tamanho);
     const chave = chaveDe(ref, cor, tam);
-    const saldo = Number(it.saldo) || 0;
     const prod = Math.max(0, Number(it.producao) || 0);     // em produção no Syntech (OP aberta)
     const ped = Math.max(0, Number(it.pedido) || 0);        // reservado em pedido de venda no Syntech
     const pcompra = Math.max(0, Number(it.ped_compra) || 0); // em compra no Syntech
+    // O SALDO da procedure do Syntech já vem SOMADO com o Pedido de Compra que ainda não chegou. O que está na
+    // prateleira é sem ele (conferido com a tela do Syntech). O pedido de venda continua descontado.
+    const saldo = (Number(it.saldo) || 0) - pcompra;
     return c.env.DB.prepare(
       `INSERT INTO erp_estoque (chave, produto, ref, cor, tamanho, saldo, unidade, producao, pedido, ped_compra, lote, atualizado_em)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))

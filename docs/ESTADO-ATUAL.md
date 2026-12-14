@@ -364,3 +364,7 @@ Já no ar recentemente:
 - Código: `src/routes/estoque-saida.ts`, `web/src/components/SaidaEstoque.tsx`, migração 0319; teste `scripts/teste-saida-estoque.mjs`.
 - **Primeiro uso real:** testar com 1 peça e conferir o pedido no Syntech (o caminho 'baixa' nunca tinha sido usado em produção).
 - **Grade na saída** (14/12/2026, em cópia de teste): o administrador digita na mesma grade da entrada (modelos · cor × tamanho); o kit digitado vira as peças. "Buscar por código" cobre as peças que a grade não mostra (ex.: capa 55×35 avulsa).
+
+## Saldo do Syntech sem o Pedido de Compra (14/12/2026 — aguardando o André publicar)
+- A procedure APP_ESTOQUE_DETALHADO devolve SALDO já somado com o Pedido de Compra em aberto (e descontado o pedido de venda). O sistema agora guarda `saldo - ped_compra` (rota `/api/integracao/estoque`): o estoque só aparece depois do recebimento no Syntech.
+- Teste: `scripts/teste-saldo-compra.mjs`.
