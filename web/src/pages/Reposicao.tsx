@@ -4,6 +4,7 @@ import { dialog } from "../ds/dialog";
 import { MaisAcoes } from "../ds/MaisAcoes";
 import { getUser, podeFuncao, podeFuncaoRigida } from "../auth";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
+import { SaidaEstoque } from "../components/SaidaEstoque";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // REPOSIÇÃO DE ESTOQUE — módulo no Design System.
@@ -52,6 +53,8 @@ export function Reposicao() {
   const [win, setWin] = useState<null | { modoPronto: boolean; etiquetas?: boolean; passo: Passo; max: boolean }>(null);
   // Bipagem (estoque pronto) e etiquetas de código de barras dos kits.
   const [leitura, setLeitura] = useState("");
+  // Na janela de estoque pronto: Entrada (o fluxo de sempre) ou Saída.
+  const [saindo, setSaindo] = useState(false);
   const [bip, setBip] = useState<null | { ok: boolean; msg: string }>(null);
   const [bipadas, setBipadas] = useState<{ k: string; cod: string }[]>([]);
   const jaLidas = useRef(new Set<string>());                 // etiquetas já somadas nesta janela
@@ -181,7 +184,7 @@ export function Reposicao() {
   }
   // O leitor "digita" onde estiver o cursor. No tablet, tocar num modelo tira o cursor do campo de bipagem,
   // então a tela inteira de seleção escuta o leitor. Também vale para leitor que termina com Tab ou sem Enter.
-  const bipando = !!win?.modoPronto && !win.etiquetas && win.passo === "selecao";
+  const bipando = !!win?.modoPronto && !win.etiquetas && win.passo === "selecao" && !saindo;
   const lerRef = useRef(lerEtiqueta); lerRef.current = lerEtiqueta;
   useEffect(() => {
     if (!bipando) return;
@@ -262,6 +265,7 @@ export function Reposicao() {
   // Edição Limitada só entra como "estoque pronto" (nunca produção), então some do "Nova reposição".
   const catsVisiveis = (pronto: boolean) => (pronto ? categorias : categorias.filter((c) => c !== "Edição Limitada"));
   const abrirWin = (modoPronto: boolean) => {
+    setSaindo(false);
     limpar(); setBusca("");
     const cats = catsVisiveis(modoPronto);
     if (!cats.includes(categoria)) setCategoria(cats[0] || "");
@@ -555,12 +559,17 @@ export function Reposicao() {
             style={win.max
               ? { position: "relative", width: "100vw", height: "100vh", maxWidth: "none", borderRadius: 0 }
               : { position: "relative", width: "min(1320px,97vw)", height: "min(880px,94vh)" }}>
-            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.etiquetas ? "Etiquetas de kit" : win.modoPronto ? "Lançar estoque pronto" : "Nova reposição"}</span>
+            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{win.etiquetas ? "Etiquetas de kit" : win.modoPronto ? (saindo ? "Saída de estoque" : "Lançar estoque pronto") : "Nova reposição"}</span>
               <span className="ds-mw">
                 <button className="ds-wc" title={win.max ? "Restaurar" : "Maximizar"} onClick={() => setWin({ ...win, max: !win.max })}>{win.max ? <IcoRestore /> : <IcoMax />}</button>
                 <button className="ds-wc ds-cl" title="Fechar" onClick={fecharWin}><IcoClose /></button>
               </span>
             </div>
+            {win.modoPronto && !win.etiquetas && <div className="sd-modos" role="group" aria-label="Entrada ou saída">
+              <button type="button" className={"ds-btn ds-sm " + (saindo ? "ds-sec" : "ds-pri")} aria-pressed={!saindo} onClick={() => setSaindo(false)}>Entrada</button>
+              <button type="button" className={"ds-btn ds-sm " + (saindo ? "ds-pri" : "ds-sec")} aria-pressed={saindo} onClick={() => setSaindo(true)}>Saída</button>
+            </div>}
+            {saindo && win.modoPronto ? <SaidaEstoque onFechar={fecharWin} /> : <>
             {!win.etiquetas && <div className="ds-steps">
               <div className={"ds-step" + (win.passo === "selecao" ? " ds-on" : " ds-done")}><span className="ds-stepn">1</span>Seleção</div>
               <div className={"ds-step" + (win.passo === "conferencia" ? " ds-on" : win.passo === "aprovacao" ? " ds-done" : "")}><span className="ds-stepn">2</span>Conferência</div>
@@ -604,6 +613,7 @@ export function Reposicao() {
                 : <button className="ds-btn ds-sm ds-pri" disabled={!linhas.length || lendo > 0} onClick={() => setWin({ ...win, passo: win.passo === "selecao" ? "conferencia" : "aprovacao" })}><IcoArrow />Avançar</button>}
             </div>
             )}
+            </>}
           </div>
         </Backdrop>
       )}

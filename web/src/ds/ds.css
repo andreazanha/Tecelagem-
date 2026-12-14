@@ -1266,3 +1266,17 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 
 /* Tarja personalizada: aviso na lista do modelo que tem tarja sobre a foto */
 .gc-tarja{ display:inline-block; margin-left:6px; padding:0 6px; border-radius:3px; background:var(--ds-navy); color:#fff; font-size:10.5px; font-weight:600; letter-spacing:.02em; vertical-align:1px; }
+
+/* Estoque pronto: Entrada × Saída na mesma janela */
+.sd-modos{ display:flex; gap:6px; padding:8px 13px; border-bottom:1px solid var(--ds-line); background:var(--ds-surface); flex:0 0 auto; }
+.sd-motivo{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:9px 13px; border-bottom:1px solid var(--ds-line); background:var(--ds-surface); flex:0 0 auto; }
+.sd-motivo label{ font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:8px; }
+.sd-motivo select, .sd-motivo input, .sd-busca, .sd-linha input{ height:34px; border:1px solid var(--ds-line); border-radius:var(--ds-radius); padding:0 10px; font:inherit; font-size:13.5px; background:var(--ds-surface); }
+.sd-motivo input{ flex:1 1 200px; min-width:0; }
+.sd-corpo{ flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; padding:0 13px 13px; }
+.sd-busca{ width:100%; max-width:360px; margin-bottom:8px; }
+.sd-linha{ display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) 80px 60px 80px; gap:8px; align-items:center; padding:6px 12px; font-size:13px; }
+.sd-linha small, .sd-rec .ds-row > span small{ display:block !important; color:var(--ds-muted); font-size:11.5px; }
+.sd-linha input{ width:100%; text-align:center; }
+.sd-livre{ text-align:right; font-weight:700; }
+.sd-rec .ds-row > span{ min-width:0; white-space:normal; overflow-wrap:anywhere; flex-direction:column; align-items:flex-start; justify-content:center; }

@@ -59,7 +59,8 @@ export async function saldoDoMonte(env: Env, kits: Kits, r: { sku: string; cor: 
   const todos = ((await env.DB.prepare(LER + " WHERE e.tipo=? AND lower(e.cor)=lower(?)").bind(r.tipo, r.cor).all<Rotulo>()).results || []).filter((x) => monte(kits, x) === alvo);
   const nums = new Set(todos.map((x) => x.numero));
   const sairam = ((await env.DB.prepare(SAIDAS).all<{ numero: number }>()).results || []).filter((s) => nums.has(Number(s.numero))).length;
-  return { entradas: todos.filter((x) => x.entrou && !x.substituta).length, saidas: sairam };
+  const avulsas = ((await env.DB.prepare("SELECT numero FROM estoque_saida_etiqueta").all<{ numero: number }>()).results || []).filter((s) => nums.has(Number(s.numero))).length;
+  return { entradas: todos.filter((x) => x.entrou && !x.substituta).length, saidas: sairam + avulsas };
 }
 
 /** A etiqueta serve para esta unidade? Mesmo produto (ou as mesmas peças), mesma cor e mesmo tamanho. */
@@ -103,6 +104,7 @@ export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, 
   if (ligada) return { status: "ja_bipada", peca: ligada };
   const fora = await env.DB.prepare(SAIDAS + " AND pc.etiqueta=? LIMIT 1").bind(numero).first<{ numero_erp: string | null }>();
   if (fora) return erro(`A etiqueta ${cod} já saiu no pedido ${fora.numero_erp || "?"}.`);
+  if (await env.DB.prepare("SELECT 1 FROM estoque_saida_etiqueta WHERE numero=?").bind(numero).first()) return erro(`A etiqueta ${cod} já saiu do estoque (saída sem pedido).`);
   if (!r.entrou && !r.substituta) return erro(`A etiqueta ${cod} ainda não deu entrada no estoque.`);
   const kits = await consumoDosKits(env);
   const livres = un.filter((u) => !u.separado_em && (u.nivel === "kit" || u.grupo == null));
