@@ -1,6 +1,7 @@
 // Precisa Produzir (Pronta Entrega) — fila automática do que falta (o que e quanto produzir).
 // A ORDEM DE PRODUÇÃO é criada no Syntech; quando criada lá, aparece em "Em produção no Syntech"
 // (coluna PRODUCAO lida pela ponte). Aqui a gente só mostra a necessidade. Edição Limitada fica fora.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type UnidadePE, type NecessidadeResumo, type OpAberta } from "../api";
 import { abrirPdf } from "../romaneiosUtil";
@@ -102,7 +103,7 @@ export function ProducaoNecessidade() {
   );
   const tipo = (t: string) => <span className={"ds-badge " + (t === "kit" ? "ds-tec" : "ds-lib")} style={{ marginLeft: 8, padding: "1px 8px", fontSize: 11 }}>{t === "kit" ? "kit" : "avulso"}</span>;
   const Kpi = ({ nome, valor, cor }: { nome: string; valor: number; cor?: string }) => (
-    <div className="ds-kpi"><div><div className="ds-kl">{nome}</div><div className="ds-kn" style={cor ? { color: cor } : undefined}>{valor}</div></div></div>
+    <div className="ds-kpi"><div><div className="ds-kl">{escrita(nome)}</div><div className="ds-kn" style={cor ? { color: cor } : undefined}>{valor}</div></div></div>
   );
 
   return (
@@ -145,8 +146,8 @@ export function ProducaoNecessidade() {
               <div key={k} className={"ds-row ds-dt-row ds-b" + (u.status === "zerado_pedido" ? " ds-late" : u.status === "ok" ? "" : " ds-urg") + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: FILA }}>
                 <span className="ds-num" style={{ fontWeight: 700 }}>{i + 1}º</span>
                 <span style={{ fontWeight: 600, whiteSpace: "nowrap" }}>{st.txt.replace(/^[^A-Za-zÀ-ú]+/, "")}</span>
-                <span><b>{u.modelo}</b>{tipo(u.tipo)}</span>
-                <span>{u.cor || "—"}</span>
+                <span><b>{escrita(u.modelo)}</b>{tipo(u.tipo)}</span>
+                <span>{escrita(u.cor) || "—"}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700, color: u.disponivel > 0 ? "var(--ds-green)" : "var(--ds-red)" }}>{u.disponivel.toLocaleString("pt-BR")}{u.reservado > 0 ? <span className="ds-muted" style={{ fontSize: 11, marginLeft: 6, fontWeight: 400 }}>{u.reservado} res.</span> : null}</span>
                 <span className="ds-r">{inpMin(u, k)}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700, color: u.falta > 0 ? "var(--ds-red)" : "var(--ds-muted)" }}>{u.falta > 0 ? u.falta.toLocaleString("pt-BR") : "—"}</span>
@@ -163,8 +164,8 @@ export function ProducaoNecessidade() {
             {emProducao.map((o, i) => (
               <div key={o.id} className={"ds-row ds-dt-row ds-b ds-run" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: OPC }}>
                 <span className="ds-ref">{o.numero || "—"}</span>
-                <span><b>{o.modelo}</b>{tipo(o.tipo)}</span>
-                <span>{o.cor || "—"}</span>
+                <span><b>{escrita(o.modelo)}</b>{tipo(o.tipo)}</span>
+                <span>{escrita(o.cor) || "—"}</span>
                 <span>{o.tamanho || "—"}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{o.qtd.toLocaleString("pt-BR")}</span>
                 <span>{o.bloqueado ? <span className="ds-badge ds-paus">Aguardando PCP</span> : <span className="ds-badge ds-prod">Liberada</span>}</span>
@@ -184,7 +185,7 @@ export function ProducaoNecessidade() {
             <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: ERPC }}><span>Modelo</span><span>Cor</span><span className="ds-r">Disp.</span><span className="ds-r">Mín.</span><span className="ds-r">Em produção</span></div>
             {emProducaoErp.map((u, i) => (
               <div key={u.ref + "|" + u.cor.toLowerCase()} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: ERPC }}>
-                <span><b>{u.modelo}</b>{tipo(u.tipo)}</span><span>{u.cor || "—"}</span>
+                <span><b>{escrita(u.modelo)}</b>{tipo(u.tipo)}</span><span>{escrita(u.cor) || "—"}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700, color: u.disponivel > 0 ? "var(--ds-green)" : "var(--ds-red)" }}>{u.disponivel.toLocaleString("pt-BR")}</span>
                 <span className="ds-r ds-num">{u.minimo || "—"}</span>
                 <span className="ds-r ds-num" style={{ fontWeight: 700 }}>{u.em_producao.toLocaleString("pt-BR")}</span>
@@ -202,7 +203,7 @@ export function ProducaoNecessidade() {
               const k = u.ref + "|" + u.cor.toLowerCase();
               return (
                 <div key={k} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: OKC }}>
-                  <span><b>{u.modelo}</b>{tipo(u.tipo)}</span><span>{u.cor || "—"}</span>
+                  <span><b>{escrita(u.modelo)}</b>{tipo(u.tipo)}</span><span>{escrita(u.cor) || "—"}</span>
                   <span className="ds-r ds-num" style={{ fontWeight: 700, color: "var(--ds-green)" }}>{u.disponivel.toLocaleString("pt-BR")}</span>
                   <span className="ds-r">{inpMin(u, k)}</span>
                 </div>

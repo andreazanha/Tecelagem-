@@ -1,5 +1,6 @@
 // Telas do módulo de ROMANEIOS no padrão visual dos setores (tabela compacta, indicadores, janelas internas).
 // SÓ aparência: toda a lógica (cálculos, PDFs, QR, vias, retornos, pagamentos, descontos) é a mesma de antes.
+import { escrita } from "../../../src/escrita";
 import { CorrigirRomaneio } from "../components/ServicosCostura";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Tassel, type Prestador, type Costura, type EmitidoRomaneio, type PagamentoData, type PagamentoCostureira } from "../api";
@@ -720,7 +721,7 @@ export function TasseisCadastro() {
             <tbody>
               {lista.length === 0 ? <Vazio cols={4} txt="— nenhum valor de tassel cadastrado" /> : lista.map((t, i) => (
                 <tr key={t.cor + "|" + t.tamanho} className={i % 2 ? "alt" : ""}>
-                  <td><span className="tnv-cli">{t.cor}</span></td>
+                  <td><span className="tnv-cli">{escrita(t.cor)}</span></td>
                   <td><span className="tnv-parte">{t.tamanho === "P" ? "P (almofada)" : t.tamanho === "G" ? "G (peseira)" : t.tamanho}</span></td>
                   <td className="r"><span className="tnv-num">{brl(t.valor)}</span></td>
                   <td><div className="rm-acts"><IcBtn d={D.pen} title="Editar" onClick={() => setJan({ editando: true, t: { ...t } })} /><IcBtn d={D.trash} title="Excluir" perigo onClick={() => remover(t)} /></div></td>

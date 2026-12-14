@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { api, type Modelo, type Cor, type TipoFio, type Tamanho, type Fornecedor, type FormaPagamento, type Material, type MaterialCategoriaDef, type CompraSugestao, type Colecao, type ColecaoProduto, type BulkResult } from "../api";
@@ -289,7 +290,7 @@ function AbaProdutos() {
                   <tr><td colSpan={4} className="empty pad">Nenhum produto nesta coleção. Use "Gerenciar produtos".</td></tr>
                 ) : lista.map((p) => (
                   <tr key={p.modelo_nome} style={{ cursor: "pointer" }} onClick={() => setModal({ nome: p.modelo_nome })}>
-                    <td className="strong">{p.modelo_nome}</td>
+                    <td className="strong">{escrita(p.modelo_nome)}</td>
                     <td>{p.ref || "—"}</td>
                     <td>{p.composicao || "—"}</td>
                     <td><button className="icon-btn" title="Editar" onClick={(e) => { e.stopPropagation(); setModal({ nome: p.modelo_nome }); }}>✎</button></td>
@@ -311,7 +312,7 @@ function AbaProdutos() {
                 <tr><td colSpan={5} className="empty pad">Nenhum produto{filtro ? " com esse filtro" : ""}.</td></tr>
               ) : prodFiltrados.map((m) => (
                 <tr key={m.nome} style={{ cursor: "pointer" }} onClick={() => setModal({ nome: m.nome })}>
-                  <td className="strong">{m.nome}</td>
+                  <td className="strong">{escrita(m.nome)}</td>
                   <td>{m.ref || "—"}</td>
                   <td><span className="chip">{m.parte === 1 ? "Galga 3 · Parte 1" : "Galga 7 · Parte 2"}</span></td>
                   <td>{m.composicao || "—"}</td>
@@ -368,7 +369,7 @@ function GerenciarProdutosModal({ colecao, produtos, tipos, atuais, onFechar, on
             return (
               <div key={m.nome} className="row-gap" style={{ alignItems: "center", gap: 10, padding: "9px 12px", borderBottom: "1px solid #f3f4f8", cursor: "pointer", background: on ? "#eef2ff55" : undefined }} onClick={() => toggle(m.nome)}>
                 <input type="checkbox" checked={on} readOnly />
-                <span className="strong">{m.nome}</span>
+                <span className="strong">{escrita(m.nome)}</span>
                 <span className="muted" style={{ fontSize: 12 }}>{m.ref || ""}</span>
                 {on && (
                   <select value={sel[m.nome]} onClick={(e) => e.stopPropagation()} onChange={(e) => setSel((s) => ({ ...s, [m.nome]: e.target.value }))} style={{ marginLeft: "auto", minWidth: 150 }}>
@@ -799,7 +800,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
           <Campo label="Comprimento (todos os tamanhos)">
             <select value={ziperSel.comprimento} disabled={!ziperSel.nome} onChange={(e) => setFam({ comprimento: e.target.value })}>
               <option value="">— escolha —</option>
-              {ziperComprimentos.map((c) => <option key={c || "único"} value={c}>{c || "único"}</option>)}
+              {ziperComprimentos.map((c) => <option key={c || "único"} value={c}>{escrita(c) || "único"}</option>)}
             </select>
           </Campo>
           <Campo label="Quantidade por peça">
@@ -823,7 +824,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
                   const v = variantes.find((x) => x.id === id);
                   return (
                     <tr key={cor}>
-                      <td className="strong">{cor}</td>
+                      <td className="strong">{escrita(cor)}</td>
                       <td>
                         <select value={id} onChange={(e) => setCorLink(cor, e.target.value)} disabled={variantes.length === 0} style={{ minWidth: 190 }}>
                           <option value="">— ligar nº —</option>
@@ -1140,7 +1141,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
                       return (
                         <tr key={c.nome} style={{ opacity: on ? 1 : 0.6, cursor: "pointer" }} onClick={() => toggleCor(c.nome)}>
                           <td style={{ width: 40 }}><input type="checkbox" checked={on} readOnly /></td>
-                          <td className="strong">{c.nome}</td>
+                          <td className="strong">{escrita(c.nome)}</td>
                           <td><span className="chip" style={{ fontFamily: "ui-monospace, monospace" }}>{c.codigo || "—"}</span></td>
                         </tr>
                       );
@@ -1211,7 +1212,7 @@ function ProdutoFormModal({ nomeEdit, onFechar, onSalvo }: { nomeEdit: string | 
                             <td>
                               <select value={g.cor} onChange={(e) => { setSalvo(false); setCombinacoes((cs) => cs.map((c, i) => i === ci ? { ...c, guias: c.guias.map((x, j) => j === gi ? { ...x, cor: e.target.value } : x) } : c)); }}>
                                 <option value="">— escolha a cor —</option>
-                                {cores.map((c) => <option key={c.nome} value={c.nome}>{c.nome}</option>)}
+                                {cores.map((c) => <option key={c.nome} value={c.nome}>{escrita(c.nome)}</option>)}
                               </select>
                             </td>
                             <td><button type="button" className="icon-btn" title="Remover guia" onClick={() => { setSalvo(false); setCombinacoes((cs) => cs.map((c, i) => i === ci ? { ...c, guias: c.guias.filter((_, j) => j !== gi) } : c)); }}>✕</button></td>
@@ -1342,7 +1343,7 @@ function AbaFiosCores() {
                 <tr><td colSpan={3} className="empty pad">Nenhuma cor nesse tipo de fio ainda.</td></tr>
               ) : lista.map((c) => (
                 <tr key={c.nome}>
-                  <td><span className="strong">{c.nome}</span></td>
+                  <td><span className="strong">{escrita(c.nome)}</span></td>
                   <td><span className="chip" style={{ fontFamily: "ui-monospace, monospace" }}>{c.codigo || "—"}</span></td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     <button className="icon-btn" title="Editar" onClick={() => setModalCor({ cor: c })}>✎</button>
@@ -1472,7 +1473,7 @@ function AgruparFioModal({ cores, onFechar, onSalvo }: { cores: Cor[]; onFechar:
             {lista.map((c) => (
               <div key={c.nome} className={"cad-tile" + (sel.has(c.nome) ? " on" : "")} onClick={() => toggle(c.nome)}>
                 <span className="cad-tile-ck">✓</span>
-                <span className="cad-tile-nm">{c.nome}</span>
+                <span className="cad-tile-nm">{escrita(c.nome)}</span>
                 <span className="cad-tile-cd">{c.codigo || ""}</span>
               </div>
             ))}
@@ -1806,7 +1807,7 @@ export function AbaMateriais() {
       <div className="segmented" style={{ marginBottom: 16, flexWrap: "wrap" }}>
         {cats.map((c) => (
           <button type="button" key={c.slug} className={"seg" + (cat === c.slug ? " seg-on" : "")} onClick={() => setCat(c.slug)}>
-            <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: c.cor || "#64748b", marginRight: 7 }} />{c.nome}
+            <span style={{ display: "inline-block", width: 9, height: 9, borderRadius: "50%", background: c.cor || "#64748b", marginRight: 7 }} />{escrita(c.nome)}
           </button>
         ))}
         <button type="button" className={"seg" + (cat === "__etiquetas" ? " seg-on" : "")} onClick={() => setCat("__etiquetas")}>🏷️ Etiquetas de colar</button>
@@ -2059,7 +2060,7 @@ function CadastroMaterial({ cat, onEditarCat, onExcluirCat, onMudou }: { cat: Ma
               const mx: Record<string, string> = (() => { try { return m.extra ? JSON.parse(m.extra) : {}; } catch { return {}; } })();
               const inativo = m.status === "inativo";
               const celula = (c: ColDef): React.ReactNode => {
-                if (c.key === "nome") return <span className="strong">{m.nome}</span>;
+                if (c.key === "nome") return <span className="strong">{escrita(m.nome)}</span>;
                 if (c.key === "cor") return m.cor || "—";
                 if (c.key === "codigo") return m.codigo ? <span className="chip" style={{ fontFamily: "ui-monospace, monospace" }}>{m.codigo}</span> : "—";
                 if (c.key === "codigo_interno") return m.codigo_interno ? <span style={{ fontFamily: "ui-monospace, monospace" }}>{m.codigo_interno}</span> : "—";
@@ -2546,7 +2547,7 @@ function EtiquetasColar() {
         <Campo label="Produto">
           <select value={nome} onChange={(e) => { setMsg(""); setNome(e.target.value); }}>
             <option value="">— escolha o produto —</option>
-            {modelos.map((m) => <option key={m.nome} value={m.nome}>{m.nome}{m.ref ? ` · ${m.ref}` : ""}</option>)}
+            {modelos.map((m) => <option key={m.nome} value={m.nome}>{escrita(m.nome)}{m.ref ? ` · ${m.ref}` : ""}</option>)}
           </select>
         </Campo>
         <Campo label="Quantidade padrão">
@@ -2591,7 +2592,7 @@ function EtiquetasColar() {
                               const sal = saldoDe(t, c);
                               return (
                                 <tr key={c}>
-                                  <td className="strong">{c}</td>
+                                  <td className="strong">{escrita(c)}</td>
                                   <td className="num" style={{ color: sal <= 0 ? "#94a3b8" : undefined }}>{sal}</td>
                                   <td className="num"><input className="num" inputMode="numeric" value={String(qDe(t, c))} onChange={(e) => setQ(t, c, e.target.value)} style={{ width: 72 }} /></td>
                                 </tr>
@@ -3407,7 +3408,7 @@ function UsuariosCadastro() {
 
       {aberto && (
         <div className="card pad" style={{ marginBottom: 16 }}>
-          <h2>{editId ? `Editar usuário — ${nome || ""}` : "Novo usuário"}</h2>
+          <h2>{editId ? `Editar usuário — ${escrita(nome) || ""}` : "Novo usuário"}</h2>
           <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
             Defina o login, o setor principal, os setores que a pessoa acessa (ver/editar) e as funções liberadas.
             {editId && " A senha atual já aparece — edite só se quiser trocar."}
@@ -3497,7 +3498,7 @@ function UsuariosCadastro() {
                             {cat.funcoes.map((f) => (
                               <div key={f.key} className="perm-fn">
                                 <Sw on={funcoes.has(f.key)} onClick={() => toggleFuncao(f.key)} titulo={f.label} />
-                                <span><span className="perm-fn-nome">{f.label}</span>{f.desc && <span className="perm-fn-desc"> — {f.desc}</span>}</span>
+                                <span><span className="perm-fn-nome">{f.label}</span>{f.desc && <span className="perm-fn-desc"> — {escrita(f.desc)}</span>}</span>
                               </div>
                             ))}
                           </div>

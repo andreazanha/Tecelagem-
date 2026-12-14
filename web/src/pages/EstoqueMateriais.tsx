@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Material, type MaterialCategoriaDef } from "../api";
 import { EstoqueScanner } from "../components/EstoqueScanner";
@@ -122,7 +123,7 @@ export function EstoqueMateriais() {
                 {lista.map((m) => (
                   <tr key={m.id}>
                     {temCor && <td>{m.cor_hex ? <span style={{ display: "inline-block", width: 18, height: 18, borderRadius: 4, background: m.cor_hex, border: "1px solid #0002" }} /> : null}</td>}
-                    <td className="strong">{temCor ? (m.cor || m.nome) : m.nome}</td>
+                    <td className="strong">{temCor ? (escrita(m.cor) || m.nome) : m.nome}</td>
                     {temTam && <td className="muted">{m.tamanho || "—"}</td>}
                     {temCod && <td className="muted">{m.codigo || "—"}</td>}
                     <td className="num" style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: (Number(m.saldo) || 0) <= 0 ? "#b91c1c" : undefined }}>{nf(m.saldo)}</td>

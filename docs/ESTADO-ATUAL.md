@@ -307,7 +307,7 @@ Já no ar recentemente:
 - **Reformulação do catálogo digital (dez/2026, visual APROVADO, em etapas):** diagnóstico, plano, limites de fotos e decisão pendente sobre categorias em `docs/22-REFORMULACAO-CATALOGO.md`; propostas em `prototipo/catalogo-novo-*`. Regra nova do André para a implementação: em link compartilhado por representante **não aparece botão de WhatsApp** em nenhuma tela (nem o dele).
 
 ---
-
+
 - **Costura: Parte 1 + Parte 2 numa linha só** (dez/2026): mesmo pedido, mesma costureira e mesma situação viram uma linha (soma das peças, "PARTE 1 + 2"); Finalizar vale para as duas. Só tela (`CosturaNova.tsx`).
 
 ## Conferência da Expedição por código de barras (10/12/2026, C1013)
@@ -376,3 +376,5 @@ Já no ar recentemente:
 
 ## Excluir lote em "Aguardando lançamento" (14/12/2026 — aguardando o André publicar)
 - Botão **Excluir** (só master) na Reposição, para os lotes marcados. Usa `DELETE /api/pedidos/:id` (cópia em `limpeza_backup`; trava o que tem Pedido de Compra). Não mexe em estoque nem no Syntech.
+
+- Aplicada na Gestão de Catálogos, catálogos, telas de produção e estoque, PDFs e etiquetas. Ponto novo que mostre nome ou cor do Syntech deve usar `escrita()`.

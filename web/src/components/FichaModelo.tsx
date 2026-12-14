@@ -49,7 +49,7 @@ export default function FichaModelo({ g, v, v3, onFechar }: { g: GrupoModelo; v:
   return (
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <div className="gc-win" role="dialog" aria-label={"Configurar " + g.nome}>
-        <div className="gc-wh"><b>{escrita(g.nome)}{!pend ? " · " + g.modelo : ""}</b><span className="gc-st">{status}</span><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={fechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
+        <div className="gc-wh"><b>{escrita(g.nome)}{!pend ? " · " + escrita(g.modelo) : ""}</b><span className="gc-st">{status}</span><span style={{ flex: 1 }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={fechar} style={{ background: "transparent", color: "#fff", borderColor: "#ffffff59" }}>Fechar</button></div>
         <div className="gc-wm">
           <div className="gc-nav">
             {!ehPendente(g) && <Item id="col" nome="Coleção e venda" />}
@@ -144,7 +144,7 @@ export default function FichaModelo({ g, v, v3, onFechar }: { g: GrupoModelo; v:
             {sec === "dados" && (<>
               <div className="ds-seclab">Dados gerais</div>
               <table className="gc-sub" style={{ background: "#fff", maxWidth: 640 }}><tbody>
-                <tr><td style={{ width: 180, fontWeight: 700 }}>Modelo (código)</td><td>{pend ? "—" : g.modelo}</td></tr>
+                <tr><td style={{ width: 180, fontWeight: 700 }}>Modelo (código)</td><td>{pend ? "—" : escrita(g.modelo)}</td></tr>
                 <tr><td style={{ fontWeight: 700 }}>Nome</td><td>{escrita(g.nome)}</td></tr>
                 <tr><td style={{ fontWeight: 700 }}>Variações</td><td>{g.itens.length}</td></tr>
                 <tr><td style={{ fontWeight: 700 }}>Situação</td><td>{status}</td></tr>

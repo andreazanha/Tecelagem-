@@ -99,7 +99,7 @@ export function JanelaLiberar({ v3, alvo, itens, onFechar, onFeito }: { v3: V3; 
       <div className="gc-win" role="dialog" aria-label="Nova liberação" style={{ width: 620, maxWidth: "96vw", height: "auto", maxHeight: "90vh" }}>
         <div className="gc-wh"><b>Nova liberação especial</b><span style={{ flex: 1 }} /></div>
         <div style={{ padding: "14px 18px", overflow: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ fontSize: 13.5 }}><b>{itens.length === 1 ? itens[0].nome : itens.length + " produtos"}</b>{itens.length > 1 ? ": " + itens.slice(0, 8).map((i) => i.nome).join(", ") : " · " + itens[0].chave.toUpperCase()}</div>
+          <div style={{ fontSize: 13.5 }}><b>{itens.length === 1 ? escrita(itens[0].nome) : itens.length + " produtos"}</b>{itens.length > 1 ? ": " + itens.slice(0, 8).map((i) => i.nome).join(", ") : " · " + itens[0].chave.toUpperCase()}</div>
           <label style={rot}>Para quem
             <select style={sel} value={para} onChange={(e) => setPara(e.target.value as Liberacao["para"])}>{(Object.keys(PARA) as Liberacao["para"][]).map((k) => <option key={k} value={k}>{PARA[k]}</option>)}</select></label>
           {para !== "cliente" && <label style={rot}>Representante
@@ -168,7 +168,7 @@ export function TelaLiberacoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }
       <div className="ds-seclab" style={{ marginTop: 24 }}>Ver como outra pessoa</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         <select style={sel} value={tipo} aria-label="Tipo de pessoa" onChange={(e) => { setTipo(e.target.value as "rep" | "cliente"); setR(null); setId(""); }}><option value="rep">Representante</option><option value="cliente">Cliente</option></select>
-        {tipo === "rep" ? <select style={sel} value={id} aria-label="Representante" onChange={(e) => ver(e.target.value)}><option value="">Escolha…</option>{v3.d?.representantes.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}</select>
+        {tipo === "rep" ? <select style={sel} value={id} aria-label="Representante" onChange={(e) => ver(e.target.value)}><option value="">Escolha…</option>{v3.d?.representantes.map((x) => <option key={x.id} value={x.id}>{escrita(x.nome)}</option>)}</select>
           : <input style={{ ...sel, width: 260 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou CNPJ do cliente" />}
         {tipo === "cliente" && achados.map((c) => <button key={c.id} type="button" className="ds-btn ds-sm ds-sec" onClick={() => { setQ(""); ver(c.id); }}>{c.nome}</button>)}
       </div>
@@ -232,7 +232,7 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
       <table className="ds-table" style={{ width: "100%", maxWidth: 860, background: "#fff" }}>
         <thead><tr><th>Modelo</th><th>Nome</th><th>Códigos</th><th>Aparece em</th></tr></thead>
         <tbody>{!ed.length ? <tr><td colSpan={4}>Nenhum produto de Edição Limitada.</td></tr> : ed.map((x) => (
-          <tr key={x.modelo}><td><b>ED {x.modelo}</b></td><td>{escrita(x.nome)}</td><td>{x.refs.filter((r) => !codigoPai(r)).join(", ") || "Kit"}</td>
+          <tr key={x.modelo}><td><b>ED {escrita(x.modelo)}</b></td><td>{escrita(x.nome)}</td><td>{x.refs.filter((r) => !codigoPai(r)).join(", ") || "Kit"}</td>
             <td><select style={sel} aria-label={"Coleção do ED " + x.modelo} value={de("ed" + x.modelo)} onChange={(e) => v3.enviar("/v3/situacao", { chaves: ["ed" + x.modelo], categoria: e.target.value })}>
               {cats.map((k) => <option key={k} value={k}>{k === "atual" ? "Edição Limitada (como hoje)" : d.nomes[k]}</option>)}</select></td></tr>
         ))}</tbody>

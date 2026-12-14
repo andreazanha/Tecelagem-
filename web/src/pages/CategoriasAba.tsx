@@ -1,5 +1,6 @@
 // ABA CATEGORIAS E COLEÇÕES: organização comercial dos modelos (listas editáveis + escolha por modelo).
 // Por enquanto é só organização: não muda as seções que o catálogo mostra hoje.
+import { escrita } from "../../../src/escrita";
 import { useRef, useState } from "react";
 import PaginasCategorias from "../components/PaginasCategorias";
 import { api, type VisOpcao } from "../api";
@@ -71,7 +72,7 @@ export default function CategoriasAba({ v, onSujo }: { v: VisCtx; onSujo?: (s: b
           <colgroup><col style={{ width: 100 }} /><col /><col style={{ width: 260 }} /><col style={{ width: 260 }} /></colgroup>
           <thead><tr><th>Modelo</th><th>Nome</th><th>Categoria</th><th>Coleção</th></tr></thead>
           <tbody>{grupos.map((g) => { const f = v.fichas[g.modelo];
-            return (<tr key={g.modelo}><td>{g.modelo}</td><td><b>{g.nome}</b></td>
+            return (<tr key={g.modelo}><td>{escrita(g.modelo)}</td><td><b>{escrita(g.nome)}</b></td>
               <td><select style={{ ...inp, width: "100%" }} value={f?.categoria_id ?? ""} onChange={(e) => v.salvarCfg(g.modelo, e.target.value ? Number(e.target.value) : null, f?.colecao_id ?? null)}><option value="">—</option>{v.categorias.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></td>
               <td><select style={{ ...inp, width: "100%" }} value={f?.colecao_id ?? ""} onChange={(e) => v.salvarCfg(g.modelo, f?.categoria_id ?? null, e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{v.colecoes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}</select></td></tr>); })}</tbody>
         </table>

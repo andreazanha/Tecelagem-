@@ -1,4 +1,5 @@
 // Serviços de costura: vínculo com produtos (um ou vários) e correção de romaneio emitido. Só usa o Design System.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { api, type Costura, type ProdutoServicos, type CorrecaoDados } from "../api";
 import { dialog } from "../ds/dialog";
@@ -213,7 +214,7 @@ export function CorrigirRomaneio({ id, onFechar, onSalvo }: { id: string; onFech
               {!!d.produtos?.length && (
                 <table className="ds-rt">
                   <thead><tr><th>Referência</th><th>Produto</th><th>Tamanho</th><th className="n">Enviadas</th></tr></thead>
-                  <tbody>{d.produtos.map((p, i) => <tr key={i}><td className="ds-cod">{p.ref || "—"}</td><td>{p.produto}</td><td>{p.tamanho || "—"}</td><td className="n">{p.qtd}</td></tr>)}</tbody>
+                  <tbody>{d.produtos.map((p, i) => <tr key={i}><td className="ds-cod">{p.ref || "—"}</td><td>{escrita(p.produto)}</td><td>{p.tamanho || "—"}</td><td className="n">{p.qtd}</td></tr>)}</tbody>
                 </table>
               )}
               <div className="ds-pw-lbl">Serviços cobrados (original {brl(d.total_valor)})</div>

@@ -2,6 +2,7 @@
 // estoque que já ficou pronta, mostra exatamente o que deu entrada: produto + cor + código
 // do tamanho + quantidade (o KIT já vem explodido nas peças reais). Depois de digitar no
 // Syntech, clique "Marcar entrada feita" pra tirar a OP da lista. A entrada em si é no Syntech.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type PreparaEntradaOp } from "../api";import { dialog } from "../ds/dialog";
@@ -72,7 +73,7 @@ export function PreparaEntrada() {
         <div key={o.id} className="card" style={{ marginBottom: 12 }}>
           <div className="pad" style={{ borderBottom: "1px solid var(--line)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ fontWeight: 700 }}>
-              {o.pronta ? "✅ " : "⏳ "}{o.modelo}
+              {o.pronta ? "✅ " : "⏳ "}{escrita(o.modelo)}
               <span className="muted" style={{ fontSize: 12, fontWeight: 400 }}> · {nf(o.qtd)} un.</span>
             </div>
             {o.numero && <span className="muted" style={{ fontSize: 12 }}>pedido {o.numero}</span>}
@@ -89,8 +90,8 @@ export function PreparaEntrada() {
             <tbody>
               {o.itens.map((it, i) => (
                 <tr key={it.ref + "|" + it.cor + "|" + it.tamanho + "|" + i}>
-                  <td className="strong">{it.produto} <span className="muted" style={{ fontSize: 11 }}>{it.ref}</span></td>
-                  <td>{it.cor || "—"}</td>
+                  <td className="strong">{escrita(it.produto)} <span className="muted" style={{ fontSize: 11 }}>{it.ref}</span></td>
+                  <td>{escrita(it.cor) || "—"}</td>
                   <td><span className="strong" style={{ fontFamily: "monospace" }}>{it.tamanho || "—"}</span></td>
                   <td className="num" style={{ fontWeight: 700 }}>{nf(it.qtd)}</td>
                 </tr>

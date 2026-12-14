@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { RefProduto } from "../components/RefProduto";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
@@ -405,7 +406,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
             <table className="ds-itab">
               <thead><tr><th>Código</th><th>Produto / tamanho</th><th>Cor</th><th className="ds-r">Qtd</th><th>Destino</th></tr></thead>
               <tbody>{itens.map((it, i) => (
-                <tr key={i}><td className="ds-ref"><RefProduto valor={it.ref} /></td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}{it.fora && <> <span className="ds-badge ds-fora">Fora de linha · saldo {it.livre}</span></>}</td><td>{it.cor || "—"}</td>
+                <tr key={i}><td className="ds-ref"><RefProduto valor={it.ref} /></td><td>{nomeConf(it.produto)}{tamanhoCatalogo(it.tamanho, it.produto) ? ` · ${tamanhoCatalogo(it.tamanho, it.produto)}` : ""}{it.fora && <> <span className="ds-badge ds-fora">Fora de linha · saldo {it.livre}</span></>}</td><td>{escrita(it.cor) || "—"}</td>
                   <td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td>
                   <td>{destinoRef(it.ref, it.kit) === "pe" ? <span className="ds-badge ds-tec">Pronta entrega</span> : <span className="ds-badge ds-prod">Produção</span>}</td></tr>
               ))}</tbody>
@@ -495,7 +496,7 @@ function JanelaEstoque({ onFechar, sync, syncFresco, estBusca, setEstBusca, estR
             {estRows == null ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Digite um nome, código ou cor e clique em Buscar.</div>
               : estRows.length === 0 ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Nada no espelho para "{estBusca}". Se o produto existe no Syntech com estoque, a ponte ainda não trouxe o saldo por cor dele.</div>
                 : <table className="ds-itab"><thead><tr><th>Produto</th><th>Cód.</th><th>Cor</th><th>Tam.</th><th className="ds-r">Saldo</th><th>Atualizado</th></tr></thead>
-                  <tbody>{estRows.slice(0, 60).map((r, i) => { const n = Number(r.saldo) || 0; return <tr key={i}><td>{r.produto || "—"}</td><td className="ds-ref">{r.ref || "—"}</td><td>{r.cor || "—"}</td><td className="ds-num">{r.tamanho || "—"}</td><td className={"ds-r ds-num" + (n <= 0 ? " ds-zero" : "")} style={{ fontWeight: 700 }}>{n.toLocaleString("pt-BR")}</td><td className="ds-num ds-muted">{dataBR(r.atualizado_em)}</td></tr>; })}</tbody></table>}
+                  <tbody>{estRows.slice(0, 60).map((r, i) => { const n = Number(r.saldo) || 0; return <tr key={i}><td>{escrita(r.produto) || "—"}</td><td className="ds-ref">{r.ref || "—"}</td><td>{escrita(r.cor) || "—"}</td><td className="ds-num">{r.tamanho || "—"}</td><td className={"ds-r ds-num" + (n <= 0 ? " ds-zero" : "")} style={{ fontWeight: 700 }}>{n.toLocaleString("pt-BR")}</td><td className="ds-num ds-muted">{dataBR(r.atualizado_em)}</td></tr>; })}</tbody></table>}
             <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só KT/ED têm estoque limitado (consultam saldo e reserva). Demais produtos são sob encomenda — ilimitados.</div>
           </>)}
 
@@ -509,7 +510,7 @@ function JanelaEstoque({ onFechar, sync, syncFresco, estBusca, setEstBusca, estR
             {diag == null ? <div className="ds-muted" style={{ padding: "6px 2px" }}>Mostra a receita do kit e o saldo por cor/tamanho de cada peça.</div> : (<>
               <div className="ds-seclab">Produtos (erp_produtos)</div>
               <table className="ds-itab" style={{ marginBottom: 14 }}><thead><tr><th>Ref</th><th>Nome</th><th className="ds-r">Est. geral</th><th className="ds-r">#cores</th><th className="ds-r">#tam</th><th>Inativo</th></tr></thead>
-                <tbody>{diag.produtos.map((pr, i) => { let nc = 0, nt = 0; try { nc = (JSON.parse(pr.cores || "[]") as unknown[]).length; } catch { /* */ } try { nt = (JSON.parse(pr.tamanhos || "[]") as unknown[]).length; } catch { /* */ } return <tr key={i}><td className="ds-ref">{pr.ref}</td><td>{pr.nome}</td><td className="ds-r ds-num">{pr.estoque_geral ?? "—"}</td><td className="ds-r ds-num">{nc}</td><td className="ds-r ds-num">{nt}</td><td>{pr.inativo ? "sim" : "não"}</td></tr>; })}</tbody></table>
+                <tbody>{diag.produtos.map((pr, i) => { let nc = 0, nt = 0; try { nc = (JSON.parse(pr.cores || "[]") as unknown[]).length; } catch { /* */ } try { nt = (JSON.parse(pr.tamanhos || "[]") as unknown[]).length; } catch { /* */ } return <tr key={i}><td className="ds-ref">{pr.ref}</td><td>{escrita(pr.nome)}</td><td className="ds-r ds-num">{pr.estoque_geral ?? "—"}</td><td className="ds-r ds-num">{nc}</td><td className="ds-r ds-num">{nt}</td><td>{pr.inativo ? "sim" : "não"}</td></tr>; })}</tbody></table>
               <div className="ds-seclab">Receita do(s) kit(s)</div>
               <table className="ds-itab" style={{ marginBottom: 14 }}><thead><tr><th>Kit</th><th>Componente</th><th className="ds-r">Qtd</th><th>Tam</th></tr></thead>
                 <tbody>{diag.receita.length ? diag.receita.map((r, i) => <tr key={i}><td className="ds-ref">{r.kit_ref}</td><td>{r.componente_ref}</td><td className="ds-r ds-num">{r.quantidade}</td><td>{r.tamanho || "—"}</td></tr>) : <tr><td colSpan={4} className="ds-muted">nenhum kit</td></tr>}</tbody></table>
@@ -519,7 +520,7 @@ function JanelaEstoque({ onFechar, sync, syncFresco, estBusca, setEstBusca, estR
                 <div key={ref} style={{ marginBottom: 10 }}>
                   <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>{ref} <span className="ds-muted" style={{ fontWeight: 400 }}>({rows.length} linha{rows.length === 1 ? "" : "s"})</span></div>
                   <table className="ds-itab"><thead><tr><th>Tam.</th><th>Cor</th><th className="ds-r">Saldo</th></tr></thead>
-                    <tbody>{rows.map((e, i) => <tr key={i}><td className="ds-num">{e.tamanho || "—"}</td><td>{e.cor || "—"}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{(Number(e.saldo) || 0).toLocaleString("pt-BR")}</td></tr>)}</tbody></table>
+                    <tbody>{rows.map((e, i) => <tr key={i}><td className="ds-num">{e.tamanho || "—"}</td><td>{escrita(e.cor) || "—"}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{(Number(e.saldo) || 0).toLocaleString("pt-BR")}</td></tr>)}</tbody></table>
                 </div>
               ))}
               {diag.pecas_sem_espelho.length > 0 && <div style={{ fontSize: 12.5, color: "var(--ds-red)", marginTop: 6 }}>Peças SEM saldo no espelho (não espelhadas por cor): {diag.pecas_sem_espelho.join(", ")}</div>}

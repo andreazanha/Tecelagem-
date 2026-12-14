@@ -1,5 +1,6 @@
 // SAÍDA DE ESTOQUE na mesma janela da entrada. Quem não é administrador só bipa; o administrador bipa ou digita na
 // MESMA grade da entrada (modelos · cor × tamanho · resumo) e pode desfazer. O servidor confere tudo de novo.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, type ReposicaoProduto } from "../api";
 import { dialog } from "../ds/dialog";
@@ -147,7 +148,7 @@ export function SaidaEstoque({ onFechar, produtos, categorias }: { onFechar: () 
           {recentes.map((r, i) => (
             <div key={r.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "")} style={{ gridTemplateColumns: COLS }}>
               <span>{dataBr(r.quando)}<small>{r.por}</small></span>
-              <span><b>{r.modelo}</b><small>{r.codigo || "digitada"}</small></span>
+              <span><b>{escrita(r.modelo)}</b><small>{r.codigo || "digitada"}</small></span>
               <span>{r.cor.toUpperCase()}</span><span>{r.pecas}</span><span>{r.motivo}</span><span>{r.situacao}</span>
               <span>{admin && !r.desfeita && <button className="ds-btn ds-sm ds-sec" onClick={() => desfazer(r)}>Desfazer</button>}</span>
             </div>))}
@@ -163,12 +164,12 @@ export function SaidaEstoque({ onFechar, produtos, categorias }: { onFechar: () 
       <>
         {lidas.map((l) => (
           <div key={l.codigo} className="rp-si">
-            <span className="nm">{l.modelo} <span className="tm">· {l.cor.toUpperCase()} · {l.codigo}</span></span><b>1</b>
+            <span className="nm">{escrita(l.modelo)} <span className="tm">· {l.cor.toUpperCase()} · {l.codigo}</span></span><b>1</b>
             <button className="rx" title="Tirar" onClick={() => tirar(l.codigo)}>✕</button>
           </div>))}
         {linhas.map(([k, d]) => (
           <div key={k} className="rp-si">
-            <span className="nm">{d.nome} <span className="tm">· {d.cor} · {d.rotulo}</span></span>
+            <span className="nm">{escrita(d.nome)} <span className="tm">· {escrita(d.cor)} · {escrita(d.rotulo)}</span></span>
             <input inputMode="numeric" aria-label={`Quantidade de ${d.nome} ${d.cor}`} value={d.qtd} onFocus={(e) => e.currentTarget.select()} onChange={(e) => digitar(k, d, e.target.value)} />
             <button className="rx" title="Tirar" onClick={() => digitar(k, d, "0")}>✕</button>
           </div>))}
@@ -204,20 +205,20 @@ export function SaidaEstoque({ onFechar, produtos, categorias }: { onFechar: () 
             <div className="rp-col">
               <div className="rp-ch">Modelos</div>
               <div className="rp-lf">
-                <select aria-label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                <select aria-label="Categoria" value={categoria} onChange={(e) => setCategoria(e.target.value)}>{categorias.map((c) => <option key={c} value={c}>{escrita(c)}</option>)}</select>
                 <input value={filtro} onChange={(e) => setFiltro(e.target.value)} placeholder="Buscar modelo ou código" />
               </div>
               <div className="rp-body">
                 {modelos.length === 0 ? <div className="rp-empty">Nenhum modelo com esses filtros.</div>
                   : modelos.map((p) => { const n = doModelo(p.ref); return (
                     <div key={p.ref} className={"rp-mrow" + (modelo?.ref === p.ref ? " on" : "")} onClick={() => { setModeloRef(p.ref); setVista("grade"); }}>
-                      {p.nome}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
+                      {escrita(p.nome)}<span className="sp" /><span className={"rp-mb" + (n ? " has" : "")}>{n}</span>
                     </div>); })}
               </div>
             </div>
 
             <div className="rp-col mid">
-              <div className="rp-ch">{vista === "busca" ? "Buscar por código (peças fora da grade)" : `Saída | ${modelo?.nome || "—"}`}</div>
+              <div className="rp-ch">{vista === "busca" ? "Buscar por código (peças fora da grade)" : `Saída | ${escrita(modelo?.nome) || "—"}`}</div>
               <div className="rp-body">
                 {vista === "busca" ? (
                   <div className="sd-pad">
@@ -226,7 +227,7 @@ export function SaidaEstoque({ onFechar, produtos, categorias }: { onFechar: () 
                       : achados.length === 0 ? <div className="rp-empty">{termo ? "Nenhuma peça com saldo livre." : "Digite para procurar a peça."}</div>
                       : <div className="ds-table">{achados.map((s, i) => { const k = `busca#${s.ref}|${s.cor}|${s.tamanho}`; return (
                         <div key={k} className={"ds-row sd-linha" + (i % 2 ? " ds-alt" : "")}>
-                          <span><b>{s.nome}</b> <small>{s.ref}</small></span><span>{s.cor}</span><span>{s.medida || s.tamanho}</span><span className="sd-livre">tem {s.livre}</span>
+                          <span><b>{s.nome}</b> <small>{s.ref}</small></span><span>{escrita(s.cor)}</span><span>{s.medida || s.tamanho}</span><span className="sd-livre">tem {s.livre}</span>
                           <input inputMode="numeric" aria-label={`Quantidade de ${s.nome} ${s.cor}`} value={digitadas[k]?.qtd || ""}
                             onChange={(e) => digitar(k, { ref: s.ref, cor: s.cor, tamanho: s.tamanho, nome: s.nome, rotulo: s.medida || s.tamanho, max: s.livre }, e.target.value)} />
                         </div>); })}</div>}
@@ -235,7 +236,7 @@ export function SaidaEstoque({ onFechar, produtos, categorias }: { onFechar: () 
                   <table className="rp-grid">
                     <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span></th>)}</tr></thead>
                     <tbody>{modelo.cores.map((cor) => (
-                      <tr key={cor.nome}><td className="cor">{cor.nome}</td>
+                      <tr key={cor.nome}><td className="cor">{escrita(cor.nome)}</td>
                         {colunas.map((c) => {
                           const it = cor.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
                           if (!it) return <td key={c.sku + c.codigo} className="block" />;

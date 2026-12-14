@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -136,11 +137,11 @@ function AbaProdutos() {
               itens.map((p) => (
                 <tr key={p.id} style={{ opacity: p.ativo ? 1 : 0.5 }}>
                   <td>{p.foto_key ? <img src={`/api/produtos/${p.id}/foto`} alt="" style={{ width: 34, height: 34, objectFit: "cover", borderRadius: 6 }} /> : <span className="muted">—</span>}</td>
-                  <td className="strong">{p.nome}</td>
+                  <td className="strong">{escrita(p.nome)}</td>
                   <td><span className="chip">{p.tipo === "kit" ? "🧩 Kit" : "Avulso"}</span></td>
                   <td>{p.ref || "—"}</td>
                   <td>{p.categoria || "—"}</td>
-                  <td>{p.cor || "—"}</td>
+                  <td>{escrita(p.cor) || "—"}</td>
                   <td>{p.tamanho || "—"}</td>
                   <td className="num strong">{nf(Number(p.estoque) || 0)} {p.unidade || ""}</td>
                   <td><span className={"status status-" + (p.ativo ? "conferido" : "pendente")}>{p.ativo ? "ativo" : "inativo"}</span></td>
@@ -204,7 +205,7 @@ function ProdutoVariacoesModal({ onFechar, onSalvo }: { onFechar: () => void; on
     return (
       <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onSalvo(); }}>
         <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-          <div className="modal-hd unica"><div className="modal-hd-top"><span className="modal-pills"><span className="modal-pill">🎨 Variações de {nome}</span></span><button className="modal-x" onClick={onSalvo}>✕</button></div></div>
+          <div className="modal-hd unica"><div className="modal-hd-top"><span className="modal-pills"><span className="modal-pill">🎨 Variações de {escrita(nome)}</span></span><button className="modal-x" onClick={onSalvo}>✕</button></div></div>
           <div className="pad">
             <p><strong>{res.criados.length}</strong> produto(s) criado(s).{res.pulados ? ` ${res.pulados} já existiam (não dupliquei).` : ""}</p>
             {res.criados.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>{res.criados.map((v, k) => <span key={k} className="cor-chip on">{rotulo(v.cor, v.tamanho)}</span>)}</div>}
@@ -237,7 +238,7 @@ function ProdutoVariacoesModal({ onFechar, onSalvo }: { onFechar: () => void; on
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0" }}>
               {coresCat.length === 0 ? <span className="muted" style={{ fontSize: 12 }}>Nenhuma cor no cadastro — digite abaixo.</span>
-                : coresCat.map((c) => <button key={c} type="button" onClick={() => togCor(c)} className={"cor-chip" + (cores.includes(c) ? " on" : "")}>{c}</button>)}
+                : coresCat.map((c) => <button key={c} type="button" onClick={() => togCor(c)} className={"cor-chip" + (cores.includes(c) ? " on" : "")}>{escrita(c)}</button>)}
             </div>
             <div className="row-gap" style={{ gap: 6 }}>
               <input value={novaCor} onChange={(e) => setNovaCor(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addCor(); } }} placeholder="+ nova cor" style={{ flex: 1 }} />
@@ -366,7 +367,7 @@ function ProdutoModal({ produto, onFechar, onSalvo }: { produto: Partial<Produto
                       <td>
                         <select value={k.componente_id || ""} onChange={(e) => escolherComponente(i, e.target.value)}>
                           <option value="">— livre —</option>
-                          {disp.map((prod) => <option key={prod.id} value={prod.id}>{prod.nome}{prod.ref ? ` · ${prod.ref}` : ""}</option>)}
+                          {disp.map((prod) => <option key={prod.id} value={prod.id}>{escrita(prod.nome)}{prod.ref ? ` · ${prod.ref}` : ""}</option>)}
                         </select>
                       </td>
                       <td><input value={k.nome} onChange={(e) => setKit(i, { nome: e.target.value })} placeholder="ex.: Peseira Aspen" /></td>
@@ -449,9 +450,9 @@ function AbaEstoque() {
                 const falta = saldo < 0, sobra = mn > 0 && saldo > 0;
                 return (
                   <tr key={p.id} className={falta ? "prod-falta" : undefined}>
-                    <td className="strong link" style={{ cursor: "pointer" }} onClick={() => setExtrato(p)}>{p.nome}</td>
+                    <td className="strong link" style={{ cursor: "pointer" }} onClick={() => setExtrato(p)}>{escrita(p.nome)}</td>
                     <td>{p.ref || "—"}</td>
-                    <td>{p.cor || "—"}</td>
+                    <td>{escrita(p.cor) || "—"}</td>
                     <td>{p.tamanho || "—"}</td>
                     <td className="num strong">{nf(est)} {p.unidade || ""}</td>
                     <td className="num">{mn ? nf(mn) : "—"}</td>
@@ -513,7 +514,7 @@ function SelecionarEstoque({ onFechar, onFeito }: { onFechar: () => void; onFeit
                   return (
                     <tr key={p.id} onClick={() => toggle(p)} style={{ cursor: p.tipo === "kit" ? "default" : "pointer" }}>
                       <td style={{ width: 34 }}><input type="checkbox" checked={on} disabled={p.tipo === "kit"} readOnly /></td>
-                      <td className="strong">{p.nome}{p.tipo === "kit" && <span className="chip" style={{ marginLeft: 6 }}>🧩 kit</span>}</td>
+                      <td className="strong">{escrita(p.nome)}{p.tipo === "kit" && <span className="chip" style={{ marginLeft: 6 }}>🧩 kit</span>}</td>
                       <td className="muted">{[p.cor, p.tamanho].filter(Boolean).join(" · ") || "—"}</td>
                     </tr>
                   );
@@ -579,9 +580,9 @@ function AbaReposicao() {
               <tr><td colSpan={8} className="empty pad">Nenhuma reposição aguardando aprovação. 👍</td></tr>
             ) : itens.map((a) => (
               <tr key={a.id} style={{ background: "#fff7ed", color: "#7c2d12" }}>
-                <td className="strong">{a.produto_nome}</td>
+                <td className="strong">{escrita(a.produto_nome)}</td>
                 <td>{a.ref || "—"}</td>
-                <td>{a.cor || "—"}{a.tamanho ? ` · ${a.tamanho}` : ""}</td>
+                <td>{escrita(a.cor) || "—"}{a.tamanho ? ` · ${a.tamanho}` : ""}</td>
                 <td>{a.pedido_numero || "—"}</td>
                 <td className="num strong" style={{ color: "#b91c1c" }}>{nf(Number(a.estoque) || 0)} {a.unidade || ""}</td>
                 <td className="num">{nf(a.estoque_min)}</td>
@@ -631,7 +632,7 @@ function MovModal({ alvo, id, nome, unidade, onFechar, onFeito }: { alvo: "produ
       <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-hd unica">
           <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">Movimentar — {nome}</span></span>
+            <span className="modal-pills"><span className="modal-pill">Movimentar — {escrita(nome)}</span></span>
             <button className="modal-x" onClick={onFechar}>✕</button>
           </div>
         </div>
@@ -671,7 +672,7 @@ function ExtratoModal({ alvo, id, nome, onFechar }: { alvo: "produto" | "insumo"
       <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-hd unica">
           <div className="modal-hd-top">
-            <span className="modal-pills"><span className="modal-pill">Extrato — {nome}</span></span>
+            <span className="modal-pills"><span className="modal-pill">Extrato — {escrita(nome)}</span></span>
             <button className="modal-x" onClick={onFechar}>✕</button>
           </div>
         </div>
@@ -730,7 +731,7 @@ function AbaEntradas() {
             ) : movs.map((m) => (
               <tr key={m.id}>
                 <td>{dt(m.criado_em)}</td>
-                <td className="strong">{m.produto_nome || "—"}</td>
+                <td className="strong">{escrita(m.produto_nome) || "—"}</td>
                 <td><span className={"status status-" + (m.tipo === "entrada" ? "conferido" : "pendente")}>{m.tipo}</span></td>
                 <td>{m.origem}</td>
                 <td className="num strong">{m.tipo === "entrada" ? "+" : "−"}{nf(m.qtd)} {m.produto_unidade || ""}</td>
@@ -767,7 +768,7 @@ function EscolherProdutoModal({ produtos, onFechar, onEscolher }: { produtos: Pr
           <div style={{ maxHeight: 340, overflowY: "auto" }}>
             {lista.map((p) => (
               <button key={p.id} className="btn btn-soft" style={{ display: "block", width: "100%", textAlign: "left", marginBottom: 6 }} onClick={() => onEscolher(p)}>
-                <strong>{p.nome}</strong> {p.ref ? `· ${p.ref}` : ""} — estoque {nf(Number(p.estoque) || 0)} {p.unidade}
+                <strong>{escrita(p.nome)}</strong> {p.ref ? `· ${p.ref}` : ""} — estoque {nf(Number(p.estoque) || 0)} {p.unidade}
               </button>
             ))}
             {lista.length === 0 && <p className="muted">Nenhum produto ativo. Cadastre na aba Produtos.</p>}
@@ -861,8 +862,8 @@ function EntradaPedidoModal({ onFechar, onFeito }: { onFechar: () => void; onFei
                   {itens.map((it, i) => (
                     <tr key={i} style={{ opacity: it.produto_id ? 1 : 0.55 }}>
                       <td><input type="checkbox" disabled={!it.produto_id} checked={!!sel[i]} onChange={(e) => setSel((s) => ({ ...s, [i]: e.target.checked }))} /></td>
-                      <td>{it.produto} {it.ref ? `· ${it.ref}` : ""} {it.cor ? `· ${it.cor}` : ""} {it.tamanho ? `· ${it.tamanho}` : ""}</td>
-                      <td>{it.produto_nome ? <span className="strong">{it.produto_nome}</span> : <span className="muted">sem vínculo</span>}</td>
+                      <td>{escrita(it.produto)} {it.ref ? `· ${it.ref}` : ""} {it.cor ? `· ${escrita(it.cor)}` : ""} {it.tamanho ? `· ${it.tamanho}` : ""}</td>
+                      <td>{it.produto_nome ? <span className="strong">{escrita(it.produto_nome)}</span> : <span className="muted">sem vínculo</span>}</td>
                       <td className="num strong">{nf(it.qtd)}</td>
                     </tr>
                   ))}
@@ -905,7 +906,7 @@ function BaixaInsumosModal({ mov, onFechar, onFeito }: { mov: ProdutoMov; onFech
         <div className="pad">
           {erro && <p className="erro">{erro}</p>}
           <p className="muted" style={{ marginTop: 0 }}>
-            {mov.produto_nome} · entrada de <strong>{nf(mov.qtd)}</strong>. Confira o que será baixado do estoque de materiais:
+            {escrita(mov.produto_nome)} · entrada de <strong>{nf(mov.qtd)}</strong>. Confira o que será baixado do estoque de materiais:
           </p>
           <table className="table">
             <thead><tr><th>Material</th><th className="num">Por unid.</th><th className="num">Total</th><th className="num">Estoque</th></tr></thead>
@@ -985,7 +986,7 @@ function AbaFicha() {
         <Campo label="Produto">
           <select value={pid} onChange={(e) => setPid(e.target.value)}>
             <option value="">Escolha um produto…</option>
-            {produtos.map((p) => <option key={p.id} value={p.id}>{p.nome} {p.ref ? `· ${p.ref}` : ""}</option>)}
+            {produtos.map((p) => <option key={p.id} value={p.id}>{escrita(p.nome)} {p.ref ? `· ${p.ref}` : ""}</option>)}
           </select>
         </Campo>
       </div>
@@ -1072,7 +1073,7 @@ function AbaInsumos() {
                 <tr key={i.id} style={{ opacity: i.ativo ? 1 : 0.5 }}>
                   <td className="strong link" style={{ cursor: "pointer" }} onClick={() => setExtrato(i)}>{i.nome}</td>
                   <td>{i.categoria || "—"}</td>
-                  <td>{i.cor || "—"}</td>
+                  <td>{escrita(i.cor) || "—"}</td>
                   <td>{i.codigo || "—"}</td>
                   <td>{i.fornecedor_nome || "—"}</td>
                   <td className="num strong" style={baixo ? { color: "#b91c1c" } : undefined}>{nf(Number(i.estoque) || 0)} {i.unidade} {baixo ? "⚠️" : ""}</td>
@@ -1301,7 +1302,7 @@ function InsumoCoresModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo
           <div className="modal-hd unica"><div className="modal-hd-top"><span className="modal-pills"><span className="modal-pill">🎨 Cadastro por cores</span></span><button className="modal-x" onClick={onSalvo}>✕</button></div></div>
           <div className="pad">
             <p><strong>{res.criados.length}</strong> insumo(s) criado(s).{res.pulados ? ` ${res.pulados} já existiam (não dupliquei).` : ""}</p>
-            {res.criados.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>{res.criados.map((v) => <span key={v.cor} className="cor-chip on">{v.nome} · {v.cor}</span>)}</div>}
+            {res.criados.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 10 }}>{res.criados.map((v) => <span key={v.cor} className="cor-chip on">{escrita(v.nome)} · {escrita(v.cor)}</span>)}</div>}
             <div className="row-gap" style={{ justifyContent: "flex-end", marginTop: 16 }}><button className="btn btn-primary" onClick={onSalvo}>Concluir</button></div>
           </div>
         </div>
@@ -1331,7 +1332,7 @@ function InsumoCoresModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0" }}>
               {coresCat.length === 0 ? <span className="muted" style={{ fontSize: 12 }}>Nenhuma cor no cadastro — digite abaixo.</span>
-                : coresCat.map((c) => <button key={c} type="button" onClick={() => toggle(c)} className={"cor-chip" + (sel.includes(c) ? " on" : "")}>{c}</button>)}
+                : coresCat.map((c) => <button key={c} type="button" onClick={() => toggle(c)} className={"cor-chip" + (sel.includes(c) ? " on" : "")}>{escrita(c)}</button>)}
             </div>
             <div className="row-gap" style={{ gap: 6 }}>
               <input value={nova} onChange={(e) => setNova(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNova(); } }} placeholder="+ nova cor (não cadastrada)" style={{ flex: 1 }} />

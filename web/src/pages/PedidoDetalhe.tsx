@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { BotaoReposicaoDefeito } from "../components/ReposicaoDefeito";
 import { RefProduto } from "../components/RefProduto";
 import { useEffect, useState } from "react";
@@ -202,9 +203,9 @@ export function PedidoDetalhe() {
             <tbody>
               {itens.map((it) => (
                 <tr key={it.id}>
-                  <td className="strong">{it.produto}</td>
+                  <td className="strong">{escrita(it.produto)}</td>
                   <td><RefProduto valor={it.ref} /></td>
-                  <td>{it.cor_grade || "—"}</td>
+                  <td>{escrita(it.cor_grade) || "—"}</td>
                   <td>{it.tamanho || "—"}</td>
                   <td className="num">{it.qtd}</td>
                   <td className="num">{it.valor_unit ? brl(it.valor_unit) : "—"}</td>

@@ -1,6 +1,7 @@
 // JANELA DO PEDIDO — Central de Pedidos e Produção. Abre em QUALQUER situação e é SÓ CONSULTA: não aprova, não libera produção, não move
 // estoque. Reaproveita o que já existe (cliente, pedido, produção por setor, expedição) via GET /api/integracao/loja-pedidos/:id/completo.
 // Abas desta etapa: Resumo · Produtos · Produção · Documentos. (Financeiro, Lembretes e Histórico entram nas próximas etapas.)
+import { escrita } from "../../../src/escrita";
 import { BotaoReposicaoDefeito } from "./ReposicaoDefeito";
 import ClienteNome from "./ClienteNome";
 import { RefProduto } from "./RefProduto";
@@ -163,7 +164,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
                 <tbody>{itens.map((it, i) => {
                   const ref = String(it.ref || "").toUpperCase();
                   const estoque = Number(it.kit) === 1 || ref.startsWith("KT") || ref.startsWith("ED") || /^PE\d/.test(ref) || /^(KC|KA|MC|MA|QC|QA)\d+-\d/.test(ref); // kit (QC/KC/MC/MA…) é pronta entrega
-                  return <tr key={i}><td className="ds-ref"><RefProduto valor={it.ref} /></td><td>{it.produto || "—"}</td><td>{it.cor_grade || "—"}</td><td>{[tipoNome(it.produto), medida(it.tamanho || it.erp_tamanho, it.produto)].filter(Boolean).join(" ")}</td><td className="ds-r ds-num">{it.qtd}</td><td className="ds-r ds-num">{brl(it.valor_unit)}</td><td className="ds-r ds-num">{brl((Number(it.qtd) || 0) * (Number(it.valor_unit) || 0))}</td><td>{estoque ? "Estoque" : "Produção"}</td></tr>;
+                  return <tr key={i}><td className="ds-ref"><RefProduto valor={it.ref} /></td><td>{escrita(it.produto) || "—"}</td><td>{escrita(it.cor_grade) || "—"}</td><td>{[tipoNome(it.produto), medida(it.tamanho || it.erp_tamanho, it.produto)].filter(Boolean).join(" ")}</td><td className="ds-r ds-num">{it.qtd}</td><td className="ds-r ds-num">{brl(it.valor_unit)}</td><td className="ds-r ds-num">{brl((Number(it.qtd) || 0) * (Number(it.valor_unit) || 0))}</td><td>{estoque ? "Estoque" : "Produção"}</td></tr>;
                 })}</tbody>
               </table>
               <div className="ds-pj-tot"><span>{pecas} peças</span><span>Total dos itens: {brl(totalItens)}</span></div>

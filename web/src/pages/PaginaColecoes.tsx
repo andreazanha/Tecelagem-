@@ -1,6 +1,7 @@
 // PÁGINA COLEÇÕES: coleções do catálogo com nome, descrição, imagem, ordem, estado (rascunho · publicada · futura) e os modelos
 // dela, escolhidos de QUALQUER grupo (Normal, ED, KT, CL, PE). Coleção não é categoria. Embaixo, a vitrine "Coleção atual ·
 // Clássicos · Edição Limitada" (rascunho e publicação) que já existia. O catálogo da loja ainda não lê estas coleções.
+import { escrita } from "../../../src/escrita";
 import { useMemo, useState } from "react";
 import { api, type VisOpcao } from "../api";
 import { dialog } from "../ds/dialog";
@@ -90,13 +91,13 @@ export default function PaginaColecoes({ v, v3, grupos }: { v: VisCtx; v3: V3; g
               {previa && <div className="gc-col-previa"><b>{col.nome}</b><span className="gc-mut"> · {ESTADO[col.estado || "publicada"]}</span>{col.descricao && <p>{col.descricao}</p>}{col.imagem && <img src={col.imagem} alt="" />}<p className="gc-mut">{dela.map((m) => m.nome + " (" + NOME_GRUPO[m.grupo] + ")").join(" · ") || "Nenhum modelo ainda."}</p></div>}
               <table className="gc-sub"><colgroup><col style={{ width: 70 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 90 }} /></colgroup>
                 <thead><tr><th>Grupo</th><th>Modelo</th><th>Ref.</th><th /></tr></thead>
-                <tbody>{!dela.length && <tr><td colSpan={4} className="gc-mut">Nenhum modelo.</td></tr>}{dela.map((m) => <tr key={chave(m)}><td>{NOME_GRUPO[m.grupo]}</td><td><b>{m.nome}</b></td><td>{m.ref}</td><td><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => mexer([m], null)}>Tirar</button></td></tr>)}</tbody></table>
+                <tbody>{!dela.length && <tr><td colSpan={4} className="gc-mut">Nenhum modelo.</td></tr>}{dela.map((m) => <tr key={chave(m)}><td>{NOME_GRUPO[m.grupo]}</td><td><b>{escrita(m.nome)}</b></td><td>{m.ref}</td><td><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => mexer([m], null)}>Tirar</button></td></tr>)}</tbody></table>
             </div>
             <div>
               <div className="gc-col-h"><b>Adicionar modelos</b><span style={{ flex: 1 }} /><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar nome ou referência…" style={{ ...inp, width: 220 }} aria-label="Buscar modelo para adicionar" /><button type="button" className="ds-btn ds-sm ds-pri" disabled={!marc.size} onClick={() => mexer(todos.filter((m) => marc.has(chave(m))), col.id)}>Adicionar {marc.size || ""}</button></div>
               <div className="gc-col-rol"><table className="gc-sub"><colgroup><col style={{ width: 34 }} /><col style={{ width: 70 }} /><col /><col style={{ width: 110 }} /><col style={{ width: 150 }} /></colgroup>
                 <thead><tr><th /><th>Grupo</th><th>Modelo</th><th>Ref.</th><th>Hoje em</th></tr></thead>
-                <tbody>{candidatos.map((m) => { const atual = cols.find((c) => c.id === m.col)?.nome; return <tr key={chave(m)}><td><input type="checkbox" aria-label={"Escolher " + m.nome + " " + NOME_GRUPO[m.grupo]} checked={marc.has(chave(m))} onChange={() => setMarc((s) => { const n = new Set(s); if (n.has(chave(m))) n.delete(chave(m)); else n.add(chave(m)); return n; })} /></td><td>{NOME_GRUPO[m.grupo]}</td><td><b>{m.nome}</b></td><td>{m.ref}</td><td className="gc-mut">{atual || "—"}</td></tr>; })}</tbody></table></div>
+                <tbody>{candidatos.map((m) => { const atual = cols.find((c) => c.id === m.col)?.nome; return <tr key={chave(m)}><td><input type="checkbox" aria-label={"Escolher " + m.nome + " " + NOME_GRUPO[m.grupo]} checked={marc.has(chave(m))} onChange={() => setMarc((s) => { const n = new Set(s); if (n.has(chave(m))) n.delete(chave(m)); else n.add(chave(m)); return n; })} /></td><td>{NOME_GRUPO[m.grupo]}</td><td><b>{escrita(m.nome)}</b></td><td>{m.ref}</td><td className="gc-mut">{atual || "—"}</td></tr>; })}</tbody></table></div>
             </div>
           </div>
         </div>
