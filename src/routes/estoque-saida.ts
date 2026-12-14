@@ -213,7 +213,7 @@ estoqueSaida.get("/recentes", async (c) => {
     const k = r.numero == null ? r.id : r.pedido_id + "|" + r.numero;
     const ja = itens.get(k);
     if (ja) { ja.pecas += r.qtd; continue; }
-    const situacao = r.desfeita ? "Desfeita" : r.sync === "pendente" || r.sync === "erro" ? "Indo para o Syntech" : r.presas ? `No Syntech${r.erp_numero ? " nº " + r.erp_numero : ""}: aguardando faturar` : "Baixada no Syntech";
+    const situacao = r.desfeita ? "Desfeita" : r.sync === "pendente" || r.sync === "erro" ? "Indo para o Syntech" : r.presas ? `No Syntech${r.erp_numero ? " nº " + r.erp_numero : ""}: aguardando faturar` : `No Syntech${r.erp_numero ? " nº " + r.erp_numero : ""}`;
     itens.set(k, { id: r.id, codigo: r.numero == null ? null : codigoEtiqueta(r.numero), modelo: r.modelo || r.ref, cor: r.cor, pecas: r.qtd, motivo: r.motivo, por: r.por_nome || "", quando: r.quando, desfeita: r.desfeita, situacao });
   }
   return c.json({ itens: [...itens.values()].slice(0, 60), admin: !!g.u.admin });
@@ -236,7 +236,7 @@ estoqueSaida.post("/desfazer", async (c) => {
   const fora = !!p && !["pendente", "erro", "cancelado"].includes(p.sync);
   if (fora && !b.confirmar) {
     const onde = p!.erp_numero ? ` (pedido nº ${p!.erp_numero})` : "";
-    return c.json({ error: "confirmar", msg: p!.presas ? `Este ajuste já está no Syntech${onde}. Cancele ou tire a peça dele lá.` : `O Syntech já baixou esta saída${onde}. Devolva a peça à mão no estoque de lá.` }, 409);
+    return c.json({ error: "confirmar", msg: `Este ajuste já está no Syntech${onde}. Cancele ou tire a peça dele lá. Se ele já foi faturado, devolva a peça à mão no estoque de lá.` }, 409);
   }
   const db = c.env.DB;
   const stmts: D1PreparedStatement[] = [];
