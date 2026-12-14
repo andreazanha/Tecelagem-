@@ -365,16 +365,16 @@ Já no ar recentemente:
 - **Primeiro uso real:** testar com 1 peça e conferir o pedido no Syntech (o caminho 'baixa' nunca tinha sido usado em produção).
 - **Grade na saída** (14/12/2026, em cópia de teste): o administrador digita na mesma grade da entrada (modelos · cor × tamanho); o kit digitado vira as peças. "Buscar por código" cobre as peças que a grade não mostra (ex.: capa 55×35 avulsa).
 
-## Saldo do Syntech sem o Pedido de Compra (14/12/2026 — aguardando o André publicar)
+## Saldo do Syntech sem o Pedido de Compra (14/12/2026)
 - A procedure APP_ESTOQUE_DETALHADO devolve SALDO já somado com o Pedido de Compra em aberto (e descontado o pedido de venda). O sistema agora guarda `saldo - ped_compra` (rota `/api/integracao/estoque`): o estoque só aparece depois do recebimento no Syntech.
 - Teste: `scripts/teste-saldo-compra.mjs`.
 
-## Escrita dos nomes do Syntech (14/12/2026 — aguardando o André publicar)
+## Escrita dos nomes do Syntech (14/12/2026)
 - Nomes em MAIÚSCULAS aparecem como se escreve: regra única em `src/escrita.ts` (cópia no `site/loja.html`; `scripts/teste-escrita.mjs` confere as duas).
 - **Só na exibição.** O dado gravado não muda, porque o nome liga fotos, categorias, coleções e fichas. Nunca usar `escrita()` para buscar, comparar ou gravar.
 - Aplicada na Gestão de Catálogos e nos catálogos. **Faltam:** telas de produção e estoque, PDFs e etiquetas.
 
-## Excluir lote em "Aguardando lançamento" (14/12/2026 — aguardando o André publicar)
+## Excluir lote em "Aguardando lançamento" (14/12/2026)
 - Botão **Excluir** (só master) na Reposição, para os lotes marcados. Usa `DELETE /api/pedidos/:id` (cópia em `limpeza_backup`; trava o que tem Pedido de Compra). Não mexe em estoque nem no Syntech.
 
 - Aplicada na Gestão de Catálogos, catálogos, telas de produção e estoque, PDFs e etiquetas. Ponto novo que mostre nome ou cor do Syntech deve usar `escrita()`.
