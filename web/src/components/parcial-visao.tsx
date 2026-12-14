@@ -110,7 +110,7 @@ export function SeloNumero({ card }: { card: CardProducao }) {
 // soma das peças, identificação "PARTE 1 + 2" e as linhas originais em `juntas` (as ações valem para quem está pronto/pendente).
 export type CardJunto = CardProducao & { juntas?: CardProducao[] };
 const basePartDe = (c: CardProducao) => String(c.parte || "").split("@")[0];
-export const temDuasPartes = (js?: CardProducao[] | null) => !!js && new Set(js.map(basePartDe)).size > 1;
+export const temDuasPartes = (js?: CardProducao[] | null) => !!js && new Set(js.map(basePartDe).filter((b) => b === "parte-1" || b === "parte-2")).size > 1;
 export function juntarPartes(cards: CardProducao[]): CardJunto[] {
   const grupos = new Map<string, CardProducao[]>();
   // linha de ROMANEIO nunca se junta a outra: cada romaneio é controlado sozinho

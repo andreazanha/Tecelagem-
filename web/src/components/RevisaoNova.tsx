@@ -10,6 +10,7 @@
 // existentes. A lista de revisoras vem do cadastro (cfg.pessoas); nenhum nome fixo no código.
 // Cards de revisoras antigas continuam visíveis (histórico preservado), só não viram filtro.
 // ============================================================================
+import { dialog } from "../ds/dialog";
 import { useEffect, useRef, useState, Fragment, type ReactNode, type CSSProperties } from "react";
 import { api, type CardProducao } from "../api";
 import {
@@ -86,6 +87,31 @@ type Sit = "ar" | "rev" | "agu" | "def" | "ok"; // ok = revisada, esperando as o
 // Quem JÁ começou a revisar aparece "Revisando" mesmo se o pedido for misto (antes o "Aguardando P1+P2" escondia o início).
 const sitDe = (c: CardProducao): Sit => (c.status === "defeito" ? "def" : c.status === "fazendo" ? "rev" : c.status === "pronto" ? "ok" : c.une_pe ? "agu" : "ar");
 
+// UMA LINHA POR PEDIDO (regra do André): Produção (Parte 1 / 2 / Única) e Pronta entrega do mesmo pedido aparecem juntas na
+// Revisão. No banco continuam partes separadas: cada ação vai para as partes que estão naquela situação. Reposição fica à parte.
+type CardRev = CardProducao & { juntas?: CardProducao[] };
+const nomeDaParte = (c: CardProducao) => { const b = basePart(c.parte); return ehPE(c) ? "Pronta entrega" : b === "parte-2" ? "Parte 2" : b === "parte-unica" ? "Única" : "Parte 1"; };
+const partesDe = (js: CardProducao[]) => { const n = [...new Set(js.map(nomeDaParte))]; const p12 = n.includes("Parte 1") && n.includes("Parte 2"); return [p12 ? "Parte 1 e 2" : "", ...n.filter((x) => !(p12 && (x === "Parte 1" || x === "Parte 2")))].filter(Boolean).join(" + "); };
+function juntarRevisao(cards: CardProducao[]): CardRev[] {
+  const por = new Map<string, CardProducao[]>();
+  for (const c of cards) if (!ehRep(c)) { const l = por.get(c.pedido_id) || []; l.push(c); por.set(c.pedido_id, l); }
+  const feitos = new Set<string>(), out: CardRev[] = [];
+  for (const c of cards) {
+    const g = ehRep(c) ? undefined : por.get(c.pedido_id);
+    if (!g || g.length < 2) { out.push(c); continue; }
+    if (feitos.has(c.pedido_id)) continue;
+    feitos.add(c.pedido_id);
+    // produção primeiro, pronta entrega por último (é também a ordem em que as ações são enviadas)
+    const js = [...g].sort((a, b) => Number(ehPE(a)) - Number(ehPE(b)) || String(a.parte).localeCompare(String(b.parte)));
+    const status = (js.some((x) => x.status === "defeito") ? "defeito" : js.some((x) => x.status === "fazendo") ? "fazendo" : js.every((x) => x.status === "pronto") ? "pronto" : "aguardando") as CardProducao["status"];
+    const ref = js.find((x) => x.status === status) || js[0];
+    const total = [...new Map(js.map((x) => [x.parte, Number(x.pecas_total) || Number(x.pecas) || 0])).values()].reduce((s, n) => s + n, 0);
+    const pecas = js.reduce((s, x) => s + (Number(x.pecas) || 0), 0);
+    out.push({ ...js[0], status, operador: ref.operador, iniciado_em: ref.iniciado_em, une_pe: js.every((x) => x.une_pe) ? js[0].une_pe : undefined, prioridade: (js.find((x) => x.prioridade) || js[0]).prioridade, pecas, pecas_total: total > pecas ? total : pecas, juntas: js });
+  }
+  return out;
+}
+
 /* ── colunas da tabela ───────────────────────────────────────────────────── */
 type ColKey = "_exp" | "numero" | "cliente" | "tipo" | "revisora" | "pecas" | "entrega" | "dias" | "prioridade" | "situacao" | "acoes";
 const COLS: { key: ColKey; label: string; w: number; align: "" | "r" | "c"; sort?: boolean }[] = [
@@ -143,8 +169,9 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const nomeRev = (c: CardProducao) => (c.operador || "").trim();
 
   // Tudo que está na Revisão: a revisar, revisando, aguardando produção (união) e voltou com defeito.
-  const naTela = cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito" || c.status === "pronto");
-  const daTab = naTela.filter((c) => tab === "todos" || catDe(c) === tab);
+  const naTela = juntarRevisao(cards.filter((c) => c.status === "aguardando" || c.status === "fazendo" || c.status === "defeito" || c.status === "pronto"));
+  const naAba = (c: CardRev, a: Cat) => catDe(c) === a || (a === "pe" && !!c.juntas?.some(ehPE));
+  const daTab = naTela.filter((c) => tab === "todos" || naAba(c, tab));
 
   // Revisoras ATIVAS = cadastro atual (cfg.pessoas). Nada de nomes fixos nem de nomes antigos vindos dos cards.
   const ativas = [...new Set((cfg.pessoas || []).map((p) => p.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -231,14 +258,29 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
     if (s === "agu") return <span className="tnv-sit wait"><Icon i={I.clock} s={12} />Aguardando P1 + P2</span>;
     return <span className="tnv-sit lib"><span className="tnv-dotc" />A revisar</span>;
   }
+  // Aplica a ação às partes do pedido que estão naquela situação.
+  async function agirLinha(c: CardRev, acao: Acao) {
+    const js = c.juntas || [c];
+    if (js.length < 2) { onAcao([c], acao); return; }
+    if (acao === "devolverDefeito") {
+      const qual = await dialog.escolher("Defeito em qual parte?", "Este pedido tem mais de uma parte nesta linha.", js.map((x) => ({ valor: x.parte, label: nomeDaParte(x) + " · " + x.pecas + " peça(s)" })));
+      const x = js.find((y) => y.parte === qual);
+      if (x) onAcao([x], acao);
+      return;
+    }
+    let alvo = js.filter((x) => (acao === "fazer" ? x.status === "aguardando" || x.status === "defeito" : x.status === "fazendo" || x.status === "pronto"));
+    // enquanto houver parte da produção sem começar, a pronta entrega não segue sozinha
+    if (acao === "enviar" && js.some((x) => !ehPE(x) && (x.status === "aguardando" || x.status === "defeito"))) alvo = alvo.filter((x) => !ehPE(x));
+    if (alvo.length) onAcao(alvo, acao);
+  }
   function acoesCel(c: CardProducao) {
     const s = sitDe(c);
     let left: ReactNode = null, right: ReactNode = null;
     if (s === "rev" || s === "ok") {
-      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => onAcao([c], "devolverDefeito")}>Defeito</button>;
-      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title={s === "ok" ? "Já revisada. Segue quando as outras partes também estiverem revisadas." : "Revisão concluída: envia adiante"} onClick={() => onAcao([c], "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
+      if (podeAcao("defeito")) left = <button className="tnv-ab sec" title="Marcar defeito (volta à costureira que fez)" onClick={() => agirLinha(c, "devolverDefeito")}>Defeito</button>;
+      if (podeAcao("enviar")) right = <button className="tnv-ab pri" title={s === "ok" ? "Já revisada. Segue quando as outras partes também estiverem revisadas." : "Revisão concluída: envia adiante"} onClick={() => agirLinha(c, "enviar")}><Icon i={I.check} s={13} />Enviar</button>;
     } else if (podeAcao("fazer")) {
-      right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => onAcao([c], "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
+      right = <button className="tnv-ab pri" title={s === "agu" ? "Revisar mesmo sem as partes da produção" : "Começar a revisar"} onClick={() => agirLinha(c, "fazer")}><Icon i={I.play} s={13} />Revisar</button>;
     }
     return <div className="tnv-acts">{left || <span className="tnv-slot" />}{right}</div>;
   }
@@ -253,7 +295,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
       _exp: <td className="tnv-ce"><span className="tnv-xp" onClick={(e) => { e.stopPropagation(); abrirDetalhe(c); }} title="ver produtos"><Icon i={I.chevR} s={14} /></span></td>,
       numero: <td><span className="tnv-cnum tnv-num">{expl ? <span className="tnv-expl"><Icon i={I.split} s={11} />{("Explosão " + (c.codigo_pai || "")).trim()}</span> : numCompacto(c)}<SeloNumero card={c} /></span></td>,
       cliente: <td><span className="tnv-cli-row"><span className="tnv-cli" title={textoCliente(c)}><ClienteNome c={c} /></span></span></td>,
-      tipo: <td><span className="tnv-parte" title={c.rom_id ? `Romaneio ${c.rom_numero} · costureira ${c.costureira || "—"}` : undefined}>{CAT_NOME[cat]}{cat === "ped" ? " · " + (c.rom_partes && c.rom_partes.length > 1 ? "Parte 1 e 2" : parte) : ""}{c.rom_id ? <span style={{ display: "block", fontSize: 11, color: "var(--ds-muted)" }}>{c.costureira || "sem costureira"} · {c.rom_numero}</span> : null}</span></td>,
+      tipo: <td><span className="tnv-parte" title={c.rom_id ? `Romaneio ${c.rom_numero} · costureira ${c.costureira || "—"}` : undefined}>{CAT_NOME[cat]}{(c as CardRev).juntas ? " · " + partesDe((c as CardRev).juntas!) : cat === "ped" ? " · " + (c.rom_partes && c.rom_partes.length > 1 ? "Parte 1 e 2" : parte) : ""}{c.rom_id ? <span style={{ display: "block", fontSize: 11, color: "var(--ds-muted)" }}>{c.costureira || "sem costureira"} · {c.rom_numero}</span> : null}</span></td>,
       revisora: <td><span className="tnv-parte">{sitDe(c) === "agu" ? "—" : rev || "A distribuir"}</span></td>,
       pecas: <td><CelulaPecas card={c} /></td>,
       entrega: <td><span className="tnv-dt tnv-num">{brLong(prazoDe(c))}</span></td>,
@@ -269,7 +311,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
   const abasDiv: ["todos" | Cat, string, number][] = [
     ["todos", "Todos", naTela.length],
     ["ped", "Produção", cont((c) => catDe(c) === "ped")],
-    ["pe", "Pronta Entrega", cont((c) => catDe(c) === "pe")],
+    ["pe", "Pronta Entrega", cont((c) => naAba(c, "pe"))],
     ["agu", "Aguardando Produção", cont((c) => catDe(c) === "agu")],
     ["rep", "Reposição", cont((c) => catDe(c) === "rep")],
   ];
@@ -376,7 +418,7 @@ export function PainelRevisaoNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
         {kpi.agu > 0 && tab !== "agu" ? <span className="env">Aguardando produção: quando a Parte 1 e a Parte 2 chegam, elas se unem ao pedido.</span> : null}
       </div>
 
-      {janela && <JanelaPedido card={janela} onAcao={onAcao} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
+      {janela && <JanelaPedido card={janela} onAcao={(cs, a) => agirLinha(cs[0] as CardRev, a)} onClose={() => setJanela(null)} onRecarregar={onRecarregar} />}
     </div>
   );
 }
@@ -409,9 +451,11 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
   const [locData, setLocData] = useState<{ aqui: string; localizacoes: Loc[]; total: number } | null>(null);
   useEffect(() => {
     let vivo = true; setCarregando(true);
-    api.detalheProducao(card.pedido_id, card.parte)
-      .then((d) => {
+    // pedido com mais de uma parte na mesma linha: a janela mostra os itens de todas
+    Promise.all(((card as CardRev).juntas || [card]).map((x) => api.detalheProducao(x.pedido_id, x.parte)))
+      .then((ds) => {
         if (!vivo) return;
+        const d = { ...ds[0], blocos: ds.flatMap((x) => x.blocos || []) };
         const flat: ItemRow[] = (d.blocos || []).flatMap((b) => (b.sizes || []).map((s) => ({ ref: (s.cod || b.rotRef || b.ref || "—") + (s.conferir ? " (conferir)" : ""), desc: b.modelo || b.comp || "—", cor: b.cor || "—", tam: s.tamanho || "—", qtd: s.qtd, loc: s.localizacao || b.localizacao })));
         setItens(flat);
         setLocData((d.localizacoes && d.localizacoes.length)
@@ -459,7 +503,7 @@ function JanelaPedido({ card, onAcao, onClose, onRecarregar }: { card: CardProdu
             <div className="tnv-gf">
               <div className="f"><span className="k">{expl ? "Explosão:" : "Pedido:"}</span><span className="v tnv-num">{n}</span></div>
               <div className="f"><span className="k">Cliente:</span><span className="v"><ClienteNome c={card} /></span></div>
-              <div className="f"><span className="k">Tipo:</span><span className="v">{CAT_NOME[catDe(card)]}{basePart(card.parte) === "parte-unica" ? " · Única · Galga " + galgaDe(card) : basePart(card.parte) === "parte-2" ? " · Parte 2" : basePart(card.parte) === "parte-1" ? " · Parte 1" : ""}</span></div>
+              <div className="f"><span className="k">Tipo:</span><span className="v">{CAT_NOME[catDe(card)]}{(card as CardRev).juntas ? " · " + partesDe((card as CardRev).juntas!) : null}{(card as CardRev).juntas ? null : basePart(card.parte) === "parte-unica" ? " · Única · Galga " + galgaDe(card) : basePart(card.parte) === "parte-2" ? " · Parte 2" : basePart(card.parte) === "parte-1" ? " · Parte 1" : ""}</span></div>
               {card.rom_id && <div className="f"><span className="k">Romaneio:</span><span className="v tnv-num">{card.rom_numero} · costureira {card.costureira || "—"}</span></div>}
               <div className="f"><span className="k">Revisora:</span><span className="v">{rev || "A distribuir"}</span></div>
               <div className="f"><span className="k">Entrega:</span><span className="v tnv-num">{brLong(prazoDe(card))}</span></div>
