@@ -95,7 +95,7 @@
       if(p.tarja) selo=p.tarja; // tarja escrita pelo Master na Gestão (vale mais que o selo automático)
       return '<a class="nv-card" data-id="'+esc(p.id)+'" href="#/p/'+encodeURIComponent(p.id)+'">'+
         '<div class="nv-foto'+(p.fotoEnc?' enc':'')+'"><span class="nv-sem serif">'+esc(inicial(p.nome))+'</span>'+(f?'<img loading="lazy" decoding="async" src="'+esc(f)+'" alt="'+esc(p.nome)+'" onload="this.parentNode.classList.add(\'ok\')" onerror="this.remove()">':'')+(selo?'<em'+((p.ultimas_unidades||p.tarja)?' class="ult"':'')+'>'+esc(selo)+'</em>':'')+'</div>'+
-        '<div class="nv-nome serif">'+esc(p.nome)+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
+        '<div class="nv-nome serif">'+esc(window.__escrita(p.nome))+'</div><div class="nv-linha">'+esc(rotuloProduto(p))+'</div>'+precoCartao(p)+bolinhas(p)+'</a>';
     }
     function grade(l,selo){ return '<div class="nv-grade">'+l.map(function(p){return cartao(p,selo);}).join("")+'</div>'; }
 
@@ -275,7 +275,7 @@
       $("sheet").innerHTML='<div class="nv-pbar"><button type="button" class="nv-volta">'+ic("esq")+'Voltar para '+esc(ORIGEM.nome)+'</button><span>Produto '+(v.i+1)+' de '+v.total+'</span><div class="nv-viz">'+viz(v.ant,"e")+viz(v.prox,"d")+'</div></div>'+
         '<div class="nv-prod"><div class="nv-gal" id="nvGal"></div><div class="nv-info">'+
           '<div class="nv-ph"><div class="nv-linha">'+esc(rotuloProduto(p))+'</div><button type="button" class="nv-bt2" id="nvShare">'+ic("link")+'Compartilhar</button></div>'+
-          '<h1 class="serif">'+esc(p.nome)+'</h1>'+(p.ultimas_unidades?'<div class="nv-ult"><b>Últimas unidades</b><span>Disponível enquanto durar o estoque. Produto sem reposição.</span></div>':'')+(p.composicao?'<div class="nv-comp">'+esc(p.composicao)+'</div>':'')+prazoHTML(p).replace(/📦 |🧶 /g,"")+
+          '<h1 class="serif">'+esc(window.__escrita(p.nome))+'</h1>'+(p.ultimas_unidades?'<div class="nv-ult"><b>Últimas unidades</b><span>Disponível enquanto durar o estoque. Produto sem reposição.</span></div>':'')+(p.composicao?'<div class="nv-comp">'+esc(p.composicao)+'</div>':'')+prazoHTML(p).replace(/📦 |🧶 /g,"")+
           '<div class="montar"><div class="nv-aviso nv-esg">Produto sem estoque no momento.</div><div class="lbl">'+(REP_SOVER?'Cores':'Escolha a cor')+'</div><div class="cores" id="cores">'+coresHTML(p)+'</div><div id="corfoto">'+corFotoHTML(p)+'</div><div id="tamanhos">'+tamanhosHTML(p)+'</div>'+
           (REP_SOVER?'<div class="nv-aviso">'+(CONSULTA_COD?'Catálogo para consulta. Para comprar, fale com o seu representante.':'Só visualização. Para montar o pedido, volte e escolha um cliente.')+'</div>':
             LIBERADO?'<div class="nv-comprar"><div class="resumo" id="resumo">'+resumoHTML(p)+'</div><button class="addcart" id="addcart">Adicionar ao carrinho</button></div>':

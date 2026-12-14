@@ -2,6 +2,7 @@
 // Fotos e vídeos · personalização comercial (categoria, coleção, descrição, publicação) · quem vê · produtos e tamanhos.
 // Cada grupo é independente: aqui só entram os anúncios e os códigos DESTE grupo (o KT não mexe no Normal do mesmo nome).
 // Nada daqui altera código, preço, estoque ou o Syntech (o que vem de lá aparece marcado e somente leitura).
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type LojaImagemProduto, type VisItem } from "../api";
@@ -96,7 +97,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
     <div className="gc-ficha" role="region" aria-label={`Ficha ${NOME_GRUPO[grupo]} | ${g.nome}`}>
       <div className="gc-fh">
         <button type="button" className="ds-btn ds-sm ds-sec" onClick={fechar}>← Voltar à lista {NOME_GRUPO[grupo]}</button>
-        <b className="gc-ft">{NOME_GRUPO[grupo]} | {g.nome}</b>
+        <b className="gc-ft">{NOME_GRUPO[grupo]} | {escrita(g.nome)}</b>
         <span className="gc-fref">{refBase}{g.cliente ? ` · ${g.cliente}` : ""}</span>
         <span className="gc-fst" title={nIRC.map((n, i) => ["Interno", "Representante", "Cliente"][i] + ": " + ["bloqueado", "liberado em parte", "liberado"][n]).join("\n")}>{status}</span>
         <QuemVe refs={refs} ef={v.efetiva} />
@@ -126,7 +127,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
           <section>
             <div className="ds-seclab">Personalização comercial</div>
             <table className="gc-sub gc-fdef"><tbody>
-              <tr><td>Nome <Syn /></td><td><b>{g.nome}</b> <span className="gc-mut">· vem do Syntech, não é alterado aqui</span></td></tr>
+              <tr><td>Nome <Syn /></td><td><b>{escrita(g.nome)}</b> <span className="gc-mut">· vem do Syntech, não é alterado aqui</span></td></tr>
               <tr><td>Códigos <Syn /></td><td title={refs.join(", ")}>{refs.join(" · ")}</td></tr>
               <tr><td>Categoria</td><td>
                 <select style={{ ...sel, minWidth: 240 }} value={cat ?? 0} disabled={gravando} aria-label="Categoria neste grupo" onChange={async (e) => { const id = await categoriaEscolhida(v, e.target.value); if (id !== undefined) gravar({ categoria_id: id }); }}>
@@ -200,7 +201,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
             <thead><tr><th>Código</th><th>Produto</th><th>Tipo</th><th>Tamanhos</th><th title="Interno · Representante · Cliente">I · R · C</th><th>Situação</th></tr></thead>
             <tbody>{g.itens.flatMap((x: VisItem) => (x.detalhe && x.detalhe.length ? x.detalhe : [{ ref: x.refs[0] || x.base, nome: x.nome, classe: x.classes.join(", "), tamanhos: x.tamanhos, aguardando: x.aguardando }]).map((d) => (
               <tr key={x.base + "|" + d.ref}>
-                <td><b>{d.ref}</b></td><td title={d.nome}>{d.nome || "—"}</td><td>{d.classe || "—"}</td><td title={d.tamanhos.join(" · ")}>{d.tamanhos.join(" · ") || "—"}</td>
+                <td><b>{d.ref}</b></td><td title={d.nome}>{escrita(d.nome) || "—"}</td><td>{d.classe || "—"}</td><td title={d.tamanhos.join(" · ")}>{d.tamanhos.join(" · ") || "—"}</td>
                 <td><QuemVe refs={[d.ref]} ef={v.efetiva} /></td>
                 <td>{x.visibilidade !== "publico" ? ROTULO_VIS[x.visibilidade] : d.aguardando ? "Aguardando" : "Publicado"}</td>
               </tr>

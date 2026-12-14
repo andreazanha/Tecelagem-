@@ -1,5 +1,6 @@
 // Gestão de Catálogos V3: coleção, fora de linha, liberações especiais, rascunho e a chave da regra nova.
 // Quatro assuntos separados: coleção (onde aparece), linha (se ainda é vendido), visibilidade (quem vê) e autorização (quem compra).
+import { escrita } from "../../../src/escrita";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ModeloED } from "../api";
 import { dialog } from "../ds/dialog";
@@ -231,7 +232,7 @@ export function TelaColecoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }) 
       <table className="ds-table" style={{ width: "100%", maxWidth: 860, background: "#fff" }}>
         <thead><tr><th>Modelo</th><th>Nome</th><th>Códigos</th><th>Aparece em</th></tr></thead>
         <tbody>{!ed.length ? <tr><td colSpan={4}>Nenhum produto de Edição Limitada.</td></tr> : ed.map((x) => (
-          <tr key={x.modelo}><td><b>ED {x.modelo}</b></td><td>{x.nome}</td><td>{x.refs.filter((r) => !codigoPai(r)).join(", ") || "Kit"}</td>
+          <tr key={x.modelo}><td><b>ED {x.modelo}</b></td><td>{escrita(x.nome)}</td><td>{x.refs.filter((r) => !codigoPai(r)).join(", ") || "Kit"}</td>
             <td><select style={sel} aria-label={"Coleção do ED " + x.modelo} value={de("ed" + x.modelo)} onChange={(e) => v3.enviar("/v3/situacao", { chaves: ["ed" + x.modelo], categoria: e.target.value })}>
               {cats.map((k) => <option key={k} value={k}>{k === "atual" ? "Edição Limitada (como hoje)" : d.nomes[k]}</option>)}</select></td></tr>
         ))}</tbody>

@@ -1,3 +1,4 @@
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api, type ModeloED } from "../api";
 import { dialog } from "../ds/dialog";
@@ -39,7 +40,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
   const conta = (s: Sit) => (itens || []).filter((m) => m.estado === s).length;
   const todos = linhas.length > 0 && linhas.every((m) => sel.has(m.modelo));
   const toggle = (k: string) => setSel((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  const titulo = (m: ModeloED) => `ED${m.modelo} · ${m.nome || "(sem nome)"}`;
+  const titulo = (m: ModeloED) => `ED${m.modelo} · ${escrita(m.nome) || "(sem nome)"}`;
 
   async function mudarDesconto(lista: ModeloED[], valor: string) {
     const v = valor.trim();
@@ -86,7 +87,7 @@ export default function EdicaoLimitadaAba({ aoMudar }: { aoMudar: () => void }) 
                 <tr key={m.modelo} onClick={() => alternar(m.modelo)} style={{ cursor: "pointer", ...(sel.has(m.modelo) ? { background: "var(--teal-soft,#E3F3F1)" } : {}) }}>
                   <td style={{ boxShadow: `inset 3px 0 0 ${COR[m.estado]}` }} onClick={(e) => e.stopPropagation()}><span className={"tnv-ck" + (sel.has(m.modelo) ? " on" : "")} onClick={() => toggle(m.modelo)} /></td>
                   <td style={{ fontFamily: "ui-monospace,Consolas,monospace", fontSize: 12 }}><span style={{ display: "inline-block", width: 14, color: "var(--muted,#6B7686)" }}>{abertos.has(m.modelo) ? "▾" : "▸"}</span>ED{m.modelo}</td>
-                  <td style={{ fontWeight: 700 }}>{m.nome || "(sem nome)"}</td>
+                  <td style={{ fontWeight: 700 }}>{escrita(m.nome) || "(sem nome)"}</td>
                   <td className="r">{m.refs.length}</td>
                   <td className="r" onClick={(e) => e.stopPropagation()}>
                     <input key={m.modelo + ":" + (m.desconto ?? "g")} defaultValue={m.desconto ?? ""} placeholder={String(descGeral) + " (geral)"} disabled={ocupado}

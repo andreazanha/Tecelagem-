@@ -1,5 +1,6 @@
 // Campos da ficha comercial do modelo que usam o que JÁ existe no sistema: fotos (loja_imagem: foto do produto e foto
 // de cada cor, no nosso R2) e descrição (loja_produto_extra.texto). Reutilizados na ficha do modelo e na aba Fotos.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useRef, useState } from "react";
 import { api, type LojaImagemProduto, type CatalogoProdutoExtra } from "../api";
 import { dialog } from "../ds/dialog";
@@ -107,7 +108,7 @@ function LinhaExtra({ p, salvar }: { p: CatalogoProdutoExtra; salvar: (p: Catalo
   const textos = p.textos || [];
   return (
     <div className="ds-anuncio">
-      <div className="ds-anuncio-top"><b>{p.nome}{p.kit ? " · kit" : ""}</b><span>No catálogo em: <b>{p.categoria || "—"}</b> <Syn /></span></div>
+      <div className="ds-anuncio-top"><b>{escrita(p.nome)}{p.kit ? " · kit" : ""}</b><span>No catálogo em: <b>{p.categoria || "—"}</b> <Syn /></span></div>
       <div className="ds-anuncio-rot">Texto que o catálogo já mostra</div>
       {textos.length ? <div className="ds-anuncio-textos">{textos.map(([t, v]) => <div key={t}><h5>{t}</h5>{v.split("\n").filter((x) => x.trim()).map((x, i) => <p key={i}>{x}</p>)}</div>)}</div>
         : <div className="ds-anuncio-vazio">Este anúncio ainda não mostra nenhum texto.</div>}

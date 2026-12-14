@@ -1,6 +1,7 @@
 // LISTA DE UM GRUPO da Gestão de Catálogos (Normal, ED, KT, CL, PE): uma linha por MODELO, só com os produtos daquele
 // grupo. Um clique seleciona, dois cliques abrem a ficha (no toque: tocar de novo no modelo já selecionado).
 // A categoria comercial fica na própria linha e vale só para este grupo. Nada aqui altera o código nem o Syntech.
+import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type LojaImagemProduto, type VisItem } from "../api";
 import { dialog } from "../ds/dialog";
@@ -208,7 +209,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
                         <input type="checkbox" aria-label={`Selecionar ${g.nome}`} checked={on} onChange={() => setMarcados((s) => { const n = new Set(s); if (n.has(g.modelo)) n.delete(g.modelo); else n.add(g.modelo); return n; })} />
                       </td>
                       <td className="b">{refBase(g)}</td>
-                      <td className="b">{g.nome}{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja && <small className="gc-tarja" title="Tarja sobre a foto no catálogo">{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja}</small>}{grupo === "cl" && <small className="gc-cli">{g.cliente || "sem cliente vinculado"}</small>}</td>
+                      <td className="b">{escrita(g.nome)}{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja && <small className="gc-tarja" title="Tarja sobre a foto no catálogo">{cfg.get(`${grupo}:${g.chaves[0]}`)?.tarja}</small>}{grupo === "cl" && <small className="gc-cli">{g.cliente || "sem cliente vinculado"}</small>}</td>
                       <td className="n">{nVar(g)}</td>
                       <td className="n">{prods ? fotosDe(g) : "…"}</td>
                       <td><QuemVe refs={refsDosItens(g.itens)} ef={v.efetiva} /></td>

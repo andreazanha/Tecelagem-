@@ -1,6 +1,7 @@
 // GALERIA DO PRODUTO (aba "Fotos e vídeos"): várias fotos e vídeos, gerais ou ligados a uma cor, com ordem,
 // capa, ocultar, substituir e prévia. Nada muda no catálogo antes de "Publicar galeria". Não mexe em código,
 // preço nem estoque. As bolinhas de cor (amostras) continuam no quadro "Amostras de cor".
+import { escrita } from "../../../src/escrita";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type GaleriaProduto, type Midia, type LojaImagemProduto } from "../api";
 import { dialog } from "../ds/dialog";
@@ -65,7 +66,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo, acoes }: { pr
 
   const cores = g?.cores || [];
   const foraDoCadastro = [...new Set(itens.map((i) => i.cor).filter((c) => c && !cores.some((x) => x.id === c)))];
-  const nomeCor = (c: string) => (!c ? "Fotos gerais" : cores.find((x) => x.id === c)?.nome || c + " (fora do cadastro)");
+  const nomeCor = (c: string) => (!c ? "Fotos gerais" : escrita(cores.find((x) => x.id === c)?.nome) || c + " (fora do cadastro)");
   const doGrupo = itens.filter((i) => i.cor === cor);
   const visiveis = doGrupo.filter((i) => !i.oculta);
   const principal = visiveis.find((i) => i.tipo === "foto")?.k;
@@ -197,7 +198,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo, acoes }: { pr
                     </span>
                   </div>
                   <select value={i.cor} onChange={(e) => muda(i.k, { cor: e.target.value })} title="Em qual cor aparece">
-                    <option value="">Geral</option>{cores.map((c) => <option key={c.id} value={c.id}>Cor: {c.nome}</option>)}{foraDoCadastro.map((c) => <option key={c} value={c}>{nomeCor(c)}</option>)}
+                    <option value="">Geral</option>{cores.map((c) => <option key={c.id} value={c.id}>Cor: {escrita(c.nome)}</option>)}{foraDoCadastro.map((c) => <option key={c} value={c}>{nomeCor(c)}</option>)}
                   </select>
                   {i.tipo === "foto" && <button type="button" className="ds-gal-enc" disabled={!!busy} onClick={() => setEncaixe(i.k)}>{i.enq ? "Ajustar encaixe" : "Encaixar no quadrado"}</button>}
                   <div className="ds-gal-acoes">
@@ -222,7 +223,7 @@ export default function GaleriaModelo({ prods, recarregar, onSujo, acoes }: { pr
             <h4>Como o cliente vê</h4>
             <div className="ds-gal-fone">
               <div className="ds-gal-grande">{!foco ? <span>Sem foto</span> : foco.tipo === "video" ? <video src={foco.url} controls preload="metadata" /> : <img src={foco.media || foco.url} alt="" />}</div>
-              <p>{g.nome}{cor ? " · " + nomeCor(cor) : ""}</p>
+              <p>{escrita(g.nome)}{cor ? " · " + nomeCor(cor) : ""}</p>
               {ilustrativa && <p className="ilus">Imagem ilustrativa</p>}
               <div className="ds-gal-minis">{previa.map((i, n) => <button key={i.k} type="button" className={foco?.k === i.k ? "on" : ""} onClick={() => setVer(n)}>{i.tipo === "video" ? <span>▶</span> : <img src={i.mini || i.url} alt="" />}</button>)}</div>
             </div>
