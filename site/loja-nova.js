@@ -144,7 +144,7 @@
         if(!s.ligada) return;
         if(s.key==="banner") html+='<div id="nvBanner"></div>';
         else if(s.key==="categorias"){
-          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k); var livre=l.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||l[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:"+esc(fundo(f)):"")+'"><i class="nv-ct"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+l.length+(l.length===1?" produto":" produtos")+'</span></i></a>'; }).join("")+'</div>');
+          html+=secao("Categorias", '<div class="nv-cats">'+categorias().map(function(k){ var l=produtosDa(k), todos=produtosDa(k, EST_AGUARDA), carregando=todos.length!==l.length; /* estoque ainda chegando: foto de qualquer um e sem número, em vez de "0 produtos" */ var livre=todos.filter(function(p){return p.foto&&vistos.indexOf(p.foto)<0;})[0]||todos[0]; var f=pagina(k).banner||(livre&&(livre.fotoMini||livre.foto))||""; if(livre) vistos.push(livre.foto); return '<a href="#/c/'+k+'" style="'+(f?"background-image:"+esc(fundo(f)):"")+'"><i class="nv-ct"><b class="serif">'+esc(nomeCat(k))+'</b><span>'+(carregando?"&nbsp;":l.length+(l.length===1?" produto":" produtos"))+'</span></i></a>'; }).join("")+'</div>');
         }
         else if(s.key==="lancamentos"){ var a=porIds(s.produtos); if(a.length) html+=secao("Lançamentos", grade(a,"Lançamento")); }
         else if(s.key==="destaques"){ var d=porIds(s.produtos); if(d.length) html+=secao("Destaques", grade(d)); }

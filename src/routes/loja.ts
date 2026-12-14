@@ -263,7 +263,7 @@ loja.get("/catalogo-exclusivos", async (c) => {
     const dono = pessoa.clienteId && (await regraNovaLigada(c.env)) ? await c.env.DB.prepare("SELECT 1 AS x FROM catalogo_restricao_cliente WHERE cliente_id=? LIMIT 1").bind(pessoa.clienteId).first() : null;
     const interna = sess.tipo === "rep" && (await sessaoEhInterna(c.env, sess));
     if (!interna && !libs.length && !dono) return c.json({ ok: false });
-    const dados = await dadosExclusivosLoja(c.env, pessoa);
+    const dados = await dadosExclusivosLoja(c.env, pessoa, sess.tipo === "rep" ? "representante" : "cliente");
     // liberação "só ver": a loja mostra sem botão de comprar (o servidor também recusa no fechamento)
     const agr = await carregarAgrupa(c.env);
     const comprar = libs.filter((l) => l.modo === "comprar");

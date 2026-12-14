@@ -350,3 +350,9 @@ Já no ar recentemente:
 ## Telefone e WhatsApp do cliente: o Syntech sempre vale (14/12/2026)
 - A sincronização de clientes passa o telefone/WhatsApp do Syntech por cima do daqui, mesmo editado à mão. Nunca troca um celular por um fixo no WhatsApp, nem aceita número vazio/incompleto. Demais campos seguem como antes.
 - Correção de número passa a ser feita NO SYNTECH (o "Corrigir número" daqui é desfeito na próxima passada da ponte).
+
+## Catálogo: exclusivos mais rápidos e na categoria certa (14/12/2026)
+
+- Os produtos exclusivos/escondidos do representante chegam depois da página pronta (`/api/loja/catalogo-exclusivos`). Agora eles recebem a **categoria escolhida na Gestão** (antes caíam na do Syntech, ex.: "Linha Polisoft").
+- `src/leitura-unica.ts`: ao montar o catálogo, a mesma leitura vai ao banco **uma vez só** por requisição (os exclusivos caíram de 111 para 41 idas). Qualquer gravação limpa o que foi guardado.
+- Cartão de categoria não mostra mais "0 produtos" enquanto o estoque carrega (fica sem número até chegar).
