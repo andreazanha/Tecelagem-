@@ -3,6 +3,8 @@
 //   - valor vazio vindo do Syntech nunca apaga o que já existe;
 //   - preenche quando o campo está vazio aqui;
 //   - atualiza quando o valor daqui ainda é o que veio do Syntech da outra vez (ninguém editou à mão).
+// TELEFONE e WHATSAPP são diferentes: o Syntech SEMPRE VALE, mesmo que alguém tenha editado aqui (decisão do André).
+// Única exceção: um CELULAR que já está no WhatsApp nunca é trocado por um telefone FIXO do Syntech.
 import type { Env } from "./index";
 
 export type EnderecoErp = { endereco?: string; numero?: string; complemento?: string; bairro?: string; cep?: string; cidade?: string; uf?: string };
@@ -19,6 +21,23 @@ const limpo = (campo: string, v: unknown) => {
 };
 const igual = (campo: string, a: string, b: string) =>
   campo === "telefone" || campo === "whatsapp" || campo === "cep" ? a.replace(/\D/g, "") === b.replace(/\D/g, "") : a === b;
+
+// Número comparável: sem 55, sem zero à esquerda e sem o nono dígito (o mesmo celular escrito de dois jeitos).
+function numero(v: string) {
+  let d = v.replace(/\D/g, "").replace(/^0+/, "");
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) d = d.slice(2);
+  return d;
+}
+const semNono = (d: string) => d.length === 11 && d[2] === "9" ? d.slice(0, 2) + d.slice(3) : d;
+const ehCelular = (d: string) => (d.length === 11 && d[2] === "9") || (d.length === 10 && /[6-9]/.test(d[2]));
+
+/** O número do Syntech deve substituir o daqui? (só telefone e whatsapp) */
+function syntechManda(campo: string, atual: string, novo: string) {
+  const a = numero(atual), n = numero(novo);
+  if ((n.length !== 10 && n.length !== 11) || /^(\d)\1+$/.test(n)) return false; // número incompleto ou de mentira não apaga nada
+  if (semNono(a) === semNono(n)) return false;
+  return !(campo === "whatsapp" && ehCelular(a) && !ehCelular(n));
+}
 
 function soPreenchidos(o: unknown): Record<string, string> {
   const r: Record<string, string> = {};
@@ -50,7 +69,10 @@ export async function prepararCadastroErp(env: Env) {
       const novo = vindo[campo];
       if (!novo) continue;
       const atual = txt(aqui[campo]), anterior = txt(antes[campo]);
-      if (!atual || (anterior && igual(campo, atual, anterior) && !igual(campo, atual, novo))) { sets.push(`${campo}=?`); binds.push(novo); }
+      const troca = campo === "telefone" || campo === "whatsapp"
+        ? syntechManda(campo, atual, novo)
+        : !!anterior && igual(campo, atual, anterior) && !igual(campo, atual, novo);
+      if (!atual || troca) { sets.push(`${campo}=?`); binds.push(novo); }
     }
     const out: D1PreparedStatement[] = [];
     if (sets.length) out.push(env.DB.prepare(`UPDATE clientes SET ${sets.join(", ")} WHERE id=?`).bind(...binds, clienteId));

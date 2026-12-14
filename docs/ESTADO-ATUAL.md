@@ -346,3 +346,7 @@ Já no ar recentemente:
 - "Editar serviços e valores" no romaneio emitido (acesso a Romaneios). Já pago: só administrador; vira desconto ou complemento, o pago não muda.
 - A migração 0311 torna Capas/Peseira Artelasse exclusivas e já vincula as 8 referências dela. **Os demais produtos precisam ser vinculados pelo cadastro** depois de publicar.
 - Teste: `node scripts/teste-servicos-costura.mjs`.
+
+## Telefone e WhatsApp do cliente: o Syntech sempre vale (14/12/2026)
+- A sincronização de clientes passa o telefone/WhatsApp do Syntech por cima do daqui, mesmo editado à mão. Nunca troca um celular por um fixo no WhatsApp, nem aceita número vazio/incompleto. Demais campos seguem como antes.
+- Correção de número passa a ser feita NO SYNTECH (o "Corrigir número" daqui é desfeito na próxima passada da ponte).
