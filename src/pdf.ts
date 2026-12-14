@@ -167,6 +167,18 @@ function drawRectImage(page: PDFPage, img: PDFImage, x: number, y: number, w: nu
   page.pushOperators(popGraphicsState());
 }
 
+// Rodapé de todas as páginas do arquivo já montado: pedido e "Página X de Y".
+export async function numerarPaginas(bytes: Uint8Array, rotulo: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes);
+  const reg = await doc.embedFont(StandardFonts.Helvetica);
+  const pages = doc.getPages();
+  pages.forEach((p, i) => {
+    const txt = `${rotulo ? rotulo + " · " : ""}Página ${i + 1} de ${pages.length}`;
+    p.drawText(txt, { x: p.getWidth() - 34 - reg.widthOfTextAtSize(txt, 8.5), y: 18, size: 8.5, font: reg, color: rgb(0.42, 0.45, 0.5) });
+  });
+  return doc.save();
+}
+
 // Junta vários PDFs (um por parte) num único arquivo de várias páginas — usado na PRÉVIA.
 export async function mergePdfs(lista: Uint8Array[]): Promise<Uint8Array> {
   const out = await PDFDocument.create();
@@ -185,7 +197,8 @@ export async function gerarPdfParte(
   ped: PedidoInfo,
   blocos: Bloco[],
   cores: Record<string, { hex?: string; foto?: Uint8Array }> = {}, // nome(maiúsculo) -> cor visual
-  modo: "producao" | "revisao" = "producao" // "revisao" troca ENVIADO/PASSADORIA por SEPARADO/REVISADO
+  modo: "producao" | "revisao" = "producao", // "revisao" troca ENVIADO/PASSADORIA por SEPARADO/REVISADO
+  semCabecalho = false // 2ª parte em diante no MESMO arquivo: sem repetir o cabeçalho, só o título da parte
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const reg = await doc.embedFont(StandardFonts.Helvetica);
@@ -298,19 +311,20 @@ export async function gerarPdfParte(
     return y + 22;
   }
 
-  // Cabeçalho de CONTINUAÇÃO (páginas 2+): só uma faixa fina identificando a parte.
+  // Páginas 2+ não repetem cabeçalho (pedido do André): o número da página e do pedido vão no rodapé.
   function headerCont(): number {
-    const bh = 34;
-    R(0, 0, A4W, bh, NAVY);
-    T("BIG TRICOT", ix, 22, 13, bld, WHITE);
-    T(`Ordem de Produção · ${parteLabel} (continuação)`, ix + 130, 22, 10, reg, hx("#c7d2e0"));
-    const pw = 16 + bld.widthOfTextAtSize(parteLabel, 9);
-    R(ix + iw - pw, 8, pw, 18, bandaColor);
-    T(parteLabel, ix + iw - pw + 8, 21, 9, bld, bandaTxt);
-    return bh + 24;
+    return 40;
   }
+  // 2ª parte em diante no mesmo arquivo: só o título da parte.
+  function tituloParte(): number {
+    T(`${parteLabel} · Pedido ${ped.numero}`, ix, 48, 13, bld, NAVY);
+    R(ix, 54, iw, 2.5, NAVY);
+    return 70;
+  }
+  // produtos em ordem alfabética (modelo, depois cor)
+  blocos = [...blocos].sort((a, b) => String(a.modelo || "").localeCompare(String(b.modelo || ""), "pt", { sensitivity: "base" }) || String(a.cor || "").localeCompare(String(b.cor || ""), "pt", { sensitivity: "base" }));
 
-  let y = header();
+  let y = semCabecalho ? tituloParte() : header();
   const total = blocos.reduce((a, b) => a + b.total, 0);
 
   for (const b of blocos) {

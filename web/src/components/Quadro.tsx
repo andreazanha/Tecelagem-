@@ -283,11 +283,22 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
   async function mudarGrupo(cards: CardProducao[], body: { status: string; setor?: string; maquina?: string; operador?: string; agente?: string }) {
     const antes = cards.map((c) => ({ pedido_id: c.pedido_id, parte: c.parte, status: c.status, setor: c.setor, operador: c.operador ?? "" }));
     try {
-      const rs = await Promise.all(cards.map((c) => api.atualizarProducao(c.pedido_id, c.parte, body)));
+      // Revisão enviando várias partes do MESMO pedido: uma de cada vez, senão cada uma vê a outra ainda pendente e as duas ficam esperando.
+      let rs: Awaited<ReturnType<typeof api.atualizarProducao>>[] = [];
+      let pendente = ""; // "revisada, falta a outra parte": não interrompe as demais partes desta mesma linha
+      if (cfg.setor === "revisao" && body.setor && cards.length > 1) {
+        for (const c of cards) {
+          try { rs.push(await api.atualizarProducao(c.pedido_id, c.parte, body)); }
+          catch (er) { if (!/Parte marcada como revisada/.test((er as Error).message)) throw er; pendente = (er as Error).message; }
+        }
+        // só avisa se nada seguiu junto (sobrou mesmo uma parte sem revisar)
+        if (pendente && !rs.some((r) => (r as { juntou?: string[] } | undefined)?.juntou?.length)) dialog.alerta(pendente);
+      }
+      else rs = await Promise.all(cards.map((c) => api.atualizarProducao(c.pedido_id, c.parte, body)));
       const falta = rs.map((r) => (r as { aguardando?: string } | undefined)?.aguardando).find(Boolean);
       // Partes que já esperavam revisadas e seguiram junto (o "desfazer" devolve também).
       const juntas = rs.flatMap((r, i) => ((r as { juntou?: string[] } | undefined)?.juntou || []).map((parte) => ({ pedido_id: cards[i].pedido_id, parte })));
-      if (falta) dialog.alerta(`Revisão registrada. O pedido segue para a Expedição quando estiver completo. Falta revisar: ${falta}.`);
+      if (falta && !juntas.length) dialog.alerta(`Revisão registrada. O pedido segue para a Expedição quando estiver completo. Falta revisar: ${falta}.`);
       historico.registrar({
         label: opCodigo(cards[0]) + (cards.length > 1 ? ` +${cards.length - 1}` : ""),
         desfazer: async () => {

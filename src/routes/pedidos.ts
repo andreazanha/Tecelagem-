@@ -35,7 +35,7 @@ import {
   type Catalogo,
 } from "../classificar";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
-import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
+import { gerarPdfParte, gerarPdfCliente, gerarPdfSeparacao, mergePdfs, numerarPaginas, gerarRomaneioTassel, type PedidoInfo, type SepGrupo, type SepLinha } from "../pdf";
 import { marcarPecasDosKits } from "../pecas-kit";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
 import { gerarDocSite } from "./integracao";
@@ -340,14 +340,17 @@ pedidos.post("/previa", async (c) => {
   ];
   for (const job of jobs) await anexarCombinacoes(c.env, job.blocos);
   const partes: Uint8Array[] = [];
+  let modoAnterior = "";
   for (const job of jobs) {
     const codigo = codigoParte(baseNum, TIPOS_PDF[job.tipo]?.suf ?? "");
     const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
     // TECELAGEM junta capa+almofada; REVISÃO mantém separado.
     await marcarPecasDosKits(c.env, blocosFinais);
-    partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+    const modoDoc = (job.modo ?? "producao") + job.banda; // cabeçalho de novo só quando muda o tipo de documento
+    partes.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao", modoDoc === modoAnterior));
+    modoAnterior = modoDoc;
   }
-  const pdf = await mergePdfs(partes);
+  const pdf = await numerarPaginas(await mergePdfs(partes), "Pedido " + baseNum);
   return new Response(pdf, {
     headers: {
       "Content-Type": "application/pdf",
@@ -1678,7 +1681,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
       const codigo = codigoParte(numero, TIPOS_PDF[job.tipo]?.suf ?? "");
       const blocosFinais = job.noMerge ? job.blocos : juntarCapaAlmofadaBlocos(job.blocos);
       await marcarPecasDosKits(c.env, blocosFinais);
-      out.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao"));
+      out.push(await gerarPdfParte(job.label, job.sub, job.banda, { ...info, numero: codigo }, blocosFinais, cores, job.modo ?? "producao", out.length > 0));
     }
     return out;
   };
@@ -1694,7 +1697,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
     partes = await partesDe(itens, baseNum, ped.cliente_nome);
   }
   if (!partes.length) return c.json({ error: "Este pedido não tem produção na tecelagem — é pronta entrega. Use o “Romaneio de separação”." }, 400);
-  const pdf = await mergePdfs(partes);
+  const pdf = await numerarPaginas(await mergePdfs(partes), "Pedido " + baseNum);
   return new Response(pdf, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="producao-${baseNum}.pdf"` } });
 });
 
