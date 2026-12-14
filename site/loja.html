@@ -3103,11 +3103,13 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   var REP_PRAZOS=[], REP_PEDIDO_ID="", REP_PEDIDO_FORMA="", REP_PEDIDO_OBS="", REP_PEDIDO_ENT="";  // formas de pagamento (prazos) + rascunho atual do rep
   var REP_SOVER=false;  // catálogo em modo "só visualização" (rep vê produtos/preços, sem montar pedido)
   // Representante com permissão (ve_exclusivos): junta ao catálogo os produtos exclusivos/private label (sem preço; o preço vem de /precos).
-  var EXCL_OK=false, SO_VER={};
+  var EXCL_OK=false, EXCL_AGUARDA=false, SO_VER={};
+  function fimExclusivos(){ if(!EXCL_AGUARDA) return; EXCL_AGUARDA=false; try{ render(); }catch(e){} }
   function carregarExclusivos(){
-    if(EXCL_OK) return; EXCL_OK=true;
+    if(EXCL_OK) return; EXCL_OK=true; EXCL_AGUARDA=true; try{ render(); }catch(e){}
     fetch("/api/loja/catalogo-exclusivos").then(function(r){return r.json();}).then(function(d){
-      if(!d||!d.ok||!Array.isArray(d.produtos)||!d.produtos.length) return;
+      if(!d||!d.ok||!Array.isArray(d.produtos)||!d.produtos.length){ fimExclusivos(); return; }
+      EXCL_AGUARDA=false;
       // produto já listado com menos códigos é trocado pelo completo que esta pessoa pode ver
       d.produtos.forEach(function(p){ for(var i=0;i<PRODUTOS.length;i++){ if(String(PRODUTOS[i].id)===String(p.id)){ PRODUTOS[i]=p; return; } } PRODUTOS.push(p); });
       (d.so_ver||[]).forEach(function(c){ SO_VER[c]=1; });
@@ -3121,7 +3123,7 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         for(var i2 in (d.categorias_so||{})) so[i2]=d.categorias_so[i2];
       }
       try{ render(); }catch(e){}
-    }).catch(function(){ EXCL_OK=false; });
+    }).catch(function(){ EXCL_OK=false; fimExclusivos(); });
   }
   function aplicarRep(rep, clientes){
     if(!rep) return;

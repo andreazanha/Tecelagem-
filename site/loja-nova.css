@@ -145,3 +145,4 @@ body.nv .nv-info .nv-esg{display:none}
 body.nv .nv-info.nv-fora .montar>*{display:none}
 body.nv .nv-info.nv-fora .montar>.nv-esg{display:block}
 body.nv .nv-info.nv-fora .prazo{display:none}
+.nv-carregando{flex:0 0 auto; align-self:center; font-size:13px; color:var(--muted); white-space:nowrap}
