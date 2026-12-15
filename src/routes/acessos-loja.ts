@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
+import { exigirFuncaoRigida } from "../permissoes";
 
 // DIAGNÓSTICO DE ACESSOS DAS LOJAS (cliente e representante) — SÓ LEITURA, só Master.
 // Passo 1 da padronização "CNPJ + senha": mostra quem tem CNPJ utilizável, quem está sem,
@@ -84,6 +85,11 @@ async function masterOuErro(c: import("hono").Context<{ Bindings: Env }>) {
   if (!u.admin) return { erro: c.json({ error: "so_master", msg: "Só o Master mexe nos acessos das lojas." }, 403) };
   return { u };
 }
+// Senha, bloqueio e envio de acesso de CLIENTE também liberam para quem tem a função "clientes.acessos" (Central do Cliente). Representante e o resto: só Master.
+async function masterOuAcessosCliente(c: import("hono").Context<{ Bindings: Env }>, tipo: unknown) {
+  if (tipo === "cliente") { const g = await exigirFuncaoRigida(c, "clientes.acessos"); return "erro" in g ? { erro: g.erro } : { u: g.u }; }
+  return masterOuErro(c);
+}
 type Tipo = "cliente" | "rep";
 const tipoOk = (t: unknown): t is Tipo => t === "cliente" || t === "rep";
 
@@ -122,7 +128,7 @@ async function derrubarSessoes(env: Env, tipo: Tipo, ref: string) {
 
 // GERAR / REDEFINIR SENHA: cria uma senha aleatória, grava só o hash e devolve a senha UMA vez.
 acessosLoja.post("/gerar-senha", async (c) => {
-  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b0 = await c.req.raw.clone().json<{ tipo?: string }>().catch(() => ({} as { tipo?: string })); const g = await masterOuAcessosCliente(c, b0.tipo); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; id?: string; senha?: string }>().catch(() => ({} as { tipo?: string; id?: string; senha?: string }));
   if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
   // Senha ESCOLHIDA pelo Master (opcional). Sem ela, gera uma aleatória.
@@ -148,7 +154,7 @@ acessosLoja.post("/gerar-senha", async (c) => {
 
 // BLOQUEAR / LIBERAR o acesso à loja (não mexe em ativo/inativo nem em nenhum outro dado).
 acessosLoja.post("/bloquear", async (c) => {
-  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b0 = await c.req.raw.clone().json<{ tipo?: string }>().catch(() => ({} as { tipo?: string })); const g = await masterOuAcessosCliente(c, b0.tipo); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; id?: string; bloquear?: boolean }>().catch(() => ({} as { tipo?: string; id?: string; bloquear?: boolean }));
   if (!tipoOk(b.tipo) || !b.id) return c.json({ error: "dados_invalidos" }, 400);
   const v = b.bloquear ? 1 : 0;
@@ -242,7 +248,7 @@ acessosLoja.post("/whatsapp/responsavel", async (c) => {
 // ENVIAR LOGIN + SENHA pelo WhatsApp da loja (Z-API). Só o Master, a cada clique. A senha vem do front (acabou de ser
 // gerada/escolhida) e é CONFERIDA contra o hash gravado — assim só sai a senha que de fato vale. Nada é guardado.
 acessosLoja.post("/enviar-whatsapp", async (c) => {
-  const g = await masterOuErro(c); if ("erro" in g) return g.erro;
+  const b0 = await c.req.raw.clone().json<{ tipo?: string }>().catch(() => ({} as { tipo?: string })); const g = await masterOuAcessosCliente(c, b0.tipo); if ("erro" in g) return g.erro;
   const b = await c.req.json<{ tipo?: string; id?: string; telefone?: string; senha?: string }>().catch(() => ({} as { tipo?: string; id?: string; telefone?: string; senha?: string }));
   if (!tipoOk(b.tipo) || !b.id || !b.senha) return c.json({ error: "dados_invalidos" }, 400);
   let num = dig(b.telefone);
