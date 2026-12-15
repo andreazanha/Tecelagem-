@@ -587,7 +587,7 @@ export function ClienteFicha() {
             ) : (
               <div className="crm-scroll">
                 <table className="crm">
-                  <thead><tr><th>Pedido</th><th>Data da compra</th><th>Emissão da nota</th><th>Valor</th><th>Forma de pagamento</th><th>Situação</th></tr></thead>
+                  <thead><tr><th>Pedido</th><th>Data da compra</th><th>Emissão da nota</th><th>Valor</th><th>Forma de pagamento</th><th>Situação</th><th>Setor / fase</th></tr></thead>
                   <tbody>
                     {f.compras.map((p) => (
                       <tr key={p.numero}>
@@ -597,6 +597,7 @@ export function ClienteFicha() {
                         <td className="money">{brl(p.valor)}</td>
                         <td>{p.forma || "—"}</td>
                         <td>{p.situacao}</td>
+                        <td>{p.etapa || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

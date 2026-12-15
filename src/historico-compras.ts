@@ -5,6 +5,7 @@
 // (que ainda podem não ter nota). Cada linha traz: nº do pedido, data da compra, data de emissão da nota, valor e forma de pagamento.
 import type { Env } from "./index";
 import { historicoDosClientes } from "./carteira-historico";
+import { resumoProducaoLote, nomeSetor } from "./loja-pedido-central";
 
 export type CompraItem = { produto: string; ref: string; descricao: string; qtd: number; valor_unit: number };
 export type Compra = {
@@ -15,6 +16,7 @@ export type Compra = {
   valor: number;
   forma: string;
   situacao: string;
+  etapa: string;         // pedido em aberto: setor e fase na produção (ex.: "Costura · em andamento"); vazio se já faturado/cancelado ou sem produção
   syntech: boolean;
   itens: CompraItem[];
 };
@@ -31,16 +33,18 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
 
   const linhas: Compra[] = [];
   const porNumero = new Map<number, Compra>();
+  const prodLinhas: { id: string; producao_numero: string | null }[] = [];
+  const idDaLinha = new Map<Compra, string>();
 
   // 1) pedidos da loja (nosso sistema)
   if (doc.length >= 11) {
     const { results } = await env.DB.prepare(
-      `SELECT id, erp_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado,
+      `SELECT id, erp_numero, producao_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado,
               COALESCE(NULLIF(TRIM(loja_forma_desc),''), (SELECT descricao FROM erp_prazos WHERE codigo=pedidos.loja_cod_prazo LIMIT 1), '') AS forma
          FROM pedidos WHERE canal='loja_b2b'${filtro} AND COALESCE(reposicao,0)=0 AND COALESCE(status,'')<>'excluido' AND COALESCE(erp_sync_status,'')<>'rascunho'
           AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')=?
         ORDER BY created_at DESC LIMIT 100`
-    ).bind(doc).all<{ id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string; forma: string }>().catch(() => ({ results: [] as { id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string; forma: string }[] }));
+    ).bind(doc).all<{ id: string; erp_numero: number | null; producao_numero: string | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string; forma: string }>().catch(() => ({ results: [] as { id: string; erp_numero: number | null; producao_numero: string | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string; forma: string }[] }));
     for (const p of results || []) {
       const { results: its } = await env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
         .bind(p.id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
@@ -50,9 +54,9 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
         numero: p.erp_numero ? String(p.erp_numero) : p.id.slice(0, 8).toUpperCase(),
         data_compra: String(p.created_at || p.data_pedido || "").slice(0, 10), data_nf: "",
         pecas: itens.reduce((s, i) => s + i.qtd, 0), valor: Number(p.valor_total) || itens.reduce((s, i) => s + i.qtd * i.valor_unit, 0),
-        forma: String(p.forma || ""), situacao, syntech: !!p.erp_numero, itens,
+        forma: String(p.forma || ""), situacao, etapa: "", syntech: !!p.erp_numero, itens,
       };
-      linhas.push(linha);
+      linhas.push(linha); idDaLinha.set(linha, p.id); if (p.producao_numero && situacao !== "Cancelado") prodLinhas.push({ id: p.id, producao_numero: p.producao_numero });
       if (p.erp_numero) porNumero.set(Number(p.erp_numero), linha);
     }
   }
@@ -74,7 +78,17 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
     const dados = { data_compra: d?.data || String(v.data || "").slice(0, 10), data_nf: nf, pecas: v.pecas, valor: v.valor, situacao: nf ? "Faturado" : "Sem nota ainda", syntech: true, itens };
     const ja = porNumero.get(v.numero);
     if (ja) Object.assign(ja, dados, { data_compra: ja.data_compra || dados.data_compra }); // mantém a forma de pagamento e a data do pedido da loja
-    else linhas.push({ numero: String(v.numero), forma: "", ...dados });
+    else linhas.push({ numero: String(v.numero), forma: "", etapa: "", ...dados });
+  }
+
+  // pedido em aberto: em qual setor e fase da produção ele está (mesma leitura da Central de Pedidos)
+  if (prodLinhas.length) {
+    const prod = await resumoProducaoLote(env, prodLinhas).catch(() => new Map());
+    const TXT: Record<string, string> = { aguardando_inicio: "aguardando início", iniciada: "em andamento", pausada: "pausada" };
+    for (const l of linhas) {
+      const r = prod.get(idDaLinha.get(l) || "");
+      if (r && !l.data_nf && l.situacao !== "Cancelado" && l.situacao !== "Faturado") l.etapa = (r.setor ? nomeSetor(r.setor) + " · " : "") + (TXT[r.estado] || "");
+    }
   }
 
   linhas.sort((a, b) => b.data_compra.localeCompare(a.data_compra) || Number(b.numero) - Number(a.numero));

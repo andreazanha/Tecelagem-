@@ -2374,7 +2374,7 @@ loja.get("/rep-cliente-historico", async (c) => {
   const h = await historicoDosClientes(c.env);
   // FONTE ÚNICA do histórico de compras (a mesma do cadastro do sistema e da conversa do Atendimento): src/historico-compras.ts
   const compras = await comprasDoCliente(c.env, { codigo: cli.codigo_erp, cnpj: cli.cnpj, filtroTeste: semTeste(c, "idem") });
-  const linhas = compras.map((p) => ({ numero: p.numero, data: p.data_compra, data_nf: p.data_nf, pecas: p.pecas, valor: p.valor, situacao: p.situacao, forma: p.forma, syntech: p.syntech, itens: p.itens }));
+  const linhas = compras.map((p) => ({ numero: p.numero, data: p.data_compra, data_nf: p.data_nf, pecas: p.pecas, valor: p.valor, situacao: p.situacao, etapa: p.etapa, forma: p.forma, syntech: p.syntech, itens: p.itens }));
   return c.json({ ok: true, resumo: h.resumo(cli.codigo_erp, cli.cnpj, cli.compra_antiga), pedidos: linhas });
 });
 

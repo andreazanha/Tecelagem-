@@ -2599,7 +2599,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
               {hist && hist.identificado && !hist.compras.length && <div style={{ padding: 16 }}>Nenhuma compra encontrada para este cliente.</div>}
               {hist && hist.compras.length > 0 && (
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                  <thead><tr className="ds-colh">{["Pedido", "Data da compra", "Emissão da nota", "Valor", "Forma de pagamento", "Situação"].map((t, i) => <th key={t} style={{ textAlign: i === 3 ? "right" : "left", padding: "8px 12px", position: "sticky", top: 0, background: "var(--ds-colh)" }}>{t}</th>)}</tr></thead>
+                  <thead><tr className="ds-colh">{["Pedido", "Data da compra", "Emissão da nota", "Valor", "Forma de pagamento", "Situação", "Setor / fase"].map((t, i) => <th key={t} style={{ textAlign: i === 3 ? "right" : "left", padding: "8px 12px", position: "sticky", top: 0, background: "var(--ds-colh)" }}>{t}</th>)}</tr></thead>
                   <tbody>
                     {hist.compras.map((p, i) => (
                       <tr key={p.numero} style={{ background: i % 2 ? "var(--ds-zebra)" : "#fff", borderBottom: "1px solid var(--ds-rowline)" }}>
@@ -2609,6 +2609,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
                         <td style={{ padding: "7px 12px", textAlign: "right" }}>{p.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
                         <td style={{ padding: "7px 12px" }}>{p.forma || "—"}</td>
                         <td style={{ padding: "7px 12px" }}>{p.situacao}</td>
+                        <td style={{ padding: "7px 12px" }}>{p.etapa || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
