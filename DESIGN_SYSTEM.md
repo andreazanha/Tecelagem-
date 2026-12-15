@@ -182,3 +182,7 @@ Folha: `web/src/ds/ds-mobile.css` (carregada DEPOIS de ds.css e styles.css em `m
 - **Chat interno (balão):** pequeno, fixo acima do rodapé de status; sobe quando há barra de ações; **oculto** nas telas de Atendimento/WhatsApp, com a gaveta aberta e com qualquer janela em tela cheia aberta.
 - **Como aplicar numa tela nova:** use só as classes do DS (nada de largura fixa em px nem `min-width` grande sem necessidade); a adaptação sai sozinha. Se a tela tiver CSS próprio (`<style>` dentro do componente), adicione as regras mobile no `ds-mobile.css` (escopo `.app`), nunca na tela. **Antes de dar por pronta: captura em 320, 375, 390, 430, 768 e desktop e conferir `scrollWidth`.**
 - **PWA:** manifest com cor azul-marinho (`theme_color`/`background_color` #17253f), ícones 192/512 e adaptável (maskable), `apple-touch-icon` opaco; `sw.js` só trata notificações (push) e **nunca** guarda arquivos ou `/api/*` em cache.
+
+## Faixa de contexto e cartões de escolha
+- `.ds-quem` (`.ds-quem-l`, `.ds-quem-i`, `.ds-quem-n`): faixa fixa no topo com o registro aberto (número e cliente), para não perder de vista em qual pedido se está.
+- `.ds-escolha` / `.ds-escolha-i`: cartões (ícone SVG + nome + uma linha) para escolher o caminho antes de abrir a tela de trabalho. Ex.: tipo de etiqueta.
