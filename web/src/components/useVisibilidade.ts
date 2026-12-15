@@ -28,14 +28,15 @@ export function useVisibilidade() {
 
   const carregar = useCallback(() => {
     setErro("");
-    api.visibilidadeListar().then((r) => {
+    const lista = api.visibilidadeListar().then((r) => {
       setItens(r.itens || []); setFotosBase(r.fotos_base || ""); setFichas(r.fichas || {}); setGrupoCfg(r.grupo_cfg || []); setDonos(r.donos || []); setCategorias(r.categorias || []); setCatSyntech(r.categorias_syntech || []); setColecoes(r.colecoes || []); setPonte(r.ponte || null);
     }).catch((e) => setErro((e as Error).message || "Não consegui carregar."));
-    api.visibilidadeEfetiva().then((r) => { setEfetiva(r.nova || r.por || {}); setRegraNova(!!r.regra_nova); }).catch(() => setEfetiva({}));
+    const vale = api.visibilidadeEfetiva().then((r) => { setEfetiva(r.nova || r.por || {}); setRegraNova(!!r.regra_nova); }).catch(() => setEfetiva({}));
     api.visibilidadeSituacao().then((r) => { setSituacao(r.linha || {}); setSemEstoque(new Set(r.sem_estoque || [])); }).catch(() => { setSituacao({}); setSemEstoque(new Set()); });
     api.visibilidadeAlvo().then((r) => setEsconde(new Set((r.esconde || []).map((x) => x.alvo + ":" + x.chave)))).catch(() => setEsconde(new Set()));
+    return Promise.all([lista, vale]); // quem acabou de gravar pode esperar a tela se atualizar
   }, []);
-  useEffect(carregar, [carregar]);
+  useEffect(() => { carregar(); }, [carregar]);
 
   async function mudar(x: VisItem, vis: Vis, obs: string) {
     if (vis !== "publico" && x.visibilidade === "publico" && !(await dialog.confirmar({
