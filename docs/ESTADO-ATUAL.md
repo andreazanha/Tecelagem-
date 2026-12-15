@@ -388,3 +388,6 @@ Já no ar recentemente:
 ## Reposição: faixa de ações e "Selecionar todos" (14/12/2026)
 - `.ds-actbar` encosta na borda de baixo no computador (a área da tela tem margem de 24px) e deixa espaço para o botão flutuante de conversa.
 - "Aguardando lançamento": caixa no cabeçalho e botão "Selecionar todos".
+
+## Reposição: dois cliques no lote mostram o que foi bipado (14/12/2026)
+- Em "Aguardando lançamento", dois cliques abrem produto/cor/medida/quantidade e as etiquetas bipadas (código, data, quem). Só leitura (`preparar-entrada` devolve `bipadas` e `medida`).

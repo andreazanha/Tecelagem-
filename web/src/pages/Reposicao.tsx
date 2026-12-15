@@ -23,6 +23,8 @@ type ItemSel = { ref: string; nome: string; sku: string; cor: string; tam: strin
 const keyDe = (ref: string, sku: string, cor: string, tam: string) => `${ref}|${sku}|${cor}|${tam}`;
 type Passo = "selecao" | "conferencia" | "aprovacao";
 
+// o banco grava em UTC; mostra no horário do computador
+const dataHora = (s: string) => { const d = new Date(String(s || "").replace(" ", "T") + "Z"); return Number.isNaN(d.getTime()) ? s : d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", ""); };
 const brData = (s: string | null) => {
   if (!s) return "—";
   const m = s.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -74,6 +76,7 @@ export function Reposicao() {
 
   // Aguardando lançamento (R2): OPs de estoque prontas (reaproveita a lista do "Preparar entrada").
   const [lancOps, setLancOps] = useState<PreparaEntradaOp[]>([]);
+  const [verOp, setVerOp] = useState<PreparaEntradaOp | null>(null);   // dois cliques na linha: o que foi bipado
   const [selLanc, setSelLanc] = useState<Set<string>>(new Set());
   const [carregLanc, setCarregLanc] = useState(false);
   const [lancando, setLancando] = useState(false);
@@ -554,8 +557,8 @@ export function Reposicao() {
               {carregLanc ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
                 : lancOps.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nada aguardando lançamento no momento.</div>
                 : lancOps.map((o, i) => { const marc = selLanc.has(o.id); return (
-                  <div key={o.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "")} style={{ gridTemplateColumns: LANC_COLS }}>
-                    <span className="ds-c">{o.pronta ? <button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleLanc(o.id)} title="selecionar lote" style={{ width: 20, height: 20 }} /> : <span className="ds-muted" style={{ fontSize: 16 }}>·</span>}</span>
+                  <div key={o.id} className={"ds-row ds-dt-row ds-b" + (i % 2 ? " ds-alt" : "") + (marc ? " ds-sel" : "")} style={{ gridTemplateColumns: LANC_COLS, cursor: "pointer", userSelect: "none" }} title="Dois cliques: ver o que foi bipado" onDoubleClick={() => setVerOp(o)}>
+                    <span className="ds-c" onDoubleClick={(e) => e.stopPropagation()}>{o.pronta ? <button type="button" className={"ds-chk" + (marc ? " ds-on" : "")} onClick={() => toggleLanc(o.id)} title="selecionar lote" style={{ width: 20, height: 20 }} /> : <span className="ds-muted" style={{ fontSize: 16 }}>·</span>}</span>
                     <span className="ds-ref" data-t="1">{o.numero || o.pedido_id.slice(0, 6)}</span>
                     <span data-label="Modelo">{escrita(o.modelo)}</span>
                     <span className="ds-r ds-num" data-label="Peças" style={{ fontWeight: 700 }}>{opPecas(o)}</span>
@@ -572,7 +575,7 @@ export function Reposicao() {
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
             )}
-            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10, marginBottom: 14 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque.</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10, marginBottom: 14 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque. Dois cliques numa linha mostram o que foi bipado.</div>
           </>
         )}
 
@@ -638,6 +641,35 @@ export function Reposicao() {
             </div>
             )}
             </>}
+          </div>
+        </Backdrop>
+      )}
+
+      {/* O QUE FOI BIPADO neste lote que ainda aguarda lançamento (só leitura) */}
+      {verOp && (
+        <Backdrop onFechar={() => setVerOp(null)} z={90} pad="18px 14px">
+          <div className="ds-win" onMouseDown={(e) => e.stopPropagation()} style={{ position: "relative", width: "min(760px,96vw)", maxHeight: "92vh" }}>
+            <div className="ds-win-t"><IcoDoc /><span className="ds-tt">{verOp.numero || verOp.pedido_id.slice(0, 6)} — {escrita(verOp.modelo)}</span>
+              <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={() => setVerOp(null)}><IcoClose /></button></span></div>
+            <div className="ds-win-body">
+              <table className="ds-itab">
+                <thead><tr><th>Produto</th><th>Cor</th><th>Tamanho</th><th className="ds-r">Qtd</th></tr></thead>
+                <tbody>{verOp.itens.map((it, k) => (
+                  <tr key={k}><td>{escrita(it.produto)} <span className="ds-muted">{it.ref}</span></td><td>{escrita(it.cor)}</td><td className="ds-num">{it.medida ? escrita(it.medida.replace(/\s*[xX×]\s*/, " × ")) : it.tamanho || "—"}</td><td className="ds-r ds-num" style={{ fontWeight: 700 }}>{it.qtd}</td></tr>))}
+                </tbody>
+              </table>
+              <div style={{ fontWeight: 700, margin: "16px 0 6px" }}>Etiquetas bipadas: {verOp.bipadas?.length || 0}</div>
+              {!verOp.bipadas?.length ? <div className="ds-muted" style={{ padding: "8px 0" }}>Nenhuma etiqueta bipada neste lote (veio da produção ou é anterior à bipagem).</div>
+                : (
+                  <table className="ds-itab">
+                    <thead><tr><th>Etiqueta</th><th>Data e hora</th><th>Quem bipou</th></tr></thead>
+                    <tbody>{verOp.bipadas.map((b) => (
+                      <tr key={b.codigo}><td className="ds-ref">{b.codigo}</td><td className="ds-num">{dataHora(b.em)}</td><td>{escrita(b.por) || "—"}</td></tr>))}
+                    </tbody>
+                  </table>
+                )}
+            </div>
+            <div className="ds-win-foot"><span className="ds-sp" /><button className="ds-btn ds-sm ds-pri" onClick={() => setVerOp(null)}>Fechar</button></div>
           </div>
         </Backdrop>
       )}
