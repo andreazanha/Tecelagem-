@@ -53,7 +53,6 @@ export function CadastrosLoja() {
       <AcessoExistente prazos={prazos} />
 
       {/* Regra geral: formas de pagamento de TODOS os clientes de um representante */}
-      <FormasDoRepresentante prazos={prazos} />
 
       {/* Dar acesso ao REPRESENTANTE (ele entra com e-mail + senha e vê a carteira dele) */}
       <AcessoRepresentante />
@@ -188,56 +187,6 @@ function CardCadastro({ c, prazos, onMudou }: { c: CadastroLoja; prazos: { codig
 
 // Dar acesso à loja a um cliente que já é nosso: busca na lista, CONFERE o cadastro,
 // escolhe região + forma de pagamento, e gera o link (que já libera e o cliente cria a senha).
-function FormasDoRepresentante({ prazos }: { prazos: { codigo: string; descricao: string }[] }) {
-  const [reps, setReps] = useState<Representante[]>([]);
-  const [id, setId] = useState("");
-  const [marcadas, setMarcadas] = useState<string[]>([]);
-  const [msg, setMsg] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { api.listarRepresentantes().then((r) => setReps(r.filter((x) => x.ativo !== 0 && !x.interno))).catch(() => {}); }, []); // interno = por cliente, não entra aqui
-  function escolher(v: string) {
-    setId(v); setMsg("");
-    const r = reps.find((x) => x.id === v);
-    setMarcadas(String(r?.loja_prazos || "").split(",").map((x) => x.trim()).filter(Boolean));
-  }
-  async function salvar() {
-    if (!id) return;
-    setBusy(true); setMsg("");
-    try {
-      const r = await api.representanteSalvarPrazos(id, marcadas);
-      if (r.ok) { setReps((l) => l.map((x) => (x.id === id ? { ...x, loja_prazos: r.prazos.join(",") } : x))); setMsg(marcadas.length ? "Salvo. Os clientes deste representante passam a ver só estas formas (exceto quem tem formas próprias)." : "Regra do representante removida."); }
-      else setMsg(r.error || "Não consegui salvar.");
-    } catch { setMsg("Não consegui salvar."); }
-    setBusy(false);
-  }
-  return (
-    <div className="card pad" style={{ display: "grid", gap: 10, marginTop: 12 }}>
-      <div>
-        <div style={{ fontWeight: 800, fontSize: 14 }}>Formas de pagamento por representante</div>
-        <div className="muted" style={{ fontSize: 12.5, marginTop: 2, maxWidth: 640 }}>Marque as formas e todo cliente que ele atende já passa a ver só elas no catálogo. Se um cliente tiver formas próprias (acima), as dele valem mais. Equipe interna que usa conta de representante não aparece aqui: as formas dos clientes deles são marcadas um a um.</div>
-      </div>
-      <select value={id} onChange={(e) => escolher(e.target.value)} style={{ padding: "7px 9px", borderRadius: 8, border: "1px solid var(--line)", fontSize: 13, maxWidth: 320 }}>
-        <option value="">Escolha o representante…</option>
-        {reps.map((r) => <option key={r.id} value={r.id}>{r.nome}{r.loja_prazos ? " ✓" : ""}</option>)}
-      </select>
-      {id && (
-        <>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
-            {prazos.map((p) => (
-              <label key={p.codigo} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
-                <input type="checkbox" checked={marcadas.includes(p.codigo)} onChange={(e) => setMarcadas((m) => (e.target.checked ? [...m, p.codigo] : m.filter((x) => x !== p.codigo)))} />
-                {p.descricao}
-              </label>
-            ))}
-          </div>
-          <div><button className="btn btn-primary" disabled={busy} onClick={salvar}>{busy ? "Salvando…" : "Salvar formas do representante"}</button></div>
-        </>
-      )}
-      {msg && <div style={{ fontSize: 12.5, color: "#166534" }}>{msg}</div>}
-    </div>
-  );
-}
-
 function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: string }[] }) {
   const [busca, setBusca] = useState("");
   const [matches, setMatches] = useState<ClienteCrm[]>([]);
