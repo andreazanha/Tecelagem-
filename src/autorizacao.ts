@@ -70,17 +70,18 @@ async function escondidosPorAlvo(env: Env, quem: Pessoa): Promise<Set<string>> {
 }
 export async function codigosEscondidos(env: Env, v: boolean | Visao | Pessoa, comprarPara?: string): Promise<Set<string>> {
   const quem = pessoaDe(v);
-  const base = await codigosEscondidosBase(env, quem, comprarPara);
-  const extra = await escondidosPorAlvo(env, quem);
-  const futuros = await refsFuturos(env); // futuro lançamento: fora de todos os catálogos comerciais até a publicação autorizada
+  // As três leituras são independentes: vão ao banco juntas (antes uma de cada vez, e o catálogo esperava cada viagem).
+  // futuros = futuro lançamento: fora de todos os catálogos comerciais até a publicação autorizada.
+  const [base, extra, futuros] = await Promise.all([codigosEscondidosBase(env, quem, comprarPara), escondidosPorAlvo(env, quem), refsFuturos(env)]);
   return extra.size || futuros.length ? new Set([...base, ...extra, ...futuros]) : base;
 }
 async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: string): Promise<Set<string>> {
   const escondidos = await escondidosDaVisao(env, quem.visao, comprarPara !== undefined);
   if (!escondidos.size || (!quem.repId && !quem.clienteId && comprarPara === undefined)) return escondidos;
-  const libs = liberacoesDe(await liberacoesValidas(env), quem, comprarPara);
+  const [libsBrutas, donoLiga] = await Promise.all([liberacoesValidas(env), quem.visao === "publico" && quem.clienteId ? regraNovaLigada(env) : Promise.resolve(false)]);
+  const libs = liberacoesDe(libsBrutas, quem, comprarPara);
   // cliente autorizado a um exclusivo passa a ver o PRÓPRIO produto (regra nova)
-  const donoDe = quem.visao === "publico" && quem.clienteId && (await regraNovaLigada(env))
+  const donoDe = donoLiga
     ? new Set(((await env.DB.prepare("SELECT modelo FROM catalogo_restricao_cliente WHERE cliente_id=?").bind(quem.clienteId).all<{ modelo: string }>().catch(() => ({ results: [] as { modelo: string }[] }))).results || []).map((r) => String(r.modelo)))
     : new Set<string>();
   if (!libs.length && !donoDe.size) return escondidos;

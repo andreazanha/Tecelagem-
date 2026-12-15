@@ -2972,18 +2972,22 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   _resumo: { produtos: number; cores: number; tamanhos: number };
 }> {
   const cfg = async (k: string) => ((await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
-  const fotosBase = ((await cfg("erp_fotos_base")) || "https://bigtricot.syntechsistemas.com").replace(/\/+$/, "");
-  const markupNorte = Number(await cfg("catalogo_markup_norte_pct")) || 10;
+  // As leituras de configuração são independentes: vão ao banco ao mesmo tempo (antes eram uma de cada vez).
+  const [cfgFotos, cfgMarkup, cfgDescEl, cfgDescModelo, cfgPreco] = await Promise.all([
+    cfg("erp_fotos_base"), cfg("catalogo_markup_norte_pct"), cfg("desc_el_pct"), cfg("desc_el_modelo"), cfg("catalogo_preco"),
+  ]);
+  const fotosBase = (cfgFotos || "https://bigtricot.syntechsistemas.com").replace(/\/+$/, "");
+  const markupNorte = Number(cfgMarkup) || 10;
   // DESCONTO MANUAL da Edição Limitada (%), escolhido na tela (chave desc_el_pct). Aplica-se a TODOS
   // os produtos EL (além de qualquer promoção do Syntech — vale o MAIOR). 0 = sem desconto manual.
-  const descElManual = Math.max(0, Math.min(90, Math.round(Number(await cfg("desc_el_pct")) || 0)));
+  const descElManual = Math.max(0, Math.min(90, Math.round(Number(cfgDescEl) || 0)));
   // DESCONTO POR MODELO (Gestão de Catálogos › Edição Limitada): { REF_MAIÚSCULA: % }. Se o modelo tem valor (inclusive 0 = sem
   // desconto), ele vale NO LUGAR do geral e do Syntech; sem valor, segue a regra de sempre.
   let descElModelo: Record<string, number> = {};
-  try { const o = JSON.parse((await cfg("desc_el_modelo")) || "{}"); if (o && typeof o === "object") descElModelo = o as Record<string, number>; } catch { /* sem descontos por modelo */ }
+  try { const o = JSON.parse(cfgDescModelo || "{}"); if (o && typeof o === "object") descElModelo = o as Record<string, number>; } catch { /* sem descontos por modelo */ }
   // Qual preço o catálogo mostra: "atacado" (lojista, padrão) ou "varejo" (consumidor).
   // Os dois vêm por tamanho do ERP (TAMANHO_PROD.PRECO_VENDA / PRECO_VENDA_LJ).
-  const campoPreco = (await cfg("catalogo_preco")) === "varejo" ? "varejo" : "atacado";
+  const campoPreco = cfgPreco === "varejo" ? "varejo" : "atacado";
 
   // Produtos com código começando em "KT" são PEÇAS/COMPONENTES de kit — não entram
   // no catálogo (o kit "pai" aparece inteiro, com a composição no próprio nome).

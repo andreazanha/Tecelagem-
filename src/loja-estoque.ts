@@ -55,8 +55,12 @@ export type KitsLancados = { chave: (kitRef: string) => string | null; livre: (k
 
 export async function kitsLancados(env: Env, ignorarPedido = ""): Promise<KitsLancados> {
   const semLimite: KitsLancados = { chave: () => null, livre: () => Infinity };
-  const rec = (await env.DB.prepare("SELECT kit_ref, componente_ref FROM erp_kit_receita").all<{ kit_ref: string; componente_ref: string }>()).results || [];
-  const cfg = await env.DB.prepare("SELECT valor FROM config WHERE chave='kits_contar_desde'").first<{ valor: string | null }>().catch(() => null);
+  // Receita e configuração são independentes: vão ao banco juntas.
+  const [recRes, cfg] = await Promise.all([
+    env.DB.prepare("SELECT kit_ref, componente_ref FROM erp_kit_receita").all<{ kit_ref: string; componente_ref: string }>(),
+    env.DB.prepare("SELECT valor FROM config WHERE chave='kits_contar_desde'").first<{ valor: string | null }>().catch(() => null),
+  ]);
+  const rec = recRes.results || [];
   const desde = String(cfg?.valor || "").trim() || KITS_CONTAR_DESDE;
   const lotes = (await env.DB.prepare("SELECT itens_json FROM reposicao_lancamentos WHERE status='entrada_confirmada' AND criado_em >= ?").bind(desde).all<{ itens_json: string | null }>().catch(() => ({ results: [] as { itens_json: string | null }[] }))).results || [];
   if (!rec.length || !lotes.length) return semLimite; // nada lançado ainda: não zera o catálogo
