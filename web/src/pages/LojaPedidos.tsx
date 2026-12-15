@@ -6,6 +6,7 @@ import ClienteNome from "../components/ClienteNome";
 import { useNavigate } from "react-router-dom";
 import { api, type LojaPedido, type ErpPendente, type CapCentral } from "../api";
 import PedirValor from "../components/PedirValor";
+import TrocarPagamento from "../components/TrocarPagamento";
 import { JanelaPedido, JanelaProduzirExplodir, JanelaEstoqueSyntech } from "./PedidosErp";
 import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
@@ -99,6 +100,7 @@ export function LojaPedidos() {
   const [tick, setTick] = useState(0);
   const [cap, setCap] = useState<CapCentral | null>(null);
   const [abaIni, setAbaIni] = useState<"resumo" | "lembretes">("resumo");
+  const [trocaPg, setTrocaPg] = useState(false);
   const [pedir, setPedir] = useState<{ titulo: string; rotulo: string; tipo: "date" | "text"; obrigatorio?: boolean; textoOk: string; perigo?: boolean; inicial?: string; ok: (v: string) => Promise<void> } | null>(null);
   const navigate = useNavigate();
   const [trocando, setTrocando] = useState<LojaPedido | null>(null);
@@ -201,6 +203,11 @@ export function LojaPedidos() {
       onClick: () => setPedir({ titulo: "Alterar previsão de entrega", rotulo: "Nova data de entrega", tipo: "date", obrigatorio: true, textoOk: "Salvar data", inicial: String(p.data_entrega || "").slice(0, 10), ok: async (v) => { await api.lojaPrevisao(p.id, v); carregar(); } }) },
     { id: "cond", label: "Informar condição de pagamento", grupo: "op", ativo: !!cap?.aprovar && !String(p.loja_forma_desc || "").trim() && sync !== "cancelado" && sync !== "faturado", motivo: cap?.aprovar ? "O pedido já tem a condição de pagamento." : semPerm,
       onClick: () => setPedir({ titulo: "Condição de pagamento", rotulo: "Ex.: 30-60-90, à vista, boleto 28 dias", tipo: "text", obrigatorio: true, textoOk: "Salvar", inicial: "", ok: async (v) => { await api.lojaCondicao(p.id, v); carregar(); } }) },
+    // Troca da forma de pagamento: só ANTES de ir ao Syntech, e só com a senha de uso único que o gestor gera.
+    { id: "senhapg", label: "Gerar senha para trocar pagamento", grupo: "op", ativo: !!cap?.autorizar && !p.erp_numero && !["enviado", "faturado", "cancelado"].includes(sync), motivo: cap?.autorizar ? "Depois que o pedido vai ao Syntech, a troca é feita lá pela Big." : semPerm,
+      onClick: async () => { try { const r = await api.lojaSenhaTroca(p.id); dialog.avisar("Senha de uso único: " + r.codigo, "Passe esta senha para quem vai trocar a forma de pagamento. Ela vale para UMA troca neste pedido e deixa de valer assim que for usada. Anote agora: ela não aparece de novo."); } catch (e) { dialog.erro("Senha de autorização", (e as Error).message || "Não consegui gerar a senha."); } } },
+    { id: "pgto", label: "Trocar forma de pagamento (com senha)", grupo: "op", ativo: (!!cap?.aprovar || !!cap?.autorizar) && !p.erp_numero && !["enviado", "faturado", "cancelado"].includes(sync), motivo: "Depois que o pedido vai ao Syntech, a troca é feita lá pela Big.",
+      onClick: () => setTrocaPg(true) },
     { id: "reenv", label: "Reenviar ao Syntech", grupo: "op", ativo: !!cap?.reenviar && ((sync === "erro" && !p.producao_numero) || sync === "enviado") && !agindo, motivo: cap?.reenviar ? "Só aparece para pedido com erro de envio ou já enviado." : semPerm,
       onClick: () => sync === "erro" ? agir(() => api.lojaReenviar(p.id)) : confirmar("Reenviar ao Syntech?", "Use só se você conferiu que o pedido NÃO está no Syntech. Ele entra de novo com outro número; se já estiver lá, vai duplicar.", "Reenviar", () => api.lojaReenviar(p.id, true), true) },
     ...(admin && p.producao_numero && sync === "erro" ? [{ id: "agora", label: "Tentar enviar de novo", grupo: "op" as const, ativo: !agindo, onClick: () => agir(() => api.lojaLiberar(p.id)) }] : []),
@@ -306,6 +313,7 @@ export function LojaPedidos() {
       </div>
 
       {p ? <JanelaPedidoCentral key={p.id} pedido={p} codigo={codigoDe(p)} rotulo={situacaoDe(p).txt} syntech={noSyntech(p)} tick={tick} acoes={acoes} abaInicial={abaIni} onPdf={(t) => abrirPdf(p, t)} onFechar={() => setVer(null)} /> : null}
+      {trocaPg && p ? <TrocarPagamento pedidoId={p.id} atual={String(p.loja_forma_desc || "")} onOk={() => { setTrocaPg(false); carregar(); dialog.sucesso("Forma de pagamento", "Forma de pagamento trocada. A senha foi usada e não vale mais."); }} onFechar={() => setTrocaPg(false)} /> : null}
       {pedir ? <PedirValor {...pedir} onOk={async (v) => { try { await pedir.ok(v); setPedir(null); } catch (e) { dialog.erro(pedir.titulo, (e as Error).message || "Não consegui concluir."); } }} onFechar={() => setPedir(null)} /> : null}
       {produzir ? <JanelaPedido p={produzir} onFechar={() => { setProduzir(null); carregar(); }} onConcluido={(msg) => { setProduzir(null); carregar(); if (msg) dialog.sucesso("Produção", msg); }} toast={(m) => dialog.avisar("Produção", m)} /> : null}
       {explodir ? <JanelaProduzirExplodir pedidos={explodir} onFechar={() => { setExplodir(null); setMarcados([]); carregar(); }} onMudou={(_ids, msg) => { carregar(); if (msg) dialog.sucesso("Explosão", msg); }} /> : null}

@@ -104,6 +104,7 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
       { key: "central.reenviar", label: "Central de Pedidos: reenviar ao Syntech", desc: "tentar de novo / reenviar o pedido ao Syntech" },
       { key: "central.alterar_rep", label: "Central de Pedidos: mudar o representante", desc: "troca o representante do pedido" },
       { key: "central.previsao", label: "Central de Pedidos: alterar a previsão de entrega", desc: "muda a data de entrega do pedido" },
+      { key: "central.autorizar", label: "Central de Pedidos: gerar senha de autorização", desc: "gera a senha de uso único que libera uma troca crítica (ex.: forma de pagamento)" },
       { key: "compras.ordem", label: "Criar ordem de compra de insumos", desc: "ver as compras sugeridas e criar a ordem (entra como 'aguardando aprovação')" },
       { key: "compras.aprovar", label: "Aprovar ordem de compra", desc: "o gestor edita, aprova e aí a ordem é enviada pro fornecedor no WhatsApp" },
     ],

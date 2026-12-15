@@ -18,6 +18,8 @@ import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } f
 import { resumoProducaoLote, detalheCompleto, nomeSetor } from "../loja-pedido-central";
 import { capacidades } from "../central-perm";
 import { registrar } from "../pedido-historico";
+import { hashSenha, conferirSenha } from "../senha-hash";
+import { equipamentoDe, origemDe, travado, anotarTentativa, MSG_TRAVADO } from "../acesso";
 import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao, liberarNaExpedicao } from "../loja-producao";
 import { proximoCodigoPai } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
@@ -5031,6 +5033,58 @@ integracao.post("/loja-pedidos/:id/condicao", async (c) => {
   if (ped.sync === "cancelado" || ped.sync === "faturado") return c.json({ error: "situacao", msg: "Nessa situação não dá para informar a condição." }, 409);
   await c.env.DB.prepare("UPDATE pedidos SET loja_forma_desc=? WHERE id=? AND canal='loja_b2b'").bind(texto, id).run();
   await registrar(c.env, id, "condicao", "Condição de pagamento informada", k.u.nome, "—", texto);
+  return c.json({ ok: true });
+});
+// SENHA TEMPORÁRIA (uso único) para TROCAR a forma de pagamento de um pedido da loja que AINDA NÃO foi ao Syntech.
+// 1) quem tem a função "gerar senha de autorização" (gestor/quem o Master marcar) gera a senha; 2) quem faz a troca (PCP) digita;
+// 3) a senha deixa de valer NA HORA em que é usada. Os juros da forma quem soma é o Syntech (tabela PRAZO) — aqui só muda a forma.
+// Depois que o pedido está no Syntech, a troca é da Big lá dentro (nunca alteramos o Syntech).
+async function foraDoSyntech(env: Env, id: string): Promise<{ ok: true; forma: string } | { ok: false; status: 404 | 409; msg: string }> {
+  const ped = await env.DB.prepare("SELECT COALESCE(erp_sync_status,'') AS sync, erp_numero, COALESCE(loja_forma_desc,'') AS forma, COALESCE(loja_cod_prazo,'') AS cod FROM pedidos WHERE id=? AND canal='loja_b2b'").bind(id).first<{ sync: string; erp_numero: number | null; forma: string; cod: string }>().catch(() => null);
+  if (!ped) return { ok: false, status: 404, msg: "Pedido não encontrado." };
+  if (ped.erp_numero || ["enviado", "faturado", "cancelado"].includes(ped.sync)) return { ok: false, status: 409, msg: "Esse pedido já está no Syntech (ou encerrado). A troca da forma de pagamento precisa ser feita lá pela Big." };
+  return { ok: true, forma: ped.forma || ped.cod };
+}
+integracao.post("/loja-pedidos/:id/senha-troca-pagamento", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.autorizar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para gerar a senha de autorização." }, 403);
+  const id = c.req.param("id");
+  const st = await foraDoSyntech(c.env, id);
+  if (!st.ok) return c.json({ error: "situacao", msg: st.msg }, st.status);
+  const codigo = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM pedido_senha_temp WHERE pedido_id=? AND acao='forma_pagamento' AND usada_em IS NULL").bind(id),
+    c.env.DB.prepare("INSERT INTO pedido_senha_temp (pedido_id, acao, senha_hash, gerada_por) VALUES (?, 'forma_pagamento', ?, ?)").bind(id, await hashSenha(codigo), k.u.nome),
+  ]);
+  await registrar(c.env, id, "senha_temporaria", "Senha temporária de uso único gerada para trocar a forma de pagamento", k.u.nome, "—", "—");
+  return c.json({ ok: true, codigo });
+});
+integracao.post("/loja-pedidos/:id/forma-pagamento", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.aprovar && !k.cap.autorizar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para trocar a forma de pagamento." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ cod_prazo?: string; senha?: string }>().catch(() => ({} as { cod_prazo?: string; senha?: string }));
+  const cod = String(b.cod_prazo || "").trim(), senha = String(b.senha || "").trim();
+  if (!cod) return c.json({ error: "prazo", msg: "Escolha a nova forma de pagamento." }, 400);
+  if (!/^[0-9]{6}$/.test(senha)) return c.json({ error: "senha", msg: "Digite a senha de 6 números." }, 400);
+  const st = await foraDoSyntech(c.env, id);
+  if (!st.ok) return c.json({ error: "situacao", msg: st.msg }, st.status);
+  const prazo = await c.env.DB.prepare("SELECT codigo, COALESCE(descricao,'') AS descricao FROM erp_prazos WHERE codigo=?").bind(cod).first<{ codigo: string; descricao: string }>().catch(() => null);
+  if (!prazo) return c.json({ error: "prazo", msg: "Forma de pagamento não encontrada." }, 400);
+  const origem = origemDe(c, await equipamentoDe(c.env, c)), chave = "ptemp:" + id;
+  if (await travado(c.env, chave, origem)) return c.json({ error: "travado", msg: MSG_TRAVADO }, 429);
+  const row = await c.env.DB.prepare("SELECT id, senha_hash, COALESCE(gerada_por,'') AS gerada_por FROM pedido_senha_temp WHERE pedido_id=? AND acao='forma_pagamento' AND usada_em IS NULL ORDER BY id DESC LIMIT 1").bind(id).first<{ id: number; senha_hash: string; gerada_por: string }>().catch(() => null);
+  const certa = !!row && (await conferirSenha(senha, row.senha_hash));
+  await anotarTentativa(c.env, chave, origem, certa, "senha_temp");
+  if (!certa || !row) return c.json({ error: "senha_invalida", msg: "Senha inválida ou já usada. Peça uma nova ao gestor." }, 401);
+  // gasta a senha ANTES de trocar: dois cliques ao mesmo tempo não usam a mesma senha duas vezes
+  const gasta = await c.env.DB.prepare("UPDATE pedido_senha_temp SET usada_em=datetime('now'), usada_por=? WHERE id=? AND usada_em IS NULL").bind(k.u.nome, row.id).run();
+  if (!gasta.meta.changes) return c.json({ error: "senha_invalida", msg: "Senha inválida ou já usada. Peça uma nova ao gestor." }, 401);
+  const nova = prazo.descricao.trim() || prazo.codigo;
+  await c.env.DB.prepare("UPDATE pedidos SET loja_cod_prazo=?, loja_forma_desc=? WHERE id=? AND canal='loja_b2b'").bind(prazo.codigo, nova.slice(0, 80), id).run();
+  await registrar(c.env, id, "forma_pagamento", "Forma de pagamento trocada com senha temporária (gerada por " + (row.gerada_por || "—") + ")", k.u.nome, st.forma || "—", nova);
   return c.json({ ok: true });
 });
 // LEMBRETES do pedido (nunca bloqueiam nada). Quem tem a função "gerenciar lembretes" cria, edita, conclui, reabre e cancela.

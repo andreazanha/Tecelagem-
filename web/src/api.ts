@@ -953,7 +953,7 @@ export interface LojaPedido {
   ajuste_motivo?: string | null; ajuste_pecas_antes?: number | null; ajuste_total_antes?: number | null;
   prod_estado?: "" | "aguardando_inicio" | "iniciada" | "pausada"; prod_setor?: string; lemb_pend?: number; lemb_atras?: number; cancelado_em?: string | null;
 }
-export interface CapCentral { valores: boolean; financeiro: boolean; historico: boolean; lembretes: boolean; imprimir: boolean; cancelar: boolean; reenviar: boolean; alterar_rep: boolean; previsao: boolean; aprovar: boolean }
+export interface CapCentral { valores: boolean; financeiro: boolean; historico: boolean; lembretes: boolean; imprimir: boolean; cancelar: boolean; reenviar: boolean; alterar_rep: boolean; previsao: boolean; aprovar: boolean; autorizar: boolean }
 export interface LembretePedido { id: string; titulo: string; descricao: string | null; vence_em: string; responsavel: string | null; prioridade: string; criado_por: string | null; criado_em: string; situacao: string; concluido_em: string | null; concluido_por: string | null; atrasado: number }
 export interface LojaPedidoCompleto {
   pedido: Record<string, unknown>; cliente: Record<string, unknown> | null;
@@ -1771,6 +1771,8 @@ export const api = {
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
   lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[]; cap: CapCentral | null }>(r)),
+  lojaSenhaTroca: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/senha-troca-pagamento`, {}).then((r) => j<{ ok: boolean; codigo: string }>(r)),
+  lojaTrocarPagamento: (id: string, cod_prazo: string, senha: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/forma-pagamento`, { cod_prazo, senha }).then((r) => j<{ ok: boolean }>(r)),
   lojaCondicao: (id: string, texto: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/condicao`, { texto }).then((r) => j<{ ok: boolean }>(r)),
   lojaPrevisao: (id: string, data: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/previsao`, { data }).then((r) => j<{ ok: boolean }>(r)),
   lojaLembreteNovo: (id: string, b: { titulo: string; descricao?: string; vence_em: string; responsavel?: string; prioridade?: string }) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/lembretes`, b).then((r) => j<{ ok: boolean }>(r)),
