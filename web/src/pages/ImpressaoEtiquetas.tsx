@@ -210,7 +210,9 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
 }
 
 // Etiqueta de composição: a FILEIRA do rolo = N etiquetas lado a lado (N = colunas do modelo), com vão fixo. Mesma conta na prévia e na impressão.
-const GAP_COMP = 2;
+const GAP_COMP = 1;   // rolo da Big: 33 mm de uma etiqueta à outra (papel COMPOSICAO 33X76 = 3 × 33 mm)
+// Impressora puxa para a esquerda: desloca a fileira para a direita SÓ na impressão. Ajustável por computador.
+const AJUSTE_COMP = "bt_comp_ajuste_mm", AJUSTE_PADRAO = 3;
 type ItComp = { e: Etq; doc: EtqDoc; mid: string };
 const colunasDe = (d: EtqDoc) => Math.max(1, Math.min(3, d.colunas || 1));
 function fileirasDe(lista: ItComp[]) {
@@ -274,6 +276,8 @@ export function ImpressaoEtiquetas() {
   const [limiarSel, setLimiarSel] = useState<number | null>(null);
   const [modeloAuto, setModeloAuto] = useState(true); // escolha AUTOMÁTICA do modelo pelo cliente e produto
   const [dpiImp, setDpiImp] = useState<number | null>(null); // resolução da impressora (vazio = a do modelo)
+  const [ajusteComp, setAjusteComp] = useState(() => { const v = localStorage.getItem(AJUSTE_COMP); return v === null || Number.isNaN(Number(v)) ? AJUSTE_PADRAO : Number(v); });
+  const mudarAjuste = (v: number) => { const n = Math.max(-10, Math.min(10, v || 0)); setAjusteComp(n); localStorage.setItem(AJUSTE_COMP, String(n)); };
   const [copias, setCopias] = useState(1); const [lote, setLote] = useState(0);
   const [receitas, setReceitas] = useState<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>({});
   const [cadMed, setCadMed] = useState<CadastroMedidas>({}); // medidas do cadastro do Syntech (só entra quando o pedido não traz a medida)
@@ -713,8 +717,9 @@ export function ImpressaoEtiquetas() {
       for (const f of fileirasDe(chunk)) {
         const { pw, ph } = dimsDoc(f.doc); const nc = colunasDe(f.doc), pageW = nc * pw + (nc - 1) * GAP_COMP;
         let linha = "";
-        f.es.forEach((x, cI) => { linha += '<div style="position:absolute;top:0;left:' + cI * (pw + GAP_COMP) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>"; });
-        body += '<div class="pg" style="width:' + pageW + "mm;height:" + ph + 'mm">' + linha + "</div>";
+        f.es.forEach((x, cI) => { linha += '<div style="position:absolute;top:0;left:' + (ajusteComp + cI * (pw + GAP_COMP)) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>"; });
+        // a folha tem a largura do rolo (colunas × passo), mesmo com o ajuste
+        body += '<div class="pg" style="width:' + nc * (pw + GAP_COMP) + "mm;height:" + ph + 'mm">' + linha + "</div>";
       }
       return '<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas de composição</title><style>' + css + "*{box-sizing:border-box} body{margin:0} .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}" + CSS_DOC + "</style></head><body>" + body + "</body></html>";
     };
@@ -939,6 +944,7 @@ export function ImpressaoEtiquetas() {
                         <div className="ds-field"><label>Cópias de cada</label><input type="number" min={1} max={99} value={copias} onChange={(e) => setCopias(Math.max(1, Math.min(99, Math.trunc(Number(e.target.value)) || 1)))} /></div>
                       </div>
                       <div className="ds-field"><label>Imprimir em lotes de (0 = tudo de uma vez)</label><input type="number" min={0} value={lote} onChange={(e) => setLote(Math.max(0, Math.trunc(Number(e.target.value)) || 0))} /></div>
+                      <div className="ds-field" title="Se a impressão sair fora do centro: aumente para ir à direita, diminua para ir à esquerda. Fica salvo neste computador."><label>Ajuste para a direita (mm)</label><input type="number" min={-10} max={10} step={0.5} value={ajusteComp} onChange={(e) => mudarAjuste(Number(e.target.value))} /></div>
                       <div className="et-info">{(docInfo || docAtivo).w} × {(docInfo || docAtivo).l} mm{(docInfo || docAtivo).dobra.on ? ", dobrada" : ""}, {colunasDe(docInfo || docAtivo)} coluna{colunasDe(docInfo || docAtivo) > 1 ? "s" : ""}, {dpiEf} dpi</div>
                       <div className="ds-field"><label>Marca</label>
                         <select value={marcaSel} onChange={(e) => { setMarcaSel(e.target.value); setLimiarSel(null); }}>{marcas.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select>
