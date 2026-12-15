@@ -3576,24 +3576,6 @@ function aplicar(texto) {
     }
     return h+'</div>';
   }
-  // Equipe (admin com conta de representante): marca as formas de pagamento do cliente ANTES de enviar o catálogo.
-  function wzFormas(){
-    var box=document.getElementById("wzFormas"), cli=wzCli(); if(!box||!cli||WZ.step!==3) return;
-    var id=cli.id;
-    function desenhar(d){
-      var marc={}; (d.marcados||[]).forEach(function(c){ marc[String(c).trim()]=1; });
-      var info=d.da_carteira?'Este cliente usa as formas liberadas para a carteira do representante. Marque aqui para definir só para ele.':((d.marcados||[]).length?'Formas que o cliente vai ver no catálogo:':'Nenhuma forma marcada: o cliente não verá lista de pagamento. Marque as que ele pode usar.');
-      box.innerHTML='<div class="rr-info" style="background:#fff;border:1px solid #DCE3EC"><b>Formas de pagamento deste cliente</b><div style="margin:4px 0 8px;font-size:13px;color:#475569">'+info+'</div>'+
-        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px">'+(d.prazos||[]).map(function(p){ return '<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:#0f172a"><input type="checkbox" class="wzFp" value="'+esc(p.codigo)+'"'+(marc[String(p.codigo).trim()]?' checked':'')+'> <span>'+esc(p.descricao||p.codigo)+'</span></label>'; }).join("")+'</div>'+
-        '<div style="margin-top:8px"><button type="button" class="rp-btn" id="wzFSalvar">Salvar formas de pagamento</button> <span id="wzFMsg" style="font-size:13px;color:#15803d"></span></div></div>';
-      document.getElementById("wzFSalvar").addEventListener("click",function(){
-        var sel=[].slice.call(box.querySelectorAll(".wzFp:checked")).map(function(i){ return i.value; });
-        jpost("/api/loja/rep-cliente-formas",{id:id,prazos:sel}).then(function(res){ var m=document.getElementById("wzFMsg"); if(!m) return; if(res.ok&&res.j.ok){ WZ.formas={id:id,d:{prazos:d.prazos,marcados:res.j.prazos,da_carteira:false}}; m.style.color="#15803d"; m.textContent=sel.length?"Salvo.":"Salvo: sem formas marcadas."; } else { m.style.color="#b91c1c"; m.textContent="Não consegui salvar. Tente de novo."; } });
-      });
-    }
-    if(WZ.formas&&WZ.formas.id===id){ desenhar(WZ.formas.d); return; }
-    jget("/api/loja/rep-cliente-formas?id="+encodeURIComponent(id)).then(function(res){ if(!WZ||WZ.step!==3||wzCli()!==cli) return; if(res.ok&&res.j.ok){ WZ.formas={id:id,d:res.j}; desenhar(res.j); } else box.innerHTML=""; }).catch(function(){});
-  }
   function wzRender(){
     var root=document.getElementById("repCompart"); if(!root||!WZ) return;
     var box=document.getElementById("wzRoot"); if(!box) return;
@@ -3623,7 +3605,6 @@ function aplicar(texto) {
           '<div><span class="wz-rk">Situação de acesso</span><span class="wz-rv">'+sitTxt+'</span></div>'+
           (window.__CAT_INTERNO__&&link?'<div><span class="wz-rk">Enviado em nome de</span><span class="wz-rv">'+esc(REP_LINKS.em_nome||"Big Tricot")+'</span></div>':'')+
         '</div>'+
-        (WZ.modo==="pedido"&&cli?'<div id="wzFormas"></div>':'')+
         (needLib?'<div class="rr-aviso"><b>Esse cliente ainda não tem senha.</b> Para enviar o acesso, gere a senha provisória. Ela aparece só uma vez e o cliente cria a própria senha no primeiro acesso.<div style="margin-top:8px"><button type="button" class="rp-btn pri" id="wzLiberar">Liberar acesso (gerar senha provisória)</button></div></div>':'')+
         (WZ.senha?'<div class="rr-info"><b>Acesso liberado.</b> A senha provisória está na mensagem abaixo e <b>não aparece de novo</b>. Envie agora.</div>':'')+
         '<div class="wz-lbl">Mensagem para o WhatsApp (você pode editar)</div>'+
@@ -3636,7 +3617,6 @@ function aplicar(texto) {
     else if(WZ.step===2) rodape='<button type="button" class="rp-btn" id="wzVoltar">← Voltar</button><span class="wz-div"></span><span id="wzSelInfo" class="wz-selinfo"></span><span class="wz-sp"></span><button type="button" class="rp-btn pri" id="wzCont">Continuar →</button>';
     else rodape='<button type="button" class="rp-btn" id="wzVoltar">Voltar</button><span class="wz-sp"></span><button type="button" class="rp-btn" id="wzCopiar">Copiar link</button><button type="button" class="rp-btn" id="wzAbrir">Abrir catálogo</button><button type="button" class="rp-btn pri" id="wzEnviar"'+((!wzLink()||(WZ.modo==="pedido"&&wzCli()&&!wzCli().tem_senha))?' disabled':'')+'>Enviar pelo WhatsApp</button>';
     box.innerHTML='<div class="wz-win'+(WZ.step===2?' wz-s2':'')+'"><div class="wz-h">Compartilhar catálogo</div>'+wzStepper()+'<div class="wz-b">'+corpo+'<div id="wzMsgErr" class="rp-msg">'+esc(WZ.erro||"")+'</div></div><div class="wz-f">'+rodape+'</div></div>';
-    wzFormas();
     wzLigar();
     if(WZ.step===2) wzTabela();
   }
@@ -3760,10 +3740,25 @@ function aplicar(texto) {
     fichaDesenhar();
     var eu=FICHA;
     jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.f=res.j; var ccf=cliPorId(id); if(ccf){ if(res.j.cnpj) ccf.cnpj=res.j.cnpj; if(res.j.codigo_erp) ccf.codigo_erp=res.j.codigo_erp; } } else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
+    jget("/api/loja/rep-cliente-formas?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.formas=res.j; eu.formasSel=(res.j.marcados||[]).slice(); if(eu.aba==="cad") fichaDesenhar(); } }).catch(function(){});   // só admin/equipe recebe (os demais levam 403 e não veem o bloco)
     jget("/api/loja/rep-cliente-historico?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok) eu.h=res.j; else eu.erroH=res.j.msg||"Não consegui carregar o histórico agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroH="Sem conexão. Tente de novo."; fichaDesenhar(); });
   };
   function fcIt(k,v,cls,syn){ return '<div class="fc-it'+(cls?' '+cls:'')+'"><span class="fc-k">'+k+(syn?SYN_SVG:'')+'</span><span class="fc-v'+(v?'':' vz')+'">'+(v?esc(v):'Não informado')+'</span></div>'; }
   function fcSec(t,corpo){ return '<div class="fc-sec"><h4>'+t+'</h4><div class="fc-grid">'+corpo+'</div></div>'; }
+  // Equipe (admin com conta de representante): marca as formas de pagamento do cliente dentro da própria ficha, na conferência.
+  function fichaFormasLigar(){
+    var box=document.getElementById("fcFormas"), d=FICHA&&FICHA.formas; if(!box||!d) return;
+    var id=FICHA.id, marc={}; (FICHA.formasSel||[]).forEach(function(c){ marc[String(c).trim()]=1; });
+    var info=d.da_carteira&&!FICHA.formasSalvas?'Hoje este cliente usa as formas liberadas para a carteira do representante. Marque aqui para definir só para ele.':((FICHA.formasSel||[]).length?'Formas que o cliente vai ver no catálogo:':'Nenhuma forma marcada: o cliente não verá lista de pagamento. Marque as que ele pode usar.');
+    box.innerHTML='<div class="fc-sec"><h4>Formas de pagamento do cliente</h4><p style="margin:0 0 8px;font-size:13px;color:#475569">'+info+'</p>'+
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:6px">'+(d.prazos||[]).map(function(p){ return '<label style="display:flex;gap:6px;align-items:center;font-size:14px;color:#0f172a"><input type="checkbox" class="fcFp" value="'+esc(p.codigo)+'"'+(marc[String(p.codigo).trim()]?' checked':'')+'> <span>'+esc(p.descricao||p.codigo)+'</span></label>'; }).join("")+'</div>'+
+      '<div style="margin-top:10px"><button type="button" class="rp-btn" id="fcFSalvar">Salvar formas de pagamento</button> <span id="fcFMsg" style="font-size:13px"></span></div></div>';
+    var cks=box.querySelectorAll(".fcFp"); for(var k=0;k<cks.length;k++){ cks[k].addEventListener("change",function(){ FICHA.formasSel=[].slice.call(box.querySelectorAll(".fcFp:checked")).map(function(i){ return i.value; }); }); }
+    document.getElementById("fcFSalvar").addEventListener("click",function(){
+      var sel=[].slice.call(box.querySelectorAll(".fcFp:checked")).map(function(i){ return i.value; });
+      jpost("/api/loja/rep-cliente-formas",{id:id,prazos:sel}).then(function(res){ var m=document.getElementById("fcFMsg"); if(!m) return; if(res.ok&&res.j.ok){ FICHA.formasSel=res.j.prazos; FICHA.formasSalvas=true; m.style.color="#15803d"; m.textContent=sel.length?"Salvo.":"Salvo: sem formas marcadas."; } else { m.style.color="#b91c1c"; m.textContent="Não consegui salvar. Tente de novo."; } });
+    });
+  }
   function fichaDesenhar(){
     if(!FICHA) return;
     var c=cliPorId(FICHA.id)||{}, f=FICHA.f, s=sitCad(c);
@@ -3782,7 +3777,8 @@ function aplicar(texto) {
         fcSec("Identificação",fcIt("Código no Syntech",f.codigo_erp,"",true)+fcIt("CNPJ / CPF",fmtDocCli({cnpj:f.cnpj})||f.cnpj)+fcIt("Inscrição estadual",f.inscricao_estadual)+fcIt("Razão social",f.razao_social,"full")+fcIt("Nome fantasia",f.fantasia,"dois")+fcIt("Responsável",f.responsavel))+
         fcSec("Contato",fcIt("Telefone",f.telefone)+fcIt("WhatsApp",f.whatsapp)+fcIt("E-mail",f.email))+
         fcSec("Endereço",fcIt("Logradouro",rua,"dois")+fcIt("Bairro",f.bairro)+fcIt("CEP",cep)+fcIt("Cidade / UF",[f.cidade,f.uf].filter(Boolean).join("/"),"dois"))+
-        fcSec("Comercial",fcIt("Representante",f.representante)+fcIt("Tabela de preços",f.tabela_precos)+fcIt("Condições de pagamento",f.condicoes_pagamento)+fcIt("Cadastro criado em",fcDataBr(f.cadastrado_em)));
+        fcSec("Comercial",fcIt("Representante",f.representante)+fcIt("Tabela de preços",f.tabela_precos)+fcIt("Condições de pagamento",f.condicoes_pagamento)+fcIt("Cadastro criado em",fcDataBr(f.cadastrado_em)))+(FICHA.formas?'<div id="fcFormas"></div>':'');
+      fichaFormasLigar();
     } else if(FICHA.aba==="ped"){
       if(!FICHA.h){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroH||"Carregando…")+'</div>'; return; }
       var ps=FICHA.h.pedidos||[];
