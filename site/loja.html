@@ -3767,11 +3767,11 @@ function aplicar(texto) {
       if(!FICHA.h){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroH||"Carregando…")+'</div>'; return; }
       var ps=FICHA.h.pedidos||[];
       if(!ps.length){ b.innerHTML='<div class="rep-vazio">Nenhum pedido deste cliente no catálogo nem faturado no Syntech.</div>'; return; }
-      b.innerHTML='<div class="ct-pw"><table class="ct-pt"><thead><tr><th>Número</th><th>Data</th><th class="n ct-h560">Peças</th><th class="n">Valor</th><th>Situação</th><th class="n">Itens</th></tr></thead><tbody>'+
+      b.innerHTML='<div class="ct-pw"><table class="ct-pt"><thead><tr><th>Número</th><th>Data</th><th class="n ct-h560">Peças</th><th class="n">Valor</th><th>Forma de pagamento</th><th>Situação</th><th class="n">Itens</th></tr></thead><tbody>'+
         ps.map(function(p,i){
           var ab2=!!FICHA.aberto[i];
-          var linhas='<tr><td><b>'+esc(p.numero)+'</b>'+(p.syntech?SYN_SVG:'')+'</td><td>'+(fcDataBr(p.data)||"—")+'</td><td class="n ct-h560">'+p.pecas+'</td><td class="n">'+brl(p.valor)+'</td><td class="ct-q">'+esc(p.situacao)+'</td><td class="n"><button type="button" class="ct-ver" data-i="'+i+'">'+(ab2?"Fechar":"Ver")+'</button></td></tr>';
-          if(ab2) linhas+='<tr class="ct-its"><td colspan="6">'+((p.itens||[]).length?(p.itens.map(function(t){ return '<div><span>'+t.qtd+'× '+esc(t.produto||t.ref)+(t.descricao?' · '+esc(t.descricao):'')+(t.ref&&t.produto?' · '+esc(t.ref):'')+'</span><b>'+brl(t.qtd*t.valor_unit)+'</b></div>'; }).join("")):'<div>Sem itens detalhados.</div>')+'</td></tr>';
+          var linhas='<tr><td><b>'+esc(p.numero)+'</b>'+(p.syntech?SYN_SVG:'')+'</td><td>'+(fcDataBr(p.data)||"—")+'</td><td class="n ct-h560">'+p.pecas+'</td><td class="n">'+brl(p.valor)+'</td><td>'+(p.forma?esc(p.forma):'—')+'</td><td class="ct-q">'+esc(p.situacao)+'</td><td class="n"><button type="button" class="ct-ver" data-i="'+i+'">'+(ab2?"Fechar":"Ver")+'</button></td></tr>';
+          if(ab2) linhas+='<tr class="ct-its"><td colspan="7">'+((p.itens||[]).length?(p.itens.map(function(t){ return '<div><span>'+t.qtd+'× '+esc(t.produto||t.ref)+(t.descricao?' · '+esc(t.descricao):'')+(t.ref&&t.produto?' · '+esc(t.ref):'')+'</span><b>'+brl(t.qtd*t.valor_unit)+'</b></div>'; }).join("")):'<div>Sem itens detalhados.</div>')+'</td></tr>';
           return linhas;
         }).join("")+'</tbody></table></div>';
       var vs=b.querySelectorAll(".ct-ver"); for(var v=0;v<vs.length;v++){ vs[v].addEventListener("click",function(){ var k=this.getAttribute("data-i"); FICHA.aberto[k]=!FICHA.aberto[k]; fichaDesenhar(); }); }

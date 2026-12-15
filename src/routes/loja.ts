@@ -2347,17 +2347,18 @@ loja.get("/rep-cliente-historico", async (c) => {
   const h = await historicoDosClientes(c.env);
   const faturados = h.vendasDe(cli.codigo_erp, cli.cnpj).vendas.sort((a, b) => b.numero - a.numero).slice(0, 80);
   type Item = { produto: string; ref: string; descricao: string; qtd: number; valor_unit: number };
-  type Linha = { numero: string; data: string; pecas: number; valor: number; situacao: string; syntech: boolean; itens: Item[] };
+  type Linha = { numero: string; data: string; pecas: number; valor: number; situacao: string; forma: string; syntech: boolean; itens: Item[] };
   const linhas: Linha[] = [];
   const porNumero = new Map<number, Linha>();
   const doc = soDigitos(cli.cnpj);
   if (doc.length >= 11) {
     const { results } = await c.env.DB.prepare(
-      `SELECT id, erp_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado
+      `SELECT id, erp_numero, valor_total, created_at, data_pedido, COALESCE(erp_sync_status,'') AS sync, COALESCE(aprovado_erp_em,'') AS aprovado,
+              COALESCE(NULLIF(TRIM(loja_forma_desc),''), (SELECT descricao FROM erp_prazos WHERE codigo=pedidos.loja_cod_prazo LIMIT 1), '') AS forma
          FROM pedidos WHERE canal='loja_b2b'${semTeste(c, "idem")} AND COALESCE(reposicao,0)=0 AND COALESCE(status,'')<>'excluido' AND COALESCE(erp_sync_status,'')<>'rascunho'
           AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cliente_cnpj,''),'.',''),'/',''),'-',''),' ','')=?
         ORDER BY created_at DESC LIMIT 60`
-    ).bind(doc).all<{ id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string }>();
+    ).bind(doc).all<{ id: string; erp_numero: number | null; valor_total: number | null; created_at: string | null; data_pedido: string | null; sync: string; aprovado: string; forma: string }>();
     for (const p of results || []) {
       const { results: its } = await c.env.DB.prepare("SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid")
         .bind(p.id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
@@ -2365,7 +2366,7 @@ loja.get("/rep-cliente-historico", async (c) => {
       const situacao = p.sync === "cancelado" ? "Cancelado" : p.sync === "faturado" ? "Faturado" : p.aprovado.trim() ? "Aprovado" : p.sync === "erro" ? "Com erro" : p.sync === "conferencia" ? "Em conferência" : "Enviado para a Big Tricot";
       const linha: Linha = {
         numero: p.erp_numero ? String(p.erp_numero) : p.id.slice(0, 8).toUpperCase(), data: String(p.created_at || p.data_pedido || "").slice(0, 10),
-        pecas: itens.reduce((s, i) => s + i.qtd, 0), valor: Number(p.valor_total) || itens.reduce((s, i) => s + i.qtd * i.valor_unit, 0), situacao, syntech: !!p.erp_numero, itens,
+        pecas: itens.reduce((s, i) => s + i.qtd, 0), valor: Number(p.valor_total) || itens.reduce((s, i) => s + i.qtd * i.valor_unit, 0), situacao, forma: String(p.forma || ""), syntech: !!p.erp_numero, itens,
       };
       linhas.push(linha);
       if (p.erp_numero) porNumero.set(Number(p.erp_numero), linha);
@@ -2375,9 +2376,9 @@ loja.get("/rep-cliente-historico", async (c) => {
     const { results: its } = await c.env.DB.prepare("SELECT ref, produto, tamanho, qtd, preco FROM erp_venda_item WHERE numero=? ORDER BY seq")
       .bind(v.numero).all<{ ref: string | null; produto: string | null; tamanho: string | null; qtd: number | null; preco: number | null }>();
     const itens = (its || []).map((i) => ({ produto: String(i.produto || ""), ref: String(i.ref || ""), descricao: String(i.tamanho || ""), qtd: Number(i.qtd) || 0, valor_unit: Number(i.preco) || 0 }));
-    const dados: Linha = { numero: String(v.numero), data: v.data, pecas: v.pecas, valor: v.valor, situacao: "Faturado", syntech: true, itens };
+    const dados: Linha = { numero: String(v.numero), data: v.data, pecas: v.pecas, valor: v.valor, situacao: "Faturado", forma: "", syntech: true, itens };
     const ja = porNumero.get(v.numero);
-    if (ja) Object.assign(ja, dados); else linhas.push(dados);
+    if (ja) { const forma = ja.forma; Object.assign(ja, dados); ja.forma = forma; } else linhas.push(dados);
   }
   linhas.sort((a, b) => b.data.localeCompare(a.data));
   return c.json({ ok: true, resumo: h.resumo(cli.codigo_erp, cli.cnpj, cli.compra_antiga), pedidos: linhas });
