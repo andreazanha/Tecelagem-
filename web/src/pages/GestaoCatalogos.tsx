@@ -6,7 +6,7 @@ import CarteiraRegras from "../components/CarteiraRegras";
 import EnvioSyntech from "../components/EnvioSyntech";
 import LimpezaTestes from "../components/LimpezaTestes";
 import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
-import { useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { dialog } from "../ds/dialog";
 import ModeloLista, { ehAguardando, ehPendente } from "../components/ModeloLista";
 import FotosAba from "./FotosAba";
@@ -56,6 +56,10 @@ const CATALOGOS = [
   { nome: "Catálogo do Cliente", curto: "Cliente", ico: ICO.cli, url: "https://pedidos.bigtricot.com.br" },
 ];
 
+// Ao atualizar a página (F5) a tela volta exatamente onde estava: mesma aba e mesma ficha aberta.
+const CHAVE_ESTADO = "gc_estado";
+const lerEstado = (): { aba?: string; modelo?: string | null } => { try { return JSON.parse(sessionStorage.getItem(CHAVE_ESTADO) || "{}"); } catch { return {}; } };
+
 export default function GestaoCatalogos() {
   const v = useVisibilidade();
   const v3 = useGestaoV3();
@@ -63,7 +67,8 @@ export default function GestaoCatalogos() {
   const marcarModelos = (ms: string[], on: boolean) => setMarcados((s) => { const n = new Set(s); for (const m of ms) if (on) n.add(m); else n.delete(m); return n; });
   const mudarVisMassa = async (gs: GrupoModelo[], vis: string) => { for (const x of gs.flatMap((g) => g.itens)) { const r = await api.visibilidadeSalvar(x.base, vis, x.obs); if (r.error) { await dialog.erro("Não foi possível gravar", r.msg || r.error); break; } } await v.carregar(); };
   const fotos = useFotosLoja();
-  const [aba, setAbaDireto] = useState<Aba>("normal");
+  const salvo = useRef(lerEstado()); // aba e ficha de antes da atualização
+  const [aba, setAbaDireto] = useState<Aba>(() => (AREAS.some(([, subs]) => subs.some(([k]) => k === salvo.current.aba)) ? (salvo.current.aba as Aba) : "normal"));
   const sujo = useRef(false); // aba com mudanças ainda não salvas
   const setAba = async (a: Aba) => { if (a === aba) return; if (sujo.current && !(await dialog.confirmar({ titulo: "Sair sem salvar?", texto: "As mudanças desta aba serão perdidas.", okLabel: "Sair sem salvar", perigo: true }))) return; sujo.current = false; setAbaDireto(a); };
   const marcar = (s: boolean) => { sujo.current = s; };
@@ -72,6 +77,10 @@ export default function GestaoCatalogos() {
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
   const [ficha, setFicha] = useState<string | null>(null);
   const [fichaGrp, setFichaGrp] = useState<LinhaGrupo | null>(null); // ficha aberta a partir da lista de um grupo
+  useEffect(() => {
+    if (salvo.current.modelo && !fichaGrp) return; // ainda reabrindo a ficha de antes da atualização
+    try { sessionStorage.setItem(CHAVE_ESTADO, JSON.stringify({ aba, modelo: fichaGrp?.modelo || null })); } catch { /* sem armazenamento: só não lembra */ }
+  }, [aba, fichaGrp]);
   const [estadosLista, setEstadosLista] = useState<Record<string, EstadoLista>>({}); // busca, seleção e rolagem de cada grupo
   const [agrupando, setAgrupando] = useState(false);
   const [cfgCat, setCfgCat] = useState<"Interno" | "Representante" | "Cliente" | null>(null);
@@ -136,7 +145,7 @@ export default function GestaoCatalogos() {
           const nav = i < 0 ? null : { pos: i + 1, total: lista.length, anterior: i > 0 ? () => setFichaGrp(lista[i - 1]) : null, proximo: i < lista.length - 1 ? () => setFichaGrp(lista[i + 1]) : null };
           return <FichaGrupo key={aba + fichaGrp.modelo} grupo={aba} g={{ ...fichaGrp, itens: fichaGrp.itens.map((x) => (v.itens || []).find((n) => n.base === x.base) || x) }} v={v} v3={v3} fotos={fotos} navegacao={nav} onFechar={() => setFichaGrp(null)} />;
         })()}
-        {ehGrupo(aba) && !fichaGrp && <GestaoGrupo key={aba} grupo={aba} v={v} v3={v3} agrupar={() => setAgrupando(true)} mudarVis={mudarVisMassa} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
+        {ehGrupo(aba) && !fichaGrp && <GestaoGrupo key={aba} grupo={aba} restaurar={salvo.current.aba === aba ? salvo.current.modelo || null : null} aoRestaurar={() => { salvo.current.modelo = null; }} v={v} v3={v3} agrupar={() => setAgrupando(true)} mudarVis={mudarVisMassa} prods={fotos.prods} abrir={setFichaGrp} estado={estadosLista[aba] || { busca: "", sel: [], rolagem: 0 }} guardar={(e) => setEstadosLista((s) => ({ ...s, [aba]: e }))} />}
         {aba === "liberacoes" && <TelaLiberacoes v3={v3} grupos={grupos} />}
         {aba === "colecoes" && <PaginaColecoes v={v} v3={v3} grupos={grupos} />}
 
