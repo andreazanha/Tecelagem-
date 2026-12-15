@@ -47,12 +47,18 @@ const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?
 // Sem enchimento e com enchimento são o mesmo kit físico (mesma chave). O saldo das peças continua limitando junto.
 export const chaveKit = (nomeDoKit: string) => { const p = parseKit(nomeDoKit); return `${p.familia}|${p.variacao}|${medidaDoKit(nomeDoKit)}`; };
 
+// O estoque foi zerado no Syntech e todo ele bipado de novo em 15/12/2026: entradas e vendas faturadas de antes disso
+// não contam mais. Se zerar outra vez, gravar a nova data na config 'kits_contar_desde' (AAAA-MM-DD, horário UTC).
+const KITS_CONTAR_DESDE = "2026-12-15";
+
 export type KitsLancados = { chave: (kitRef: string) => string | null; livre: (kitRef: string, cor: string) => number };
 
 export async function kitsLancados(env: Env, ignorarPedido = ""): Promise<KitsLancados> {
   const semLimite: KitsLancados = { chave: () => null, livre: () => Infinity };
   const rec = (await env.DB.prepare("SELECT kit_ref, componente_ref FROM erp_kit_receita").all<{ kit_ref: string; componente_ref: string }>()).results || [];
-  const lotes = (await env.DB.prepare("SELECT itens_json FROM reposicao_lancamentos WHERE status='entrada_confirmada'").all<{ itens_json: string | null }>().catch(() => ({ results: [] as { itens_json: string | null }[] }))).results || [];
+  const cfg = await env.DB.prepare("SELECT valor FROM config WHERE chave='kits_contar_desde'").first<{ valor: string | null }>().catch(() => null);
+  const desde = String(cfg?.valor || "").trim() || KITS_CONTAR_DESDE;
+  const lotes = (await env.DB.prepare("SELECT itens_json FROM reposicao_lancamentos WHERE status='entrada_confirmada' AND criado_em >= ?").bind(desde).all<{ itens_json: string | null }>().catch(() => ({ results: [] as { itens_json: string | null }[] }))).results || [];
   if (!rec.length || !lotes.length) return semLimite; // nada lançado ainda: não zera o catálogo
   // Só kits montados com peças KT (Edição Limitada e outros seguem como sempre).
   const soKT = new Map<string, boolean>();
@@ -69,10 +75,10 @@ export async function kitsLancados(env: Env, ignorarPedido = ""): Promise<KitsLa
   const vendidos = (await env.DB.prepare(
     `SELECT i.ref, i.cor_grade AS cor, SUM(i.qtd) AS q FROM pedido_itens i JOIN pedidos p ON p.id=i.pedido_id
       WHERE p.canal='loja_b2b' AND p.id<>? AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido')
-        AND (COALESCE(p.erp_sync_status,'')='faturado' OR ${FILTRO_RESERVA_ATIVA})
+        AND ((COALESCE(p.erp_sync_status,'')='faturado' AND COALESCE(p.data_pedido,'') >= ?) OR ${FILTRO_RESERVA_ATIVA})
         AND i.ref IN (SELECT kit_ref FROM erp_kit_receita)
       GROUP BY i.ref, i.cor_grade`
-  ).bind(ignorarPedido).all<{ ref: string; cor: string | null; q: number }>()).results || [];
+  ).bind(ignorarPedido, desde).all<{ ref: string; cor: string | null; q: number }>()).results || [];
   for (const v of vendidos) soma(v.ref, v.cor || "", -(Number(v.q) || 0));
   // Kit que saiu do estoque bipando a etiqueta dele.
   const saidas = (await env.DB.prepare(
