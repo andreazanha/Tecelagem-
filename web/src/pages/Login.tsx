@@ -5,8 +5,15 @@ import { setUser, primeiraPagina } from "../auth";
 import { Logo } from "../components/Logo";
 import { chamar, equipamentoAtivo, type Pessoa } from "../acesso";
 
+// "Este computador é só meu": depois do primeiro acesso a tela lembra quem entrou e pede só a senha, sem listar os outros nomes.
+const CHAVE_LEMBRADO = "bt_ultimo_usuario";
+function lerLembrado(): { nome: string; usuario: string } | null {
+  try { const j = JSON.parse(localStorage.getItem(CHAVE_LEMBRADO) || "null"); return j && j.usuario ? { nome: String(j.nome || j.usuario), usuario: String(j.usuario) } : null; } catch { return null; }
+}
+
 export function Login() {
-  const [usuario, setUsuario] = useState("");
+  const [lembrado, setLembrado] = useState(lerLembrado);
+  const [usuario, setUsuario] = useState(() => lerLembrado()?.usuario || "");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
@@ -54,6 +61,7 @@ export function Login() {
       const r = await api.login(usuario.trim(), senha);
       if (r.ok && "user" in r && r.user) {
         setUser(r.user);
+        try { localStorage.setItem(CHAVE_LEMBRADO, JSON.stringify({ nome: escolhido?.nome || lembrado?.nome || r.user.nome || usuario.trim(), usuario: usuario.trim() })); } catch { /* ok */ }
         nav(primeiraPagina(r.user), { replace: true });
         return;
       }
@@ -108,6 +116,22 @@ export function Login() {
         <div className="ds-df">
           <button type="button" className="ds-btn ds-sec" onClick={() => { setModo("login"); setErro(""); }}>Voltar</button>
           <button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Criando…" : "Criar senha e entrar"}</button>
+        </div>
+      </Moldura>
+    );
+  }
+
+  // Usuário lembrado neste computador: só pede a senha (a lista de nomes não aparece).
+  if (lembrado && modo === "login" && !digitando) {
+    return (
+      <Moldura titulo="Entrar" texto={`Olá, ${lembrado.nome.split(" ")[0]}! Digite a sua senha.`} onEnviar={entrar}>
+        <div className="ds-pw-b ds-acesso-campos">
+          <div className="ds-field"><label>Senha</label><input type="password" inputMode={numerica ? "numeric" : "text"} autoFocus value={senha} onChange={(e) => setSenha(e.target.value)} placeholder="••••" autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} /></div>
+          {erro && <div className="ds-pw-erro">{erro}</div>}
+        </div>
+        <div className="ds-df">
+          <button type="button" className="ds-btn ds-sec" onClick={() => { try { localStorage.removeItem(CHAVE_LEMBRADO); } catch { /* ok */ } setLembrado(null); setDigitando(true); setUsuario(""); setSenha(""); setErro(""); }}>Entrar com outro usuário</button>
+          <button className="ds-btn ds-pri" disabled={carregando}>{carregando ? "Entrando…" : "Entrar"}</button>
         </div>
       </Moldura>
     );
