@@ -823,6 +823,7 @@ table.ec-tb{width:100%; border-collapse:separate; border-spacing:0; font-size:13
 .wz-cd{font-size:13.5px; color:#4b5563}
 .wz-card ul{list-style:none; margin:8px 0 0; padding:10px 0 0; border-top:1px solid #e5e9f0; display:flex; flex-direction:column; gap:6px; font-size:13.5px; color:var(--t-cab)}
 .wz-card li::before{content:"✓ "; color:#0F766E; font-weight:700}
+html.em-casca #repArea{padding-bottom:84px}  /* dentro da casca, a barra de baixo da casca cobre o fim da tela */
 .wz-f{display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:12px 18px; background:#fff; border-top:1px solid #e5e9f0}
 .wz-sp{flex:1}
 .wz-f .rp-btn{height:42px}
@@ -3491,6 +3492,7 @@ function aplicar(texto) {
   // ===================== COMPARTILHAR CATÁLOGO — assistente de 3 etapas =====================
   // 1) tipo de catálogo (consulta × pedido) · 2) cliente · 3) conferir e compartilhar.
   // Escolher um cliente NÃO libera acesso nem mexe em senha: isso só acontece no botão da etapa 3, com confirmação.
+  try{ if(window.self!==window.top) document.documentElement.classList.add("em-casca"); }catch(e){ document.documentElement.classList.add("em-casca"); }
   var WZ=null, WZ_PRESET=null, WZ_VOLTA=null, WZ_SALVO=null;
   function wzNovo(){ return {step:1, modo:"", sel:null, filtro:"todos", q:"", msg:"", msgEdited:false, senha:"", cnpjAcesso:"", erro:""}; }
   function wzCli(){ if(!WZ||!WZ.sel) return null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(WZ.sel)) return REP_CLIENTES[i]; } return null; }
@@ -3635,6 +3637,11 @@ function aplicar(texto) {
           if(cli.bloqueado){ wzErro("Esse cliente está bloqueado. Fale com a Big Tricot."); return; }
           if(!docValido(cli)){ wzErro("Cadastro incompleto: esse cliente está sem CNPJ válido. Fale com a Big Tricot para regularizar."); return; }
           if(!cli.liberado){ wzErro("O cadastro desse cliente ainda está em análise."); return; }
+          // antes de liberar/enviar o acesso de pedidos, o rep confere o cadastro do cliente (uma vez por cliente nesta tela)
+          if(WZ.conferido!==String(cli.id)){
+            window.__repFicha(cli.id,true,function(){ WZ.conferido=String(cli.id); WZ.erro=""; WZ.msgEdited=false; WZ.senha=""; WZ.cnpjAcesso=""; WZ.step=3; wzRender(); });
+            return;
+          }
         }
         WZ.erro=""; WZ.msgEdited=false; WZ.senha=""; WZ.cnpjAcesso=""; WZ.step=3; wzRender();
       }
@@ -3714,14 +3721,14 @@ function aplicar(texto) {
   var FICHA=null;
   function fecharFicha(){ var o=document.getElementById("fcBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); FICHA=null; document.removeEventListener("keydown",fichaEsc); }
   function fichaEsc(e){ if(e.key==="Escape") fecharFicha(); }
-  window.__repFicha=function(id,conferir){
+  window.__repFicha=function(id,conferir,aoConferir){  // aoConferir: o que fazer quando o rep confirmar os dados (padrão: montar o pedido)
     fecharFicha();
     var cli=cliPorId(id)||{};
     FICHA={id:id,aba:"cad",f:null,h:null,erroF:"",erroH:"",aberto:{},conferir:!!conferir};  // conferir = antes de montar o pedido: o rep confere o cadastro e só então segue
     var o=document.createElement("div"); o.id="fcBg"; o.className="fc-bg";
     o.innerHTML='<div class="fc-win ct-ficha" role="dialog" aria-modal="true"><div class="fc-h"><div class="ct-fht"><b id="fcNome">'+esc(cli.nome||cli.fantasia||"Ficha do cliente")+'</b><span id="fcSub"></span></div><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div>'+
       '<div class="ct-abas" id="fcAbas"></div><div class="fc-b" id="fcB"></div>'+
-      '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>'+(conferir?"Dados conferidos · montar pedido":"Novo pedido")+'</span></button></div></div>';
+      '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>'+(conferir?(aoConferir?"Dados conferidos · continuar":"Dados conferidos · montar pedido"):"Novo pedido")+'</span></button></div></div>';
     document.body.appendChild(o);
     o.addEventListener("click",function(e){ if(e.target===o) fecharFicha(); });
     document.addEventListener("keydown",fichaEsc);
@@ -3729,7 +3736,7 @@ function aplicar(texto) {
     document.getElementById("fcFechar").addEventListener("click",fecharFicha);
     document.getElementById("fcZap").addEventListener("click",function(){ var c=cliPorId(id)||{}; abrirZap((FICHA&&FICHA.f&&(FICHA.f.whatsapp||FICHA.f.telefone))||c.whatsapp); });
     document.getElementById("fcShare").addEventListener("click",function(){ FICHA.aba="acesso"; fichaDesenhar(); });
-    document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id,true); });  // já viu o cadastro: segue direto pro pedido
+    document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); if(aoConferir) aoConferir(); else __repCliente(id,true); });  // já viu o cadastro: segue direto pro pedido
     fichaDesenhar();
     var eu=FICHA;
     jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.f=res.j; var ccf=cliPorId(id); if(ccf){ if(res.j.cnpj) ccf.cnpj=res.j.cnpj; if(res.j.codigo_erp) ccf.codigo_erp=res.j.codigo_erp; } } else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
@@ -3751,7 +3758,7 @@ function aplicar(texto) {
       if(!f){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroF||"Carregando…")+'</div>'; return; }
       var cep=String(f.cep||"").replace(/\D/g,""); cep=cep.length===8?cep.slice(0,5)+"-"+cep.slice(5):f.cep;
       var rua=[f.endereco, f.numero?("nº "+f.numero):"", f.complemento].filter(Boolean).join(", ");
-      b.innerHTML=(FICHA.conferir?'<div class="ct-av">Confira os dados deste cliente antes de montar o pedido. Se algo estiver errado, avise a Big Tricot. Estando tudo certo, toque em <b>Dados conferidos · montar pedido</b>.</div>':"")+
+      b.innerHTML=(FICHA.conferir?'<div class="ct-av">Confira os dados deste cliente antes de montar o pedido. Se algo estiver errado, avise a Big Tricot. Estando tudo certo, toque no botão verde lá embaixo.</div>':"")+
         fcSec("Identificação",fcIt("Código no Syntech",f.codigo_erp,"",true)+fcIt("CNPJ / CPF",fmtDocCli({cnpj:f.cnpj})||f.cnpj)+fcIt("Inscrição estadual",f.inscricao_estadual)+fcIt("Razão social",f.razao_social,"full")+fcIt("Nome fantasia",f.fantasia,"dois")+fcIt("Responsável",f.responsavel))+
         fcSec("Contato",fcIt("Telefone",f.telefone)+fcIt("WhatsApp",f.whatsapp)+fcIt("E-mail",f.email))+
         fcSec("Endereço",fcIt("Logradouro",rua,"dois")+fcIt("Bairro",f.bairro)+fcIt("CEP",cep)+fcIt("Cidade / UF",[f.cidade,f.uf].filter(Boolean).join("/"),"dois"))+
