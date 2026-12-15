@@ -186,3 +186,4 @@ Folha: `web/src/ds/ds-mobile.css` (carregada DEPOIS de ds.css e styles.css em `m
 ## Faixa de contexto e cartões de escolha
 - `.ds-quem` (`.ds-quem-l`, `.ds-quem-i`, `.ds-quem-n`): faixa fixa no topo com o registro aberto (número e cliente), para não perder de vista em qual pedido se está.
 - `.ds-escolha` / `.ds-escolha-i`: cartões (ícone SVG + nome + uma linha) para escolher o caminho antes de abrir a tela de trabalho. Ex.: tipo de etiqueta.
+- `.ds-opcao` (`.ds-opcao-m`, `.ds-opcao-t`): item de lista com miniatura para escolher algo salvo (ex.: etiqueta).
