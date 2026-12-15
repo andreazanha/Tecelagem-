@@ -67,7 +67,7 @@ export const CHAVES_FUNCAO = new Set<string>([
   "pedido.trocar_item",
   // Central de Pedidos e Produção (janela do pedido)
   "central.valores", "central.financeiro", "central.historico", "central.lembretes", "central.imprimir",
-  "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao",
+  "central.cancelar", "central.reenviar", "central.alterar_rep", "central.previsao", "central.autorizar",
   // Gestão de Catálogos: PESSOAIS (nem administrador nem usuário nunca configurado ganham sem a marca)
   "catalogo.acesso_integral", "catalogo.alterar", "catalogo.publicar", "catalogo.liberar",
 ]);
