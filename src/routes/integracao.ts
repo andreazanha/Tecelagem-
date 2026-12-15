@@ -2031,7 +2031,9 @@ integracao.post("/reposicao-lotes-pendentes", async (c) => {
   const codCor = (ref: string, corNome: string): number | null => cad.codigo(ref, corNome);
   const tamInfo = (ref: string, tam: string): { codigo: string; preco: number } => {
     const ts = prodByRef.get(ref.toUpperCase())?.tamanhos || [];
-    const m = ts.find((x) => norm(String(x.tamanho || "")) === norm(tam) || norm(String(x.medida || "")) === norm(tam)) || ts[0];
+    const achou = ts.find((x) => norm(String(x.tamanho || "")) === norm(tam) || norm(String(x.medida || "")) === norm(tam));
+    // Tamanho que não existe na peça: NÃO chuta o primeiro (foi assim que a manta CHESS entrou como peseira 1K).
+    const m = achou || (!norm(tam) || ts.length === 1 ? ts[0] : undefined);
     const preco = Math.round((Number(m?.atacado) || Number(m?.varejo) || 0) * 100) / 100;
     return { codigo: String(m?.tamanho || tam || "").slice(0, 3), preco };
   };
@@ -2678,11 +2680,34 @@ integracao.post("/kits", async (c) => {
     if (!kit || !comp) continue;
     mapa.set(`${kit}|${comp}`.toLowerCase(), it);
   }
+  // Tamanho que NÃO existe na peça da receita (ex.: manta CHESS: a receita diz KT1093-P 4K, mas o 4K só existe
+  // na KT1093-M): usa a peça IRMÃ (mesmo número, outro sufixo) que tem esse tamanho. Sem irmã única, deixa como veio.
+  const prods = ((await c.env.DB.prepare("SELECT ref, tamanhos FROM erp_produtos").all<{ ref: string; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; tamanhos: string | null }[] }))).results) || [];
+  const tamsDe = new Map<string, Set<string>>();
+  for (const p of prods) {
+    const st = new Set<string>();
+    try { for (const t of JSON.parse(p.tamanhos || "[]")) { const v = String((t && t.tamanho) ?? "").trim().toLowerCase(); if (v) st.add(v); } } catch { /* sem tamanhos */ }
+    tamsDe.set(String(p.ref).trim().toUpperCase(), st);
+  }
+  const resolverComp = (comp: string, tam: string): string => {
+    const t = tam.trim().toLowerCase(); const ref = comp.toUpperCase();
+    const proprios = tamsDe.get(ref);
+    if (!t || !proprios || !proprios.size || proprios.has(t)) return comp;
+    const i = ref.lastIndexOf("-"); if (i < 0) return comp;
+    const pref = ref.slice(0, i + 1);
+    const irmas = [...tamsDe.entries()].filter(([r, st]) => r !== ref && r.startsWith(pref) && st.has(t)).map(([r]) => r);
+    return irmas.length === 1 ? irmas[0] : comp;
+  };
   const stmts = [c.env.DB.prepare("DELETE FROM erp_kit_receita")];
+  const vistos = new Set<string>();
   for (const it of mapa.values()) {
+    const compFinal = resolverComp(norm(it.componente), norm(it.tamanho));
+    const chave = (norm(it.kit) + "|" + compFinal).toLowerCase();
+    if (vistos.has(chave)) continue; // a chave (kit, componente) não aceita repetido
+    vistos.add(chave);
     stmts.push(c.env.DB.prepare(
       "INSERT INTO erp_kit_receita (kit_ref, componente_ref, quantidade, tamanho, atualizado_em) VALUES (?, ?, ?, ?, datetime('now'))"
-    ).bind(norm(it.kit), norm(it.componente), Number(it.quantidade) || 1, norm(it.tamanho) || null));
+    ).bind(norm(it.kit), compFinal, Number(it.quantidade) || 1, norm(it.tamanho) || null));
   }
   await c.env.DB.batch(stmts);
   return c.json({ ok: true, n: stmts.length - 1 });
@@ -4357,7 +4382,9 @@ async function desmembrarKits(env: Env, itensRaw: ItemLoja[]): Promise<ItemLoja[
           const arr = cp.tamanhos ? JSON.parse(cp.tamanhos) : [];
           if (Array.isArray(arr) && arr.length) {
             const alvo = nrm(tam);
-            const t = (alvo && arr.find((x: { tamanho?: string; medida?: string }) => nrm(x.tamanho) === alvo || nrm(x.medida) === alvo)) || arr[0];
+            const achou = alvo && arr.find((x: { tamanho?: string; medida?: string }) => nrm(x.tamanho) === alvo || nrm(x.medida) === alvo);
+            // tamanho inexistente na peça: não cai no 1º tamanho (preço errado); só usa o 1º se não há tamanho pedido ou há um só
+            const t = achou || ((!alvo || arr.length === 1) ? arr[0] : null);
             const pt = Number(t?.atacado || t?.varejo || 0);
             if (pt > 0) return pt;
           }
