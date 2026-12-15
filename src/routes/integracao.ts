@@ -4752,7 +4752,19 @@ integracao.post("/prazos", async (c) => {
     ).bind(cod, String(p.descricao ?? "").trim() || null, (p.juros == null || p.juros === "" || !Number.isFinite(Number(p.juros))) ? null : Number(p.juros)));
   }
   if (stmts.length) await c.env.DB.batch(stmts);
-  return c.json({ ok: true, gravados: stmts.length });
+  // ESPELHO: a ponte manda a tabela PRAZO inteira. Forma apagada no Syntech some daqui tambem (so da lista da loja; pedidos antigos guardam o nome da forma).
+  let removidos = 0;
+  const mantem = new Set(lista.map((p) => String(p.codigo ?? "").trim()).filter(Boolean));
+  if (mantem.size) {
+    const { results: atuais } = await c.env.DB.prepare("SELECT codigo FROM erp_prazos").all<{ codigo: string }>();
+    const aSair = (atuais || []).map((r) => String(r.codigo ?? "")).filter((k) => k.trim() && !mantem.has(k.trim()));
+    for (let i = 0; i < aSair.length; i += 90) { // D1 limita as variaveis por consulta: apaga em blocos
+      const bloco = aSair.slice(i, i + 90);
+      await c.env.DB.prepare("DELETE FROM erp_prazos WHERE codigo IN (" + bloco.map(() => "?").join(",") + ")").bind(...bloco).run();
+      removidos += bloco.length;
+    }
+  }
+  return c.json({ ok: true, gravados: stmts.length, removidos });
 });
 
 // ── ADMIN (gestor): tela "Pedidos da Loja" ──────────────────────────────────
