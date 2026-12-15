@@ -71,7 +71,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
     setGravando(true);
     try { const r = await api.visibilidadeLiberar(k0, aguardar, false, grupo); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); }
     catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
-    setGravando(false); v.carregar();
+    await v.carregar(); setGravando(false);
   }
 
   async function mudarAlvo(chaves: string[], a: AlvoNome, esconder: boolean, rotulo: string) {
@@ -147,7 +147,7 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
                 {pend ? <span className="gc-mut">Código fora do padrão: o catálogo o ignora. Corrija ou desative no Syntech.</span> : (<>
                   <b>{status}</b>{" "}
                   {aguarda
-                    ? <button type="button" className="ds-btn ds-sm ds-pri" disabled={gravando} onClick={() => publicar(false)}>Liberar {NOME_GRUPO[grupo]}</button>
+                    ? <button type="button" className="ds-btn ds-sm ds-pri" disabled={gravando} onClick={() => publicar(false)}>{gravando ? "Liberando…" : "Liberar " + NOME_GRUPO[grupo]}</button>
                     : grupo !== "ed" && <button type="button" className="ds-btn ds-sm ds-sec" disabled={gravando} onClick={() => publicar(true)}>Voltar a aguardando</button>}
                   {grupo === "ed" && <span className="gc-mut"> · a Edição Limitada é publicada pela agenda própria dela</span>}
                 </>)}
