@@ -222,10 +222,10 @@ export default function AcessosLoja() {
         </div>
         <div className="tnv-tblbox">
           <div className="tnv-scroll">
-            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1550, cursor: "default" }}>
-              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} />{aba === "representantes" && <col style={{ width: "190px" }} />}<col style={{ width: "560px" }} /></colgroup>
+            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: aba === "representantes" ? 1700 : 1550, cursor: "default" }}>
+              <colgroup><col style={{ width: "100px" }} /><col style={{ minWidth: "240px" }} />{aba !== "representantes" && <col style={{ width: "160px" }} />}<col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} />{aba === "representantes" && <col style={{ width: "190px" }} />}<col style={{ width: "560px" }} /></colgroup>
               <thead><tr>
-                <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th><th><div className="thin">CNPJ / CPF</div></th>
+                <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th>{aba !== "representantes" && <th><div className="thin">CNPJ / CPF</div></th>}
                 <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th>{aba === "representantes" && <th><div className="thin">Formas de pagamento</div></th>}<th className="r"><div className="thin">Ações</div></th>
               </tr></thead>
               <tbody>
@@ -240,7 +240,7 @@ export default function AcessosLoja() {
                       <tr key={x.id} className={i % 2 ? "alt" : ""} style={{ cursor: "default" }}>
                         <td><span className="tnv-num">{x.codigo_erp || "—"}</span></td>
                         <td><span className="tnv-cli" title={x.nome}>{x.nome}{aba === "representantes" && (x as DiagAcessos["representantes"][number]).tambem_cliente ? " · também é cliente" : ""}</span></td>
-                        <td><span className="tnv-num" title={x.cnpj_original ? "Cadastro: " + x.cnpj_original : ""}>{fmtDoc(x.cnpj, x.tipo_doc)}</span></td>
+                        {aba !== "representantes" && <td><span className="tnv-num" title={x.cnpj_original ? "Cadastro: " + x.cnpj_original : ""}>{fmtDoc(x.cnpj, x.tipo_doc)}</span></td>}
                         <td><SitDoc r={x} /></td>
                         <td><span className={"cp-sit " + (x.tem_senha ? "rec" : "rus")}><i />{x.tem_senha ? "Tem senha" : "Sem senha"}</span></td>
                         <td><span className={"cp-sit " + (x.bloqueado ? "fal" : "ef")}><i />{x.bloqueado ? "Bloqueado" : aba === "representantes" && !(x as DiagAcessos["representantes"][number]).ativo ? "Inativo" : "Liberado"}</span></td>
