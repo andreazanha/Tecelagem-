@@ -345,7 +345,7 @@ export interface ClientePedido {
 }
 export interface ClienteFicha extends ClienteCrm {
   kpis: { total: number; pedidos: number; ticket: number; ultima: string | null };
-  historico: ClientePedido[];
+  compras: { numero: string; data_compra: string; data_nf: string; pecas: number; valor: number; forma: string; situacao: string; etapa: string; syntech: boolean }[];
 }
 
 // ── CRM Funil de vendas ──────────────────────────────────────────────────────
@@ -1290,6 +1290,8 @@ export const api = {
     jsonPost("/api/atendimento/nova-conversa", b).then((r) => j<{ ok: boolean; conversa_id: string; error?: string }>(r)),
   atendEnviarCatalogo: (id: string) =>
     jsonPost(`/api/atendimento/${id}/enviar-catalogo`, {}).then((r) => j<{ ok: boolean }>(r)),
+  atendHistoricoCompras: (id: string) =>
+    fetch(`/api/atendimento/${id}/historico-compras`).then((r) => j<{ ok: boolean; identificado: boolean; nome: string; compras: { numero: string; data_compra: string; data_nf: string; valor: number; forma: string; situacao: string; etapa: string }[] }>(r)),
   atendCatalogoTexto: (id: string) =>
     fetch(`/api/atendimento/${id}/catalogo-texto`).then((r) => j<{ texto: string }>(r)),
   atendSalvarEquipe: (equipe_numeros: string) =>

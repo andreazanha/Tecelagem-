@@ -1599,6 +1599,15 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   }
   const [arqRapidoOpen, setArqRapidoOpen] = useState(false);
   const [transfOpen, setTransfOpen] = useState(false); // picker do botão "Transferir para outro vendedor"
+  // Histórico de compras do cliente (pedido, datas, valor, forma de pagamento): janela aberta pelo botão ao lado do Catálogo.
+  const [histAberto, setHistAberto] = useState(false);
+  const [hist, setHist] = useState<Awaited<ReturnType<typeof api.atendHistoricoCompras>> | null>(null);
+  const [histErro, setHistErro] = useState("");
+  function abrirHistorico() {
+    setHistAberto(true); setHist(null); setHistErro("");
+    api.atendHistoricoCompras(id).then(setHist).catch((e) => setHistErro((e as Error).message || "Não consegui carregar."));
+  }
+  const dataBr = (v: string) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
   const [ctxOpen, setCtxOpen] = useState(false); // no celular, os "Dados coletados" abrem numa aba que desliza (tipo "ver contato")
   const [anexoMenu, setAnexoMenu] = useState(false); // menu do clipe (📎): opções de anexo, como no WhatsApp
   const [movMenu, setMovMenu] = useState(false); // "Mover para coluna": submenu recolhível (deixa a tela limpa)
@@ -2114,6 +2123,9 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16" /></svg>Catálogo ao lado
             </button>
           )}
+          <button type="button" className="ds-btn ds-sm ds-sec" title="Ver todas as compras deste cliente" onClick={abrirHistorico}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 8v4l3 2" /></svg>Histórico de compras
+          </button>
           {/* Celular: abre os "Dados coletados" (vendedor, funil, ações) numa aba que desliza. */}
           <button className="at-thd-info" onClick={() => setCtxOpen(true)} title="Dados do cliente" aria-label="Dados do cliente">ℹ️</button>
           <button className="modal-x" onClick={onFechar}>✕</button>
@@ -2576,6 +2588,38 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
         </div>
       </div>
       {gerenciarResp && <RespostasModal onFechar={() => setGerenciarResp(false)} onSalvo={() => { setGerenciarResp(false); carregarRespostas(); }} />}
+      {histAberto && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setHistAberto(false); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true" style={{ width: 820 }}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Histórico de compras{hist?.nome ? " · " + hist.nome : ""}</span><button className="ds-pw-x" title="fechar" onClick={() => setHistAberto(false)}>✕</button></div>
+            <div style={{ maxHeight: "60vh", overflow: "auto" }}>
+              {histErro && <div style={{ padding: 16, color: "#b91c1c" }}>{histErro}</div>}
+              {!hist && !histErro && <div style={{ padding: 16 }}>Carregando…</div>}
+              {hist && !hist.identificado && <div style={{ padding: 16 }}>Esta conversa ainda não está ligada a um cliente (sem CNPJ). Vincule o cliente para ver as compras.</div>}
+              {hist && hist.identificado && !hist.compras.length && <div style={{ padding: 16 }}>Nenhuma compra encontrada para este cliente.</div>}
+              {hist && hist.compras.length > 0 && (
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                  <thead><tr className="ds-colh">{["Pedido", "Data da compra", "Emissão da nota", "Valor", "Forma de pagamento", "Situação", "Setor / fase"].map((t, i) => <th key={t} style={{ textAlign: i === 3 ? "right" : "left", padding: "8px 12px", position: "sticky", top: 0, background: "var(--ds-colh)" }}>{t}</th>)}</tr></thead>
+                  <tbody>
+                    {hist.compras.map((p, i) => (
+                      <tr key={p.numero} style={{ background: i % 2 ? "var(--ds-zebra)" : "#fff", borderBottom: "1px solid var(--ds-rowline)" }}>
+                        <td style={{ padding: "7px 12px", fontWeight: 600 }}>{p.numero}</td>
+                        <td style={{ padding: "7px 12px" }}>{dataBr(p.data_compra)}</td>
+                        <td style={{ padding: "7px 12px" }}>{dataBr(p.data_nf)}</td>
+                        <td style={{ padding: "7px 12px", textAlign: "right" }}>{p.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td>
+                        <td style={{ padding: "7px 12px" }}>{p.forma || "—"}</td>
+                        <td style={{ padding: "7px 12px" }}>{p.situacao}</td>
+                        <td style={{ padding: "7px 12px" }}>{p.etapa || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            <div className="ds-df"><button className="ds-btn ds-sec" onClick={() => setHistAberto(false)}>Fechar</button></div>
+          </div>
+        </div>
+      )}
       {arqRapidoOpen && <ArquivosRapidosModal convId={id} autor={d?.responsavel || "Big Tricot"} onFechar={() => setArqRapidoOpen(false)} onEnviado={() => { setArqRapidoOpen(false); carregar(); onMudou(); }} />}
       {encMsgs && <EncaminharModal convId={id} msgIds={encMsgs} onFechar={(ok?: boolean) => { setEncMsgs(null); if (ok) sairSelecao(); }} />}
       {selMode && (
