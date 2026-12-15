@@ -713,3 +713,4 @@ button.tnv-parc-ln:hover, button.tnv-parc-ln.on{ background:var(--teal-soft); }
 .tnv.et-app .et-main.um{ grid-template-columns:minmax(0,1fr); }
 .tnv.et-app .et-main.um > .ds-escolha{ align-self:start; }
 .tnv .et-tipos{ flex:0 0 auto; display:flex; gap:8px; flex-wrap:wrap; padding:8px 8px 0; }
+.tnv .et-busca-etq{ height:34px; padding:0 10px; border:1px solid var(--line); border-radius:6px; font:inherit; font-size:13px; }

@@ -401,3 +401,5 @@ Já no ar recentemente:
 - Número do pedido e cliente ficam numa faixa fixa no topo depois de escolhido (`.ds-quem`).
 - **Etiqueta de papel (folha A4/Pimaco) saiu da tela** (decisão do André): só rolo. Modelos de folha salvos não são mais usados.
 - Vindo da janela do pedido (`?pedido=`), abre direto na escolha do tipo.
+- **Um ajuste para cada tipo:** código de barras e costura guardam tamanho, colunas e letra separados; a janela "Configurar etiquetas" saiu (os campos estão no painel de cada tipo).
+- **Composição:** painel "Etiquetas salvas" (modelos e marcas) visível para quem imprime; etiqueta de um cliente só sai no pedido dele; criar/editar continua só para administrador.
