@@ -45,6 +45,7 @@ import { ehConversaDeCodigo } from "../loja-acesso-codigo";
 export { usuarioLogado, type UsuarioAuth };
 import { exigirFuncao } from "../permissoes";
 import { comprasDoCliente } from "../historico-compras";
+import { ligarConversasPeloCnpj, documentoDe } from "../vinculo-cnpj";
 // Gestor de atendimento = admin OU tem a permissão "atendimento-gestor" (vê tudo). Os demais
 // atendentes só veem as conversas DELES + a fila de novos sem dono.
 export function ehGestorAtend(u: UsuarioAuth | null): boolean {
@@ -182,7 +183,7 @@ async function identificarCliente(env: Env, tel: string) {
   const core = digitos(tel).slice(-8);
   if (core.length < 8) return null;
   return env.DB.prepare(
-    `SELECT id, nome, contato, cnpj, cidade, uf, representante, instagram FROM clientes WHERE ${LIMPA_WPP} LIKE '%' || ? LIMIT 1`
+    `SELECT id, nome, contato, cnpj, cidade, uf, representante, instagram FROM clientes WHERE ${LIMPA_WPP} LIKE '%' || ? ORDER BY CASE WHEN COALESCE(codigo_erp,'')<>'' THEN 0 ELSE 1 END, nome LIMIT 1`  // com telefone repetido, vale o cadastro com código do Syntech
   ).bind(core).first<{ id: string; nome: string; contato: string | null; cnpj: string | null; cidade: string | null; uf: string | null; representante: string | null; instagram: string | null }>().catch(() => null);
 }
 
@@ -884,6 +885,14 @@ async function receberMensagem(env: Env, telRaw: unknown, textoRaw: unknown, ori
         "UPDATE atend_conversas SET cliente_id=?, nome=?, cnpj=?, cidade=?, uf=?, representante=?, tipo=?, atualizado_em=datetime('now') WHERE id=?"
       ).bind(cli.id, nome, cnpj, cidade, uf, rep, tipo, conv.id).run();
       conv.cliente_id = cli.id; conv.nome = nome; conv.cnpj = cnpj; conv.cidade = cidade; conv.uf = uf; conv.representante = rep; conv.tipo = tipo;
+    }
+  } catch { /* não bloqueia o recebimento */ }
+  // Conversa com CNPJ: liga ao cadastro certo do cliente (o do Syntech) a cada contato (src/vinculo-cnpj.ts).
+  if (conv.cnpj) try {
+    const lig = await ligarConversasPeloCnpj(env, conv.id);
+    if (lig.ligadas) {
+      const n = await env.DB.prepare("SELECT cliente_id, cnpj FROM atend_conversas WHERE id=?").bind(conv.id).first<{ cliente_id: string | null; cnpj: string | null }>();
+      if (n) { conv.cliente_id = n.cliente_id; conv.cnpj = n.cnpj; }
     }
   } catch { /* não bloqueia o recebimento */ }
   // CURA de card marcado como GRUPO por engano: esta função só roda em conversa 1:1 (grupo de verdade
@@ -5260,6 +5269,7 @@ export async function followupAtendimento(env: Env): Promise<number> {
 // que nascem com cliente_id porém sem CNPJ/cidade. Preenche só o que está VAZIO — nunca sobrescreve o
 // que foi preenchido à mão. NÃO mexe no atualizado_em (pra não reordenar/"mover" cards à toa).
 export async function cruzarContatosBase(env: Env): Promise<number> {
+  await ligarConversasPeloCnpj(env).catch(() => null); // 1º: pelo CNPJ (regra à risca); depois, o que sobrar, pelo telefone
   const { results } = await env.DB.prepare(
     `SELECT id, telefone, nome, contato_nome, cnpj, cidade, uf, representante, tipo FROM atend_conversas
       WHERE (cliente_id IS NULL
@@ -5414,14 +5424,15 @@ export async function sincronizarNomesWhatsapp(env: Env): Promise<number> {
 atendimento.get("/:id/historico-compras", async (c) => {
   const g = await guardConversa(c, c.req.param("id"));
   if ("erro" in g) return g.erro;
+  await ligarConversasPeloCnpj(c.env, c.req.param("id")).catch(() => null); // abrir o histórico também corrige a ligação
   const conv = await c.env.DB.prepare("SELECT cliente_id, cnpj FROM atend_conversas WHERE id = ?").bind(c.req.param("id")).first<{ cliente_id: string | null; cnpj: string | null }>();
   if (!conv) return c.json({ error: "conversa não encontrada" }, 404);
   const cli = conv.cliente_id
     ? await c.env.DB.prepare("SELECT nome, cnpj, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes WHERE id = ?").bind(conv.cliente_id).first<{ nome: string | null; cnpj: string | null; codigo_erp: string }>()
     : null;
-  const doc = String(cli?.cnpj || conv.cnpj || "").replace(/\D+/g, "");
+  const doc = documentoDe(cli?.cnpj) || documentoDe(conv.cnpj); // CNPJ que perdeu o zero do começo (13 dígitos) volta a valer
   const codigo = cli?.codigo_erp || "";
-  if (!codigo && doc.length !== 11 && doc.length !== 14) return c.json({ ok: true, identificado: false, nome: cli?.nome || "", compras: [] });
+  if (!codigo && !doc) return c.json({ ok: true, identificado: false, nome: cli?.nome || "", compras: [] });
   const compras = await comprasDoCliente(c.env, { codigo, cnpj: doc });
   return c.json({ ok: true, identificado: true, nome: cli?.nome || "", compras: compras.slice(0, 200).map(({ itens: _i, ...resto }) => resto) });
 });
