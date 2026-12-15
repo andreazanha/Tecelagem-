@@ -3353,7 +3353,9 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
             const m = hit && hit.medida ? String(hit.medida).trim() : "";
             return /\d\s*[x×]\s*\d/i.test(m) ? m.replace(/x/gi, "×").replace(/\s+/g, "") : "";
           })();
-          const rotulo = tp === "peseira" ? (it.qtd > 1 ? "Peseiras" : "Peseira")
+          // kit de MANTA: a peça grande é a manta (o título já diz "Manta"), não "Peseira"
+          const ehMantaKit = /^MANTA/i.test(String(pk.variacao || ""));
+          const rotulo = tp === "peseira" ? (ehMantaKit ? (it.qtd > 1 ? "Mantas" : "Manta") : it.qtd > 1 ? "Peseiras" : "Peseira")
             : tp === "almofada" ? (it.qtd > 1 ? "Almofadas" : "Almofada")
               : tp === "capa" ? (it.qtd > 1 ? "Capas" : "Capa")
                 : tituloCaso(info.nome);
