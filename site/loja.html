@@ -2108,8 +2108,12 @@ function aplicar(texto) {
   var _dispBusy=false;
   // Enquanto o estoque ainda não chegou, KT/ED ficam escondidos (senão aparecem todos e somem em seguida = tela piscando).
   var EST_AGUARDA=false;
-  function estAguardar(){ EST_AGUARDA=true; setTimeout(function(){ if(EST_AGUARDA){ EST_AGUARDA=false; try{ render(); }catch(e){} } },8000); }
+  var _estTimer=null;
+  // Só desiste de esperar se o pedido do estoque não está mais em andamento (servidor lento não faz piscar); no máximo ~32s.
+  function estAguardar(){ if(Object.keys(EST).length) return; EST_AGUARDA=true; var voltas=0; clearInterval(_estTimer); _estTimer=setInterval(function(){ if(EST_AGUARDA && (!_dispBusy || ++voltas>=4)){ EST_AGUARDA=false; try{ render(); }catch(e){} } if(!EST_AGUARDA) clearInterval(_estTimer); },8000); }
   function estChegou(){ if(!EST_AGUARDA) return; EST_AGUARDA=false; try{ render(); }catch(e){} }
+  // O que está com saldo (só os nomes das linhas): serve para redesenhar a vitrine apenas quando algo muda.
+  function estAssinatura(){ return Object.keys(EST).sort().map(function(k){ return k+":"+JSON.stringify(EST[k]); }).join("|"); }
   // Busca o preço da região do cliente (só com sessão) e re-renderiza. Sem sessão/em análise,
   // o servidor devolve {precos:{}} e tudo segue com 🔒. Nunca derruba a loja em erro.
   var _precosBusy=false;
@@ -2128,9 +2132,10 @@ function aplicar(texto) {
     var urlDisp = CONSULTA_COD ? "/api/loja/consulta-disp?r="+encodeURIComponent(CONSULTA_COD) : "/api/loja/disponibilidade";
     return fetch(urlDisp).then(function(r){return r.json();}).then(function(d){
       if(d && d.ok && d.itens && typeof d.itens==="object"){
-        var antes=CONSULTA_COD?JSON.stringify(EST):"";
+        var antes=estAssinatura(), primeira=!Object.keys(EST).length;
         EST=d.itens;
-        if(CONSULTA_COD && antes!==JSON.stringify(EST)){ try{ render(); }catch(e){} }   // consulta: esconde o que está zerado
+        // redesenha na hora em que o estoque chega (e na consulta quando muda): o zerado sai sem esperar outro clique
+        if(!EST_AGUARDA && (primeira || CONSULTA_COD) && antes!==estAssinatura()){ try{ render(); }catch(e){} }
         if(sel.prod && document.getElementById("modal").classList.contains("show")) atualizarCorArea();
       }
     }).catch(function(){}).then(function(){ _dispBusy=false; estChegou(); });
@@ -3167,6 +3172,8 @@ function aplicar(texto) {
     document.getElementById("repOla").textContent=(String(rep.nome||"").split(" ")[0]||"");
     var kc=document.getElementById("rpKpiCli"); if(kc) kc.textContent=String(REP_CLIENTES.length);
     try{ carregarPrecos(); }catch(e){}   // preço vem do servidor; p/ o rep traz as duas regiões
+    // estoque já na entrada: sem isto o catálogo mostrava KT/ED zerados e só depois tirava
+    try{ estAguardar(); atualizarDisponibilidade(); }catch(e){}
     __repHome();
     try{ var qsR=new URLSearchParams(location.search); var idR=qsR.get("recebido"); if(idR){ history.replaceState(null,"",location.pathname+"?rep=1"); window.__repAbrirRecebido(idR); } }catch(e){}
     try{ if(!window.__recTimer) window.__recTimer=setInterval(function(){ if(REP && !document.hidden) contarRecebidos(); }, 60000); }catch(e){}
@@ -4157,6 +4164,7 @@ function aplicar(texto) {
     if(sa){ sa.style.display="flex"; sa.innerHTML=saudRep('<span><b style="color:#fff">Catálogo</b> · só visualização</span>'); }
     atualizarAvisoLib();
     document.getElementById("repPedBar").style.display="none";
+    estAguardar(); atualizarDisponibilidade();
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
     try{ window.scrollTo({top:0}); }catch(e){}
     retomarRascunhoDoCliente(cli);

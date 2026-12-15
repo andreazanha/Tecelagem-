@@ -378,3 +378,7 @@ Já no ar recentemente:
 - Botão **Excluir** (só master) na Reposição, para os lotes marcados. Usa `DELETE /api/pedidos/:id` (cópia em `limpeza_backup`; trava o que tem Pedido de Compra). Não mexe em estoque nem no Syntech.
 
 - Aplicada na Gestão de Catálogos, catálogos, telas de produção e estoque, PDFs e etiquetas. Ponto novo que mostre nome ou cor do Syntech deve usar `escrita()`.
+
+## Catálogo do representante: KT/ED não "piscam" (14/12/2026)
+- O estoque é pedido já na entrada do representante e no "só visualização"; antes a vitrine mostrava tudo após 8s e os zerados sumiam só na releitura de 30s.
+- Pendente (antigo, do #388): `retomarRascunhoDoCliente(cli)` está em `iniciarRepVerProdutos` (dá erro no console) e deveria estar em `iniciarPedidoRep`.
