@@ -1293,3 +1293,19 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 .sd-grade .rp-grid thead th.corh{ min-width:110px; }
 .sd-grade .rp-grid td.cell{ padding:4px 3px; }
 .sd-grade .rp-grid td.cell input{ width:100%; max-width:60px; }
+
+/* ===== Faixa de contexto: o registro aberto (ex.: pedido e cliente) fica sempre à vista no topo ===== */
+.ds-quem{ flex:0 0 auto; display:flex; align-items:center; gap:16px; padding:8px 16px; background:var(--ds-surface); border-bottom:2px solid var(--ds-teal); font-family:var(--ds-font); }
+.ds-quem-l{ flex:1 1 auto; min-width:0; max-height:64px; overflow-y:auto; display:flex; flex-wrap:wrap; gap:4px 26px; }
+.ds-quem-i{ display:flex; align-items:baseline; gap:12px; min-width:0; }
+.ds-quem-i b{ font-size:20px; font-weight:800; color:var(--ds-navy); white-space:nowrap; }
+.ds-quem-i span{ font-size:16px; font-weight:700; color:var(--ds-ink); }
+.ds-quem-n{ font-size:13px; color:var(--ds-muted); white-space:nowrap; }
+
+/* ===== Cartões de escolha (ícone + nome + uma linha): escolher o que fazer antes de abrir a tela ===== */
+.ds-escolha{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; align-content:start; }
+.ds-escolha-i{ display:flex; flex-direction:column; align-items:center; gap:8px; padding:30px 20px; text-align:center; background:var(--ds-surface); border:1px solid var(--ds-line); border-radius:var(--ds-radius); color:var(--ds-ink); font-family:var(--ds-font); cursor:pointer; }
+.ds-escolha-i:hover, .ds-escolha-i:focus-visible{ border-color:var(--ds-teal); background:var(--ds-teal-soft); }
+.ds-escolha-i svg{ color:var(--ds-teal); }
+.ds-escolha-i b{ font-size:17px; }
+.ds-escolha-i span{ font-size:13px; color:var(--ds-muted); }

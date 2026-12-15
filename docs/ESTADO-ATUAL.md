@@ -395,3 +395,9 @@ Já no ar recentemente:
 ## Etiqueta de composição na TSC TE200 (14/12/2026)
 - A impressão da composição não manda mais `size` no `@page` (saía girada 90°). Usar na impressora o papel **COMPOSICAO 33X76** (99×76 mm, retrato). Falta o teste no papel.
 - Centralização (14/12/2026): passo do rolo de 33 mm (`GAP_COMP=1`) e campo **Ajuste para a direita (mm)** por computador (padrão 3, só na impressão). Impressão em pé confirmada no papel; a centralização falta testar.
+
+## Impressão de etiquetas em etapas (14/12/2026 — em cópia de teste, aguardando o André ver)
+- A tela anda em 3 etapas: procurar o pedido → escolher o tipo (código de barras, costura, composição) → conferir e imprimir. Cada tipo mostra só as suas configurações.
+- Número do pedido e cliente ficam numa faixa fixa no topo depois de escolhido (`.ds-quem`).
+- **Etiqueta de papel (folha A4/Pimaco) saiu da tela** (decisão do André): só rolo. Modelos de folha salvos não são mais usados.
+- Vindo da janela do pedido (`?pedido=`), abre direto na escolha do tipo.
