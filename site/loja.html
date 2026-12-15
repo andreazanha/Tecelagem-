@@ -541,6 +541,10 @@
   .grp-el .t{margin-top:10px}
   .grp-el .tamrow{padding:9px 0}
   .grp-el .tamrow:last-child{border-bottom:none}
+  /* KIT: cada grupo num quadro próprio, com faixa de título */
+  .grp-kit{border:1px solid var(--t-borda-forte); border-radius:10px; overflow:hidden; margin:0 0 14px; padding:0 14px}
+  .grp.grp-kit .t{margin:0 -14px; padding:9px 14px; background:var(--t-fundo-alt); border-bottom:1px solid var(--t-borda-forte); font-size:14px}
+  .grp-kit .tamrow:last-child{border-bottom:none}
   .tamrow .medbox{flex:1 1 auto; min-width:0}
   .tamrow .med{font-size:15px; color:var(--ink); font-weight:500; line-height:1.3}
   .tamrow .med small{color:var(--muted); margin-left:6px}
@@ -1881,9 +1885,42 @@ function aplicar(texto) {
   // O que mostrar como código: o do produto; no kit, os das peças (o código pai nunca aparece).
   function codTxt(c){ var v=codVisivel(c); if(v) return v; return pecasTxt(c) || (String(c==null?"":c).trim() ? "composição não cadastrada" : ""); }
   function codVisivel(c){ c=String(c==null?"":c).trim(); return /^(KC|KA|QC|QA|MC|MA)\d|^ED\d+-(KC|KA|QC|QA|MC|MA)\d*$/i.test(c)?"":c; }
+  // KIT: ordem de exibição (regra do André): peseira + 55×35 (Queen, King) → Manta → peseira + 50×50 (Queen, King) → avulsas.
+  // Dentro de cada grupo, capa antes da almofada. Só muda a APRESENTAÇÃO: estoque compartilhado e carrinho seguem por p.grupos.
+  /*gruposkit:inicio*/
+  function gruposKit(grupos, rotuloDe){
+    var blocos=[], idx={};
+    grupos.forEach(function(g,gi){
+      var av=/-av$/.test(String(g.id||""));
+      var variacao=String(g.titulo||"").replace(/^Kit\s+\d+\s+Pe[cç]as?\s*/i,"");
+      (g.linhas||[]).forEach(function(l,li){
+        var txt=String(rotuloDe(l)||""), dims=txt.match(/\d{2,3}\s*[x×]\s*\d{2,3}/gi)||[];
+        var limpa=function(d){ return String(d).replace(/\s*[x×]\s*/i," × "); };
+        var chave, titulo, ordem, peso=0;
+        if(av){ chave="av"; titulo="Avulsas 50 × 50"; ordem=900; }
+        else if(dims.length>=2){
+          var base=limpa(dims[0]), capa=limpa(dims[dims.length-1]), manta=/manta/i.test(variacao+" "+txt);
+          peso=parseInt(base.split("×")[1],10)||0;
+          chave=(manta?"m":"p")+base+"|"+capa;
+          titulo=manta?("Manta "+base+" com "+capa):((variacao?variacao+" · ":"")+"Peseira "+base+" com "+capa);
+          ordem=manta?200:(/^50 × 50$/.test(capa)?300:100);
+        } else { chave="g"+gi; titulo=g.desc||g.titulo||"Itens"; ordem=gi; }
+        var b=idx[chave]; if(!b){ b=idx[chave]={titulo:titulo, ordem:ordem, peso:peso, linhas:[]}; blocos.push(b); }
+        b.linhas.push({l:l, almofada:/com\s+enchimento/i.test(txt)?1:0, i:gi*100+li});
+      });
+    });
+    blocos.sort(function(a,b){ return (a.ordem-b.ordem)||(a.peso-b.peso); });
+    return blocos.map(function(b){
+      b.linhas.sort(function(x,y){ return (x.almofada-y.almofada)||(x.i-y.i); });
+      return {titulo:b.titulo, linhas:b.linhas.map(function(x){ return x.l; })};
+    });
+  }
+  /*gruposkit:fim*/
   function tamanhosHTML(p){
     var cc=CORES[sel.corId]||{}; var filtra=filtraEstoque(p);
-    var grupos=(p.grupos||[]).map(function(g){
+    var kit=!!(p&&p._kit);
+    var lista=kit?gruposKit(p.grupos||[], function(l){ return l.rotulo||medidaDe(l.id_tamanho); }):(p.grupos||[]);
+    var grupos=lista.map(function(g){
       var rows=(g.linhas||[]).map(function(l){
         var k=qKey(l.cod,l.id_tamanho); var q=sel.qtd[k]||0;
         if((l.sem_cores||[]).indexOf(sel.corId)>=0){ delete sel.qtd[k]; return ""; } // esta referência não tem a cor
@@ -1901,7 +1938,7 @@ function aplicar(texto) {
       }).join("");
       if(!rows) return "";                    // seção sem nenhuma opção visível → some
       // EL: cada tamanho vira um cartãozinho unindo capa + almofada (fica claro que é o par).
-      return '<div class="grp'+(p&&p._edicao_limitada?' grp-el':'')+'"><div class="t">'+esc(g.desc||g.titulo||"Itens")+'</div>'+rows+'</div>';
+      return '<div class="grp'+(kit?' grp-kit':(p&&p._edicao_limitada?' grp-el':''))+'"><div class="t">'+esc(g.desc||g.titulo||"Itens")+'</div>'+rows+'</div>';
     }).join("");
     if(!grupos) grupos='<div class="estx off" style="padding:10px 0">'+(filtra?'Sem opções em estoque nesta cor.':'Nenhum tamanho nesta cor.')+'</div>';
     return '<div class="lbl">'+(REP_SOVER?'Tamanhos e preços':'Escolha os tamanhos')+' — <b>'+bn(cc.nome||"")+'</b></div>'+grupos;

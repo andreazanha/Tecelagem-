@@ -382,3 +382,6 @@ Já no ar recentemente:
 ## Catálogo do representante: KT/ED não "piscam" (14/12/2026)
 - O estoque é pedido já na entrada do representante e no "só visualização"; antes a vitrine mostrava tudo após 8s e os zerados sumiam só na releitura de 30s.
 - Pendente (antigo, do #388): `retomarRascunhoDoCliente(cli)` está em `iniciarRepVerProdutos` (dá erro no console) e deveria estar em `iniciarPedidoRep`.
+
+## Kit na loja: opções em grupos (14/12/2026)
+- Ordem (só apresentação, `gruposKit` em site/loja.html): peseira+55×35 (Queen, King) → Manta → peseira+50×50 (Queen, King) → avulsas 50×50; capa antes da almofada. Teste: `scripts/teste-grupos-kit.mjs`.
