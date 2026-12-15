@@ -35,10 +35,11 @@ type Linha = GrupoModelo & { chaves: string[]; cliente: string };
 const familiaCL = (g: GrupoModelo) => (/^cl(\d+)/i.exec(g.itens[0]?.refs[0] || "") || [])[1] || g.modelo;
 
 
-export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guardar, agrupar, mudarVis }: {
+export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guardar, agrupar, mudarVis, restaurar, aoRestaurar }: {
   grupo: GrupoOuNenhum; v: VisCtx; v3: V3; prods: LojaImagemProduto[] | null;
   agrupar: () => void; mudarVis: (gs: GrupoModelo[], vis: string) => Promise<void>;
   abrir: (g: GrupoModelo & { chaves?: string[] }) => void;
+  restaurar?: string | null; aoRestaurar?: () => void; // reabre a ficha que estava aberta antes de atualizar a página
   estado: EstadoLista; guardar: (e: EstadoLista) => void; // a lista volta exatamente onde estava ao fechar a ficha
 }) {
   const [busca, setBusca] = useState(estado.busca);
@@ -90,6 +91,12 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const passa = (g: Linha) => { const x = sitDe(g); return !filtroSit || (filtroSit === "em_linha" ? x.s === "em_linha" : filtroSit === "fora_com" ? x.s === "fora_de_linha" && x.estoque : filtroSit === "fora_sem" ? x.s === "fora_de_linha" && !x.estoque : x.s === "futuro"); };
   const linhas = grupos.filter(casa).filter(passa);
   snap.current = { linhas, filtroSit };
+  useEffect(() => {
+    if (!restaurar || !v.itens) return;
+    const l = linhas.find((x) => x.modelo === restaurar);
+    aoRestaurar?.();
+    if (l) abrir(l);
+  }, [restaurar, v.itens]); // eslint-disable-line react-hooks/exhaustive-deps
   const nVar = (g: GrupoModelo) => g.itens.reduce((a, x) => a + x.refs.length, 0);
 
   const synDe = (g: Linha) => (prods || []).find((p) => g.chaves.includes(p.modelo || "") && grupoDoProd(p) === grupo)?.categoria || "";
