@@ -1796,6 +1796,7 @@ export const api = {
   cadastroLojaConfig: () => fetch("/api/clientes/loja-config").then((r) => j<{ criar_clientes: boolean }>(r)),
   cadastroLojaConfigSalvar: (criar_clientes: boolean) => jsonPost("/api/clientes/loja-config", { criar_clientes }).then((r) => j<{ ok: boolean; criar_clientes: boolean }>(r)),
   cadastroGerarAcesso: (arg: { id?: string; cnpj?: string; regiao?: string; cod_prazo?: string }) => jsonPost("/api/clientes/gerar-acesso-loja", arg).then((r) => j<{ ok: boolean; nome: string; link: string; tem_senha: boolean; error?: string; msg?: string }>(r)),
+  clienteSalvarPrazos: (id: string, prazos: string[]) => jsonPost(`/api/clientes/${encodeURIComponent(id)}/prazos-loja`, { prazos }).then((r) => j<{ ok: boolean; prazos: string[]; error?: string }>(r)),
   representanteSalvarPrazos: (id: string, prazos: string[]) => jsonPost(`/api/representantes/${encodeURIComponent(id)}/prazos-loja`, { prazos }).then((r) => j<{ ok: boolean; prazos: string[]; error?: string }>(r)),
   cadastroSalvarPrazos: (id: string, prazos: string[]) => jsonPost(`/api/clientes/${encodeURIComponent(id)}/prazos-loja`, { prazos }).then((r) => j<{ ok: boolean; prazos: string[]; error?: string }>(r)),
   cadastroBuscarCliente: (q: string) => fetch("/api/clientes/buscar-loja?q=" + encodeURIComponent(q)).then((r) => j<ClienteCrm[]>(r)),
@@ -2807,7 +2808,7 @@ export type LinhaWpp = { id: string; nome: string; cnpj: string; representante: 
 export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
 export type DiagAcessos = {
   resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
-  clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
+  clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; loja_prazos: string; representante: string; uf: string })[];
   representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean; loja_prazos: string; interno: boolean })[];
 };
 
