@@ -6,7 +6,7 @@ import type { Env } from "../index";
 import { classificar, blocosDoPedidoNaParte, criarCatalogo, resolverModelo, ehKit, juntarCapaAlmofadaBlocos, type ItemBase } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { casarProduto } from "./produtos";
-import { exigirFuncao, exigirAlgumaFuncao } from "../permissoes";
+import { exigirFuncao, exigirAlgumaFuncao, exigirEditarSetor } from "../permissoes";
 import { necessidadeProducao } from "../loja-estoque";
 import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } from "../parcial-linha";
 import { enviarWhatsapp } from "./atendimento";
@@ -1474,6 +1474,12 @@ producao.post("/:pedido_id/:parte", async (c) => {
   else if (b.setor) { const g = await exigirAlgumaFuncao(c, ["producao.enviar", "producao.voltar", "producao.devolver"]); if ("erro" in g) return g.erro; }
   // Qualquer outra mudança (ex.: devolver o cartão para "aguardando") é de quem opera a produção.
   else { const g = await exigirAlgumaFuncao(c, ["producao.iniciar", "producao.finalizar", "producao.enviar", "producao.voltar", "producao.defeito", "producao.devolver"]); if ("erro" in g) return g.erro; }
+  // PASSADORIA É SÓ DE QUEM TRABALHA NELA (regra do André, 15/12/2026): iniciar, finalizar ou enviar um pedido que está
+  // na Passadoria exige "editar" desse setor no cadastro de acessos. Quem só tem "ver" (ex.: o PCP) não avança o pedido por ela.
+  if (setorAntes === "passadoria") {
+    const g = await exigirEditarSetor(c, "passadoria");
+    if ("erro" in g) return c.json({ error: "sem_permissao_setor", setor: "passadoria", msg: "A Passadoria só pode ser iniciada, finalizada ou enviada por quem trabalha nela. Peça ao responsável da Passadoria." }, 403);
+  }
   let status = STATUS.includes(b.status || "") ? (b.status as string) : "aguardando";
   let aguardando = ""; // partes que faltam revisar: esta fica "revisada" e espera na Revisão
   let juntar: string[] = []; // partes já revisadas que seguem junto para a Expedição
