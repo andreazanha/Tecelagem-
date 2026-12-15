@@ -63,6 +63,22 @@ export default function AcessosLoja() {
   const [docVal, setDocVal] = useState("");
   const [docErro, setDocErro] = useState("");
 
+  // formas de pagamento que o representante libera pros clientes dele (marcadas aqui, na hora de enviar o acesso)
+  const [prazos, setPrazos] = useState<{ codigo: string; descricao: string }[]>([]);
+  const [formasJan, setFormasJan] = useState<{ id: string; nome: string; interno: boolean } | null>(null);
+  const [formasSel, setFormasSel] = useState<string[]>([]);
+  const [formasErro, setFormasErro] = useState("");
+  useEffect(() => { api.cadastroPrazos().then(setPrazos).catch(() => {}); }, []);
+  async function salvarFormas() {
+    if (!formasJan) return;
+    setBusy(formasJan.id); setFormasErro("");
+    try {
+      const r = await api.representanteSalvarPrazos(formasJan.id, formasSel);
+      if (r.ok) { setD((o) => (o ? { ...o, representantes: o.representantes.map((x) => (x.id === formasJan.id ? { ...x, loja_prazos: r.prazos.join(",") } : x)) } : o)); setFormasJan(null); }
+      else setFormasErro(r.error || "Não consegui salvar.");
+    } catch { setFormasErro("Não consegui salvar."); }
+    setBusy("");
+  }
   const carregar = () => { setErro(""); api.acessosLojaDiagnostico().then(setD).catch((e) => setErro((e as Error).message || "Não consegui carregar.")); };
   useEffect(carregar, []);
 
@@ -207,15 +223,15 @@ export default function AcessosLoja() {
         <div className="tnv-tblbox">
           <div className="tnv-scroll">
             <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: 1550, cursor: "default" }}>
-              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "560px" }} /></colgroup>
+              <colgroup><col style={{ width: "100px" }} /><col /><col style={{ width: "160px" }} /><col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} />{aba === "representantes" && <col style={{ width: "190px" }} />}<col style={{ width: "560px" }} /></colgroup>
               <thead><tr>
                 <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th><th><div className="thin">CNPJ / CPF</div></th>
-                <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th><th className="r"><div className="thin">Ações</div></th>
+                <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th>{aba === "representantes" && <th><div className="thin">Formas de pagamento</div></th>}<th className="r"><div className="thin">Ações</div></th>
               </tr></thead>
               <tbody>
-                {erro ? <tr><td colSpan={8}><div className="tnv-vaz2">{erro}</div></td></tr>
-                  : !d ? <tr><td colSpan={8}><div className="tnv-vaz2">Carregando…</div></td></tr>
-                  : linhas.length === 0 ? <tr><td colSpan={8}><div className="tnv-vaz2">— nada neste filtro</div></td></tr>
+                {erro ? <tr><td colSpan={aba === "representantes" ? 9 : 8}><div className="tnv-vaz2">{erro}</div></td></tr>
+                  : !d ? <tr><td colSpan={aba === "representantes" ? 9 : 8}><div className="tnv-vaz2">Carregando…</div></td></tr>
+                  : linhas.length === 0 ? <tr><td colSpan={aba === "representantes" ? 9 : 8}><div className="tnv-vaz2">— nada neste filtro</div></td></tr>
                   : linhas.slice(0, MAX_LINHAS).map((x, i) => {
                     const motivo = motivoSemSenha(x);
                     const semDoc = x.doc_situacao === "sem" || x.doc_situacao === "invalido";
@@ -229,6 +245,15 @@ export default function AcessosLoja() {
                         <td><span className={"cp-sit " + (x.tem_senha ? "rec" : "rus")}><i />{x.tem_senha ? "Tem senha" : "Sem senha"}</span></td>
                         <td><span className={"cp-sit " + (x.bloqueado ? "fal" : "ef")}><i />{x.bloqueado ? "Bloqueado" : aba === "representantes" && !(x as DiagAcessos["representantes"][number]).ativo ? "Inativo" : "Liberado"}</span></td>
                         <td><span className="tnv-dt tnv-num">{dataHora(x.ultimo_acesso)}</span></td>
+                        {aba === "representantes" && (() => {
+                          const rp = x as DiagAcessos["representantes"][number];
+                          const n = rp.loja_prazos ? rp.loja_prazos.split(",").filter(Boolean).length : 0;
+                          return (
+                            <td>
+                              <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px", color: n || rp.interno ? undefined : "#b45309" }} title={rp.interno ? "Equipe interna: as formas são marcadas cliente a cliente" : "Marcar as formas de pagamento que os clientes deste representante veem"} disabled={rp.interno} onClick={() => { setFormasJan({ id: rp.id, nome: rp.nome, interno: rp.interno }); setFormasSel(rp.loja_prazos ? rp.loja_prazos.split(",").map((s) => s.trim()).filter(Boolean) : []); setFormasErro(""); }}>{rp.interno ? "Por cliente" : n ? `${n} forma${n > 1 ? "s" : ""} · editar` : "Nenhuma · marcar"}</button>
+                            </td>
+                          );
+                        })()}
                         <td>
                           <div className="rm-acts">
                             {semDoc && <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => { setDocJan({ l: x }); setDocVal(x.cnpj_original || ""); setDocErro(""); }}>Informar CNPJ</button>}
@@ -280,6 +305,32 @@ export default function AcessosLoja() {
                 } catch (e) { setWhatsEnv(""); setWhatsErro((e as Error).message); }
               }}>{whatsEnv === "enviando" ? "Enviando…" : whatsEnv === "ok" ? "Enviado ✓" : "Enviar no WhatsApp"}</button>
               <button className="ds-btn ds-sec" onClick={async () => { setCopiado(await copiar(textoWhats(senhaGer))); }}>{copiado ? "Copiado ✓" : "Copiar dados de acesso"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Janela das FORMAS DE PAGAMENTO do representante */}
+      {formasJan && (
+        <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setFormasJan(null); }}>
+          <div className="ds-pw" role="dialog" aria-modal="true">
+            <div className="ds-pw-t"><span className="ds-pw-tt">Formas de pagamento</span><button className="ds-pw-x" title="fechar" onClick={() => setFormasJan(null)}><Ic d={X} /></button></div>
+            <div className="ds-pw-sub"><b>{formasJan.nome}</b></div>
+            <div className="ds-pw-b">
+              <div className="ds-pw-hint" style={{ marginBottom: 8 }}>Todo cliente que este representante atende passa a ver só as formas marcadas. Se um cliente tiver formas próprias, as dele valem mais.</div>
+              <div style={{ display: "grid", gap: 6 }}>
+                {prazos.map((p) => (
+                  <label key={p.codigo} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>
+                    <input type="checkbox" checked={formasSel.includes(p.codigo)} onChange={(e) => setFormasSel((m) => (e.target.checked ? [...m, p.codigo] : m.filter((c) => c !== p.codigo)))} />
+                    {p.descricao}
+                  </label>
+                ))}
+              </div>
+              {formasErro && <div className="ds-pw-erro">{formasErro}</div>}
+            </div>
+            <div className="ds-df">
+              <button className="ds-btn ds-sec" disabled={!!busy} onClick={() => setFormasJan(null)}>Cancelar</button>
+              <button className="ds-btn ds-pri" disabled={!!busy} onClick={salvarFormas}>{busy ? "Salvando…" : "Salvar formas"}</button>
             </div>
           </div>
         </div>

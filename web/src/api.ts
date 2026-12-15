@@ -2808,7 +2808,7 @@ export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: stri
 export type DiagAcessos = {
   resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; representante: string; uf: string })[];
-  representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean })[];
+  representantes: (DiagDoc & { id: string; nome: string; email: string; ativo: boolean; bloqueado: boolean; tambem_cliente: boolean; loja_prazos: string; interno: boolean })[];
 };
 
 export type Destino = { tipo: "nenhum" | "produto" | "categoria" | "link"; valor: string };

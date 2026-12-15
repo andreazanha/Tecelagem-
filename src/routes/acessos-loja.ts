@@ -31,9 +31,9 @@ acessosLoja.get("/diagnostico", async (c) => {
   ).all<{ id: string; nome: string | null; cnpj: string | null; whatsapp: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
 
   const reps = (await c.env.DB.prepare(
-    "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, " +
+    "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, COALESCE(loja_prazos,'') AS loja_prazos, COALESCE(interno,0) AS interno, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha FROM representantes ORDER BY nome"
-  ).all<{ id: string; nome: string; email: string | null; whatsapp: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; tem_senha: number }>()).results;
+  ).all<{ id: string; nome: string; email: string | null; whatsapp: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; loja_prazos: string; interno: number; tem_senha: number }>()).results;
 
   // Último acesso = sessão mais recente (as sessões duram 30 dias → só enxerga o último mês).
   const sess = (await c.env.DB.prepare("SELECT tipo, ref, MAX(criado_em) AS ultimo FROM loja_sessoes GROUP BY tipo, ref").all<{ tipo: string; ref: string; ultimo: string | null }>().catch(() => ({ results: [] as { tipo: string; ref: string; ultimo: string | null }[] }))).results;
@@ -57,7 +57,7 @@ acessosLoja.get("/diagnostico", async (c) => {
   const representantes = nRep.map(({ x, n }) => ({
     id: x.id, whatsapp: x.whatsapp || "", codigo_erp: x.codigo_erp || "", nome: x.nome, email: x.email || "", cnpj_original: x.documento || "", cnpj: n.doc, tipo_doc: n.tipo,
     doc_situacao: n.situacao, repetido: !!n.doc && (contRep.get(n.doc) || 0) > 1, tambem_cliente: !!n.doc && docsCli.has(n.doc),
-    tem_senha: !!x.tem_senha, ativo: !!x.ativo, bloqueado: !!x.acesso_bloqueado, ultimo_acesso: ultRep.get(x.id) || null,
+    tem_senha: !!x.tem_senha, ativo: !!x.ativo, bloqueado: !!x.acesso_bloqueado, ultimo_acesso: ultRep.get(x.id) || null, loja_prazos: x.loja_prazos || "", interno: !!x.interno,
   }));
 
   const conta = <T,>(l: T[], f: (t: T) => boolean) => l.filter(f).length;
