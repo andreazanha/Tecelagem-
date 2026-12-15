@@ -65,7 +65,7 @@ export default function AcessosLoja() {
 
   // formas de pagamento que o representante libera pros clientes dele (marcadas aqui, na hora de enviar o acesso)
   const [prazos, setPrazos] = useState<{ codigo: string; descricao: string }[]>([]);
-  const [formasJan, setFormasJan] = useState<{ id: string; nome: string; interno: boolean } | null>(null);
+  const [formasJan, setFormasJan] = useState<{ id: string; nome: string; interno: boolean; cliente?: boolean } | null>(null);
   const [formasSel, setFormasSel] = useState<string[]>([]);
   const [formasErro, setFormasErro] = useState("");
   useEffect(() => { api.cadastroPrazos().then(setPrazos).catch(() => {}); }, []);
@@ -73,8 +73,8 @@ export default function AcessosLoja() {
     if (!formasJan) return;
     setBusy(formasJan.id); setFormasErro("");
     try {
-      const r = await api.representanteSalvarPrazos(formasJan.id, formasSel);
-      if (r.ok) { setD((o) => (o ? { ...o, representantes: o.representantes.map((x) => (x.id === formasJan.id ? { ...x, loja_prazos: r.prazos.join(",") } : x)) } : o)); setFormasJan(null); }
+      const r = formasJan.cliente ? await api.clienteSalvarPrazos(formasJan.id, formasSel) : await api.representanteSalvarPrazos(formasJan.id, formasSel);
+      if (r.ok) { setD((o) => (o ? (formasJan.cliente ? { ...o, clientes: o.clientes.map((x) => (x.id === formasJan.id ? { ...x, loja_prazos: r.prazos.join(",") } : x)) } : { ...o, representantes: o.representantes.map((x) => (x.id === formasJan.id ? { ...x, loja_prazos: r.prazos.join(",") } : x)) }) : o)); setFormasJan(null); }
       else setFormasErro(r.error || "Não consegui salvar.");
     } catch { setFormasErro("Não consegui salvar."); }
     setBusy("");
@@ -222,11 +222,11 @@ export default function AcessosLoja() {
         </div>
         <div className="tnv-tblbox">
           <div className="tnv-scroll">
-            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: aba === "representantes" ? 1700 : 1550, cursor: "default" }}>
-              <colgroup><col style={{ width: "100px" }} /><col style={{ minWidth: "240px" }} />{aba !== "representantes" && <col style={{ width: "160px" }} />}<col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} />{aba === "representantes" && <col style={{ width: "190px" }} />}<col style={{ width: "560px" }} /></colgroup>
+            <table className="tnv-grid tnv-simple tnv-wide rmt" style={{ width: "100%", minWidth: aba === "representantes" ? 1700 : 1740, cursor: "default" }}>
+              <colgroup><col style={{ width: "100px" }} /><col style={{ minWidth: "240px" }} />{aba !== "representantes" && <col style={{ width: "160px" }} />}<col style={{ width: "180px" }} /><col style={{ width: "100px" }} /><col style={{ width: "100px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: "560px" }} /></colgroup>
               <thead><tr>
                 <th><div className="thin">Cód. Syntech</div></th><th><div className="thin">{aba === "clientes" ? "Razão social" : "Representante"}</div></th>{aba !== "representantes" && <th><div className="thin">CNPJ / CPF</div></th>}
-                <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th>{aba === "representantes" && <th><div className="thin">Formas de pagamento</div></th>}<th className="r"><div className="thin">Ações</div></th>
+                <th><div className="thin">Situação do documento</div></th><th><div className="thin">Senha</div></th><th><div className="thin">Acesso</div></th><th><div className="thin">Último acesso</div></th><th><div className="thin">Formas de pagamento</div></th><th className="r"><div className="thin">Ações</div></th>
               </tr></thead>
               <tbody>
                 {erro ? <tr><td colSpan={aba === "representantes" ? 9 : 8}><div className="tnv-vaz2">{erro}</div></td></tr>
@@ -254,8 +254,18 @@ export default function AcessosLoja() {
                             </td>
                           );
                         })()}
+                        {aba !== "representantes" && (() => {
+                          const cl = x as DiagAcessos["clientes"][number];
+                          const n = cl.loja_prazos ? cl.loja_prazos.split(",").filter(Boolean).length : 0;
+                          return (
+                            <td>
+                              <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px", color: n ? undefined : "#b45309" }} title="Marcar as formas de pagamento que este cliente vê" onClick={() => { setFormasJan({ id: cl.id, nome: cl.nome, interno: false, cliente: true }); setFormasSel(cl.loja_prazos ? cl.loja_prazos.split(",").map((s) => s.trim()).filter(Boolean) : []); setFormasErro(""); }}>{n ? `${n} forma${n > 1 ? "s" : ""} · editar` : "Nenhuma · marcar"}</button>
+                            </td>
+                          );
+                        })()}
                         <td>
                           <div className="rm-acts">
+                            {aba !== "representantes" && <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} title="Abre o cadastro completo do cliente em outra aba" onClick={() => window.open("/clientes/" + encodeURIComponent(x.id), "_blank", "noopener")}>Abrir cadastro</button>}
                             {semDoc && <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado} onClick={() => { setDocJan({ l: x }); setDocVal(x.cnpj_original || ""); setDocErro(""); }}>Informar CNPJ</button>}
                             <button className="tnv-ab" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || "Gera uma senha provisória nova e envia login + senha por WhatsApp"} onClick={() => enviarAcesso(x)}>Enviar acesso</button>
                             <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px" }} disabled={ocupado || !!motivo} title={motivo || ""} onClick={() => gerarSenha(x)}>{x.tem_senha ? "Redefinir senha" : "Gerar senha"}</button>
@@ -317,7 +327,7 @@ export default function AcessosLoja() {
             <div className="ds-pw-t"><span className="ds-pw-tt">Formas de pagamento</span><button className="ds-pw-x" title="fechar" onClick={() => setFormasJan(null)}><Ic d={X} /></button></div>
             <div className="ds-pw-sub"><b>{formasJan.nome}</b></div>
             <div className="ds-pw-b">
-              <div className="ds-pw-hint" style={{ marginBottom: 8 }}>Todo cliente que este representante atende passa a ver só as formas marcadas. Se um cliente tiver formas próprias, as dele valem mais.</div>
+              <div className="ds-pw-hint" style={{ marginBottom: 8 }}>{formasJan.cliente ? "Este cliente passa a ver só as formas marcadas. Elas valem mais do que as do representante dele." : "Todo cliente que este representante atende passa a ver só as formas marcadas. Se um cliente tiver formas próprias, as dele valem mais."}</div>
               <div style={{ display: "grid", gap: 6 }}>
                 {prazos.map((p) => (
                   <label key={p.codigo} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}>

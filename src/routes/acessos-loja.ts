@@ -26,9 +26,9 @@ acessosLoja.get("/diagnostico", async (c) => {
   if (!u.admin) return c.json({ error: "so_master", msg: "Só o Master vê o diagnóstico de acessos." }, 403);
 
   const cli = (await c.env.DB.prepare(
-    "SELECT id, nome, cnpj, whatsapp, codigo_erp, COALESCE(bloqueado,0) AS bloqueado, COALESCE(loja_status,'') AS loja_status, " +
+    "SELECT id, nome, cnpj, whatsapp, codigo_erp, COALESCE(bloqueado,0) AS bloqueado, COALESCE(loja_status,'') AS loja_status, COALESCE(loja_prazos,'') AS loja_prazos, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha, representante, uf FROM clientes ORDER BY nome"
-  ).all<{ id: string; nome: string | null; cnpj: string | null; whatsapp: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
+  ).all<{ id: string; nome: string | null; cnpj: string | null; whatsapp: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; loja_prazos: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
 
   const reps = (await c.env.DB.prepare(
     "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, COALESCE(loja_prazos,'') AS loja_prazos, (COALESCE(interno,0)=1 OR COALESCE(ve_exclusivos,0)=1) AS interno, " +
@@ -51,7 +51,7 @@ acessosLoja.get("/diagnostico", async (c) => {
   const clientes = nCli.map(({ x, n }) => ({
     id: x.id, whatsapp: x.whatsapp || "", codigo_erp: x.codigo_erp || "", nome: x.nome || "", cnpj_original: x.cnpj || "", cnpj: n.doc, tipo_doc: n.tipo,
     doc_situacao: n.situacao, repetido: !!n.doc && (contCli.get(n.doc) || 0) > 1,
-    tem_senha: !!x.tem_senha, bloqueado: !!x.bloqueado, loja_status: x.loja_status, representante: x.representante || "", uf: x.uf || "",
+    tem_senha: !!x.tem_senha, bloqueado: !!x.bloqueado, loja_status: x.loja_status, loja_prazos: x.loja_prazos || "", representante: x.representante || "", uf: x.uf || "",
     ultimo_acesso: ultCli.get(n.doc) || null,
   }));
   const representantes = nRep.map(({ x, n }) => ({
