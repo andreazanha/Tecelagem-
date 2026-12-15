@@ -391,3 +391,6 @@ Já no ar recentemente:
 
 ## Reposição: dois cliques no lote mostram o que foi bipado (14/12/2026)
 - Em "Aguardando lançamento", dois cliques abrem produto/cor/medida/quantidade e as etiquetas bipadas (código, data, quem). Só leitura (`preparar-entrada` devolve `bipadas` e `medida`).
+
+## Etiqueta de composição na TSC TE200 (14/12/2026)
+- A impressão da composição não manda mais `size` no `@page` (saía girada 90°). Usar na impressora o papel **COMPOSICAO 33X76** (99×76 mm, retrato). Falta o teste no papel.
