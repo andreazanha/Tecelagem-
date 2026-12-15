@@ -39,6 +39,50 @@ export function parseKit(nome: string): { familia: string; variacao: string; tem
 
 type Fisico = { ref: string; tam: string; qtd: number }; // consumo por UNIDADE do kit
 
+const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
+
+// ── KITS LANÇADOS (regra do André, 15/12/2026) ──────────────────────────────
+// O kit só existe no catálogo se foi LANÇADO: o sistema não "monta" um kit novo juntando a capa que sobrou de um com a
+// peseira de outro. Para cada kit+cor: lançado (reposições confirmadas) − vendido na loja − saído por etiqueta.
+// Sem enchimento e com enchimento são o mesmo kit físico (mesma chave). O saldo das peças continua limitando junto.
+export const chaveKit = (nomeDoKit: string) => { const p = parseKit(nomeDoKit); return `${p.familia}|${p.variacao}|${medidaDoKit(nomeDoKit)}`; };
+
+export type KitsLancados = { chave: (kitRef: string) => string | null; livre: (kitRef: string, cor: string) => number };
+
+export async function kitsLancados(env: Env, ignorarPedido = ""): Promise<KitsLancados> {
+  const semLimite: KitsLancados = { chave: () => null, livre: () => Infinity };
+  const rec = (await env.DB.prepare("SELECT kit_ref, componente_ref FROM erp_kit_receita").all<{ kit_ref: string; componente_ref: string }>()).results || [];
+  const lotes = (await env.DB.prepare("SELECT itens_json FROM reposicao_lancamentos WHERE status='entrada_confirmada'").all<{ itens_json: string | null }>().catch(() => ({ results: [] as { itens_json: string | null }[] }))).results || [];
+  if (!rec.length || !lotes.length) return semLimite; // nada lançado ainda: não zera o catálogo
+  // Só kits montados com peças KT (Edição Limitada e outros seguem como sempre).
+  const soKT = new Map<string, boolean>();
+  for (const r of rec) soKT.set(r.kit_ref, (soKT.get(r.kit_ref) ?? true) && /^KT/i.test(String(r.componente_ref || "").trim()));
+  const nomes = new Map<string, string>();
+  for (const p of (await env.DB.prepare("SELECT ref, nome FROM erp_produtos WHERE ref IN (SELECT kit_ref FROM erp_kit_receita)").all<{ ref: string; nome: string | null }>()).results || []) nomes.set(p.ref, String(p.nome || p.ref));
+  const chave = (kitRef: string) => (soKT.get(kitRef) ? chaveKit(nomes.get(kitRef) || kitRef) : null);
+  const saldo = new Map<string, number>();
+  const soma = (kitRef: string, cor: string, q: number) => { const k = chave(String(kitRef || "").trim()); if (!k) return; const kk = `${k}|${String(cor || "").trim().toLowerCase()}`; saldo.set(kk, (saldo.get(kk) || 0) + q); };
+  for (const l of lotes) {
+    try { for (const i of JSON.parse(l.itens_json || "[]") as { ref?: string; cor?: string; qtd?: number; tipo?: string }[]) if (i.tipo === "kit") soma(i.ref || "", i.cor || "", Number(i.qtd) || 0); } catch { /* lote sem itens */ }
+  }
+  // Vendido na loja (pedido enviado, faturado ou com reserva ainda valendo).
+  const vendidos = (await env.DB.prepare(
+    `SELECT i.ref, i.cor_grade AS cor, SUM(i.qtd) AS q FROM pedido_itens i JOIN pedidos p ON p.id=i.pedido_id
+      WHERE p.canal='loja_b2b' AND p.id<>? AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido')
+        AND (COALESCE(p.erp_sync_status,'')='faturado' OR ${FILTRO_RESERVA_ATIVA})
+        AND i.ref IN (SELECT kit_ref FROM erp_kit_receita)
+      GROUP BY i.ref, i.cor_grade`
+  ).bind(ignorarPedido).all<{ ref: string; cor: string | null; q: number }>()).results || [];
+  for (const v of vendidos) soma(v.ref, v.cor || "", -(Number(v.q) || 0));
+  // Kit que saiu do estoque bipando a etiqueta dele.
+  const saidas = (await env.DB.prepare(
+    `SELECT e.sku, e.cor FROM estoque_saida_etiqueta s JOIN reposicao_etiquetas e ON e.numero=s.numero JOIN pedidos p ON p.id=s.pedido_id
+      WHERE e.tipo='kit' AND p.id<>? AND COALESCE(p.status,'') NOT IN ('cancelado','recusado','excluido')`
+  ).bind(ignorarPedido).all<{ sku: string; cor: string }>().catch(() => ({ results: [] as { sku: string; cor: string }[] }))).results || [];
+  for (const s of saidas) soma(s.sku, s.cor, -1);
+  return { chave, livre: (kitRef, cor) => { const k = chave(kitRef); return k ? Math.max(0, saldo.get(`${k}|${String(cor || "").trim().toLowerCase()}`) || 0) : Infinity; } };
+}
+
 // Para CADA kit (ref), as PEÇAS FÍSICAS que ele consome por unidade. O kit CHEIO (almofada)
 // é mapeado pra MESMA capa do kit VAZIO da mesma família/variação (a almofada = capa +
 // enchimento; no Syntech baixa a capa). Peças que não têm capa correspondente caem na peça
@@ -67,7 +111,6 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
   // capa de cada (família|variação), tirada dos kits VAZIOS (que têm a capa na receita)
   // A chave leva também a MEDIDA do kit ("+ 55X35" × "+ 50X50"): a mesma variação (KING) tem kits com capas de
   // tamanhos diferentes, e sem a medida um kit de 55X35 passava a consumir a capa 50X50 (e vice-versa).
-  const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
   const chaveVar = (kitRef: string) => { const n = nome.get(kitRef) || kitRef; const pk = parseKit(n); return pk.familia + "|" + pk.variacao + "|" + medidaDoKit(n); };
   const capaDaVar = new Map<string, Fisico>();
   for (const [kitRef, comps] of recPorKit) {
@@ -95,7 +138,8 @@ export async function consumoDosKits(env: Env): Promise<Map<string, Fisico[]>> {
   return out;
 }
 
-export type ItemConsumo = { ref: string; cor: string; tam: string; qtd: number };
+// limite: máximo desta peça permitido quando o pedido pede mais kits do que os lançados.
+export type ItemConsumo = { ref: string; cor: string; tam: string; qtd: number; limite?: number };
 // doEstoque: item vendido pelo saldo mesmo sem prefixo KT/ED/PE (pedido_itens.de_estoque).
 export type ItemReserva = ItemConsumo & { doEstoque?: boolean };
 
@@ -214,6 +258,22 @@ export async function explodirAlvo(env: Env, itens: ItemReserva[]): Promise<Item
 export async function montarReservaAtomica(env: Env, pedidoId: string, itens: ItemReserva[]):
   Promise<{ stmts: D1PreparedStatement[]; alvo: ItemConsumo[] }> {
   const alvo = await explodirAlvo(env, itens);
+  // Pediu mais kits do que os LANÇADOS? As peças do excesso não são reservadas (vira falta, como sem estoque).
+  const lancados = await kitsLancados(env, pedidoId);
+  const pedidos = new Map<string, { ref: string; cor: string; qtd: number }>();
+  for (const it of itens) {
+    const k = lancados.chave(it.ref); if (!k) continue;
+    const kk = `${k}|${it.cor.trim().toLowerCase()}`;
+    const a = pedidos.get(kk) || { ref: it.ref, cor: it.cor, qtd: 0 }; a.qtd += it.qtd; pedidos.set(kk, a);
+  }
+  for (const p of pedidos.values()) {
+    const sobra = p.qtd - lancados.livre(p.ref, p.cor);
+    if (!(sobra > 0)) continue;
+    for (const peca of (await explodirPedido(env, [{ ref: p.ref, cor: p.cor, tam: "", qtd: 1 }])).values()) {
+      const c = alvo.find((x) => x.ref.toLowerCase() === peca.ref.toLowerCase() && x.cor.toLowerCase() === peca.cor.toLowerCase() && x.tam === peca.tam);
+      if (c) c.limite = Math.max(0, (c.limite ?? c.qtd) - sobra * peca.qtd);
+    }
+  }
   const stmts: D1PreparedStatement[] = [env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(pedidoId)];
   for (const c of alvo) {
     stmts.push(env.DB.prepare(
@@ -224,7 +284,7 @@ export async function montarReservaAtomica(env: Env, pedidoId: string, itens: It
             - (SELECT COALESCE(SUM(rv.qtd),0) FROM erp_reserva rv JOIN pedidos p ON p.id=rv.pedido_id
                 WHERE lower(rv.ref)=lower(?) AND lower(COALESCE(rv.cor,''))=lower(?) AND COALESCE(rv.tamanho,'')=? AND rv.pedido_id<>? AND ${FILTRO_RESERVA_ATIVA})
           )`
-    ).bind(uid(), pedidoId, c.ref, c.cor || null, c.tam || null, c.qtd, c.qtd, c.ref, c.cor, c.tam, c.ref, c.cor, c.tam, pedidoId));
+    ).bind(uid(), pedidoId, c.ref, c.cor || null, c.tam || null, c.qtd, c.limite != null && c.limite < c.qtd ? Number.MAX_SAFE_INTEGER : c.qtd, c.ref, c.cor, c.tam, c.ref, c.cor, c.tam, pedidoId));
   }
   return { stmts, alvo };
 }
@@ -243,7 +303,7 @@ export async function faltasDaReserva(env: Env, pedidoId: string, alvo: ItemCons
     if ((got.get(key) || 0) < c.qtd) {
       const saldo = await saldoDe(env, c.ref, c.cor, c.tam);
       const outros = await reservadoDe(env, c.ref, c.cor, c.tam, pedidoId);
-      faltas.push({ ref: c.ref, cor: c.cor, tam: c.tam, pede: c.qtd, tem: Math.max(0, saldo - outros) });
+      faltas.push({ ref: c.ref, cor: c.cor, tam: c.tam, pede: c.qtd, tem: Math.max(0, Math.min(saldo - outros, c.limite ?? Infinity)) });
     }
   }
   // Nome e medida da peça (pra mensagem em português claro, sem só código interno).

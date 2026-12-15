@@ -244,5 +244,23 @@ for (let volta = 0; volta < 3; volta++) {
 }
 ok(vistos.size === 231, "em rodízio, todos são conferidos", vistos.size);
 
+titulo("kit só até o que foi LANÇADO (não se monta kit com peça que sobrou)");
+db.exec("DELETE FROM erp_reserva; DELETE FROM reposicao_lancamentos");
+saldo("KT9-C", 10);
+const itemKit = (ref, qtd) => [{ ref, cor: "BEGE", tam: "1", qtd }];
+const reservar = async (pid, ref, qtd) => { db.prepare("INSERT OR IGNORE INTO pedidos (id,cliente_nome,canal,erp_sync_status,status,tipo) VALUES (?,'x','loja_b2b','pendente','aguardando_aprovacao','pedido')").run(pid);
+  const r = await est.montarReservaAtomica(env, pid, itemKit(ref, qtd)); await env.DB.batch(r.stmts); return est.faltasDaReserva(env, pid, r.alvo); };
+ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === Infinity, "sem nenhum lançamento o sistema não limita");
+db.prepare("INSERT INTO reposicao_lancamentos (id,total_pecas,ops,itens_json,status) VALUES ('l1',2,1,?,'entrada_confirmada')").run(JSON.stringify([{ ref: "QC9-1", cor: "bege", tipo: "kit", qtd: 2 }]));
+ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === 2, "2 lançados = 2 disponíveis, mesmo com peça para 5");
+ok((await est.kitsLancados(env)).livre("QA9-1", "BEGE") === 2, "com enchimento é o mesmo kit");
+let f = await reservar("k1", "QC9-1", 3);
+ok(f.length === 1 && f[0].tem === 4, "pedir 3 kits recusa e diz que só há peças para 2 kits (4 capas)", f);
+ok((await reservar("k2", "QC9-1", 1)).length === 0, "1 kit reserva");
+db.prepare("INSERT INTO pedido_itens (id,pedido_id,produto,ref,cor_grade,qtd) VALUES ('pk2','k2','Kit','QC9-1','BEGE',1)").run();
+ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === 1, "o vendido sai da conta");
+ok((await reservar("k3", "QA9-1", 2)).length === 1, "outro pedido não leva 2 quando só resta 1 (com enchimento)");
+ok((await reservar("k4", "QA9-1", 1)).length === 0, "o último sai");
+
 console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);

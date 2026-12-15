@@ -41,7 +41,7 @@ import { grupoDoCodigo as grupoDoCodigoTarja } from "../catalogo-grupos";
 import { classe } from "../identificacao";
 import { aplicarMidias } from "../loja-midia";
 import { lerDocumento, gravarDocumento } from "../firestore";
-import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
+import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas, kitsLancados } from "../loja-estoque";
 import { temReceita as kitTemReceita } from "../estoque-etiqueta";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
 import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas, AINDA_LANCADA } from "../reposicao-etiquetas";
@@ -3324,6 +3324,8 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         const id = idCor(String(c.nome || "").trim(), c.hex || "", "");
         return atuais.find((a) => a.id_cor === id) || { id_cor: id, oculta: false };
       });
+      // Só aparece o kit que foi LANÇADO (não se monta kit com peça que sobrou de outro).
+      const lancados = await kitsLancados(env);
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
@@ -3413,6 +3415,10 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
             let v = Infinity;
             for (const x of coloridas) v = Math.min(v, Math.floor((Number(x.cs![cid]) || 0) / (x.qtd || 1)));
             estCor[cid] = isFinite(v) ? Math.max(0, v) : 0;
+          }
+          for (const c of cad.de(prod.id)) {
+            const cid = idCor(String(c.nome || "").trim(), c.hex || "", "");
+            if (estCor[cid] > 0) estCor[cid] = Math.min(estCor[cid], lancados.livre(prod.id, c.nome || ""));
           }
         }
         // total do kit (badge/soma) = soma das cores; se não tiver por cor, mantém o 'vivo'.
@@ -3724,8 +3730,9 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       const rt = (await env.DB.prepare("SELECT grupo, modelo, tarja FROM catalogo_modelo_grupo WHERE tarja IS NOT NULL AND tarja <> ''").all<{ grupo: string; modelo: string; tarja: string }>()).results || [];
       if (rt.length) {
         const mapa = new Map(rt.map((r) => [String(r.grupo) + ":" + String(r.modelo).toLowerCase(), r.tarja]));
-        for (const p of produtos as unknown as { id?: string; _edicao_limitada?: boolean; tarja?: string }[]) {
-          const id = String(p.id || ""); if (!id) continue;
+        for (const p of produtos as unknown as { id?: string; _kit?: boolean; _edicao_limitada?: boolean; tarja?: string; grupos?: { linhas?: { cod?: string }[] }[] }[]) {
+          // o anúncio de kit reúne vários códigos (id "kit-…"): a tarja é achada pelo código de um deles
+          const id = String((p._kit ? p.grupos?.[0]?.linhas?.[0]?.cod : p.id) || ""); if (!id) continue;
           const t = mapa.get((p._edicao_limitada ? "ed" : grupoDoCodigoTarja(id)) + ":" + modeloDoRef(id).toLowerCase());
           if (t) p.tarja = t;
         }
