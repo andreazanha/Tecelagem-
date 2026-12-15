@@ -3474,13 +3474,14 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         // peseira). As almofadas são divididas entre o kit e a venda avulsa (ver RESERVA
         // abaixo): o que o kit cheio segura não aparece mais na almofada avulsa.
         //
-        // REGRA capa/almofada (clone): numa MESMA variação (Queen/King/Manta), o kit "sem
+        // REGRA capa/almofada (clone): numa MESMA variação (Queen/King/Manta) E MESMA MEDIDA de almofada (55x35 nunca
+        // empresta saldo para 50x50), o kit "sem
         // enchimento" (capa) e o "com enchimento" (almofada) são a MESMA peça física — a
         // almofada é a capa já com o enchimento. As duas opções COMPARTILHAM o estoque:
         // tanto faz em qual peça o Syntech tem o saldo, as duas mostram o mesmo número por
         // cor. A loja conta a peça UMA vez e impede vender as duas além do que existe.
         const porVariacao = new Map<string, typeof vars>();
-        for (const v of vars) { const k = v.variacao || "x"; const a = porVariacao.get(k); if (a) a.push(v); else porVariacao.set(k, [v]); }
+        for (const v of vars) { const k = (v.variacao || "x") + "|" + v.almofada; const a = porVariacao.get(k); if (a) a.push(v); else porVariacao.set(k, [v]); }
         for (const lista of porVariacao.values()) {
           if (lista.length < 2) continue;                 // só há clone quando há capa E almofada
           const cids = new Set<string>();
