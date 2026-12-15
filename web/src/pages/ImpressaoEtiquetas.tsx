@@ -565,7 +565,9 @@ export function ImpressaoEtiquetas() {
   const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${p.cliente_nome}`;
   // Pesquisa por número do pedido ou nome do cliente (sem ligar para acento ou maiúscula).
   const termos = normalizar(buscaPed).split(" ").filter(Boolean);
-  const achados = pedidos.filter((p) => { const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""}`); return termos.every((x) => txt.includes(x)); });
+  // ENTRADA DE ESTOQUE PRONTO não tem etiqueta a imprimir (a peça já existe): fica fora da lista. Ainda aparece se digitar o número exato.
+  const soEstoquePronto = (p: Pedido) => Number((p as { reposicao?: number }).reposicao) === 1 && /^estoque pronto/i.test(String((p as { observacao?: string | null }).observacao || ""));
+  const achados = pedidos.filter((p) => { if (soEstoquePronto(p) && !(termos.length === 1 && normalizar(p.numero_erp || "") === termos[0])) return false; const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""}`); return termos.every((x) => txt.includes(x)); });
   const alternar = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const procurando = termos.length > 0;
   // Com a lista oculta e sem pesquisa, ficam à vista só os pedidos já marcados.
