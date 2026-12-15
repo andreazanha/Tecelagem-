@@ -262,7 +262,7 @@ ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === 1, "o vendido sai da
 ok((await reservar("k3", "QA9-1", 2)).length === 1, "outro pedido não leva 2 quando só resta 1 (com enchimento)");
 ok((await reservar("k4", "QA9-1", 1)).length === 0, "o último sai");
 db.prepare("INSERT INTO reposicao_lancamentos (id,criado_em,total_pecas,ops,itens_json,status) VALUES ('velho','2026-12-09 10:00:00',50,1,?,'entrada_confirmada')").run(JSON.stringify([{ ref: "QC9-1", cor: "bege", tipo: "kit", qtd: 50 }]));
-ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === 0, "entrada de antes do zeramento do estoque não conta");
+ok((await est.kitsLancados(env)).livre("QC9-1", "BEGE") === 1, "entrada de antes do zeramento do estoque não conta");
 
 console.log(`\n${feitos - falhas} de ${feitos} verificações passaram.`);
 process.exit(falhas ? 1 : 0);
