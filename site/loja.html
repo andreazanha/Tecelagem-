@@ -3714,14 +3714,14 @@ function aplicar(texto) {
   var FICHA=null;
   function fecharFicha(){ var o=document.getElementById("fcBg"); if(o&&o.parentNode) o.parentNode.removeChild(o); FICHA=null; document.removeEventListener("keydown",fichaEsc); }
   function fichaEsc(e){ if(e.key==="Escape") fecharFicha(); }
-  window.__repFicha=function(id){
+  window.__repFicha=function(id,conferir){
     fecharFicha();
     var cli=cliPorId(id)||{};
-    FICHA={id:id,aba:"cad",f:null,h:null,erroF:"",erroH:"",aberto:{}};
+    FICHA={id:id,aba:"cad",f:null,h:null,erroF:"",erroH:"",aberto:{},conferir:!!conferir};  // conferir = antes de montar o pedido: o rep confere o cadastro e só então segue
     var o=document.createElement("div"); o.id="fcBg"; o.className="fc-bg";
     o.innerHTML='<div class="fc-win ct-ficha" role="dialog" aria-modal="true"><div class="fc-h"><div class="ct-fht"><b id="fcNome">'+esc(cli.nome||cli.fantasia||"Ficha do cliente")+'</b><span id="fcSub"></span></div><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div>'+
       '<div class="ct-abas" id="fcAbas"></div><div class="fc-b" id="fcB"></div>'+
-      '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>Novo pedido</span></button></div></div>';
+      '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>'+(conferir?"Dados conferidos · montar pedido":"Novo pedido")+'</span></button></div></div>';
     document.body.appendChild(o);
     o.addEventListener("click",function(e){ if(e.target===o) fecharFicha(); });
     document.addEventListener("keydown",fichaEsc);
@@ -3729,7 +3729,7 @@ function aplicar(texto) {
     document.getElementById("fcFechar").addEventListener("click",fecharFicha);
     document.getElementById("fcZap").addEventListener("click",function(){ var c=cliPorId(id)||{}; abrirZap((FICHA&&FICHA.f&&(FICHA.f.whatsapp||FICHA.f.telefone))||c.whatsapp); });
     document.getElementById("fcShare").addEventListener("click",function(){ FICHA.aba="acesso"; fichaDesenhar(); });
-    document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id); });
+    document.getElementById("fcPed").addEventListener("click",function(){ fecharFicha(); __repCliente(id,true); });  // já viu o cadastro: segue direto pro pedido
     fichaDesenhar();
     var eu=FICHA;
     jget("/api/loja/rep-cliente-ficha?id="+encodeURIComponent(id)).then(function(res){ if(FICHA!==eu) return; if(res.ok&&res.j.ok){ eu.f=res.j; var ccf=cliPorId(id); if(ccf){ if(res.j.cnpj) ccf.cnpj=res.j.cnpj; if(res.j.codigo_erp) ccf.codigo_erp=res.j.codigo_erp; } } else eu.erroF=res.j.msg||"Não consegui abrir a ficha agora."; fichaDesenhar(); }).catch(function(){ if(FICHA!==eu) return; eu.erroF="Sem conexão. Tente de novo."; fichaDesenhar(); });
@@ -3751,7 +3751,7 @@ function aplicar(texto) {
       if(!f){ b.innerHTML='<div class="rep-vazio">'+esc(FICHA.erroF||"Carregando…")+'</div>'; return; }
       var cep=String(f.cep||"").replace(/\D/g,""); cep=cep.length===8?cep.slice(0,5)+"-"+cep.slice(5):f.cep;
       var rua=[f.endereco, f.numero?("nº "+f.numero):"", f.complemento].filter(Boolean).join(", ");
-      b.innerHTML=
+      b.innerHTML=(FICHA.conferir?'<div class="ct-av">Confira os dados deste cliente antes de montar o pedido. Se algo estiver errado, avise a Big Tricot. Estando tudo certo, toque em <b>Dados conferidos · montar pedido</b>.</div>':"")+
         fcSec("Identificação",fcIt("Código no Syntech",f.codigo_erp,"",true)+fcIt("CNPJ / CPF",fmtDocCli({cnpj:f.cnpj})||f.cnpj)+fcIt("Inscrição estadual",f.inscricao_estadual)+fcIt("Razão social",f.razao_social,"full")+fcIt("Nome fantasia",f.fantasia,"dois")+fcIt("Responsável",f.responsavel))+
         fcSec("Contato",fcIt("Telefone",f.telefone)+fcIt("WhatsApp",f.whatsapp)+fcIt("E-mail",f.email))+
         fcSec("Endereço",fcIt("Logradouro",rua,"dois")+fcIt("Bairro",f.bairro)+fcIt("CEP",cep)+fcIt("Cidade / UF",[f.cidade,f.uf].filter(Boolean).join("/"),"dois"))+
@@ -4136,12 +4136,13 @@ function aplicar(texto) {
     if(!temForma){ __pedirPrazo(function(cod_prazo,forma_desc){ __repPedEnviarGo(id,cod_prazo,forma_desc); }); return; }
     __repPedEnviarGo(id,"","");
   };
-  window.__repCliente=function(id){
+  window.__repCliente=function(id,conferido){
     var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===String(id)){ cli=REP_CLIENTES[i]; break; } }
     if(!cli) return;
     function seguir(){
       if(cli.bloqueado){ btAlerta("Este cliente está bloqueado. Fale com a Big Tricot."); return; }
       if(!cli.liberado){ btAlerta("Este cliente ainda está em análise. Assim que a Big Tricot liberar, você poderá montar o pedido dele. 💛"); return; }
+      if(!conferido){ __repFicha(id,true); return; }   // todo pedido novo começa pela conferência do cadastro do cliente
       iniciarPedidoRep(cli);
     }
     // A lista de clientes é carregada só quando a página abre: se o Syntech já completou o CNPJ/código depois disso, a lista ficou velha.
