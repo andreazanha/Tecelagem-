@@ -79,8 +79,9 @@ export async function linhaDoTempo(env: Env, ped: Record<string, unknown>): Prom
   const num = String(ped.producao_numero || "");
   const ids = num ? (await idsDeProducao(env, [num])).get(num) || [] : [];
   for (const pid of ids) {
-    const ev = (await env.DB.prepare("SELECT parte, setor, status, operador, em FROM producao_eventos WHERE pedido_id=? AND parte!='_envio' ORDER BY id").bind(pid).all<{ parte: string; setor: string; status: string; operador: string | null; em: string }>()).results || [];
-    for (const e of ev) add(e.em, "producao", (SET[e.setor] || e.setor) + ": " + (ST[e.status] || e.status), e.operador);
+    const ev = (await env.DB.prepare("SELECT parte, setor, status, operador, agente, em FROM producao_eventos WHERE pedido_id=? AND parte!='_envio' ORDER BY id").bind(pid).all<{ parte: string; setor: string; status: string; operador: string | null; agente: string | null; em: string }>()).results || [];
+    // sem operador do cartão, vale quem estava logado e fez a ação (agente)
+    for (const e of ev) add(e.em, "producao", (SET[e.setor] || e.setor) + ": " + (ST[e.status] || e.status), e.operador || e.agente);
     const en = (await env.DB.prepare("SELECT parte, de_setor, para_setor, pecas, parcial, por, em FROM producao_envios WHERE pedido_id=? ORDER BY id").bind(pid).all<{ parte: string; de_setor: string; para_setor: string; pecas: number; parcial: number; por: string | null; em: string }>()).results || [];
     for (const e of en) add(e.em, "producao", (Number(e.parcial) ? "Envio parcial" : "Envio") + " de " + e.pecas + " peças: " + (SET[e.de_setor] || e.de_setor) + " → " + (SET[e.para_setor] || e.para_setor), e.por);
     const pa = (await env.DB.prepare("SELECT setor, motivo_nome, observacao, iniciada_em, iniciada_por, retomada_em, retomada_por FROM producao_pausas WHERE pedido_id=? ORDER BY iniciada_em").bind(pid).all<{ setor: string; motivo_nome: string; observacao: string | null; iniciada_em: string; iniciada_por: string | null; retomada_em: string | null; retomada_por: string | null }>()).results || [];
