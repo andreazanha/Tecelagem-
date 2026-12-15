@@ -289,6 +289,11 @@ Confirmado no código e em `FLUXO-PEDIDO-ERP.md`. A ordem é esta:
 6. **Confirme o resultado de verdade.** Depois de publicar, verifique (deploy verde, e o conteúdo
    certo no arquivo que foi pro ar). Não diga "está pronto" sem ter checado.
 
+### 4.0.1 ⚠️ TODO AJUSTE EM DADO REAL FICA NO HISTÓRICO DO PEDIDO (regra do André, 15/12/2026)
+- Quando o André (ou outro administrador) **pedir pra você mexer num pedido/romaneio/valor real** (corrigir valor, ajustar item, mover etapa, regravar dado), **grave uma linha em `pedido_historico`** do pedido: tipo `ajuste_desenvolvimento`, descrição do que mudou, `antes`/`depois`, e `usuario` = **o administrador que pediu**, dizendo que foi feito pelo desenvolvimento a pedido dele. **Nada pode passar batido.**
+- Se o ajuste for por migração/script, a própria migração/script insere essa linha. Pelas telas do sistema, o registro já é automático.
+- A aba "Histórico" do pedido (Central de Pedidos, `src/pedido-historico.ts`) junta tudo: venda, aprovação, etiquetas, PDFs abertos, separação, conferência, setores, pausas, romaneios, pagamento, reposição e ajustes.
+
 ### 4.1 Ritmo de desenvolvimento (fase de validação — o sistema ainda NÃO está em uso pela equipe)
 > Prioridade: **avançar rápido**, sem comprometer a integridade dos dados e das funcionalidades existentes.
 

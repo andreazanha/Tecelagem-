@@ -2,6 +2,7 @@ import { calcularServicos, msgPendencias, cadastroServicos, type ItemServico, ty
 import { Hono, type Context } from "hono";
 import { jaExecutada, movimentarUmaVez } from "../mov-seguro";
 import type { Env } from "../index";
+import { registrarAbertura } from "../pedido-historico";
 import { romaneioCostura, romaneioTassel, criarCatalogo, tabelaDeTasseis, valorDoTassel, type ItemBase, type RomaneioCostura } from "../classificar";
 import { carregarComposicoes } from "../composicao";
 import { gerarRomaneioCostura, gerarRomaneioTassel, gerarRelatorioPagamento, gerarReciboPagamento, type PedidoInfo, type ServicoLinha } from "../pdf";
@@ -466,6 +467,7 @@ romaneios.get("/emitido/costura/:id/pdf/:rev", async (c) => {
   const g = await exigirAlgumaPagina(c, ["romaneios"]); if ("erro" in g) return g.erro;
   const o = await c.env.BUCKET.get(`pedidos/${c.req.param("id")}/romaneio-costura-rev${Number(c.req.param("rev")) || 0}.pdf`);
   if (!o) return c.json({ error: "nao_encontrado", msg: "Essa versão não está guardada." }, 404);
+  registrarAbertura(c.env, c.req.param("id"), "pdf", "PDF aberto: Romaneio de costura (revisão " + (Number(c.req.param("rev")) || 0) + ")", g.u.nome || null).catch(() => {});
   return new Response(await o.arrayBuffer(), { headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline" } });
 });
 

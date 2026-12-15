@@ -8,7 +8,7 @@ import { liberarNaExpedicao } from "../loja-producao";
 import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { classe, codigoDaPeca, nomeDaPeca, tipoDaPeca } from "../identificacao";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
-import { registrar } from "../pedido-historico";
+import { registrar, registrarAbertura } from "../pedido-historico";
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
@@ -1573,6 +1573,7 @@ const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal 
 pedidos.get("/:id/pdf-cliente", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
+  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Espelho do pedido (cliente)", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   if (id === "previa" && !previa) return c.json({ error: "pedido não encontrado" }, 404);
@@ -1666,6 +1667,7 @@ async function marcarEstoqueVenda<T extends ItemBase>(env: Env, ped: Record<stri
 pedidos.get("/:id/pdf-producao", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
+  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Ficha de produção", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
   const separar = c.req.query("separar") === "1";
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
@@ -1716,6 +1718,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
 pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
+  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Ficha de pronta entrega", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
@@ -1827,6 +1830,8 @@ pedidos.get("/:id/pdf/:tipo", async (c) => {
   const tipo = c.req.param("tipo");
   const obj = await c.env.BUCKET.get(`pedidos/${id}/${tipo}.pdf`);
   if (!obj) return c.json({ error: "PDF não gerado" }, 404);
+  const rotuloPdf = tipo === "romaneio-costura" ? "Romaneio de costura" : tipo === "romaneio-tassel" ? "Romaneio de tassel" : "Ficha de produção — " + (tipoInfo(tipo)?.nome || tipo);
+  registrarAbertura(c.env, id, "pdf", "PDF aberto: " + rotuloPdf, (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
   const ped = await c.env.DB.prepare("SELECT numero_erp, codigo_pai, producao_numero FROM pedidos WHERE id = ?")
     .bind(id)
     .first<{ numero_erp: string | null; codigo_pai: string | null; producao_numero: string | null }>();

@@ -5,6 +5,14 @@ import { idsDeProducao } from "./loja-pedido-central";
 
 export interface EventoHist { em: string; tipo: string; descricao: string; usuario: string | null; antes?: string | null; depois?: string | null }
 
+// Grava a abertura de um PDF/impressão. A mesma pessoa abrindo o mesmo documento de novo em 2 minutos não duplica a linha.
+export async function registrarAbertura(env: Env, pedidoId: string, tipo: string, descricao: string, usuario: string | null): Promise<void> {
+  try {
+    const rec = await env.DB.prepare("SELECT 1 AS x FROM pedido_historico WHERE pedido_id=? AND tipo=? AND descricao=? AND COALESCE(usuario,'')=? AND em > datetime('now','-2 minutes') LIMIT 1").bind(pedidoId, tipo, descricao, usuario || "").first();
+    if (!rec) await registrar(env, pedidoId, tipo, descricao, usuario);
+  } catch { /* o histórico nunca bloqueia a operação */ }
+}
+
 // Grava uma linha de histórico. Nunca derruba a ação principal.
 export async function registrar(env: Env, pedidoId: string, tipo: string, descricao: string, usuario: string | null, antes?: string | null, depois?: string | null): Promise<void> {
   try {
@@ -79,14 +87,18 @@ export async function linhaDoTempo(env: Env, ped: Record<string, unknown>): Prom
   const num = String(ped.producao_numero || "");
   const ids = num ? (await idsDeProducao(env, [num])).get(num) || [] : [];
   for (const pid of ids) {
-    const ev = (await env.DB.prepare("SELECT parte, setor, status, operador, em FROM producao_eventos WHERE pedido_id=? AND parte!='_envio' ORDER BY id").bind(pid).all<{ parte: string; setor: string; status: string; operador: string | null; em: string }>()).results || [];
-    for (const e of ev) add(e.em, "producao", (SET[e.setor] || e.setor) + ": " + (ST[e.status] || e.status), e.operador);
+    const ev = (await env.DB.prepare("SELECT parte, setor, status, operador, agente, em FROM producao_eventos WHERE pedido_id=? AND parte!='_envio' ORDER BY id").bind(pid).all<{ parte: string; setor: string; status: string; operador: string | null; agente: string | null; em: string }>()).results || [];
+    // sem operador do cartão, vale quem estava logado e fez a ação (agente)
+    for (const e of ev) add(e.em, "producao", (SET[e.setor] || e.setor) + ": " + (ST[e.status] || e.status), e.operador || e.agente);
     const en = (await env.DB.prepare("SELECT parte, de_setor, para_setor, pecas, parcial, por, em FROM producao_envios WHERE pedido_id=? ORDER BY id").bind(pid).all<{ parte: string; de_setor: string; para_setor: string; pecas: number; parcial: number; por: string | null; em: string }>()).results || [];
     for (const e of en) add(e.em, "producao", (Number(e.parcial) ? "Envio parcial" : "Envio") + " de " + e.pecas + " peças: " + (SET[e.de_setor] || e.de_setor) + " → " + (SET[e.para_setor] || e.para_setor), e.por);
     const pa = (await env.DB.prepare("SELECT setor, motivo_nome, observacao, iniciada_em, iniciada_por, retomada_em, retomada_por FROM producao_pausas WHERE pedido_id=? ORDER BY iniciada_em").bind(pid).all<{ setor: string; motivo_nome: string; observacao: string | null; iniciada_em: string; iniciada_por: string | null; retomada_em: string | null; retomada_por: string | null }>()).results || [];
     for (const p of pa) { add(p.iniciada_em, "producao", (SET[p.setor] || p.setor) + ": pausado — " + p.motivo_nome + (p.observacao ? " (" + p.observacao + ")" : ""), p.iniciada_por); if (p.retomada_em) add(p.retomada_em, "producao", (SET[p.setor] || p.setor) + ": retomado", p.retomada_por); }
     // registros gravados no pedido de PRODUÇÃO (etiquetas geradas, bipagem recusada, separação sem bipar…)
     for (const r of (await env.DB.prepare("SELECT tipo, descricao, antes, depois, usuario, em FROM pedido_historico WHERE pedido_id=? AND pedido_id!=? ORDER BY id").bind(pid, id).all<EventoHist>()).results || []) add(r.em, r.tipo, r.descricao, r.usuario, r.antes, r.depois);
+    // separação no estoque e conferência (bipagem) da Expedição: uma linha por pessoa e minuto, com a quantidade
+    const bip = (await env.DB.prepare("SELECT 'sep' AS k, substr(separado_em,1,16) AS m, separado_por AS por, COUNT(*) AS n, MIN(separado_em) AS em FROM peca_codigo WHERE pedido_id=? AND separado_em IS NOT NULL GROUP BY m, por UNION ALL SELECT 'exp', substr(bipado_em,1,16), bipado_por, COUNT(*), MIN(bipado_em) FROM peca_codigo WHERE pedido_id=? AND bipado_em IS NOT NULL GROUP BY 2, 3").bind(pid, pid).all<{ k: string; por: string | null; n: number; em: string }>()).results || [];
+    for (const b of bip) add(b.em, b.k === "sep" ? "separacao" : "expedicao", (b.k === "sep" ? "Separação no estoque: " : "Conferência na Expedição: ") + b.n + " peça" + (b.n === 1 ? "" : "s") + " bipada" + (b.n === 1 ? "" : "s"), b.por);
     await romaneiosNoTempo(env, pid, add);
   }
   if (ped.cancelado_em && !reg.some((r) => r.tipo === "cancelado")) add(ped.cancelado_em, "cancelado", "Pedido cancelado" + (ped.cancelado_motivo ? ": " + ped.cancelado_motivo : ""), ped.cancelado_por);
