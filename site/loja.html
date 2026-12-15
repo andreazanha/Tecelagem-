@@ -3,6 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<script>
+// Link antigo (workers.dev) aberto direto no navegador: manda para o endereço bonito. Dentro da casca (iframe) não faz nada.
+(function(){try{
+  if(window.self!==window.top) return;
+  var h=location.hostname; if(!/\.workers\.dev$/.test(h)) return;
+  if(location.pathname!=="/api/integracao/loja") return;
+  var q=new URLSearchParams(location.search), cod=q.get("rep_acesso");
+  var alvo;
+  if(cod) alvo="https://vendas.bigtricot.com.br/r/"+encodeURIComponent(cod);
+  else if(q.get("rep")==="1") alvo="https://vendas.bigtricot.com.br/";
+  else alvo="https://pedidos.bigtricot.com.br/"+location.search+location.hash;
+  location.replace(alvo);
+}catch(e){}})();
+</script>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
