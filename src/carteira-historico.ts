@@ -81,7 +81,7 @@ export async function historicoDosClientes(env: Env) {
 
 // ── Recebimento do espelho (ponte) ────────────────────────────────────────────
 export type VendaIn = {
-  numero?: number; cod_cli?: string; cnpj?: string; data?: string; data_fat?: string; status?: number | null; canc?: string;
+  numero?: number; cod_cli?: string; cnpj?: string; data?: string; data_fat?: string; cod_prazo?: string; status?: number | null; canc?: string;
   itens?: { ref?: string; produto?: string; tamanho?: string; qtd?: number; preco?: number }[];
 };
 export async function gravarVendas(env: Env, pedidos: VendaIn[], completo: boolean) {
@@ -99,9 +99,9 @@ export async function gravarVendas(env: Env, pedidos: VendaIn[], completo: boole
     const pecas = itens.reduce((s, i) => s + i.qtd, 0);
     const valor = Math.round(itens.reduce((s, i) => s + i.qtd * i.preco, 0) * 100) / 100;
     stmts.push(env.DB.prepare(
-      "INSERT INTO erp_venda (numero, cod_cli, cnpj, data, data_fat, pecas, valor, atualizado_em) VALUES (?,?,?,?,?,?,?,datetime('now')) " +
-      "ON CONFLICT(numero) DO UPDATE SET cod_cli=excluded.cod_cli, cnpj=excluded.cnpj, data=excluded.data, data_fat=excluded.data_fat, pecas=excluded.pecas, valor=excluded.valor, atualizado_em=datetime('now')"
-    ).bind(numero, t(p.cod_cli, 20), soDig(p.cnpj).slice(0, 14), data(p.data), data(p.data_fat), pecas, valor));
+      "INSERT INTO erp_venda (numero, cod_cli, cnpj, data, data_fat, pecas, valor, cod_prazo, atualizado_em) VALUES (?,?,?,?,?,?,?,?,datetime('now')) " +
+      "ON CONFLICT(numero) DO UPDATE SET cod_cli=excluded.cod_cli, cnpj=excluded.cnpj, data=excluded.data, data_fat=excluded.data_fat, pecas=excluded.pecas, valor=excluded.valor, cod_prazo=excluded.cod_prazo, atualizado_em=datetime('now')"
+    ).bind(numero, t(p.cod_cli, 20), soDig(p.cnpj).slice(0, 14), data(p.data), data(p.data_fat), pecas, valor, t(p.cod_prazo, 10)));
     itens.forEach((i, seq) => stmts.push(env.DB.prepare("INSERT INTO erp_venda_item (numero, seq, ref, produto, tamanho, qtd, preco) VALUES (?,?,?,?,?,?,?)")
       .bind(numero, seq, t(i.ref, 40), t(i.produto), t(i.tamanho, 20), i.qtd, i.preco)));
     gravados++;
