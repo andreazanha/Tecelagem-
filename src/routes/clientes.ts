@@ -7,6 +7,7 @@ import { garantirParceiroPendente } from "./parceiros";
 import { exigirFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { hashSenha } from "./loja";
+import { comprasDoCliente } from "../historico-compras";
 
 export const clientes = new Hono<{ Bindings: Env }>();
 
@@ -97,31 +98,13 @@ clientes.get("/", async (c) => {
 // Monta a "ficha 360" (dados + KPIs + histórico de pedidos não-reposição) de um
 // cliente já carregado. Reutilizada pela ficha por id e pelo resolvedor do CRM.
 async function fichaDoCliente(env: Env, cli: ClienteRow) {
-  const { results: peds } = await env.DB.prepare(
-    `SELECT p.id, p.numero_erp, p.data_pedido, p.status,
-            COALESCE(SUM(i.qtd * i.valor_unit), 0) AS valor
-       FROM pedidos p LEFT JOIN pedido_itens i ON i.pedido_id = p.id
-      WHERE p.cliente_nome = ? AND COALESCE(p.reposicao,0)=0 AND COALESCE(p.status,'') <> 'excluido'
-      GROUP BY p.id
-      ORDER BY (p.data_pedido IS NULL), p.data_pedido DESC`
-  ).bind(cli.nome).all<{ id: string; numero_erp: string | null; data_pedido: string | null; status: string; valor: number }>();
-
-  // Situação de cada pedido pela produção: tudo na expedição → entregue; senão em produção.
-  const situ = new Map<string, string>();
-  if (peds.length) {
-    const ph = peds.map(() => "?").join(",");
-    const { results: pr } = await env.DB.prepare(
-      `SELECT pedido_id, COUNT(*) AS tot, SUM(CASE WHEN setor='expedicao' THEN 1 ELSE 0 END) AS exp
-         FROM producao WHERE pedido_id IN (${ph}) GROUP BY pedido_id`
-    ).bind(...peds.map((p) => p.id)).all<{ pedido_id: string; tot: number; exp: number }>();
-    for (const r of pr) situ.set(r.pedido_id, r.tot > 0 && r.exp === r.tot ? "entregue" : "producao");
-  }
-  const pedidos = peds.map((p) => ({
-    id: p.id, numero: p.numero_erp, data: p.data_pedido, valor: Number(p.valor) || 0,
-    situacao: situ.get(p.id) || (p.status === "novo" ? "novo" : "producao"),
-  }));
-  const total = pedidos.reduce((s, p) => s + p.valor, 0);
-  const kpis = { total, pedidos: pedidos.length, ticket: pedidos.length ? total / pedidos.length : 0, ultima: pedidos[0]?.data || cli.ultima_compra || null };
+  // FONTE ÚNICA do histórico de compras: src/historico-compras.ts (a mesma da conversa do Atendimento e das vendas dos representantes).
+  const codErp = (await env.DB.prepare("SELECT COALESCE(codigo_erp,'') AS c FROM clientes WHERE id=?").bind(cli.id).first<{ c: string }>().catch(() => null))?.c || "";
+  const todas = await comprasDoCliente(env, { codigo: codErp, cnpj: cli.cnpj });
+  const compras = todas.map(({ itens: _i, ...resto }) => resto);
+  const validas = todas.filter((p) => p.situacao !== "Cancelado");
+  const total = validas.reduce((s, p) => s + p.valor, 0);
+  const kpis = { total, pedidos: validas.length, ticket: validas.length ? total / validas.length : 0, ultima: validas[0]?.data_compra || cli.ultima_compra || null };
   const vmap = await ultimoVendedorPorCliente(env);
   const umap = await mapaUsuarios(env);
   return {
@@ -129,7 +112,7 @@ async function fichaDoCliente(env: Env, cli: ClienteRow) {
     representante: cli.representante || vmap.get(cli.nome) || null,
     vendedor_interno: cli.vendedor_interno || null,
     vendedor_interno_nome: cli.vendedor_interno ? (umap.get(cli.vendedor_interno) || null) : null,
-    kpis, historico: pedidos,
+    kpis, compras,
   };
 }
 

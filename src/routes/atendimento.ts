@@ -44,6 +44,7 @@ import { usuarioLogado, type UsuarioAuth } from "../sessao";
 import { ehConversaDeCodigo } from "../loja-acesso-codigo";
 export { usuarioLogado, type UsuarioAuth };
 import { exigirFuncao } from "../permissoes";
+import { comprasDoCliente } from "../historico-compras";
 // Gestor de atendimento = admin OU tem a permissão "atendimento-gestor" (vê tudo). Os demais
 // atendentes só veem as conversas DELES + a fila de novos sem dono.
 export function ehGestorAtend(u: UsuarioAuth | null): boolean {
@@ -5408,3 +5409,19 @@ export async function sincronizarNomesWhatsapp(env: Env): Promise<number> {
   }
   return n;
 }
+
+// HISTÓRICO DE COMPRAS do cliente da conversa (só leitura). FONTE ÚNICA: src/historico-compras.ts (a mesma do cadastro e das vendas dos representantes).
+atendimento.get("/:id/historico-compras", async (c) => {
+  const g = await guardConversa(c, c.req.param("id"));
+  if ("erro" in g) return g.erro;
+  const conv = await c.env.DB.prepare("SELECT cliente_id, cnpj FROM atend_conversas WHERE id = ?").bind(c.req.param("id")).first<{ cliente_id: string | null; cnpj: string | null }>();
+  if (!conv) return c.json({ error: "conversa não encontrada" }, 404);
+  const cli = conv.cliente_id
+    ? await c.env.DB.prepare("SELECT nome, cnpj, COALESCE(codigo_erp,'') AS codigo_erp FROM clientes WHERE id = ?").bind(conv.cliente_id).first<{ nome: string | null; cnpj: string | null; codigo_erp: string }>()
+    : null;
+  const doc = String(cli?.cnpj || conv.cnpj || "").replace(/\D+/g, "");
+  const codigo = cli?.codigo_erp || "";
+  if (!codigo && doc.length !== 11 && doc.length !== 14) return c.json({ ok: true, identificado: false, nome: cli?.nome || "", compras: [] });
+  const compras = await comprasDoCliente(c.env, { codigo, cnpj: doc });
+  return c.json({ ok: true, identificado: true, nome: cli?.nome || "", compras: compras.slice(0, 200).map(({ itens: _i, ...resto }) => resto) });
+});

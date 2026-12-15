@@ -581,25 +581,24 @@ export function ClienteFicha() {
             <div className="fkpi"><div className="n">{desde(f.kpis.ultima)}</div><div className="l">Última compra</div></div>
           </div>
           <div className="crm-card">
-            <div className="crm-card-hd">Histórico de pedidos</div>
-            {!f.historico.length ? (
-              <div className="pad muted">Nenhum pedido registrado para este cliente ainda.</div>
+            <div className="crm-card-hd">Histórico de compras</div>
+            {!f.compras.length ? (
+              <div className="pad muted">Nenhuma compra registrada para este cliente ainda.</div>
             ) : (
               <div className="crm-scroll">
                 <table className="crm">
-                  <thead><tr><th>Data</th><th>Pedido</th><th>Valor</th><th>Situação</th></tr></thead>
+                  <thead><tr><th>Pedido</th><th>Data da compra</th><th>Emissão da nota</th><th>Valor</th><th>Forma de pagamento</th><th>Situação</th></tr></thead>
                   <tbody>
-                    {f.historico.map((p) => {
-                      const s = SIT[p.situacao] || { l: p.situacao, c: "st-producao" };
-                      return (
-                        <tr key={p.id}>
-                          <td>{dataBr(p.data)}</td>
-                          <td>{p.numero ? "#" + p.numero : "—"}</td>
-                          <td className="money">{brl(p.valor)}</td>
-                          <td><span className={"stpill " + s.c}>{s.l}</span></td>
-                        </tr>
-                      );
-                    })}
+                    {f.compras.map((p) => (
+                      <tr key={p.numero}>
+                        <td>{p.numero ? "#" + p.numero : "—"}</td>
+                        <td>{dataBr(p.data_compra)}</td>
+                        <td>{p.data_nf ? dataBr(p.data_nf) : "—"}</td>
+                        <td className="money">{brl(p.valor)}</td>
+                        <td>{p.forma || "—"}</td>
+                        <td>{p.situacao}</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
