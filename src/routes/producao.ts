@@ -1575,8 +1575,8 @@ producao.post("/:pedido_id/:parte", async (c) => {
     const ini = trava.iniciado_em ? Date.parse(trava.iniciado_em.replace(" ", "T") + "Z") : NaN;
     const dur = Number.isFinite(ini) ? Math.max(0, Math.round((Date.now() - ini) / 1000)) : null;
     await c.env.DB.prepare(
-      "INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, ?, 'pronto', ?, ?, ?, NULL, NULL, 0)"
-    ).bind(pedido_id, parte, setorAntes, (b.operador || "").trim() || null, dur, dur === null || dur < LIMIAR_CONCLUSAO_SUSPEITA_SEG ? 1 : 0).run().catch(() => {});
+      "INSERT INTO producao_eventos (pedido_id, parte, setor, status, operador, duracao_seg, suspeito, agente, agente_setor, fora_setor) VALUES (?, ?, ?, 'pronto', ?, ?, ?, ?, NULL, 0)"
+    ).bind(pedido_id, parte, setorAntes, (b.operador || "").trim() || null, dur, dur === null || dur < LIMIAR_CONCLUSAO_SUSPEITA_SEG ? 1 : 0, (b.agente || "").trim() || null).run().catch(() => {});
   }
 
   // Registra o evento (linha do tempo): estado resultante após a mudança.
