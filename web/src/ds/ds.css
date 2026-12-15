@@ -261,6 +261,9 @@
 .ds-actbar{ position:sticky; bottom:0; display:flex; align-items:center; gap:9px; background:var(--ds-surface); border:1px solid var(--ds-line); border-top:2px solid var(--ds-teal); border-radius:0 0 var(--ds-radius) var(--ds-radius); padding:10px 14px; margin-top:-1px; box-shadow:0 -6px 18px rgba(18,28,48,.06); flex-wrap:wrap; }
 .ds-actbar .ds-ai{ font-size:13px; color:var(--ds-ink-2); } .ds-actbar .ds-ai b{ color:var(--ds-ink); }
 .ds-actbar .ds-sp{ flex:1; }
+/* A faixa de ações encosta na borda de baixo: desconta a margem de 24px da área da tela (senão as linhas
+   aparecem por baixo dela). No celular a margem é outra (barra de navegação) e fica como está. */
+@media (min-width:901px){ .content .ds-actbar{ bottom:-24px; padding-right:72px; } } /* 72px: não fica debaixo do botão flutuante de conversa */
 
 /* ============================================================================
    FORMULÁRIO DESKTOP (dentro das janelas) — padrão definitivo do ERP.

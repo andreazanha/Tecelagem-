@@ -172,7 +172,7 @@
       function lista(){
         var l=filtrar(base); if(!aberto()){ LISTA=l.map(function(p){return String(p.id);}); ORIGEM={hash:BASE, nome:titulo}; }
         $("nvQtd").textContent=l.length+(l.length===1?" produto":" produtos");
-        $("nvRes").innerHTML=l.length?grade(l):'<div class="vazio">Nada encontrado. Tire um filtro ou mude a busca.</div>';
+        $("nvRes").innerHTML=l.length?grade(l):'<div class="vazio">'+(EST_AGUARDA?'Carregando o estoque…':'Nada encontrado. Tire um filtro ou mude a busca.')+'</div>';
       }
       [].forEach.call($("app").querySelectorAll("select[data-f]"),function(s){ s.onchange=function(){ FILTRO[s.getAttribute("data-f")]=s.value; lista(); }; });
       var cp=$("nvCopiar"); if(cp) cp.onclick=function(){ copiarLink("#/c/"+k); };
