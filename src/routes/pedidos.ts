@@ -515,6 +515,16 @@ pedidos.get("/etiquetas", async (c) => {
   const doSyntech = new Map<string, string>();
   for (const r of await carregarComposicoes(c.env)) if (r.composicao) doSyntech.set(String(r.ref || "").trim().toUpperCase(), r.composicao);
   const kitsRec = await consumoDosKits(c.env);
+  // HISTÓRICO do pedido: quem gerou as etiquetas para impressão e quando (uma linha por pedido; repetição do mesmo usuário em 3 min não duplica)
+  try {
+    const u = await usuarioLogado(c.env, c);
+    const porPed = new Map<string, number>();
+    for (const r of results as unknown as { pedido_id: string; qtd: number; kit: number }[]) if (!Number(r.kit)) porPed.set(r.pedido_id, (porPed.get(r.pedido_id) || 0) + (Number(r.qtd) || 0));
+    for (const [pid, n] of porPed) {
+      const rec = await c.env.DB.prepare("SELECT 1 AS x FROM pedido_historico WHERE pedido_id=? AND tipo='etiquetas' AND COALESCE(usuario,'')=? AND em > datetime('now','-3 minutes') LIMIT 1").bind(pid, u?.nome || "").first();
+      if (!rec) await registrar(c.env, pid, "etiquetas", "Etiquetas geradas para impressão (" + n + " peça" + (n === 1 ? "" : "s") + ")", u?.nome || null);
+    }
+  } catch { /* o histórico nunca bloqueia a impressão */ }
   return c.json(results.map((r) => {
     const syn = doSyntech.get(String(r.ref || "").trim().toUpperCase());
     // KT/ED SEM receita de kit é peça AVULSA do estoque (ex.: ED1058-P): etiqueta com o nome do produto, nunca "Kit …"
