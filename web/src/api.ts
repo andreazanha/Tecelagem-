@@ -957,8 +957,9 @@ export interface CapCentral { valores: boolean; financeiro: boolean; historico: 
 export interface LembretePedido { id: string; titulo: string; descricao: string | null; vence_em: string; responsavel: string | null; prioridade: string; criado_por: string | null; criado_em: string; situacao: string; concluido_em: string | null; concluido_por: string | null; atrasado: number }
 export interface LojaPedidoCompleto {
   pedido: Record<string, unknown>; cliente: Record<string, unknown> | null;
-  itens: { produto: string | null; nome_loja: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number; valor_unit: number | null; kit: number }[];
+  itens: { id: string; produto: string | null; nome_loja: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; erp_tamanho: string | null; qtd: number; valor_unit: number | null; kit: number }[];
   producao: {
+    setores_pecas?: { setor: string; pecas: number }[];
     numero: string | null; pedidos: { id: string; numero_erp: string | null; codigo_pai: string | null; status: string }[];
     partes: { pedido_id: string; parte: string; setor: string; status: string; pecas: number; maquina: string | null; operador: string | null; prioridade: number; bloqueado: number; iniciado_em: string | null; finalizado_em: string | null; pausado_em: string | null; pausa_seg: number }[];
     envios: { parte: string; de_setor: string; para_setor: string; pecas: number; parcial: number; por: string | null; em: string }[];
@@ -1771,7 +1772,8 @@ export const api = {
   // Loja B2B — pedidos capturados pela loja (só gestor). modo: off|teste|on.
   lojaPedidoCompleto: (id: string) => fetch(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/completo`).then((r) => j<LojaPedidoCompleto>(r)),
   lojaPedidos: () => fetch("/api/integracao/loja-pedidos").then((r) => j<{ modo: string; pedidos: LojaPedido[]; cap: CapCentral | null }>(r)),
-  lojaSenhaTroca: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/senha-troca-pagamento`, {}).then((r) => j<{ ok: boolean; codigo: string }>(r)),
+  lojaSenhaTroca: (id: string, acao: "forma_pagamento" | "ajustar_pecas" = "forma_pagamento") => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/senha-troca-pagamento`, { acao }).then((r) => j<{ ok: boolean; codigo: string }>(r)),
+  lojaAjustarPecas: (id: string, b: { item_id: string; nova_qtd: number; setor: string; motivo: string; senha: string }) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/ajustar-pecas`, b).then((r) => j<{ ok: boolean; codigos_novos: string[]; codigos_anulados: string[] }>(r)),
   lojaTrocarPagamento: (id: string, cod_prazo: string, senha: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/forma-pagamento`, { cod_prazo, senha }).then((r) => j<{ ok: boolean }>(r)),
   lojaCondicao: (id: string, texto: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/condicao`, { texto }).then((r) => j<{ ok: boolean }>(r)),
   lojaPrevisao: (id: string, data: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/previsao`, { data }).then((r) => j<{ ok: boolean }>(r)),
