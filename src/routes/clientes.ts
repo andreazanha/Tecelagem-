@@ -218,7 +218,7 @@ clientes.get("/buscar-loja", async (c) => {
   const dig = qRaw.replace(/\D/g, "");
   const temDig = dig.length >= 3;
   const sql =
-    `SELECT id, nome, cnpj, cidade, uf, whatsapp, contato, email, representante, loja_regiao
+    `SELECT id, nome, cnpj, cidade, uf, whatsapp, contato, email, representante, loja_regiao, loja_prazos, loja_cod_prazo
        FROM clientes
       WHERE ${semAcentoSql("nome")} LIKE ? COLLATE NOCASE OR ${semAcentoSql("COALESCE(cidade,'')")} LIKE ? COLLATE NOCASE` +
     (temDig ? " OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') LIKE ?" : "") +
@@ -226,6 +226,17 @@ clientes.get("/buscar-loja", async (c) => {
   const binds = temDig ? [like, like, "%" + dig + "%"] : [like, like];
   const { results } = await c.env.DB.prepare(sql).bind(...binds).all();
   return c.json(results);
+});
+// Formas de pagamento que o cliente enxerga no catálogo (marcadas pela Big). Vazio = só a forma única do cadastro, se houver.
+clientes.post("/:id/prazos-loja", async (c) => {
+  const g = await exigirFuncao(c, "clientes.aprovar"); if ("erro" in g) return g.erro;
+  const id = c.req.param("id");
+  const b = await c.req.json<{ prazos?: string[] }>().catch(() => ({} as { prazos?: string[] }));
+  const validos = new Set(((await c.env.DB.prepare("SELECT codigo FROM erp_prazos").all<{ codigo: string }>()).results || []).map((r) => String(r.codigo).trim()));
+  const lista = [...new Set((Array.isArray(b.prazos) ? b.prazos : []).map((x) => String(x).trim()).filter((x) => validos.has(x)))];
+  const r = await c.env.DB.prepare("UPDATE clientes SET loja_prazos=?, loja_cod_prazo=? WHERE id=?").bind(lista.join(",") || null, lista[0] || null, id).run();
+  if (!r.meta.changes) return c.json({ error: "cliente_nao_encontrado" }, 404);
+  return c.json({ ok: true, prazos: lista });
 });
 clientes.get("/loja-config", async (c) => {
   const g = await exigirFuncao(c, "clientes.aprovar"); if ("erro" in g) return g.erro;

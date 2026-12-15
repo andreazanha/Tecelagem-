@@ -1187,6 +1187,8 @@ loja.post("/pedido", async (c) => {
   if (!itensIn.length) return c.json({ erro: "carrinho_vazio", msg: "Seu carrinho está vazio." }, 400);
   // Rep enviando o pedido: forma de pagamento (prazo) é obrigatória.
   if (ehRep && acao === "enviar" && !codPrazo) return c.json({ erro: "sem_forma_pagamento", msg: "Escolha a forma de pagamento antes de enviar o pedido." }, 400);
+  // Cliente só pode usar uma forma de pagamento que a Big liberou pra ele (não vale a escolhida por fora do catálogo).
+  if (!ehRep && codPrazo && !(await prazosDoCliente(c.env, cnpjDig)).includes(codPrazo)) return c.json({ erro: "forma_nao_liberada", msg: "Essa forma de pagamento não está liberada para você. Escolha uma das opções da lista ou fale com a Big Tricot." }, 400);
 
   // 1) cliente pelo CNPJ (comparando só os dígitos), não bloqueado E liberado (aprovado)
   const cli = await c.env.DB.prepare(
@@ -1609,6 +1611,20 @@ loja.post("/carrinho-limpar", async (c) => {
 });
 
 // Formas de pagamento (prazos do Syntech) — o rep escolhe uma antes de enviar o pedido.
+// Formas de pagamento LIBERADAS pra um cliente. Ordem: as marcadas pra ele → as do REPRESENTANTE dele (regra geral da carteira)
+// → a forma única do cadastro dele → nenhuma (lista vazia). Rep INTERNO (equipe da Big usando conta de representante)
+// não tem regra geral: cada cliente dele é avaliado caso a caso.
+async function prazosDoCliente(env: Env, cnpjDig: string): Promise<string[]> {
+  const r = await env.DB.prepare(
+    "SELECT COALESCE(c.loja_prazos,'') AS lista, COALESCE(c.loja_cod_prazo,'') AS unica, " +
+    "(SELECT COALESCE(r.loja_prazos,'') FROM representantes r WHERE COALESCE(r.ativo,1)=1 AND COALESCE(r.interno,0)=0 AND ((COALESCE(r.codigo_erp,'')<>'' AND c.rep_codigo=r.codigo_erp) OR (COALESCE(c.rep_codigo,'')='' AND TRIM(LOWER(COALESCE(c.representante,'')))=TRIM(LOWER(r.nome)))) ORDER BY (COALESCE(r.loja_prazos,'')<>'') DESC LIMIT 1) AS do_rep " +
+    "FROM clientes c WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
+  ).bind(cnpjDig).first<{ lista: string; unica: string; do_rep: string | null }>().catch(() => null);
+  const quebra = (s: string | null | undefined) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const proprias = quebra(r?.lista), doRep = quebra(r?.do_rep);
+  return proprias.length ? proprias : doRep.length ? doRep : r?.unica ? [String(r.unica).trim()] : [];
+}
+
 loja.get("/prazos", async (c) => {
   // Só com sessão (o rep usa isso pra montar o pedido): não expõe as formas de pagamento ao público.
   const sess = await sessaoLoja(c);
@@ -1616,6 +1632,11 @@ loja.get("/prazos", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT codigo, descricao, juros FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"
   ).all<{ codigo: string; descricao: string; juros: number | null }>();
+  // Cliente vê SÓ as formas liberadas pra ele. O representante continua vendo todas (ele monta e ajusta o pedido).
+  if (sess.tipo === "cliente") {
+    const liberadas = new Set(await prazosDoCliente(c.env, sess.ref));
+    return c.json((results || []).filter((p) => liberadas.has(String(p.codigo).trim())));
+  }
   return c.json(results || []);
 });
 

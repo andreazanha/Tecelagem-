@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type CadastroLoja, type ClienteCrm } from "../api";import { dialog } from "../ds/dialog";
+import { api, type CadastroLoja, type ClienteCrm, type Representante } from "../api";import { dialog } from "../ds/dialog";
 
 
 // UFs do Norte + Nordeste → região "norte" (preço diferenciado). Demais = "sul".
@@ -51,6 +51,9 @@ export function CadastrosLoja() {
 
       {/* Dar acesso à loja a um cliente que JÁ é nosso (gera um link pra ele criar a senha) */}
       <AcessoExistente prazos={prazos} />
+
+      {/* Regra geral: formas de pagamento de TODOS os clientes de um representante */}
+      <FormasDoRepresentante prazos={prazos} />
 
       {/* Dar acesso ao REPRESENTANTE (ele entra com e-mail + senha e vê a carteira dele) */}
       <AcessoRepresentante />
@@ -185,6 +188,56 @@ function CardCadastro({ c, prazos, onMudou }: { c: CadastroLoja; prazos: { codig
 
 // Dar acesso à loja a um cliente que já é nosso: busca na lista, CONFERE o cadastro,
 // escolhe região + forma de pagamento, e gera o link (que já libera e o cliente cria a senha).
+function FormasDoRepresentante({ prazos }: { prazos: { codigo: string; descricao: string }[] }) {
+  const [reps, setReps] = useState<Representante[]>([]);
+  const [id, setId] = useState("");
+  const [marcadas, setMarcadas] = useState<string[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.listarRepresentantes().then((r) => setReps(r.filter((x) => x.ativo !== 0 && !x.interno))).catch(() => {}); }, []); // interno = por cliente, não entra aqui
+  function escolher(v: string) {
+    setId(v); setMsg("");
+    const r = reps.find((x) => x.id === v);
+    setMarcadas(String(r?.loja_prazos || "").split(",").map((x) => x.trim()).filter(Boolean));
+  }
+  async function salvar() {
+    if (!id) return;
+    setBusy(true); setMsg("");
+    try {
+      const r = await api.representanteSalvarPrazos(id, marcadas);
+      if (r.ok) { setReps((l) => l.map((x) => (x.id === id ? { ...x, loja_prazos: r.prazos.join(",") } : x))); setMsg(marcadas.length ? "Salvo. Os clientes deste representante passam a ver só estas formas (exceto quem tem formas próprias)." : "Regra do representante removida."); }
+      else setMsg(r.error || "Não consegui salvar.");
+    } catch { setMsg("Não consegui salvar."); }
+    setBusy(false);
+  }
+  return (
+    <div className="card pad" style={{ display: "grid", gap: 10, marginTop: 12 }}>
+      <div>
+        <div style={{ fontWeight: 800, fontSize: 14 }}>Formas de pagamento por representante</div>
+        <div className="muted" style={{ fontSize: 12.5, marginTop: 2, maxWidth: 640 }}>Marque as formas e todo cliente que ele atende já passa a ver só elas no catálogo. Se um cliente tiver formas próprias (acima), as dele valem mais. Equipe interna que usa conta de representante não aparece aqui: as formas dos clientes deles são marcadas um a um.</div>
+      </div>
+      <select value={id} onChange={(e) => escolher(e.target.value)} style={{ padding: "7px 9px", borderRadius: 8, border: "1px solid var(--line)", fontSize: 13, maxWidth: 320 }}>
+        <option value="">Escolha o representante…</option>
+        {reps.map((r) => <option key={r.id} value={r.id}>{r.nome}{r.loja_prazos ? " ✓" : ""}</option>)}
+      </select>
+      {id && (
+        <>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
+            {prazos.map((p) => (
+              <label key={p.codigo} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                <input type="checkbox" checked={marcadas.includes(p.codigo)} onChange={(e) => setMarcadas((m) => (e.target.checked ? [...m, p.codigo] : m.filter((x) => x !== p.codigo)))} />
+                {p.descricao}
+              </label>
+            ))}
+          </div>
+          <div><button className="btn btn-primary" disabled={busy} onClick={salvar}>{busy ? "Salvando…" : "Salvar formas do representante"}</button></div>
+        </>
+      )}
+      {msg && <div style={{ fontSize: 12.5, color: "#166534" }}>{msg}</div>}
+    </div>
+  );
+}
+
 function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: string }[] }) {
   const [busca, setBusca] = useState("");
   const [matches, setMatches] = useState<ClienteCrm[]>([]);
@@ -192,6 +245,8 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
   const [sel, setSel] = useState<ClienteCrm | null>(null);
   const [regiao, setRegiao] = useState("sul");
   const [prazo, setPrazo] = useState("1");
+  const [marcadas, setMarcadas] = useState<string[]>([]); // formas de pagamento que o cliente vê no catálogo
+  const [salvandoFormas, setSalvandoFormas] = useState(false);
   const [link, setLink] = useState("");
   const [jaTemSenha, setJaTemSenha] = useState(false);
   const [msg, setMsg] = useState("");
@@ -216,6 +271,18 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
     setSel(c); setLink(""); setMsg(""); setSenha(""); setSenhaOk("");
     setRegiao(c.loja_regiao === "norte" ? "norte" : regiaoSugerida(c.uf || null));
     setPrazo("1");
+    const lista = String(c.loja_prazos || "").split(",").map((x) => x.trim()).filter(Boolean);
+    setMarcadas(lista.length ? lista : c.loja_cod_prazo ? [String(c.loja_cod_prazo).trim()] : []);
+  }
+  async function salvarFormas() {
+    if (!sel) return;
+    setSalvandoFormas(true); setMsg("");
+    try {
+      const r = await api.cadastroSalvarPrazos(sel.id, marcadas);
+      if (r.ok) { setSel({ ...sel, loja_prazos: r.prazos.join(",") || null, loja_cod_prazo: r.prazos[0] || null }); setSenhaOk(marcadas.length ? "Formas de pagamento salvas. O cliente vê só essas no catálogo." : "Nenhuma forma marcada: o cliente não vê opções de pagamento no catálogo."); }
+      else setMsg(r.error || "Não consegui salvar as formas de pagamento.");
+    } catch { setMsg("Não consegui salvar as formas de pagamento."); }
+    setSalvandoFormas(false);
   }
   function trocar() { setSel(null); setLink(""); setMsg(""); setBusca(""); setSenha(""); setSenhaOk(""); }
 
@@ -304,6 +371,18 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
                 {prazos.map((p) => <option key={p.codigo} value={p.codigo}>{p.codigo} — {p.descricao}</option>)}
               </select>
             </label>
+          </div>
+          <div style={{ display: "grid", gap: 6, borderTop: "1px solid var(--line)", paddingTop: 10 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)" }}>Formas de pagamento que este cliente vê no catálogo</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px" }}>
+              {prazos.map((p) => (
+                <label key={p.codigo} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+                  <input type="checkbox" checked={marcadas.includes(p.codigo)} onChange={(e) => setMarcadas((m) => (e.target.checked ? [...m, p.codigo] : m.filter((x) => x !== p.codigo)))} />
+                  {p.descricao}
+                </label>
+              ))}
+            </div>
+            <div><button className="btn btn-primary" disabled={salvandoFormas} onClick={salvarFormas}>{salvandoFormas ? "Salvando…" : "Salvar formas de pagamento"}</button></div>
           </div>
           <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 10 }}>
             <label style={{ display: "grid", gap: 3, flex: "1 1 220px" }}>
