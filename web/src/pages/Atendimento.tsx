@@ -2595,7 +2595,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
             <div style={{ maxHeight: "60vh", overflow: "auto" }}>
               {histErro && <div style={{ padding: 16, color: "#b91c1c" }}>{histErro}</div>}
               {!hist && !histErro && <div style={{ padding: 16 }}>Carregando…</div>}
-              {hist && !hist.identificado && <div style={{ padding: 16 }}>Esta conversa ainda não está ligada a um cliente (sem CNPJ). Vincule o cliente para ver as compras.</div>}
+              {hist && !hist.identificado && <div style={{ padding: 16 }}>Não achei o cadastro deste cliente. Confira o CNPJ da conversa ou vincule o cliente para ver as compras.</div>}
               {hist && hist.identificado && !hist.compras.length && <div style={{ padding: 16 }}>Nenhuma compra encontrada para este cliente.</div>}
               {hist && hist.compras.length > 0 && (
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
