@@ -2958,6 +2958,11 @@ function slugId(s: string, usados: Set<string>): string {
   usados.add(id);
   return id;
 }
+let _marcaT0 = Date.now(); let _marcaN = 0; const _marcas: string[] = [];
+export function marcaIni(): void { _marcaT0 = Date.now(); _marcas.length = 0; _marcaN = 0; }
+function marca(nome: string): void { _marcas.push(nome + ";dur=" + (Date.now() - _marcaT0)); }
+export function marcasTexto(): string { return _marcas.join(", "); }
+void _marcaN;
 export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pessoa = false, gestao = false): Promise<{
   banco_cores: { id: string; nome: string; hex: string; categoria: string; foto: string }[];
   banco_tamanhos: { id: string; nome: string; medida: string }[];
@@ -3074,7 +3079,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
     if (/\bALM\b|ALMOFADA/.test(n)) return "A";
     return "";
   };
-  const cadCores = await carregarCores(env); // regra única de cor (src/cores-kit)
+  marca("cat_ate_agrupa"); const cadCores = await carregarCores(env); marca("cat_cores"); // regra única de cor (src/cores-kit)
   const variacoes: Variacao[] = prods.map((p) => {
     const tamanhos = ((): TamIn[] => { try { const a = JSON.parse(p.tamanhos || "[]"); return (Array.isArray(a) ? a : []).map(normTam).filter((x) => x.medida); } catch { return []; } })();
     // preço de fallback (nível do produto) — usado só se o tamanho não trouxer preço.
@@ -3226,7 +3231,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   // INTERRUPTOR "reservas_ativo": só desconta reservas do catálogo quando a função está LIGADA.
   // Desligada (padrão em produção) → o catálogo mostra o SALDO cru do Syntech, exatamente como
   // antes do sistema de reservas. Não apaga nem libera reserva nenhuma — apenas deixa de descontar.
-  if (await flagLigado(env, FLAG_RESERVAS)) try {
+  marca("cat_estoque"); if (await flagLigado(env, FLAG_RESERVAS)) try {
     // MESMO filtro da trava (FILTRO_RESERVA_ATIVA, não uma cópia): a vitrine e a trava têm que concordar.
     // Antes a cópia daqui não contava pedido 'producao' nem rascunho devolvido: a peça aparecia livre e o
     // carrinho dava "sem estoque" ao adicionar. Enviado conta SEMPRE; rascunho só com a janela ativa.
@@ -3350,7 +3355,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         return atuais.find((a) => a.id_cor === id) || { id_cor: id, oculta: false };
       });
       // Só aparece o kit que foi LANÇADO (não se monta kit com peça que sobrou de outro).
-      const lancados = await kitsLancados(env);
+      marca("cat_ate_kits"); const lancados = await kitsLancados(env); marca("cat_kitsLancados");
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
@@ -3699,7 +3704,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   try {
     // CATÁLOGO INTERNO (equipe): vê exclusivos e private label, mas não o que está aguardando liberação.
     // gestao=true é só para as telas do Master (fotos, vídeos, textos), que precisam preparar o produto antes de liberar.
-    const ocultos = gestao ? new Set<string>() : await codigosEscondidos(env, interno);
+    marca("cat_ate_ocultos"); const ocultos = gestao ? new Set<string>() : await codigosEscondidos(env, interno); marca("cat_ocultos");
     if (ocultos.size) {
       type LinhaV = { cod?: string }; type GrupoV = { linhas?: LinhaV[] };
       for (let i = produtos.length - 1; i >= 0; i--) {
@@ -3814,7 +3819,7 @@ async function pecasDosKits(env: Env, produtos: unknown[]): Promise<Record<strin
 // (as fotos continuam no Cloudinary; só o preço/estrutura vem do Syntech).
 const normNome = (s: string) => String(s || "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Z0-9]/g, "");
 export async function gerarDocSite(env: Env, interno: boolean | Visao | Pessoa = false, gestao = false): Promise<Record<string, unknown>> {
-  const cat = await gerarCatalogoSite(env, interno, gestao);
+  const cat = await gerarCatalogoSite(env, interno, gestao); marca("doc_catalogo_pronto");
   type Prod = { nome?: string; foto?: string; fotoDescricao?: string; blocos?: Record<string, unknown>; _edicao_limitada?: boolean;[k: string]: unknown };
   const prods = (cat.produtos as Prod[]) || [];
   let base: Record<string, unknown> = {};
@@ -3921,7 +3926,7 @@ export async function gerarDocSite(env: Env, interno: boolean | Visao | Pessoa =
   } catch { /* overrides de imagem: silencioso */ }
 
   // GALERIA publicada no painel (várias fotos/vídeos por produto e por cor): vale por cima do automático.
-  try { await aplicarMidias(env, prods as Record<string, unknown>[]); } catch { /* galeria: fica o automático */ }
+  marca("doc_antes_midias"); try { await aplicarMidias(env, prods as Record<string, unknown>[]); marca("doc_midias"); } catch { /* galeria: fica o automático */ }
 
   // Estoque REAL por cor/tamanho (espelho do erp_estoque), pra decidir o "sai quando zera"
   // da EL. NÃO usa estoque_geral do cadastro — esse costuma vir 0 mesmo com saldo por cor.
@@ -4328,7 +4333,7 @@ export async function construirLojaHtml(envBanco: Env, repPortal = false, intern
 
 integracao.get("/loja", async (c) => {
   try {
-    const html = await construirLojaHtml(c.env);
+    marcaIni(); const html = await construirLojaHtml(c.env); marca("total"); if (c.req.query("tempos") === "1") return c.json({ tempos: marcasTexto() });
     return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   } catch (e) {
     return new Response("Não consegui montar a loja:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
