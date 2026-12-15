@@ -25,6 +25,7 @@ representantes.get("/", async (c) => {
   // veio ligado do Syntech; senão cai no casamento por nome (clientes sem código).
   const { results } = await c.env.DB.prepare(
     `SELECT r.id, r.nome, r.whatsapp, r.email, r.ativo, r.observacao, r.ufs, r.instagram, r.cidades, r.comissao, r.codigo_erp, COALESCE(r.meta_pecas,0) AS meta_pecas, COALESCE(r.ve_todos,0) AS ve_todos, COALESCE(r.ve_exclusivos,0) AS ve_exclusivos, COALESCE(r.interno,0) AS interno,
+            COALESCE(r.loja_prazos,'') AS loja_prazos, COALESCE(r.interno,0) AS interno,
             (SELECT COUNT(*) FROM clientes c
               WHERE (COALESCE(r.codigo_erp,'') <> '' AND c.rep_codigo = r.codigo_erp)
                  OR (COALESCE(c.rep_codigo,'') = '' AND TRIM(LOWER(COALESCE(c.representante,''))) = TRIM(LOWER(r.nome)))) AS carteira
@@ -56,6 +57,16 @@ representantes.post("/", async (c) => {
     .bind(id, nome, (b.whatsapp || "").trim() || null, (b.email || "").trim() || null, b.ativo === false || b.ativo === 0 ? 0 : 1, (b.observacao || "").trim() || null, ufs, (b.instagram || "").trim() || null, cidades, Number.isFinite(comissao as number) ? comissao : null, metaPecas, veTodos, veEx)
     .run();
   return c.json({ id, nome }, existe ? 200 : 201);
+});
+
+// Formas de pagamento que TODO cliente da carteira deste representante vê no catálogo (o cliente pode ter as dele, que valem mais).
+representantes.post("/:id/prazos-loja", async (c) => {
+  const b = await c.req.json<{ prazos?: string[] }>().catch(() => ({} as { prazos?: string[] }));
+  const validos = new Set(((await c.env.DB.prepare("SELECT codigo FROM erp_prazos").all<{ codigo: string }>()).results || []).map((r) => String(r.codigo).trim()));
+  const lista = [...new Set((Array.isArray(b.prazos) ? b.prazos : []).map((x) => String(x).trim()).filter((x) => validos.has(x)))];
+  const r = await c.env.DB.prepare("UPDATE representantes SET loja_prazos=? WHERE id=? AND COALESCE(interno,0)=0").bind(lista.join(",") || null, c.req.param("id")).run();
+  if (!r.meta.changes) return c.json({ error: "representante_nao_encontrado", msg: "Representante não encontrado, ou é interno (interno é por cliente)." }, 404);
+  return c.json({ ok: true, prazos: lista });
 });
 
 representantes.post("/:id/ativo", async (c) => {

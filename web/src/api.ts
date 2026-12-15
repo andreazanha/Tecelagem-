@@ -313,6 +313,8 @@ export interface ClienteCrm {
   bloqueado?: number | boolean | null;
   nascimento?: string | null;
   loja_regiao?: string | null;     // 'sul' | 'norte' — região de preço na loja B2B
+  loja_prazos?: string | null;     // formas de pagamento liberadas no catálogo (códigos separados por vírgula)
+  loja_cod_prazo?: string | null;  // forma única do cadastro (vale quando não há lista)
   origem?: string | null;          // 'syntech' = veio da ponte; 'loja' = cadastro online
   codigo_erp?: string | null;      // código do cliente no Syntech (preenchido pela ponte)
   fantasia?: string | null;        // nome fantasia (do Syntech); a razão social vem em razao_social
@@ -1794,6 +1796,8 @@ export const api = {
   cadastroLojaConfig: () => fetch("/api/clientes/loja-config").then((r) => j<{ criar_clientes: boolean }>(r)),
   cadastroLojaConfigSalvar: (criar_clientes: boolean) => jsonPost("/api/clientes/loja-config", { criar_clientes }).then((r) => j<{ ok: boolean; criar_clientes: boolean }>(r)),
   cadastroGerarAcesso: (arg: { id?: string; cnpj?: string; regiao?: string; cod_prazo?: string }) => jsonPost("/api/clientes/gerar-acesso-loja", arg).then((r) => j<{ ok: boolean; nome: string; link: string; tem_senha: boolean; error?: string; msg?: string }>(r)),
+  representanteSalvarPrazos: (id: string, prazos: string[]) => jsonPost(`/api/representantes/${encodeURIComponent(id)}/prazos-loja`, { prazos }).then((r) => j<{ ok: boolean; prazos: string[]; error?: string }>(r)),
+  cadastroSalvarPrazos: (id: string, prazos: string[]) => jsonPost(`/api/clientes/${encodeURIComponent(id)}/prazos-loja`, { prazos }).then((r) => j<{ ok: boolean; prazos: string[]; error?: string }>(r)),
   cadastroBuscarCliente: (q: string) => fetch("/api/clientes/buscar-loja?q=" + encodeURIComponent(q)).then((r) => j<ClienteCrm[]>(r)),
   repGerarAcesso: (id: string) => jsonPost("/api/clientes/gerar-acesso-rep", { id }).then((r) => j<{ ok: boolean; nome: string; email: string; link: string; tem_senha: boolean; error?: string; msg?: string }>(r)),
   // Catálogo seguro (teste): gera/revoga link com token por cliente (por CNPJ ou id).
@@ -2615,6 +2619,7 @@ export interface RepAlerta {
 export interface Representante {
   id: string;
   nome: string;
+  loja_prazos?: string | null;   // formas de pagamento liberadas pra toda a carteira no catálogo
   whatsapp?: string | null;
   email?: string | null;
   ativo?: number;
