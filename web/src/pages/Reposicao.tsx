@@ -4,6 +4,7 @@ import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp
 import { dialog } from "../ds/dialog";
 import { MaisAcoes } from "../ds/MaisAcoes";
 import { getUser, podeFuncao, podeFuncaoRigida } from "../auth";
+import { capaDaColuna, ordemDaColuna } from "../colunasKit";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 import { SaidaEstoque } from "../components/SaidaEstoque";
 
@@ -167,7 +168,7 @@ export function Reposicao() {
       const k = `${it.sku}|${it.codigo}`;
       if (!map.has(k)) { map.set(k, { sku: it.sku, codigo: it.codigo, titulo: it.titulo, medidas: it.medidas, tipo: it.tipo }); ordem.push(k); }
     }
-    return ordem.map((k) => map.get(k)!);
+    return ordem.map((k) => map.get(k)!).sort((a, b) => ordemDaColuna(a) - ordemDaColuna(b));
   }, [selModelo]);
 
   const linhas = Object.entries(itens);
@@ -249,10 +250,15 @@ export function Reposicao() {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      return [{ it, e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
+      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
     });
+    escolhidos.sort((a, b) => a.it.nome.localeCompare(b.it.nome, "pt") || a.ordem - b.ordem || a.tamanho.localeCompare(b.tamanho, "pt") || a.it.cor.localeCompare(b.it.cor, "pt"));
     if (!escolhidos.length) return;
     if (soTeste) return imprimirEtiquetasKit(Array.from({ length: rolo.cols }, () => ({ ...escolhidos[0].e, linha: "TESTE · não colar", barra: CODIGO_TESTE })), rolo);
+    const porTamanho = new Map<string, number>();
+    for (const x of escolhidos) { const k = `${x.it.nome} · ${x.tamanho}`; porTamanho.set(k, (porTamanho.get(k) || 0) + x.it.qtd); }
+    const total = escolhidos.reduce((s, x) => s + x.it.qtd, 0);
+    if (!(await dialog.confirmar({ titulo: `Imprimir ${total} etiqueta(s)?`, texto: [...porTamanho].map(([k, n]) => `${n} — ${k}`).join("\n"), okLabel: "Imprimir" }))) return;
     setImprimindo(true);
     try {
       const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })), substituta);
@@ -439,7 +445,7 @@ export function Reposicao() {
             : colunas.length === 0 ? <div className="rp-empty">Sem cores/tamanhos cadastrados pra este modelo.</div>
             : (
               <table className="rp-grid">
-                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span></th>)}</tr></thead>
+                <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span>{capaDaColuna(c) && <span className={"rp-capa" + (capaDaColuna(c).startsWith("55") ? " c55" : "")}>Capa {capaDaColuna(c)}</span>}</th>)}</tr></thead>
                 <tbody>{selModelo.cores.map((cc) => (
                   <tr key={cc.nome}><td className="cor">{escrita(cc.nome)}</td>
                     {colunas.map((c) => {
