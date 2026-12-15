@@ -62,12 +62,12 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
   }
 
   // 2) vendas do Syntech (faturadas): trazem a data da compra e a data de emissão da nota
-  const datas = new Map<number, { data: string; data_fat: string }>();
+  const datas = new Map<number, { data: string; data_fat: string; forma: string }>();
   for (let i = 0; i < faturados.length; i += 80) {
     const bloco = faturados.slice(i, i + 80).map((v) => v.numero);
-    const { results } = await env.DB.prepare(`SELECT numero, COALESCE(data,'') AS data, COALESCE(data_fat,'') AS data_fat FROM erp_venda WHERE numero IN (${bloco.map(() => "?").join(",")})`)
-      .bind(...bloco).all<{ numero: number; data: string; data_fat: string }>().catch(() => ({ results: [] as { numero: number; data: string; data_fat: string }[] }));
-    for (const r of results || []) datas.set(Number(r.numero), { data: r.data.slice(0, 10), data_fat: r.data_fat.slice(0, 10) });
+    const { results } = await env.DB.prepare(`SELECT numero, COALESCE(data,'') AS data, COALESCE(data_fat,'') AS data_fat, COALESCE((SELECT descricao FROM erp_prazos WHERE codigo=erp_venda.cod_prazo LIMIT 1),'') AS forma FROM erp_venda WHERE numero IN (${bloco.map(() => "?").join(",")})`)
+      .bind(...bloco).all<{ numero: number; data: string; data_fat: string; forma: string }>().catch(() => ({ results: [] as { numero: number; data: string; data_fat: string; forma: string }[] }));
+    for (const r of results || []) datas.set(Number(r.numero), { data: r.data.slice(0, 10), data_fat: r.data_fat.slice(0, 10), forma: String(r.forma || "").trim() });
   }
   for (const v of faturados) {
     const { results: its } = await env.DB.prepare("SELECT ref, produto, tamanho, qtd, preco FROM erp_venda_item WHERE numero=? ORDER BY seq")
@@ -77,8 +77,8 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
     const nf = d?.data_fat || "";
     const dados = { data_compra: d?.data || String(v.data || "").slice(0, 10), data_nf: nf, pecas: v.pecas, valor: v.valor, situacao: nf ? "Faturado" : "Sem nota ainda", syntech: true, itens };
     const ja = porNumero.get(v.numero);
-    if (ja) Object.assign(ja, dados, { data_compra: ja.data_compra || dados.data_compra }); // mantém a forma de pagamento e a data do pedido da loja
-    else linhas.push({ numero: String(v.numero), forma: "", etapa: "", ...dados });
+    if (ja) Object.assign(ja, dados, { data_compra: ja.data_compra || dados.data_compra, forma: ja.forma || d?.forma || "" }); // mantém a data do pedido da loja; forma: a da loja, senão a do Syntech
+    else linhas.push({ numero: String(v.numero), forma: d?.forma || "", etapa: "", ...dados });
   }
 
   // pedido em aberto: em qual setor e fase da produção ele está (mesma leitura da Central de Pedidos)

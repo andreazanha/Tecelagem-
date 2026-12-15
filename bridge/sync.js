@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-11.1";
+const PONTE_VERSAO = "2026-12-15.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1778,6 +1778,7 @@ async function histMontar(db, peds) {
       cnpj: String(p.CNPJ_CPF == null ? "" : p.CNPJ_CPF).replace(/\D/g, ""),
       data: histData(p.DATA),
       data_fat: faturadoEm.get(n) || "",
+      cod_prazo: String(p.COD_PRAZO == null ? "" : p.COD_PRAZO).trim(),
       status: p.STATUS == null ? null : Number(p.STATUS),
       canc: String(p.CANC == null ? "" : p.CANC).trim(),
       itens: l.map((i) => ({
@@ -1801,8 +1802,9 @@ async function rodadaHistoricoVendas(db) {
   const h = { num: 0, fim: false, fimEm: "", revEm: "", ...(lerEstado().histVendas || {}) };
   const salvar = () => salvarEstado({ ...lerEstado(), histVendas: h });
   const passou = (iso, horas) => !iso || (Date.now() - Date.parse(iso)) > horas * 3600 * 1000;
-  const SEL = (n) => `SELECT FIRST ${n} P.NUMERO, P.DATA, P.COD_CLI, P.STATUS, P.CANC, C.CNPJ_CPF
+  const SEL = (n) => `SELECT FIRST ${n} P.NUMERO, P.DATA, P.COD_CLI, P.COD_PRAZO, P.STATUS, P.CANC, C.CNPJ_CPF
        FROM PEDIDO P LEFT JOIN CLIENTES C ON C.CODIGO = P.COD_CLI`;
+  if (!h.prazoV1) { h.prazoV1 = true; h.fim = false; h.num = 0; salvar(); } // 1x: relê tudo pra trazer a forma de pagamento (COD_PRAZO)
   if (h.fim && passou(h.fimEm, 24 * 7)) { h.fim = false; h.num = 0; }
   if (!h.fim) {
     const peds = await query(db, `${SEL(HIST_LOTE)} WHERE P.STATUS = ${HIST_FATURADO} AND COALESCE(P.CANC, 'N') <> 'S' AND P.NUMERO > ? ORDER BY P.NUMERO`, [h.num]);
