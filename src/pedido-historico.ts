@@ -17,6 +17,42 @@ const SET: Record<string, string> = { tecelagem: "Tecelagem", passadoria: "Passa
 const ST: Record<string, string> = { aguardando: "aguardando", fazendo: "iniciado", pronto: "finalizado", defeito: "marcado com defeito" };
 const NOMES_SYN: Record<number, string> = { 1: "Registrado", 5: "Cancelado", 10: "Aprovado", 20: "Separado", 30: "Faturado" };
 
+type Adiciona = (em: unknown, tipo: string, descricao: string, usuario?: unknown, antes?: unknown, depois?: unknown) => void;
+const brl = (v: unknown) => "R$ " + (Math.round(Number(v) * 100) / 100).toFixed(2).replace(".", ",");
+const ACAO_REP: Record<string, string> = { solicitada: "solicitada", aprovada: "aprovada", cancelada: "cancelada", enviada: "enviada ao setor", devolvida: "devolvida ao setor", concluida: "concluída" };
+
+// Romaneios (costura e tassel), correções de valor, pagamento da costureira e reposição por defeito de UM pedido de produção.
+// Tudo lido do que o sistema já guarda (vale também para pedidos antigos): quem fez e quando.
+async function romaneiosNoTempo(env: Env, pid: string, add: Adiciona) {
+  const rc = (await env.DB.prepare("SELECT pedido_id, numero, costureira, total_pecas, created_at, gerado_por, retornou, retorno_em, retorno_por, rev_status, rev_por, rev_inicio, rev_fim, excluido FROM romaneios_costura WHERE pedido_id=? OR pedido_id LIKE ?")
+    .bind(pid, pid + "~%").all<{ pedido_id: string; numero: string | null; costureira: string | null; total_pecas: number; created_at: string; gerado_por: string | null; retornou: number; retorno_em: string | null; retorno_por: string | null; rev_status: string | null; rev_por: string | null; rev_inicio: string | null; rev_fim: string | null; excluido: number }>()).results || [];
+  for (const r of rc) {
+    const nome = "Romaneio de costura " + (r.numero || "") + (r.costureira ? " (" + r.costureira + ")" : "");
+    add(r.created_at, "romaneio", nome + " gerado: " + r.total_pecas + " peças", r.gerado_por);
+    if (r.retornou && r.retorno_em) add(r.retorno_em, "romaneio", nome + ": peças retornaram da costura", r.retorno_por);
+    if (r.rev_inicio) add(r.rev_inicio, "romaneio", nome + ": revisão iniciada", r.rev_por);
+    if (r.rev_fim) add(r.rev_fim, "romaneio", nome + ": revisão " + (r.rev_status === "defeito" ? "com defeito" : "concluída"), r.rev_por);
+    if (r.excluido) add(r.created_at, "romaneio", nome + ": romaneio excluído");
+    const cor = (await env.DB.prepare("SELECT antes_valor, depois_valor, motivo, usuario, financeiro, criado_em FROM romaneio_correcao WHERE romaneio_id=? ORDER BY criado_em").bind(r.pedido_id).all<{ antes_valor: number; depois_valor: number; motivo: string; usuario: string | null; financeiro: string | null; criado_em: string }>()).results || [];
+    for (const c of cor) add(c.criado_em, "romaneio", nome + ": serviços e valores corrigidos — " + c.motivo + (c.financeiro ? " (ajuste financeiro: " + c.financeiro + ")" : ""), c.usuario, brl(c.antes_valor), brl(c.depois_valor));
+    const pg = (await env.DB.prepare("SELECT p.costureira, p.usuario, p.criado_em, p.estornado_em, p.estornado_por FROM pagamento_itens i JOIN pagamentos_costura p ON p.id=i.pagamento_id WHERE i.ref=?").bind("rom:" + r.pedido_id).first<{ costureira: string; usuario: string | null; criado_em: string; estornado_em: string | null; estornado_por: string | null }>());
+    if (pg) { add(pg.criado_em, "pagamento", nome + ": pago a " + pg.costureira, pg.usuario); if (pg.estornado_em) add(pg.estornado_em, "pagamento", nome + ": pagamento estornado", pg.estornado_por); }
+  }
+  const rt = (await env.DB.prepare("SELECT numero, prestador, total_tasseis, created_at, gerado_por, retornou, retorno_em, retorno_por FROM romaneios_tassel WHERE (pedido_id=? OR pedido_id LIKE ?) AND COALESCE(excluido,0)=0")
+    .bind(pid, pid + "~%").all<{ numero: string | null; prestador: string | null; total_tasseis: number; created_at: string; gerado_por: string | null; retornou: number; retorno_em: string | null; retorno_por: string | null }>()).results || [];
+  for (const r of rt) {
+    const nome = "Romaneio de tassel " + (r.numero || "") + (r.prestador ? " (" + r.prestador + ")" : "");
+    add(r.created_at, "romaneio", nome + " gerado: " + r.total_tasseis + " tasseis", r.gerado_por);
+    if (r.retornou && r.retorno_em) add(r.retorno_em, "romaneio", nome + ": retornou", r.retorno_por);
+  }
+  const rd = (await env.DB.prepare("SELECT id, numero, tipo, motivo, criado_em, criado_por FROM reposicao_defeito WHERE pedido_id=? ORDER BY seq").bind(pid).all<{ id: string; numero: string; tipo: string; motivo: string; criado_em: string; criado_por: string | null }>()).results || [];
+  for (const d of rd) {
+    const ev = (await env.DB.prepare("SELECT acao, setor, por, em FROM reposicao_defeito_evento WHERE reposicao_id=? ORDER BY id").bind(d.id).all<{ acao: string; setor: string | null; por: string | null; em: string }>()).results || [];
+    if (!ev.length) add(d.criado_em, "reposicao", "Reposição por defeito " + d.numero + " solicitada: " + d.motivo, d.criado_por);
+    for (const e of ev) add(e.em, "reposicao", "Reposição por defeito " + d.numero + " " + (ACAO_REP[e.acao] || e.acao) + (e.setor && e.acao !== "solicitada" ? " (" + (SET[e.setor] || e.setor) + ")" : "") + (e.acao === "solicitada" ? ": " + d.motivo : ""), e.por);
+  }
+}
+
 export async function linhaDoTempo(env: Env, ped: Record<string, unknown>): Promise<EventoHist[]> {
   const id = String(ped.id);
   const out: EventoHist[] = [];
@@ -49,6 +85,9 @@ export async function linhaDoTempo(env: Env, ped: Record<string, unknown>): Prom
     for (const e of en) add(e.em, "producao", (Number(e.parcial) ? "Envio parcial" : "Envio") + " de " + e.pecas + " peças: " + (SET[e.de_setor] || e.de_setor) + " → " + (SET[e.para_setor] || e.para_setor), e.por);
     const pa = (await env.DB.prepare("SELECT setor, motivo_nome, observacao, iniciada_em, iniciada_por, retomada_em, retomada_por FROM producao_pausas WHERE pedido_id=? ORDER BY iniciada_em").bind(pid).all<{ setor: string; motivo_nome: string; observacao: string | null; iniciada_em: string; iniciada_por: string | null; retomada_em: string | null; retomada_por: string | null }>()).results || [];
     for (const p of pa) { add(p.iniciada_em, "producao", (SET[p.setor] || p.setor) + ": pausado — " + p.motivo_nome + (p.observacao ? " (" + p.observacao + ")" : ""), p.iniciada_por); if (p.retomada_em) add(p.retomada_em, "producao", (SET[p.setor] || p.setor) + ": retomado", p.retomada_por); }
+    // registros gravados no pedido de PRODUÇÃO (etiquetas geradas, bipagem recusada, separação sem bipar…)
+    for (const r of (await env.DB.prepare("SELECT tipo, descricao, antes, depois, usuario, em FROM pedido_historico WHERE pedido_id=? AND pedido_id!=? ORDER BY id").bind(pid, id).all<EventoHist>()).results || []) add(r.em, r.tipo, r.descricao, r.usuario, r.antes, r.depois);
+    await romaneiosNoTempo(env, pid, add);
   }
   if (ped.cancelado_em && !reg.some((r) => r.tipo === "cancelado")) add(ped.cancelado_em, "cancelado", "Pedido cancelado" + (ped.cancelado_motivo ? ": " + ped.cancelado_motivo : ""), ped.cancelado_por);
   // data/hora iguais mantêm a ordem de inserção
