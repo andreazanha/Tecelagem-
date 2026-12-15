@@ -89,7 +89,7 @@ export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
     delete cli.erp_dados;
   }
 
-  const itens = (await env.DB.prepare("SELECT COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, produto AS nome_loja, ref, cor_grade, tamanho, erp_tamanho, qtd, valor_unit, COALESCE(kit,0) AS kit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid").bind(id).all()).results || [];
+  const itens = (await env.DB.prepare("SELECT id, COALESCE((SELECT NULLIF(TRIM(e.nome),'') FROM erp_produtos e WHERE e.ref=pedido_itens.ref LIMIT 1), produto) AS produto, produto AS nome_loja, ref, cor_grade, tamanho, erp_tamanho, qtd, valor_unit, COALESCE(kit,0) AS kit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid").bind(id).all()).results || [];
 
   // produção
   const num = String(ped.producao_numero || "");
@@ -98,11 +98,14 @@ export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
   const envios: Record<string, unknown>[] = [];
   const exped: Record<string, unknown>[] = [];
   const pedidosProducao: Record<string, unknown>[] = [];
+  const setoresPecas: { setor: string; pecas: number }[] = [];
   for (const pid of ids) {
     const pp = await env.DB.prepare("SELECT id, numero_erp, codigo_pai, status FROM pedidos WHERE id=?").bind(pid).first<Record<string, unknown>>();
     if (pp) pedidosProducao.push(pp);
     const r = await env.DB.prepare("SELECT pedido_id, parte, setor, status, pecas, maquina, operador, prioridade, bloqueado, iniciado_em, finalizado_em, pausado_em, COALESCE(pausa_seg,0) AS pausa_seg FROM producao WHERE pedido_id=? ORDER BY parte").bind(pid).all();
     prod.push(...(r.results || []));
+    const sp = await env.DB.prepare("SELECT setor, SUM(pecas) AS pecas FROM producao_pecas WHERE pedido_id=? AND pecas>0 GROUP BY setor").bind(pid).all<{ setor: string; pecas: number }>().catch(() => ({ results: [] as { setor: string; pecas: number }[] }));
+    setoresPecas.push(...(sp.results || []));
     const e = await env.DB.prepare("SELECT parte, de_setor, para_setor, pecas, parcial, por, em FROM producao_envios WHERE pedido_id=? ORDER BY id").bind(pid).all();
     envios.push(...(e.results || []));
     const x = await env.DB.prepare("SELECT fase, status, nf_numero, frete, transportadora, entrou_em FROM expedicao WHERE pedido_id=?").bind(pid).first<Record<string, unknown>>();
@@ -137,5 +140,5 @@ export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
     for (const it of itens as Record<string, unknown>[]) it.valor_unit = null;
     if (financeiro) { financeiro.valor_original = null; financeiro.valor_atual = null; }
   }
-  return { pedido: ped, cliente: cli, itens, producao: { numero: num || null, pedidos: pedidosProducao, partes: prod, envios, pausas, expedicao: exped, pecas: bipadas, resumo }, lembretes, historico, financeiro, cap };
+  return { pedido: ped, cliente: cli, itens, producao: { numero: num || null, pedidos: pedidosProducao, partes: prod, setores_pecas: setoresPecas, envios, pausas, expedicao: exped, pecas: bipadas, resumo }, lembretes, historico, financeiro, cap };
 }
