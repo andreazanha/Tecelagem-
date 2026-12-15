@@ -250,7 +250,7 @@ export default function AcessosLoja() {
                           const n = rp.loja_prazos ? rp.loja_prazos.split(",").filter(Boolean).length : 0;
                           return (
                             <td>
-                              <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px", color: n || rp.interno ? undefined : "#b45309" }} title={rp.interno ? "Equipe interna: as formas são marcadas cliente a cliente" : "Marcar as formas de pagamento que os clientes deste representante veem"} disabled={rp.interno} onClick={() => { setFormasJan({ id: rp.id, nome: rp.nome, interno: rp.interno }); setFormasSel(rp.loja_prazos ? rp.loja_prazos.split(",").map((s) => s.trim()).filter(Boolean) : []); setFormasErro(""); }}>{rp.interno ? "Por cliente" : n ? `${n} forma${n > 1 ? "s" : ""} · editar` : "Nenhuma · marcar"}</button>
+                              <button className="tnv-ab sec" style={{ width: "auto", padding: "0 10px", color: n || rp.interno ? undefined : "#b45309" }} title={rp.interno ? "Equipe (admin): as formas são marcadas cliente a cliente, na ficha do cliente" : "Marcar as formas de pagamento que os clientes deste representante veem"} disabled={rp.interno} onClick={() => { setFormasJan({ id: rp.id, nome: rp.nome, interno: rp.interno }); setFormasSel(rp.loja_prazos ? rp.loja_prazos.split(",").map((s) => s.trim()).filter(Boolean) : []); setFormasErro(""); }}>{rp.interno ? "Por cliente" : n ? `${n} forma${n > 1 ? "s" : ""} · editar` : "Nenhuma · marcar"}</button>
                             </td>
                           );
                         })()}

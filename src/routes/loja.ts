@@ -1617,7 +1617,7 @@ loja.post("/carrinho-limpar", async (c) => {
 async function prazosDoCliente(env: Env, cnpjDig: string): Promise<string[]> {
   const r = await env.DB.prepare(
     "SELECT COALESCE(c.loja_prazos,'') AS lista, COALESCE(c.loja_cod_prazo,'') AS unica, " +
-    "(SELECT COALESCE(r.loja_prazos,'') FROM representantes r WHERE COALESCE(r.ativo,1)=1 AND COALESCE(r.interno,0)=0 AND ((COALESCE(r.codigo_erp,'')<>'' AND c.rep_codigo=r.codigo_erp) OR (COALESCE(c.rep_codigo,'')='' AND TRIM(LOWER(COALESCE(c.representante,'')))=TRIM(LOWER(r.nome)))) ORDER BY (COALESCE(r.loja_prazos,'')<>'') DESC LIMIT 1) AS do_rep " +
+    "(SELECT COALESCE(r.loja_prazos,'') FROM representantes r WHERE COALESCE(r.ativo,1)=1 AND COALESCE(r.interno,0)=0 AND COALESCE(r.ve_exclusivos,0)=0 AND ((COALESCE(r.codigo_erp,'')<>'' AND c.rep_codigo=r.codigo_erp) OR (COALESCE(c.rep_codigo,'')='' AND TRIM(LOWER(COALESCE(c.representante,'')))=TRIM(LOWER(r.nome)))) ORDER BY (COALESCE(r.loja_prazos,'')<>'') DESC LIMIT 1) AS do_rep " +
     "FROM clientes c WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
   ).bind(cnpjDig).first<{ lista: string; unica: string; do_rep: string | null }>().catch(() => null);
   const quebra = (s: string | null | undefined) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);

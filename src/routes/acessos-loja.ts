@@ -31,7 +31,7 @@ acessosLoja.get("/diagnostico", async (c) => {
   ).all<{ id: string; nome: string | null; cnpj: string | null; whatsapp: string | null; codigo_erp: string | null; bloqueado: number; loja_status: string; tem_senha: number; representante: string | null; uf: string | null }>()).results;
 
   const reps = (await c.env.DB.prepare(
-    "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, COALESCE(loja_prazos,'') AS loja_prazos, COALESCE(interno,0) AS interno, " +
+    "SELECT id, nome, email, whatsapp, documento, codigo_erp, COALESCE(ativo,1) AS ativo, COALESCE(acesso_bloqueado,0) AS acesso_bloqueado, COALESCE(loja_prazos,'') AS loja_prazos, (COALESCE(interno,0)=1 OR COALESCE(ve_exclusivos,0)=1) AS interno, " +
     "CASE WHEN COALESCE(senha_hash,'') <> '' THEN 1 ELSE 0 END AS tem_senha FROM representantes ORDER BY nome"
   ).all<{ id: string; nome: string; email: string | null; whatsapp: string | null; documento: string | null; codigo_erp: string | null; ativo: number; acesso_bloqueado: number; loja_prazos: string; interno: number; tem_senha: number }>()).results;
 
