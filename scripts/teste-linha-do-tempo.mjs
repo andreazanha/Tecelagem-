@@ -24,6 +24,9 @@ db.exec(`INSERT INTO pedidos (id, numero_erp, erp_integracao, status, cliente_no
   INSERT INTO reposicao_defeito_evento (reposicao_id, pedido_id, acao, setor, por, em) VALUES ('r1','P1','solicitada','revisao','Beatriz','2026-12-12 08:00:00');`);
 await registrar(env, "P1", "etiquetas", "Etiquetas geradas para impressão (40 peças)", "Gaby");
 db.exec(`INSERT INTO peca_codigo (codigo, pedido_id, seq, separado_em, separado_por, bipado_em, bipado_por) VALUES ('C9-001','P1',1,'2026-12-12 09:00:10','Leo','2026-12-12 10:00:05','Gaby'),('C9-002','P1',2,'2026-12-12 09:00:40','Leo','2026-12-12 10:00:30','Gaby'),('C9-003','P1',3,'2026-12-12 09:05:00','Leo',NULL,NULL)`);
+db.exec(`INSERT INTO romaneio_linhas (pedido_id, lote, parte, chave, qtd, romaneio_id) VALUES ('P1',1,'parte-unica','MARÉ¦Elo¦Almofada¦30X50¦0',30,'P1'),('P1',1,'parte-unica','MARÉ¦Elo¦Peseira¦70X2.60¦0',10,'P1');
+  UPDATE romaneios_costura SET volumes='2', data_saida='2026-12-11', data_retorno='2026-12-14', servicos='[{"nome":"Capas Artelasse","qtd":30},{"nome":"Peseira Artelasse","qtd":10}]' WHERE pedido_id='P1';
+  INSERT INTO romaneios_tassel (pedido_id, numero, prestador, volumes, total_tasseis, total_valor, data_saida, data_retorno, linhas, created_at, gerado_por) VALUES ('P1~2','C9','Grasiela','1',160,80,'2026-12-12','2026-12-15','[{"cor":"MARÉ","tamanho":"P","tasseis":160}]','2026-12-12 11:00:00','Natalia')`);
 await registrarAbertura(env, "P1", "pdf", "PDF aberto: Ficha de produção", "Natalia");
 await registrarAbertura(env, "P1", "pdf", "PDF aberto: Ficha de produção", "Natalia");
 const ped = { id: "L1", created_at: "2026-12-11 10:00:00", vendedor: "Vendedor X", producao_numero: "C9" };
@@ -31,6 +34,8 @@ const t = await linhaDoTempo(env, ped);
 const tem = (re, quem) => t.find((e) => re.test(e.descricao) && (!quem || e.usuario === quem));
 ok(tem(/recebido/, "Vendedor X"), "pedido recebido com o vendedor");
 ok(tem(/Romaneio de costura C9 .*gerado: 40/, "Natalia"), "romaneio gerado por quem e quando", t);
+ok(tem(/Romaneio de costura C9 .*30 × Almofada Elo 30X50 MARÉ; 10 × Peseira Elo 70X2.60 MARÉ.*2 volume\(s\).*saída 11\/12\/2026.*retorno previsto 14\/12\/2026.*serviços: Capas Artelasse \(30\), Peseira Artelasse \(10\)/, "Natalia"), "romaneio de costura com todos os detalhes", t.map((e) => e.descricao));
+ok(tem(/Romaneio de tassel C9 \(Grasiela\) gerado: 160 tasseis — 160 × tassel P MARÉ.*1 volume\(s\).*saída 12\/12\/2026/, "Natalia"), "romaneio de tassel com todos os detalhes", t.map((e) => e.descricao));
 ok(tem(/retornaram/, "João"), "retorno do romaneio com quem fez");
 ok(tem(/revisão iniciada/, "Betânia") && tem(/revisão concluída/, "Betânia"), "revisão do romaneio");
 ok(tem(/corrigidos/, "André")?.antes === "R$ 185,00" && tem(/corrigidos/)?.depois === "R$ 188,00", "correção de valores com antes e depois");
