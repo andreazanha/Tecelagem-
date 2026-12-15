@@ -1625,6 +1625,32 @@ async function prazosDoCliente(env: Env, cnpjDig: string): Promise<string[]> {
   return proprias.length ? proprias : doRep.length ? doRep : r?.unica ? [String(r.unica).trim()] : [];
 }
 
+// Equipe (admin que usa conta de representante / vendedor interno) marca, ANTES de enviar o catálogo, quais formas de pagamento o cliente vê.
+async function equipeDaSessao(c: Parameters<typeof sessaoLoja>[0]): Promise<boolean> {
+  const sess = await sessaoLoja(c);
+  if (!sess || sess.tipo !== "rep") return false;
+  return await sessaoEhInterna(c.env, sess);
+}
+loja.get("/rep-cliente-formas", async (c) => {
+  if (!(await equipeDaSessao(c))) return c.json({ ok: false, msg: "sem_permissao" }, 403);
+  const id = String(c.req.query("id") || "").trim();
+  const cli = await c.env.DB.prepare("SELECT COALESCE(loja_prazos,'') AS lista, COALESCE(cnpj,'') AS cnpj FROM clientes WHERE id=? LIMIT 1").bind(id).first<{ lista: string; cnpj: string }>().catch(() => null);
+  if (!cli) return c.json({ ok: false, msg: "cliente_nao_encontrado" }, 404);
+  const { results } = await c.env.DB.prepare("SELECT codigo, descricao FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo").all<{ codigo: string; descricao: string }>();
+  const proprias = cli.lista.split(",").map((x) => x.trim()).filter(Boolean);
+  const efetivas = await prazosDoCliente(c.env, cli.cnpj.replace(/\D/g, ""));
+  return c.json({ ok: true, prazos: results || [], marcados: proprias, efetivas, da_carteira: !proprias.length && efetivas.length > 0 });
+});
+loja.post("/rep-cliente-formas", async (c) => {
+  if (!(await equipeDaSessao(c))) return c.json({ ok: false, msg: "sem_permissao" }, 403);
+  const b = await c.req.json<{ id?: string; prazos?: string[] }>().catch(() => ({} as { id?: string; prazos?: string[] }));
+  const validos = new Set(((await c.env.DB.prepare("SELECT codigo FROM erp_prazos").all<{ codigo: string }>()).results || []).map((r) => String(r.codigo).trim()));
+  const lista = [...new Set((Array.isArray(b.prazos) ? b.prazos : []).map((x) => String(x).trim()).filter((x) => validos.has(x)))];
+  const r = await c.env.DB.prepare("UPDATE clientes SET loja_prazos=?, loja_cod_prazo=? WHERE id=?").bind(lista.join(",") || null, lista[0] || null, String(b.id || "")).run();
+  if (!r.meta.changes) return c.json({ ok: false, msg: "cliente_nao_encontrado" }, 404);
+  return c.json({ ok: true, prazos: lista });
+});
+
 loja.get("/prazos", async (c) => {
   // Só com sessão (o rep usa isso pra montar o pedido): não expõe as formas de pagamento ao público.
   const sess = await sessaoLoja(c);
