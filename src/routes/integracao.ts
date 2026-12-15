@@ -44,7 +44,7 @@ import { lerDocumento, gravarDocumento } from "../firestore";
 import { limparReservasRefletidas, kitAlertas, FILTRO_RESERVA_ATIVA, consumoDosKits, necessidadeProducao, listarOpsAbertas } from "../loja-estoque";
 import { temReceita as kitTemReceita } from "../estoque-etiqueta";
 import { avisarRecebidoSyntech, notificarVendedorInterno } from "../reserva-avisos";
-import { numeroEtiqueta, lerEtiquetas, AINDA_LANCADA } from "../reposicao-etiquetas";
+import { codigoEtiqueta, numeroEtiqueta, lerEtiquetas, AINDA_LANCADA } from "../reposicao-etiquetas";
 import { exigeEtiqueta } from "../estoque-etiqueta";
 import { flagLigado, FLAG_RESERVAS, FLAG_PCP_POPUP, FLAG_REPOSICAO_SYNTECH, FLAG_REPOSICAO_COMPRA } from "../flags";
 import { enviarWhatsapp } from "./atendimento";
@@ -1863,6 +1863,28 @@ integracao.get("/preparar-entrada", async (c) => {
     const lote = refsArr.slice(i, i + 100); const ph = lote.map(() => "?").join(",");
     for (const p of (((await c.env.DB.prepare(`SELECT ref, nome FROM erp_produtos WHERE ref IN (${ph})`).bind(...lote).all<{ ref: string; nome: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null }[] }))).results) || [])) nomes.set(p.ref, String(p.nome || p.ref));
   }
+  // etiquetas bipadas na entrada de cada OP (cada OP tem o seu pedido)
+  const bips = new Map<string, { codigo: string; em: string; por: string | null }[]>();
+  const pids = [...new Set(ops.map((o) => o.pedido_id))];
+  for (let i = 0; i < pids.length; i += 90) {
+    const parte = pids.slice(i, i + 90);
+    const { results } = await c.env.DB.prepare(
+      `SELECT e.pedido_id, e.numero, e.usada_em AS em, us.nome AS por FROM reposicao_etiqueta_uso e LEFT JOIN usuarios us ON us.id=e.usada_por
+        WHERE e.pedido_id IN (${parte.map(() => "?").join(",")}) ORDER BY e.numero`
+    ).bind(...parte).all<{ pedido_id: string; numero: number; em: string; por: string | null }>();
+    for (const r of results || []) { const a = bips.get(r.pedido_id) || []; a.push({ codigo: codigoEtiqueta(r.numero), em: r.em, por: r.por }); bips.set(r.pedido_id, a); }
+  }
+  // código de tamanho do Syntech (5K) → medida (55X35), só para exibir
+  const medidas = new Map<string, string>();
+  for (let i = 0; i < refsArr.length; i += 90) {
+    const parte = refsArr.slice(i, i + 90);
+    const { results } = await c.env.DB.prepare(`SELECT ref, tamanhos FROM erp_produtos WHERE ref IN (${parte.map(() => "?").join(",")})`).bind(...parte).all<{ ref: string; tamanhos: string | null }>();
+    for (const r of results || []) {
+      let l: { medida?: string; tamanho?: string }[] = [];
+      try { l = JSON.parse(r.tamanhos || "[]"); } catch { /* cadastro sem tamanhos */ }
+      for (const t of Array.isArray(l) ? l : []) if (t?.tamanho && t.medida) medidas.set(r.ref + "|" + String(t.tamanho).trim(), String(t.medida));
+    }
+  }
   const out = ops.map((o) => {
     const itens = o.tipo === "kit"
       ? (recPorKit.get(o.ref) || []).map((comp) => ({ ref: comp.ref, produto: nomes.get(comp.ref) || comp.ref, cor: o.cor, tamanho: comp.tam, qtd: comp.qtd * o.qtd }))
@@ -1870,7 +1892,7 @@ integracao.get("/preparar-entrada", async (c) => {
     return {
       id: o.id, pedido_id: o.pedido_id, numero: o.numero, modelo: o.modelo, tipo: o.tipo, qtd: o.qtd,
       pronta: o.em_estoque > 0, em_producao: o.em_producao > 0 && o.em_estoque === 0,
-      itens,
+      itens: itens.map((it) => ({ ...it, medida: medidas.get(it.ref + "|" + String(it.tamanho).trim()) || null })), bipadas: bips.get(o.pedido_id) || [],
     };
   });
   // Reposições JÁ LANÇADAS em lote (Pedido de Compra no Syntech) cujo card ainda está na esteira: o card mostra

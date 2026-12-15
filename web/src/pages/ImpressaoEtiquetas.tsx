@@ -707,13 +707,14 @@ export function ImpressaoEtiquetas() {
     const todos: It[] = n > 1 ? itens.flatMap((it) => Array.from({ length: n }, () => it)) : itens;
     const tam = !docUsar && lote > 0 ? Math.max(1, Math.trunc(lote)) : todos.length;
     const montar = (chunk: It[]) => {
-      let css = ""; let body = ""; const vistos = new Set<string>();
+      // Sem "size" no @page: a fileira é mais larga que alta, e informar o tamanho faz o navegador pedir "paisagem" à
+      // impressora de etiquetas, que sai atravessada. Vale o papel já configurado na impressora (ex.: COMPOSICAO 33X76).
+      const css = "@page { margin: 0; } "; let body = "";
       for (const f of fileirasDe(chunk)) {
         const { pw, ph } = dimsDoc(f.doc); const nc = colunasDe(f.doc), pageW = nc * pw + (nc - 1) * GAP_COMP;
-        if (!vistos.has(f.mid)) { vistos.add(f.mid); css += "@page p_" + f.mid + " { size: " + pageW + "mm " + ph + "mm; margin: 0; } .p_" + f.mid + "{ page: p_" + f.mid + "; } "; }
         let linha = "";
         f.es.forEach((x, cI) => { linha += '<div style="position:absolute;top:0;left:' + cI * (pw + GAP_COMP) + 'mm;width:' + pw + 'mm;height:' + ph + 'mm">' + htmlDoc(f.doc, dadosDe(x.e)) + "</div>"; });
-        body += '<div class="pg p_' + f.mid + '" style="width:' + pageW + "mm;height:" + ph + 'mm">' + linha + "</div>";
+        body += '<div class="pg" style="width:' + pageW + "mm;height:" + ph + 'mm">' + linha + "</div>";
       }
       return '<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas de composição</title><style>' + css + "*{box-sizing:border-box} body{margin:0} .pg{position:relative;overflow:hidden;page-break-after:always} .pg:last-child{page-break-after:auto}" + CSS_DOC + "</style></head><body>" + body + "</body></html>";
     };

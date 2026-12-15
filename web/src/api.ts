@@ -1002,8 +1002,8 @@ export interface OpAberta { id: string; pedido_id: string; ref: string; cor: str
 export interface ProdutoBusca { ref: string; nome: string; cores: string[]; tamanhos: { codigo: string; medida: string }[] }
 export interface LimpezaPedido { id: string; numero: string; cliente: string; obs: string; criado: string | null; situacao: string; grupo: "catalogo" | "reposicao" | "syntech" | "outros"; pecas: number; reservado: number }
 export interface InventarioItem { produto: string | null; ref: string; cor: string; tamanho: string; medida: string | null; sistema: number; contado: number | null; diferenca: number | null; reservado: number; motivo_provavel: string; motivo: string }
-export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number }
-export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[] }
+export interface PreparaEntradaItem { ref: string; produto: string; cor: string; tamanho: string; qtd: number; medida?: string | null }
+export interface PreparaEntradaOp { id: string; pedido_id: string; numero: string; modelo: string; tipo: string; qtd: number; pronta: boolean; em_producao: boolean; itens: PreparaEntradaItem[]; bipadas?: { codigo: string; em: string; por: string | null }[] }
 export interface ReposicaoLote { id: string; criado_em: string; criado_por: string | null; total_pecas: number; ops: number; status: string; syntech_pc_numero: string | null; integrado_em: string | null; erro: string | null }
 
 export interface MaquinaTec { id: string; nome: string; ordem: number; ativo: number }
