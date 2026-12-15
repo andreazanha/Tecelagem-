@@ -36,7 +36,7 @@ import { modeloDe as modeloDoRef } from "../produto-visibilidade";
 import { codigosEscondidos, pessoaDe, regraNovaLigada, type Visao, type Pessoa } from "../autorizacao";
 import { travaForaDeLinha } from "../producao-especial";
 import { refsSoEstoque, refsForaDeLinha, saldoForaDeLinha, refsUltimasUnidades } from "../catalogo-regras";
-import { carregarSituacao, nomesCategorias, chaveModelo } from "../catalogo-regras";
+import { carregarSituacao, nomesCategorias, chaveModelo, chaveLinha } from "../catalogo-regras";
 import { grupoDoCodigo as grupoDoCodigoTarja } from "../catalogo-grupos";
 import { classe } from "../identificacao";
 import { aplicarMidias } from "../loja-midia";
@@ -3739,7 +3739,8 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       const agr = await carregarAgrupa(env), nomes = await nomesCategorias(env);
       for (const p of produtos as unknown as { grupos?: { linhas?: { cod?: string }[] }[]; colecao?: string; colecao_nome?: string }[]) {
         const cod = p.grupos?.[0]?.linhas?.[0]?.cod;
-        const cat = cod ? sit.get(chaveModelo(agr, cod))?.categoria : undefined;
+        // KIT não herda a marca antiga, que é só pelo número do modelo (ex.: "1028"): ela vale para as peças, não para o kit.
+        const cat = cod ? sit.get(grupoDoCodigoTarja(cod) === "kt" ? chaveLinha(agr, cod).toLowerCase() : chaveModelo(agr, cod))?.categoria : undefined;
         if (cat && cat !== "atual") { p.colecao = cat; p.colecao_nome = nomes[cat]; }
       }
     }
