@@ -9,6 +9,15 @@ import { consumoDosKits, tipoPeca } from "../loja-estoque";
 import { classe, codigoDaPeca, nomeDaPeca, tipoDaPeca } from "../identificacao";
 import { biparEtiqueta, substituirNaUnidade, exigeEtiqueta, gravarExigeEtiqueta, saiDoEstoque, temReceita, ehKtEd, numeroEtiqueta } from "../estoque-etiqueta";
 import { registrar, registrarAbertura } from "../pedido-historico";
+
+// Histórico do pedido: quem abriu o PDF. Na PRÉVIA (pedidos ainda juntos, ids separados por vírgula) vale para cada pedido da lista.
+async function abriuPdf(c: import("hono").Context, id: string, rotulo: string): Promise<void> {
+  try {
+    const nome = (await usuarioLogado(c.env as Env, c))?.nome || null;
+    const ids = id === "previa" ? (c.req.query("ids") || "").split(",").map((x) => x.trim()).filter(Boolean) : [id];
+    for (const pid of ids) await registrarAbertura(c.env as Env, pid, "pdf", "PDF aberto: " + rotulo, nome);
+  } catch { /* o histórico nunca bloqueia a impressão */ }
+}
 import { Hono } from "hono";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { Env } from "../index";
@@ -518,11 +527,15 @@ pedidos.get("/etiquetas", async (c) => {
   // HISTÓRICO do pedido: quem gerou as etiquetas para impressão e quando (uma linha por pedido; repetição do mesmo usuário em 3 min não duplica)
   try {
     const u = await usuarioLogado(c.env, c);
-    const porPed = new Map<string, number>();
-    for (const r of results as unknown as { pedido_id: string; qtd: number; kit: number }[]) if (!Number(r.kit)) porPed.set(r.pedido_id, (porPed.get(r.pedido_id) || 0) + (Number(r.qtd) || 0));
-    for (const [pid, n] of porPed) {
+    const porPed = new Map<string, { n: number; det: string[] }>();
+    for (const r of results as unknown as { pedido_id: string; qtd: number; kit: number; modelo: string; tamanho: string | null; cor: string | null; ref: string | null }[]) if (!Number(r.kit)) {
+      const x = porPed.get(r.pedido_id) || { n: 0, det: [] };
+      x.n += Number(r.qtd) || 0; x.det.push((Number(r.qtd) || 0) + " × " + [r.ref, r.modelo, r.tamanho, r.cor].filter(Boolean).join(" "));
+      porPed.set(r.pedido_id, x);
+    }
+    for (const [pid, { n, det }] of porPed) {
       const rec = await c.env.DB.prepare("SELECT 1 AS x FROM pedido_historico WHERE pedido_id=? AND tipo='etiquetas' AND COALESCE(usuario,'')=? AND em > datetime('now','-3 minutes') LIMIT 1").bind(pid, u?.nome || "").first();
-      if (!rec) await registrar(c.env, pid, "etiquetas", "Etiquetas geradas para impressão (" + n + " peça" + (n === 1 ? "" : "s") + ")", u?.nome || null);
+      if (!rec) await registrar(c.env, pid, "etiquetas", "Etiquetas geradas para impressão (" + n + " peça" + (n === 1 ? "" : "s") + "): " + det.join("; "), u?.nome || null);
     }
   } catch { /* o histórico nunca bloqueia a impressão */ }
   return c.json(results.map((r) => {
@@ -1529,6 +1542,7 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
     }
   }
 
+  try { await registrarAbertura(c.env, id, "pdf", "PDFs de produção gerados: " + (arquivos as { tipo?: string; label?: string }[]).map((a) => a.label || a.tipo).filter(Boolean).join(", "), g.u.nome || null); } catch { /* ok */ }
   return c.json({ modo: cl.modo, temKit: cl.temKit, arquivos, baixaEstoque });
 });
 
@@ -1573,7 +1587,7 @@ const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal 
 pedidos.get("/:id/pdf-cliente", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
-  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Espelho do pedido (cliente)", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
+  await abriuPdf(c, id, "Espelho do pedido (cliente)");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   if (id === "previa" && !previa) return c.json({ error: "pedido não encontrado" }, 404);
@@ -1667,7 +1681,7 @@ async function marcarEstoqueVenda<T extends ItemBase>(env: Env, ped: Record<stri
 pedidos.get("/:id/pdf-producao", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
-  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Ficha de produção", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
+  await abriuPdf(c, id, "Ficha de produção");
   const separar = c.req.query("separar") === "1";
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
@@ -1718,7 +1732,7 @@ pedidos.get("/:id/pdf-producao", async (c) => {
 pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
   const id = c.req.param("id");
-  if (id !== "previa") registrarAbertura(c.env, id, "pdf", "PDF aberto: Ficha de pronta entrega", (await usuarioLogado(c.env, c))?.nome || null).catch(() => {});
+  await abriuPdf(c, id, "Ficha de pronta entrega");
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
   const ped = previa ? previa.ped : await c.env.DB.prepare("SELECT * FROM pedidos WHERE id = ?").bind(id).first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
