@@ -378,6 +378,8 @@ export function Reposicao() {
     setExcluindo(false); setSelLanc(new Set()); carregarLanc();
     if (erros.length) dialog.erro(`Não consegui excluir ${erros.length} de ${pedidos.length}.`, erros[0]);
   };
+  const todosMarcados = prontasLanc.length > 0 && prontasLanc.every((o) => selLanc.has(o.id));
+  const marcarTodos = () => setSelLanc(todosMarcados ? new Set() : new Set(prontasLanc.map((o) => o.id)));
   const toggleLanc = (id: string) => setSelLanc((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   async function lancar() {
     const ids = [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id));
@@ -548,7 +550,7 @@ export function Reposicao() {
         : (
           <>
             <div className="ds-table ds-m-lista">
-              <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: LANC_COLS }}><span className="ds-c" /><span>Origem</span><span>Modelo</span><span className="ds-r">Peças</span><span>Situação</span></div>
+              <div className="ds-colh ds-dt-row ds-h" style={{ gridTemplateColumns: LANC_COLS }}><span className="ds-c">{prontasLanc.length > 0 && <button type="button" className={"ds-chk" + (todosMarcados ? " ds-on" : "")} aria-pressed={todosMarcados} onClick={marcarTodos} title={todosMarcados ? "Desmarcar todos" : "Selecionar todos"} aria-label="Selecionar todos" style={{ width: 20, height: 20 }} />}</span><span>Origem</span><span>Modelo</span><span className="ds-r">Peças</span><span>Situação</span></div>
               {carregLanc ? <div className="ds-muted" style={{ padding: 18 }}>Carregando…</div>
                 : lancOps.length === 0 ? <div className="ds-muted" style={{ padding: 18 }}>Nada aguardando lançamento no momento.</div>
                 : lancOps.map((o, i) => { const marc = selLanc.has(o.id); return (
@@ -563,13 +565,14 @@ export function Reposicao() {
             {prontasLanc.length > 0 && (
               <div className="ds-actbar">
                 <span className="ds-ai"><b>{[...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length}</b> lote(s) · <b className="ds-num">{selPecasLanc}</b> peças</span>
+                <button className="ds-btn ds-ghost" disabled={todosMarcados} onClick={marcarTodos}>Selecionar todos</button>
                 <button className="ds-btn ds-ghost" onClick={() => setSelLanc(new Set())}>Limpar</button>
                 {podeFuncaoRigida(eu, "pedido.excluir") && <button className="ds-btn ds-sec" disabled={excluindo || lancando || selLanc.size === 0} onClick={excluirLotes}>{excluindo ? "Excluindo…" : "Excluir"}</button>}
                 <span className="ds-sp" />
                 <button className="ds-btn ds-pri" disabled={lancando || [...selLanc].filter((id) => prontasLanc.some((o) => o.id === id)).length === 0} onClick={lancar}><IcoCheck />Aprovar lançamento</button>
               </div>
             )}
-            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque.</div>
+            <div className="ds-muted" style={{ fontSize: 12.5, marginTop: 10, marginBottom: 14 }}>Só lança lote <b>pronto</b> e <b>completo</b>. Aprovar registra o lote e tira da fila; depois ele vira o Pedido de Compra no Syntech. Não mexe no estoque.</div>
           </>
         )}
 

@@ -385,3 +385,6 @@ Já no ar recentemente:
 
 ## Kit na loja: opções em grupos (14/12/2026)
 - Ordem (só apresentação, `gruposKit` em site/loja.html): peseira+55×35 (Queen, King) → Manta → peseira+50×50 (Queen, King) → avulsas 50×50; capa antes da almofada. Teste: `scripts/teste-grupos-kit.mjs`.
+## Reposição: faixa de ações e "Selecionar todos" (14/12/2026)
+- `.ds-actbar` encosta na borda de baixo no computador (a área da tela tem margem de 24px) e deixa espaço para o botão flutuante de conversa.
+- "Aguardando lançamento": caixa no cabeçalho e botão "Selecionar todos".
