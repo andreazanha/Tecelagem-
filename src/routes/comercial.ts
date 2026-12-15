@@ -64,7 +64,7 @@ representantes.post("/:id/prazos-loja", async (c) => {
   const b = await c.req.json<{ prazos?: string[] }>().catch(() => ({} as { prazos?: string[] }));
   const validos = new Set(((await c.env.DB.prepare("SELECT codigo FROM erp_prazos").all<{ codigo: string }>()).results || []).map((r) => String(r.codigo).trim()));
   const lista = [...new Set((Array.isArray(b.prazos) ? b.prazos : []).map((x) => String(x).trim()).filter((x) => validos.has(x)))];
-  const r = await c.env.DB.prepare("UPDATE representantes SET loja_prazos=? WHERE id=? AND COALESCE(interno,0)=0").bind(lista.join(",") || null, c.req.param("id")).run();
+  const r = await c.env.DB.prepare("UPDATE representantes SET loja_prazos=? WHERE id=? AND COALESCE(interno,0)=0 AND COALESCE(ve_exclusivos,0)=0").bind(lista.join(",") || null, c.req.param("id")).run();
   if (!r.meta.changes) return c.json({ error: "representante_nao_encontrado", msg: "Representante não encontrado, ou é interno (interno é por cliente)." }, 404);
   return c.json({ ok: true, prazos: lista });
 });
