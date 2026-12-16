@@ -2074,6 +2074,7 @@ export const api = {
       body: JSON.stringify(body),
     }).then((r) => j<{ ok: boolean }>(r)),
   parcialCandidatos: () => fetch("/api/expedicao/parcial/candidatos").then((r) => j<CandidatoParcial[]>(r)),
+  parcialSituacao: (id: string) => fetch(`/api/expedicao/parcial/situacao/${encodeURIComponent(id)}`).then((r) => j<{ prontas: number; total: number; saiu: number; aberto: boolean; admin: boolean }>(r)),
   parcialAcao: (id: string, acao: "abrir" | "despachar" | "cancelar") => jsonPost(`/api/expedicao/parcial/${encodeURIComponent(id)}/${acao}`, {}).then((r) => j<{ ok: boolean; id?: string; seq?: number; pecas?: number; faltam?: number }>(r)),
   // Conferência por bipagem (fase = expedicao | separacao). Interno — não escreve no Syntech.
   conferencia: (pedido_id: string, fase: FaseConf, regerar?: boolean) =>
