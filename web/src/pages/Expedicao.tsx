@@ -32,7 +32,7 @@ export function Expedicao() {
   const [medidas, setMedidas] = useState<CardExpedicao | null>(null);
   const [conf, setConf] = useState<CardExpedicao | null>(null);
   const [parciais, setParciais] = useState<CandidatoParcial[]>([]);
-  const admin = !!getUser()?.admin;
+  const podeParcial = podeFuncao(getUser(), "expedicao.fase");
 
   function recarregar() {
     api
@@ -40,7 +40,7 @@ export function Expedicao() {
       .then((d) => { if (Array.isArray(d)) { setCards(d); gravarCache("exp:expedicao", d); } })
       .catch(() => {})
       .finally(() => setCarregando(false));
-    if (admin) api.parcialCandidatos().then((d) => { if (Array.isArray(d)) setParciais(d); }).catch(() => {});
+    if (podeParcial) api.parcialCandidatos().then((d) => { if (Array.isArray(d)) setParciais(d); }).catch(() => {});
   }
 
   async function abrirParcial(p: CandidatoParcial) {
@@ -134,7 +134,7 @@ export function Expedicao() {
                       <td>
                         <div className="tnv-acts">
                           <span className="tnv-slot" />
-                          {admin && !!c.bipadas_a_sair && !!c.faltam_bipar && <button className="tnv-ab sec" onClick={() => despachar(c)}>Despachar {c.bipadas_a_sair} parcial</button>}
+                          {podeParcial && !!c.bipadas_a_sair && !!c.faltam_bipar && <button className="tnv-ab sec" onClick={() => despachar(c)}>Despachar {c.bipadas_a_sair} parcial</button>}
                           {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />Conferir e expedir</button>}
                         </div>
                       </td>

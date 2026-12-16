@@ -287,7 +287,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     const falta = p.total - p.prontas;
     if (p.saiu) dialog.alerta(`Este pedido foi PARCIAL para a Expedição: ${p.saiu} de ${p.total} peças já saíram. O restante segue quando chegar à Revisão.`);
     else if (p.aberto) dialog.alerta(`Este pedido já está na Expedição para envio parcial (${p.prontas} de ${p.total} peças prontas). Confira e despache por lá; não precisa enviar por aqui.`);
-    else if (!p.admin) dialog.alerta(`Faltam ${falta} peças deste pedido chegarem à Revisão. Para mandar as ${p.prontas} prontas agora, peça ao administrador (Expedição → Envio parcial).`);
+    else if (!p.pode) dialog.alerta(`Faltam ${falta} peças deste pedido chegarem à Revisão. Para mandar as ${p.prontas} prontas agora, peça a quem cuida da Expedição (Expedição → Envio parcial).`);
     else if (await dialog.confirmar({ titulo: "Mandar parcial para a Expedição?", texto: `Faltam ${falta} peças. Quer mandar as ${p.prontas} prontas agora, como envio parcial? Elas serão conferidas na Expedição e o restante segue depois.`, okLabel: "Mandar parcial", cancelLabel: "Esperar o restante" })) {
       try { await api.parcialAcao(card.pedido_id, "abrir"); dialog.alerta("Pedido aberto na Expedição. Lá, use Conferir e expedir para bipar e depois Despachar parcial."); }
       catch (e) { dialog.alerta((e as Error).message); }
