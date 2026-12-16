@@ -25,11 +25,13 @@ export function verPdf(blob: Blob, nome = "documento.pdf", opts?: { onImprimir?:
     return b;
   };
   const bImp = mkBtn("Imprimir", true);
+  const bSalvar = mkBtn("Salvar PDF");
   const bFechar = mkBtn("Fechar");
-  bar.append(titulo, bImp, bFechar);
+  bar.append(titulo, bImp, bSalvar, bFechar);
 
   const frame = document.createElement("iframe");
-  frame.src = url;
+  // sem a barra do leitor do navegador: o "salvar" dela grava com um nome de código. Quem salva é o botão de cima.
+  frame.src = url + "#toolbar=0";
   frame.title = nome;
   frame.style.cssText = "flex:1 1 auto;border:0;width:100%;background:#fff;";
 
@@ -38,6 +40,7 @@ export function verPdf(blob: Blob, nome = "documento.pdf", opts?: { onImprimir?:
 
   const baixar = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
   const fechar = () => { try { document.body.removeChild(bg); } catch { /* ok */ } setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ok */ } }, 2000); };
+  bSalvar.onclick = baixar;
   bFechar.onclick = fechar;
   bImp.onclick = () => { try { opts?.onImprimir?.(); } catch { /* ok */ } try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
   bg.addEventListener("mousedown", (e) => { if (e.target === bg) fechar(); });

@@ -391,7 +391,7 @@ function PecasDoPedido({ card }: { card: CardExpedicao }) {
   const temJaFoi = soma("ja_foi") > 0, temFalta = soma("falta") > 0;
   return (
     <>
-      <div className="fx-h" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Peças do pedido<button className="ds-btn ds-sm ds-sec" onClick={async () => { try { verPdf(await api.pdfEnvio(card.pedido_id), `pedido-${opCodigo(card)}.pdf`); } catch (e) { dialog.erro("Não consegui gerar o PDF.", (e as Error).message); } }}>Imprimir pedido</button></div>
+      <div className="fx-h" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Peças do pedido<button className="ds-btn ds-sm ds-sec" onClick={async () => { try { verPdf(await api.pdfEnvio(card.pedido_id), `Pedido ${opCodigo(card).replace(/^OP /, "").replace(" · ", "-")} - ${card.cliente_nome || ""}`.replace(/[\\/:*?"<>|]/g, " ").trim() + ".pdf"); } catch (e) { dialog.erro("Não consegui gerar o PDF.", (e as Error).message); } }}>Imprimir pedido</button></div>
       <table className="fx-tbl">
         <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="r">No pedido</th>{temJaFoi && <th className="r">Já foi</th>}<th className="r">Indo agora</th>{temFalta && <th className="r">Falta</th>}</tr></thead>
         <tbody>
