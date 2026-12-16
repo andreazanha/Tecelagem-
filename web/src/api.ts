@@ -2073,6 +2073,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then((r) => j<{ ok: boolean }>(r)),
+  expedicaoPecas: (id: string) => fetch(`/api/expedicao/pecas/${encodeURIComponent(id)}`).then((r) => j<{ ref: string | null; produto: string | null; cor: string | null; tamanho: string | null; pedido: number; indo: number; ja_foi: number; falta: number }[]>(r)),
   parcialCandidatos: () => fetch("/api/expedicao/parcial/candidatos").then((r) => j<CandidatoParcial[]>(r)),
   parcialSituacao: (id: string) => fetch(`/api/expedicao/parcial/situacao/${encodeURIComponent(id)}`).then((r) => j<{ prontas: number; total: number; saiu: number; aberto: boolean; pode: boolean }>(r)),
   parcialAcao: (id: string, acao: "abrir" | "despachar" | "cancelar") => jsonPost(`/api/expedicao/parcial/${encodeURIComponent(id)}/${acao}`, {}).then((r) => j<{ ok: boolean; id?: string; seq?: number; pecas?: number; faltam?: number }>(r)),

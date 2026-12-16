@@ -48,6 +48,10 @@ ok(await erro(() => m.cancelar(env, "P~E2", u)) === "ja_seguiu", "com nota não 
 ok(await erro(() => m.atualizar(env, "P~E2", { fase: "expedicao" }, u)) === "fase_invalida", "não volta por fora do cancelamento");
 await m.atualizar(env, "P~E2", { fase: "transporte" }, u);
 ok((await m.cartoes(env, "transporte", false)).length === 1, "segue para o Transporte");
+let p1 = await m.pecas(env, "P~E2");
+ok(p1.length === 1 && p1[0].pedido === 147 && p1[0].indo === 120 && p1[0].ja_foi === 0 && p1[0].falta === 27, "lista de peças da entrega: 147 no pedido, 120 indo, 27 faltando", p1);
+p1 = await m.pecas(env, "P");
+ok(p1[0].ja_foi === 120 && p1[0].indo === 27 && p1[0].falta === 0, "lista do restante: 120 já foram, 27 indo", p1);
 bipar(121, 147);
 ok(await erro(() => m.despachar(env, "P", u)) === "pedido_completo", "com tudo bipado, usa o envio normal");
 ok(um("SELECT count(*) n FROM peca_codigo WHERE bipado_em IS NULL").n === 0, "a conferência final fecha com as 147");
