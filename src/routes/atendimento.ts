@@ -3220,7 +3220,11 @@ atendimento.post("/abrir-conversa", async (c) => {
     ).bind(core).first<{ id: string; card_id: string | null }>().catch(() => null);
     if (conv && cardId) await c.env.DB.prepare("UPDATE atend_conversas SET card_id=? WHERE id=? AND (card_id IS NULL OR card_id='')").bind(cardId, conv.id).run();
   }
-  if (conv) return c.json({ id: conv.id, card_id: cardId || conv.card_id || null });
+  if (conv) {
+    // Aberta pela ficha do cliente e ainda sem vínculo: liga ao cadastro pra puxar os dados.
+    if (b.cliente_id) await c.env.DB.prepare("UPDATE atend_conversas SET cliente_id=? WHERE id=? AND COALESCE(cliente_id,'')=''").bind(String(b.cliente_id), conv.id).run().catch(() => null);
+    return c.json({ id: conv.id, card_id: cardId || conv.card_id || null });
+  }
   // 3) Não existe → cria uma conversa "manual" já em atendimento humano (pronta pra responder).
   if (!tel) return c.json({ error: "Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo." });
   const cli = await identificarCliente(c.env, tel);
@@ -3252,7 +3256,7 @@ atendimento.post("/abrir-conversa", async (c) => {
   const id = uid();
   await c.env.DB.prepare(
     "INSERT INTO atend_conversas (id, telefone, estado, origem, tipo, card_id, cliente_id, nome) VALUES (?, ?, 'atendimento-humano', 'manual', 'lojista', ?, ?, ?)"
-  ).bind(id, tel, cardId, cli?.id ?? null, nome || null).run();
+  ).bind(id, tel, cardId, String(b.cliente_id ?? "").trim() || cli?.id || null, nome && nome !== "0" ? nome : null).run();
   return c.json({ id, card_id: cardId });
 });
 
@@ -4235,12 +4239,34 @@ atendimento.get("/buscar/tudo", async (c) => {
   return c.json({ resultados });
 });
 
+// Conversa ligada a um cliente: o que estiver VAZIO na conversa vem do cadastro (não sobrescreve o que já foi preenchido).
+// "0" é o nome fantasia vazio que vem do Syntech: conta como vazio.
+async function preencherDoCadastro(env: Env, conv: Record<string, unknown>): Promise<void> {
+  if (!conv.cliente_id) return;
+  const vazio = (v: unknown) => { const t = String(v ?? "").trim(); return !t || t === "0"; };
+  const campos = ["nome", "contato_nome", "razao_social", "cnpj", "cidade", "uf"];
+  if (!campos.some((k) => vazio(conv[k]))) return;
+  const cli = await env.DB.prepare("SELECT nome, fantasia, razao_social, contato, cnpj, cidade, uf FROM clientes WHERE id = ?")
+    .bind(conv.cliente_id).first<Record<string, string | null>>().catch(() => null);
+  if (!cli) return;
+  const doCadastro: Record<string, unknown> = {
+    nome: [cli.fantasia, cli.nome, cli.razao_social].find((v) => !vazio(v)), contato_nome: cli.contato,
+    razao_social: cli.razao_social, cnpj: cli.cnpj, cidade: cli.cidade, uf: cli.uf,
+  };
+  const mudar = campos.filter((k) => vazio(conv[k]) && !vazio(doCadastro[k]));
+  if (!mudar.length) return;
+  for (const k of mudar) conv[k] = String(doCadastro[k]).trim();
+  await env.DB.prepare(`UPDATE atend_conversas SET ${mudar.map((k) => k + " = ?").join(", ")} WHERE id = ?`)
+    .bind(...mudar.map((k) => conv[k]), conv.id).run().catch(() => null);
+}
+
 // ── DETALHE (conversa + histórico) ─────────────────────────────────────────────────
 atendimento.get("/:id", async (c) => {
   const g = await guardConversa(c, c.req.param("id"));
   if ("erro" in g) return g.erro;
   const conv = await c.env.DB.prepare("SELECT * FROM atend_conversas WHERE id = ?").bind(c.req.param("id")).first<ConvRow>();
   if (!conv) return c.json({ error: "conversa não encontrada" }, 404);
+  await preencherDoCadastro(c.env, conv as unknown as Record<string, unknown>);
   // Só as ÚLTIMAS 250 mensagens: conversas antigas (ou floods) podem ter centenas
   // de mensagens e travar a tela ("página sem resposta") em PC mais fraco.
   const { results: msgsDesc } = await c.env.DB.prepare(

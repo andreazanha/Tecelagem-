@@ -61,7 +61,7 @@ export function ClienteFicha() {
   if (!d) return <div className="ds-fx"><div className="ds-cc-vazio">Carregando…</div></div>;
 
   const c = d.cadastro, ind = d.indicadores, cap = d.cap;
-  const fantasia = s(c.fantasia), razao = s(c.razao_social);
+  const fantasia = s(c.fantasia) === "0" ? "" : s(c.fantasia), razao = s(c.razao_social);
   const nomePrincipal = fantasia || razao || s(c.nome);
   const nomeSecundario = fantasia && razao && fantasia.toLowerCase() !== razao.toLowerCase() ? razao : "";
   const whats = soDig(c.whatsapp);
@@ -170,7 +170,7 @@ function AbaCadastro({ c, d }: { c: CentralCliente["cadastro"]; d: CentralClient
   return (
     <div className="ds-cc-blocos">
       <Bloco titulo="Empresa"><div className="ds-cc-campos">
-        <Campo k="Código no Syntech" v={s(c.codigo_erp) || "aguardando Syntech"} /><Campo k="Razão social" v={s(c.razao_social) || s(c.nome)} /><Campo k="Nome fantasia" v={s(c.fantasia)} />
+        <Campo k="Código no Syntech" v={s(c.codigo_erp) || "aguardando Syntech"} /><Campo k="Razão social" v={s(c.razao_social) || s(c.nome)} /><Campo k="Nome fantasia" v={s(c.fantasia) === "0" ? "" : s(c.fantasia)} />
         <Campo k="CNPJ" v={cnpjBr(c.cnpj)} /><Campo k="Inscrição estadual" v={s(c.inscricao_estadual)} /><Campo k="Situação cadastral (Receita)" v={s(c.cnpj_situacao)} /><Campo k="Data de cadastro" v={dataBr(s(c.created_at))} />
       </div></Bloco>
       <Bloco titulo="Contato"><div className="ds-cc-campos">
