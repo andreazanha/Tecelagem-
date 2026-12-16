@@ -479,7 +479,8 @@ async function garantirCards(env: Env) {
       let status = "aguardando";
       if (parte === "pronta-entrega" && !f.reposicao) {
         setor = "estoque";
-        status = f.entrega_pe === "separado" ? "fazendo" : "pronto";
+        // Pedido SÓ de pronta entrega (sem nada a produzir) vai sempre pra Separação, pra ser bipado.
+        status = f.entrega_pe === "separado" || partes.length === 1 ? "fazendo" : "pronto";
       }
       stmts.push(
         env.DB.prepare(
@@ -492,6 +493,9 @@ async function garantirCards(env: Env) {
   }
 }
 
+// Pedido sem nenhuma parte a produzir (só pronta entrega).
+const SO_PRONTA = "NOT EXISTS (SELECT 1 FROM producao x WHERE x.pedido_id = producao.pedido_id AND x.parte NOT LIKE 'pronta-entrega%')";
+
 // Auto-correção dos kits (pronta-entrega) de PEDIDO DE CLIENTE (não-reposição):
 //  1) os que caíram na Tecelagem por engano voltam para o Estoque;
 //  2) no Estoque, a COLUNA segue o entrega_pe do pedido (separado → "Separação"/fazendo,
@@ -502,7 +506,7 @@ async function corrigirKitsEstoque(env: Env) {
   await env.DB.prepare(
     `UPDATE producao
         SET setor = 'estoque',
-            status = CASE WHEN (SELECT entrega_pe FROM pedidos WHERE id = producao.pedido_id) = 'separado'
+            status = CASE WHEN (SELECT entrega_pe FROM pedidos WHERE id = producao.pedido_id) = 'separado' OR ${SO_PRONTA}
                           THEN 'fazendo' ELSE 'pronto' END
       WHERE parte = 'pronta-entrega'
         AND setor = 'tecelagem'
@@ -513,7 +517,7 @@ async function corrigirKitsEstoque(env: Env) {
   // 2) Estoque: a coluna acompanha o entrega_pe do pedido (cards ainda não trabalhados)
   await env.DB.prepare(
     `UPDATE producao
-        SET status = CASE WHEN (SELECT entrega_pe FROM pedidos WHERE id = producao.pedido_id) = 'separado'
+        SET status = CASE WHEN (SELECT entrega_pe FROM pedidos WHERE id = producao.pedido_id) = 'separado' OR ${SO_PRONTA}
                           THEN 'fazendo' ELSE 'pronto' END
       WHERE parte = 'pronta-entrega'
         AND setor = 'estoque'
