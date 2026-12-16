@@ -4710,7 +4710,7 @@ integracao.get("/clientes-para-erp", async (c) => {
             cidade, uf, email, nascimento, telefone, whatsapp, simples_nacional, loja_cod_prazo
        FROM clientes
       WHERE COALESCE(loja_criar_erp,0)=1 AND COALESCE(loja_status,'')='aprovado' AND COALESCE(codigo_erp,'')=''
-      ORDER BY loja_cadastro_em LIMIT 10`
+      ORDER BY (COALESCE(loja_erp_erro,'')<>''), loja_cadastro_em LIMIT 10` // quem deu erro vai pro fim: não segura os outros
   ).all();
   return c.json({ clientes: results });
 });
