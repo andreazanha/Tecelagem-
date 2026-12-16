@@ -2067,7 +2067,12 @@ function aplicar(texto) {
       function limita(v){
         v=Math.max(0,v);
         var p=sel.prod;
-        if(soEst(p,cod)) return Math.max(0, Math.min(v, estSaldo(cod,idt)||0));
+        if(soEst(p,cod)){
+          // fora de linha (só o saldo): além do saldo da opção, respeita o estoque DIVIDIDO entre as
+          // opções da mesma peça física (capa × almofada, mesma peseira) — senão as duas vendem a última.
+          var sx=estSaldo(cod,idt)||0, tx=tetoCompart(cod,idt,k); if(tx!=null) sx=Math.min(sx,tx);
+          return Math.max(0, Math.min(v, sx));
+        }
         if(!temLimiteEstoque(p)) return v;   // sob encomenda: sem teto por estoque
         var teto=tetoCompart(cod,idt,k);
         if(teto==null){
