@@ -19,6 +19,11 @@ export type Compra = {
   etapa: string;         // pedido em aberto: setor e fase na produção (ex.: "Costura · em andamento"); vazio se já faturado/cancelado ou sem produção
   syntech: boolean;
   itens: CompraItem[];
+  // Campos extras (Central do Cliente). Opcionais: quem já usa a fonte não precisa mudar.
+  pedido_id?: string;      // id do pedido NO NOSSO sistema (abre a Central de Pedidos); vazio = venda que só existe no Syntech
+  origem?: string;         // "Loja do cliente" | "Representante" | "Syntech"
+  representante?: string;
+  previsao?: string;       // AAAA-MM-DD (previsão de entrega da Central de Pedidos)
 };
 
 const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -90,6 +95,25 @@ export async function comprasDoCliente(env: Env, q: { codigo?: unknown; cnpj?: u
       if (r && !l.data_nf && l.situacao !== "Cancelado" && l.situacao !== "Faturado") l.etapa = (r.setor ? nomeSetor(r.setor) + " · " : "") + (TXT[r.estado] || "");
     }
   }
+
+  // dados extras dos pedidos da loja: representante, previsão de entrega, origem
+  const ids = [...idDaLinha.values()];
+  if (ids.length) {
+    const extra = new Map<string, { vendedor: string; data_entrega: string }>();
+    for (let i = 0; i < ids.length; i += 80) {
+      const bloco = ids.slice(i, i + 80);
+      const { results } = await env.DB.prepare(`SELECT id, COALESCE(vendedor,'') AS vendedor, COALESCE(data_entrega,'') AS data_entrega FROM pedidos WHERE id IN (${bloco.map(() => "?").join(",")})`)
+        .bind(...bloco).all<{ id: string; vendedor: string; data_entrega: string }>().catch(() => ({ results: [] as { id: string; vendedor: string; data_entrega: string }[] }));
+      for (const r of results || []) extra.set(r.id, r);
+    }
+    for (const l of linhas) {
+      const id = idDaLinha.get(l); if (!id) continue;
+      const e = extra.get(id);
+      l.pedido_id = id; l.representante = String(e?.vendedor || "").trim(); l.previsao = String(e?.data_entrega || "").slice(0, 10);
+      l.origem = l.representante ? "Representante" : "Loja do cliente";
+    }
+  }
+  for (const l of linhas) if (!l.pedido_id) l.origem = "Syntech";
 
   linhas.sort((a, b) => b.data_compra.localeCompare(a.data_compra) || Number(b.numero) - Number(a.numero));
   return linhas;

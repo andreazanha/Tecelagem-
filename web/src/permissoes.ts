@@ -63,6 +63,9 @@ export const CATEGORIAS_FUNCAO: CategoriaFuncao[] = [
   {
     id: "crm", titulo: "CRM / Atendimento", icon: "🤝", funcoes: [
       { key: "clientes.aprovar", label: "Clientes da loja: aprovar cadastro e criar acesso" },
+      { key: "clientes.editar", label: "Central do Cliente: editar o cadastro", desc: "botão Editar cadastro da ficha do cliente" },
+      { key: "clientes.observacoes", label: "Central do Cliente: observações internas", desc: "ver e escrever as anotações internas do cliente" },
+      { key: "clientes.acessos", label: "Central do Cliente: acessos às lojas", desc: "senha, bloqueio e instruções de acesso do cliente" },
       { key: "crm.assumir", label: "Assumir / puxar conversa" },
       { key: "crm.transferir", label: "Transferir p/ setor" },
       { key: "crm.encerrar", label: "Encerrar / reabrir" },
@@ -215,7 +218,7 @@ export const TELAS_POR_MENU: GrupoTelas[] = [
 
 // Funções que merecem confirmação extra quando concedidas em massa.
 export const FUNCOES_SENSIVEIS = new Set<string>([
-  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar", "reposicao.syntech", "clientes.aprovar",
+  "pedido.excluir", "estoque.ajuste", "estoque.saida", "compras.aprovar", "admin.usuarios", "admin.setores", "admin.permissoes", "pcp.liberar", "reposicao.syntech", "clientes.aprovar", "clientes.editar", "clientes.observacoes", "clientes.acessos",
 ]);
 
 // Funções da Reposição de estoque (menu aparece para quem tiver QUALQUER uma; cada aba/botão exige a sua).

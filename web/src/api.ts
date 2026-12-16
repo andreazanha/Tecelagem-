@@ -343,6 +343,16 @@ export interface ClientePedido {
   valor: number;
   situacao: string;
 }
+// Central do Cliente (GET /api/clientes/:id/central). Campos nulos = sem permissão ou sem dado.
+export interface CentralCliente {
+  cap: { editar: boolean; observacoes: boolean; acessos: boolean; valores: boolean; financeiro: boolean };
+  cadastro: Record<string, string | number | null> & { id: string; nome: string };
+  indicadores: { disponivel: boolean; total: number | null; pedidos: number; ticket: number | null; ultima: string | null; em_andamento: number; dias_sem_comprar: number | null; valores_ocultos: boolean };
+  pedidos: { numero: string; data_compra: string; data_nf: string; pecas: number; valor: number | null; forma: string; situacao: string; etapa: string; syntech: boolean; pedido_id?: string; origem?: string; representante?: string; previsao?: string }[];
+  conversas: { id: string; nome: string | null; setor: string | null; estado: string | null; responsavel: string | null; telefone: string | null; ultima_in_em: string | null; ultima_out_em: string | null; atualizado_em: string | null }[];
+  acessos: { tem_senha: boolean; senha_temporaria: boolean; senha_atualizada_em: string | null; bloqueado: boolean; loja_status: string; ultimo_acesso: string | null; tabela_precos: string | null; prazos: string; documento_ok: boolean } | null;
+  financeiro: { titulos_sincronizados: boolean; aviso: string; formas: string[]; faturado_total: number | null; notas: { numero: string; data_nf: string; valor: number | null; forma: string }[] } | null;
+}
 export interface ClienteFicha extends ClienteCrm {
   kpis: { total: number; pedidos: number; ticket: number; ultima: string | null };
   compras: { numero: string; data_compra: string; data_nf: string; pecas: number; valor: number; forma: string; situacao: string; etapa: string; syntech: boolean }[];
@@ -1147,6 +1157,9 @@ export const api = {
   listarClientes: () => fetch("/api/clientes").then((r) => j<{ id: string; nome: string }[]>(r)),
   // CRM: lista com estatísticas, ficha 360 e salvar.
   listarClientesCrm: () => fetch("/api/clientes?crm=1").then((r) => j<ClienteCrm[]>(r)),
+  clienteCentral: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/central`).then((r) => j<CentralCliente>(r)),
+  clienteNotas: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/notas`).then((r) => j<{ notas: { id: string; texto: string; usuario_nome: string | null; criado_em: string }[]; historico: { campo: string; de: string | null; para: string | null; usuario_nome: string | null; criado_em: string }[] }>(r)),
+  clienteNotaNova: (id: string, texto: string) => jsonPost(`/api/clientes/${encodeURIComponent(id)}/notas`, { texto }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   obterCliente: (id: string) => fetch(`/api/clientes/${id}`).then((r) => j<ClienteFicha>(r)),
   // ETAPA 6 — carteiras (vendedor interno)
   vendedoresInternos: () => fetch("/api/clientes/vendedores-internos").then((r) => j<{ id: string; nome: string }[]>(r)),

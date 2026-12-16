@@ -3,7 +3,7 @@
 // todos" ficam em Gestão de Catálogos › Configurações (só administrador).
 import { useEffect, useMemo, useState } from "react";
 import ClienteNome from "../components/ClienteNome";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type LojaPedido, type ErpPendente, type CapCentral } from "../api";
 import PedirValor from "../components/PedirValor";
 import TrocarPagamento from "../components/TrocarPagamento";
@@ -153,6 +153,15 @@ export function LojaPedidos() {
     // Pendentes no topo; quando a produção começa o pedido desce sozinho. Dentro de cada grupo, mais novo primeiro.
     .sort((a, b) => ordemDe(a) - ordemDe(b) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
   const p = ver ? (todos.find((x) => x.id === ver.id) || ver) : null; // o pedido aberto na janela (sempre a versão mais nova da lista)
+  // Link de outras telas (ex.: Central do Cliente): /pedidos-erp?abrir=ID abre a janela deste pedido, uma vez só.
+  const [spAbrir] = useSearchParams();
+  const abrirId = spAbrir.get("abrir") || "";
+  const [abriuLink, setAbriuLink] = useState("");
+  useEffect(() => {
+    if (!abrirId || abriuLink === abrirId) return;
+    setAbriuLink(abrirId);
+    api.lojaPedidoDetalhe(abrirId).then((r) => { if (r?.pedido) setVer(r.pedido); }).catch(() => {});
+  }, [abrirId, abriuLink]);
   const marcadosPed = linhas.filter((x) => marcados.includes(x.id));
   const podeExplodir = produz && marcadosPed.length >= 2 && marcadosPed.every((x) => x.producao_id);
   // Por que o Explodir está desligado (aparece ao passar o mouse e no rodapé).

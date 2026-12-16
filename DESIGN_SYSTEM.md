@@ -187,3 +187,6 @@ Folha: `web/src/ds/ds-mobile.css` (carregada DEPOIS de ds.css e styles.css em `m
 - `.ds-quem` (`.ds-quem-l`, `.ds-quem-i`, `.ds-quem-n`): faixa fixa no topo com o registro aberto (número e cliente), para não perder de vista em qual pedido se está.
 - `.ds-escolha` / `.ds-escolha-i`: cartões (ícone SVG + nome + uma linha) para escolher o caminho antes de abrir a tela de trabalho. Ex.: tipo de etiqueta.
 - `.ds-opcao` (`.ds-opcao-m`, `.ds-opcao-t`): item de lista com miniatura para escolher algo salvo (ex.: etiqueta).
+
+## Central do Cliente (ficha do cliente) — componentes `.ds-cc-*` (ds.css)
+Cabeçalho azul-marinho compacto e FIXO (`.ds-cc-hd`), faixa de 6 indicadores (`.ds-cc-ind`, "—" quando não há dado, nunca zero inventado), barra de ações rápidas (`.ds-cc-acoes`), abas sublinhadas (`.ds-cc-aba`) e blocos de dados horizontais (`.ds-cc-bloco` + `.ds-cc-campo`). Tabelas `.ds-cc-tab` (cabeçalho cinza, linhas alternadas). Só o conteúdo da aba rola; as 4 primeiras faixas ficam fixas (`.ds-cc-fixo`, sticky). Sem avatar, sem sombra, sem cartão grande.

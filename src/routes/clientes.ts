@@ -8,8 +8,10 @@ import { exigirFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { hashSenha } from "./loja";
 import { comprasDoCliente } from "../historico-compras";
+import { registrarCentral, registrarAlteracoes, perfilDoCliente } from "../cliente-central";
 
 export const clientes = new Hono<{ Bindings: Env }>();
+registrarCentral(clientes); // Central do Cliente: /:id/central, /:id/notas
 
 const str = (v: unknown) => String(v ?? "").trim() || null;
 
@@ -406,6 +408,14 @@ clientes.post("/", async (c) => {
   if (!id) {
     const ex = await c.env.DB.prepare("SELECT id FROM clientes WHERE nome = ?").bind(nome).first<{ id: string }>();
     id = ex?.id || crypto.randomUUID();
+  }
+  // EDITAR um cliente que já existe exige a função "clientes.editar" (só Master até marcarem outros) e fica no histórico. Cadastro novo segue como era.
+  const antes = await c.env.DB.prepare("SELECT * FROM clientes WHERE id=?").bind(id).first<Record<string, unknown>>();
+  if (antes) {
+    const pf = await perfilDoCliente(c);
+    if (!pf) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+    if (!pf.p.editar) return c.json({ error: "sem_permissao", chave: "clientes.editar" }, 403);
+    await registrarAlteracoes(c.env, id, antes, b as Record<string, unknown>, pf.u);
   }
   const bloqueado = b.bloqueado === true || b.bloqueado === 1 ? 1 : 0;
   const lojaRegiaoIn = String((b as { loja_regiao?: string }).loja_regiao || "").trim().toLowerCase();
