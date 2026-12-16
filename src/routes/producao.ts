@@ -544,6 +544,9 @@ producao.get("/", async (c) => {
        FROM producao pr
        JOIN pedidos p ON p.id = pr.pedido_id
       WHERE pr.setor = ? AND COALESCE(p.status, '') <> 'excluido'
+        -- Reposição com a entrada já confirmada terminou: não volta pra lista da Separação (o registro fica guardado).
+        AND NOT (pr.setor = 'estoque' AND COALESCE(p.reposicao, 0) = 1 AND EXISTS (SELECT 1 FROM producao_op_estoque o
+                   JOIN reposicao_lancamentos l ON l.id = o.lancamento_id WHERE o.pedido_id = pr.pedido_id AND l.status = 'entrada_confirmada'))
    ORDER BY pr.prioridade DESC, (p.data_entrega IS NULL), p.data_entrega, p.numero_erp`
   )
     .bind(setor)
