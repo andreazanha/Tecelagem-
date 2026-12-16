@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 // Catálogo no painel "Catálogo ao lado" do sistema (iframe): link de FORA (WhatsApp etc.) não pode abrir dentro do quadro (o wa.me recusa
 // e a tela fica "wa.me se recusou a se conectar"). Pede ao sistema, que abre no navegador do computador (no app de Windows e no navegador comum).
@@ -1039,13 +1039,27 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
   .ct-ff{gap:6px; padding:8px} .ct-ff .rp-btn{flex:1 1 0; padding:0 4px; font-size:12px; height:40px; line-height:1.15} .ct-ff svg{display:none} .ct-ff #fcFechar{margin:0}
 }
 @media(max-width:380px){ .ct-abas button{padding:0 3px; font-size:10.5px} }
+
+/* CELULAR: o iPhone amplia a tela sozinho quando o campo tem letra menor que 16px. */
+@media (pointer:coarse), (max-width:700px){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea{font-size:16px !important}
+  #entrada .ac-casas input{font-size:24px !important}
+  html,body{max-width:100%; overflow-x:clip}
+  img,video{max-width:100%}
+}
+/* dvh = altura visível de verdade (barra do navegador e teclado); vh fica de reserva */
+@supports (height:100dvh){
+  .nc-win{height:calc(100dvh - 130px)}
+  @media(max-width:900px){ .nc-win{height:calc(100dvh - 110px)} }
+  @media(max-width:560px){ .nc-win{height:calc(100dvh - 90px)} .fc-win{max-height:100dvh} }
+}
 </style>
 <style>/*__LOJA_NOVA_CSS__*/</style>
 </head>
 <body>
 <script>try{if(window.__REP_PORTAL__===true||new URLSearchParams(location.search).get("rep")==="1")document.documentElement.classList.add("portal-rep");}catch(e){}</script>
 <script>/* App-like no mobile: trava o zoom por pinça (iOS ignora o viewport). Não mexe em rolagem nem toques. */
-(function(){try{var stop=function(e){e.preventDefault();};document.addEventListener("gesturestart",stop,{passive:false});document.addEventListener("gesturechange",stop,{passive:false});document.addEventListener("gestureend",stop,{passive:false});}catch(e){}})();</script>
+</script>
 <div id="consultaBar" class="consulta-bar" style="display:none"><div class="cb-in"><div class="cb-tx"><b>Catálogo para consulta</b><span id="cbRep"></span></div></div></div>
 <div id="repBoot" class="rep-boot"><div class="rep-boot-in"><div class="rep-boot-sp"></div>Abrindo área do representante…</div></div>
 <section class="banner" id="banner"></section>
