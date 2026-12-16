@@ -426,7 +426,10 @@ export function ImpressaoEtiquetas() {
         if (r.pedido_id !== pid) return;
         if (r.kit && !incluirKits && !ehOT(r.ref)) return; // kits só quando marcado — exceto OT, que desmembra sempre
         const ln = linhas[i] ?? { qtd: Math.trunc(r.qtd), incluir: true };
-        if (!ln.incluir) return;
+        // Peças que a linha NÃO vai imprimir: os primeiros códigos são pulados, assim quem diminui a quantidade recebe as
+        // ÚLTIMAS peças (as acrescentadas depois), sem repetir etiqueta, e as linhas seguintes não trocam de código.
+        const pular = (n: number) => { for (let k = 0; casador && !r.kit && k < n; k++) casador.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }); };
+        if (!ln.incluir) { pular(Math.trunc(r.qtd)); return; }
         const composicao = r.composicao || compDoCadastro(r.kit ? kitInfo(r.modelo, r.tamanho).nome : r.modelo) || compFallback;
         let qtd = Math.max(0, Math.trunc(ln.qtd));
         const kitsComCodigo = casador ? casador.kits({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd }) : [];
@@ -475,6 +478,7 @@ export function ImpressaoEtiquetas() {
           const avulsoEdKt = /^(KT|ED|PE\d)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
           const subEtq = avulsoEdKt ? `${tipoDaPeca(r.ref, r.modelo).tipo} ${fmtMedida(r.tamanho || "")}`.trim() : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
+          pular(Math.trunc(r.qtd) - qtd);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc, codigo: casador?.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }) });
         }
@@ -965,6 +969,7 @@ export function ImpressaoEtiquetas() {
                   <div className="et-hint">Desmarque o que não quer e ajuste a quantidade para reimprimir só algumas.</div>
                 </div>
                 <div className="et-pan-b et-tab">
+                  {tipoEtq === "expedicao" && <div className="et-info">Para imprimir só a peça que falta, diminua a quantidade: saem as etiquetas das últimas peças, sem repetir as primeiras.</div>}
                   <table className="ds-rt et-itens">
                     <thead><tr><th className="c" aria-label="Imprimir" /><th>Modelo</th><th>Tamanho</th><th>Cor</th><th className="n">Qtd</th></tr></thead>
                     <tbody>
