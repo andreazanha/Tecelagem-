@@ -2230,6 +2230,13 @@ function aplicar(texto) {
   }
 
   function avisoSemEstoque(j){
+    // Recusa que NÃO é falta de estoque (sessão, produto, cor...): mostra o motivo que o servidor mandou.
+    if(j && j.erro && j.erro!=="sem_estoque"){
+      var motivo=j.msg||"Não consegui guardar o carrinho agora. Tente de novo.";
+      var mais=(j.detalhe&&j.detalhe.length)?("\n\n• "+j.detalhe.join("\n• ")):"";
+      btAlerta(motivo+mais+"\n\n(motivo: "+j.erro+")");
+      return;
+    }
     var faltas=(j&&j.faltas)||[];
     function titulo(s){ s=String(s||"").toLowerCase(); return s.replace(/(^|\s)\S/g,function(m){ return m.toUpperCase(); }); }
     var det = faltas.length ? ("\n"+faltas.map(function(f){
