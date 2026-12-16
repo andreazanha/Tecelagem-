@@ -1,3 +1,4 @@
+import { ehEntrega } from "../entrega-parcial";
 import { medidaNoCadastro } from "../medida-cadastro";
 import { travaForaDeLinha } from "../producao-especial";
 import { temRomaneioPago } from "../pagamento-costura";
@@ -1590,7 +1591,10 @@ const nomeItem = (ped: Record<string, string> | null | undefined) => ped?.canal 
   : "produto";
 pedidos.get("/:id/pdf-cliente", async (c) => {
   { const k = await capacidades(c); if (k && !k.cap.imprimir) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para imprimir documentos." }, 403); }
-  const id = c.req.param("id");
+  // "pedido~E1" = via do cliente de UMA entrega parcial: só as peças que saíram nela.
+  const pedido = c.req.param("id");
+  const seqEntrega = ehEntrega(pedido) ? Number(pedido.split("~E")[1]) : 0;
+  const id = seqEntrega ? pedido.replace(/~E\d+$/, "") : pedido;
   await abriuPdf(c, id, "Espelho do pedido (cliente)");
   const separar = c.req.query("separar") === "1"; // explosão: 1 cópia por pedido de origem (com o cliente certo)
   const previa = id === "previa" ? await previaExplosao(c.env, c.req.query("ids") || "", c.req.query("pai") || "") : null;
@@ -1599,11 +1603,28 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     .bind(id)
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
     `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?`
   )
     .bind(id)
     .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
+  let faltam = 0;
+  if (seqEntrega) {
+    const saiu = ((await c.env.DB.prepare("SELECT pc.ref, pc.cor, SUM(pc.grupo IS NOT NULL) AS kit, COUNT(*) AS n FROM entrega_parcial_peca ep JOIN peca_codigo pc ON pc.codigo=ep.codigo WHERE ep.entrega_id=? GROUP BY pc.ref, pc.cor").bind(pedido).all<{ ref: string | null; cor: string | null; kit: number; n: number }>()).results) || [];
+    if (!saiu.length) return c.json({ error: "sem_entrega", msg: "Entrega parcial não encontrada (ou cancelada)." }, 404);
+    if (saiu.some((x) => Number(x.kit))) return c.json({ error: "tem_kit", msg: "Esta entrega tem peça de kit, que não tem preço separado. Peça o valor ao suporte." }, 409);
+    const chave = (ref: unknown, cor: unknown) => String(ref ?? "").trim().toUpperCase() + "|" + String(cor ?? "").trim().toLowerCase();
+    const resta = new Map(saiu.map((x) => [chave(x.ref, x.cor), Number(x.n)]));
+    const vai: typeof itens = [];
+    for (const it of itens) {
+      const k = chave(it.ref, it.cor_grade), q = Math.min(Number(it.qtd) || 0, resta.get(k) || 0);
+      if (q > 0) { vai.push({ ...it, qtd: q }); resta.set(k, (resta.get(k) || 0) - q); }
+    }
+    // nunca gerar um valor faltando peça: se alguma não achou o item do pedido, avisa
+    if ([...resta.values()].some((n) => n > 0)) return c.json({ error: "nao_bate", msg: "As peças desta entrega não batem com os itens do pedido. Chame o suporte." }, 409);
+    faltam = itens.reduce((n, x) => n + (Number(x.qtd) || 0), 0) - vai.reduce((n, x) => n + (Number(x.qtd) || 0), 0);
+    itens = vai;
+  }
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
@@ -1622,11 +1643,11 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
-    numero: baseNum,
+    numero: seqEntrega ? `${baseNum} E${seqEntrega}` : baseNum,
     pedidos: ped.codigo_pai ? ped.numero_erp || "" : "",
     emissao: br(ped.data_pedido),
     entrega: br(ped.data_entrega),
-    observacao: ped.observacao || "",
+    observacao: seqEntrega ? `ENTREGA PARCIAL E${seqEntrega}: somente as peças enviadas. Ficam ${faltam} peça(s) fora deste documento. ${ped.observacao || ""}`.trim() : ped.observacao || "",
     razaoSocial: cli?.razao_social || "",
     fantasia: cli?.fantasia || "",
     cnpj: cli?.cnpj || ped.cliente_cnpj || "",
@@ -1666,7 +1687,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   return new Response(bytes, {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="pedido-${baseNum}.pdf"`,
+      "Content-Disposition": `inline; filename="pedido-${baseNum}${seqEntrega ? "-E" + seqEntrega : ""}.pdf"`,
     },
   });
 });

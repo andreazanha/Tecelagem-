@@ -4,6 +4,7 @@ import { brLong, opCodigo, parseVolumes, totalPeso } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import { dialog } from "../ds/dialog";
+import { verPdf } from "../ds/pdfView";
 import { MedidasModal } from "../components/MedidasModal";
 import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
 import "../tecelagem-nova.css";
@@ -207,8 +208,9 @@ export function Fiscal() {
                           : <span className="tnv-sit lib"><span className="tnv-dotc" />Pronto para NF</span>}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <div className="tnv-acts">
+                        <div className="tnv-acts" style={c.entrega_parcial ? { flexWrap: "wrap", justifyContent: "flex-end", rowGap: 4, padding: "4px 0" } : undefined}>
                           {!!c.entrega_parcial && !c.nf_numero && !!getUser()?.admin && <button className="tnv-ab sec" onClick={async () => { if (!(await dialog.confirmar({ titulo: "Cancelar esta entrega parcial?", texto: `As peças de ${opCodigo(c)} voltam para a Expedição.`, okLabel: "Cancelar entrega", perigo: true }))) return; try { await api.parcialAcao(c.pedido_id, "cancelar"); window.location.reload(); } catch (e) { dialog.erro("Entrega parcial", (e as Error).message); } }}>Cancelar entrega</button>}
+                          {!!c.entrega_parcial && <button className="tnv-ab sec" title="PDF do pedido para o cliente, só com as peças desta entrega e o valor delas" onClick={async () => { try { verPdf(await api.pdfCliente(c.pedido_id), `cliente-${opCodigo(c)}`); } catch (e) { dialog.erro("PDF do cliente", (e as Error).message); } }}>PDF cliente</button>}
                           {podeFrete && <button className="tnv-ab sec" onClick={() => setMedidas(c)}>Ajustar medidas</button>}
                           {podeNF && <button className="tnv-ab pri" onClick={() => setNfModal(c)}>NF emitida</button>}
                         </div>

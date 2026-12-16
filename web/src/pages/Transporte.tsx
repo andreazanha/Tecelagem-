@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, type CardExpedicao } from "../api";
 import { dialog } from "../ds/dialog";
 import { brLong, opCodigo, tipoDe, parseVolumes, totalPeso, TRANSPORTADORAS, transpNome, slugTransp } from "../expedicaoUtil";
+import { verPdf } from "../ds/pdfView";
 import "../tecelagem-nova.css";
 import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
@@ -171,6 +172,7 @@ export function Transporte() {
                           </span>
                         ) : aba === "historico" ? <span style={{ color: "var(--faint)" }}>—</span>
                           : <button className="tnv-ab sec sm" disabled={ocupado} onClick={() => voltar([c])}><IcoBack />Voltar</button>}
+                        {!!c.entrega_parcial && <button className="tnv-ab sec sm" title="PDF para o cliente, só com as peças desta entrega" onClick={async (e) => { e.stopPropagation(); try { verPdf(await api.pdfCliente(c.pedido_id), `cliente-${opCodigo(c)}`); } catch (er) { dialog.erro("PDF do cliente", (er as Error).message); } }}>PDF cliente</button>}
                       </td>
                     </tr>
                   );

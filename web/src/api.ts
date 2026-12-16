@@ -2392,7 +2392,7 @@ export const api = {
   },
   pdfCliente: async (id: string, separar?: boolean, previa?: string) => {
     const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-cliente${qsPdf(separar, previa)}`);
-    if (!res.ok) throw new Error(`Erro ${res.status}`);
+    if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { msg?: string } | null)?.msg || `Erro ${res.status}`);
     return res.blob();
   },
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
