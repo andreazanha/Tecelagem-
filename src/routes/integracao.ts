@@ -15,13 +15,14 @@ import { comLeituraUnica } from "../leitura-unica";
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuario } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
+import { buscarOpcoes, resolverNovo } from "./trocar-item";
 import { resumoProducaoLote, detalheCompleto, nomeSetor, idsDeProducao } from "../loja-pedido-central";
 import { capacidades } from "../central-perm";
 import { registrar } from "../pedido-historico";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { equipamentoDe, origemDe, travado, anotarTentativa, MSG_TRAVADO } from "../acesso";
 import { proximoNumeroProducao, stmtsProducaoDaLoja, stmtVoltaParaAprovacao, liberarNaExpedicao } from "../loja-producao";
-import { proximoCodigoPai, unidadesEsperadas } from "./pedidos";
+import { proximoCodigoPai, unidadesEsperadas, atualizarPecasDosCards } from "./pedidos";
 import { cadastrarProdutosDoPedido } from "./produtos";
 import { consumoDoPedido, baixarPorPedido, estornarPedido, type Autor } from "../estoque-baixa";
 import { ehDocDeBaixa, ehNomeDeBaixa, marcarPedidosDeBaixa } from "../baixa-cliente";
@@ -5093,29 +5094,52 @@ integracao.post("/loja-pedidos/:id/forma-pagamento", async (c) => {
 // Só PEÇA SIMPLES de produção (não kit, não KT/ED), pedido que AINDA NÃO foi ao Syntech e ainda não chegou à Expedição.
 // Incluir: cria o código da peça nova e soma na contagem do setor escolhido. Tirar: só peça ainda NÃO bipada/separada (anula o código
 // e tira da contagem do setor escolhido). Tudo vai no Histórico (motivo, quem gerou a senha e quem ajustou).
+// Busca de produto para INCLUIR um item que o pedido não tem (mesma busca da troca de item; só produto sob encomenda).
+integracao.get("/loja-pedidos/:id/itens-opcoes", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.aprovar && !k.cap.autorizar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para ajustar as peças do pedido." }, 403);
+  const id = c.req.param("id");
+  const st = await foraDoSyntech(c.env, id);
+  if (!st.ok) return c.json({ error: "situacao", msg: st.msg }, st.status);
+  const r = await buscarOpcoes(c.env, id, c.req.query("busca"));
+  const itens = (r.itens as { cod: string; kit: boolean; limitado: boolean }[]).filter((o) => !o.limitado && !o.kit);
+  const motivos = !itens.length && r.itens.length ? ["Kit, pronta-entrega e edição limitada não podem ser incluídos por aqui."] : r.motivos;
+  return c.json({ itens, motivos });
+});
 integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
   const k = await capacidades(c);
   if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
   if (!k.cap.aprovar && !k.cap.autorizar) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para ajustar as peças do pedido." }, 403);
   const id = c.req.param("id");
-  const b = await c.req.json<{ item_id?: string; nova_qtd?: number | string; setor?: string; motivo?: string; senha?: string }>().catch(() => ({} as { item_id?: string; nova_qtd?: number | string; setor?: string; motivo?: string; senha?: string }));
+  const b = await c.req.json<{ novo?: { cod?: string; tamanho_id?: string; cor_id?: string; qtd?: number }; item_id?: string; nova_qtd?: number | string; setor?: string; motivo?: string; senha?: string }>().catch(() => ({} as { novo?: { cod?: string; tamanho_id?: string; cor_id?: string; qtd?: number }; item_id?: string; nova_qtd?: number | string; setor?: string; motivo?: string; senha?: string }));
   const itemId = String(b.item_id || "").trim(), nova = Math.trunc(Number(b.nova_qtd)), motivo = String(b.motivo || "").trim().slice(0, 200), senha = String(b.senha || "").trim(), setorEsc = String(b.setor || "").trim();
   const erro = (msg: string, status: 400 | 404 | 409 = 409) => c.json({ error: "ajuste", msg }, status);
-  if (!itemId || !Number.isFinite(nova) || nova < 0) return erro("Escolha o item e informe a nova quantidade.", 400);
+  const novo = b.novo || null;
+  if (!novo && (!itemId || !Number.isFinite(nova) || nova < 0)) return erro("Escolha o item e informe a nova quantidade.", 400);
   if (!motivo) return erro("Escreva o motivo do ajuste.", 400);
   if (!/^[0-9]{6}$/.test(senha)) return c.json({ error: "senha", msg: "Digite a senha de 6 números." }, 400);
   const st = await foraDoSyntech(c.env, id);
   if (!st.ok) return c.json({ error: "situacao", msg: st.msg }, st.status);
-  type Item = { id: string; produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number; valor_unit: number | null; kit: number | null; de_estoque: string | null };
-  const item = await c.env.DB.prepare("SELECT id, produto, ref, cor_grade, tamanho, qtd, valor_unit, kit, de_estoque FROM pedido_itens WHERE id=? AND pedido_id=?").bind(itemId, id).first<Item>().catch(() => null);
+  type Item = { erp_tamanho?: string; cod_cor?: number; id: string; produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number; valor_unit: number | null; kit: number | null; de_estoque: string | null };
+  let item: Item | null = null;
+  if (novo) {
+    const dono = await c.env.DB.prepare("SELECT cliente_id FROM pedidos WHERE id=?").bind(id).first<{ cliente_id: string | null }>();
+    const rn = await resolverNovo(c.env, novo, id, dono?.cliente_id || null, await consumoDosKits(c.env));
+    if ("erro" in rn) return erro(rn.erro);
+    if (rn.n.kit || /^(KT|ED)\d/i.test(rn.n.ref)) return erro("Kit, pronta-entrega e edição limitada não podem ser incluídos por aqui.");
+    item = { id: crypto.randomUUID(), produto: rn.n.produto, ref: rn.n.ref, cor_grade: rn.n.cor, tamanho: rn.n.tamanho, erp_tamanho: rn.n.erp_tamanho, cod_cor: rn.n.cod_cor, qtd: 0, valor_unit: rn.n.valor_unit, kit: 0, de_estoque: null };
+  } else item = await c.env.DB.prepare("SELECT id, produto, ref, cor_grade, tamanho, qtd, valor_unit, kit, de_estoque FROM pedido_itens WHERE id=? AND pedido_id=?").bind(itemId, id).first<Item>().catch(() => null);
   if (!item) return erro("Item não encontrado neste pedido.", 404);
   const ref = String(item.ref || ""), cor = String(item.cor_grade || "");
   if (Number(item.kit) || item.de_estoque || /^(KT|ED)\d/i.test(ref)) return erro("Só dá para ajustar peça simples de produção (não vale para kit nem pronta-entrega).");
-  const delta = nova - Number(item.qtd);
+  const alvoQtd = novo ? Math.trunc(Number(novo.qtd)) : nova;
+  const delta = alvoQtd - Number(item.qtd);
   if (!delta) return erro("A quantidade é a mesma. Informe um número diferente.", 400);
   const iguais = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM pedido_itens WHERE pedido_id=? AND COALESCE(ref,'')=? AND COALESCE(cor_grade,'')=?").bind(id, ref, cor).first<{ n: number }>();
+  if (novo && Number(iguais?.n) > 0) return erro("Esse produto nessa cor já está no pedido. Aumente a quantidade dele.");
   if (Number(iguais?.n) > 1) return erro("Há mais de um item igual (mesmo código e cor) neste pedido. Esse ajuste é feito pelo suporte.");
-  if (nova === 0) {
+  if (alvoQtd === 0) {
     const outros = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM pedido_itens WHERE pedido_id=? AND id<>?").bind(id, itemId).first<{ n: number }>();
     if (!Number(outros?.n)) return erro("O pedido ficaria sem nenhum item. Para isso, cancele o pedido.");
   }
@@ -5127,19 +5151,23 @@ integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
     if (ids.length > 1) return erro("Este pedido tem mais de um pedido de produção. Esse ajuste é feito pelo suporte.");
     pid = ids[0] || "";
   }
-  if (pid) {
+  if (pid && !novo) {
     const linhas = ((await c.env.DB.prepare("SELECT id, qtd FROM pedido_itens WHERE pedido_id=? AND COALESCE(ref,'')=? AND COALESCE(cor_grade,'')=?").bind(pid, ref, cor).all<{ id: string; qtd: number }>()).results) || [];
     if (linhas.length !== 1 || Number(linhas[0].qtd) !== Number(item.qtd)) return erro("O item do pedido de produção não bate com o do catálogo. Esse ajuste é feito pelo suporte.");
     itemProd = linhas[0];
   }
   const prods = ((await c.env.DB.prepare("SELECT parte, setor, pecas FROM producao WHERE pedido_id=?").bind(pid).all<{ parte: string; setor: string; pecas: number }>()).results) || [];
   const pp = prods.length ? (((await c.env.DB.prepare("SELECT parte, setor, pecas FROM producao_pecas WHERE pedido_id=?").bind(pid).all<{ parte: string; setor: string; pecas: number }>().catch(() => ({ results: [] as { parte: string; setor: string; pecas: number }[] }))).results) || []) : [];
+  if (novo && prods.some((p) => /^pronta-entrega/.test(p.parte))) return erro("Este pedido é de separação de estoque. Esse ajuste é feito pelo suporte.");
   if (prods.length > 1) return erro("Pedido dividido em várias partes. Esse ajuste é feito pelo suporte.");
   const FIM = ["expedicao", "fiscal", "transporte", "separacao", "estoque"];
   if (prods.some((p) => FIM.includes(p.setor)) || pp.some((p) => FIM.includes(p.setor))) return erro("O pedido já chegou à Expedição ou além. Esse ajuste é feito pelo suporte.");
   let setorAlvo: { parte: string; setor: string; pecas: number } | null = null;
   if (prods.length) {
-    if (pp.length) {
+    if (novo) {
+      setorAlvo = pp.length ? pp.find((x) => x.setor === "tecelagem") || null : prods[0].setor === "tecelagem" ? prods[0] : null;
+      if (!setorAlvo) return erro("Este pedido já saiu da Tecelagem. Produto novo precisa ser tecido: faça um pedido à parte ou fale com o suporte.");
+    } else if (pp.length) {
       setorAlvo = pp.find((x) => x.setor === setorEsc) || null;
       if (!setorAlvo) return erro("Escolha o setor onde a peça entra ou sai.", 400);
     } else setorAlvo = prods[0];
@@ -5177,12 +5205,17 @@ integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
   const gasta = await c.env.DB.prepare("UPDATE pedido_senha_temp SET usada_em=datetime('now'), usada_por=? WHERE id=? AND usada_em IS NULL").bind(k.u.nome, row.id).run();
   if (!gasta.meta.changes) return c.json({ error: "senha_invalida", msg: "Senha inválida ou já usada. Peça uma nova ao gestor." }, 401);
   const stmts: D1PreparedStatement[] = [];
-  stmts.push(nova === 0
+  if (novo) {
+    const irmao = await c.env.DB.prepare("SELECT parte FROM pedido_itens WHERE pedido_id=? AND COALESCE(kit,0)=0 LIMIT 1").bind(pid || id).first<{ parte: string | null }>();
+    for (const [linhaId, ped] of pid ? [[item.id, id], [crypto.randomUUID(), pid]] : [[item.id, id]])
+      stmts.push(c.env.DB.prepare("INSERT INTO pedido_itens (id, pedido_id, produto, ref, cor_grade, tamanho, erp_tamanho, cod_cor, qtd, parte, kit, valor_unit) VALUES (?,?,?,?,?,?,?,?,?,?,0,?)")
+        .bind(linhaId, ped, item.produto, item.ref, item.cor_grade, item.tamanho, item.erp_tamanho || null, item.cod_cor ?? null, alvoQtd, irmao?.parte || "unico", item.valor_unit));
+  } else stmts.push(alvoQtd === 0
     ? c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=? AND qtd=?").bind(itemId, id, item.qtd)
-    : c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=? AND qtd=?").bind(nova, itemId, id, item.qtd));
-  if (itemProd) stmts.push(nova === 0
+    : c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=? AND qtd=?").bind(alvoQtd, itemId, id, item.qtd));
+  if (itemProd) stmts.push(alvoQtd === 0
     ? c.env.DB.prepare("DELETE FROM pedido_itens WHERE id=? AND pedido_id=? AND qtd=?").bind(itemProd.id, pid, itemProd.qtd)
-    : c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=? AND qtd=?").bind(nova, itemProd.id, pid, itemProd.qtd));
+    : c.env.DB.prepare("UPDATE pedido_itens SET qtd=? WHERE id=? AND pedido_id=? AND qtd=?").bind(alvoQtd, itemProd.id, pid, itemProd.qtd));
   for (const p of remover) {
     stmts.push(c.env.DB.prepare("INSERT OR IGNORE INTO peca_codigo_anulado (codigo, pedido_id, troca_id, produto, ref, cor, tamanho, tipo, etiqueta, separado_em, anulado_por, componente_ref) VALUES (?,?,NULL,?,?,?,?,?,?,?,?,?)")
       .bind(p.codigo, pid, p.produto, p.ref, p.cor, p.tamanho, p.tipo, p.etiqueta, p.separado_em, k.u.nome, p.componente_ref));
@@ -5210,9 +5243,10 @@ integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
     await c.env.DB.prepare("UPDATE pedido_senha_temp SET usada_em=NULL, usada_por=NULL WHERE id=?").bind(row.id).run().catch(() => {});
     return c.json({ error: "falha", msg: "Não consegui gravar o ajuste. Nada foi alterado e a senha continua valendo." }, 500);
   }
-  const nome = [item.produto, cor].filter(Boolean).join(" · ");
-  await registrar(c.env, id, "ajuste_pecas", (delta > 0 ? "Peças incluídas" : "Peças retiradas") + " (" + nome + "): " + item.qtd + " para " + nova + (setorAlvo ? " no setor " + setorAlvo.setor : "") + ". Motivo: " + motivo + "." + (codigosNovos.length ? " Códigos novos: " + codigosNovos.join(", ") + "." : "") + (remover.length ? " Códigos anulados: " + remover.map((x) => x.codigo).join(", ") + "." : "") + " Senha gerada por " + (row.gerada_por || "—") + ".", k.u.nome, String(item.qtd), String(nova));
-  if (pid && pid !== id) await registrar(c.env, pid, "ajuste_pecas", (delta > 0 ? "Peças incluídas" : "Peças retiradas") + " (" + nome + "): " + item.qtd + " para " + nova + ". Motivo: " + motivo + ". Senha gerada por " + (row.gerada_por || "—") + ".", k.u.nome, String(item.qtd), String(nova)).catch(() => {});
+  if (novo && pid) await atualizarPecasDosCards(c.env, pid).catch(() => {});
+  const nome = [item.produto, item.cor_grade].filter(Boolean).join(" · ");
+  await registrar(c.env, id, "ajuste_pecas", (delta > 0 ? "Peças incluídas" : "Peças retiradas") + " (" + nome + "): " + item.qtd + " para " + alvoQtd + (setorAlvo ? " no setor " + setorAlvo.setor : "") + ". Motivo: " + motivo + "." + (codigosNovos.length ? " Códigos novos: " + codigosNovos.join(", ") + "." : "") + (remover.length ? " Códigos anulados: " + remover.map((x) => x.codigo).join(", ") + "." : "") + " Senha gerada por " + (row.gerada_por || "—") + ".", k.u.nome, String(item.qtd), String(alvoQtd));
+  if (pid && pid !== id) await registrar(c.env, pid, "ajuste_pecas", (delta > 0 ? "Peças incluídas" : "Peças retiradas") + " (" + nome + "): " + item.qtd + " para " + alvoQtd + ". Motivo: " + motivo + ". Senha gerada por " + (row.gerada_por || "—") + ".", k.u.nome, String(item.qtd), String(alvoQtd)).catch(() => {});
   return c.json({ ok: true, codigos_novos: codigosNovos, codigos_anulados: remover.map((x) => x.codigo) });
 });
 // LEMBRETES do pedido (nunca bloqueiam nada). Quem tem a função "gerenciar lembretes" cria, edita, conclui, reabre e cancela.
