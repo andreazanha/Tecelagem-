@@ -76,6 +76,19 @@ export function CatalogoLado() {
     return () => window.removeEventListener("message", trocar);
   }, []);
 
+  // Link de fora (WhatsApp etc.) pedido pelo catálogo do painel: abre fora do quadro (no app de Windows, no navegador do computador).
+  useEffect(() => {
+    const fora = (e: MessageEvent) => {
+      const d = e.data as { bigtricot?: string; url?: string } | null;
+      if (e.origin !== location.origin || d?.bigtricot !== "abrir-fora" || typeof d.url !== "string") return;
+      if (![...(painel.current?.querySelectorAll("iframe") || [])].some((f) => f.contentWindow === e.source)) return;
+      if (!/^https?:\/\//i.test(d.url)) return;
+      window.open(d.url, "_blank", "noopener");
+    };
+    window.addEventListener("message", fora);
+    return () => window.removeEventListener("message", fora);
+  }, []);
+
   useEffect(() => {
     if (!arrastando) return;
     const mover = (e: PointerEvent) => setLarg(limitar(window.innerWidth - e.clientX));

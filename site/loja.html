@@ -4,6 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <script>
+// Catálogo no painel "Catálogo ao lado" do sistema (iframe): link de FORA (WhatsApp etc.) não pode abrir dentro do quadro (o wa.me recusa
+// e a tela fica "wa.me se recusou a se conectar"). Pede ao sistema, que abre no navegador do computador (no app de Windows e no navegador comum).
+(function(){try{
+  if(window.name!=="bigtricot-visualizacao-sembarra" || window.parent===window) return;
+  var abrir=window.open;
+  window.open=function(u,n,o){
+    try{
+      var x=new URL(String(u||""),location.href);
+      if((x.protocol==="http:"||x.protocol==="https:") && x.host!==location.host && !/(^|\.)bigtricot\.com\.br$/.test(x.hostname)){
+        window.parent.postMessage({bigtricot:"abrir-fora",url:x.href},location.origin); return null;
+      }
+    }catch(e){}
+    return abrir.call(window,u,n,o);
+  };
+}catch(e){}})();
+</script>
+<script>
 // Link antigo (workers.dev) aberto direto no navegador: manda para o endereço bonito. Dentro da casca (iframe) não faz nada.
 (function(){try{
   if(window.self!==window.top) return;
