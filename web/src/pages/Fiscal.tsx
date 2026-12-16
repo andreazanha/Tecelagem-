@@ -7,7 +7,7 @@ import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
 import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
 import "../tecelagem-nova.css";
-import { abrirImpressao } from "../etiquetaImpressa";
+import { verPdf } from "../ds/pdfView";
 import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // Fiscal: pedidos com Expedição finalizada chegam aqui. O Fiscal vê as medidas/volumes, cota o frete
@@ -374,21 +374,6 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
   );
 }
 
-// Folha A4 com o que vai neste envio (e, no parcial, o que já foi e o que falta).
-function imprimirPecas(card: CardExpedicao, linhas: Awaited<ReturnType<typeof api.expedicaoPecas>>) {
-  const e = (t: unknown) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const soma = (k: "pedido" | "indo" | "ja_foi" | "falta") => linhas.reduce((t, l) => t + l[k], 0);
-  const temJaFoi = soma("ja_foi") > 0, temFalta = soma("falta") > 0;
-  const cols: [string, "pedido" | "indo" | "ja_foi" | "falta"][] = [["No pedido", "pedido"], ...(temJaFoi ? [["Já foi", "ja_foi"] as [string, "ja_foi"]] : []), ["Indo agora", "indo"], ...(temFalta ? [["Falta", "falta"] as [string, "falta"]] : [])];
-  const aviso = avisoParcial(card);
-  const tr = linhas.map((l) => `<tr><td>${e(l.produto)}</td><td>${e(l.ref)}</td><td>${e(l.cor)}</td><td>${e(l.tamanho)}</td>${cols.map(([, k]) => `<td class="r">${l[k] || "—"}</td>`).join("")}</tr>`).join("");
-  abrirImpressao(`<!doctype html><html><head><meta charset="utf-8"><title>Peças ${e(opCodigo(card))}</title><style>
-    @page { size: A4; margin: 12mm; } body{margin:0;font-family:Arial,Helvetica,sans-serif;font-size:10pt;color:#000}
-    h1{font-size:15pt;margin:0 0 4px} p{margin:0 0 8px} table{width:100%;border-collapse:collapse} th,td{border:1px solid #777;padding:3px 5px;text-align:left} th{font-size:8.5pt;text-transform:uppercase} .r{text-align:right} tfoot td{font-weight:700} thead{display:table-header-group}
-  </style></head><body><h1>${e(opCodigo(card))} — ${e(card.cliente_nome)}</h1><p>Entrega: ${e(brLong(card.data_entrega))} · Impresso em ${e(new Date().toLocaleDateString("pt-BR"))}</p>${aviso ? `<p><b>${e(aviso.curto)}</b></p>` : ""}
-  <table><thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th>${cols.map(([n]) => `<th class="r">${n}</th>`).join("")}</tr></thead><tbody>${tr}</tbody><tfoot><tr><td colspan="4">Totais</td>${cols.map(([, k]) => `<td class="r">${soma(k)}</td>`).join("")}</tr></tfoot></table></body></html>`);
-}
-
 // Peças do pedido: o que está indo neste envio; no envio parcial, também o que já foi e o que falta.
 function PecasDoPedido({ card }: { card: CardExpedicao }) {
   const id = card.pedido_id;
@@ -406,7 +391,7 @@ function PecasDoPedido({ card }: { card: CardExpedicao }) {
   const temJaFoi = soma("ja_foi") > 0, temFalta = soma("falta") > 0;
   return (
     <>
-      <div className="fx-h" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Peças do pedido<button className="ds-btn ds-sm ds-sec" onClick={() => imprimirPecas(card, linhas)}>Imprimir lista</button></div>
+      <div className="fx-h" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Peças do pedido<button className="ds-btn ds-sm ds-sec" onClick={async () => { try { verPdf(await api.pdfEnvio(card.pedido_id), `pedido-${opCodigo(card)}.pdf`); } catch (e) { dialog.erro("Não consegui gerar o PDF.", (e as Error).message); } }}>Imprimir pedido</button></div>
       <table className="fx-tbl">
         <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="r">No pedido</th>{temJaFoi && <th className="r">Já foi</th>}<th className="r">Indo agora</th>{temFalta && <th className="r">Falta</th>}</tr></thead>
         <tbody>

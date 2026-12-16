@@ -2397,6 +2397,12 @@ export const api = {
     if (!res.ok) throw new Error(`Erro ${res.status}`);
     return res.blob();
   },
+  // O PDF do pedido (cliente) só com o que vai num envio do Fiscal ("pedido~E1" ou o restante)
+  pdfEnvio: async (cardId: string) => {
+    const res = await fetch(`/api/pedidos/${encodeURIComponent(cardId.replace(/~E\d+$/, ""))}/pdf-cliente?envio=${encodeURIComponent(cardId)}`);
+    if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string; msg?: string }; throw new Error(j.msg || j.error || `Erro ${res.status}`); }
+    return res.blob();
+  },
   // Folha da PRONTA ENTREGA (separação no estoque). Se não tiver PE, joga a mensagem do backend.
   pdfProntaEntrega: async (id: string, previa?: string) => {
     const res = await fetch(`/api/pedidos/${encodeURIComponent(id)}/pdf-pronta-entrega${qsPdf(false, previa)}`);

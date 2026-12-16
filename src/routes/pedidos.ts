@@ -1,3 +1,4 @@
+import { itensDoEnvio } from "../entrega-parcial";
 import * as etiquetaImpressa from "../etiqueta-impressa";
 import { equipamentoDe, origemDe as origemAcesso, travado, anotarTentativa, MSG_TRAVADO } from "../acesso";
 import { medidaNoCadastro } from "../medida-cadastro";
@@ -1624,11 +1625,23 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     .bind(id)
     .first<Record<string, string>>();
   if (!ped) return c.json({ error: "pedido não encontrado" }, 404);
-  const itens = (previa ? previa.itens : (await c.env.DB.prepare(
+  let itens = (previa ? previa.itens : (await c.env.DB.prepare(
     `SELECT ${nomeItem(ped)}, ref, cor_grade, tamanho, qtd, parte, origem, origem_cliente, valor_unit FROM pedido_itens WHERE pedido_id = ?`
   )
     .bind(id)
     .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
+  // ?envio=<cartão do Fiscal>: o mesmo PDF, só com o que vai naquele envio (entrega parcial ou o restante)
+  const envio = c.req.query("envio") || "";
+  let avisoEnvio = "", sufixoEnvio = "";
+  if (envio && envio.replace(/~E\d+$/, "") === id) {
+    const r = await itensDoEnvio(c.env, envio, itens);
+    if (!r) return c.json({ error: "Não consegui separar os itens deste envio com segurança. Imprima o pedido inteiro e avise o suporte." }, 409);
+    if (r.indo < r.total) {
+      itens = r.itens;
+      sufixoEnvio = /~E\d+$/.test(envio) ? " · " + envio.split("~")[1] : "";
+      avisoEnvio = `ENVIO PARCIAL: ${r.indo} de ${r.total} peças do pedido.`;
+    }
+  }
   const modelos = await catalogos(c.env);
   const blocos = agrupar(itens, modelos);
   const baseNum = ped.codigo_pai || ped.producao_numero || ped.numero_erp || id.slice(0, 8);
@@ -1647,11 +1660,11 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
-    numero: baseNum,
+    numero: baseNum + sufixoEnvio,
     pedidos: ped.codigo_pai ? ped.numero_erp || "" : "",
     emissao: br(ped.data_pedido),
     entrega: br(ped.data_entrega),
-    observacao: ped.observacao || "",
+    observacao: [avisoEnvio, ped.observacao || ""].filter(Boolean).join(" "),
     razaoSocial: cli?.razao_social || "",
     fantasia: cli?.fantasia || "",
     cnpj: cli?.cnpj || ped.cliente_cnpj || "",

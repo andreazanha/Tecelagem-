@@ -122,6 +122,38 @@ export async function pecas(env: Env, id: string) {
   });
 }
 
+/** Itens do pedido com a quantidade trocada pelo que VAI num envio (para o PDF do pedido sair só com isso).
+ *  Devolve null se a soma não bater com as peças do envio: melhor não imprimir do que imprimir errado. */
+export async function itensDoEnvio<T extends { ref?: string | null; cor_grade?: string | null; tamanho?: string | null; qtd?: number | null }>(env: Env, id: string, itens: T[]): Promise<{ itens: T[]; indo: number; total: number } | null> {
+  const { pedido, seq } = ehEntrega(id) ? partir(id) : { pedido: id, seq: 0 };
+  const { results } = await env.DB.prepare(
+    `SELECT pc.ref, pc.cor, pc.tamanho, pc.grupo, x.seq AS saiu FROM peca_codigo pc
+       LEFT JOIN entrega_parcial_peca ep ON ep.codigo=pc.codigo LEFT JOIN entrega_parcial x ON x.id=ep.entrega_id
+      WHERE pc.pedido_id=? AND pc.nivel='peca'`
+  ).bind(pedido).all<{ ref: string | null; cor: string | null; tamanho: string | null; grupo: number | null; saiu: number | null }>();
+  const vai = (results || []).filter((p) => (seq ? Number(p.saiu) === seq : p.saiu == null));
+  const nome = (t: unknown) => String(t || "").trim().toUpperCase();
+  const med = (t: unknown) => nome(t).replace(/×/g, "X").replace(/,/g, ".").replace(/ /g, "");
+  // cada unidade do item: a peça avulsa, ou o kit inteiro (todas as peças do mesmo grupo)
+  const unidades = [...new Map(vai.map((p, i) => [p.grupo != null ? "k" + p.grupo : "p" + i, p])).values()];
+  const livres = unidades.map((p) => ({ chave: nome(p.ref) + "|" + nome(p.cor), tam: med(p.tamanho), kit: p.grupo != null, usada: false }));
+  const saida: T[] = [];
+  for (const it of itens) {
+    const chave = nome(it.ref) + "|" + nome(it.cor_grade), tam = med(it.tamanho);
+    const iguais = itens.filter((x) => nome(x.ref) + "|" + nome(x.cor_grade) === chave);
+    const umTamanho = new Set(iguais.map((x) => med(x.tamanho))).size === 1;
+    let n = 0;
+    for (const u of livres) {
+      if (n >= Number(it.qtd || 0)) break;
+      if (u.usada || u.chave !== chave || !(u.kit || umTamanho || u.tam === tam)) continue;
+      u.usada = true; n++;
+    }
+    if (n) saida.push({ ...it, qtd: n });
+  }
+  if (!unidades.length || livres.some((u) => !u.usada)) return null;
+  return { itens: saida, indo: vai.length, total: (results || []).length };
+}
+
 /** Atualiza situação/volumes/nota/transportadora de UMA entrega (mesmas telas do pedido inteiro). */
 export async function atualizar(env: Env, id: string, b: { fase?: string; status?: string; volumes?: unknown; nf_numero?: string | null; frete?: string | null; transportadora?: string | null }, u: Quem) {
   const e = await env.DB.prepare("SELECT fase FROM entrega_parcial WHERE id=? AND cancelada_em IS NULL").bind(id).first<{ fase: string }>();
