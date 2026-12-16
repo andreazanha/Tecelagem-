@@ -59,7 +59,7 @@ clientes.get("/", async (c) => {
     return c.json(results);
   }
   const { results: cliAll } = await c.env.DB.prepare(
-    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, loja_regiao, ultima_compra, ultimo_faturamento, prospectado_em, vendedor_interno, origem, codigo_erp, razao_social, fantasia, created_at FROM clientes ORDER BY nome"
+    "SELECT id, nome, contato, whatsapp, telefone, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, loja_regiao, ultima_compra, ultimo_faturamento, prospectado_em, vendedor_interno, origem, codigo_erp, razao_social, fantasia, created_at FROM clientes ORDER BY nome"
   ).all<ClienteRow>();
   // Representantes NÃO são clientes: exclui da lista quem tem o mesmo documento (CPF/CNPJ) de um rep
   // (ex.: um representante que também se cadastrou como cliente no Syntech).
@@ -94,7 +94,17 @@ clientes.get("/", async (c) => {
       ticket: pedidos ? total / pedidos : 0,
     };
   });
-  return c.json(lista);
+  // Nome/telefone que este cliente usa no WhatsApp: a busca da tela também precisa achar por eles.
+  const conversas = (await c.env.DB.prepare("SELECT cliente_id, nome, contato_nome, razao_social, telefone FROM atend_conversas WHERE COALESCE(cliente_id,'') <> ''")
+    .all<{ cliente_id: string; nome: string | null; contato_nome: string | null; razao_social: string | null; telefone: string | null }>().catch(() => ({ results: [] as never[] }))).results;
+  const apelidos = new Map<string, { nomes: string[]; fones: string[] }>();
+  for (const v of conversas) {
+    const a = apelidos.get(v.cliente_id) || { nomes: [], fones: [] };
+    for (const n of [v.nome, v.contato_nome, v.razao_social]) if (n && !a.nomes.includes(n)) a.nomes.push(n);
+    if (v.telefone) a.fones.push(v.telefone);
+    apelidos.set(v.cliente_id, a);
+  }
+  return c.json(lista.map((x) => ({ ...x, apelidos: apelidos.get(x.id)?.nomes || [], telefones: apelidos.get(x.id)?.fones || [] })));
 });
 
 // Monta a "ficha 360" (dados + KPIs + histórico de pedidos não-reposição) de um

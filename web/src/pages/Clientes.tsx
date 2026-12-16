@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { casaBuscaTexto } from "../../../src/busca-texto";
 import { useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
 import { api, type ClienteCrm, type ClienteFicha as TFicha } from "../api";
 import ClienteNome from "../components/ClienteNome";import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
@@ -151,7 +152,7 @@ export function Clientes() {
   const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   // 1ª letra "de índice" do nome (ignora aspas/pontos; nº e símbolos caem em "#").
   const primeiraLetra = (nome: string) => { const ch = semAcento(nome).replace(/^[^a-z0-9]+/, "")[0] || ""; return /[a-z]/.test(ch) ? ch : "#"; };
-  const q = semAcento(busca.trim());
+  const q = busca.trim();
   // Chave do grupo conforme o menu escolhido (UF / representante / 1ª letra).
   const chaveGrupo = (c: ClienteCrm, d: "estado" | "representante" | "vendedor" | "letra") =>
     d === "estado" ? ((c.uf || "").trim().toUpperCase() || "—")
@@ -161,11 +162,10 @@ export function Clientes() {
   // Busca livre: nome, cidade, representante e WhatsApp/CNPJ por dígitos (sem acento).
   const resultadosBusca = useMemo(() => {
     if (!q) return [] as ClienteCrm[];
-    const dig = q.replace(/\D/g, "");
-    return lista.filter((c) =>
-      semAcento(c.nome).includes(q) || semAcento(c.fantasia || "").includes(q) || semAcento(c.razao_social || "").includes(q) || semAcento(String(c.codigo_erp || "")).includes(q) || semAcento(c.cidade || "").includes(q) || semAcento(c.representante || "").includes(q) ||
-      (dig.length >= 3 && ((c.whatsapp || "").replace(/\D/g, "").includes(dig) || (c.cnpj || "").replace(/\D/g, "").includes(dig)))
-    );
+    return lista.filter((c) => casaBuscaTexto(busca,
+      [c.nome, c.fantasia, c.razao_social, c.contato, c.email, c.codigo_erp, c.cidade, c.representante, c.instagram, c.observacao, ...(c.apelidos || [])],
+      [c.whatsapp, c.telefone, ...(c.telefones || [])],
+      [c.cnpj]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lista, q]);
   // Botões de grupo do menu atual (com contagem e total), ordenados; "sem…" por último.

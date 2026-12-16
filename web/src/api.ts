@@ -300,6 +300,9 @@ export interface SetorRow {
 // CRM — cadastro de cliente enriquecido + estatísticas.
 export interface ClienteCrm {
   id: string;
+  telefone?: string | null;
+  apelidos?: string[]; // nomes usados nas conversas do WhatsApp deste cliente (só pra busca)
+  telefones?: string[];
   nome: string;
   contato?: string | null;
   whatsapp?: string | null;
