@@ -46,7 +46,7 @@ const CFG: Record<FaseConf, {
 
 // Agrupa unidades iguais (mesmo produto/tipo/tamanho/cor) para mostrar "bipado/total".
 function chaveGrupo(p: PecaExpedicao): string {
-  return [p.codigo_produto || "", p.nivel === "peca" ? p.nome_peca || p.produto : p.produto, p.ref || "", p.produto, p.tipo, p.tamanho, p.cor || ""].join("|");
+  return [p.codigo_produto || "", p.nivel === "peca" ? p.nome_peca || p.produto : p.produto, p.ref || "", p.produto, p.tipo, p.tamanho, p.cor || ""].join("|").toUpperCase(); // "Manta" e "MANTA" são a mesma linha
 }
 
 export function ConferenciaBipagemModal({
