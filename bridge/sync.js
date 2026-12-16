@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-15.1";
+const PONTE_VERSAO = "2026-12-16.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -94,6 +94,15 @@ function recuarMin(ts, min) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
 const INTERVALO = Math.max(30, Number(CONFIG.intervaloSegundos || 120)) * 1000;
+// TRAVA DE TEMPO: o Syntech pode deixar uma gravação sem resposta. No --once, a rodada presa impede
+// o Windows de começar as próximas (a ponte fica muda até alguém derrubar). Passou do limite, encerra.
+const LIMITE_RODADA = Number(CONFIG.limiteRodadaSegundos || 15 * 60) * 1000;
+const LIMITE_CLIENTE = Number(CONFIG.limiteClienteSegundos || 90) * 1000;
+function comLimite(promessa, ms) {
+  let t;
+  const estouro = new Promise((_, reject) => { t = setTimeout(() => reject(Object.assign(new Error(`o Syntech não respondeu em ${Math.round(ms / 1000)}s`), { travou: true })), ms); });
+  return Promise.race([promessa, estouro]).finally(() => clearTimeout(t));
+}
 
 const fbOpts = {
   host: CONFIG.firebird.host || "127.0.0.1",
@@ -1522,7 +1531,7 @@ async function rodadaGravarClientes(db) {
   log(`clientes→ERP: ${lista.length} cadastro(s) da loja pra criar no Syntech`);
   for (const cli of lista) {
     try {
-      const codigo = await criarUmCliente(db, cli);
+      const codigo = await comLimite(criarUmCliente(db, cli), LIMITE_CLIENTE);
       await fetch(base + "/api/integracao/cliente-erp-gravado", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Integracao-Token": CONFIG.api.token },
         body: JSON.stringify({ id: cli.id, codigo_erp: codigo }),
@@ -1536,6 +1545,12 @@ async function rodadaGravarClientes(db) {
           body: JSON.stringify({ id: cli.id, erro: e.message }),
         });
       } catch { /* ignora */ }
+      // Sem resposta: a conexão com o Syntech ficou presa. Encerra; a próxima rodada começa limpa.
+      if (e.travou) {
+        log("! encerrando a rodada por causa do cadastro sem resposta.");
+        if (UMA_VEZ) setTimeout(() => process.exit(1), 1200);
+        return;
+      }
     }
   }
 }
@@ -1996,7 +2011,6 @@ async function rodada() {
     try { await rodadaReposicaoRecebimento(db); } catch (e) { log("! reposição→recebimento:", e.message); }
     // Espelha as formas de pagamento (PRAZO) e cria os clientes aprovados no Syntech (Fase S).
     try { await rodadaPrazos(db); } catch (e) { log("! prazos:", e.message); }
-    try { await rodadaGravarClientes(db); } catch (e) { log("! clientes→ERP:", e.message); }
     // Pedidos reais (10 aprovado / 20 separado / 30 faturado), não cancelados, alterados depois da última vez.
     // DATA_ENTR = data de entrega (a mesma da página de aprovação do Syntech). Leitura só.
     // Com proteção: se a coluna não existir nessa base, cai no SELECT sem ela e segue sem a data
@@ -2039,6 +2053,8 @@ async function rodada() {
   } catch (e) {
     log("! erro na rodada:", e.message);
   } finally {
+    // Clientes por ÚLTIMO: se um cadastro travar no Syntech, o resto da rodada já foi feito.
+    try { await rodadaGravarClientes(db); } catch (e) { log("! clientes→ERP:", e.message); }
     try { db.detach(); } catch { /* ok */ }
   }
 }
@@ -2054,6 +2070,8 @@ function formatarParaFirebird(v) {
 }
 
 async function main() {
+  // unref: o relógio não segura o processo aberto; só dispara se algo ficou preso.
+  if (UMA_VEZ) setTimeout(() => { log("! rodada passou do limite de tempo — encerrando para a próxima poder começar."); process.exit(1); }, LIMITE_RODADA).unref();
   log(`Ponte Tecelagem iniciada (v${PONTE_VERSAO}).`, UMA_VEZ ? "(modo --once)" : `(a cada ${INTERVALO / 1000}s)`);
   const atualizou = await autoAtualizar();
   if (atualizou && UMA_VEZ) return; // baixou versão nova: não roda o código velho; sai limpo (timer cuida)
