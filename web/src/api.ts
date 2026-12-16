@@ -486,6 +486,7 @@ export interface Volume {
   comprimento: string;
   peso: string;
 }
+export interface CandidatoParcial { pedido_id: string; numero_erp: string | null; codigo_pai: string | null; cliente_nome: string; data_entrega: string | null; prontas: number; total: number }
 export interface CardExpedicao {
   pedido_id: string;
   fase: string; // expedicao | fiscal | transporte
@@ -503,6 +504,11 @@ export interface CardExpedicao {
   observacao: string | null;
   pecas: number | null;
   pecas_fisicas?: number | null; // peças de verdade (kit aberto em peseira/almofadas)
+  ja_saiu?: number; // peças que já saíram em entregas parciais
+  bipadas_a_sair?: number; // bipadas na Expedição e ainda não despachadas
+  faltam_bipar?: number;
+  total_pedido?: number; // peças do pedido inteiro (no cartão da entrega parcial)
+  entrega_parcial?: number; // cartão de UMA entrega parcial (pedido_id = "pedido~E1")
   partes: string | null;
   resumos: string | null;
   // Dados do destinatário (para o texto da transportadora e o cabeçalho da conferência).
@@ -2067,6 +2073,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }).then((r) => j<{ ok: boolean }>(r)),
+  parcialCandidatos: () => fetch("/api/expedicao/parcial/candidatos").then((r) => j<CandidatoParcial[]>(r)),
+  parcialAcao: (id: string, acao: "abrir" | "despachar" | "cancelar") => jsonPost(`/api/expedicao/parcial/${encodeURIComponent(id)}/${acao}`, {}).then((r) => j<{ ok: boolean; id?: string; seq?: number; pecas?: number; faltam?: number }>(r)),
   // Conferência por bipagem (fase = expedicao | separacao). Interno — não escreve no Syntech.
   conferencia: (pedido_id: string, fase: FaseConf, regerar?: boolean) =>
     fetch(`/api/pedidos/${encodeURIComponent(pedido_id)}/conferencia?fase=${fase}${regerar ? "&regerar=1" : ""}`).then((r) => j<ConferenciaExpedicao>(r)),

@@ -836,6 +836,8 @@ pedidos.post("/:id/conferencia-desbipar", async (c) => {
   const codigo = (b.codigo || "").trim();
   const fase = faseConf(b.fase);
   const e = colEstado(fase);
+  if (fase === "expedicao" && await c.env.DB.prepare("SELECT 1 AS x FROM entrega_parcial_peca WHERE codigo=? AND pedido_id=?").bind(codigo, id).first())
+    return c.json({ ok: false, msg: "Esta peça já saiu numa entrega parcial. Cancele a entrega no Fiscal para desfazer.", ...(await progresso(c.env, id, fase)) });
   if (fase === "separacao") {
     const x = await c.env.DB.prepare("SELECT nivel, grupo, etiqueta, bipado_em FROM peca_codigo WHERE codigo=? AND pedido_id=?").bind(codigo, id).first<{ nivel: string; grupo: number | null; etiqueta: number | null; bipado_em: string | null }>();
     const saiu = x && x.etiqueta && (x.nivel === "kit"
