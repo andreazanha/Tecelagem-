@@ -3674,7 +3674,7 @@ atendimento.post("/:id/status-cliente", async (c) => {
 });
 
 // Consulta um CNPJ e devolve os dados (NÃO grava — o front preenche o formulário pra revisar/Salvar).
-// Busca 1º na BASE própria (pega até o representante) e, se não achar, na RECEITA (BrasilAPI).
+// Consulta a BASE própria (nome, cidade e representante) E a RECEITA (razão social e situação da empresa).
 // Serve pra um lead vazio: digita o CNPJ, clica buscar, e nome/cidade/UF vêm sozinhos.
 // Tira o CNPJ/CPF que vem GRUDADO no nome no cadastro do ERP: "43 825 218 MARCIO..." → "MARCIO...",
 // "FULANA 91320534368" → "FULANA". Só mexe se for um bloco de ≥7 dígitos/pontuação no começo ou fim.
@@ -3695,26 +3695,27 @@ atendimento.post("/consultar-cnpj", async (c) => {
   // coluna cnpj, ou pelo documento embutido no nome (completo ou pela raiz de 8 dígitos).
   const stripCnpj = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','')";
   const stripNome = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(nome,''),'.',''),'/',''),'-',''),' ','')";
-  type Row = { nome: string | null; cidade: string | null; uf: string | null; representante: string | null };
+  type Row = { nome: string | null; cidade: string | null; uf: string | null; representante: string | null; razao_social: string | null };
   let cliBase = await c.env.DB.prepare(
-    `SELECT nome, cidade, uf, representante FROM clientes WHERE ${stripCnpj} = ? LIMIT 1`
+    `SELECT nome, cidade, uf, representante, razao_social FROM clientes WHERE ${stripCnpj} = ? LIMIT 1`
   ).bind(cnpj).first<Row>().catch(() => null);
   if (!cliBase) cliBase = await c.env.DB.prepare(
-    `SELECT nome, cidade, uf, representante FROM clientes WHERE ${stripNome} LIKE ? OR ${stripNome} LIKE ? LIMIT 1`
+    `SELECT nome, cidade, uf, representante, razao_social FROM clientes WHERE ${stripNome} LIKE ? OR ${stripNome} LIKE ? LIMIT 1`
   ).bind("%" + cnpj + "%", "%" + root8 + "%").first<Row>().catch(() => null);
   const cfgAt = await lerConfig(c.env);
   const consultarReceita = () => deps(c.env, { url: cfgAt.catalogo_url, senha: cfgAt.catalogo_senha, msg: cfgAt.catalogo_msg }, vitrineDe(cfgAt.vitrine_url)).consultarCnpj(cnpj);
+  // A Receita é consultada SEMPRE (mesmo com o cliente na base). null = não deu pra falar com ela agora.
+  const rec = await consultarReceitaCnpj(cnpj).catch(() => null);
   if (cliBase) {
-    let nome = limparNomeDoc(cliBase.nome || "");     // tira o número grudado no nome
-    let cidade = cliBase.cidade, uf = cliBase.uf;
-    // Cadastro incompleto (sem nome/cidade/UF)? Completa os buracos com a Receita — sem perder o
-    // representante nem o que a base já tinha.
-    if (!nome || !cidade || !uf) {
-      const r = await consultarReceita().catch(() => null);
-      if (r && r.existe) { nome = nome || (r.nome || ""); cidade = cidade || r.cidade || null; uf = uf || r.uf || null; }
-    }
-    return c.json({ ok: true, achou: true, na_base: true, ativa: true, nome: nome || null, cidade, uf, representante: cliBase.representante, fonte: "base" });
+    const nome = limparNomeDoc(cliBase.nome || "") || rec?.fantasia || rec?.razao || null;   // tira o número grudado no nome
+    return c.json({
+      ok: true, achou: true, na_base: true, nome, cidade: cliBase.cidade || rec?.cidade || null, uf: cliBase.uf || rec?.uf || null,
+      representante: cliBase.representante, razao_social: rec?.razao || cliBase.razao_social || null,
+      ativa: rec?.existe ? rec.ativa : null, situacao: rec?.existe ? rec.situacao : null, receita: rec ? (rec.existe ? "ok" : "nao_achou") : "erro", fonte: "base",
+    });
   }
+  if (rec?.existe) return c.json({ ok: true, achou: true, na_base: false, ativa: rec.ativa, situacao: rec.situacao, receita: "ok", razao_social: rec.razao, nome: rec.fantasia || rec.razao, cidade: rec.cidade, uf: rec.uf, representante: null, fonte: "receita" });
+  // as duas primeiras fontes falharam ou não acharam: tenta a consulta com mais um provedor
   const info = await consultarReceita();
   if (!info.existe) return c.json({ ok: true, achou: false, erro_rede: !!info.erro, fonte: info.fonte });
   return c.json({ ok: true, achou: true, na_base: false, ativa: info.ativa, nome: info.nome, cidade: info.cidade, uf: info.uf, representante: null, fonte: info.fonte });
