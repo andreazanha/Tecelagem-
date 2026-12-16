@@ -61,14 +61,23 @@ producao.get("/relatorio/detalhado", async (c) => {
 // compara o estoque atual × mínimo do produto e sugere a ORDEM de produção
 // (o mais em falta primeiro) — evita fazer tudo misturado.
 type CardStock = Record<string, unknown> & { pedido_id: string; parte?: string; reposicao?: number | boolean; galga?: 3 | 7; une_pe?: number; pe_tipo?: string };
+// O D1 aceita no máximo 100 valores por consulta: listas de pedidos vão em lotes (senão a tela inteira falha).
+async function emLotes<T>(env: Env, ids: string[], sql: (ph: string) => string): Promise<T[]> {
+  const tudo: T[] = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const lote = ids.slice(i, i + 90);
+    const { results } = await env.DB.prepare(sql(lote.map(() => "?").join(","))).bind(...lote).all<T>();
+    tudo.push(...results);
+  }
+  return tudo;
+}
+
 async function enriquecerEstoque(env: Env, cards: CardStock[]): Promise<CardStock[]> {
   const rep = cards.filter((c) => Number(c.reposicao) === 1);
   if (!rep.length) return cards;
   const ids = [...new Set(rep.map((c) => c.pedido_id))];
-  const ph = ids.map(() => "?").join(",");
-  const { results: itens } = await env.DB.prepare(
-    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd FROM pedido_itens WHERE pedido_id IN (${ph})`
-  ).bind(...ids).all<{ pedido_id: string; produto: string; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number }>();
+  const itens = await emLotes<{ pedido_id: string; produto: string; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number }>(env, ids,
+    (ph) => `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd FROM pedido_itens WHERE pedido_id IN (${ph})`);
   const { results: prods } = await env.DB.prepare(
     "SELECT id, nome, ref, cor, tamanho, estoque, estoque_min FROM produtos WHERE ativo = 1"
   ).all<{ id: string; nome: string; ref: string | null; cor: string | null; tamanho: string | null; estoque: number; estoque_min: number }>();
@@ -78,10 +87,9 @@ async function enriquecerEstoque(env: Env, cards: CardStock[]): Promise<CardStoc
   // REAL do Syntech (disponível = montáveis do kit / saldo do avulso) e do estoque_min por
   // modelo+cor — os MESMOS números da tela Precisa Produzir. (O caminho antigo via produtos
   // fica de reserva pras reposições antigas que não têm OP vinculada.)
-  const { results: opRows } = await env.DB.prepare(
-    `SELECT pedido_id, ref, COALESCE(cor,'') AS cor, COALESCE(tamanho,'') AS tamanho, COALESCE(modelo, ref) AS modelo
-       FROM producao_op_estoque WHERE pedido_id IN (${ph})`
-  ).bind(...ids).all<{ pedido_id: string; ref: string; cor: string; tamanho: string; modelo: string }>();
+  const opRows = await emLotes<{ pedido_id: string; ref: string; cor: string; tamanho: string; modelo: string }>(env, ids,
+    (ph) => `SELECT pedido_id, ref, COALESCE(cor,'') AS cor, COALESCE(tamanho,'') AS tamanho, COALESCE(modelo, ref) AS modelo
+       FROM producao_op_estoque WHERE pedido_id IN (${ph})`);
   const opByPid = new Map(opRows.map((o) => [o.pedido_id, o]));
   const necMap = new Map<string, { disponivel: number; minimo: number }>();
   if (opRows.length) {
@@ -200,12 +208,8 @@ export async function avisarCorteUrgencia(env: Env): Promise<{ enviados: number;
 async function enriquecerGalga(env: Env, cards: CardStock[]): Promise<void> {
   const ids = [...new Set(cards.map((c) => c.pedido_id))];
   if (!ids.length) return;
-  const ph = ids.map(() => "?").join(",");
-  const { results: itens } = await env.DB.prepare(
-    `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd, kit, origem FROM pedido_itens WHERE pedido_id IN (${ph})`
-  )
-    .bind(...ids)
-    .all<ItemBase & { pedido_id: string }>();
+  const itens = await emLotes<ItemBase & { pedido_id: string }>(env, ids,
+    (ph) => `SELECT pedido_id, produto, ref, cor_grade, tamanho, qtd, kit, origem FROM pedido_itens WHERE pedido_id IN (${ph})`);
   const cat = await catalogoDe(env);
   const porPedido = new Map<string, (ItemBase & { pedido_id: string })[]>();
   for (const it of itens) {
@@ -244,13 +248,8 @@ async function enriquecerGalga(env: Env, cards: CardStock[]): Promise<void> {
 async function enriquecerRevisaoPE(env: Env, cards: CardStock[]): Promise<void> {
   const ids = [...new Set(cards.map((c) => c.pedido_id))];
   if (ids.length) {
-    const ph = ids.map(() => "?").join(",");
-    const { results: junto } = await env.DB.prepare(
-      `SELECT DISTINCT pe.pedido_id FROM producao pe WHERE pe.parte = 'pronta-entrega' AND pe.pedido_id IN (${ph})
-         AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = pe.pedido_id AND pr.parte NOT LIKE 'pronta-entrega%' AND pr.parte NOT LIKE 'reposicao%')`
-    )
-      .bind(...ids)
-      .all<{ pedido_id: string }>();
+    const junto = await emLotes<{ pedido_id: string }>(env, ids, (ph) => `SELECT DISTINCT pe.pedido_id FROM producao pe WHERE pe.parte = 'pronta-entrega' AND pe.pedido_id IN (${ph})
+         AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id = pe.pedido_id AND pr.parte NOT LIKE 'pronta-entrega%' AND pr.parte NOT LIKE 'reposicao%')`);
     const setJunto = new Set(junto.map((r) => r.pedido_id));
     for (const c of cards) if (setJunto.has(c.pedido_id)) c.une_pe = 1;
   }
@@ -561,9 +560,8 @@ producao.get("/", async (c) => {
   // Separação: "misto" só quando o pedido TEM mesmo uma parte de produção (Parte 1/2/única). Pedido só de estoque (kits + ED/KT) nunca "aguarda produção".
   if (setor === "estoque" && enriquecido.length) {
     const ids = [...new Set(enriquecido.map((x) => x.pedido_id))];
-    const ph = ids.map(() => "?").join(",");
-    const { results: prod } = await c.env.DB.prepare(`SELECT DISTINCT pedido_id FROM producao WHERE parte NOT LIKE 'pronta-entrega%' AND pedido_id IN (${ph})`).bind(...ids).all<{ pedido_id: string }>();
-    const comProd = new Set((prod || []).map((r) => r.pedido_id));
+    const prod = await emLotes<{ pedido_id: string }>(c.env, ids as string[], (ph) => `SELECT DISTINCT pedido_id FROM producao WHERE parte NOT LIKE 'pronta-entrega%' AND pedido_id IN (${ph})`);
+    const comProd = new Set(prod.map((r) => r.pedido_id));
     for (const x of enriquecido) (x as Record<string, unknown>).tem_producao = comProd.has(x.pedido_id) ? 1 : 0;
   }
   let linhas = enriquecido as unknown as Record<string, unknown>[];
