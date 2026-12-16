@@ -1495,8 +1495,10 @@ pedidos.post("/:id/gerar-pdfs", async (c) => {
   } else if (cl.temKit) {
     const kitItens = itens.filter((it) => ehKit(it, modelos));
     const ehSep = (it: ItemBase) => (entregas[origemDe(it, baseNum)] ?? kitOpt) === "separado";
+    // Pedido SÓ de pronta entrega (nada a produzir) vai sempre pra Separação, pra ser bipado.
+    const soPronta = !(cl.modo === "unica" ? cl.parteUnica?.length : (cl.parte1?.length || cl.parte2?.length));
     const grupos: { parte: string; blocos: ReturnType<typeof classificar>["kits"]; status: string }[] = [
-      { parte: "pronta-entrega", blocos: agrupar(kitItens.filter((it) => !ehSep(it)), modelos), status: "pronto" },
+      { parte: "pronta-entrega", blocos: agrupar(kitItens.filter((it) => !ehSep(it)), modelos), status: soPronta ? "fazendo" : "pronto" },
       { parte: "pronta-entrega-sep", blocos: agrupar(kitItens.filter(ehSep), modelos), status: "fazendo" },
     ];
     for (const g of grupos) {
