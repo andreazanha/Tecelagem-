@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type CardExpedicao, type Volume } from "../api";
+import { api, type CardExpedicao, type CandidatoParcial, type Volume } from "../api";
 import { dialog } from "../ds/dialog";
 import { MedidasModal } from "../components/MedidasModal";
 import { ConferenciaBipagemModal } from "../components/ConferenciaExpedicaoModal";
@@ -31,6 +31,8 @@ export function Expedicao() {
   const [maxi, setMaxi] = useState(false);
   const [medidas, setMedidas] = useState<CardExpedicao | null>(null);
   const [conf, setConf] = useState<CardExpedicao | null>(null);
+  const [parciais, setParciais] = useState<CandidatoParcial[]>([]);
+  const admin = !!getUser()?.admin;
 
   function recarregar() {
     api
@@ -38,6 +40,22 @@ export function Expedicao() {
       .then((d) => { if (Array.isArray(d)) { setCards(d); gravarCache("exp:expedicao", d); } })
       .catch(() => {})
       .finally(() => setCarregando(false));
+    if (admin) api.parcialCandidatos().then((d) => { if (Array.isArray(d)) setParciais(d); }).catch(() => {});
+  }
+
+  async function abrirParcial(p: CandidatoParcial) {
+    const cod = p.codigo_pai || p.numero_erp || "";
+    if (!(await dialog.confirmar({ titulo: "Abrir envio parcial?", texto: `${cod} · ${p.cliente_nome}: ${p.prontas} de ${p.total} peças estão prontas. Ele aparece aqui para bipar o que vai sair; o restante continua na produção.`, okLabel: "Abrir" }))) return;
+    try { await api.parcialAcao(p.pedido_id, "abrir"); } catch (e) { dialog.erro("Envio parcial", (e as Error).message); }
+    recarregar();
+  }
+  async function despachar(c: CardExpedicao) {
+    if (!(await dialog.confirmar({ titulo: "Despachar as peças bipadas?", texto: `${c.bipadas_a_sair} peça(s) bipada(s) de ${opCodigo(c)} vão para o Fiscal agora. Faltam ${c.faltam_bipar}, que continuam no pedido.`, okLabel: "Despachar" }))) return;
+    try {
+      const r = await api.parcialAcao(c.pedido_id, "despachar");
+      setMedidas({ ...c, pedido_id: r.id!, numero_erp: `${c.codigo_pai || c.numero_erp} · E${r.seq}`, codigo_pai: null, volumes: null, entrega_parcial: 1 });
+    } catch (e) { dialog.erro("Envio parcial", (e as Error).message); }
+    recarregar();
   }
   useEffect(() => {
     recarregar();
@@ -87,7 +105,7 @@ export function Expedicao() {
           <div className="tnv-scroll">
             <table className="tnv-grid tnv-simple">
               <colgroup>
-                <col style={{ width: "150px" }} /><col /><col style={{ width: "110px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: "230px" }} />
+                <col style={{ width: "150px" }} /><col /><col style={{ width: "110px" }} /><col style={{ width: "130px" }} /><col style={{ width: "190px" }} /><col style={{ width: parciais.length || cards.some((c) => c.ja_saiu || c.bipadas_a_sair) ? "330px" : "230px" }} />
               </colgroup>
               <thead>
                 <tr>
@@ -102,7 +120,7 @@ export function Expedicao() {
               <tbody>
                 {carregando ? (
                   <tr><td colSpan={6}><div className="tnv-vaz2">Carregando…</div></td></tr>
-                ) : lista.length === 0 ? (
+                ) : lista.length === 0 && parciais.length === 0 ? (
                   <tr><td colSpan={6}><div className="tnv-vaz2">— nenhum pedido para expedir</div></td></tr>
                 ) : lista.map((c, i) => {
                   const atrasado = !!c.data_entrega && c.data_entrega.slice(0, 10) < hoje;
@@ -112,16 +130,27 @@ export function Expedicao() {
                       <td><span className="tnv-cli" title={c.cliente_nome}><ClienteNome c={c} /></span></td>
                       <td className="r"><span className="tnv-num" title={c.pecas_fisicas ? `${c.pecas_fisicas} peças físicas (kits abertos) · ${c.pecas || 0} itens do pedido` : undefined}>{c.pecas_fisicas || c.pecas || 0}</span>{c.pecas_fisicas && c.pecas_fisicas !== (c.pecas || 0) ? <span className="muted" style={{ display: "block", fontSize: 11 }}>{c.pecas || 0} itens</span> : null}</td>
                       <td><span className={"tnv-dt tnv-num" + (atrasado ? " tnv-late" : "")}>{brLong(c.data_entrega)}</span></td>
-                      <td><span className="tnv-sit lib"><span className="tnv-dotc" />Aguardando conferência</span></td>
+                      <td><span className="tnv-sit lib"><span className="tnv-dotc" />{c.ja_saiu ? `Parcial: ${c.ja_saiu} já enviadas` : "Aguardando conferência"}</span></td>
                       <td>
                         <div className="tnv-acts">
                           <span className="tnv-slot" />
+                          {admin && !!c.bipadas_a_sair && !!c.faltam_bipar && <button className="tnv-ab sec" onClick={() => despachar(c)}>Despachar {c.bipadas_a_sair} parcial</button>}
                           {podeExpedir && <button className="tnv-ab pri" onClick={() => setConf(c)}><Ic d={D.play} s={13} />Conferir e expedir</button>}
                         </div>
                       </td>
                     </tr>
                   );
                 })}
+                {parciais.map((p) => (
+                  <tr key={"parc-" + p.pedido_id}>
+                    <td><span className="tnv-cnum tnv-num">{p.codigo_pai || p.numero_erp}</span></td>
+                    <td><span className="tnv-cli">{p.cliente_nome}</span></td>
+                    <td className="r"><span className="tnv-num">{p.prontas} de {p.total}</span></td>
+                    <td><span className="tnv-dt tnv-num">{p.data_entrega ? brLong(p.data_entrega) : "—"}</span></td>
+                    <td><span className="tnv-sit wait">Resto em produção</span></td>
+                    <td><div className="tnv-acts"><span className="tnv-slot" /><button className="tnv-ab sec" onClick={() => abrirParcial(p)}>Envio parcial</button></div></td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

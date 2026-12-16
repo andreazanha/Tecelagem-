@@ -4,6 +4,7 @@ import { exigirAlgumaFuncao } from "../permissoes";
 import { usuarioLogado } from "../sessao";
 import { garantirCodigos } from "./pedidos";
 import { reposicoesAbertas } from "../reposicao-defeito";
+import * as parcial from "../entrega-parcial";
 
 export const expedicao = new Hono<{ Bindings: Env }>();
 
@@ -67,9 +68,32 @@ expedicao.get("/", async (c) => {
    LIMIT CASE WHEN ? = 1 THEN 1000 ELSE -1 END`
   )
     .bind(fase, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0, historico ? 1 : 0)
-    .all();
-  return c.json(results);
+    .all<Record<string, unknown>>();
+  // Entrega parcial: quantas já saíram de cada pedido; no Fiscal/Transporte cada entrega é um cartão próprio.
+  const saiu = new Map(((await c.env.DB.prepare("SELECT pedido_id, COUNT(*) AS n FROM entrega_parcial_peca GROUP BY pedido_id").all<{ pedido_id: string; n: number }>()).results || []).map((x) => [x.pedido_id, x.n]));
+  const inteiros = (results || []).map((r) => ({ ...r, ja_saiu: saiu.get(String(r.pedido_id)) || 0 }));
+  if (fase === "expedicao") {
+    const { results: bip } = await c.env.DB.prepare("SELECT pedido_id, SUM(CASE WHEN bipado_em IS NOT NULL THEN 1 ELSE 0 END) AS b, SUM(CASE WHEN bipado_em IS NULL THEN 1 ELSE 0 END) AS f FROM peca_codigo WHERE nivel='peca' AND pedido_id IN (SELECT pedido_id FROM expedicao WHERE fase='expedicao') GROUP BY pedido_id").all<{ pedido_id: string; b: number; f: number }>();
+    const m = new Map((bip || []).map((x) => [x.pedido_id, x]));
+    return c.json(inteiros.map((r) => { const x = m.get(String((r as Record<string, unknown>).pedido_id)); return { ...r, bipadas_a_sair: Math.max(0, (x?.b || 0) - r.ja_saiu), faltam_bipar: x?.f || 0 }; }));
+  }
+  return c.json([...inteiros, ...(await parcial.cartoes(c.env, fase, historico))]);
 });
+
+// ── ENTREGA PARCIAL (só administrador abre, despacha e cancela) ──────────────
+async function soAdmin(c: Parameters<typeof usuarioLogado>[1], fn: (u: parcial.Quem) => Promise<unknown>) {
+  const u = await usuarioLogado(c.env, c);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode fazer envio parcial." }, 403);
+  try { return c.json({ ok: true, ...((await fn(u)) as object) }); }
+  catch (e) { if (e instanceof parcial.ErroParcial) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; }
+}
+expedicao.get("/parcial/candidatos", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  return c.json(u?.admin ? await parcial.candidatos(c.env) : []);
+});
+expedicao.post("/parcial/:id/abrir", (c) => soAdmin(c, async (u) => { await parcial.abrir(c.env, c.req.param("id"), u); return {}; }));
+expedicao.post("/parcial/:id/despachar", (c) => soAdmin(c, async (u) => parcial.despachar(c.env, c.req.param("id"), u)));
+expedicao.post("/parcial/:id/cancelar", (c) => soAdmin(c, async (u) => { await parcial.cancelar(c.env, c.req.param("id"), u); return {}; }));
 
 // ── TEXTO PADRÃO PARA A TRANSPORTADORA (um só, global) ────────────────────────
 // O Fiscal copia esse texto (já com as medidas do pedido) pra mandar na transportadora.
@@ -102,7 +126,7 @@ expedicao.post("/:pedido_id", async (c) => {
     soTransporte = true;
     const u = await usuarioLogado(c.env, c);
     const acesso = u ? await c.env.DB.prepare("SELECT paginas FROM usuarios WHERE id=?").bind(u.id).first<{ paginas: string | null }>() : null;
-    const noTransporte = await c.env.DB.prepare("SELECT 1 AS x FROM expedicao WHERE pedido_id=? AND fase='transporte'").bind(pedido_id).first();
+    const noTransporte = await c.env.DB.prepare("SELECT 1 AS x FROM expedicao WHERE pedido_id=?1 AND fase='transporte' UNION SELECT 1 FROM entrega_parcial WHERE id=?1 AND fase='transporte'").bind(pedido_id).first();
     if (!noTransporte || !String(acesso?.paginas || "").includes('"transporte"')) return g.erro;
   }
   const b = await c.req
@@ -119,6 +143,12 @@ expedicao.post("/:pedido_id", async (c) => {
   // quem entrou só pela tela Transporte não devolve para a Expedição nem mexe em nota, frete ou volumes
   if (soTransporte && (b.nf_numero !== undefined || b.frete !== undefined || b.volumes !== undefined || (b.fase && b.fase !== "transporte" && b.fase !== "entregue")))
     return c.json({ error: "sem_permissao", msg: "Pela tela Transporte só dá para mudar a situação, a transportadora e marcar como entregue." }, 403);
+
+  if (parcial.ehEntrega(pedido_id)) {
+    const u = await usuarioLogado(c.env, c);
+    try { await parcial.atualizar(c.env, pedido_id, b, u || {}); return c.json({ ok: true }); }
+    catch (e) { if (e instanceof parcial.ErroParcial) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; }
+  }
 
   const atual = await c.env.DB.prepare("SELECT fase, status, transportadora FROM expedicao WHERE pedido_id = ?")
     .bind(pedido_id)
@@ -249,7 +279,8 @@ expedicao.get("/todos", async (c) => {
     // Fase atual: se há expedição, ela manda; senão, a fase mais avançada na produção.
     const exp = expDe.get(p.pedido_id);
     let faseAtual: string;
-    if (exp) faseAtual = exp.fase;
+    const atras = (setoresProd.get(p.pedido_id) || []).some((s) => idxFase(s) < idxFase("expedicao"));
+    if (exp && !(exp.fase === "expedicao" && atras)) faseAtual = exp.fase;
     else {
       const setores = setoresProd.get(p.pedido_id) || ["tecelagem"];
       faseAtual = setores.reduce((acc, s) => (idxFase(s) > idxFase(acc) ? s : acc), setores[0]);

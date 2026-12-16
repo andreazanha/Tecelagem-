@@ -168,7 +168,7 @@ export function Fiscal() {
           <div className="tnv-scroll">
             <table className="tnv-grid tnv-simple tnv-wide">
               <colgroup>
-                <col style={{ width: "140px" }} /><col /><col style={{ width: "84px" }} /><col style={{ width: "110px" }} /><col style={{ width: "90px" }} /><col style={{ width: "110px" }} /><col style={{ width: "190px" }} /><col style={{ width: "250px" }} />
+                <col style={{ width: "140px" }} /><col /><col style={{ width: "84px" }} /><col style={{ width: "110px" }} /><col style={{ width: "90px" }} /><col style={{ width: "110px" }} /><col style={{ width: "190px" }} /><col style={{ width: lista.some((c) => c.entrega_parcial) ? "360px" : "250px" }} />
               </colgroup>
               <thead>
                 <tr>
@@ -200,6 +200,7 @@ export function Fiscal() {
                       <td className="r"><span className="tnv-num">{vols.length || "—"}</span></td>
                       <td className="r"><span className="tnv-num">{kg(peso)}</span></td>
                       <td>
+                        {avisoParcial(c) && <div><span className="tnv-sit wait" title={avisoParcial(c)!.longo}><b>{avisoParcial(c)!.curto}</b></span></div>}
                         {!vols.length
                           ? <span className="tnv-sit wait"><Ic d={D.clock} s={12} />Aguardando medidas</span>
                           : c.nf_numero ? <span className="tnv-sit prod"><Ic d={D.check} s={12} />NF {c.nf_numero}</span>
@@ -207,6 +208,7 @@ export function Fiscal() {
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="tnv-acts">
+                          {!!c.entrega_parcial && !c.nf_numero && !!getUser()?.admin && <button className="tnv-ab sec" onClick={async () => { if (!(await dialog.confirmar({ titulo: "Cancelar esta entrega parcial?", texto: `As peças de ${opCodigo(c)} voltam para a Expedição.`, okLabel: "Cancelar entrega", perigo: true }))) return; try { await api.parcialAcao(c.pedido_id, "cancelar"); window.location.reload(); } catch (e) { dialog.erro("Entrega parcial", (e as Error).message); } }}>Cancelar entrega</button>}
                           {podeFrete && <button className="tnv-ab sec" onClick={() => setMedidas(c)}>Ajustar medidas</button>}
                           {podeNF && <button className="tnv-ab pri" onClick={() => setNfModal(c)}>NF emitida</button>}
                         </div>
@@ -244,6 +246,13 @@ export function Fiscal() {
       {editTexto && <EditarTextoModal valor={textoPadrao} onFechar={() => setEditTexto(false)} onSalvar={async (t) => { try { await api.salvarTextoTransportadora(t); setTextoPadrao(t); } catch { dialog.erro("Não foi possível salvar o texto."); } setEditTexto(false); }} />}
     </div>
   );
+}
+
+// Aviso de envio parcial: a nota é só das peças que estão indo (ou, no fim, só do restante).
+function avisoParcial(c: CardExpedicao): { curto: string; longo: string } | null {
+  if (c.entrega_parcial) return { curto: `PARCIAL: ${c.pecas} de ${c.total_pedido} peças`, longo: `Envio PARCIAL: estão indo ${c.pecas} de ${c.total_pedido} peças deste pedido. Faça a nota só do que está indo; o restante segue depois.` };
+  if (c.ja_saiu) return { curto: `RESTANTE: ${c.ja_saiu} já foram`, longo: `Este pedido já teve envio parcial: ${c.ja_saiu} peças foram antes. Faça a nota só do restante.` };
+  return null;
 }
 
 /* ── JANELA INTERNA do pedido: ~85% da tela, arrastável, redimensionável, rodapé fixo ───── */
@@ -300,6 +309,7 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
         </div>
         {!min && (<>
           <div className="tnv-win-b fx-b">
+            {avisoParcial(card) && <div className="ds-alerta" style={{ gridColumn: "1 / -1" }}><b>{avisoParcial(card)!.longo}</b></div>}
             {/* dados do pedido e do cliente: uma seção compacta, na horizontal */}
             <div className="fx-resumo">
               <C l="Cliente" span={2}><span title={d.razao}>{d.razao || ni}</span></C>
@@ -339,7 +349,7 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
             {texto && <BlocoTransportadora texto={texto} />}
           </div>
           <div className="tnv-win-f">
-            {souMaster() && (
+            {souMaster() && !card.entrega_parcial && (
               <div className="fx-menuwrap" onMouseDown={(e) => e.stopPropagation()}>
                 <button className="tnv-b sec" onClick={() => setMenu((v) => !v)} title="Ações restritas (só master)">Mais ações</button>
                 {menu && (
