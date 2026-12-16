@@ -165,12 +165,17 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   const g = await exigirFuncaoRigida(c, "pedido.trocar_item"); if ("erro" in g) return g.erro;
   const ctx = await contexto(c.env, c.req.param("id"));
   if ("erro" in ctx) return c.json({ erro: ctx.erro }, 409);
-  const termo = semAcento(c.req.query("busca")).trim().slice(0, 80);
+  return c.json(await buscarOpcoes(c.env, ctx.loja.id, c.req.query("busca")));
+});
+
+// busca de produto (catálogo + cadastro do Syntech): usada na troca de item e na inclusão de item novo
+export async function buscarOpcoes(env: Env, lojaId: string, busca: unknown) {
+  const termo = semAcento(busca).trim().slice(0, 80);
   const palavras = termo.split(/\s+/).filter(Boolean);
   const termoC = compacto(termo);
-  if (!palavras.length || termoC.length < 2) return c.json({ itens: [], motivos: [], oculto: false });
-  const reg = await regiaoDo(c.env, ctx.loja.id);
-  const cat = await gerarCatalogoSite(c.env, true);
+  if (!palavras.length || termoC.length < 2) return { itens: [], motivos: [], oculto: false };
+  const reg = await regiaoDo(env, lojaId);
+  const cat = await gerarCatalogoSite(env, true);
   const med = new Map(cat.banco_tamanhos.map((t) => [String(t.id), String(t.medida || t.nome || "")]));
   const corNome = new Map(cat.banco_cores.map((x) => [String(x.id), String(x.nome)]));
   const ach: { pts: number; o: Record<string, unknown> }[] = [];
@@ -191,7 +196,7 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
         if (vistos.has(codn)) continue; vistos.add(codn);
         const ls = todas.filter((l) => String(l.cod) === cod);
         const limitado = ehRefReservavel(cod) || !!p._kit;
-        const sd = limitado ? await saldosDe(c.env, cod, ctx.loja.id) : null;
+        const sd = limitado ? await saldosDe(env, cod, lojaId) : null;
         ach.push({ pts: pontos(codn, nome), o: {
           cod, nome: String(p.nome || ""), grupo: String(gr.titulo || ""), kit: !!p._kit, limitado, tipo: /^ED/i.test(cod) ? "Edição limitada" : limitado ? "Estoque" : "Sob encomenda",
           saldo: sd ? sd.total : null, saldos: sd ? sd.linhas : [],
@@ -203,10 +208,10 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   }
   // KT/ED que o catálogo não montou (ex.: ainda sem foto/agrupamento) mas existem no espelho do Syntech: oferece direto do espelho, com saldo
   const motivos: string[] = [];
-  const espelho = ((await c.env.DB.prepare("SELECT ref, nome, inativo, cores, tamanhos, atualizado_em FROM erp_produtos WHERE upper(ref) GLOB 'ED[0-9]*' OR upper(ref) GLOB 'KT[0-9]*' OR upper(ref) GLOB 'PE[0-9]*'").all<{ ref: string; nome: string | null; inativo: number | null; cores: string | null; tamanhos: string | null; atualizado_em: string | null }>().catch(() => ({ results: [] }))).results) || [];
-  const cfgE = async (k: string) => (await c.env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
+  const espelho = ((await env.DB.prepare("SELECT ref, nome, inativo, cores, tamanhos, atualizado_em FROM erp_produtos WHERE upper(ref) GLOB 'ED[0-9]*' OR upper(ref) GLOB 'KT[0-9]*' OR upper(ref) GLOB 'PE[0-9]*'").all<{ ref: string; nome: string | null; inativo: number | null; cores: string | null; tamanhos: string | null; atualizado_em: string | null }>().catch(() => ({ results: [] }))).results) || [];
+  const cfgE = async (k: string) => (await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "";
   const markupN = Number(await cfgE("catalogo_markup_norte_pct")) || 10, varejo = (await cfgE("catalogo_preco")) === "varejo";
-  const cad = await carregarCores(c.env); // regra única de cor (src/cores-kit)
+  const cad = await carregarCores(env); // regra única de cor (src/cores-kit)
   for (const r of espelho) {
     r.cores = JSON.stringify(cad.de(r.ref));
     const codn = semAcento(r.ref);
@@ -215,7 +220,7 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
     const rotulo = `${r.ref} · ${String(r.nome || "").trim()}`;
     if (Number(r.inativo)) { motivos.push(`Existe no Syntech (${rotulo}) mas está inativo.`); continue; }
     if (/\s/.test(r.ref)) { motivos.push(`Existe no Syntech (${rotulo}) mas o código tem espaço e não é aceito.`); continue; }
-    const sd = await saldosDe(c.env, r.ref, ctx.loja.id);
+    const sd = await saldosDe(env, r.ref, lojaId);
     if (sd.total <= 0) { motivos.push(`Existe no Syntech (${rotulo}) mas está sem saldo em estoque (ou o estoque ainda não chegou do Syntech).`); continue; }
     const m = espelhoOpcoes(r.cores, r.tamanhos, varejo, reg === "norte" ? 1 + markupN / 100 : 1);
     if (!m.tamanhos.length || !m.cores.length) { motivos.push(`Existe no Syntech (${rotulo}) com saldo, mas sem cor ou tamanho cadastrado.`); continue; }
@@ -243,17 +248,17 @@ trocarItem.get("/:id/trocar-item/opcoes", async (c) => {
   ach.sort((x, y) => y.pts - x.pts || String(x.o.cod).localeCompare(String(y.o.cod)));
   const itens = ach.slice(0, 40).map((x) => x.o);
   if (!itens.length && !motivos.length) {
-    const ult = ((await c.env.DB.prepare("SELECT MAX(atualizado_em) AS u FROM erp_produtos").first<{ u: string | null }>().catch(() => null))?.u) || "";
+    const ult = ((await env.DB.prepare("SELECT MAX(atualizado_em) AS u FROM erp_produtos").first<{ u: string | null }>().catch(() => null))?.u) || "";
     motivos.push("Não encontrado no catálogo nem no cadastro do Syntech. Se for um produto novo, ele ainda não chegou do Syntech (a ponte traz os cadastros a cada poucos minutos)" + (ult ? "; última atualização do cadastro: " + ult.slice(0, 16).replace("T", " ") + " (UTC)" : "") + ".");
   }
-  return c.json({ itens, motivos: itens.length ? [] : motivos, oculto: false });
-});
+  return { itens, motivos: itens.length ? [] : motivos, oculto: false };
+}
 
 // ── troca ──
 type Corpo = { item_id?: string; esperado?: { ref?: string; cor?: string; qtd?: number }; cod?: string; tamanho_id?: string; cor_id?: string; qtd?: number; motivo?: string; chave?: string; verificar?: boolean };
 type Novo = { ref: string; produto: string; cor: string; tamanho: string; erp_tamanho: string; cod_cor: number; qtd: number; valor_unit: number; kit: number };
 
-async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: string | null, kits: Awaited<ReturnType<typeof consumoDosKits>>): Promise<{ erro: string } | { n: Novo }> {
+export async function resolverNovo(env: Env, b: Corpo, lojaId: string, clienteId: string | null, kits: Awaited<ReturnType<typeof consumoDosKits>>): Promise<{ erro: string } | { n: Novo }> {
   const cod = String(b.cod || "").trim(), qtd = Math.trunc(Number(b.qtd) || 0);
   if (!cod || !b.tamanho_id || !b.cor_id) return { erro: "Escolha o produto, o tamanho e a cor do item novo." };
   if (qtd < 1 || qtd > 999) return { erro: "Informe a quantidade (de 1 a 999)." };
