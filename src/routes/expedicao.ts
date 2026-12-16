@@ -80,24 +80,31 @@ expedicao.get("/", async (c) => {
   return c.json([...inteiros, ...(await parcial.cartoes(c.env, fase, historico))]);
 });
 
-// ── ENTREGA PARCIAL (só administrador abre, despacha e cancela) ──────────────
+// ── ENTREGA PARCIAL ──────────────
+// Abrir e despachar: quem pode mover na Expedição (função expedicao.fase). Cancelar: só administrador.
+async function quemExpede(c: Parameters<typeof usuarioLogado>[1], fn: (u: parcial.Quem) => Promise<unknown>) {
+  const g = await exigirAlgumaFuncao(c, ["expedicao.fase"]); if ("erro" in g) return g.erro;
+  try { return c.json({ ok: true, ...((await fn(g.u)) as object) }); }
+  catch (e) { if (e instanceof parcial.ErroParcial) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; }
+}
 async function soAdmin(c: Parameters<typeof usuarioLogado>[1], fn: (u: parcial.Quem) => Promise<unknown>) {
   const u = await usuarioLogado(c.env, c);
-  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode fazer envio parcial." }, 403);
+  if (!u?.admin) return c.json({ error: "so_admin", msg: "Só o administrador pode cancelar uma entrega parcial." }, 403);
   try { return c.json({ ok: true, ...((await fn(u)) as object) }); }
   catch (e) { if (e instanceof parcial.ErroParcial) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; }
 }
 expedicao.get("/parcial/candidatos", async (c) => {
-  const u = await usuarioLogado(c.env, c);
-  return c.json(u?.admin ? await parcial.candidatos(c.env) : []);
+  const g = await exigirAlgumaFuncao(c, ["expedicao.fase"]);
+  return c.json("erro" in g ? [] : await parcial.candidatos(c.env));
 });
 expedicao.get("/parcial/situacao/:id", async (c) => {
   const u = await usuarioLogado(c.env, c);
   if (!u) return c.json({ error: "sem_login", msg: "Entre no sistema." }, 401);
-  return c.json({ ...(await parcial.situacao(c.env, c.req.param("id"))), admin: !!u.admin });
+  const pode = !("erro" in (await exigirAlgumaFuncao(c, ["expedicao.fase"])));
+  return c.json({ ...(await parcial.situacao(c.env, c.req.param("id"))), pode });
 });
-expedicao.post("/parcial/:id/abrir", (c) => soAdmin(c, async (u) => { await parcial.abrir(c.env, c.req.param("id"), u); return {}; }));
-expedicao.post("/parcial/:id/despachar", (c) => soAdmin(c, async (u) => parcial.despachar(c.env, c.req.param("id"), u)));
+expedicao.post("/parcial/:id/abrir", (c) => quemExpede(c, async (u) => { await parcial.abrir(c.env, c.req.param("id"), u); return {}; }));
+expedicao.post("/parcial/:id/despachar", (c) => quemExpede(c, async (u) => parcial.despachar(c.env, c.req.param("id"), u)));
 expedicao.post("/parcial/:id/cancelar", (c) => soAdmin(c, async (u) => { await parcial.cancelar(c.env, c.req.param("id"), u); return {}; }));
 
 // ── TEXTO PADRÃO PARA A TRANSPORTADORA (um só, global) ────────────────────────
