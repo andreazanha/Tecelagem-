@@ -1,3 +1,4 @@
+import { kitPecasDosItens } from "../kit-pecas-pedido";
 // LOJA B2B — captura do pedido do cliente (Fase 4).
 // A loja (/api/integracao/loja) monta o carrinho e, no "Finalizar pedido", chama
 // POST /api/loja/pedido com o CNPJ + itens. Aqui a gente:
@@ -1126,6 +1127,7 @@ loja.get("/rep-pedido-detalhe", async (c) => {
     numero: ped.erp_numero ? String(ped.erp_numero) : String(ped.id).slice(0, 8).toUpperCase(),
     data: ped.created_at || ped.data_pedido || "", forma: ped.forma,
     pecas, total, editavel: ped.sync === "rascunho", aprovado: foiAprovado, itens, devolvido,
+    kit_pecas: await kitPecasDosItens(c.env, itens.map((i) => i.ref)),
   });
 });
 
@@ -1910,7 +1912,7 @@ loja.get("/meus-pedidos", async (c) => {
       itens: its,
     };
   });
-  return c.json({ pedidos });
+  return c.json({ pedidos, kit_pecas: await kitPecasDosItens(c.env, itens.map((i) => i.ref)) });
 });
 
 // CLIENTE/REPRESENTANTE cancela o PRÓPRIO pedido — enquanto a Big AINDA NÃO aprovou (produção).

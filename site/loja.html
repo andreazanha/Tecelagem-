@@ -1926,6 +1926,8 @@ function aplicar(texto) {
   }
   // regra única de identificação: código pai de kit é só controle interno, nunca aparece
   var KITP = D.kit_pecas||{};
+  // peças dos kits de um pedido (o catálogo só traz os que estão à venda agora)
+  function juntarKitPecas(d){ for(var k in ((d&&d.kit_pecas)||{})) KITP[k]=d.kit_pecas[k]; }
   // Código individual das peças de um kit ("KT1088-P · KT1088-A ×2"); "" quando não é kit com composição.
   function pecasTxt(c){ var l=KITP[String(c==null?"":c).trim().toUpperCase()]; return l ? l.map(function(p){ return p.c+(p.q>1?" ×"+p.q:""); }).join(" · ") : ""; }
   // O que mostrar como código: o do produto; no kit, os das peças (o código pai nunca aparece).
@@ -2394,7 +2396,7 @@ function aplicar(texto) {
     var cnpj=cnpjSalvo(); MEUS_CNPJ=cnpj;
     if(!cnpj){ pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Entre com o CNPJ da sua loja para ver seus pedidos.</div></div>'; abrirEntrada(); return; }
     pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Carregando seus pedidos…</div></div>';
-    fetch("/api/loja/meus-pedidos").then(function(r){return r.json();}).then(function(d){ renderMeus(d.pedidos||[]); })  /* CNPJ vem da sessão, não da URL */
+    fetch("/api/loja/meus-pedidos").then(function(r){return r.json();}).then(function(d){ juntarKitPecas(d); renderMeus(d.pedidos||[]); })  /* CNPJ vem da sessão, não da URL */
       .catch(function(){ pane.innerHTML=cabMeus()+'<div class="itens"><div class="cvazio">Não consegui carregar agora. Tente de novo.</div></div>'; });
   }
   function fmtDataHora(s){
@@ -4060,7 +4062,7 @@ function aplicar(texto) {
     sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Carregando…</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>';
     fetch("/api/loja/rep-pedido-detalhe?id="+encodeURIComponent(id))  /* rep vem da sessão */
       .then(function(r){ return r.json(); })
-      .then(function(d){ if(!d||!d.ok){ sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Não consegui carregar os itens.</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'; return; } sheet.innerHTML=__repPedSheetHtml(d,id); })
+      .then(function(d){ if(!d||!d.ok){ sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Não consegui carregar os itens.</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'; return; } juntarKitPecas(d); sheet.innerHTML=__repPedSheetHtml(d,id); })
       .catch(function(){ sheet.innerHTML='<div class="rd-h"><h1>Detalhes do pedido</h1><span class="rd-meta">Sem conexão. Tente de novo.</span>'+rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'; });
   };
   function __repPedSheetHtml(d,id){
@@ -4078,7 +4080,7 @@ function aplicar(texto) {
     // vê mais Aprovar/Cancelar — cancelar aqui não cancelaria no Syntech. Fica só o Baixar PDF.
     // (Quem aprova é a Big, no Syntech. O envio do rep é o botão "✅ Enviar à Big" acima.)
     return __pedSheetRepHTML({
-      numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge, expira:(expTxt?('reserva expira em '+expTxt):''),
+      numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge, expira:(expTxt?(expTxt==='reserva expirada'?expTxt:'reserva '+expTxt):''),
       cliente:d.cliente||'', cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data), aviso:d.devolvido?('Devolvido pela Big Tricot para ajuste: '+d.devolvido+' — toque em Reabrir, ajuste e envie de novo.'):'',
       itens:d.itens||[], total:d.total, botoes:botoes
     });
