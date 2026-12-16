@@ -34,6 +34,17 @@ export async function abrir(env: Env, pedido_id: string, u: Quem) {
   await registrar(env, pedido_id, "expedicao", `Envio parcial aberto na Expedição: ${c!.prontas} de ${c!.total} peças prontas na Revisão`, u.nome || null);
 }
 
+/** Como está o pedido para o envio parcial (a Revisão usa para avisar ou perguntar). */
+export async function situacao(env: Env, pedido_id: string) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=?1 AND setor IN ('revisao','expedicao')) AS prontas,
+            (SELECT COALESCE(SUM(pecas),0) FROM producao_pecas WHERE pedido_id=?1) AS total,
+            (SELECT COUNT(*) FROM entrega_parcial_peca WHERE pedido_id=?1) AS saiu,
+            (SELECT COUNT(*) FROM expedicao WHERE pedido_id=?1) AS aberto`
+  ).bind(pedido_id).first<{ prontas: number; total: number; saiu: number; aberto: number }>();
+  return { prontas: Number(r?.prontas || 0), total: Number(r?.total || 0), saiu: Number(r?.saiu || 0), aberto: !!r?.aberto };
+}
+
 const SOLTAS = "pc.nivel='peca' AND pc.bipado_em IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entrega_parcial_peca x WHERE x.codigo=pc.codigo)";
 
 /** Cria a entrega com TODAS as peças bipadas que ainda não saíram. Exige que reste peça (senão é o envio normal). */

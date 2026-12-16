@@ -91,6 +91,11 @@ expedicao.get("/parcial/candidatos", async (c) => {
   const u = await usuarioLogado(c.env, c);
   return c.json(u?.admin ? await parcial.candidatos(c.env) : []);
 });
+expedicao.get("/parcial/situacao/:id", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "sem_login", msg: "Entre no sistema." }, 401);
+  return c.json({ ...(await parcial.situacao(c.env, c.req.param("id"))), admin: !!u.admin });
+});
 expedicao.post("/parcial/:id/abrir", (c) => soAdmin(c, async (u) => { await parcial.abrir(c.env, c.req.param("id"), u); return {}; }));
 expedicao.post("/parcial/:id/despachar", (c) => soAdmin(c, async (u) => parcial.despachar(c.env, c.req.param("id"), u)));
 expedicao.post("/parcial/:id/cancelar", (c) => soAdmin(c, async (u) => { await parcial.cancelar(c.env, c.req.param("id"), u); return {}; }));

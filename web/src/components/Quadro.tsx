@@ -280,6 +280,21 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfg.setor]);
 
+  // Revisão tentou enviar um pedido que ainda não está completo: avisa que já foi parcial, ou pergunta se quer mandar.
+  async function avisarParcial(card: CardProducao): Promise<boolean> {
+    const p = await api.parcialSituacao(card.pedido_id).catch(() => null);
+    if (!p || !p.total) return false;
+    const falta = p.total - p.prontas;
+    if (p.saiu) dialog.alerta(`Este pedido foi PARCIAL para a Expedição: ${p.saiu} de ${p.total} peças já saíram. O restante segue quando chegar à Revisão.`);
+    else if (p.aberto) dialog.alerta(`Este pedido já está na Expedição para envio parcial (${p.prontas} de ${p.total} peças prontas). Confira e despache por lá; não precisa enviar por aqui.`);
+    else if (!p.admin) dialog.alerta(`Faltam ${falta} peças deste pedido chegarem à Revisão. Para mandar as ${p.prontas} prontas agora, peça ao administrador (Expedição → Envio parcial).`);
+    else if (await dialog.confirmar({ titulo: "Mandar parcial para a Expedição?", texto: `Faltam ${falta} peças. Quer mandar as ${p.prontas} prontas agora, como envio parcial? Elas serão conferidas na Expedição e o restante segue depois.`, okLabel: "Mandar parcial", cancelLabel: "Esperar o restante" })) {
+      try { await api.parcialAcao(card.pedido_id, "abrir"); dialog.alerta("Pedido aberto na Expedição. Lá, use Conferir e expedir para bipar e depois Despachar parcial."); }
+      catch (e) { dialog.alerta((e as Error).message); }
+    }
+    return true;
+  }
+
   // Aplica a MESMA mudança a 1+ cards (pedido misto agrupado = várias partes).
   async function mudarGrupo(cards: CardProducao[], body: { status: string; setor?: string; maquina?: string; operador?: string; agente?: string }) {
     const antes = cards.map((c) => ({ pedido_id: c.pedido_id, parte: c.parte, status: c.status, setor: c.setor, operador: c.operador ?? "" }));
@@ -299,6 +314,11 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
       const falta = rs.map((r) => (r as { aguardando?: string } | undefined)?.aguardando).find(Boolean);
       // Partes que já esperavam revisadas e seguiram junto (o "desfazer" devolve também).
       const juntas = rs.flatMap((r, i) => ((r as { juntou?: string[] } | undefined)?.juntou || []).map((parte) => ({ pedido_id: cards[i].pedido_id, parte })));
+      // o restante de um pedido que já foi parcial: avisa quem está enviando
+      if (cfg.setor === "revisao" && body.setor === "expedicao" && !falta) {
+        const p = await api.parcialSituacao(cards[0].pedido_id).catch(() => null);
+        if (p?.saiu) dialog.alerta(`Este pedido teve envio parcial: ${p.saiu} peças já saíram. O que você enviou agora é o restante e está na Expedição.`);
+      }
       if (falta && !juntas.length) dialog.alerta(`Revisão registrada. O pedido segue para a Expedição quando estiver completo. Falta revisar: ${falta}.`);
       historico.registrar({
         label: opCodigo(cards[0]) + (cards.length > 1 ? ` +${cards.length - 1}` : ""),
@@ -311,6 +331,7 @@ export function Quadro({ cfg }: { cfg: QuadroCfg }) {
     } catch (e) {
       // Mostra a mensagem do backend (ex.: trava da revisão "falta revisar Parte 2").
       const m = (e as Error)?.message || "";
+      if (cfg.setor === "revisao" && /esperando o restante do pedido/.test(m) && await avisarParcial(cards[0])) return;
       dialog.alerta(m && m.length < 240 ? m : "Não foi possível atualizar o card. Tente novamente.");
     } finally {
       setAberto(null);
