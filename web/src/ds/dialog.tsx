@@ -12,7 +12,7 @@ type Req = {
   okLabel: string; cancelLabel: string; perigo: boolean;
   resolve: (v: boolean) => void;
   opcoes?: { valor: string; label: string }[];
-  campo?: boolean; valor?: string; resolveTexto?: (v: string | null) => void;
+  campo?: boolean; senha?: boolean; valor?: string; resolveTexto?: (v: string | null) => void;
 };
 
 let fila: Req[] = [];
@@ -59,6 +59,11 @@ export const dialog = {
   /** Substitui o prompt() nativo (assíncrono): devolve o texto ou null se cancelar. */
   perguntar: (msg: unknown, padrao?: unknown): Promise<string | null> => new Promise<string | null>((resolveTexto) => {
     fila = [...fila, { id: seq++, kind: "perguntar", titulo: norm(msg) || "Digite", okLabel: "OK", cancelLabel: "Cancelar", perigo: false, resolve: () => {}, campo: true, valor: padrao == null ? "" : String(padrao), resolveTexto }];
+    emit();
+  }),
+  /** Como perguntar, mas escondendo o que é digitado (senha). */
+  perguntarSenha: (msg: unknown): Promise<string | null> => new Promise<string | null>((resolveTexto) => {
+    fila = [...fila, { id: seq++, kind: "perguntar", titulo: norm(msg) || "Senha", okLabel: "OK", cancelLabel: "Cancelar", perigo: false, resolve: () => {}, campo: true, senha: true, valor: "", resolveTexto }];
     emit();
   }),
   confirmar: (op: Op) => push("confirmar", op),
@@ -109,7 +114,7 @@ export function DialogHost() {
     <div className="ds-dlg-bg ds-dlg-top" onMouseDown={(e) => { if (e.target === e.currentTarget) resolver(req.id, ehConfirm ? false : true); }}>
       <div className="ds-dlg" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-dh"><Icone kind={req.kind} perigo={req.perigo} /><span className="ds-dt">{req.titulo}</span></div>
-        {req.opcoes ? <div className="ds-db"><div style={{ marginBottom: 8, whiteSpace: "pre-wrap" }}>{req.texto}</div><div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{req.opcoes.map((o) => <button key={o.valor} className="ds-btn ds-sm ds-sec" style={{ justifyContent: "flex-start", textAlign: "left" }} onClick={() => resolver(req.id, true, o.valor)}>{o.label}</button>)}</div></div> : req.campo ? <div className="ds-db"><input className="ds-in" autoFocus defaultValue={req.valor || ""} style={{ width: "100%" }} onChange={(e) => { req.valor = e.target.value; }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); resolver(req.id, true, req.valor ?? ""); } }} /></div> : req.texto ? <div className="ds-db" style={{ whiteSpace: "pre-wrap" }}>{req.texto}</div> : <div style={{ height: 6 }} />}
+        {req.opcoes ? <div className="ds-db"><div style={{ marginBottom: 8, whiteSpace: "pre-wrap" }}>{req.texto}</div><div style={{ display: "flex", flexDirection: "column", gap: 6 }}>{req.opcoes.map((o) => <button key={o.valor} className="ds-btn ds-sm ds-sec" style={{ justifyContent: "flex-start", textAlign: "left" }} onClick={() => resolver(req.id, true, o.valor)}>{o.label}</button>)}</div></div> : req.campo ? <div className="ds-db"><input className="ds-in" type={req.senha ? "password" : "text"} autoComplete={req.senha ? "new-password" : "off"} autoFocus defaultValue={req.valor || ""} style={{ width: "100%" }} onChange={(e) => { req.valor = e.target.value; }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); resolver(req.id, true, req.valor ?? ""); } }} /></div> : req.texto ? <div className="ds-db" style={{ whiteSpace: "pre-wrap" }}>{req.texto}</div> : <div style={{ height: 6 }} />}
         <div className="ds-df">
           {ehConfirm && <button className="ds-btn ds-sm ds-sec" onClick={() => resolver(req.id, false)}>{req.cancelLabel}</button>}
           {!req.opcoes && <button className={"ds-btn ds-sm " + (okPerigo ? "ds-danger" : "ds-pri")} autoFocus={!req.campo} onClick={() => resolver(req.id, true, req.valor ?? "")}>{req.okLabel}</button>}

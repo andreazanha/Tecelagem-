@@ -404,3 +404,5 @@ Já no ar recentemente:
 - Vindo da janela do pedido (`?pedido=`), abre direto na escolha do tipo.
 - **Um ajuste para cada tipo:** código de barras e costura guardam tamanho, colunas e letra separados; a janela "Configurar etiquetas" saiu (os campos estão no painel de cada tipo).
 - **Composição:** painel "Etiquetas salvas" (modelos e marcas) visível para quem imprime; etiqueta de um cliente só sai no pedido dele; criar/editar continua só para administrador.
+
+- **Etiqueta de código de barras e de costura sai UMA vez só** (tabela `etiqueta_impressa`, `src/etiqueta-impressa.ts`): acrescentou peça, sai só a nova; repetir pede a senha de um administrador (master) e fica no Histórico.

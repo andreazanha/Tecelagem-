@@ -4,6 +4,7 @@ import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "
 import { api, type Pedido } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
+import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
 import { classe, codigoVisivel, nomeDaPeca, tipoDaPeca } from "../../../src/identificacao";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
@@ -19,7 +20,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string };
+type Etq = { uid?: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string };
 
 // Ajustes do rolo, guardados neste computador, um para cada tipo de etiqueta.
 type TipoRolo = "expedicao" | "costura";
@@ -240,6 +241,7 @@ export function ImpressaoEtiquetas() {
   const [tipoEtq, setTipoEtq] = useState<"expedicao" | "costura" | "composicao">(() => { try { const t = localStorage.getItem("etq-tipo"); return t === "costura" || t === "composicao" ? t : "expedicao"; } catch { return "expedicao"; } });
   const [termicas, setTermicas] = useState<Record<TipoRolo, Rolo>>(() => ({ expedicao: carregarRolo("expedicao"), costura: carregarRolo("costura") }));
   const tipoRolo: TipoRolo = tipoEtq === "costura" ? "costura" : "expedicao";
+  const tipoImp = tipoEtq === "costura" ? "costura" as const : "barras" as const;
   const termica = termicas[tipoRolo];
   const setTermica = (f: (t: Rolo) => Rolo) => setTermicas((ts) => ({ ...ts, [tipoRolo]: f(ts[tipoRolo]) }));
   // ── Etiqueta de COMPOSIÇÃO (costurar na peça) ──
@@ -326,13 +328,25 @@ export function ImpressaoEtiquetas() {
 
   // Códigos ÚNICOS das peças (C1010-013…) de cada pedido: a etiqueta de Expedição passa a levar o código da PEÇA, não o do produto.
   const [codigosPeca, setCodigosPeca] = useState<Record<string, UnidadeCodigo[]>>({});
+  // o que já foi impresso (barras e costura)
+  const [impressas, setImpressas] = useState<Set<string>>(new Set());
+  const [impressasOk, setImpressasOk] = useState(false);
+  const [versaoImpressas, setVersaoImpressas] = useState(0);
+  const [reimprimir, setReimprimir] = useState(false);
+  useEffect(() => {
+    const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
+    let vivo = true;
+    setImpressasOk(false);
+    (ids.length ? api.etiquetasImpressas(ids) : Promise.resolve([])).then((l) => { if (vivo) { setImpressas(new Set(l.map((x) => x.tipo + ":" + x.uid))); setImpressasOk(true); } }).catch(() => {});
+    return () => { vivo = false; };
+  }, [rows, versaoImpressas]);
   // Enquanto os códigos das peças não chegam, a etiqueta sairia com o código do PRODUTO (a Expedição não consegue bipar): não mostra nem imprime.
   const [falhaCodigos, setFalhaCodigos] = useState(false);
-  const esperandoCodigos = tipoEtq === "expedicao" && rows.some((r) => r.pedido_id && !String(r.pedido_id).startsWith("pdf:") && !(r.pedido_id in codigosPeca));
+  const esperandoCodigos = tipoEtq !== "composicao" && rows.some((r) => r.pedido_id && !String(r.pedido_id).startsWith("pdf:") && !(r.pedido_id in codigosPeca));
   // Com "Exigir etiqueta do estoque" ligado, peça de kit que ainda não saiu do estoque não é impressa.
   const [retemKit, setRetemKit] = useState<Record<string, boolean>>({});
   useEffect(() => {
-    if (tipoEtq !== "expedicao") { setCodigosPeca({}); return; }
+    if (tipoEtq === "composicao") { setCodigosPeca({}); return; }
     const ids = [...new Set(rows.map((r) => r.pedido_id).filter((x) => x && !String(x).startsWith("pdf:")))];
     if (!ids.length) { setCodigosPeca({}); return; }
     let vivo = true;
@@ -400,7 +414,9 @@ export function ImpressaoEtiquetas() {
 
   // Células da folha: mesmo modelo junto (já vem ordenado do backend). Os
   // pedidos entram um após o outro, sem carreira em branco entre eles.
-  const cells = useMemo<(Etq | null)[]>(() => {
+  const { cells, porLinha } = useMemo(() => {
+    const porLinha: Record<number, { ja: number; total: number }> = {};
+    const bloqueia = tipoEtq !== "composicao"; // barras e costura: uma vez só
     const compFallback = composicaoPadrao.trim() || null;
     // Composição pelo cadastro. Tolerante a acento/caixa/tamanho e ao TIPO no
     // começo: o pedido vem "ALMOFADA BALI" mas o cadastro é só "Bali".
@@ -422,16 +438,18 @@ export function ImpressaoEtiquetas() {
     for (const pid of ordemPedidos) {
       // CÓDIGO ÚNICO por peça (só etiqueta de Expedição): vem do registro de cada peça no banco, nunca da ordem da lista.
       const casador = tipoEtq === "expedicao" && !kitInteiro && codigosPeca[pid] ? casadorDeCodigos(codigosPeca[pid]) : null;
+      // identidade de cada etiqueta (código da peça), inclusive na costura, que não mostra o código
+      const dono = bloqueia && codigosPeca[pid] ? casadorDeCodigos(codigosPeca[pid]) : null;
+      let seqSem = 0;
       rows.forEach((r, i) => {
         if (r.pedido_id !== pid) return;
         if (r.kit && !incluirKits && !ehOT(r.ref)) return; // kits só quando marcado — exceto OT, que desmembra sempre
         const ln = linhas[i] ?? { qtd: Math.trunc(r.qtd), incluir: true };
-        // Peças que a linha NÃO vai imprimir: os primeiros códigos são pulados, assim quem diminui a quantidade recebe as
-        // ÚLTIMAS peças (as acrescentadas depois), sem repetir etiqueta, e as linhas seguintes não trocam de código.
-        const pular = (n: number) => { for (let k = 0; casador && !r.kit && k < n; k++) casador.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }); };
-        if (!ln.incluir) { pular(Math.trunc(r.qtd)); return; }
+        if (!ln.incluir && !bloqueia) return;
         const composicao = r.composicao || compDoCadastro(r.kit ? kitInfo(r.modelo, r.tamanho).nome : r.modelo) || compFallback;
-        let qtd = Math.max(0, Math.trunc(ln.qtd));
+        // nas etiquetas controladas monta a linha inteira e só depois escolhe as que ainda não saíram
+        let qtd = Math.max(0, Math.trunc(bloqueia ? r.qtd : ln.qtd));
+        const inicio = out.length;
         const kitsComCodigo = casador ? casador.kits({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd }) : [];
         if (kitsComCodigo.length) {
           const nome = r.kit ? "Kit " + cap(kitInfo(r.modelo, r.tamanho).nome) : r.modelo;
@@ -478,14 +496,26 @@ export function ImpressaoEtiquetas() {
           const avulsoEdKt = /^(KT|ED|PE\d)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
           const tituloEtq = avulsoEdKt ? cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) : r.modelo;
           const subEtq = avulsoEdKt ? `${tipoDaPeca(r.ref, r.modelo).tipo} ${fmtMedida(r.tamanho || "")}`.trim() : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
-          pular(Math.trunc(r.qtd) - qtd);
           for (let n = 0; n < qtd; n++)
             out.push({ cliente: r.cliente, modelo: tituloEtq, tamanho: subEtq, cor: r.cor, composicao, ref: r.ref, kit: false, pid, doc: r.doc, codigo: casador?.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 }) });
         }
+        if (!bloqueia) return;
+        const daLinha = out.splice(inicio) as Etq[];
+        const total = Math.max(0, Math.trunc(r.qtd));
+        const kitsDono = dono && r.kit ? dono.kits({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: total }) : [];
+        const codigos = kitsDono.length ? kitsDono.flat().filter((p) => !p.sem_composicao).map((p) => p.codigo)
+          : dono ? Array.from({ length: daLinha.length }, () => dono.avulsa({ ref: r.ref, cor: r.cor, tamanho: r.tamanho, qtd: 1 })) : [];
+        daLinha.forEach((e, j) => { e.uid = e.codigo || codigos[j] || `${pid}|${r.ref || r.modelo}|${r.cor || ""}|${r.tamanho || ""}|${++seqSem}`; });
+        const livres = daLinha.filter((e) => !impressas.has(tipoImp + ":" + e.uid));
+        porLinha[i] = { ja: daLinha.length - livres.length, total: daLinha.length };
+        if (!ln.incluir) return;
+        const podem = reimprimir ? daLinha : livres;
+        const quer = Math.min(Math.max(0, Math.trunc(ln.qtd)), total) * (total ? daLinha.length / total : 0);
+        if (quer > 0) out.push(...podem.slice(-Math.round(quer)));
       });
     }
-    return out;
-  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit]);
+    return { cells: out, porLinha };
+  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit, impressas, reimprimir, tipoImp]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
   const kitsSemReceita = useMemo(() => kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (tipoEtq === "composicao" || classe(r.ref) === "kit_pai") && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => "Kit " + kitInfo(r.modelo, r.tamanho).nome + (r.cor ? " " + r.cor : "")))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
@@ -532,20 +562,6 @@ export function ImpressaoEtiquetas() {
     .cu{font-size:${(termica.fonte * 1.55).toFixed(1)}pt;font-weight:900;line-height:1;letter-spacing:.3px;color:#000}
     .bc{width:100%;margin-top:auto} .bc svg{display:block;width:100%;height:10.5mm}`;
 
-  // Imprime SEM abrir aba nova: usa um iframe escondido, dispara a impressão e se remove sozinho.
-  function abrirImpressao(html: string) {
-    const iframe = document.createElement("iframe");
-    Object.assign(iframe.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0", visibility: "hidden" } as CSSStyleDeclaration);
-    document.body.appendChild(iframe);
-    const win = iframe.contentWindow;
-    const doc = win?.document;
-    if (!win || !doc) { try { document.body.removeChild(iframe); } catch { /* ok */ } return; }
-    const remover = () => { window.setTimeout(() => { try { document.body.removeChild(iframe); } catch { /* ok */ } }, 800); };
-    win.onafterprint = remover;
-    doc.open(); doc.write(html); doc.close();
-    // espera o conteúdo (códigos de barras SVG) renderizar e então imprime
-    window.setTimeout(() => { try { win.focus(); win.print(); } catch { remover(); } }, 400);
-  }
   // Imprime em TÉRMICA (rolo): cada "página" é uma fileira de `cols` etiquetas no tamanho escolhido.
   function imprimirTermica(lista: Etq[]) {
     if (!lista.length) return;
@@ -656,23 +672,33 @@ export function ImpressaoEtiquetas() {
       abrirImpressao(montar(todos.slice(ini, ini + tam)));
     }
   }
-  const avisaEspera = () => { if (!esperandoCodigos) return false; dialog.avisar(falhaCodigos ? "Não consegui buscar os códigos das peças." : "Os códigos das peças ainda estão carregando.", falhaCodigos ? "Atualize a tela e tente de novo. Sem eles a etiqueta não bipa na Expedição." : "Espere a prévia aparecer e imprima."); return true; };
+  // barras e costura: registra antes de mandar para a impressora (repetir pede a senha do master)
+  async function imprimirLista(lista: Etq[]) {
+    if (tipoEtq === "composicao") { imprimirComposicao(lista); return; }
+    if (!lista.length) return;
+    if (!(await autorizarImpressao(tipoImp, lista.map((e) => ({ pedido_id: e.pid || "pdf:", uid: e.uid || "pdf:" }))))) return;
+    imprimirTermica(lista);
+    setReimprimir(false);
+    setVersaoImpressas((v) => v + 1);
+  }
+  const avisaEspera = () => { if (tipoEtq !== "composicao" && !impressasOk) { dialog.avisar("Ainda conferindo o que já foi impresso.", "Espere um instante. Se não sair disso, atualize a tela."); return true; } if (!esperandoCodigos) return false; dialog.avisar(falhaCodigos ? "Não consegui buscar os códigos das peças." : "Os códigos das peças ainda estão carregando.", falhaCodigos ? "Atualize a tela e tente de novo. Sem eles a etiqueta não bipa na Expedição." : "Espere a prévia aparecer e imprima."); return true; };
   function imprimir() {
     if (avisaEspera()) return;
-    if (tipoEtq === "composicao") imprimirComposicao(etqs); else imprimirTermica(etqs);
+    imprimirLista(etqs);
   }
   // TESTE: sai só a primeira fileira. Só imprime: nada é gravado.
   function imprimirTeste() {
     if (!etqs.length || avisaEspera()) return;
     if (tipoEtq === "composicao") { imprimirComposicao(etqs.slice(0, colunasDe(docInfo || docAtivo || ({ colunas: 1 } as EtqDoc)))); return; }
-    imprimirTermica(etqs.slice(0, Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1))));
+    // o teste não serve de etiqueta: sem código, sem cliente e marcado "não colar"
+    imprimirTermica(etqs.slice(0, Math.max(1, Math.min(3, Math.trunc(termica.cols) || 1))).map((e) => ({ ...e, modelo: "TESTE · não colar", cliente: "", codigo: undefined, pid: "pdf:teste" })));
   }
   // Imprime só as etiquetas de UM pedido (nem a mais, nem a menos).
   function imprimirPedido(pid: string) {
     if (avisaEspera()) return;
     const lista = etqs.filter((e) => e.pid === pid);
     if (!lista.length) { dialog.avisar("Esse pedido não tem etiquetas para imprimir.", "Confira os kits e as quantidades."); return; }
-    if (tipoEtq === "composicao") imprimirComposicao(lista); else imprimirTermica(lista);
+    imprimirLista(lista);
   }
 
   const pct = (mm: number, total: number) => (mm / total) * 100;
@@ -969,7 +995,10 @@ export function ImpressaoEtiquetas() {
                   <div className="et-hint">Desmarque o que não quer e ajuste a quantidade para reimprimir só algumas.</div>
                 </div>
                 <div className="et-pan-b et-tab">
-                  {tipoEtq === "expedicao" && <div className="et-info">Para imprimir só a peça que falta, diminua a quantidade: saem as etiquetas das últimas peças, sem repetir as primeiras.</div>}
+                  {tipoEtq !== "composicao" && <>
+                    <div className="et-info">Cada etiqueta sai uma vez só: aqui vêm apenas as que ainda não foram impressas.</div>
+                    <label className="et-ck"><input type="checkbox" checked={reimprimir} onChange={(e) => setReimprimir(e.target.checked)} /> Repetir já impressas (pede a senha do master)</label>
+                  </>}
                   <table className="ds-rt et-itens">
                     <thead><tr><th className="c" aria-label="Imprimir" /><th>Modelo</th><th>Tamanho</th><th>Cor</th><th className="n">Qtd</th></tr></thead>
                     <tbody>
@@ -994,7 +1023,7 @@ export function ImpressaoEtiquetas() {
                                   <td>{r.kit ? <>{escrita(kitInfo(r.modelo, r.tamanho).nome)} <span className="et-kit">KIT</span></> : escrita(r.modelo)}</td>
                                   <td>{r.kit ? kitInfo(r.modelo, r.tamanho).comp : (r.tamanho || "—")}</td>
                                   <td>{escrita(r.cor) || "—"}</td>
-                                  <td className="n"><input type="number" min={0} className="n" value={String(ln.qtd)} onChange={(e) => setLinha(i, { qtd: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} /></td>
+                                  <td className="n"><input type="number" min={0} className="n" value={String(ln.qtd)} onChange={(e) => setLinha(i, { qtd: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })} />{tipoEtq !== "composicao" && porLinha[i]?.ja ? <div className="tnv-sit wait">{porLinha[i].ja >= porLinha[i].total ? "já impressas" : porLinha[i].ja + " já impressas"}</div> : null}</td>
                                 </tr>
                               );
                             })}

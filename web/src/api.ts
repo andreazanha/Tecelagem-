@@ -1404,6 +1404,8 @@ export const api = {
       j<{ numero_erp?: string; cliente_nome?: string; itens: { produto: string; ref?: string; cor_grade?: string; tamanho?: string; qtd: number; parte: string }[]; metodo: string }>(r));
   },
   // Etiquetas (impressão A4) de um ou mais pedidos — só itens de produção.
+  etiquetasImpressas: (ids: string[]) => fetch(`/api/pedidos/etiquetas/impressas?ids=${encodeURIComponent(ids.join(","))}`).then((r) => j<{ uid: string; tipo: "barras" | "costura" }[]>(r)),
+  etiquetasImprimir: (tipo: "barras" | "costura", itens: { pedido_id: string; uid: string }[], senha?: string) => jsonPost("/api/pedidos/etiquetas/imprimir", { tipo, itens, senha }).then((r) => r.json() as Promise<{ ok?: boolean; error?: string; msg?: string; ja?: number }>),
   etiquetasPedidos: (ids: string[]) =>
     fetch("/api/pedidos/etiquetas?ids=" + encodeURIComponent(ids.join(","))).then((r) => j<{ pedido_id: string; pedido: string | null; cliente: string; modelo: string; tamanho: string | null; cor: string | null; qtd: number; composicao: string | null; ref: string | null; kit: number; doc?: string | null }[]>(r)),
   // O endereço do logo exige o crachá (Authorization); <img src> e fetch cru da tela NÃO levam o token e davam 401 (logo quebrado).
