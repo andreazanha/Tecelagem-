@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } from "../api";
 import { AVISO_SEM_COMPOSICAO, linhaDaPeca } from "../../../src/identificacao";
 import { getUser, podeFuncao } from "../auth";
+import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
 import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica } from "../etiquetaKit";
 import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
@@ -234,7 +235,14 @@ export function ConferenciaBipagemModal({
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
   // USB) + QR (câmera do celular) — rolo térmico 50×30mm.
-  function imprimirEtiquetas(pecas: PecaExpedicao[] = imprimiveis) {
+  // cada etiqueta sai uma vez só: o botão geral leva só as que faltam; repetir pede a senha do master
+  async function imprimirEtiquetas(escolhidas?: PecaExpedicao[]) {
+    let pecas = escolhidas || imprimiveis;
+    if (!escolhidas && pecas.length) {
+      const ja = new Set((await api.etiquetasImpressas([pedidoId]).catch(() => [])).filter((x) => x.tipo === "barras").map((x) => x.uid));
+      const faltam = pecas.filter((p) => !ja.has(p.codigo));
+      if (faltam.length) pecas = faltam;
+    }
     if (!pecas.length) { setFeedback({ tipo: "aviso", msg: fase === "separacao" ? "O que sai do estoque usa a etiqueta que já está no produto." : "Separe o kit com a etiqueta do estoque para liberar as etiquetas das peças." }); return; }
     const W = 50, H = 30; // mm
     const et = (p: PecaExpedicao) => `
@@ -250,6 +258,7 @@ export function ConferenciaBipagemModal({
     const body = pecas
       .map((p) => `<div class="pg" style="width:${W}mm;height:${H}mm">${et(p)}</div>`)
       .join("");
+    if (!(await autorizarImpressao("barras", pecas.map((p) => ({ pedido_id: pedidoId, uid: p.codigo }))))) return;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>
       @page { size: ${W}mm ${H}mm; margin: 0; } *{box-sizing:border-box} body{margin:0;font-family:Arial,Helvetica,sans-serif}
       .pg{position:relative;overflow:hidden;page-break-after:always}
@@ -261,9 +270,8 @@ export function ConferenciaBipagemModal({
       .et .cods .bc svg{display:block;width:100%;height:100%}
       .et .cods .qr{width:13mm;height:13mm;flex:none}
       .et .cods .qr svg{display:block;width:100%;height:100%}
-    </style></head><body>${body}<script>window.onload=function(){window.print()}</script></body></html>`;
-    const w = window.open("", "_blank");
-    if (w) { w.document.write(html); w.document.close(); }
+    </style></head><body>${body}</body></html>`;
+    abrirImpressao(html);
   }
 
   const alternar = (k: string) => setAbertos((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });

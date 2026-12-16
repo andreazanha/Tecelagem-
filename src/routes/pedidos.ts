@@ -1,3 +1,5 @@
+import * as etiquetaImpressa from "../etiqueta-impressa";
+import { equipamentoDe, origemDe as origemAcesso, travado, anotarTentativa, MSG_TRAVADO } from "../acesso";
 import { medidaNoCadastro } from "../medida-cadastro";
 import { travaForaDeLinha } from "../producao-especial";
 import { temRomaneioPago } from "../pagamento-costura";
@@ -507,6 +509,29 @@ pedidos.post("/:id/codigo-terceiro", async (c) => {
 // PRODUÇÃO (pronta-entrega/estoque fica de fora — kit=1). Cada item vale `qtd`
 // etiquetas (o front expande por peça). Composição: a do Syntech pelo CÓDIGO (mesma regra da ficha de
 // produção); só sem código no Syntech vale a do cadastro do modelo. Nunca se supõe um fio.
+// Etiquetas de código de barras e de costura: o que já saiu e o registro de cada impressão.
+pedidos.get("/etiquetas/impressas", async (c) => {
+  const ids = (c.req.query("ids") || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return c.json(await etiquetaImpressa.impressas(c.env, ids));
+});
+pedidos.post("/etiquetas/imprimir", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "sem_login", msg: "Entre no sistema." }, 401);
+  const b = await c.req.json<{ tipo?: string; itens?: etiquetaImpressa.ItemImpressao[]; senha?: string }>().catch(() => ({} as { tipo?: string; itens?: etiquetaImpressa.ItemImpressao[]; senha?: string }));
+  const itens = (Array.isArray(b.itens) ? b.itens : []).filter((i) => i && i.uid && i.pedido_id);
+  if ((b.tipo !== "barras" && b.tipo !== "costura") || !itens.length) return c.json({ error: "invalido", msg: "Nada para imprimir." }, 400);
+  let master: string | null = null;
+  if (b.senha) {
+    const origem = origemAcesso(c, await equipamentoDe(c.env, c)), chave = "reimpressao:etiqueta";
+    if (await travado(c.env, chave, origem)) return c.json({ error: "travado", msg: MSG_TRAVADO }, 429);
+    master = await etiquetaImpressa.masterDaSenha(c.env, b.senha);
+    await anotarTentativa(c.env, chave, origem, !!master, "senha_master");
+    if (!master) return c.json({ error: "senha_invalida", msg: "Senha do master incorreta. Nada foi impresso." }, 403);
+  }
+  const r = await etiquetaImpressa.registrarImpressao(c.env, b.tipo, itens, u.nome || null, master);
+  return r.ok ? c.json({ ok: true }) : c.json({ error: "ja_impressa", ja: r.jaImpressas, msg: "Etiqueta já impressa. Só com a senha do master." }, 409);
+});
+
 pedidos.get("/etiquetas", async (c) => {
   const ids = (c.req.query("ids") || "").split(",").map((s) => s.trim()).filter(Boolean);
   if (!ids.length) return c.json([]);
