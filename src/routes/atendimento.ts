@@ -2,6 +2,7 @@
 // roda a máquina de estados, persiste conversa+histórico e responde. O envio real
 // pela Z-API e a consulta SINTEGRA entram nos stubs marcados com TODO.
 import { Hono } from "hono";
+import { casaBuscaTexto } from "../busca-texto";
 import type { Context } from "hono";
 import type { Env } from "../index";
 import { processar, colunaDe, ATEND_COLUNAS, BOAS_VINDAS, montarCatalogo, type Conversa, type Deps, type LojaParceira, type Saida, type EstadoAtend } from "../atendimento_bot";
@@ -4208,22 +4209,22 @@ atendimento.get("/buscar/tudo", async (c) => {
   if (!u) return c.json({ error: "sessao_invalida", relogar: true }, 401);
   const q = String(c.req.query("q") ?? "").trim().toLowerCase();
   if (q.length < 2) return c.json({ resultados: [] });
-  const dig = q.replace(/\D/g, "");
-  const like = `%${q}%`;
-  const telLike = dig.length >= 3 ? `%${dig.slice(-8)}%` : "\x00";
-  const cnpjLike = dig ? `%${dig}%` : "\x00";
-  const escopo = ehGestorAtend(u) ? "" : " AND (c.responsavel = ? OR c.responsavel IS NULL OR c.responsavel = '')";
-  const binds: string[] = [like, like, like, telLike, cnpjLike];
-  if (!ehGestorAtend(u)) binds.push(u.nome.trim());
-  const { results } = await c.env.DB.prepare(
-    `SELECT c.id, c.telefone, c.nome, c.contato_nome, c.cnpj, c.cidade, c.uf, c.estado, c.responsavel, c.ultima_in_em, c.ultima_out_em, c.encerrado_em, c.tipo, c.origem, c.atualizado_em,
-        (SELECT texto FROM atend_mensagens m WHERE m.conversa_id=c.id AND m.tipo NOT IN ('nota','sistema') ORDER BY m.criado_em DESC, m.rowid DESC LIMIT 1) AS ultima_msg
-       FROM atend_conversas c
-      WHERE (lower(COALESCE(c.nome,'')) LIKE ? OR lower(COALESCE(c.contato_nome,'')) LIKE ? OR lower(COALESCE(c.cidade,'')) LIKE ?
-         OR REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.telefone,''),'+',''),'-',''),' ',''),'(',''),')','') LIKE ?
-         OR REPLACE(REPLACE(REPLACE(COALESCE(c.cnpj,''),'.',''),'/',''),'-','') LIKE ?)${escopo}
-      ORDER BY c.atualizado_em DESC LIMIT 40`
-  ).bind(...binds).all<Record<string, unknown>>().catch(() => ({ results: [] as Record<string, unknown>[] }));
+  const escopo = ehGestorAtend(u) ? "" : " WHERE (c.responsavel = ? OR c.responsavel IS NULL OR c.responsavel = '')";
+  // Traz o essencial de todas as conversas (com o cadastro ligado) e aplica a MESMA regra de busca das telas.
+  const { results: todas } = await c.env.DB.prepare(
+    `SELECT c.id, c.telefone, c.nome, c.contato_nome, c.razao_social, c.cnpj, c.cidade, c.uf, c.estado, c.responsavel, c.ultima_in_em, c.ultima_out_em, c.encerrado_em, c.tipo, c.origem, c.atualizado_em,
+        k.nome AS cli_nome, k.fantasia AS cli_fantasia, k.razao_social AS cli_razao, k.contato AS cli_contato, k.cnpj AS cli_cnpj, k.whatsapp AS cli_whatsapp, k.telefone AS cli_telefone
+       FROM atend_conversas c LEFT JOIN clientes k ON k.id = c.cliente_id${escopo}
+      ORDER BY c.atualizado_em DESC`
+  ).bind(...(ehGestorAtend(u) ? [] : [u.nome.trim()])).all<Record<string, unknown>>().catch(() => ({ results: [] as Record<string, unknown>[] }));
+  const results = (todas || []).filter((r) => casaBuscaTexto(q,
+    [r.nome, r.contato_nome, r.razao_social, r.cidade, r.cli_nome, r.cli_fantasia, r.cli_razao, r.cli_contato],
+    [r.telefone, r.cli_whatsapp, r.cli_telefone],
+    [r.cnpj, r.cli_cnpj])).slice(0, 40);
+  for (const r of results) {
+    const m = await c.env.DB.prepare("SELECT texto FROM atend_mensagens WHERE conversa_id=? AND tipo NOT IN ('nota','sistema') ORDER BY criado_em DESC, rowid DESC LIMIT 1").bind(r.id).first<{ texto: string }>().catch(() => null);
+    r.ultima_msg = m?.texto ?? null;
+  }
   const resultados = (results || []).map((r) => ({
     id: String(r.id), telefone: String(r.telefone ?? ""), nome: (r.nome as string) ?? null, contato_nome: (r.contato_nome as string) ?? null,
     cnpj: (r.cnpj as string) ?? null, cidade: (r.cidade as string) ?? null, uf: (r.uf as string) ?? null,

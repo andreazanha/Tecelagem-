@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { casaBuscaTexto } from "../../../src/busca-texto";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { api, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
@@ -365,21 +366,9 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
 
   // Busca do quadro: um card "bate" com a busca por nome/loja/cidade/UF/representante ou pelo telefone
   // (a partir de 3 dígitos). Vazio = mostra todos.
-  const casaBusca = (c: AtendConversa) => {
-    const q = busca.trim().toLowerCase();
-    if (!q) return true;
-    const texto = [c.contato_nome, c.nome, c.cidade, c.uf, c.representante, c.setor].filter(Boolean).join(" ").toLowerCase();
-    if (texto.includes(q)) return true;
-    // Busca por NÚMERO: pega só os dígitos e compara ignorando o "55" (país) e o 9º dígito, pra
-    // achar em qualquer formato — com/sem DDI, com/sem o 9, com ou sem parênteses/traço.
-    const dig = q.replace(/\D/g, "");
-    if (dig.length >= 3) {
-      const alvo = dig.replace(/^55/, "");
-      const tel = (c.telefone || "").replace(/\D/g, "").replace(/^55/, "");
-      if (tel.includes(alvo) || nucleoTel(c.telefone || "").includes(nucleoTel(dig))) return true;
-    }
-    return false;
-  };
+  const casaBusca = (c: AtendConversa) => casaBuscaTexto(busca,
+    [c.contato_nome, c.nome, c.cidade, c.uf, c.representante, c.setor],
+    [c.telefone]);
 
   // Agrupa as conversas por coluna UMA vez por render (já filtrado por busca/vendedor e ordenado),
   // em vez de refazer 3 filtros × cada coluna × 2 laços a cada atualização (4s) — pesava no tablet.
@@ -2833,7 +2822,7 @@ function EncaminharModal({ convId, msgIds, onFechar }: { convId: string; msgIds:
     } catch { setMsg("Não consegui encaminhar tudo. Confira o número/conexão."); setBusy(false); }
   }
   const termo = busca.trim().toLowerCase();
-  const casa = (c: AtendConversa) => !termo || [c.contato_nome, c.nome, c.telefone].some((x) => String(x ?? "").toLowerCase().includes(termo));
+  const casa = (c: AtendConversa) => !termo || casaBuscaTexto(termo, [c.contato_nome, c.nome], [c.telefone]);
   // Ordena pela conversa mais recente (como o WhatsApp), pra as conversas ativas ficarem no topo.
   const ultAt = (c: AtendConversa) => { const inn = c.ultima_in_em || "", out = c.ultima_out_em || ""; return (inn > out ? inn : out) || c.atualizado_em || ""; };
   const porRecente = (a: AtendConversa, b: AtendConversa) => ultAt(b).localeCompare(ultAt(a));
@@ -3724,14 +3713,11 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
     const q = busca.trim().toLowerCase();
     const base = contatos.filter(porFonte);
     if (!q) return base.slice(0, CAP_CONTATOS);
-    const dig = q.replace(/\D/g, "");
     // Busca por NOME, CIDADE/UF ou NÚMERO — sobre a fonte escolhida (não só os que estão à mostra).
     return base.filter((c) =>
-      c.nome.toLowerCase().includes(q)
-      || (c.cidade || "").toLowerCase().includes(q)
+      casaBuscaTexto(q, [c.nome, c.cidade], [c.telefone])
       || (c.uf || "").toLowerCase() === q
       || (c.palavras || "").includes(q)          // palavra-chave: assunto/interesse/última mensagem
-      || (dig.length >= 3 && c.telefone.includes(dig))
     ).slice(0, CAP_CONTATOS);
   })();
   const contarFonte = (f: typeof fonte) => contatos.filter((c) => casaFonte(c, f)).length;
