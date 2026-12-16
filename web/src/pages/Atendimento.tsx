@@ -1790,8 +1790,8 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     try { await api.atendSalvarDados(id, formD); setEditDados(false); carregar(); onMudou(); }
     catch { dialog.alerta("Não consegui salvar os dados."); } finally { setBusy(false); }
   }
-  // Varredura pelo CNPJ: digita o CNPJ (num lead vazio) e busca nome/cidade/UF na BASE própria
-  // e, se não achar, na RECEITA. Preenche só os campos vazios do formulário — depois é só Salvar.
+  // Varredura pelo CNPJ: busca nome/cidade/UF na BASE própria e razão social/situação na RECEITA.
+  // Preenche só os campos vazios do formulário — depois é só Salvar.
   const [buscandoCnpj, setBuscandoCnpj] = useState(false);
   async function buscarPorCnpj() {
     const cnpj = formD.cnpj.replace(/\D/g, "");
@@ -1800,9 +1800,15 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     try {
       const r = await api.atendConsultarCnpj(cnpj);
       if (!r.achou) { dialog.alerta(r.erro_rede ? "Não consegui consultar a Receita agora. Tente de novo em instantes." : "CNPJ não encontrado — nem na sua base, nem na Receita."); return; }
-      setFormD((f) => ({ ...f, nome: f.nome || r.nome || "", cidade: f.cidade || r.cidade || "", uf: f.uf || r.uf || "", lojista: f.lojista || "1" }));
+      setFormD((f) => ({ ...f, nome: f.nome || r.nome || "", razao_social: f.razao_social || r.razao_social || "", cidade: f.cidade || r.cidade || "", uf: f.uf || r.uf || "", lojista: f.lojista || "1" }));
       const onde = r.na_base ? "sua base de clientes" : "Receita Federal";
-      dialog.alerta(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${r.representante ? "\nRepresentante: " + r.representante : ""}.${r.ativa === false ? "\n\n⚠️ Atenção: consta INATIVO/baixado na Receita." : ""}\n\nConfira e clique em Salvar.`);
+      const razao = r.razao_social ? "\nRazão social: " + r.razao_social : "";
+      const rep = r.representante ? "\nRepresentante: " + r.representante : "";
+      const sit = r.ativa === false ? "\n\n⚠️ Atenção: na Receita a empresa consta como " + (r.situacao || "INATIVA/BAIXADA") + "."
+        : r.receita === "erro" ? "\n\nNão consegui consultar a Receita agora: a situação da empresa não foi conferida."
+          : r.receita === "nao_achou" ? "\n\n⚠️ Este CNPJ não foi encontrado na Receita."
+            : r.ativa ? "\nSituação na Receita: " + (r.situacao || "ATIVA") : "";
+      dialog.alerta(`✓ Achei na ${onde}: ${r.nome || "(sem nome)"}${r.cidade ? " · " + r.cidade + "/" + (r.uf || "") : ""}${razao}${rep}${sit}\n\nConfira e clique em Salvar.`);
     } catch { dialog.alerta("Não consegui buscar agora. Tente de novo."); }
     finally { setBuscandoCnpj(false); }
   }

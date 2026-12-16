@@ -3220,7 +3220,11 @@ atendimento.post("/abrir-conversa", async (c) => {
     ).bind(core).first<{ id: string; card_id: string | null }>().catch(() => null);
     if (conv && cardId) await c.env.DB.prepare("UPDATE atend_conversas SET card_id=? WHERE id=? AND (card_id IS NULL OR card_id='')").bind(cardId, conv.id).run();
   }
-  if (conv) return c.json({ id: conv.id, card_id: cardId || conv.card_id || null });
+  if (conv) {
+    // Aberta pela ficha do cliente e ainda sem vínculo: liga ao cadastro pra puxar os dados.
+    if (b.cliente_id) await c.env.DB.prepare("UPDATE atend_conversas SET cliente_id=? WHERE id=? AND COALESCE(cliente_id,'')=''").bind(String(b.cliente_id), conv.id).run().catch(() => null);
+    return c.json({ id: conv.id, card_id: cardId || conv.card_id || null });
+  }
   // 3) Não existe → cria uma conversa "manual" já em atendimento humano (pronta pra responder).
   if (!tel) return c.json({ error: "Este cliente não tem WhatsApp no cadastro. Adicione o número em Clientes e tente de novo." });
   const cli = await identificarCliente(c.env, tel);
@@ -3252,7 +3256,7 @@ atendimento.post("/abrir-conversa", async (c) => {
   const id = uid();
   await c.env.DB.prepare(
     "INSERT INTO atend_conversas (id, telefone, estado, origem, tipo, card_id, cliente_id, nome) VALUES (?, ?, 'atendimento-humano', 'manual', 'lojista', ?, ?, ?)"
-  ).bind(id, tel, cardId, cli?.id ?? null, nome || null).run();
+  ).bind(id, tel, cardId, String(b.cliente_id ?? "").trim() || cli?.id || null, nome && nome !== "0" ? nome : null).run();
   return c.json({ id, card_id: cardId });
 });
 
@@ -3674,7 +3678,7 @@ atendimento.post("/:id/status-cliente", async (c) => {
 });
 
 // Consulta um CNPJ e devolve os dados (NÃO grava — o front preenche o formulário pra revisar/Salvar).
-// Busca 1º na BASE própria (pega até o representante) e, se não achar, na RECEITA (BrasilAPI).
+// Consulta a BASE própria (nome, cidade e representante) E a RECEITA (razão social e situação da empresa).
 // Serve pra um lead vazio: digita o CNPJ, clica buscar, e nome/cidade/UF vêm sozinhos.
 // Tira o CNPJ/CPF que vem GRUDADO no nome no cadastro do ERP: "43 825 218 MARCIO..." → "MARCIO...",
 // "FULANA 91320534368" → "FULANA". Só mexe se for um bloco de ≥7 dígitos/pontuação no começo ou fim.
@@ -3695,26 +3699,27 @@ atendimento.post("/consultar-cnpj", async (c) => {
   // coluna cnpj, ou pelo documento embutido no nome (completo ou pela raiz de 8 dígitos).
   const stripCnpj = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','')";
   const stripNome = "REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(nome,''),'.',''),'/',''),'-',''),' ','')";
-  type Row = { nome: string | null; cidade: string | null; uf: string | null; representante: string | null };
+  type Row = { nome: string | null; cidade: string | null; uf: string | null; representante: string | null; razao_social: string | null };
   let cliBase = await c.env.DB.prepare(
-    `SELECT nome, cidade, uf, representante FROM clientes WHERE ${stripCnpj} = ? LIMIT 1`
+    `SELECT nome, cidade, uf, representante, razao_social FROM clientes WHERE ${stripCnpj} = ? LIMIT 1`
   ).bind(cnpj).first<Row>().catch(() => null);
   if (!cliBase) cliBase = await c.env.DB.prepare(
-    `SELECT nome, cidade, uf, representante FROM clientes WHERE ${stripNome} LIKE ? OR ${stripNome} LIKE ? LIMIT 1`
+    `SELECT nome, cidade, uf, representante, razao_social FROM clientes WHERE ${stripNome} LIKE ? OR ${stripNome} LIKE ? LIMIT 1`
   ).bind("%" + cnpj + "%", "%" + root8 + "%").first<Row>().catch(() => null);
   const cfgAt = await lerConfig(c.env);
   const consultarReceita = () => deps(c.env, { url: cfgAt.catalogo_url, senha: cfgAt.catalogo_senha, msg: cfgAt.catalogo_msg }, vitrineDe(cfgAt.vitrine_url)).consultarCnpj(cnpj);
+  // A Receita é consultada SEMPRE (mesmo com o cliente na base). null = não deu pra falar com ela agora.
+  const rec = await consultarReceitaCnpj(cnpj).catch(() => null);
   if (cliBase) {
-    let nome = limparNomeDoc(cliBase.nome || "");     // tira o número grudado no nome
-    let cidade = cliBase.cidade, uf = cliBase.uf;
-    // Cadastro incompleto (sem nome/cidade/UF)? Completa os buracos com a Receita — sem perder o
-    // representante nem o que a base já tinha.
-    if (!nome || !cidade || !uf) {
-      const r = await consultarReceita().catch(() => null);
-      if (r && r.existe) { nome = nome || (r.nome || ""); cidade = cidade || r.cidade || null; uf = uf || r.uf || null; }
-    }
-    return c.json({ ok: true, achou: true, na_base: true, ativa: true, nome: nome || null, cidade, uf, representante: cliBase.representante, fonte: "base" });
+    const nome = limparNomeDoc(cliBase.nome || "") || rec?.fantasia || rec?.razao || null;   // tira o número grudado no nome
+    return c.json({
+      ok: true, achou: true, na_base: true, nome, cidade: cliBase.cidade || rec?.cidade || null, uf: cliBase.uf || rec?.uf || null,
+      representante: cliBase.representante, razao_social: rec?.razao || cliBase.razao_social || null,
+      ativa: rec?.existe ? rec.ativa : null, situacao: rec?.existe ? rec.situacao : null, receita: rec ? (rec.existe ? "ok" : "nao_achou") : "erro", fonte: "base",
+    });
   }
+  if (rec?.existe) return c.json({ ok: true, achou: true, na_base: false, ativa: rec.ativa, situacao: rec.situacao, receita: "ok", razao_social: rec.razao, nome: rec.fantasia || rec.razao, cidade: rec.cidade, uf: rec.uf, representante: null, fonte: "receita" });
+  // as duas primeiras fontes falharam ou não acharam: tenta a consulta com mais um provedor
   const info = await consultarReceita();
   if (!info.existe) return c.json({ ok: true, achou: false, erro_rede: !!info.erro, fonte: info.fonte });
   return c.json({ ok: true, achou: true, na_base: false, ativa: info.ativa, nome: info.nome, cidade: info.cidade, uf: info.uf, representante: null, fonte: info.fonte });
@@ -4234,12 +4239,34 @@ atendimento.get("/buscar/tudo", async (c) => {
   return c.json({ resultados });
 });
 
+// Conversa ligada a um cliente: o que estiver VAZIO na conversa vem do cadastro (não sobrescreve o que já foi preenchido).
+// "0" é o nome fantasia vazio que vem do Syntech: conta como vazio.
+async function preencherDoCadastro(env: Env, conv: Record<string, unknown>): Promise<void> {
+  if (!conv.cliente_id) return;
+  const vazio = (v: unknown) => { const t = String(v ?? "").trim(); return !t || t === "0"; };
+  const campos = ["nome", "contato_nome", "razao_social", "cnpj", "cidade", "uf"];
+  if (!campos.some((k) => vazio(conv[k]))) return;
+  const cli = await env.DB.prepare("SELECT nome, fantasia, razao_social, contato, cnpj, cidade, uf FROM clientes WHERE id = ?")
+    .bind(conv.cliente_id).first<Record<string, string | null>>().catch(() => null);
+  if (!cli) return;
+  const doCadastro: Record<string, unknown> = {
+    nome: [cli.fantasia, cli.nome, cli.razao_social].find((v) => !vazio(v)), contato_nome: cli.contato,
+    razao_social: cli.razao_social, cnpj: cli.cnpj, cidade: cli.cidade, uf: cli.uf,
+  };
+  const mudar = campos.filter((k) => vazio(conv[k]) && !vazio(doCadastro[k]));
+  if (!mudar.length) return;
+  for (const k of mudar) conv[k] = String(doCadastro[k]).trim();
+  await env.DB.prepare(`UPDATE atend_conversas SET ${mudar.map((k) => k + " = ?").join(", ")} WHERE id = ?`)
+    .bind(...mudar.map((k) => conv[k]), conv.id).run().catch(() => null);
+}
+
 // ── DETALHE (conversa + histórico) ─────────────────────────────────────────────────
 atendimento.get("/:id", async (c) => {
   const g = await guardConversa(c, c.req.param("id"));
   if ("erro" in g) return g.erro;
   const conv = await c.env.DB.prepare("SELECT * FROM atend_conversas WHERE id = ?").bind(c.req.param("id")).first<ConvRow>();
   if (!conv) return c.json({ error: "conversa não encontrada" }, 404);
+  await preencherDoCadastro(c.env, conv as unknown as Record<string, unknown>);
   // Só as ÚLTIMAS 250 mensagens: conversas antigas (ou floods) podem ter centenas
   // de mensagens e travar a tela ("página sem resposta") em PC mais fraco.
   const { results: msgsDesc } = await c.env.DB.prepare(
