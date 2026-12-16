@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api, type CardExpedicao } from "../api";
 import { dialog } from "../ds/dialog";
+import { verPdf } from "../ds/pdfView";
 import { brLong, opCodigo, tipoDe, parseVolumes, totalPeso, TRANSPORTADORAS, transpNome, slugTransp } from "../expedicaoUtil";
 import "../tecelagem-nova.css";
 import ClienteNome, { casaCliente } from "../components/ClienteNome";
@@ -164,6 +165,7 @@ export function Transporte() {
                           : <span style={{ color: "var(--teal-ink)", fontWeight: 700 }}>Despachado {brLong(c.entrou_em)}{resta != null && <div style={{ color: "var(--muted)", fontWeight: 500, fontSize: 11 }}>histórico em {resta} dia(s)</div>}</span>}
                       </td>
                       <td className="c" onClick={(e) => e.stopPropagation()}>
+                        {!!c.entrega_parcial && <button className="tnv-ab sec sm" style={{ marginRight: 6 }} title="PDF do pedido só com as peças desta entrega e o valor delas" onClick={async () => { try { verPdf(await api.pdfEnvio(c.pedido_id), `Pedido ${opCodigo(c).replace(/^OP /, "").replace(" · ", "-")} - ${c.cliente_nome || ""}`.replace(/[\\/:*?"<>|]/g, " ").trim() + ".pdf"); } catch (e) { dialog.erro("Não consegui gerar o PDF.", (e as Error).message); } }}>Imprimir</button>}
                         {!c.transportadora ? (
                           <span className="tnv-rel" style={{ display: "inline-block" }}>
                             <button className="tnv-ab pri sm" disabled={ocupado} onClick={(e) => abrirMenu(c.pedido_id, e.currentTarget)}><IcoSend />Enviar ▾</button>
