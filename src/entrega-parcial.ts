@@ -103,6 +103,25 @@ export async function cartoes(env: Env, fase: string, historico: boolean) {
   return (results || []).map((r) => ({ ...r, numero_erp: `${r.codigo_pai || r.numero_erp || "—"} · E${r.seq}`, codigo_pai: null }));
 }
 
+/** Peças de um cartão (pedido ou entrega "~E<n>"): o que há no pedido, o que vai neste envio, o que já foi e o que falta. */
+export async function pecas(env: Env, id: string) {
+  const { pedido, seq } = ehEntrega(id) ? partir(id) : { pedido: id, seq: 0 };
+  const { results } = await env.DB.prepare(
+    `SELECT pc.ref, pc.produto, pc.cor, pc.tamanho, COUNT(*) AS pedido,
+            SUM(CASE WHEN x.seq = ?2 THEN 1 ELSE 0 END) AS desta,
+            SUM(CASE WHEN x.seq IS NOT NULL AND (?2 = 0 OR x.seq < ?2) THEN 1 ELSE 0 END) AS ja_foi
+       FROM peca_codigo pc
+       LEFT JOIN entrega_parcial_peca ep ON ep.codigo=pc.codigo LEFT JOIN entrega_parcial x ON x.id=ep.entrega_id
+      WHERE pc.pedido_id=?1 AND pc.nivel='peca'
+      GROUP BY pc.ref, pc.produto, pc.cor, pc.tamanho
+      ORDER BY pc.produto, pc.tamanho, pc.cor`
+  ).bind(pedido, seq).all<{ ref: string | null; produto: string | null; cor: string | null; tamanho: string | null; pedido: number; desta: number; ja_foi: number }>();
+  return (results || []).map(({ desta, ...l }) => {
+    const indo = seq ? Number(desta) : l.pedido - Number(l.ja_foi);
+    return { ...l, ja_foi: Number(l.ja_foi), indo, falta: l.pedido - Number(l.ja_foi) - indo };
+  });
+}
+
 /** Atualiza situação/volumes/nota/transportadora de UMA entrega (mesmas telas do pedido inteiro). */
 export async function atualizar(env: Env, id: string, b: { fase?: string; status?: string; volumes?: unknown; nf_numero?: string | null; frete?: string | null; transportadora?: string | null }, u: Quem) {
   const e = await env.DB.prepare("SELECT fase FROM entrega_parcial WHERE id=? AND cancelada_em IS NULL").bind(id).first<{ fase: string }>();

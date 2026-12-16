@@ -46,7 +46,7 @@ const CFG: Record<FaseConf, {
 
 // Agrupa unidades iguais (mesmo produto/tipo/tamanho/cor) para mostrar "bipado/total".
 function chaveGrupo(p: PecaExpedicao): string {
-  return [p.codigo_produto || "", p.nivel === "peca" ? p.nome_peca || p.produto : p.produto, p.ref || "", p.produto, p.tipo, p.tamanho, p.cor || ""].join("|");
+  return [p.codigo_produto || "", p.nivel === "peca" ? p.nome_peca || p.produto : p.produto, p.ref || "", p.produto, p.tipo, p.tamanho, p.cor || ""].join("|").toUpperCase(); // "Manta" e "MANTA" são a mesma linha
 }
 
 export function ConferenciaBipagemModal({
@@ -234,8 +234,7 @@ export function ConferenciaBipagemModal({
 
   // Imprime as etiquetas (uma por unidade da fase) com código de barras (leitor
   // USB) + QR (câmera do celular) — rolo térmico 50×30mm.
-  function imprimirEtiquetas() {
-    const pecas = imprimiveis;
+  function imprimirEtiquetas(pecas: PecaExpedicao[] = imprimiveis) {
     if (!pecas.length) { setFeedback({ tipo: "aviso", msg: fase === "separacao" ? "O que sai do estoque usa a etiqueta que já está no produto." : "Separe o kit com a etiqueta do estoque para liberar as etiquetas das peças." }); return; }
     const W = 50, H = 30; // mm
     const et = (p: PecaExpedicao) => `
@@ -367,6 +366,7 @@ export function ConferenciaBipagemModal({
                                   <span className="cod">{p.etiqueta || p.codigo}</span>
                                   <span className="st">{p.bipado ? "Conferida" : "Falta bipar"}</span>
                                   {p.bipado && <button className="und" onClick={(e) => { e.stopPropagation(); desbipar(p); }} title="Desfazer a conferência desta peça">Desfazer</button>}
+                                  {imprimiveis.includes(p) && <button className="und" onClick={(e) => { e.stopPropagation(); imprimirEtiquetas([p]); }} title="Imprime só a etiqueta desta peça">Imprimir etiqueta</button>}
                                   {p.etiqueta && p.nivel === "peca" && p.grupo == null && podeSubstituir && <button className="und" onClick={(e) => { e.stopPropagation(); substituir(p); }} title="A etiqueta descolou ou se perdeu: gera e imprime outra para esta peça">Imprimir substituta</button>}
                                 </div>
                               ))}
@@ -385,7 +385,7 @@ export function ConferenciaBipagemModal({
 
       {/* rodapé fixo */}
       <div className="cx-ft">
-        <button className="tnv-b sec" onClick={imprimirEtiquetas}>{t.etiqueta}</button>
+        <button className="tnv-b sec" onClick={() => imprimirEtiquetas()}>{t.etiqueta}</button>
         {admin && !carregando && conf && fase === "separacao" && (
           <label className="cx-opt" title="Só administrador. Vale para todos os pedidos.">
             <input type="checkbox" checked={exige} onChange={(e) => mudarExigencia(e.target.checked)} /> Exigir etiqueta do estoque

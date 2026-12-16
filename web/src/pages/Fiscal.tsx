@@ -327,6 +327,8 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
             </div>
             {pendentes.length > 0 && <div className="fx-pend">Dados pendentes: {pendentes.join(", ").replace(/, ([^,]*)$/, " e $1")}.</div>}
 
+            <PecasDoPedido id={card.pedido_id} />
+
             <div className="fx-h">Medidas e pesos dos volumes</div>
             {vols.length ? (
               <table className="fx-tbl">
@@ -368,6 +370,40 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
         </>)}
       </div>
     </div>
+  );
+}
+
+// Peças do pedido: o que está indo neste envio; no envio parcial, também o que já foi e o que falta.
+function PecasDoPedido({ id }: { id: string }) {
+  const [linhas, setLinhas] = useState<Awaited<ReturnType<typeof api.expedicaoPecas>> | null>(null);
+  const [erro, setErro] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    setLinhas(null); setErro(false);
+    api.expedicaoPecas(id).then((l) => { if (vivo) setLinhas(Array.isArray(l) ? l : []); }).catch(() => { if (vivo) setErro(true); });
+    return () => { vivo = false; };
+  }, [id]);
+  if (erro) return <div className="fx-pend">Não foi possível carregar a lista de peças. Feche e abra o pedido de novo.</div>;
+  if (!linhas?.length) return null;
+  const soma = (k: "pedido" | "indo" | "ja_foi" | "falta") => linhas.reduce((t, l) => t + l[k], 0);
+  const temJaFoi = soma("ja_foi") > 0, temFalta = soma("falta") > 0;
+  return (
+    <>
+      <div className="fx-h">Peças do pedido</div>
+      <table className="fx-tbl">
+        <thead><tr><th>Produto</th><th>Código</th><th>Cor</th><th>Tamanho</th><th className="r">No pedido</th>{temJaFoi && <th className="r">Já foi</th>}<th className="r">Indo agora</th>{temFalta && <th className="r">Falta</th>}</tr></thead>
+        <tbody>
+          {linhas.map((l, i) => (
+            <tr key={i} className={i % 2 ? "alt" : ""}>
+              <td>{l.produto || "—"}</td><td>{l.ref || "—"}</td><td>{l.cor || "—"}</td><td>{l.tamanho || "—"}</td>
+              <td className="r">{l.pedido}</td>{temJaFoi && <td className="r">{l.ja_foi || "—"}</td>}<td className="r">{l.indo || "—"}</td>
+              {temFalta && <td className="r">{l.falta ? <span className="tnv-sit wait"><b>{l.falta}</b></span> : "—"}</td>}
+            </tr>
+          ))}
+          <tr className="tot"><td colSpan={4}>Totais</td><td className="r">{soma("pedido")}</td>{temJaFoi && <td className="r">{soma("ja_foi")}</td>}<td className="r">{soma("indo")}</td>{temFalta && <td className="r">{soma("falta")}</td>}</tr>
+        </tbody>
+      </table>
+    </>
   );
 }
 

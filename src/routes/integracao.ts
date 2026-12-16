@@ -5145,14 +5145,14 @@ integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
   }
   const lojaP = await c.env.DB.prepare("SELECT COALESCE(producao_numero,'') AS num FROM pedidos WHERE id=?").bind(id).first<{ num: string }>();
   let pid = "";
-  let itemProd: { id: string; qtd: number } | null = null;
+  let itemProd: { id: string; qtd: number; produto: string | null; tamanho: string | null } | null = null;
   if (lojaP?.num) {
     const ids = (await idsDeProducao(c.env, [lojaP.num])).get(lojaP.num) || [];
     if (ids.length > 1) return erro("Este pedido tem mais de um pedido de produção. Esse ajuste é feito pelo suporte.");
     pid = ids[0] || "";
   }
   if (pid && !novo) {
-    const linhas = ((await c.env.DB.prepare("SELECT id, qtd FROM pedido_itens WHERE pedido_id=? AND COALESCE(ref,'')=? AND COALESCE(cor_grade,'')=?").bind(pid, ref, cor).all<{ id: string; qtd: number }>()).results) || [];
+    const linhas = ((await c.env.DB.prepare("SELECT id, qtd, produto, tamanho FROM pedido_itens WHERE pedido_id=? AND COALESCE(ref,'')=? AND COALESCE(cor_grade,'')=?").bind(pid, ref, cor).all<{ id: string; qtd: number; produto: string | null; tamanho: string | null }>()).results) || [];
     if (linhas.length !== 1 || Number(linhas[0].qtd) !== Number(item.qtd)) return erro("O item do pedido de produção não bate com o do catálogo. Esse ajuste é feito pelo suporte.");
     itemProd = linhas[0];
   }
@@ -5184,7 +5184,7 @@ integracao.post("/loja-pedidos/:id/ajustar-pecas", async (c) => {
       remover = ((await c.env.DB.prepare("SELECT codigo, seq, produto, ref, cor, tamanho, tipo, etiqueta, separado_em, componente_ref FROM peca_codigo WHERE pedido_id=? AND COALESCE(ref,'')=? AND COALESCE(cor,'')=? AND nivel='peca' AND kit=0 AND bipado_em IS NULL AND separado_em IS NULL ORDER BY seq DESC LIMIT ?").bind(pid, ref, cor, -delta).all<Cod>()).results) || [];
       if (remover.length < -delta) return erro("Só " + remover.length + " peça(s) deste item ainda não foram bipadas ou separadas. As outras já existem e precisam ser tratadas pelo suporte.");
     } else {
-      const exp = await unidadesEsperadas(c.env, pid, [{ produto: String(item.produto || ""), ref: item.ref, cor: item.cor_grade, tamanho: item.tamanho, qtd: delta, kit: 0 }]);
+      const exp = await unidadesEsperadas(c.env, pid, [{ produto: String(itemProd?.produto || item.produto || ""), ref: item.ref, cor: item.cor_grade, tamanho: itemProd?.tamanho || item.tamanho, qtd: delta, kit: 0 }]);
       novas = ((exp?.unidades || []) as typeof novas & { nivel?: string }[]).filter((u) => (u as { nivel?: string }).nivel !== "kit");
       if (novas.length !== delta) return erro("Não consegui montar o código da peça nova. Esse ajuste é feito pelo suporte.");
       const todas = ((await c.env.DB.prepare("SELECT codigo, seq FROM peca_codigo WHERE pedido_id=? UNION ALL SELECT codigo, 0 AS seq FROM peca_codigo_anulado WHERE pedido_id=?").bind(pid, pid).all<{ codigo: string; seq: number }>()).results) || [];

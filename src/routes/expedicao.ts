@@ -93,6 +93,10 @@ async function soAdmin(c: Parameters<typeof usuarioLogado>[1], fn: (u: parcial.Q
   try { return c.json({ ok: true, ...((await fn(u)) as object) }); }
   catch (e) { if (e instanceof parcial.ErroParcial) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; }
 }
+expedicao.get("/pecas/:id", async (c) => {
+  if (!(await usuarioLogado(c.env, c))) return c.json({ error: "sem_login", msg: "Entre no sistema." }, 401);
+  return c.json(await parcial.pecas(c.env, c.req.param("id")));
+});
 expedicao.get("/parcial/candidatos", async (c) => {
   const g = await exigirAlgumaFuncao(c, ["expedicao.fase"]);
   return c.json("erro" in g ? [] : await parcial.candidatos(c.env));
