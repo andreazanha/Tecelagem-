@@ -1596,6 +1596,27 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     setHistAberto(true); setHist(null); setHistErro("");
     api.atendHistoricoCompras(id).then(setHist).catch((e) => setHistErro((e as Error).message || "Não consegui carregar."));
   }
+  // Cabeçalho da conversa: abre o cadastro do cliente e envia o acesso da loja (login + senha provisória) por WhatsApp.
+  async function abrirCadastroCliente() {
+    try {
+      const r = await api.atendClienteLigado(id);
+      if (!r.ligado || !r.id) { dialog.alerta("Esta conversa ainda não está ligada a um cadastro de cliente."); return; }
+      window.open("/clientes/" + encodeURIComponent(r.id), "_blank", "noopener");
+    } catch (e) { dialog.erro("Cadastro", (e as Error).message || "Não consegui abrir."); }
+  }
+  async function enviarAcessoCatalogo() {
+    try {
+      const r = await api.atendClienteLigado(id);
+      if (!r.ligado || !r.id) { dialog.alerta("Esta conversa ainda não está ligada a um cadastro de cliente."); return; }
+      const tel = String(d?.telefone || "");
+      if (!(await dialog.confirmar({ titulo: "Enviar acesso a " + (r.nome || "este cliente") + "?", texto: "Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço da loja, o login e a senha por WhatsApp para " + telBonito(tel) + ". No primeiro acesso o cliente cria a própria senha.", okLabel: "Gerar e enviar" }))) return;
+      const g = await api.acessosLojaGerarSenha("cliente", r.id);
+      if (!(g.ok && g.senha)) { dialog.erro("Não consegui gerar a senha.", g.msg || g.error || ""); return; }
+      const w = await api.acessosLojaEnviarWhats("cliente", r.id, tel, g.senha);
+      if (w.ok) dialog.alerta("Acesso enviado por WhatsApp para " + telBonito(tel) + ".");
+      else dialog.erro("A senha foi gerada, mas o WhatsApp não saiu.", (w.msg || "Confira a conexão do WhatsApp") + " Gere o acesso de novo em Acessos das lojas.");
+    } catch (e) { dialog.erro("Enviar acesso", (e as Error).message || "Não consegui enviar."); }
+  }
   const dataBr = (v: string) => { const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1] : "—"; };
   const [ctxOpen, setCtxOpen] = useState(false); // no celular, os "Dados coletados" abrem numa aba que desliza (tipo "ver contato")
   const [anexoMenu, setAnexoMenu] = useState(false); // menu do clipe (📎): opções de anexo, como no WhatsApp
@@ -2121,6 +2142,14 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
           <button type="button" className="ds-btn ds-sm ds-sec" title="Ver todas as compras deste cliente" onClick={abrirHistorico}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /><path d="M12 8v4l3 2" /></svg>Histórico de compras
           </button>
+          <button type="button" className="ds-btn ds-sm ds-sec" title="Abrir o cadastro completo deste cliente em outra aba" onClick={abrirCadastroCliente}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M15 9h3M15 13h3M6 17c.6-1.5 1.8-2 3-2s2.4.5 3 2" /></svg>Cadastro
+          </button>
+          {podeFuncao(getUser(), "clientes.acessos") && (
+            <button type="button" className="ds-btn ds-sm ds-sec" title="Gerar a senha provisória e enviar o acesso da loja por WhatsApp para este cliente" onClick={enviarAcessoCatalogo}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 2l-9.6 9.6" /><circle cx="7.5" cy="15.5" r="4.5" /><path d="M15 8l3 3 3-3-3-3" /></svg>Enviar acesso
+            </button>
+          )}
           {/* Celular: abre os "Dados coletados" (vendedor, funil, ações) numa aba que desliza. */}
           <button className="at-thd-info" onClick={() => setCtxOpen(true)} title="Dados do cliente" aria-label="Dados do cliente">ℹ️</button>
           <button className="modal-x" onClick={onFechar}>✕</button>

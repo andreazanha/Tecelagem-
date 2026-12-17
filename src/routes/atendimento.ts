@@ -5448,6 +5448,17 @@ export async function sincronizarNomesWhatsapp(env: Env): Promise<number> {
   return n;
 }
 
+// CADASTRO ligado à conversa (só leitura): usado pelos botões "Cadastro" e "Enviar acesso" do cabeçalho da conversa.
+atendimento.get("/:id/cliente-ligado", async (c) => {
+  const g = await guardConversa(c, c.req.param("id"));
+  if ("erro" in g) return g.erro;
+  await ligarConversasPeloCnpj(c.env, c.req.param("id")).catch(() => null);
+  const conv = await c.env.DB.prepare("SELECT cliente_id FROM atend_conversas WHERE id = ?").bind(c.req.param("id")).first<{ cliente_id: string | null }>();
+  if (!conv?.cliente_id) return c.json({ ok: true, ligado: false });
+  const cli = await c.env.DB.prepare("SELECT id, nome FROM clientes WHERE id = ?").bind(conv.cliente_id).first<{ id: string; nome: string | null }>();
+  return c.json(cli ? { ok: true, ligado: true, id: cli.id, nome: cli.nome || "" } : { ok: true, ligado: false });
+});
+
 // HISTÓRICO DE COMPRAS do cliente da conversa (só leitura). FONTE ÚNICA: src/historico-compras.ts (a mesma do cadastro e das vendas dos representantes).
 atendimento.get("/:id/historico-compras", async (c) => {
   const g = await guardConversa(c, c.req.param("id"));
