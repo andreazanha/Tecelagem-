@@ -128,13 +128,13 @@ export async function refsAguardandoNoCompleto(env: Env): Promise<Set<string>> {
   return new Set(aguardando.filter((r) => !refOculta(restritos, r)));
 }
 
-export async function refsOcultos(env: Env): Promise<Set<string>> {
+export async function refsOcultos(env: Env, excluirPedido = ""): Promise<Set<string>> {
   const rows = (await env.DB.prepare("SELECT ref FROM produto_visibilidade WHERE visibilidade <> 'publico'")
     .all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
   const auto = (await env.DB.prepare("SELECT ref FROM erp_produtos WHERE " + SQL_EXCLUSIVO_AUTO)
     .all<{ ref: string }>().catch(() => ({ results: [] as { ref: string }[] }))).results || [];
   const aguardando = await refsAguardando(env);
-  return new Set([...[...rows, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean), ...aguardando, ...(await refsEsgotados(env))]); // fora de linha só some quando zera o estoque
+  return new Set([...[...rows, ...auto].map((r) => String(r.ref || "").trim().toLowerCase()).filter(Boolean), ...aguardando, ...(await refsEsgotados(env, excluirPedido))]); // fora de linha só some quando zera o estoque
 }
 // Oculta se o código completo OU o código-pai (sem a letra final: 8019 de 8019A/8019C) estiver marcado.
 export function refOculta(set: Set<string>, ref: string): boolean {
