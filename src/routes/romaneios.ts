@@ -908,8 +908,9 @@ romaneios.post("/:id/tassel", async (c) => {
   const body = await c.req
     .json<{ prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] }>()
     .catch(() => ({}) as { prestador?: string; volumes?: string; dataRetorno?: string; registrar?: boolean; usuario?: string; linhas?: { cor?: string; tamanho?: string; qtd?: number | string }[] });
-  const jaRetornou = await c.env.DB.prepare("SELECT 1 AS x FROM romaneios_tassel WHERE pedido_id=? AND retorno_em IS NOT NULL AND COALESCE(excluido,0)=0").bind(id).first();
-  if (jaRetornou) return c.json({ error: "ja_retornado", msg: "O tassel deste pedido já retornou e está na conta a pagar. Desfaça o retorno antes de gerar de novo." }, 409);
+  // Romaneios de tassel já emitidos deste pedido (ativos): o novo NUNCA sobrescreve nem repete o que já saiu.
+  const { results: jaTassel } = await c.env.DB.prepare("SELECT pedido_id, linhas, excluido FROM romaneios_tassel WHERE pedido_id = ? OR pedido_id LIKE ?").bind(id, id + "~%").all<{ pedido_id: string; linhas: string | null; excluido: number }>();
+  const ativos = (jaTassel || []).filter((r) => !Number(r.excluido));
   const geradoPor = (body.usuario || "").trim() || null;
   // Edição: se vier `linhas`, usa o ajuste do usuário; senão, calcula do pedido.
   let tassel: { linhas: { cor: string; tamanho: "G" | "P"; tasseis: number; valorUnit: number; total: number }[]; totalTasseis: number; totalValor: number };
@@ -918,7 +919,14 @@ romaneios.post("/:id/tassel", async (c) => {
     tassel = { linhas, totalTasseis: linhas.reduce((s, l) => s + l.tasseis, 0), totalValor: linhas.reduce((s, l) => s + l.total, 0) };
   } else {
     tassel = romaneioTassel(itens, cat, await tabelaTassel(c.env));
+    if (ativos.length) { // só o que FALTA: tira o que já está em outro romaneio de tassel do pedido
+      const feito = new Map<string, number>();
+      for (const r of ativos) for (const l of JSON.parse(r.linhas || "[]") as { cor: string; tamanho: string; tasseis: number }[]) feito.set(l.cor + "|" + l.tamanho, (feito.get(l.cor + "|" + l.tamanho) || 0) + (Number(l.tasseis) || 0));
+      const linhas = tassel.linhas.map((l) => ({ ...l, tasseis: l.tasseis - (feito.get(l.cor + "|" + l.tamanho) || 0) })).filter((l) => l.tasseis > 0).map((l) => ({ ...l, total: l.tasseis * l.valorUnit }));
+      tassel = { linhas, totalTasseis: linhas.reduce((s, l) => s + l.tasseis, 0), totalValor: linhas.reduce((s, l) => s + l.total, 0) };
+    }
   }
+  if (tassel.linhas.length === 0 && ativos.length) return c.json({ error: "tudo_emitido", msg: "Todo o tassel deste pedido já está em romaneio. Para um novo, escolha as cores e quantidades." }, 409);
   if (tassel.linhas.length === 0)
     return c.json({ error: "Nenhum tassel a confeccionar. Configure o tassel por peça nos Modelos e a tabela de Tasseis." }, 400);
   const prestador = (body.prestador || "").trim();
@@ -926,7 +934,13 @@ romaneios.post("/:id/tassel", async (c) => {
   const dataRetornoISO = (body.dataRetorno || "").trim();
   const dataSaidaISO = new Date().toISOString().slice(0, 10);
 
-  const numero = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  // 1º romaneio do pedido usa o próprio id; os seguintes, "<id>~2", "<id>~3"… (um excluído não conta e é refeito no lugar).
+  const usadosT = new Set(ativos.map((r) => r.pedido_id));
+  let nT = 1;
+  while (usadosT.has(nT === 1 ? id : id + "~" + nT)) nT++;
+  const romId = nT === 1 ? id : id + "~" + nT;
+  const baseNum = ped.codigo_pai || ped.numero_erp || id.slice(0, 8);
+  const numero = nT === 1 ? baseNum : baseNum + "/" + nT;
   const info: PedidoInfo = {
     cliente: ped.cliente_nome,
     representante: ped.vendedor || "—",
@@ -940,9 +954,9 @@ romaneios.post("/:id/tassel", async (c) => {
     dataSaida: br(dataSaidaISO),
     dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "",
     geradoPor: geradoPor || undefined,
-    qrToken: `BTROM|tassel|${id}`,
+    qrToken: `BTROM|tassel|${romId}`,
   });
-  await c.env.BUCKET.put(`pedidos/${id}/romaneio-tassel.pdf`, bytes, {
+  await c.env.BUCKET.put(`pedidos/${romId}/romaneio-tassel.pdf`, bytes, {
     httpMetadata: { contentType: "application/pdf" },
   });
   if (body.registrar !== false) {
@@ -956,8 +970,8 @@ romaneios.post("/:id/tassel", async (c) => {
          data_saida = excluded.data_saida, data_retorno = excluded.data_retorno,
          linhas = excluded.linhas, gerado_por = excluded.gerado_por, excluido = 0, updated_at = datetime('now')`
     )
-      .bind(id, numero, ped.cliente_nome, prestador || null, volumes || null, tassel.totalTasseis, tassel.totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(tassel.linhas), geradoPor)
+      .bind(romId, numero, ped.cliente_nome, prestador || null, volumes || null, tassel.totalTasseis, tassel.totalValor, dataSaidaISO, dataRetornoISO || null, JSON.stringify(tassel.linhas), geradoPor)
       .run();
   }
-  return c.json({ ok: true, url: `/api/pedidos/${id}/pdf/romaneio-tassel`, ...tassel });
+  return c.json({ ok: true, url: `/api/pedidos/${romId}/pdf/romaneio-tassel`, ...tassel });
 });
