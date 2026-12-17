@@ -22,7 +22,7 @@ export type Vitrine = { inicio: SecaoInicio[]; categorias: PaginaCategoria[]; or
 export type ProdutoVitrine = { id: string; nome: string; foto: string; categorias: string[] };
 export type CategoriaInfo = { key: string; nome: string; extra: boolean };
 
-type ProdDoc = { id?: string; nome?: string; foto?: string; linha?: string; pronta_entrega?: boolean; _edicao_limitada?: boolean };
+type ProdDoc = { id?: string; nome?: string; foto?: string; linha?: string; pronta_entrega?: boolean; _edicao_limitada?: boolean; _kit?: boolean };
 
 export const paginaPadrao = (key: string): PaginaCategoria =>
   ({ key, visivel: true, banner: "", bannerMobile: "", titulo: "", descricao: "", botao: "", destino: { tipo: "nenhum", valor: "" }, manual: false, ordem: [], incluir: [], ocultaEm: [] });
@@ -68,7 +68,9 @@ export async function catalogoDaVitrine(env: Env, doc: Record<string, unknown>, 
     const doGrupo = porGrupo.get(chaveGrupo(p._edicao_limitada ? "ed" : grupoDoCodigo(id), modelo));
     let extra = doGrupo !== undefined ? doGrupo ?? undefined : doModelo.get(modelo);
     if (extra && inativaSemSyntech.has(extra)) extra = undefined; /* categoria inativa: o modelo fica na categoria do Syntech (não some) */
-    if (extra) { const k = apelido.get(extra) || "c" + extra; if (!cats.includes(k)) cats.push(k); }
+    /* REGRA DO ANDRÉ: em Pronta Entrega só entram os KITS (KT). Categoria escolhida à mão não leva peça solta para lá. */
+    const ehKit = !!p._kit || ["kt", "pe"].includes(grupoDoCodigo(id));
+    if (extra) { const k = apelido.get(extra) || "c" + extra; if (!cats.includes(k) && (k !== "pe" || ehKit)) cats.push(k); }
     produtos.push({ id, nome: String(p.nome || id), foto: String(p.foto || ""), categorias: cats });
   }
   produtos.sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
