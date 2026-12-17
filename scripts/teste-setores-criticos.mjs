@@ -121,7 +121,7 @@ await Promise.all([chefe("POST", "/romaneios/descontos", desc), chefe("POST", "/
 ok(db.prepare("SELECT COUNT(*) n FROM descontos WHERE pessoa='Ana'").get().n === 1, "desconto enviado duas vezes lança uma");
 pedido("rc"); db.exec("INSERT INTO romaneios_tassel (pedido_id,numero,cliente,retorno_em) VALUES ('rc','1','C',datetime('now'))");
 r = await chefe("POST", "/romaneios/rc/tassel", {});
-ok(r.s === 409 && r.j.error === "ja_retornado", "tassel retornado não é regravado", r.j);
+ok(r.s === 409 && r.j.error === "tudo_emitido" && db.prepare("SELECT COUNT(*) n FROM romaneios_tassel WHERE pedido_id LIKE 'rc%'").get().n === 1, "tassel retornado não é regravado nem repetido", r.j);
 db.exec("INSERT INTO pedido_itens (id,pedido_id,produto,qtd,parte) VALUES ('irc','rc','Manta',20,'unico')");
 db.exec("INSERT INTO romaneios_costura (pedido_id,numero,cliente,total_pecas,excluido) VALUES ('rc','1','C',20,1),('rc~2','1/2','C',20,0)");
 r = await chefe("POST", "/romaneios/emitido/costura/rc/excluir", { excluido: false });
