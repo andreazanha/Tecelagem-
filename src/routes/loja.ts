@@ -1296,7 +1296,7 @@ loja.post("/pedido", async (c) => {
   }
   if (!resolvidos.length) return c.json({ erro: "sem_itens_validos", msg: "Não há itens válidos no pedido." }, 400);
   const visao = await pessoaDaSessao(c.env, sess);
-  const bloqueio = await bloqueioDeCompra(c.env, visao, cli.id, resolvidos.map((r) => r.ref));
+  const bloqueio = await bloqueioDeCompra(c.env, visao, cli.id, resolvidos.map((r) => r.ref), String(pedidoEditar || ""));
   if (bloqueio) return c.json({ erro: bloqueio.erro, msg: bloqueio.msg }, bloqueio.status);
   // Se faltou identificar a cor/produto de algum item, NÃO grava (evita pedido errado no Syntech).
   if (erros.length) return c.json({ erro: "mapeamento_incompleto", msg: "Alguns itens não puderam ser identificados automaticamente. Fale com a Big Tricot.", detalhe: [...new Set(erros)] }, 422);
@@ -2180,7 +2180,7 @@ loja.post("/rep-recebido-salvar", async (c) => {
   if (novosIn.length) {
     const cli = p.cliente_id ? await c.env.DB.prepare("SELECT loja_regiao, uf FROM clientes WHERE id=?").bind(p.cliente_id).first<{ loja_regiao: string | null; uf: string | null }>().catch(() => null) : null;
     const regiao = regiaoDoCliente(cli?.loja_regiao, cli?.uf);
-    const ocultos = await refsOcultos(c.env);
+    const ocultos = await refsOcultos(c.env, id); // o próprio pedido não conta contra ele
     const precos = await precosPorMedida(c.env);
     const normMed = (s: unknown) => String(s ?? "").toLowerCase().replace(/[×]/g, "x").replace(/[^a-z0-9]/g, "");
     const erros: string[] = [];

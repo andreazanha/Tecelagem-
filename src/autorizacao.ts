@@ -37,17 +37,17 @@ async function refsComDono(env: Env): Promise<Set<string>> {
 }
 
 // Escondidos pela regra geral da visão, antes de olhar a pessoa.
-async function escondidosDaVisao(env: Env, visao: Visao, comprando: boolean): Promise<Set<string>> {
-  if (visao === "publico") return refsOcultos(env); // inclui aguardando e fora de linha
+async function escondidosDaVisao(env: Env, visao: Visao, comprando: boolean, excluirPedido = ""): Promise<Set<string>> {
+  if (visao === "publico") return refsOcultos(env, excluirPedido); // inclui aguardando e fora de linha
   const base = await refsAguardandoNoCompleto(env); // aguardando liberação não aparece para ninguém
   // acesso integral VÊ o fora de linha esgotado, mas não vende (só com produção especial autorizada)
-  if (visao === "equipe") return comprando ? new Set([...base, ...(await refsEsgotados(env))]) : base;
-  const fora = await refsEsgotados(env); // fora de linha com estoque continua visível
+  if (visao === "equipe") return comprando ? new Set([...base, ...(await refsEsgotados(env, excluirPedido))]) : base;
+  const fora = await refsEsgotados(env, excluirPedido); // fora de linha com estoque continua visível
   if (!(await regraNovaLigada(env))) return new Set([...base, ...fora]);
   const interno = await refsUsoInterno(env);
   if (visao === "rep_autorizado") return new Set([...base, ...fora, ...interno]); // representante deixa de ver "uso interno"
   // equipe comum: não vê exclusivo/private label, mas continua vendo o "uso interno"
-  return new Set([...base, ...fora, ...[...(await refsOcultos(env))].filter((r) => !interno.has(r))]);
+  return new Set([...base, ...fora, ...[...(await refsOcultos(env, excluirPedido))].filter((r) => !interno.has(r))]);
 }
 
 // Códigos que esta pessoa NÃO enxerga (ou, com comprarPara, não pode vender/comprar para aquele cliente).
@@ -68,15 +68,15 @@ async function escondidosPorAlvo(env: Env, quem: Pessoa): Promise<Set<string>> {
   const rows = (await env.DB.prepare("SELECT chave FROM catalogo_visib_alvo WHERE alvo=?").bind(alvo).all<{ chave: string }>().catch(() => ({ results: [] as { chave: string }[] }))).results || [];
   return new Set(rows.map((r) => String(r.chave || "").trim().toLowerCase()).filter(Boolean));
 }
-export async function codigosEscondidos(env: Env, v: boolean | Visao | Pessoa, comprarPara?: string): Promise<Set<string>> {
+export async function codigosEscondidos(env: Env, v: boolean | Visao | Pessoa, comprarPara?: string, excluirPedido = ""): Promise<Set<string>> {
   const quem = pessoaDe(v);
   // As três leituras são independentes: vão ao banco juntas (antes uma de cada vez, e o catálogo esperava cada viagem).
   // futuros = futuro lançamento: fora de todos os catálogos comerciais até a publicação autorizada.
-  const [base, extra, futuros] = await Promise.all([codigosEscondidosBase(env, quem, comprarPara), escondidosPorAlvo(env, quem), refsFuturos(env)]);
+  const [base, extra, futuros] = await Promise.all([codigosEscondidosBase(env, quem, comprarPara, excluirPedido), escondidosPorAlvo(env, quem), refsFuturos(env)]);
   return extra.size || futuros.length ? new Set([...base, ...extra, ...futuros]) : base;
 }
-async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: string): Promise<Set<string>> {
-  const escondidos = await escondidosDaVisao(env, quem.visao, comprarPara !== undefined);
+async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: string, excluirPedido = ""): Promise<Set<string>> {
+  const escondidos = await escondidosDaVisao(env, quem.visao, comprarPara !== undefined, excluirPedido);
   if (!escondidos.size || (!quem.repId && !quem.clienteId && comprarPara === undefined)) return escondidos;
   const [libsBrutas, donoLiga] = await Promise.all([liberacoesValidas(env), quem.visao === "publico" && quem.clienteId ? regraNovaLigada(env) : Promise.resolve(false)]);
   const libs = liberacoesDe(libsBrutas, quem, comprarPara);
@@ -100,9 +100,9 @@ async function codigosEscondidosBase(env: Env, quem: Pessoa, comprarPara?: strin
 }
 
 // Pode fechar o pedido com estes códigos para este cliente? Devolve null se pode.
-export async function bloqueioDeCompra(env: Env, v: boolean | Visao | Pessoa, clienteId: string, refs: string[]): Promise<{ status: 403 | 422; erro: string; msg: string } | null> {
+export async function bloqueioDeCompra(env: Env, v: boolean | Visao | Pessoa, clienteId: string, refs: string[], excluirPedido = ""): Promise<{ status: 403 | 422; erro: string; msg: string } | null> {
   const quem = pessoaDe(v);
-  const escondidos = await codigosEscondidos(env, quem, clienteId);
+  const escondidos = await codigosEscondidos(env, quem, clienteId, excluirPedido);
   if (quem.visao !== "publico") { // exclusivo / private label: só para cliente autorizado, quem quer que esteja vendendo
     const msg = await bloqueioExclusivoCliente(env, clienteId, refs);
     if (msg) return { status: 403, erro: "produto_exclusivo_nao_autorizado", msg };

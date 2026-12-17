@@ -129,10 +129,11 @@ function pecaFisica(comSaldo: Set<string>, ref: string): string {
 }
 
 // Códigos fora de linha sem nenhuma unidade livre: saem dos catálogos comerciais.
-export async function refsEsgotados(env: Env): Promise<string[]> {
+// excluirPedido: o próprio carrinho/pedido não conta contra ele mesmo (senão quem pegou a ÚLTIMA unidade não consegue salvar nem enviar).
+export async function refsEsgotados(env: Env, excluirPedido = ""): Promise<string[]> {
   const fora = await refsForaDeLinha(env);
   if (!fora.length) return [];
-  const { por, comSaldo } = await saldoLivre(env);
+  const { por, comSaldo } = await saldoLivre(env, excluirPedido);
   const total = new Map<string, number>();
   for (const [chave, q] of por) { const ref = chave.slice(0, chave.indexOf("|")); total.set(ref, (total.get(ref) || 0) + Math.max(0, q)); }
   const kits = new Map([...(await consumoDosKits(env))].map(([ref, pecas]) => [low(ref), pecas]));
