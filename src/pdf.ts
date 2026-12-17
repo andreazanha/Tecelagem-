@@ -52,6 +52,20 @@ export function identCliente(p: { cliente: string; razaoSocial?: string; fantasi
   return { fantasia: f, razao: r && r.toLowerCase() !== f.toLowerCase() ? r : "" };
 }
 
+/** CNPJ/CPF com máscara (só dígitos viram 00.000.000/0000-00 ou 000.000.000-00). */
+export function docFmt(v?: string | null): string {
+  const raw = String(v || "").trim(); const d = raw.replace(/\D/g, "");
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  return raw;
+}
+/** Cabeçalho compacto: razão social primeiro (é o que mais se usa); embaixo, fantasia e CNPJ (redes têm razões diferentes com a mesma fantasia). */
+export function identCompacto(p: { cliente: string; razaoSocial?: string; fantasia?: string; cnpj?: string }): { principal: string; sub: string } {
+  const ic = identCliente(p); const doc = docFmt(p.cnpj);
+  if (!ic.razao) return { principal: ic.fantasia, sub: doc ? "CNPJ: " + doc : "" };
+  return { principal: ic.razao, sub: ["Fantasia: " + ic.fantasia, doc ? "CNPJ: " + doc : ""].filter(Boolean).join("  ·  ") };
+}
+
 export interface PedidoInfo {
   cliente: string;
   fantasia?: string; // nome fantasia do cadastro (destaque); a razão social vem em razaoSocial
@@ -277,7 +291,7 @@ export async function gerarPdfParte(
       T(fit(v, bld, 10, iw - 140 - 4), ix + 140, y, 10, bld, vc);
       y += 20;
     };
-    { const ic = identCliente(ped); info("CLIENTE", ic.fantasia); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } }
+    { const ic = identCliente(ped); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } info(ic.razao ? "FANTASIA" : "CLIENTE", ic.fantasia); if (docFmt(ped.cnpj)) info("CNPJ", docFmt(ped.cnpj)); }
     // Cidade + representante: a produção/tecelagem pede esses dois no cabeçalho.
     if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
     if (ped.cidadeUf && ped.cidadeUf.trim()) info("CIDADE", ped.cidadeUf);
@@ -628,10 +642,10 @@ export async function gerarPdfCliente(
       y += 18;
     };
     // Cliente (razão social quando houver) — linha inteira (costuma ser longo).
-    { const ic = identCliente(ped); rowFull("CLIENTE", ic.fantasia); if (ic.razao) { lab("RAZÃO SOCIAL", ix); const ls = wrap(ic.razao, bld, 9.5, ix + iw - vL).slice(0, 2); ls.forEach((l, k) => T(l, vL, y + k * 11.5, 9.5, bld, INK)); y += 7 + ls.length * 11.5; } }
+    { const ic = identCliente(ped); if (ic.razao) { lab("RAZÃO SOCIAL", ix); const ls = wrap(ic.razao, bld, 9.5, ix + iw - vL).slice(0, 2); ls.forEach((l, k) => T(l, vL, y + k * 11.5, 9.5, bld, INK)); y += 7 + ls.length * 11.5; } rowFull(ic.razao ? "FANTASIA" : "CLIENTE", ic.fantasia); }
     const temCnpj = !!(ped.cnpj && ped.cnpj.trim());
     const temTel = !!(ped.telefone && ped.telefone.trim());
-    if (temCnpj || temTel) rowPair("CNPJ", ped.cnpj || "—", temTel ? "TELEFONE" : "", ped.telefone || "");
+    if (temCnpj || temTel) rowPair("CNPJ", docFmt(ped.cnpj) || "—", temTel ? "TELEFONE" : "", ped.telefone || "");
     if (ped.endereco && ped.endereco.trim()) rowFull("ENDEREÇO", ped.endereco);
     const temCid = !!(ped.cidadeUf && ped.cidadeUf.trim());
     const temCep = !!(ped.cep && ped.cep.trim());
@@ -814,10 +828,10 @@ export async function gerarRomaneioTassel(
     const lab = (x: number, yy: number, t: string) => T(t, x, yy, 8, bld, SLATE);
     const val = (x: number, yy: number, t: string, max: number) => T(fit(t, reg, 9, max), x, yy, 9, reg, INK);
     lab(ix, iy, "Cliente:");
-    { const ic = identCliente(ped); val(ix + 48, iy, ic.fantasia, iw * 0.42); if (ic.razao) wrap(`Razão social: ${ic.razao}`, reg, 7, iw * 0.52 - 48).slice(0, 2).forEach((ln, k) => T(ln, ix + 48, iy + 8.5 + k * 7.5, 7, reg, MUTE)); }
+    { const ic = identCompacto(ped); val(ix + 48, iy, ic.principal, iw * 0.42); if (ic.sub) wrap(ic.sub, reg, 7, iw * 0.52 - 48).slice(0, 2).forEach((ln, k) => T(ln, ix + 48, iy + 8.5 + k * 7.5, 7, reg, MUTE)); }
     lab(rx, iy, "Pedido:");
     val(rx + 48, iy, `#${ped.numero}`, iw * 0.40);
-    iy += identCliente(ped).razao ? (wrap(`Razão social: ${identCliente(ped).razao}`, reg, 7, iw * 0.52 - 48).length > 1 ? 28 : 21) : 13;
+    iy += identCompacto(ped).sub ? (wrap(identCompacto(ped).sub, reg, 7, iw * 0.52 - 48).length > 1 ? 28 : 21) : 13;
     lab(ix, iy, "Prestador:");
     T(prestador || "______________________", ix + 56, iy, 9, bld, INK);
     lab(rx, iy, "Volumes:");
@@ -966,10 +980,10 @@ export async function gerarRomaneioCostura(
     const val = (x: number, yy: number, t: string, max: number) => T(fit(t, reg, 9.5, max), x, yy, 9.5, reg, INK);
     // Cliente (pode quebrar em 2 linhas)
     lab(ix, iy, "Cliente:");
-    const ic2 = identCliente(ped);
-    // fantasia em destaque; razão social logo abaixo, menor, quebrando em até 2 linhas (nomes empresariais longos não são cortados)
-    T(fit(ic2.fantasia || "—", reg, 9.5, iw * 0.40), ix + 50, iy, 9.5, reg, INK);
-    const rzLines = ic2.razao ? wrap(`Razão social: ${ic2.razao}`, reg, 7.5, iw * 0.40).slice(0, 2) : [];
+    const ic2 = identCompacto(ped);
+    // razão social em destaque; fantasia e CNPJ logo abaixo, menores, em até 2 linhas (nomes empresariais longos não são cortados)
+    T(fit(ic2.principal || "—", reg, 9.5, iw * 0.40), ix + 50, iy, 9.5, reg, INK);
+    const rzLines = ic2.sub ? wrap(ic2.sub, reg, 7.5, iw * 0.40).slice(0, 2) : [];
     rzLines.forEach((ln, k) => T(ln, ix + 50, iy + 10 + k * 8.5, 7.5, reg, MUTE));
     lab(rx, iy, "Pedido:");
     val(rx + 52, iy, `#${ped.numero}`, iw * 0.40);
@@ -1690,9 +1704,9 @@ export async function gerarPdfPedidoLoja(
     L(ix, y + 7, ix + iw, hx("#f1ede5"), 0.8);
     y += 22;
   };
-  info("CLIENTE", d.cliente || "—");
-  if (d.razaoSocial && d.razaoSocial.trim() && d.razaoSocial.trim().toLowerCase() !== (d.cliente || "").trim().toLowerCase()) info("RAZÃO SOCIAL", d.razaoSocial.trim());
-  if (d.cnpj) info("CNPJ", d.cnpj);
+  if (d.razaoSocial && d.razaoSocial.trim() && d.razaoSocial.trim().toLowerCase() !== (d.cliente || "").trim().toLowerCase()) { info("RAZÃO SOCIAL", d.razaoSocial.trim()); info("FANTASIA", d.cliente || "—"); }
+  else info("CLIENTE", d.cliente || "—");
+  if (d.cnpj) info("CNPJ", docFmt(d.cnpj));
   if (d.representante) info("REPRESENTANTE", d.representante);
   if (d.formaPagamento) info("FORMA DE PAGAMENTO", d.formaPagamento);
   y += 10;
@@ -1804,7 +1818,7 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
   TR(`Gerado em ${geradoEm()}`, ix + iw, 80, 8, reg, hx("#8fa0b8"));
   let y = bh + 26;
   const info = (k: string, v: string, vc = INK) => { T(k, ix, y, 8.5, bld, MUTE); T(fit(v, bld, 10, iw - 144), ix + 140, y, 10, bld, vc); y += 20; };
-  { const ic = identCliente(ped); info("CLIENTE", ic.fantasia); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } }
+  { const ic = identCliente(ped); if (ic.razao) { T("RAZÃO SOCIAL", ix, y, 8.5, bld, MUTE); const ls = wrap(ic.razao, bld, 9.5, iw - 144).slice(0, 2); ls.forEach((l, k) => T(l, ix + 140, y + k * 11.5, 9.5, bld, INK)); y += 9 + ls.length * 11.5; } info(ic.razao ? "FANTASIA" : "CLIENTE", ic.fantasia); if (docFmt(ped.cnpj)) info("CNPJ", docFmt(ped.cnpj)); }
   if (ped.representante && ped.representante.trim() && ped.representante.trim() !== "—") info("REPRESENTANTE", ped.representante);
   info("PEDIDO", ped.numero);
   T("DATAS", ix, y, 8.5, bld, MUTE);

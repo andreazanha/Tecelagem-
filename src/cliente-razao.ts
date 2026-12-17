@@ -88,10 +88,11 @@ export async function refDoPedido(env: Env, p: { cliente_nome?: string | null; c
 
 /** PDFs: completa fantasia/razão social do cabeçalho a partir do cadastro (só preenche o que faltar; nunca troca o nome do pedido). */
 export async function comIdentCliente<T extends { cliente: string; fantasia?: string; razaoSocial?: string }>(env: Env, info: T, ped: { cliente_nome?: string | null; cliente_id?: string | null; cliente_codigo?: string | null; cliente_cnpj?: string | null } | null | undefined): Promise<T> {
-  if (!ped || (info.fantasia && info.razaoSocial)) return info;
+  if (!ped || (info.fantasia && info.razaoSocial && (info as { cnpj?: string }).cnpj)) return info;
   const r = await refDoPedido(env, ped).catch(() => null);
   if (!r) return info;
   if (!info.fantasia && r.fantasia) info.fantasia = r.fantasia;
   if (!info.razaoSocial && r.razao) info.razaoSocial = r.razao;
+  { const i = info as { cnpj?: string }; if (!i.cnpj && r.doc) i.cnpj = r.doc; }
   return info;
 }
