@@ -1,4 +1,5 @@
 import { escrita } from "../../../src/escrita";
+import { docBr } from "./ClienteNome";
 import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } from "../api";
 import { AVISO_SEM_COMPOSICAO, linhaDaPeca } from "../../../src/identificacao";
@@ -53,6 +54,7 @@ function chaveGrupo(p: PecaExpedicao): string {
 export function ConferenciaBipagemModal({
   pedidoId,
   cliente,
+  fantasia,
   codigoPedido,
   fase,
   info,
@@ -60,7 +62,8 @@ export function ConferenciaBipagemModal({
   onConcluir,
 }: {
   pedidoId: string;
-  cliente: string | null;
+  cliente: string | null; // razão social (destaque)
+  fantasia?: string | null; // nome fantasia, menor, ao lado
   codigoPedido: string;
   fase: FaseConf;
   // Dados do pedido (iguais ao impresso) para mostrar no cabeçalho — opcional.
@@ -283,6 +286,7 @@ export function ConferenciaBipagemModal({
         <div className="cx-hd-l">
           <span className="cx-num">{codigoPedido}</span>
           <span className="cx-cli">{cliente || "—"}</span>
+          {fantasia && <span className="cx-fase" title="Nome fantasia">Fantasia: {fantasia}</span>}
           <span className="cx-fase">{t.pill}</span>
         </div>
         <div className="cx-prog">
@@ -295,7 +299,7 @@ export function ConferenciaBipagemModal({
       </div>
       {info && (info.cnpj || info.representante || info.cepCidade || info.entrega) && (
         <div className="cx-info">
-          {info.cnpj && <span><b>CNPJ</b> {info.cnpj}</span>}
+          {info.cnpj && <span><b>CNPJ</b> {docBr(info.cnpj)}</span>}
           {info.representante && <span><b>Representante</b> {info.representante}</span>}
           {info.cepCidade && <span><b>CEP / Cidade</b> {info.cepCidade}</span>}
           {info.entrega && <span><b>Entrega</b> {info.entrega}</span>}

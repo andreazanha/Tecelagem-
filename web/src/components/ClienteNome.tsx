@@ -1,5 +1,6 @@
-// Padrão ÚNICO de identificação do cliente em todo o sistema: NOME FANTASIA em destaque e,
-// logo abaixo, "Razão social: ..." em fonte menor. Não troca uma pela outra. Estilo em ds/ds.css (.ds-cli*).
+// Padrão ÚNICO de identificação do cliente em todo o sistema (regra do André, 17/12/2026): RAZÃO SOCIAL em destaque e,
+// logo abaixo, "Fantasia: ..." em fonte menor (redes têm razões sociais diferentes com a mesma fantasia). Sem razão social
+// diferente da fantasia, só o nome. Não troca uma pela outra. Estilo em ds/ds.css (.ds-cli*).
 // A API acrescenta cliente_fantasia / cliente_razao em todo objeto que tem cliente_nome (src/cliente-razao.ts).
 import type { CSSProperties } from "react";
 
@@ -21,10 +22,18 @@ export function partesCliente(c: ClienteIds): { fantasia: string; razao: string 
   return { fantasia: destaque, razao: razao && !igual(razao, destaque) ? razao : "" };
 }
 
-/** Texto único (PDFs de texto, título de janela, confirmações): "Fantasia — Razão social: X". */
+/** Texto único (título de janela, dica, confirmações): "Razão social — Fantasia: X". */
 export function textoCliente(c: ClienteIds): string {
   const p = partesCliente(c);
-  return p.razao ? `${p.fantasia} — Razão social: ${p.razao}` : p.fantasia;
+  return p.razao ? `${p.razao} — Fantasia: ${p.fantasia}` : p.fantasia;
+}
+
+/** CNPJ/CPF com máscara (só dígitos viram 00.000.000/0000-00 ou 000.000.000-00). */
+export function docBr(v?: string | null): string {
+  const raw = String(v || "").trim(); const d = raw.replace(/\D/g, "");
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  return raw;
 }
 
 /** Busca por nome fantasia, razão social, CNPJ ou código do cliente (vale para qualquer tela com filtro). */
@@ -46,9 +55,9 @@ export default function ClienteNome({ c, linha, quebra, estilo, className, semRo
   if (!p.fantasia) return <span className="muted">—</span>;
   return (
     <span className={"ds-cli" + (linha ? " ds-cli-lin" : "") + (quebra ? " ds-cli-quebra" : "") + (className ? " " + className : "")} style={estilo} title={textoCliente(c)}>
-      <span className="ds-cli-f">{p.fantasia}</span>
+      <span className="ds-cli-f">{p.razao || p.fantasia}</span>
       {p.razao
-        ? <span className="ds-cli-rz">{semRotulo ? p.razao : `Razão social: ${p.razao}`}</span>
+        ? <span className="ds-cli-rz">{semRotulo ? p.fantasia : `Fantasia: ${p.fantasia}`}</span>
         : sinalizar && !(c.cliente_razao || "").trim() ? <span className="ds-cli-rz ds-cli-sem">Razão social: não informada</span> : null}
     </span>
   );

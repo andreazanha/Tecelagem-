@@ -7,7 +7,7 @@ import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import "../tecelagem-nova.css";
-import ClienteNome, { casaCliente } from "../components/ClienteNome";
+import ClienteNome, { casaCliente, partesCliente } from "../components/ClienteNome";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
 // medidas/pesos/volumes e expedir (envia ao Fiscal). Visual no padrão dos demais setores.
@@ -166,7 +166,8 @@ export function Expedicao() {
       {conf && (
         <ConferenciaBipagemModal
           pedidoId={conf.pedido_id}
-          cliente={conf.cliente_razao || conf.cliente_nome}
+          cliente={partesCliente(conf).razao || partesCliente(conf).fantasia}
+          fantasia={partesCliente(conf).razao ? partesCliente(conf).fantasia : ""}
           codigoPedido={opCodigo(conf)}
           fase="expedicao"
           info={{
