@@ -6,7 +6,7 @@
 //   Serviço exclusivo de um cliente nunca entra em outro. Entre dois principais vale o do cliente; empate = avisa.
 //   `substitui`: serviço que não é cobrado junto na mesma peça (peseira Artelassê R$ 0,80 no lugar da Etiqueta R$ 0,50).
 import type { Env } from "./index";
-import { romaneioCostura, type Catalogo, type ItemBase } from "./classificar";
+import { romaneioCostura, tipoDe, type Catalogo, type ItemBase } from "./classificar";
 import type { ServicoLinha } from "./pdf";
 
 export interface Servico {
@@ -99,8 +99,17 @@ export async function calcularServicos(env: Env, ped: PedidoServico, itens: Item
     if (ref) semServico.add(ref);
   };
 
+  // TIPO DA PEÇA quando o nome e a medida não dizem (peseira Polisoft chama só "SIENA", 70X220): vale a CLASSIFICAÇÃO do Syntech.
+  const semTipo = [...new Set(itens.filter((i) => !tipoDe(i.produto || "", i.tamanho) && normRef(i.ref)).map((i) => normRef(i.ref)))];
+  const classePorRef = new Map<string, string>();
+  if (semTipo.length) {
+    const { results: cls } = await env.DB.prepare("SELECT UPPER(TRIM(ref)) AS ref, UPPER(COALESCE(classe,\x27\x27)) AS classe FROM erp_produtos WHERE UPPER(TRIM(ref)) IN (SELECT value FROM json_each(?))")
+      .bind(JSON.stringify(semTipo)).all<{ ref: string; classe: string }>();
+    for (const c of cls || []) classePorRef.set(c.ref, /PESEIRA|MANTA/.test(c.classe) ? "PESEIRA" : /ALMOFADA/.test(c.classe) ? "ALMOFADA" : /CAPA/.test(c.classe) ? "CAPA" : "");
+  }
   for (const it of itens) {
-    const r = romaneioCostura([it], reposicao, cat);
+    const rotulo = !tipoDe(it.produto || "", it.tamanho) ? classePorRef.get(normRef(it.ref)) : "";
+    const r = romaneioCostura([rotulo ? { ...it, produto: rotulo + " " + (it.produto || "") } : it], reposicao, cat);
     const cliente = clientes.get(String(it.origem || "").trim()) || null;
     const nomeItem = [it.ref, it.produto].filter(Boolean).join(" · ");
     const familias = ([["peseira_manta", r.peseirasMantas], ["almofada_capa", r.almofadasCapas], ["outros", r.outros]] as const).filter(([, q]) => q > 0);
