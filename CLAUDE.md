@@ -32,6 +32,7 @@
   alternadas + separadores + faixa lateral de situação · botões compactos de cantos discretos ·
   verde-petróleo só na ação · alerta só quando precisa · janela interna (título + abas + rodapé) ·
   menu só no topo · uma rolagem principal · compacto.
+- **Cliente em qualquer tela/PDF (regra do André, 17/12/2026):** **RAZÃO SOCIAL em destaque**, depois a **Fantasia** (menor) e o **CNPJ** (redes têm razões diferentes com a mesma fantasia). Telas: componente `web/src/components/ClienteNome.tsx`; PDFs: `identCliente`/`identCompacto` em `src/pdf.ts`.
 - **Referência viva:** a **Tecelagem** (visual novo) já consome o DS — use-a de exemplo.
 - **Implantação é gradual** (uma tela por vez, mostrada antes de publicar). **Não** saia trocando
   telas de outros módulos **sem o André autorizar**. O DS é **só aparência** — não mexe em regra
