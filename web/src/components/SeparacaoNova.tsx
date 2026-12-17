@@ -22,7 +22,7 @@ import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
 import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
-import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
+import ClienteNome, { casaCliente, textoCliente, partesCliente } from "./ClienteNome";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -401,7 +401,9 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
       {sep && (
         <ConferenciaBipagemModal
           pedidoId={sep.pedido_id}
-          cliente={sep.cliente_nome}
+          cliente={partesCliente(sep).razao || partesCliente(sep).fantasia}
+          fantasia={partesCliente(sep).razao ? partesCliente(sep).fantasia : ""}
+          info={{ cnpj: sep.cliente_doc }}
           codigoPedido={numDe(sep)}
           fase="separacao"
           onFechar={() => setSep(null)}

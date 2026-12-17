@@ -28,6 +28,14 @@ export function textoCliente(c: ClienteIds): string {
   return p.razao ? `${p.razao} — Fantasia: ${p.fantasia}` : p.fantasia;
 }
 
+/** CNPJ/CPF com máscara (só dígitos viram 00.000.000/0000-00 ou 000.000.000-00). */
+export function docBr(v?: string | null): string {
+  const raw = String(v || "").trim(); const d = raw.replace(/\D/g, "");
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  return raw;
+}
+
 /** Busca por nome fantasia, razão social, CNPJ ou código do cliente (vale para qualquer tela com filtro). */
 export function casaCliente(c: ClienteIds, termo: string): boolean {
   const t = termo.trim().toLowerCase();
