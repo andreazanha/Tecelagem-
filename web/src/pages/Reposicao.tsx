@@ -326,6 +326,24 @@ export function Reposicao() {
   // Enter = pula pro próximo campo da grade (digitação rápida de chão de fábrica).
   const onEnter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") { e.preventDefault(); listaRef.current?.focus(); return; } // Esc: volta pra lista
+    // Setas: ← → trocam de coluna, ↑ ↓ trocam de cor (pulando os quadrados bloqueados)
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const td = e.currentTarget.closest("td"), tr = td?.parentElement as HTMLTableRowElement | null;
+      if (!td || !tr) return;
+      e.preventDefault();
+      const col = Array.from(tr.children).indexOf(td);
+      const campoEm = (linha: Element | null, c: number) => linha?.children[c]?.querySelector<HTMLInputElement>("input[data-rpqi]") || null;
+      let alvo: HTMLInputElement | null = null;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const d = e.key === "ArrowRight" ? 1 : -1;
+        for (let c = col + d; c >= 0 && c < tr.children.length && !alvo; c += d) alvo = campoEm(tr, c);
+      } else {
+        const d = e.key === "ArrowDown" ? 1 : -1;
+        for (let l: Element | null = d > 0 ? tr.nextElementSibling : tr.previousElementSibling; l && !alvo; l = d > 0 ? l.nextElementSibling : l.previousElementSibling) alvo = campoEm(l, col);
+      }
+      alvo?.focus();
+      return;
+    }
     if (e.key !== "Enter") return; e.preventDefault();
     const campos = Array.from(gradeRef.current?.querySelectorAll<HTMLInputElement>("input[data-rpqi]") || []);
     const i = campos.indexOf(e.currentTarget);
