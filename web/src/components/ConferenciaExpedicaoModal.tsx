@@ -285,8 +285,6 @@ export function ConferenciaBipagemModal({
       <div className="cx-hd">
         <div className="cx-hd-l">
           <span className="cx-num">{codigoPedido}</span>
-          <span className="cx-cli">{cliente || "—"}</span>
-          {fantasia && <span className="cx-fase" title="Nome fantasia">Fantasia: {fantasia}</span>}
           <span className="cx-fase">{t.pill}</span>
         </div>
         <div className="cx-prog">
@@ -297,14 +295,15 @@ export function ConferenciaBipagemModal({
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
       </div>
-      {info && (info.cnpj || info.representante || info.cepCidade || info.entrega) && (
-        <div className="cx-info">
-          {info.cnpj && <span><b>CNPJ</b> {docBr(info.cnpj)}</span>}
-          {info.representante && <span><b>Representante</b> {info.representante}</span>}
-          {info.cepCidade && <span><b>CEP / Cidade</b> {info.cepCidade}</span>}
-          {info.entrega && <span><b>Entrega</b> {info.entrega}</span>}
-        </div>
-      )}
+      {/* Mini cabeçalho do cliente: razão social em destaque; fantasia, CNPJ e dados da entrega em colunas com rótulo. */}
+      <div className="cx-info cx-mini">
+        <div className="cx-c cx-c-rz"><span className="cx-l">Razão social</span><span className="cx-v cx-v-rz" title={cliente || ""}>{cliente || "—"}</span></div>
+        {fantasia && <div className="cx-c"><span className="cx-l">Fantasia</span><span className="cx-v">{fantasia}</span></div>}
+        {info?.cnpj && <div className="cx-c"><span className="cx-l">CNPJ</span><span className="cx-v">{docBr(info.cnpj)}</span></div>}
+        {info?.representante && <div className="cx-c"><span className="cx-l">Representante</span><span className="cx-v">{info.representante}</span></div>}
+        {info?.cepCidade && <div className="cx-c"><span className="cx-l">CEP / Cidade</span><span className="cx-v">{info.cepCidade}</span></div>}
+        {info?.entrega && <div className="cx-c"><span className="cx-l">Entrega</span><span className="cx-v">{info.entrega}</span></div>}
+      </div>
 
       <div className="cx-body">
         {carregando ? (
