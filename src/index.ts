@@ -341,6 +341,19 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+// ENDEREÇO DE EMERGÊNCIA do catálogo: os endereços bonitos (pedidos./vendas.) dependem de uma hospedagem de fora; se ela cair
+// (ex.: suspensa em 18/12/2026), o catálogo continua abrindo por aqui, no endereço do próprio sistema. Mesmo conteúdo da raiz de
+// pedidos. (cliente) e de vendas. (representante); os parâmetros do link (?r=...&m=pedido) funcionam igual.
+const CAT_SEM_CACHE = { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "CDN-Cache-Control": "no-store", "Cloudflare-CDN-Cache-Control": "no-store", "Pragma": "no-cache", "Expires": "0" };
+app.get("/catalogo-cliente", async (c) => {
+  try { return c.html(await construirLojaHtml(c.env, false), 200, CAT_SEM_CACHE); }
+  catch (e) { return new Response("Não consegui abrir a loja:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
+});
+app.get("/catalogo-representante", async (c) => {
+  try { return c.html(await construirLojaHtml(c.env, true), 200, CAT_SEM_CACHE); }
+  catch (e) { return new Response("Não consegui abrir a área do representante:\n\n" + (e as Error).message, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
+});
+
 // O link antigo (…workers.dev) não deve ser usado diretamente: quando alguém ABRE a
 // página no navegador (aba/topo), mandamos para o endereço bonito. Só vale para
 // navegação direta — o iframe das páginas novas manda "Sec-Fetch-Dest: iframe" e a
@@ -360,7 +373,7 @@ app.use("*", async (c, next) => {
     // numa tela interna, ex.: /atendimento, jogava o usuário de volta pro começo (Pedidos).
     // Agora o SPA é servido normalmente e o React Router mantém a tela onde você estava.
     const ehLinkAntigo = url.hostname.endsWith(".workers.dev");
-    const manter = p.startsWith("/api/") || p === "/loja-nova" || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
+    const manter = p.startsWith("/api/") || p === "/catalogo-cliente" || p === "/catalogo-representante" || p === "/loja-nova" || p === "/vitrine" || p === "/cadastrar-loja" || p.startsWith("/.well-known");
     if (ehLinkAntigo && !manter) {
       // páginas do sistema de gestão (SPA) → subdomínio próprio
       return c.redirect("https://sistema.bigtricot.com.br/", 302);
