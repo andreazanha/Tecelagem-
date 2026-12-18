@@ -1,7 +1,7 @@
 import { escrita } from "../../../src/escrita";
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Pedido } from "../api";
+import { api, type Pedido, type CompFicha } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
 import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
@@ -20,7 +20,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { uid?: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string };
+type Etq = { uid?: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string; fv?: number; fd?: boolean };
 
 // Ajustes do rolo, guardados neste computador, um para cada tipo de etiqueta.
 type TipoRolo = "expedicao" | "costura";
@@ -225,6 +225,10 @@ export function ImpressaoEtiquetas() {
   const [pdfsAbertos, setPdfsAbertos] = useState<{ id: string; nome: string }[]>([]);
   const [importando, setImportando] = useState(false);
   const [compMap, setCompMap] = useState<Record<string, string>>({}); // composição por modelo (minúsculo)
+  // Fase 6: composição pela FICHA TÉCNICA APROVADA. Chave desligada por padrão: sem ela nada muda na etiqueta.
+  const [compFicha, setCompFicha] = useState<CompFicha | null>(null);
+  const [fichaLigada, setFichaLigada] = useState(false);
+  useEffect(() => { api.compFicha().then((r) => { setCompFicha(r); setFichaLigada(r.ativo); }).catch(() => { setCompFicha(null); }); }, []);
   // Composição digitada à mão, só para item sem composição no Syntech nem no cadastro. Começa VAZIA (nunca supor um fio).
   const [composicaoPadrao, setComposicaoPadrao] = useState<string>(() => { try { return localStorage.getItem("etq-comp-manual") ?? ""; } catch { return ""; } });
   const rows = useMemo<Row[]>(() => [...rowsDb, ...rowsPdf], [rowsDb, rowsPdf]);
@@ -514,8 +518,19 @@ export function ImpressaoEtiquetas() {
         if (quer > 0) out.push(...podem.slice(-Math.round(quer)));
       });
     }
+    // Ficha aprovada manda na composição (só com a chave ligada): casa por referência + tamanho; exceção por cor se houver.
+    if (compFicha?.ativo && tipoEtq !== "expedicao") {
+      const nz = (x: unknown) => String(x ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+      const tk = (x: unknown) => { const t = nz(x); const m = t.match(/(\d+(?:[.,]\d+)?)\s*[X×]\s*(\d+(?:[.,]\d+)?)/); return (m ? m[1] + "X" + m[2] : t).replace(/\s/g, "").replace(/,/g, "."); };
+      for (const e of out) {
+        if (!e || !e.ref) continue;
+        const it = compFicha.itens[nz(e.ref) + "|" + tk(e.tamanho)];
+        if (!it) continue;
+        e.composicao = (e.cor && it.excecoes[nz(e.cor)]) || it.texto; e.fv = it.versao; e.fd = it.difere;
+      }
+    }
     return { cells: out, porLinha };
-  }, [rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit, impressas, reimprimir, tipoImp]);
+  }, [compFicha, rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit, impressas, reimprimir, tipoImp]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
   const kitsSemReceita = useMemo(() => kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (tipoEtq === "composicao" || classe(r.ref) === "kit_pai") && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => "Kit " + kitInfo(r.modelo, r.tamanho).nome + (r.cor ? " " + r.cor : "")))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
@@ -527,6 +542,7 @@ export function ImpressaoEtiquetas() {
     return n + Math.max(0, (linhas[i]?.qtd ?? Math.trunc(r.qtd)) - saidos);
   }, 0), [rows, linhas, retemKit, codigosPeca, tipoEtq, kitInteiro, incluirKits]);
   // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
+  const nFicha = etqs.filter((e) => e.fv).length, nFichaDifere = etqs.filter((e) => e.fv && e.fd).length;
   const semComp = tipoEtq === "costura" || tipoEtq === "composicao" ? etqs.filter((e) => !e.composicao).length : 0;
   const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${p.cliente_nome}`;
   // Pesquisa por número do pedido ou nome do cliente (sem ligar para acento ou maiúscula).
@@ -945,6 +961,8 @@ export function ImpressaoEtiquetas() {
                         <input type="range" min={30} max={250} value={limiarSel ?? (marcas.find((m) => m.id === marcaSel)?.limiar ?? 140)} onChange={(e) => setLimiarSel(Number(e.target.value))} />
                       </div>
                     <div className="ds-field"><label>Composição padrão</label><input type="text" value={composicaoPadrao} placeholder="Em branco" title="Só vale para item sem composição no Syntech nem no cadastro." onChange={(e) => setComposicaoPadrao(e.target.value)} /></div>
+                    {admin && compFicha && <div className="ds-field"><label><input type="checkbox" checked={fichaLigada} onChange={async (e) => { const v = e.target.checked; try { await api.compFichaLigar(v); setFichaLigada(v); setCompFicha(await api.compFicha()); } catch { void dialog.alerta("Não foi possível alterar. Tente de novo."); } }} /> Usar a composição da ficha técnica aprovada</label></div>}
+                    {nFicha > 0 && <div className="et-info" role="status">{nFicha} etiqueta{nFicha > 1 ? "s" : ""} com a composição da ficha técnica aprovada{nFichaDifere > 0 ? `; ${nFichaDifere} diferente do Syntech` : ""}.</div>}
                   </>}
                 </div>
               ) : null}
