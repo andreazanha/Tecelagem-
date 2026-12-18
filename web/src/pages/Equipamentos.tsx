@@ -4,7 +4,7 @@ import { chamar, iniciarAcesso, type Equip } from "../acesso";
 import { dialog } from "../ds/dialog";
 
 type Linha = Record<string, string | number | null>;
-interface Painel { modos_ativos: boolean; este: string | null; equipamentos: (Equip & { ultimo_acesso: string | null })[]; sessoes: Linha[]; tentativas: Linha[]; historico: Linha[]; usuarios: Linha[] }
+interface Painel { modos_ativos: boolean; so_equipamento?: boolean; este: string | null; equipamentos: (Equip & { ultimo_acesso: string | null })[]; sessoes: Linha[]; tentativas: Linha[]; historico: Linha[]; usuarios: Linha[] }
 
 const SETORES = [["", "Nenhum"], ["tecelagem", "Tecelagem"], ["passadoria", "Passadoria"], ["corte", "Corte"], ["costura", "Costura"], ["revisao", "Revisão"], ["estoque", "Estoque"], ["expedicao", "Expedição"], ["fiscal", "Fiscal"], ["transporte", "Transporte"]];
 const MODOS = [["individual", "Individual"], ["compartilhado", "Compartilhado"], ["terminal", "Terminal"]];
@@ -60,6 +60,11 @@ export function Equipamentos() {
     if (ativo && !(await dialog.confirmar({ titulo: "Ligar o acesso por equipamento?", texto: "Os aparelhos cadastrados passam a seguir o modo de cada um. Os não cadastrados continuam como hoje." }))) return;
     await pedir("/api/acesso/chave", { ativo }); await iniciarAcesso(); carregar();
   }
+  async function ligarSo(ativo: boolean) {
+    const n = p!.equipamentos.filter((e) => e.ativo).length;
+    if (ativo && !(await dialog.confirmar({ titulo: "Travar o sistema só para a fábrica?", texto: `Quem não é administrador só vai conseguir entrar nos ${n} equipamento${n === 1 ? "" : "s"} cadastrado${n === 1 ? "" : "s"} abaixo. Em qualquer outro computador aparece "Computador não autorizado". Quem já está conectado fora da fábrica perde a sessão. O administrador continua entrando de qualquer lugar. Confira se todos os computadores da fábrica já estão cadastrados.` }))) return;
+    await pedir("/api/acesso/so-equipamento", { ativo }); carregar();
+  }
   const abas: [string, string][] = [["equipamentos", "Equipamentos"], ["conectados", `Conectados (${p.sessoes.length})`], ["usuarios", "Usuários"], ["tentativas", "Tentativas erradas"], ["historico", "Histórico"]];
 
   return (
@@ -67,6 +72,7 @@ export function Equipamentos() {
       <div className="ds-pagehd">
         <h1 className="ds-title">Acessos e equipamentos</h1>
         <label className="ds-acesso-marca"><input type="checkbox" checked={p.modos_ativos} onChange={(e) => ligar(e.target.checked)} /> Acesso por equipamento {p.modos_ativos ? "ligado" : "desligado"}</label>
+        {p.modos_ativos && <label className="ds-acesso-marca" title="Ligado: quem não é administrador só entra em equipamento cadastrado. Desligado: como sempre foi."><input type="checkbox" checked={!!p.so_equipamento} onChange={(e) => ligarSo(e.target.checked)} /> Só na fábrica {p.so_equipamento ? "ligado" : "desligado"}</label>}
       </div>
       <div className="ds-tabs2">{abas.map(([k, t]) => <button key={k} type="button" className={"ds-tab2" + (aba === k ? " ds-on" : "")} onClick={() => setAba(k)}>{t}</button>)}</div>
 
