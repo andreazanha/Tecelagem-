@@ -49,6 +49,7 @@ import { usuarioLogado, lerCookie, COOKIE_SESSAO } from "./sessao";
 import { permissoesDoUsuario } from "./permissoes";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
+import { fichaTecnica } from "./routes/ficha-tecnica";
 import { chat } from "./routes/chat";
 
 export interface Env {
@@ -285,6 +286,7 @@ app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)
 // desmontado pra tirar esse motivo. Os arquivos ficam no repo pra retomar depois (ver catalogo-seguro.ts).
 app.route("/api/compras", compras);
 app.route("/api/fichas", fichas);
+app.route("/api/ficha-tecnica", fichaTecnica);
 app.route("/api/chat", chat); // chat interno da equipe — isolado, não toca em pedido/estoque/Syntech
 
 // Fallback: serve o SPA (assets estáticos do build do Vite).

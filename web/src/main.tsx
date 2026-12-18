@@ -12,6 +12,7 @@ import { PedidoDetalhe } from "./pages/PedidoDetalhe";
 import { Cadastros } from "./pages/Cadastros";
 import { CentralProdutos } from "./pages/CentralProdutos";
 import FichaTecnicaLista from "./pages/FichaTecnicaLista";
+import FichaTecnicaEditar from "./pages/FichaTecnicaEditar";
 import { ImpressaoEtiquetas } from "./pages/ImpressaoEtiquetas";
 import { Produtos } from "./pages/Produtos";
 import { Comercial } from "./pages/Comercial";
@@ -237,6 +238,7 @@ Promise.race([iniciarAcesso(), new Promise((r) => setTimeout(r, 4000))]).finally
           <Route path="/pedidos/:id/editar" element={<Protegido page="pedidos"><NovoPedido /></Protegido>} />
           <Route path="/pedidos/:id" element={<Protegido page="pedidos"><PedidoDetalhe /></Protegido>} />
           <Route path="/ficha-tecnica" element={<Protegido page={["cadastros", "produtos"]}><FichaTecnicaLista /></Protegido>} />
+          <Route path="/ficha-tecnica/editar" element={<Protegido page={["cadastros", "produtos"]}><FichaTecnicaEditar /></Protegido>} />
           <Route path="/central-produtos" element={<Protegido page={["cadastros", "produtos"]}><CentralProdutos /></Protegido>} />
           <Route path="/cadastros" element={<Protegido page="cadastros"><Cadastros /></Protegido>} />
           <Route path="/compras" element={<Protegido func="compras.ordem"><GestaoCompras aba="sugeridas" /></Protegido>} />

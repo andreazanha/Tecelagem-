@@ -52,6 +52,8 @@ export const CHAVES_FUNCAO = new Set<string>([
   "crm.excluir_msg", "crm.nova", "crm.campanha",
   // Relatórios
   "relatorio.acessar", "relatorio.exportar",
+  // Ficha técnica: aprovar ficha/composição (só quem o administrador marcar; o administrador sempre pode)
+  "fichas.aprovar",
   // Cadastros
   "cadastro.produtos", "cadastro.fios", "cadastro.tamanhos", "cadastro.materiais",
   "cadastro.fornecedores", "cadastro.operadores",
