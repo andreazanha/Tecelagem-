@@ -178,7 +178,7 @@ acesso.put("/equipamentos/:id", async (c) => {
 
 acesso.get("/painel", async (c) => {
   const u = await master(c); if (u instanceof Response) return u;
-  const [eqs, sess, tent, hist, users] = await Promise.all([
+  const [eqs, sess, tent, hist, users, sets] = await Promise.all([
     c.env.DB.prepare("SELECT id, nome, setor, modo, ativo, bloqueio_min, ultimo_acesso FROM equipamentos ORDER BY nome").all(),
     c.env.DB.prepare(
       `SELECT s.rowid AS ref, s.usuario_id, u.nome, s.criado_em, s.bloqueada_em, e.nome AS equipamento, e.setor,
@@ -189,8 +189,10 @@ acesso.get("/painel", async (c) => {
     c.env.DB.prepare("SELECT t.quando, t.usuario, t.tipo, COALESCE(e.nome, t.origem) AS origem FROM acesso_tentativas t LEFT JOIN equipamentos e ON t.origem = 'eq:' || e.id WHERE t.ok=0 ORDER BY t.id DESC LIMIT 100").all(),
     c.env.DB.prepare("SELECT quando, usuario, equipamento, setor, acao, detalhe, status FROM acesso_historico ORDER BY id DESC LIMIT 300").all(),
     c.env.DB.prepare("SELECT id, nome, usuario, admin, (pin_hash IS NOT NULL) AS tem_pin, COALESCE(multi_sessao,0) AS multi_sessao FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 ORDER BY nome").all(),
+    // Os setores cadastrados em Setores (inclusive os criados depois): é daqui que se escolhe o setor do computador.
+    c.env.DB.prepare("SELECT id, nome FROM setores WHERE COALESCE(ativo,1)=1 ORDER BY ordem, nome").all().catch(() => ({ results: [] })),
   ]);
-  return c.json({ modos_ativos: await modosAtivos(c.env), este: (await equipamentoDe(c.env, c))?.id || null, equipamentos: eqs.results, sessoes: sess.results, tentativas: tent.results, historico: hist.results, usuarios: users.results });
+  return c.json({ modos_ativos: await modosAtivos(c.env), este: (await equipamentoDe(c.env, c))?.id || null, equipamentos: eqs.results, sessoes: sess.results, tentativas: tent.results, historico: hist.results, usuarios: users.results, setores: sets.results });
 });
 
 acesso.post("/chave", async (c) => {
