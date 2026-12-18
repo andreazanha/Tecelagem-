@@ -11,7 +11,7 @@ export const CODIGO_TESTE = "TESTE";
 /** Código inteiro já lido (para leitor que não manda Enter no fim). */
 export const ehLeituraCompleta = (s: string) => /^(BT\d{6}|TESTE)$/.test(normalizarLeitura(s));
 
-export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: string; ref?: string };
+export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: string; ref?: string; lote?: string };
 export type Rolo = { w: number; h: number; cols: number };
 
 // Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras.
@@ -44,7 +44,7 @@ export function imprimirEtiquetasKit(lista: EtiquetaKit[], rolo: Rolo) {
       fileira += `<div class="et" style="left:${c * (w2 + gap)}mm;top:0;width:${w2}mm;height:${h}mm">
         <div class="topo"><span class="mod">${esc(escrita(e.modelo))}</span>${e.ref ? `<span class="ref">${esc(e.ref)}</span>` : ""}</div>
         <div class="lin"><b>${esc(e.linha)}</b></div>
-        <div class="lin">Cor: <b>${esc(escrita(e.cor))}</b></div>
+        <div class="lin cr"><span>Cor: <b>${esc(escrita(e.cor))}</b></span>${e.lote ? `<span>Lote: <b>${esc(e.lote)}</b></span>` : ""}</div>
         <div class="bc">${svgBarcode(e.barra, { height: 50, fontSize: 13, width: 2 })}</div></div>`;
     }
     body += `<div class="pg" style="width:${pageW}mm;height:${h - 0.4}mm">${fileira}</div>`;
@@ -55,6 +55,7 @@ export function imprimirEtiquetasKit(lista: EtiquetaKit[], rolo: Rolo) {
     .et{position:absolute;overflow:hidden;padding:${baixa ? "0.8mm 1.6mm" : "1.4mm 2.2mm"};display:flex;flex-direction:column;gap:${baixa ? "0.2mm" : "0.5mm"};font-family:Arial,Helvetica,sans-serif}
     .mod{font-size:${baixa ? 8 : 10.5}pt;font-weight:800;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .lin{font-size:${baixa ? 6.5 : 8}pt;color:#222;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .cr{display:flex;justify-content:space-between;gap:2mm} .cr span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
     .topo{display:flex;justify-content:space-between;align-items:baseline;gap:2mm} .topo .mod{min-width:0} .ref{flex:none;font-size:${baixa ? 6.5 : 8}pt;font-weight:700}
     .bc{width:100%;margin-top:auto} .bc svg{display:block;width:100%;height:${baixa ? 8.5 : 11.5}mm}
   </style></head><body>${body}</body></html>`;
