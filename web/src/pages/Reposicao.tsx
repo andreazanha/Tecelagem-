@@ -1,6 +1,6 @@
 import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote } from "../api";
+import { api, type ReposicaoProduto, type ReposicaoPedido, type PreparaEntradaOp, type ReposicaoLote, type FioLote } from "../api";
 import { dialog } from "../ds/dialog";
 import { MaisAcoes } from "../ds/MaisAcoes";
 import { getUser, podeFuncao, podeFuncaoRigida } from "../auth";
@@ -65,6 +65,8 @@ export function Reposicao() {
   const fila = useRef<Promise<void>>(Promise.resolve());      // leituras seguidas entram uma de cada vez
   const [lendo, setLendo] = useState(0);
   const [imprimindo, setImprimindo] = useState(false);
+  const [lotesFio, setLotesFio] = useState<FioLote[]>([]);
+  const [loteFio, setLoteFio] = useState(""); // Edição Limitada: lote do fio impresso na etiqueta
   const [substituta, setSubstituta] = useState(false); // etiquetas no lugar de perdidas: não somam estoque
   const bipsDe = (k: string) => bipadas.filter((b) => b.k === k);
   const [rolo, setRolo] = useState<Rolo>(rolosalvo);
@@ -244,13 +246,15 @@ export function Reposicao() {
     setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: `Leitura de ${u.cod} desfeita.` });
     leitorRef.current?.focus();
   }
+  // Edição Limitada guarda-se SEM enchimento: a etiqueta leva o código da CAPA (ED1065-A vira ED1065-C). Depois da venda se vê se foi com ou sem enchimento.
+  const refEdEstoque = (sku: string, tipo: string) => { const r = String(sku || "").trim().toUpperCase(); return tipo === "kit" || !/^ED\d/.test(r) ? undefined : r.replace(/A$/, "C"); };
   // Etiquetas: uma por unidade digitada na grade, cada uma com número próprio. O teste não vale para entrada.
   async function imprimirEtiquetas(soTeste: boolean) {
     const escolhidos = linhas.flatMap(([, it]) => {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
+      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome, ref: refEdEstoque(it.sku, item.tipo), lote: refEdEstoque(it.sku, item.tipo) ? loteFio || undefined : undefined } }];
     });
     escolhidos.sort((a, b) => a.it.nome.localeCompare(b.it.nome, "pt") || a.ordem - b.ordem || a.tamanho.localeCompare(b.tamanho, "pt") || a.it.cor.localeCompare(b.it.cor, "pt"));
     if (!escolhidos.length) return;
@@ -261,7 +265,7 @@ export function Reposicao() {
     if (!(await dialog.confirmar({ titulo: `Imprimir ${total} etiqueta(s)?`, texto: [...porTamanho].map(([k, n]) => `${n} — ${k}`).join("\n"), okLabel: "Imprimir" }))) return;
     setImprimindo(true);
     try {
-      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })), substituta);
+      const r = await api.reposicaoEtiquetasCriar(escolhidos.map(({ it }) => ({ sku: it.sku, cor: it.cor, tamanho: it.tam, tipo: it.tipo, modelo: it.nome, qtd: it.qtd })), substituta, loteFio);
       if (!r.ok || !r.codigos) { dialog.erro("Não consegui criar as etiquetas.", r.msg); return; }
       let n = 0;
       imprimirEtiquetasKit(escolhidos.flatMap(({ it, e }) => Array.from({ length: it.qtd }, () => ({ ...e, barra: r.codigos![n++] }))), rolo);
@@ -282,6 +286,7 @@ export function Reposicao() {
     setWin({ modoPronto, passo: "selecao", max: false });
   };
   const abrirEtiquetas = () => {
+    api.fioLotes().then((r) => setLotesFio((r.lotes || []).filter((l) => l.situacao === "ativo"))).catch(() => setLotesFio([]));
     limpar(); setBusca(""); setSubstituta(false);
     if (!categorias.includes(categoria)) setCategoria(categorias[0] || "");
     setWin({ modoPronto: true, etiquetas: true, passo: "selecao", max: false });
@@ -622,6 +627,10 @@ export function Reposicao() {
               <select className="rp-rolo" aria-label="Colunas do rolo" value={String(rolo.cols)} onChange={(e) => mudarRolo({ ...rolo, cols: Number(e.target.value) || 1 })}>
                 <option value="1">1 coluna</option><option value="2">2 colunas</option><option value="3">3 colunas</option>
               </select>
+              {linhas.some(([, it]) => refEdEstoque(it.sku, it.tipo)) && <select className="rp-rolo" aria-label="Lote do fio" title="Lote do fio impresso nas etiquetas da Edição Limitada" value={loteFio} onChange={(e) => setLoteFio(e.target.value)}>
+                <option value="">Lote do fio: nenhum</option>
+                {lotesFio.map((l) => <option key={l.id} value={l.codigo}>{l.codigo} · {l.cor}{l.fio_nome ? " · " + l.fio_nome : ""}</option>)}
+              </select>}
               <label className="rp-tt rp-opt" title="Use quando uma etiqueta se perdeu: gera número novo e não soma estoque. Não bipe como entrada.">
                 <input type="checkbox" checked={substituta} onChange={(e) => setSubstituta(e.target.checked)} /> Repor etiqueta perdida
               </label>

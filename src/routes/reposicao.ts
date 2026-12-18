@@ -321,7 +321,10 @@ reposicao.get("/catalogo", async (c) => {
 reposicao.post("/etiquetas", async (c) => {
   const g = await exigirFuncao(c, "reposicao.etiquetas"); if ("erro" in g) return g.erro;
   type It = { sku?: string; cor?: string; tamanho?: string; tipo?: string; modelo?: string; qtd?: number };
-  const b = await c.req.json<{ itens?: It[]; substituta?: boolean }>().catch(() => ({} as { itens?: It[]; substituta?: boolean }));
+  const b = await c.req.json<{ itens?: It[]; substituta?: boolean; lote_fio?: string }>().catch(() => ({} as { itens?: It[]; substituta?: boolean; lote_fio?: string }));
+  // Lote do fio (so Edicao Limitada avulsa): tem que ser um lote ativo cadastrado
+  const loteFio = String(b.lote_fio ?? "").trim().toUpperCase();
+  if (loteFio && !(await c.env.DB.prepare("SELECT 1 AS x FROM fio_lote WHERE codigo=? AND situacao='ativo'").bind(loteFio).first())) return c.json({ error: "lote_invalido", msg: "Esse lote de fio não existe ou está inativo." }, 400);
   const substituta = b.substituta ? 1 : 0; // etiqueta no lugar de uma perdida: não soma estoque
   const itens = (Array.isArray(b.itens) ? b.itens : []).map((i) => ({
     sku: String(i.sku ?? "").trim(), cor: String(i.cor ?? "").trim().toLowerCase(), tamanho: String(i.tamanho ?? "").trim(),
@@ -338,8 +341,8 @@ reposicao.post("/etiquetas", async (c) => {
     }
   }
   const stmts = itens.flatMap((i) => Array.from({ length: i.qtd }, () => c.env.DB.prepare(
-    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta) VALUES (?,?,?,?,?,?,?) RETURNING numero"
-  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id, substituta)));
+    "INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta, fio_lote) VALUES (?,?,?,?,?,?,?,?) RETURNING numero"
+  ).bind(i.sku, i.cor, i.tamanho, i.tipo, i.modelo, g.u.id, substituta, loteFio && i.tipo === "avulso" && /^ED\d/i.test(i.sku) ? loteFio : null)));
   const res = await c.env.DB.batch<{ numero: number }>(stmts);
   return c.json({ ok: true, codigos: res.map((r) => codigoEtiqueta(Number(r.results[0].numero))) });
 });
