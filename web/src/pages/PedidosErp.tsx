@@ -7,7 +7,7 @@ import { verPdf } from "../ds/pdfView";
 import { conferirAntesDeEnviar } from "../ds/conferirAntes";
 import { getUser } from "../auth";
 import { RomaneioModal } from "./Romaneios";
-import ClienteNome from "../components/ClienteNome";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";
 
 type Versao = "producao" | "cliente" | "pronta";
 
@@ -384,7 +384,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
     {verTassel && <RomaneioModal tipo="tassel" onFechar={() => setVerTassel(false)} pedido={{ pedido_id: p.id, numero: String(p.numero_erp), cliente_nome: p.cliente_nome, data_pedido: p.data_pedido, data_entrega: dataEntrega || null, reposicao: false, peseirasMantas: 0, almofadasCapas: 0, outros: 0, totalPecas: 0 }} />}
     <Backdrop onFechar={onFechar}>
       <div className="ds-win" style={{ position: "relative", width: "min(900px,96vw)", maxHeight: "90vh" }} onMouseDown={(e) => e.stopPropagation()}>
-        <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Pedido {p.numero_erp} — {p.cliente_nome}</span>
+        <div className="ds-win-t"><IcoDoc /><span className="ds-tt">Pedido {p.numero_erp} — {textoCliente(p)}</span>
           <span className="ds-mw"><button className="ds-wc ds-cl" onClick={onFechar} title="Fechar"><IcoClose /></button></span></div>
         <div className="ds-steps">
           {passos.map((s, i) => (<div key={s} className={"ds-step" + (s === passo ? " ds-on" : i < idx ? " ds-done" : "")}><span className="ds-stepn">{i + 1}</span>{ROT_PASSO[s]}</div>))}

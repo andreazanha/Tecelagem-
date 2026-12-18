@@ -7,7 +7,7 @@ import { colsBulk } from "./materiais";
 import { permissoesDoUsuario, exigirFuncao, exigirFuncaoRigida, exigirAlgumaPagina } from "../permissoes";
 import { COOKIE_SESSAO, lerCookie, usuarioLogado } from "../sessao";
 import { setCookieSessao, apagarCookieSessao } from "../sessao-cookie";
-import { equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
+import { soEquipamentoAtivo, MSG_FORA_DA_FABRICA, equipamentoDe, modosAtivos, origemDe, travado, anotarTentativa, confereCredencial, lerConta, registrar, problemaDoPin, confereNumerica, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, type Equipamento } from "../acesso";
 import { hashSenha, conferirSenha, ehHash } from "../senha-hash";
 import { normTam } from "../servicos-costura";
 
@@ -1027,6 +1027,8 @@ usuarios.post("/login", async (c) => {
   const ok = !!conta && (await confereCredencial(conta, senhaInformada, (await modosAtivos(c.env)) ? eq : null));
   await anotarTentativa(c.env, usuario, origem, ok, "login");
   if (!ok) return c.json({ ok: false }, 401);
+  // Trava "só na fábrica" (desligada por padrão): depois de conferir a senha, quem não é administrador precisa estar em equipamento cadastrado.
+  if (!row.admin && (await soEquipamentoAtivo(c.env)) && !(await emEquipamento(c))) return c.json({ ok: false, bloqueado: true, fora_da_fabrica: true, erro: MSG_FORA_DA_FABRICA }, 403);
   const guardada = String(row.senha || "");
   if (guardada && !ehHash(guardada) && guardada === senhaInformada) {
     try { await c.env.DB.prepare("UPDATE usuarios SET senha=? WHERE id=?").bind(await hashSenha(senhaInformada), row.id).run(); } catch { /* migra na próxima */ }

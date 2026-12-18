@@ -19,7 +19,7 @@ import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import { RomaneioModal } from "../pages/Romaneios";
 import { ConferenciaBipagemModal } from "./ConferenciaExpedicaoModal";
-import ClienteNome, { casaCliente } from "./ClienteNome";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 const SETOR_LABEL: Record<string, string> = {
   tecelagem: "Tecelagem", passadoria: "Passadoria", corte: "Corte",
@@ -1804,7 +1804,7 @@ function AcaoModal({
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
           </button>
         </div>
-        <div className="ds-pw-sub">Pedido <b>{opCodigo(card)}</b> · {card.cliente_nome || "—"}</div>
+        <div className="ds-pw-sub">Pedido <b>{opCodigo(card)}</b> · {textoCliente(card) || "—"}</div>
         <div className="ds-pw-b">
           {carregando ? (
             <div className="ds-pw-load">Carregando…</div>
@@ -2322,7 +2322,7 @@ function CardModal({
                 const av = ehConsolidada(card) || card.op
                   ? "\n\n⚠️ É uma explosão: isso apaga o PEDIDO INTEIRO (todas as partes e todos os pedidos juntados)."
                   : "\n\nIsso remove o pedido e seus cards da produção.";
-                if (!(await dialog.confirmarTexto(`Excluir ${cod} — ${card.cliente_nome || ""}?${av}\n\nNão dá para desfazer.`))) return;
+                if (!(await dialog.confirmarTexto(`Excluir ${cod} — ${textoCliente(card)}?${av}\n\nNão dá para desfazer.`))) return;
                 try {
                   await api.excluirPedido(card.pedido_id);
                   onFechar();
@@ -2371,7 +2371,7 @@ function CardModal({
       </div>
 
       {verHist && hist && (
-        <HistoricoModal hist={hist} titulo={opCodigo(card)} cliente={card.cliente_nome} onFechar={() => setVerHist(false)} />
+        <HistoricoModal hist={hist} titulo={opCodigo(card)} cliente={textoCliente(card)} onFechar={() => setVerHist(false)} />
       )}
       {verPedido && (
         <VisualizarPedidoModal card={card} cfg={cfg} det={det} onFechar={() => setVerPedido(false)} />
@@ -2430,7 +2430,7 @@ function VisualizarPedidoModal({ card, cfg, det, onFechar }: {
       setSalvando(false);
     }
   }
-  const tituloJanela = (ehRep(card) ? "Reposição de estoque" : "Ordem de Produção") + " · " + (num.includes(",") ? "Pedidos " : "Pedido ") + num + " — " + (det?.cliente_nome || card.cliente_nome || "");
+  const tituloJanela = (ehRep(card) ? "Reposição de estoque" : "Ordem de Produção") + " · " + (num.includes(",") ? "Pedidos " : "Pedido ") + num + " — " + textoCliente(det?.cliente_nome ? det : card);
   return (
     // Janela interna no padrão do Design System (ds.css). Mantém TODA a lógica de hoje:
     // marcar tecida item a item (toggleTecida), contagem, etc. Só o visual mudou.

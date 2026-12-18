@@ -6,7 +6,7 @@ import { apagarCookieSessao } from "../sessao-cookie";
 import { hashSenha } from "../senha-hash";
 import { podeReutilizar } from "../acesso-guard";
 import { permissoesDoUsuario } from "../permissoes";
-import { MODOS, TELA_DO_SETOR, SQL_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
+import { soEquipamentoAtivo, MODOS, TELA_DO_SETOR, SQL_DO_SETOR, MSG_TRAVADO, SESSAO_SEM_SINAL_HORAS, anotarTentativa, confereCredencial, cookieEquip, equipamentoDe, lerConta, modosAtivos, origemDe, problemaDoPin, registrar, resumo, segredo, travado } from "../acesso";
 
 export const acesso = new Hono<{ Bindings: Env }>();
 type C = Context<{ Bindings: Env }>;
@@ -190,7 +190,7 @@ acesso.get("/painel", async (c) => {
     c.env.DB.prepare("SELECT quando, usuario, equipamento, setor, acao, detalhe, status FROM acesso_historico ORDER BY id DESC LIMIT 300").all(),
     c.env.DB.prepare("SELECT id, nome, usuario, admin, (pin_hash IS NOT NULL) AS tem_pin, COALESCE(multi_sessao,0) AS multi_sessao FROM usuarios WHERE COALESCE(bloqueado,0)=0 AND COALESCE(ia,0)=0 ORDER BY nome").all(),
   ]);
-  return c.json({ modos_ativos: await modosAtivos(c.env), este: (await equipamentoDe(c.env, c))?.id || null, equipamentos: eqs.results, sessoes: sess.results, tentativas: tent.results, historico: hist.results, usuarios: users.results });
+  return c.json({ modos_ativos: await modosAtivos(c.env), so_equipamento: await soEquipamentoAtivo(c.env), este: (await equipamentoDe(c.env, c))?.id || null, equipamentos: eqs.results, sessoes: sess.results, tentativas: tent.results, historico: hist.results, usuarios: users.results });
 });
 
 acesso.post("/chave", async (c) => {
@@ -198,6 +198,20 @@ acesso.post("/chave", async (c) => {
   const ativo = !!(await corpo<{ ativo?: boolean }>(c)).ativo;
   await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('login_modos', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em").bind(ativo ? "1" : "0").run();
   await registrar(c.env, { usuario_id: u.id, usuario: u.nome, acao: ativo ? "modos_ligados" : "modos_desligados" });
+  return c.json({ ok: true, ativo });
+});
+
+// Trava "só na fábrica": só o Master liga. Só liga com o acesso por equipamento ligado e com ao menos um equipamento ativo.
+acesso.post("/so-equipamento", async (c) => {
+  const u = await master(c); if (u instanceof Response) return u;
+  const ativo = !!(await corpo<{ ativo?: boolean }>(c)).ativo;
+  if (ativo) {
+    if (!(await modosAtivos(c.env))) return c.json({ error: "modos_desligados", msg: "Ligue primeiro o acesso por equipamento." }, 400);
+    const n = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM equipamentos WHERE ativo=1").first<{ n: number }>();
+    if (!Number(n?.n)) return c.json({ error: "sem_equipamento", msg: "Cadastre ao menos um equipamento antes de ligar." }, 400);
+  }
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES ('login_so_equipamento', ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em").bind(ativo ? "1" : "0").run();
+  await registrar(c.env, { usuario_id: u.id, usuario: u.nome, acao: ativo ? "so_equipamento_ligado" : "so_equipamento_desligado" });
   return c.json({ ok: true, ativo });
 });
 

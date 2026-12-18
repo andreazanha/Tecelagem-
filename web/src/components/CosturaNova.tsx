@@ -418,7 +418,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
     <div className="tnv-win" style={style} onMouseDown={(e) => e.stopPropagation()}>
       <div className="tnv-win-t" onMouseDown={(e) => { if (!max) drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}>
         <span className="ic"><Icon i={expl ? I.split : I.file} s={16} /></span>
-        <span className="tt">{expl ? "Explosão de Pedido — " + (card.codigo_pai ? "EXPL-" + card.codigo_pai : n) : "Pedido " + n + " — " + card.cliente_nome}</span>
+        <span className="tt">{expl ? "Explosão de Pedido — " + (card.codigo_pai ? "EXPL-" + card.codigo_pai : n) : "Pedido " + n + " — " + textoCliente(card)}</span>
         <span className="mw">
           <button className="wc" title="minimizar" onClick={() => setMin((v) => !v)}><Icon i={I.min} s={15} /></button>
           <button className="wc" title={max ? "restaurar" : "maximizar"} onClick={() => setMax((v) => !v)}><Icon i={max ? I.rest : I.sq} s={13} /></button>
