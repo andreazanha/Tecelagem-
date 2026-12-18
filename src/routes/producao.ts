@@ -32,10 +32,10 @@ producao.get("/historico-pedido/:id", async (c) => {
   const id = c.req.param("id");
   const prod = await c.env.DB.prepare("SELECT id, numero_erp, codigo_pai, created_at, data_pedido FROM pedidos WHERE id=?").bind(id).first<{ id: string; numero_erp: string | null; codigo_pai: string | null; created_at: string | null; data_pedido: string | null }>();
   if (!prod) return c.json({ error: "nao_encontrado" }, 404);
-  const { results: org } = await c.env.DB.prepare("SELECT DISTINCT origem FROM pedido_itens WHERE pedido_id=? AND COALESCE(origem,)<>").bind(id).all<{ origem: string }>();
+  const { results: org } = await c.env.DB.prepare("SELECT DISTINCT origem FROM pedido_itens WHERE pedido_id=? AND COALESCE(origem,'')<>''").bind(id).all<{ origem: string }>();
   const nums = [...new Set([prod.numero_erp, prod.codigo_pai, ...(org || []).map((o) => o.origem)].map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 90);
   const vendas = nums.length
-    ? (await c.env.DB.prepare(`SELECT * FROM pedidos WHERE canal=loja_b2b AND producao_numero IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(nums)).all<Record<string, unknown>>()).results || []
+    ? (await c.env.DB.prepare(`SELECT * FROM pedidos WHERE canal='loja_b2b' AND producao_numero IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(nums)).all<Record<string, unknown>>()).results || []
     : [];
   const base = vendas.length ? vendas : [{ id: prod.id, producao_numero: prod.numero_erp || prod.codigo_pai || "", created_at: prod.created_at, data_pedido: prod.data_pedido }];
   const eventos: EventoHist[] = [];
