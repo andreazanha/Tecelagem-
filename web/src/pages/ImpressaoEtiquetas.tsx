@@ -1,5 +1,4 @@
 import { escrita } from "../../../src/escrita";
-import ClienteNome, { textoCliente } from "../components/ClienteNome";
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido, type CompFicha, type FioLote } from "../api";
@@ -550,12 +549,12 @@ export function ImpressaoEtiquetas() {
   // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
   const nFicha = etqs.filter((e) => e.fv).length, nFichaDifere = etqs.filter((e) => e.fv && e.fd).length;
   const semComp = tipoEtq === "costura" || tipoEtq === "composicao" ? etqs.filter((e) => !e.composicao).length : 0;
-  const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${textoCliente(p)}`;
+  const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${p.cliente_razao || p.cliente_nome}`;
   // Pesquisa por número do pedido ou nome do cliente (sem ligar para acento ou maiúscula).
   const termos = normalizar(buscaPed).split(" ").filter(Boolean);
   // ENTRADA DE ESTOQUE PRONTO não tem etiqueta a imprimir (a peça já existe): fica fora da lista. Ainda aparece se digitar o número exato.
   const soEstoquePronto = (p: Pedido) => Number((p as { reposicao?: number }).reposicao) === 1 && /^estoque pronto/i.test(String((p as { observacao?: string | null }).observacao || ""));
-  const achados = pedidos.filter((p) => { if (soEstoquePronto(p) && !(termos.length === 1 && normalizar(p.numero_erp || "") === termos[0])) return false; const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""}`); return termos.every((x) => txt.includes(x)); });
+  const achados = pedidos.filter((p) => { if (soEstoquePronto(p) && !(termos.length === 1 && normalizar(p.numero_erp || "") === termos[0])) return false; const txt = normalizar(`${p.numero_erp || ""} ${p.codigo_pai || ""} ${p.cliente_nome || ""} ${p.cliente_razao || ""} ${p.cliente_fantasia || ""}`); return termos.every((x) => txt.includes(x)); });
   const alternar = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const procurando = termos.length > 0;
   // Com a lista oculta e sem pesquisa, ficam à vista só os pedidos já marcados.
@@ -855,7 +854,7 @@ export function ImpressaoEtiquetas() {
         {etapa !== "pedido" && (
           <div className="ds-quem">
             <div className="ds-quem-l">
-              {pedidosSel.map((p) => <span key={p.id} className="ds-quem-i"><b>Pedido {p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</b><span>{textoCliente(p)}</span></span>)}
+              {pedidosSel.map((p) => <span key={p.id} className="ds-quem-i"><b>Pedido {p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</b><span>{p.cliente_razao || p.cliente_nome}</span></span>)}
               {pdfsAbertos.map((pf) => <span key={pf.id} className="ds-quem-i"><b>PDF</b><span>{pf.nome}</span></span>)}
             </div>
             <span className="ds-quem-n">{totalPecas} {totalPecas === 1 ? "peça" : "peças"}</span>
@@ -898,7 +897,7 @@ export function ImpressaoEtiquetas() {
                         <tr key={p.id} className={on ? "on" : ""} onClick={() => alternar(p.id)}>
                           <td className="c"><input type="checkbox" checked={on} onClick={(e) => e.stopPropagation()} onChange={() => alternar(p.id)} aria-label={"Marcar pedido " + label(p)} /></td>
                           <td className="b">{p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</td>
-                          <td><ClienteNome c={p} /></td>
+                          <td>{p.cliente_razao || p.cliente_nome}</td>
                           <td className="n">{pecasDe(p)}</td>
                           <td className="n">{etqsDe(p.id)}</td>
                         </tr>
