@@ -276,6 +276,7 @@ const GRUPOS: MenuGrupo[] = [
     id: "produtos", icon: "📦", label: "Produtos", itens: [
       { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
       { to: "/ficha-tecnica", icon: "🧵", label: "Ficha Técnica", pages: ["cadastros", "produtos"] },
+      { to: "/fio-lotes", icon: "🧶", label: "Lotes de fio", pages: ["cadastros", "produtos", "estoque"] },
       {
         icon: "🗂️", label: "Cadastros atuais", children: [
           { to: "/cadastros?aba=produtos", icon: "📦", label: "Cadastro de Produtos", page: "cadastros" },

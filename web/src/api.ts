@@ -2432,6 +2432,9 @@ export const api = {
   toggleEstoqueProduto: (id: string, on: boolean) =>
     jsonPost(`/api/produtos/${id}/estoque-flag`, { on, usuario: quemSou() }).then((r) => j<{ ok: boolean; controla_estoque: boolean }>(r)),
   // CENTRAL DE PRODUTOS (por modelo)
+  fioLotes: () => fetch("/api/fio-lotes").then((r) => j<{ lotes: FioLote[]; cores: string[]; pode_criar: boolean }>(r)),
+  fioLoteCriar: (b: Record<string, string>) => fetch("/api/fio-lotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; codigo: string }>(r)),
+  fioLoteInativar: (id: string) => fetch(`/api/fio-lotes/${id}/inativar`, { method: "POST" }).then((r) => j<{ ok: boolean }>(r)),
   fichaTecItem: (ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/item?ref=${encodeURIComponent(ref)}&tamanho=${encodeURIComponent(tamanho)}`).then((r) => j<FichaTecItem>(r)),
   fichaTecOpcoes: () => fetch("/api/ficha-tecnica/opcoes").then((r) => j<FichaOpcoes>(r)),
   fichaTecCusto: (dados: FichaDados) => fetch("/api/ficha-tecnica/custo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dados }) }).then((r) => j<{ custo: FichaCusto }>(r)),
@@ -2894,6 +2897,7 @@ export type CentralProgTamanho = {
   dados: { programa_nome: string; programa_ref: string; maquina: string; galga: string; tempo_min: number | null; peso_kg: number | null; medida_antes: string; medida_depois: string; regulagens: string; guias: { num: string; fio: string; cabos: string; fio2: string }[]; observacoes: string; ficha_programa_id: string; foto: string };
 };
 export type FichaListaLinha = { tamanho_chave: string; ficha_id: string; versao: number; foto: string; modelo: string; nome_modelo: string; tipo: string; tamanho: string; ref: string; grupo: string; galga: string; peso: number | null; tempo: number | null; composicao: string; materiais: number; local_id: string; situacao: "completa" | "incompleta" | "sem" };
+export type FioLote = { id: string; codigo: string; cor: string; fio_nome: string | null; composicao: string | null; fornecedor: string | null; nota_fiscal: string | null; lote_fornecedor: string | null; quantidade_kg: number | null; data_entrada: string | null; obs: string | null; situacao: string; criado_em: string; criado_por: string | null };
 export type FichaDados = {
   geral: { colecao: string; categoria: string; descricao_tecnica: string; setor_tecelagem: string; programa_maquina: string; obs_fabricacao: string };
   producao: { maquina: string; galga: string; parte: string; programa: string; tempo_tecelagem: number | null; qtd_partes: number | null; peso_parte: number | null; peso_total: number | null; tempo_passadoria: number | null; tempo_corte: number | null; tempo_revisao: number | null; obs_tecnicas: string; instrucoes: string };

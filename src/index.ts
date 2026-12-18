@@ -50,6 +50,7 @@ import { permissoesDoUsuario } from "./permissoes";
 import compras from "./routes/compras";
 import { fichas } from "./routes/fichas";
 import { fichaTecnica } from "./routes/ficha-tecnica";
+import { fioLotes } from "./routes/fio-lotes";
 import { chat } from "./routes/chat";
 
 export interface Env {
@@ -287,6 +288,7 @@ app.route("/api/limpeza", limpeza); // apagar pedidos de teste (só admin)
 app.route("/api/compras", compras);
 app.route("/api/fichas", fichas);
 app.route("/api/ficha-tecnica", fichaTecnica);
+app.route("/api/fio-lotes", fioLotes);
 app.route("/api/chat", chat); // chat interno da equipe — isolado, não toca em pedido/estoque/Syntech
 
 // Fallback: serve o SPA (assets estáticos do build do Vite).

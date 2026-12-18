@@ -13,6 +13,7 @@ import { Cadastros } from "./pages/Cadastros";
 import { CentralProdutos } from "./pages/CentralProdutos";
 import FichaTecnicaLista from "./pages/FichaTecnicaLista";
 import FichaTecnicaEditar from "./pages/FichaTecnicaEditar";
+import FioLotes from "./pages/FioLotes";
 import { ImpressaoEtiquetas } from "./pages/ImpressaoEtiquetas";
 import { Produtos } from "./pages/Produtos";
 import { Comercial } from "./pages/Comercial";
@@ -185,7 +186,7 @@ const NOMES_ROTA: Record<string, string> = {
   "relatorio-producao": "Relatório de Produção", "relatorio-estoque": "Relatório de Estoque",
   "loja-pedidos": "Pedidos Catálogo", "cadastros-loja": "Cadastros da Loja", expedicao: "Expedição",
   "impressao-etiquetas": "Etiquetas", fiscal: "Fiscal", transporte: "Transporte", "todos-pedidos": "Todos os Pedidos",
-  "ficha-programa": "Ficha Programa", "ficha-tecnica": "Ficha Técnica", dashboard: "Dashboard", "sem-acesso": "Sem acesso",
+  "ficha-programa": "Ficha Programa", "ficha-tecnica": "Ficha Técnica", "fio-lotes": "Lotes de fio", dashboard: "Dashboard", "sem-acesso": "Sem acesso",
 };
 function nomeDaRota(path: string): string {
   const seg = (path.split("/")[1] || "").toLowerCase();
@@ -238,6 +239,7 @@ Promise.race([iniciarAcesso(), new Promise((r) => setTimeout(r, 4000))]).finally
           <Route path="/pedidos/:id/editar" element={<Protegido page="pedidos"><NovoPedido /></Protegido>} />
           <Route path="/pedidos/:id" element={<Protegido page="pedidos"><PedidoDetalhe /></Protegido>} />
           <Route path="/ficha-tecnica" element={<Protegido page={["cadastros", "produtos"]}><FichaTecnicaLista /></Protegido>} />
+          <Route path="/fio-lotes" element={<Protegido page={["cadastros", "produtos", "estoque"]}><FioLotes /></Protegido>} />
           <Route path="/ficha-tecnica/editar" element={<Protegido page={["cadastros", "produtos"]}><FichaTecnicaEditar /></Protegido>} />
           <Route path="/central-produtos" element={<Protegido page={["cadastros", "produtos"]}><CentralProdutos /></Protegido>} />
           <Route path="/cadastros" element={<Protegido page="cadastros"><Cadastros /></Protegido>} />
