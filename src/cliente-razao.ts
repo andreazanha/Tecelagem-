@@ -34,6 +34,16 @@ export async function mapasCliente(env: Env) {
     if (d.length >= 11) porDocTmp.set(d, porDocTmp.has(d) ? null : r);     // CNPJ repetido em 2 cadastros = ambíguo, não usa
     if (t(c.nome)) porNome.set(t(c.nome), r);                              // clientes.nome é ÚNICO: é a chave que o pedido da loja copia
   }
+  // Cadastro duplicado SEM razão social (ex.: ADOMES com CNPJ sem o zero do começo) herda razão/fantasia/código do cadastro COMPLETO
+  // que tem o MESMO CNPJ (13 dígitos = 14 com o zero à esquerda). Só completa o que falta; nunca troca o que já existe.
+  const doc14 = (d: string) => (d.length === 13 ? "0" + d : d);
+  const completos = new Map<string, CliRef>();
+  for (const r of porId.values()) if (r.razao && r.doc.length >= 13) { const k = doc14(r.doc); if (!completos.has(k)) completos.set(k, r); }
+  for (const r of porId.values()) {
+    if (r.razao || r.doc.length < 13) continue;
+    const c = completos.get(doc14(r.doc)); if (!c || c === r) continue;
+    r.razao = c.razao; r.doc = c.doc; if (!r.fantasia) r.fantasia = c.fantasia; if (!r.cod) r.cod = c.cod;
+  }
   // Pedido → cliente por identificador (id, código do Syntech, CNPJ). Só vale se todos os pedidos de um mesmo nome apontam pro MESMO cadastro.
   const { results: ps } = await env.DB.prepare(
     `SELECT DISTINCT cliente_nome AS nome, cliente_id AS cid, cliente_codigo AS cod, cliente_cnpj AS doc FROM pedidos
