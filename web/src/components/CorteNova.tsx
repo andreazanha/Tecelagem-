@@ -28,6 +28,7 @@ import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPa
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
+import HistoricoPedido from "./HistoricoPedido";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean; w?: number } = {}) => (s: number) => (
@@ -492,7 +493,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
     api.obterRomaneio(card.pedido_id).then((r) => { if (vivo) setPedidoTodo(r.corte?.linhas || []); }).catch(() => {});
     return () => { vivo = false; };
   }, [card.pedido_id, card.parte, card._itens]);
-  const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Movimentações", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Movimentações", "Cronograma"];
+  const abas = expl ? ["Dados Gerais", "Pedidos Reunidos", "Produtos / Itens", "Histórico", "Cronograma"] : ["Dados Gerais", "Produtos / Itens", "Histórico", "Cronograma"];
   const [aba, setAba] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set()); // linhas marcadas para "Cortar selecionadas"
   const [max, setMax] = useState(false);
@@ -627,7 +628,7 @@ function JanelaPedido({ card, onAcao, onRomaneio, onClose, onRecarregar }: { car
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregandoItens ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
-          {abas[aba] === "Movimentações" && <div className="tnv-win-vaz">O histórico de movimentações (quem, quando, de/para) aparece aqui — vem do registro real de produção do pedido.</div>}
+          {abas[aba] === "Histórico" && <HistoricoPedido pedidoId={card.pedido_id} />}
           {abas[aba] === "Cronograma" && (
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido) !== "—" ? brLong(card.data_pedido) : "—"}</span><span className="t">Pedido</span></div>

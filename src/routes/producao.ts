@@ -10,6 +10,9 @@ import { exigirFuncao, exigirAlgumaFuncao, exigirEditarSetor } from "../permisso
 import { necessidadeProducao } from "../loja-estoque";
 import { chaveLinha, corDoRotulo, ehRotuloDeLinha, localDaLinha, nomeDoRotulo } from "../parcial-linha";
 import { enviarWhatsapp } from "./atendimento";
+import { usuarioLogado } from "../sessao";
+import { capacidades } from "../central-perm";
+import { linhaDoTempo, type EventoHist } from "../pedido-historico";
 import { motivoValeNoSetor } from "./pausas";
 
 import { ErroRomaneio, concluirRevisao, desfazerRetorno, devolverRomaneioComDefeito, faltaParaExpedir, idDoRomaneio, linhasPorRomaneio, lotesDoPedido, marcarRetornados, marcarRevisao, pedidoDoId, retornarRomaneio } from "../romaneio-retorno";
@@ -18,6 +21,32 @@ export const producao = new Hono<{ Bindings: Env }>();
 // "parte-unica@rom2" → linha de UM romaneio (Costura/Revisão).
 const romDaParte = (p: string): number => Number(/@rom(\d+)$/.exec(p)?.[1] || 0);
 const erroRomaneio = (c: Context, e: unknown) => { if (e instanceof ErroRomaneio) return c.json({ error: e.codigo, msg: e.message }, e.status as 409); throw e; };
+
+// ── HISTÓRICO do pedido nas janelas dos setores: a MESMA linha do tempo da Central (quem fez o quê, quando).
+// Recebe o id do pedido de PRODUÇÃO; acha o(s) pedido(s) de venda que o originaram (número de produção ou origem da explosão).
+// Só lê. Quem não tem a função "central.historico" não vê. Registrada antes das rotas /:pedido_id/:parte.
+producao.get("/historico-pedido/:id", async (c) => {
+  const k = await capacidades(c);
+  if (!k) return c.json({ error: "sessao_invalida", relogar: true }, 401);
+  if (!k.cap.historico) return c.json({ permitido: false, eventos: [] });
+  const id = c.req.param("id");
+  const prod = await c.env.DB.prepare("SELECT id, numero_erp, codigo_pai, created_at, data_pedido FROM pedidos WHERE id=?").bind(id).first<{ id: string; numero_erp: string | null; codigo_pai: string | null; created_at: string | null; data_pedido: string | null }>();
+  if (!prod) return c.json({ error: "nao_encontrado" }, 404);
+  const { results: org } = await c.env.DB.prepare("SELECT DISTINCT origem FROM pedido_itens WHERE pedido_id=? AND COALESCE(origem,)<>").bind(id).all<{ origem: string }>();
+  const nums = [...new Set([prod.numero_erp, prod.codigo_pai, ...(org || []).map((o) => o.origem)].map((x) => String(x || "").trim()).filter(Boolean))].slice(0, 90);
+  const vendas = nums.length
+    ? (await c.env.DB.prepare(`SELECT * FROM pedidos WHERE canal=loja_b2b AND producao_numero IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(nums)).all<Record<string, unknown>>()).results || []
+    : [];
+  const base = vendas.length ? vendas : [{ id: prod.id, producao_numero: prod.numero_erp || prod.codigo_pai || "", created_at: prod.created_at, data_pedido: prod.data_pedido }];
+  const eventos: EventoHist[] = [];
+  for (const v of base) {
+    const ev = await linhaDoTempo(c.env, v);
+    const rot = base.length > 1 ? " [" + String(v.producao_numero || "") + "]" : "";
+    for (const e of ev) eventos.push(rot ? { ...e, descricao: e.descricao + rot } : e);
+  }
+  eventos.sort((a, b) => a.em.localeCompare(b.em));
+  return c.json({ permitido: true, eventos });
+});
 
 // ── RELATÓRIO DETALHADO de produção (livro-razão) ──────────────────────────────────
 // Cada ação registrada em producao_eventos, com quem fez (agente), tempo da fase e as

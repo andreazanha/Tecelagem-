@@ -1652,6 +1652,8 @@ export const api = {
     }).then((r) => j<{ id: string; texto: string }>(r)),
   removerAviso: (id: string) =>
     fetch(`/api/dashboard/avisos/${id}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  historicoPedidoProducao: (pedido_id: string) =>
+    fetch(`/api/producao/historico-pedido/${encodeURIComponent(pedido_id)}`).then((r) => j<{ permitido: boolean; eventos: { em: string; tipo: string; descricao: string; usuario: string | null; antes?: string | null; depois?: string | null }[] }>(r)),
   detalheProducao: (pedido_id: string, parte: string) =>
     fetch(`/api/producao/${pedido_id}/${encodeURIComponent(parte)}`).then((r) =>
       j<
