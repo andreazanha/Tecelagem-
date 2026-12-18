@@ -877,6 +877,12 @@ html.em-casca #repArea{padding-bottom:84px}  /* dentro da casca, a barra de baix
 .nc-h b{font-size:19px}
 .nc-b{flex:1 1 auto; min-height:0; overflow:auto; padding:6px 20px 16px; background:#fff}
 .nc-msg{font-size:13.5px; line-height:1.4; min-height:1px; padding-top:10px}
+.nc-pop{position:fixed; inset:0; z-index:100000; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(15,23,42,.45)}
+.nc-pop-c{width:100%; max-width:380px; background:#fff; border:1px solid #d6dbe3; border-radius:8px; padding:22px 22px 16px; text-align:center}
+.nc-pop-c svg{width:34px; height:34px; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.nc-pop-c b{display:block; margin:8px 0 4px; font-size:16px; color:#1f2937}
+.nc-pop-c p{margin:0 0 16px; font-size:14px; line-height:1.4; color:#475569}
+.nc-pop-c .rp-btn{min-width:110px}
 .nc-sec{display:flex; align-items:center; gap:9px; background:#E9EDF2; color:var(--t-cab); font-size:15px; font-weight:800; padding:9px 12px; border-radius:8px; margin:16px 0 12px}
 .nc-sec svg{width:20px; height:20px; stroke:var(--t-cab); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
 .nc-grid{display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:14px 16px}
@@ -3711,7 +3717,18 @@ function aplicar(texto) {
     on("wzAbrir",function(){ var l=wzLink(); if(l) window.open(l,"_blank","noopener"); });
     on("wzEnviar",function(){
       var cli=wzCli(), tel=cli?String(cli.whatsapp||"").replace(/\D/g,""):""; if(tel && tel.length<=11) tel="55"+tel;
-      window.open("https://wa.me/"+(tel||"")+"?text="+encodeURIComponent(WZ.msg||""),"_blank","noopener");
+      // Sem cliente escolhido (link geral) não há número: abre o WhatsApp comum, como antes.
+      if(!cli){ window.open("https://wa.me/?text="+encodeURIComponent(WZ.msg||""),"_blank","noopener"); return; }
+      if(!tel){ wzErro("Esse cliente está sem WhatsApp no cadastro."); return; }
+      // Com cliente: a mensagem sai pelo WhatsApp DA BIG TRICOT (o do Atendimento), não pelo do computador de quem usa.
+      var bt=document.getElementById("wzEnviar"), txt0=bt?bt.textContent:"";
+      if(bt){ bt.disabled=true; bt.textContent="Enviando…"; }
+      var volta=function(){ var b2=document.getElementById("wzEnviar"); if(b2){ b2.disabled=false; b2.textContent=txt0||"Enviar pelo WhatsApp"; } };
+      jpost("/api/loja/rep-enviar-whats",{cliente_id:cli.id,texto:WZ.msg||""}).then(function(res){
+        volta();
+        if(res.ok&&res.j.ok){ wzErro("Mensagem enviada pelo WhatsApp da Big Tricot.","#065f46"); toast("Mensagem enviada pelo WhatsApp da Big Tricot."); }
+        else wzErro(res.j.msg||"Não consegui enviar agora. Tente de novo.");
+      }).catch(function(){ volta(); wzErro("Sem conexão. Tente de novo."); });
     });
     on("wzLiberar",wzLiberar);
   }
@@ -4349,6 +4366,21 @@ function aplicar(texto) {
       })
       .catch(function(){ btn.disabled=false; lbl.textContent="Buscar CNPJ"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão com a Receita. Preencha à mão."; });
   }
+  // Aviso em janela (popup): cadastrou ou deu erro, a pessoa vê na hora, esteja onde estiver na tela.
+  function ncPopup(ok,texto,depois){
+    var ant=document.getElementById("ncPop"); if(ant) ant.remove();
+    var cor=ok?"#166534":"#b91c1c";
+    var d=document.createElement("div"); d.id="ncPop"; d.className="nc-pop"; d.setAttribute("role","alertdialog");
+    d.innerHTML='<div class="nc-pop-c"><svg viewBox="0 0 24 24" style="stroke:'+cor+'" aria-hidden="true">'+(ok?'<circle cx="12" cy="12" r="10"/><path d="M8 12.5l3 3 5-6"/>':'<circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5h.01"/>')+'</svg><b style="color:'+cor+'"></b><p></p><button type="button" class="rp-btn pri">OK</button></div>';
+    d.querySelector("b").textContent=ok?"Cliente cadastrado":"Não foi possível cadastrar";
+    d.querySelector("p").textContent=texto;
+    var fechar=function(){ document.removeEventListener("keydown",tecla,true); d.remove(); if(depois) depois(); };
+    var tecla=function(e){ if(e.key==="Escape"||e.key==="Enter"){ e.preventDefault(); e.stopPropagation(); fechar(); } };
+    d.querySelector("button").addEventListener("click",fechar);
+    document.addEventListener("keydown",tecla,true);
+    document.body.appendChild(d);
+    try{ d.querySelector("button").focus(); }catch(e){}
+  }
   // Cadastro de cliente novo pelo REP (vai pra fila de aprovação, atrelado ao rep).
   function repEnviarNovoCli(){
     var g=function(id){ return (document.getElementById(id).value||"").trim(); };
@@ -4356,7 +4388,9 @@ function aplicar(texto) {
     var isento=document.getElementById("rnIsento").checked;
     var ie = isento ? "ISENTO" : g("rnIe");
     var body={ rep_id:(REP&&REP.id)||"", nome:g("rnNome"), fantasia:g("rnFant"), cnpj:g("rnCnpj"), inscricao:ie, endereco:g("rnEnd"), numero:g("rnNum"), bairro:g("rnBai"), cep:g("rnCep"), uf:g("rnUf"), cidade:g("rnCid"), email:g("rnEmail"), whatsapp:g("rnTel"), telefone:g("rnFone")||g("rnTel"), contato:g("rnResp"), complemento:g("rnComp") };
-    function falta(m){ msg.style.color="#b91c1c"; msg.textContent=m; }
+    // O aviso fica no TOPO da janela, que rola: se a pessoa está lá embaixo, não via nada ("cliquei e não aconteceu").
+    // Por isso leva a janela de volta ao topo, onde o aviso aparece.
+    function falta(m){ msg.style.color="#b91c1c"; msg.textContent=m; try{ var fr=document.getElementById("ncForm"); if(fr) fr.scrollTop=0; }catch(e){} ncPopup(false,m); }
     if(body.cnpj.replace(/\D/g,"").length<11) return falta("Informe o CNPJ.");
     if(!body.nome) return falta("Informe a razão social.");
     if(!body.fantasia) return falta("Informe o nome fantasia.");
@@ -4375,16 +4409,19 @@ function aplicar(texto) {
           var kc2=document.getElementById("rpKpiCli"); if(kc2) kc2.textContent=String(REP_CLIENTES.length);
           var nomeCad=g("rnFant")||g("rnNome")||"Cliente";
           var cnpjCad=(g("rnCnpj")||res.j.cnpj||"").replace(/\D/g,"");
-          ncLimpar();
-          if(WZ_SALVO){ REP_NOVO_CNPJ=cnpjCad; voltarAoWizard(cnpjCad); return; }   // veio do Compartilhar catálogo: volta à seleção com o cliente novo marcado
-          // Cliente já vem liberado (rep normalmente está na loja). Mostra tela de sucesso
-          // com botão pra seguir direto pro pedido.
-          document.getElementById("repOkNome").textContent=nomeCad;
-          repMostrarSub("repNovoOk");
-          REP_NOVO_CNPJ=cnpjCad;
-        } else { msg.style.color="#b91c1c"; msg.textContent=res.j.msg||"Não consegui enviar. Confira os dados."; }
+          // Popup de sucesso; ao dar OK a janela de cadastro fecha (volta à seleção, ou à tela com o botão do pedido).
+          ncPopup(true,nomeCad+" foi cadastrado com sucesso.",function(){
+            ncLimpar();
+            if(WZ_SALVO){ REP_NOVO_CNPJ=cnpjCad; voltarAoWizard(cnpjCad); return; }   // veio do Compartilhar catálogo: volta à seleção com o cliente novo marcado
+            // Cliente já vem liberado (rep normalmente está na loja). Mostra tela de sucesso
+            // com botão pra seguir direto pro pedido.
+            document.getElementById("repOkNome").textContent=nomeCad;
+            repMostrarSub("repNovoOk");
+            REP_NOVO_CNPJ=cnpjCad;
+          });
+        } else { falta(res.j.msg||"Não consegui enviar. Confira os dados."); }
       })
-      .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; msg.style.color="#b91c1c"; msg.textContent="Sem conexão. Tente de novo."; });
+      .catch(function(){ btn.disabled=false; btn.textContent="Cadastrar cliente"; falta("Sem conexão. Tente de novo."); });
   }
   // Dentro do sistema (painel ao lado / visualização do app): mouse, teclado e toque aqui NÃO chegam à janela do sistema.
   // Avisa "estou sendo usado" (no máx. 1 vez a cada 5 s) para o sistema não sair por inatividade de quem monta pedido.
