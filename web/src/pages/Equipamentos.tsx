@@ -4,9 +4,10 @@ import { chamar, iniciarAcesso, type Equip } from "../acesso";
 import { dialog } from "../ds/dialog";
 
 type Linha = Record<string, string | number | null>;
-interface Painel { modos_ativos: boolean; este: string | null; equipamentos: (Equip & { ultimo_acesso: string | null })[]; sessoes: Linha[]; tentativas: Linha[]; historico: Linha[]; usuarios: Linha[] }
+interface Painel { modos_ativos: boolean; este: string | null; equipamentos: (Equip & { ultimo_acesso: string | null })[]; sessoes: Linha[]; tentativas: Linha[]; historico: Linha[]; usuarios: Linha[]; setores?: { id: string; nome: string }[] }
 
-const SETORES = [["", "Nenhum"], ["tecelagem", "Tecelagem"], ["passadoria", "Passadoria"], ["corte", "Corte"], ["costura", "Costura"], ["revisao", "Revisão"], ["estoque", "Estoque"], ["expedicao", "Expedição"], ["fiscal", "Fiscal"], ["transporte", "Transporte"]];
+// Lista de reserva: a lista de verdade vem do servidor (Setores), com os que forem criados depois.
+const SETORES_PADRAO = [["", "Nenhum"], ["tecelagem", "Tecelagem"], ["passadoria", "Passadoria"], ["corte", "Corte"], ["costura", "Costura"], ["revisao", "Revisão"], ["estoque", "Estoque"], ["expedicao", "Expedição"], ["fiscal", "Fiscal"], ["transporte", "Transporte"]];
 const MODOS = [["individual", "Individual"], ["compartilhado", "Compartilhado"], ["terminal", "Terminal"]];
 const TEMPOS: [number, string][] = [[5, "5 minutos"], [15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [120, "2 horas"], [0, "Não bloquear"]];
 const nomeDe = (lista: string[][], k: string) => lista.find((x) => x[0] === k)?.[1] || k || "—";
@@ -46,6 +47,9 @@ export function Equipamentos() {
   const este = p?.equipamentos.find((e) => e.id === p.este);
   useEffect(() => { if (este) { setNome(este.nome); setSetor(este.setor); setModo(este.modo); setTempo(este.bloqueio_min); } }, [p?.este, este?.nome, este?.setor, este?.modo, este?.bloqueio_min]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!p) return <div className="ds-muted">Carregando…</div>;
+  // Setores cadastrados no sistema (os novos aparecem aqui). Se algum aparelho já usa um setor que sumiu da lista, ele continua aparecendo.
+  const SETORES: string[][] = p.setores?.length ? [["", "Nenhum"], ...p.setores.map((s) => [s.id, s.nome])] : SETORES_PADRAO;
+  for (const e of p.equipamentos) if (e.setor && !SETORES.some((x) => x[0] === e.setor)) SETORES.push([e.setor, e.setor]);
 
   async function cadastrar(e: FormEvent) {
     e.preventDefault();

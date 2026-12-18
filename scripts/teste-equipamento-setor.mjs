@@ -108,5 +108,17 @@ console.log("== Formulário do equipamento");
 const tela = readFileSync("web/src/pages/Equipamentos.tsx", "utf8");
 ok(["este?.setor", "este?.modo", "este?.bloqueio_min", "este?.nome"].every((c) => tela.includes(c)), "o formulário recarrega quando o cadastro salvo muda");
 
+// Setor criado DEPOIS (na tela Setores) tem de aparecer na escolha do setor do computador.
+db.prepare("INSERT OR IGNORE INTO setores (id, nome, ordem) VALUES ('atelie','Ateliê',99)").run();
+db.prepare("INSERT OR IGNORE INTO setores (id, nome, ordem, ativo) VALUES ('antigo','Setor desligado',98,0)").run();
+db.prepare("INSERT INTO sessoes (token,usuario_id,expira_em) VALUES ('tadm','andre',datetime('now','+1 day'))").run();
+const painel = await chamar("tadm", "GET", "/acesso/painel");
+ok(painel.s === 200 && Array.isArray(painel.j.setores) && painel.j.setores.some((x) => x.id === "atelie" && x.nome === "Ateliê"), "o painel traz o setor criado depois", painel.s);
+ok(painel.s === 200 && !painel.j.setores.some((x) => x.id === "antigo"), "setor desligado não é oferecido");
+ok(painel.s === 200 && painel.j.setores.some((x) => x.id === "tecelagem"), "os setores de sempre continuam na lista");
+ok(tela.includes("p.setores"), "a tela usa a lista de setores do servidor");
+db.prepare("INSERT INTO usuario_setores (usuario_id,setor_id,ver,editar) VALUES ('ray','atelie',1,0)").run();
+const atelie = await aparelho("atelie", "atelie", "compartilhado");
+ok((await nomes(atelie)) === "Ray", "computador de um setor novo lista só quem é daquele setor", await nomes(atelie));
 console.log(falhas ? falhas + " FALHA(S)" : "TUDO CERTO");
 process.exit(falhas ? 1 : 0);
