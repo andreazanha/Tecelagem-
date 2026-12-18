@@ -20,7 +20,7 @@ const TERMICA_TAMANHOS: { w: number; h: number }[] = [
   { w: 50, h: 30 }, { w: 50, h: 25 }, { w: 40, h: 60 }, { w: 40, h: 25 }, { w: 33, h: 22 },
 ];
 
-type Etq = { uid?: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; pid?: string; doc?: string | null; codigo?: string; fv?: number; fd?: boolean };
+type Etq = { uid?: string; cliente: string; modelo: string; tamanho: string | null; cor: string | null; composicao: string | null; ref: string | null; kit?: boolean; caixa?: boolean; razao?: string; pid?: string; doc?: string | null; codigo?: string; fv?: number; fd?: boolean };
 
 // Ajustes do rolo, guardados neste computador, um para cada tipo de etiqueta.
 type TipoRolo = "expedicao" | "costura";
@@ -141,7 +141,10 @@ function textoCaixaKit(pecas: { tipo: string; tamanho: string }[], reserva: stri
 }
 function etqPecaHtml(e: Etq, w: number, h: number): string {
   const tipoTam = e.kit ? (e.tamanho || "—") : (descLinhaTermica(e.ref, e.tamanho).texto || "—");
-  return etiquetaPecaHtml({ nome: e.kit ? e.modelo : modeloLinha(e.modelo), tipoTam, cor: e.cor || "—", cliente: e.cliente || "", codigo: e.codigo || "" }, w, h);
+  // Peça de kit com código do produto: o título é só o NOME (o código vai na 2ª linha) e o cliente é a razão social
+  const kitComRef = !!(e.kit && e.ref && e.codigo && !e.caixa);
+  const nome = kitComRef ? e.modelo.replace(new RegExp("^" + String(e.ref).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*·\\s*", "i"), "") : e.kit ? e.modelo : modeloLinha(e.modelo);
+  return etiquetaPecaHtml({ nome, ref: kitComRef ? String(e.ref) : undefined, tipoTam, cor: e.cor || "—", cliente: (kitComRef && e.razao) || e.cliente || "", codigo: e.codigo || "" }, w, h);
 }
 function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra = true): string {
   const comp = e.composicao ? ` · ${e.composicao}` : "";
@@ -232,6 +235,7 @@ export function ImpressaoEtiquetas() {
   // Composição digitada à mão, só para item sem composição no Syntech nem no cadastro. Começa VAZIA (nunca supor um fio).
   const [composicaoPadrao, setComposicaoPadrao] = useState<string>(() => { try { return localStorage.getItem("etq-comp-manual") ?? ""; } catch { return ""; } });
   const rows = useMemo<Row[]>(() => [...rowsDb, ...rowsPdf], [rowsDb, rowsPdf]);
+  const razaoPor = useMemo(() => new Map(pedidos.map((p) => [p.id, (p.cliente_razao || p.cliente_nome || "").trim()])), [pedidos]); // razão social do cliente, para a etiqueta da peça de kit
   // Edição por linha: quantidade a imprimir e se entra na impressão (reimpressão).
   const [linhas, setLinhas] = useState<{ qtd: number; incluir: boolean }[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -466,7 +470,7 @@ export function ImpressaoEtiquetas() {
               if (pc.sem_composicao) continue; // sem composição não há código real: não sai etiqueta de peça
               // etiqueta identifica a PEÇA: código e nome do cadastro dela (regra única), nunca o do kit
               const titulo = [pc.codigo_produto, pc.nome_peca].filter(Boolean).join(" · ") || nome;
-              out.push({ cliente: r.cliente, modelo: titulo, tamanho: pc.codigo_produto ? pc.tamanho : `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: pc.codigo_produto || "", kit: true, pid, doc: r.doc, codigo: pc.codigo });
+              out.push({ cliente: r.cliente, modelo: titulo, tamanho: pc.codigo_produto ? pc.tamanho : `${pc.tipo} ${pc.tamanho}`.trim(), cor: r.cor, composicao, ref: pc.codigo_produto || "", kit: true, razao: razaoPor.get(pid), pid, doc: r.doc, codigo: pc.codigo });
             }
           qtd -= kitsComCodigo.length;
         }
@@ -534,7 +538,7 @@ export function ImpressaoEtiquetas() {
       }
     }
     return { cells: out, porLinha };
-  }, [compFicha, rows, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit, impressas, reimprimir, tipoImp]);
+  }, [compFicha, rows, razaoPor, linhas, ordemPedidos, composicaoPadrao, compMap, incluirKits, kitInteiro, tipoEtq, receitas, cadMed, codigosPeca, retemKit, impressas, reimprimir, tipoImp]);
   // Kits sem receita no cadastro: não geram etiqueta de composição (nunca se adivinha pelo nome).
   const kitsSemReceita = useMemo(() => kitInteiro ? [] : [...new Set(rows.filter((r) => r.kit && r.ref && (tipoEtq === "composicao" || classe(r.ref) === "kit_pai") && (linhas[rows.indexOf(r)]?.incluir ?? true) && !receitas[String(r.ref).trim().toUpperCase()]?.length).map((r) => "Kit " + kitInfo(r.modelo, r.tamanho).nome + (r.cor ? " " + r.cor : "")))], [rows, linhas, receitas, tipoEtq, kitInteiro]);
 
