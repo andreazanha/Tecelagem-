@@ -208,6 +208,45 @@ fichaTecnica.put("/fios-fibras/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// ── Fase 6: composição da etiqueta vinda da FICHA APROVADA (chave DESLIGADA por padrão) ──
+// Desligada: devolve vazio e a etiqueta sai exatamente como hoje (composição do Syntech). Ligada: só entram referências com
+// vínculo confirmado, ficha aprovada e composição COMPLETA (fios com fibras e quantidade). Usa a ÚLTIMA VERSÃO APROVADA (foto imutável).
+const CHAVE_COMP = "etq_composicao_ficha";
+async function compFichaAtiva(env: Env): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(CHAVE_COMP).first<{ valor: string | null }>().catch(() => null);
+  return r?.valor === "1";
+}
+const textoFibras = (fs: { fibra: string; perc: number }[]) => fs.map((f) => String(f.perc).replace(".", ",") + "% " + f.fibra).join(" / ");
+const mesmoTexto = (a: string, b: string) => norm(a).replace(/[^A-Z0-9%]/g, "") === norm(b).replace(/[^A-Z0-9%]/g, "");
+
+fichaTecnica.get("/composicao-etiqueta/config", async (c) => c.json({ ativo: await compFichaAtiva(c.env) }));
+fichaTecnica.put("/composicao-etiqueta/config", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  if (!g.u.admin) return c.json({ error: "somente_admin", msg: "Só o administrador liga ou desliga a composição pela ficha." }, 403);
+  const b = await c.req.json<{ ativo?: unknown }>().catch(() => ({} as { ativo?: unknown }));
+  if (typeof b.ativo !== "boolean") return c.json({ error: "ativo_invalido" }, 400);
+  await c.env.DB.prepare("INSERT INTO config (chave, valor, atualizado_em) VALUES (?, ?, datetime('now')) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=datetime('now')").bind(CHAVE_COMP, b.ativo ? "1" : "0").run();
+  return c.json({ ok: true, ativo: b.ativo });
+});
+fichaTecnica.get("/composicao-etiqueta", async (c) => {
+  if (!(await compFichaAtiva(c.env))) return c.json({ ativo: false, itens: {}, incompletas: [] });
+  const rows = (await c.env.DB.prepare(
+    "SELECT r.ref AS ref, r.tamanho_chave AS tk, f.id AS ficha_id, f.versao_atual AS versao, v.dados AS dados, p.composicao AS syn FROM ficha_ref r JOIN ficha_tecnica f ON f.id=r.ficha_id JOIN ficha_versao v ON v.ficha_id=f.id AND v.versao=f.versao_atual LEFT JOIN erp_produtos p ON p.ref=r.ref WHERE f.versao_atual>0"
+  ).all<{ ref: string; tk: string; ficha_id: string; versao: number; dados: string; syn: string | null }>().catch(() => ({ results: [] as { ref: string; tk: string; ficha_id: string; versao: number; dados: string; syn: string | null }[] }))).results || [];
+  const cat = await catalogos(c.env), fib = await fibrasDosFios(c.env);
+  const itens: Record<string, { texto: string; versao: number; ficha_id: string; syntech: string; difere: boolean; excecoes: Record<string, string> }> = {};
+  const incompletas: { ref: string; tamanho: string; avisos: string[] }[] = [];
+  for (const r of rows) {
+    const d = parse(r.dados), calc = compor(d, cat, fib);
+    if (!calc.completa) { incompletas.push({ ref: r.ref, tamanho: r.tk, avisos: calc.avisos.length ? calc.avisos : ["Ficha sem fios com quantidade"] }); continue; }
+    const syn = String(r.syn || "").trim();
+    const excecoes: Record<string, string> = {};
+    for (const e of d.composicao.excecoes) if (e.fibras.length) excecoes[norm(e.cor)] = textoFibras(e.fibras);
+    itens[norm(r.ref) + "|" + r.tk] = { texto: calc.texto, versao: r.versao, ficha_id: r.ficha_id, syntech: syn, difere: !syn || !mesmoTexto(calc.texto, syn), excecoes };
+  }
+  return c.json({ ativo: true, itens, incompletas });
+});
+
 // ── ler a ficha de uma referência + tamanho (ou o rascunho de sugestões, se ainda não existe) ──
 fichaTecnica.get("/item", async (c) => {
   const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;

@@ -2436,6 +2436,9 @@ export const api = {
   fioLoteCriar: (b: Record<string, string>) => fetch("/api/fio-lotes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; codigo: string }>(r)),
   fioLoteInativar: (id: string) => fetch(`/api/fio-lotes/${id}/inativar`, { method: "POST" }).then((r) => j<{ ok: boolean }>(r)),
   fichaTecItem: (ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/item?ref=${encodeURIComponent(ref)}&tamanho=${encodeURIComponent(tamanho)}`).then((r) => j<FichaTecItem>(r)),
+  compFichaConfig: () => fetch("/api/ficha-tecnica/composicao-etiqueta/config").then((r) => j<{ ativo: boolean }>(r)),
+  compFichaLigar: (ativo: boolean) => fetch("/api/ficha-tecnica/composicao-etiqueta/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ativo }) }).then((r) => j<{ ok: boolean; ativo: boolean }>(r)),
+  compFicha: () => fetch("/api/ficha-tecnica/composicao-etiqueta").then((r) => j<CompFicha>(r)),
   fichaTecOpcoes: () => fetch("/api/ficha-tecnica/opcoes").then((r) => j<FichaOpcoes>(r)),
   fichaTecCusto: (dados: FichaDados) => fetch("/api/ficha-tecnica/custo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dados }) }).then((r) => j<{ custo: FichaCusto }>(r)),
   fichaTecSalvar: (b: { ref: string; tamanho: string; dados: FichaDados; atualizado_em: string | null; motivo?: string }) => fetch("/api/ficha-tecnica/salvar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; id?: string; atualizado_em: string | null; voltou_para_rascunho?: boolean; criada?: boolean; sem_mudanca?: boolean }>(r)),
@@ -2922,3 +2925,5 @@ export type CentralModeloDet = {
   syntech: { ref: string; nome: string; classe: string; grupo: string; tamanhos: string[]; cores: string[]; composicao: string; preco_atacado: number | null; inativo: boolean }[];
   variacoes: { id: string; codigo: string; cor: string; tamanho: string; ativo: boolean; tipo: string; materiais: number; peso: number | null; tempo: number | null }[];
 };
+
+export type CompFicha = { ativo: boolean; itens: Record<string, { texto: string; versao: number; ficha_id: string; syntech: string; difere: boolean; excecoes: Record<string, string> }>; incompletas: { ref: string; tamanho: string; avisos: string[] }[] };
