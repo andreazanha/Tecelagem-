@@ -393,6 +393,13 @@ tr.s-late td{ background:#fdf3f2; }
 .tnv-cx .cx-x:hover{ background:var(--navy2); color:#fff; }
 .tnv-cx .cx-info{ flex:0 0 auto; display:flex; flex-wrap:wrap; gap:6px 26px; padding:8px 16px; background:var(--surface); border-bottom:1px solid var(--line); font-size:13px; color:var(--muted); }
 .tnv-cx .cx-info b{ color:var(--ink); margin-right:5px; }
+/* mini cabeçalho do cliente (conferência): colunas com rótulo em cima, razão social em destaque */
+.tnv-cx .cx-mini{ display:grid; grid-template-columns:minmax(260px,2.2fr) repeat(auto-fit,minmax(130px,1fr)); gap:8px 24px; align-items:start; padding:10px 16px; }
+.tnv-cx .cx-c{ display:flex; flex-direction:column; min-width:0; gap:2px; }
+.tnv-cx .cx-l{ font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+.tnv-cx .cx-v{ font-size:13px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tnv-cx .cx-v-rz{ font-size:16px; font-weight:700; }
+@media (max-width:900px){ .tnv-cx .cx-mini{ grid-template-columns:1fr 1fr; } .tnv-cx .cx-c-rz{ grid-column:1 / -1; } }
 .tnv-cx .cx-body{ flex:1 1 auto; min-height:0; overflow:auto; padding:14px 16px; }
 .tnv-cx .cx-msg{ color:var(--muted); font-size:14px; padding:10px 0; }
 .tnv-cx .cx-scan{ display:flex; gap:10px; margin-bottom:10px; }
