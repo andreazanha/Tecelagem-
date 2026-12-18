@@ -106,7 +106,7 @@
 .ds-chip-expl{ display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; color:var(--ds-purple); background:var(--ds-purple-soft); border:1px solid #e2d6ee; border-radius:5px; padding:2px 8px; }
 
 /* ===== Reposição — área operacional de 3 painéis (modelos · grade · resumo) + rodapé fixo ===== */
-.rp-op{ display:grid; grid-template-columns:300px 1fr 330px; background:#fff; border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; height:560px; }
+.rp-op{ display:grid; grid-template-columns:210px 1fr 330px; background:#fff; border:1px solid var(--ds-line); border-radius:var(--ds-radius); overflow:hidden; height:560px; }
 .rp-col{ display:flex; flex-direction:column; min-height:0; min-width:0; }
 .rp-col.mid{ border-left:1px solid var(--ds-line); border-right:1px solid var(--ds-line); }
 .rp-ch{ background:#17253F; color:#fff; font-weight:700; font-size:12.5px; padding:10px 13px; text-transform:uppercase; letter-spacing:.02em; flex:0 0 auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -128,11 +128,11 @@
 .rp-grid{ border-collapse:collapse; width:100%; }
 .rp-grid th,.rp-grid td{ border:1px solid var(--ds-line); }
 .rp-grid thead th{ background:var(--ds-raised); color:#334155; font-size:11px; text-transform:uppercase; font-weight:700; padding:9px 8px; position:sticky; top:0; text-align:center; z-index:1; }
-.rp-grid thead th.corh{ text-align:left; min-width:150px; }
+.rp-grid thead th.corh{ text-align:left; min-width:130px; left:0; z-index:3; box-shadow:inset -1px 0 0 var(--ds-line); }
 /* medida da capa em destaque: 55×35 (cheia) x 50×50 (contorno), para não digitar na coluna errada */
 .rp-grid .rp-capa{ display:table; margin:5px auto 0; padding:2px 7px; border:1px solid var(--ds-teal); border-radius:4px; color:var(--ds-teal); font-size:11.5px; white-space:nowrap; }
 .rp-grid .rp-capa.c55{ background:var(--ds-teal); color:#fff; }
-.rp-grid td.cor{ padding:0 10px; height:38px; font-weight:600; font-size:13.5px; }
+.rp-grid td.cor{ padding:0 10px; height:38px; font-weight:600; font-size:13.5px; position:sticky; left:0; z-index:2; background:#fff; box-shadow:inset -1px 0 0 var(--ds-line); }
 .rp-grid tbody tr:nth-child(even) td{ background:var(--ds-raised); }
 .rp-grid td.cell{ text-align:center; padding:4px 6px; }
 .rp-grid td.cell input{ width:65px; height:30px; border:1px solid var(--ds-line); border-radius:5px; background:#fff; text-align:center; font:inherit; font-size:13.5px; color:var(--ds-ink); }
