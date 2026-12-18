@@ -23,6 +23,7 @@ import { JanelaLiberar } from "../ds/JanelaLiberar";
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 import ClienteNome, { casaCliente, textoCliente, partesCliente } from "./ClienteNome";
+import HistoricoPedido from "./HistoricoPedido";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -417,7 +418,7 @@ export function PainelSeparacaoNova({ cfg, cards, onAcao, onRecarregar, onWhatsA
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
 function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: CardProducao; lanc: Lanc | null; onSeparar: (c: CardProducao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
-  const abas = ["Dados Gerais", "Produtos / Itens"];
+  const abas = ["Dados Gerais", "Produtos / Itens", "Histórico"];
   const [aba, setAba] = useState(0);
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
@@ -507,6 +508,7 @@ function JanelaPedido({ card, lanc, onSeparar, onClose, onRecarregar }: { card: 
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregando ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
+          {abas[aba] === "Histórico" && <HistoricoPedido pedidoId={card.pedido_id} />}
           {abas[aba] === "Produtos / Itens" && podeTrocarItem(getUser()) && <TrocarItem pedidoId={card.pedido_id} numero={numDe(card)} onTrocou={() => { setRecItens((v) => v + 1); onRecarregar?.(); }} />}
         </div>
         <div className="tnv-win-f">

@@ -19,6 +19,7 @@ import { CelulaPecas, SeloNumero, ResumoLoc, LocBadge, temLocalizacoes, juntarPa
 import { BotaoExcluirPedido } from "./BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
+import HistoricoPedido from "./HistoricoPedido";
 
 /* ── ícones (estilo Lucide; stroke 2, 24×24) ─────────────────────────────── */
 const svg = (d: string, o: { fill?: boolean } = {}) => (s: number) => (
@@ -357,7 +358,7 @@ export function PainelCosturaNova({ cfg, cards, onAcao, onPrioridade, onRecarreg
 /* ── JANELA INTERNA: arrastável, redimensionável, não escurece o fundo ─────── */
 function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: CardProducao; rom: EmitidoRomaneio | null; onAcao?: (cards: CardProducao[], acao: Acao) => void; onClose: () => void; onRecarregar?: () => void }) {
   const expl = ehConsolidada(card) || !!card.codigo_pai;
-  const abas = ["Dados Gerais", "Produtos / Itens", "Cronograma"];
+  const abas = ["Dados Gerais", "Produtos / Itens", "Histórico", "Cronograma"];
   const [aba, setAba] = useState(0);
   const [max, setMax] = useState(false);
   const [min, setMin] = useState(false);
@@ -451,6 +452,7 @@ function JanelaPedido({ card, rom, onAcao, onClose, onRecarregar }: { card: Card
               {tabelaProdutos}</>
             ) : <div className="tnv-win-vaz">{carregando ? "Carregando itens…" : "Sem itens cadastrados para esta parte."}</div>
           )}
+          {abas[aba] === "Histórico" && <HistoricoPedido pedidoId={card.pedido_id} />}
           {abas[aba] === "Cronograma" && (
             <div className="tnv-crono">
               <div className="cr"><span className="d tnv-num">{brLong(card.data_pedido)}</span><span className="t">Pedido</span></div>
