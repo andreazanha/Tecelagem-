@@ -31,23 +31,27 @@ function cabe(txt: string, larguraDisp: number, pt: number, bold: boolean): stri
  *  3) medida, 4) cor, 5) cliente (razão social), e as barras. Mesma regra de altura fixa e fonte medida: nada é cortado. */
 function etiquetaPecaKitHtml(e: EtqPecaDados, iw: number, ih: number): string {
   const h = { titulo: ih * 0.17, ref: ih * 0.16, med: ih * 0.125, cor: ih * 0.125, cli: ih * 0.11 };
-  const codTxt = [e.pedido, e.codigo].filter(Boolean).join(" · "), codPt = 8;
-  const codW = larguraMm(codTxt, codPt, true) + 2.2; // + moldura
-  const nomePt = ajustaPt(e.nome, iw, h.titulo, 11, 5);
-  const nome = cabe(e.nome, iw, nomePt, true);
-  const refTxt = e.ref || "", refPt = ajustaPt(refTxt, iw - codW - 1.5, h.ref, 9.5, 6);
-  const medTxt = e.tipoTam || "—", medPt = ajustaPt(medTxt, iw, h.med, 9, 5.5);
-  const corTxt = "Cor: " + (e.cor || "—"), corPt = ajustaPt(corTxt, iw, h.cor, 8.5, 5.5);
+  const codTxt = [e.pedido, e.codigo].filter(Boolean).join(" · ");
+  const refTxt = e.ref || "", medTxt = e.tipoTam || "—", corTxt = "Cor: " + (e.cor || "—");
+  // TODAS as linhas de cima (nome, código do produto + código do pedido, medida, cor) com o MESMO tamanho de letra:
+  // o maior que serve para a linha mais apertada. Só a razão social (embaixo) tem tamanho próprio.
+  let pt = 9;
+  const cabeTudo = (p: number) => {
+    const codW = larguraMm(codTxt, p, true) + 2.2; // + moldura
+    return larguraMm(e.nome, p, true) <= iw && larguraMm(refTxt, p, true) + codW + 1.5 <= iw && larguraMm(medTxt, p, true) <= iw && larguraMm(corTxt, p, true) <= iw;
+  };
+  while (pt > 5 && !cabeTudo(pt)) pt -= 0.25;
+  const nome = cabe(e.nome, iw, pt, true);
   const cliTxt = (e.cliente || "").toUpperCase(), cliPt = ajustaPt(cliTxt, iw, h.cli, 7, 5);
   const linha = (t: string, pt: number, alt: number, extra = "") => `<div style="height:${alt.toFixed(2)}mm;line-height:${alt.toFixed(2)}mm;font-size:${pt}pt;white-space:nowrap;overflow:hidden;${extra}">${t}</div>`;
   return `<div style="width:${iw.toFixed(2)}mm;height:${ih.toFixed(2)}mm;display:flex;flex-direction:column;font-family:Arial,Helvetica,sans-serif;color:#111;overflow:hidden">
-    ${linha(esc(nome), nomePt, h.titulo, "font-weight:700")}
+    ${linha(esc(nome), pt, h.titulo, "font-weight:700")}
     <div style="height:${h.ref.toFixed(2)}mm;display:flex;align-items:center;justify-content:space-between;gap:1.5mm;overflow:hidden">
-      <span style="font-size:${refPt}pt;font-weight:700;line-height:1;white-space:nowrap;min-width:0;overflow:hidden">${esc(refTxt)}</span>
-      <span style="font-size:${codPt}pt;font-weight:800;white-space:nowrap;flex:none;border:.3mm solid #111;border-radius:.8mm;padding:.2mm .8mm;line-height:1.1">${esc(codTxt)}</span>
+      <span style="font-size:${pt}pt;font-weight:700;line-height:1;white-space:nowrap;min-width:0;overflow:hidden">${esc(refTxt)}</span>
+      <span style="font-size:${pt}pt;font-weight:800;white-space:nowrap;flex:none;border:.3mm solid #111;border-radius:.8mm;padding:.2mm .8mm;line-height:1.1">${esc(codTxt)}</span>
     </div>
-    ${linha(`<b>${esc(medTxt)}</b>`, medPt, h.med)}
-    ${linha(`Cor: <b>${esc(e.cor || "—")}</b>`, corPt, h.cor)}
+    ${linha(`<b>${esc(medTxt)}</b>`, pt, h.med)}
+    ${linha(`Cor: <b>${esc(e.cor || "—")}</b>`, pt, h.cor)}
     ${cliTxt ? linha(esc(cabe(cliTxt, iw, cliPt, true)), cliPt, h.cli, "font-weight:700") : `<div style="height:${h.cli.toFixed(2)}mm"></div>`}
     <div style="flex:1;min-height:0;line-height:0;padding-top:.6mm">${svgBarcode(e.codigo, { height: 40, width: 2, displayValue: false }).replace(/<svg /, '<svg style="display:block;width:100%;height:100%" preserveAspectRatio="none" ')}</div>
   </div>`;
