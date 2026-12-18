@@ -43,6 +43,14 @@ export async function modosAtivos(env: Env): Promise<boolean> {
   return r?.valor === "1";
 }
 
+// TRAVA "SÓ NA FÁBRICA": ligada, quem não é administrador só entra (e só continua) em equipamento cadastrado e ativo.
+// Desligada por padrão: sem ela nada muda. Administrador e usuário IA nunca são barrados por aqui.
+export async function soEquipamentoAtivo(env: Env): Promise<boolean> {
+  const r = await env.DB.prepare("SELECT valor FROM config WHERE chave='login_so_equipamento'").first<{ valor: string | null }>().catch(() => null);
+  return r?.valor === "1";
+}
+export const MSG_FORA_DA_FABRICA = "Este computador não está autorizado. Use um computador da fábrica ou peça ao administrador para autorizar este.";
+
 // O equipamento deste pedido (ou null). Guardado no contexto para não repetir a consulta.
 export async function equipamentoDe(env: Env, c: Context): Promise<Equipamento | null> {
   const guardado = (c as any).get?.("equipamento") as Equipamento | null | undefined;

@@ -8,6 +8,7 @@ import { clientes } from "./routes/clientes";
 import { modelos, cores, tiposFio, tamanhos, tasseis, prestadores, costura, operadores, usuarios } from "./routes/catalogo";
 import { acesso } from "./routes/acesso";
 import { guardaDeAcesso, anotarOperacao } from "./acesso-guard";
+import { soEquipamentoAtivo, equipamentoDe, modosAtivos, MSG_FORA_DA_FABRICA } from "./acesso";
 import { producao, avisarCorteUrgencia } from "./routes/producao";
 import { pausas } from "./routes/pausas";
 import { acessosLoja } from "./routes/acessos-loja";
@@ -180,6 +181,11 @@ app.use("/api/*", async (c, next) => {
   if (parar) return parar;
   const u = await usuarioLogado(c.env, c);                 // confere a sessão no banco
   if (!u) return c.json({ error: "nao_autenticado", relogar: true }, 401);
+  // Trava "só na fábrica" (desligada por padrão): quem não é administrador e está fora de equipamento cadastrado perde a sessão.
+  if (!u.admin && !u.ia && !u.id.startsWith("term:") && (await soEquipamentoAtivo(c.env))) {
+    const eq = await equipamentoDe(c.env, c);
+    if (!eq || !eq.ativo || !(await modosAtivos(c.env))) return c.json({ error: "nao_autenticado", relogar: true, fora_da_fabrica: true, msg: MSG_FORA_DA_FABRICA }, 401);
+  }
   // TELA × API: quem NÃO tem a tela liberada em Acessos não puxa os dados dela pelo servidor (antes só o navegador escondia).
   // Vale só para usuário configurado (o legado segue como era até o gestor configurar) e só para estas rotas.
   if (!u.admin && !u.ia) {
