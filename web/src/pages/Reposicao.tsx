@@ -469,7 +469,7 @@ export function Reposicao() {
             : (
               <table className="rp-grid">
                 <thead><tr><th className="corh">Cor</th>{colunas.map((c) => <th key={c.sku + c.codigo}>{c.titulo}<br /><span style={{ fontWeight: 400, textTransform: "none" }}>{c.medidas}</span>{capaDaColuna(c) && <span className={"rp-capa" + (capaDaColuna(c).startsWith("55") ? " c55" : "")}>Capa {capaDaColuna(c)}</span>}</th>)}</tr></thead>
-                <tbody>{selModelo.cores.map((cc) => (
+                <tbody>{[...selModelo.cores].sort((x, y) => x.nome.localeCompare(y.nome, "pt", { sensitivity: "base" })).map((cc) => (
                   <tr key={cc.nome}><td className="cor">{escrita(cc.nome)}</td>
                     {colunas.map((c) => {
                       const it = cc.itens.find((x) => x.sku === c.sku && x.codigo === c.codigo);
