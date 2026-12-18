@@ -4,6 +4,8 @@ import type { Env } from "../index";
 import { exigirAlgumaPagina } from "../permissoes";
 import { carregarAgrupa, modeloCom, medidaDaDescricao } from "../produto-visibilidade";
 import { formatarComposicao } from "../composicao";
+import { grupoDoCodigo } from "../catalogo-grupos";
+import { tipoDe } from "../classificar";
 
 // CENTRAL DE PRODUTOS — uma linha por MODELO (número do código no Syntech; mesma regra da Gestão de Catálogos).
 // Etapa 1: lista + Dados gerais + Cores e tamanhos. LÊ as tabelas atuais (erp_produtos, produtos, modelo_tamanhos,
@@ -75,6 +77,56 @@ central.get("/modelos", async (c) => {
     };
   }).filter((m) => m.nome || m.variacoes).sort((a, z) => a.nome.localeCompare(z.nome, "pt"));
   return c.json({ itens });
+});
+
+// ── FICHA TÉCNICA — LISTAGEM (Fase 2, SÓ LEITURA): uma linha por referência × tamanho, para a tela agrupar Modelo › Tipo › Tamanho.
+// Reaproveita o agrupamento da Central (modeloCom), a categoria do catálogo (grupoDoCodigo) e os cadastros atuais (peso/tempo, galga, materiais).
+// Não grava nada e não calcula custo (o custo entra com a ficha nova, Fase 3). Produtos inativos e kits fechados (KITS) ficam de fora.
+central.get("/ficha-lista", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const b = await carregarBase(c.env);
+  const mt = (await c.env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
+  const pesoMap = new Map(mt.map((m) => [norm(m.modelo_nome) + "|" + normTam(m.tamanho), m]));
+  const cm = (await c.env.DB.prepare("SELECT modelo, galga FROM central_modelo").all<{ modelo: string; galga: string | null }>().catch(() => ({ results: [] as { modelo: string; galga: string | null }[] }))).results || [];
+  const galgaModelo = new Map(cm.map((m) => [m.modelo, m.galga || ""]));
+  const cp = (await c.env.DB.prepare("SELECT modelo, tamanho_chave, galga, programa_nome, tempo_min, peso_kg FROM central_programa").all<{ modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }>().catch(() => ({ results: [] as { modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }[] }))).results || [];
+  const progMap = new Map(cp.map((p) => [p.modelo + "|" + normTam(p.tamanho_chave), p]));
+  const linhas: Record<string, unknown>[] = [];
+  for (const x of agrupar(b).values()) {
+    const nome = nomeDoModelo(x);
+    for (const p of x.erp) {
+      if (p.inativo) continue;
+      const cl = norm(p.classe);
+      if (cl === "KITS" || /^KIT\b/.test(norm(p.nome))) continue;
+      let lista: string[] = [];
+      try { lista = (JSON.parse(p.tamanhos || "[]") as unknown[]).map((t) => (typeof t === "string" ? t : String((t as { medida?: string })?.medida || ""))).filter(Boolean); } catch { /* sem tamanhos */ }
+      if (!lista.length) { const md = medidaDaDescricao(String(p.nome || "")); if (md) lista = [md]; }
+      const comp = formatarComposicao(p.composicao);
+      const compOk = !!comp && !/diversos|a definir/i.test(comp);
+      for (const medida of lista) {
+        const tk = normTam(medida);
+        let tipo = tipoDe(String(p.nome || ""), medida);
+        if (!tipo) tipo = cl.startsWith("CAPA") ? "Capa" : cl.startsWith("ALMOFADA") ? "Almofada" : cl.startsWith("PESEIRA") ? "Peseira" : "Outros";
+        if (tipo === "Kit") continue;
+        const loc = x.locais.filter((l) => l.ativo && String(l.ref || "").trim() === String(p.ref).trim() && normTam(l.tamanho || "") === tk);
+        const mats = loc.reduce((s, l) => s + (b.comInsumo.get(l.id) || 0), 0);
+        const pr = progMap.get(x.modelo + "|" + tk);
+        const pt = pesoMap.get(norm(nome) + "|" + tk);
+        const peso = pr?.peso_kg ?? pt?.peso ?? null;
+        const tempo = pr?.tempo_min ?? pt?.tempo ?? null;
+        const galga = pr?.galga || galgaModelo.get(x.modelo) || "";
+        const itens = [compOk, peso != null && peso > 0, tempo != null && tempo > 0, !!galga, mats > 0];
+        const feitos = itens.filter(Boolean).length;
+        linhas.push({
+          modelo: x.modelo, nome_modelo: nome, tipo, tamanho: medida.toUpperCase(), ref: String(p.ref).trim(), grupo: grupoDoCodigo(p.ref),
+          galga, peso, tempo, composicao: compOk ? comp : "", materiais: mats, local_id: loc[0]?.id || "",
+          situacao: feitos === 0 ? "sem" : feitos === itens.length ? "completa" : "incompleta",
+        });
+      }
+    }
+  }
+  linhas.sort((a, z) => String(a.nome_modelo).localeCompare(String(z.nome_modelo), "pt") || String(a.tipo).localeCompare(String(z.tipo), "pt") || String(a.tamanho).localeCompare(String(z.tamanho), "pt", { numeric: true }) || String(a.ref).localeCompare(String(z.ref), "pt", { numeric: true }));
+  return c.json({ linhas });
 });
 
 // ── Itens de custo: os valores vêm dos CADASTROS que já existem (nada é digitado de novo) ──

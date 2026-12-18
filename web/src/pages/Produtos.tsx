@@ -939,7 +939,8 @@ function BaixaInsumosModal({ mov, onFechar, onFeito }: { mov: ProdutoMov; onFech
 function AbaFicha() {
   const [produtos, setProdutos] = useState<Produto[]>([]);
   const [insumos, setInsumos] = useState<Insumo[]>([]);
-  const [pid, setPid] = useState("");
+  const [spF] = useSearchParams();
+  const [pid, setPid] = useState(spF.get("produto") || ""); // vem da nova listagem (Ficha Técnica)
   const [linhas, setLinhas] = useState<FichaItem[]>([]);
   const [msg, setMsg] = useState("");
   const [salvando, setSalvando] = useState(false);

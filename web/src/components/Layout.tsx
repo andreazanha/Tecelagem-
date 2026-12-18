@@ -275,11 +275,12 @@ const GRUPOS: MenuGrupo[] = [
     // até a Central estar completa e validada (só então cada um sai do menu).
     id: "produtos", icon: "📦", label: "Produtos", itens: [
       { to: "/central-produtos", icon: "📦", label: "Central de Produtos", pages: ["cadastros", "produtos"] },
+      { to: "/ficha-tecnica", icon: "🧵", label: "Ficha Técnica", pages: ["cadastros", "produtos"] },
       {
         icon: "🗂️", label: "Cadastros atuais", children: [
           { to: "/cadastros?aba=produtos", icon: "📦", label: "Cadastro de Produtos", page: "cadastros" },
           { to: "/cadastros?aba=tamanhos", icon: "📏", label: "Cadastro de Tamanhos", page: "cadastros" },
-          { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica", page: "produtos" },
+          { to: "/produtos?aba=ficha", icon: "🧵", label: "Ficha Técnica (antiga)", page: "produtos" },
           { to: "/ficha-programa", icon: "📐", label: "Ficha Técnica de Programa", page: "producao" },
           { to: "/produtos?aba=historico", icon: "🕑", label: "Histórico", page: "produtos" },
         ],

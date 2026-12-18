@@ -2432,6 +2432,7 @@ export const api = {
   toggleEstoqueProduto: (id: string, on: boolean) =>
     jsonPost(`/api/produtos/${id}/estoque-flag`, { on, usuario: quemSou() }).then((r) => j<{ ok: boolean; controla_estoque: boolean }>(r)),
   // CENTRAL DE PRODUTOS (por modelo)
+  fichaLista: () => fetch("/api/central/ficha-lista").then((r) => j<{ linhas: FichaListaLinha[] }>(r)),
   centralModelos: () => fetch("/api/central/modelos").then((r) => j<{ itens: CentralModeloLinha[] }>(r)),
   centralModelo: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m)).then((r) => j<CentralModeloDet>(r)),
   centralFicha: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m) + "/ficha").then((r) => j<{ tamanhos: CentralFichaTamanho[] }>(r)),
@@ -2881,6 +2882,7 @@ export type CentralProgTamanho = {
   tamanho: string; salvo: boolean;
   dados: { programa_nome: string; programa_ref: string; maquina: string; galga: string; tempo_min: number | null; peso_kg: number | null; medida_antes: string; medida_depois: string; regulagens: string; guias: { num: string; fio: string; cabos: string; fio2: string }[]; observacoes: string; ficha_programa_id: string; foto: string };
 };
+export type FichaListaLinha = { modelo: string; nome_modelo: string; tipo: string; tamanho: string; ref: string; grupo: string; galga: string; peso: number | null; tempo: number | null; composicao: string; materiais: number; local_id: string; situacao: "completa" | "incompleta" | "sem" };
 export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
 export type CentralModeloDet = {
   modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;
