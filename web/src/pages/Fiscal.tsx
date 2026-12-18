@@ -8,7 +8,7 @@ import { MedidasModal } from "../components/MedidasModal";
 import { souMaster, excluirPedidoConfirmando } from "../components/BotaoExcluirPedido";
 import "../tecelagem-nova.css";
 import { verPdf } from "../ds/pdfView";
-import ClienteNome, { casaCliente } from "../components/ClienteNome";
+import ClienteNome, { casaCliente, textoCliente } from "../components/ClienteNome";
 
 // Fiscal: pedidos com Expedição finalizada chegam aqui. O Fiscal vê as medidas/volumes, cota o frete
 // (texto pronto p/ a transportadora) e marca "NF emitida" → o pedido vai p/ Transporte.
@@ -301,7 +301,7 @@ function JanelaFiscal({ card, textoPadrao, podeFrete, podeNF, onMedidas, onNF, o
       <div className="tnv-win" style={style} onMouseDown={(e) => { e.stopPropagation(); if (menu) setMenu(false); }}>
         <div className="tnv-win-t" onMouseDown={(e) => { if (!max) drag.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y }; }}>
           <span className="ic"><Ic d={D.file} s={16} /></span>
-          <span className="tt">Pedido {opCodigo(card)} — {card.cliente_nome}</span>
+          <span className="tt">Pedido {opCodigo(card)} — {textoCliente(card)}</span>
           <span className="mw">
             <button className="wc" title="minimizar" onClick={() => setMin((v) => !v)}><Ic d={D.min} s={15} /></button>
             <button className="wc" title={max ? "restaurar" : "maximizar"} onClick={() => setMax((v) => !v)}><Ic d={max ? D.rest : D.sq} s={13} /></button>

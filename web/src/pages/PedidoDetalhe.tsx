@@ -4,7 +4,7 @@ import { RefProduto } from "../components/RefProduto";
 import { useEffect, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { api, tipoLabel, PARTES, type Pedido, type PedidoItem, type AvisoPedido } from "../api";
-import ClienteNome from "../components/ClienteNome";import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";import { getUser, podeFuncao } from "../auth";import { dialog } from "../ds/dialog";
 
 
 function parteLabel(v: string) {
@@ -121,7 +121,7 @@ export function PedidoDetalhe() {
               className="btn btn-danger"
               onClick={async () => {
                 const cod = pedido.codigo_pai ? `Explosão ${pedido.codigo_pai}` : pedido.numero_erp || pedido.id.slice(0, 8);
-                if (!(await dialog.confirmarTexto(`Excluir o pedido ${cod} de ${pedido.cliente_nome}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`))) return;
+                if (!(await dialog.confirmarTexto(`Excluir o pedido ${cod} de ${textoCliente(pedido)}?\n\nIsso remove o pedido e seus cards da produção. Não dá para desfazer.`))) return;
                 try {
                   await api.excluirPedido(pedido.id);
                   navigate("/pedidos");

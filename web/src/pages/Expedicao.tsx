@@ -7,7 +7,7 @@ import { brLong, opCodigo } from "../expedicaoUtil";
 import { getUser, podeFuncao } from "../auth";
 import { lerCache, gravarCache } from "../cacheTela";
 import "../tecelagem-nova.css";
-import ClienteNome, { casaCliente, partesCliente } from "../components/ClienteNome";
+import ClienteNome, { casaCliente, partesCliente, textoCliente } from "../components/ClienteNome";
 
 // Expedição: pedidos aprovados na Revisão chegam aqui. Conferir peça por peça (bipagem), preencher
 // medidas/pesos/volumes e expedir (envia ao Fiscal). Visual no padrão dos demais setores.
@@ -45,7 +45,7 @@ export function Expedicao() {
 
   async function abrirParcial(p: CandidatoParcial) {
     const cod = p.codigo_pai || p.numero_erp || "";
-    if (!(await dialog.confirmar({ titulo: "Abrir envio parcial?", texto: `${cod} · ${p.cliente_nome}: ${p.prontas} de ${p.total} peças estão prontas. Ele aparece aqui para bipar o que vai sair; o restante continua na produção.`, okLabel: "Abrir" }))) return;
+    if (!(await dialog.confirmar({ titulo: "Abrir envio parcial?", texto: `${cod} · ${textoCliente(p)}: ${p.prontas} de ${p.total} peças estão prontas. Ele aparece aqui para bipar o que vai sair; o restante continua na produção.`, okLabel: "Abrir" }))) return;
     try { await api.parcialAcao(p.pedido_id, "abrir"); } catch (e) { dialog.erro("Envio parcial", (e as Error).message); }
     recarregar();
   }
@@ -66,7 +66,7 @@ export function Expedicao() {
     await api.atualizarExpedicao(c.pedido_id, { volumes: vols, fase: "fiscal", status: "aguardando" });
     setMedidas(null);
     recarregar();
-    dialog.sucesso("Pedido enviado ao Fiscal", `${opCodigo(c)} · ${c.cliente_razao || c.cliente_nome || ""} foi para o Fiscal, que recebe o aviso.`);
+    dialog.sucesso("Pedido enviado ao Fiscal", `${opCodigo(c)} · ${textoCliente(c)} foi para o Fiscal, que recebe o aviso.`);
   }
 
   const q = busca.trim().toLowerCase();
@@ -144,7 +144,7 @@ export function Expedicao() {
                 {parciais.map((p) => (
                   <tr key={"parc-" + p.pedido_id}>
                     <td><span className="tnv-cnum tnv-num">{p.codigo_pai || p.numero_erp}</span></td>
-                    <td><span className="tnv-cli">{p.cliente_nome}</span></td>
+                    <td><span className="tnv-cli"><ClienteNome c={p} /></span></td>
                     <td className="r"><span className="tnv-num">{p.prontas} de {p.total}</span></td>
                     <td><span className="tnv-dt tnv-num">{p.data_entrega ? brLong(p.data_entrega) : "—"}</span></td>
                     <td><span className="tnv-sit wait">Resto em produção</span></td>

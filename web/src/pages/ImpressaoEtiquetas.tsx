@@ -1,4 +1,5 @@
 import { escrita } from "../../../src/escrita";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Pedido, type CompFicha, type FioLote } from "../api";
@@ -231,7 +232,8 @@ export function ImpressaoEtiquetas() {
   useEffect(() => { api.compFicha().then((r) => { setCompFicha(r); setFichaLigada(r.ativo); }).catch(() => { setCompFicha(null); }); }, []);
   // Composição digitada à mão, só para item sem composição no Syntech nem no cadastro. Começa VAZIA (nunca supor um fio).
   const [composicaoPadrao, setComposicaoPadrao] = useState<string>(() => { try { return localStorage.getItem("etq-comp-manual") ?? ""; } catch { return ""; } });
-  const rows = useMemo<Row[]>(() => [...rowsDb, ...rowsPdf], [rowsDb, rowsPdf]);
+  const razaoPor = useMemo(() => new Map(pedidos.map((p) => [p.id, (p.cliente_razao || p.cliente_nome || "").trim()])), [pedidos]); // razão social do cliente: todas as etiquetas saem com ela
+  const rows = useMemo<Row[]>(() => [...rowsDb.map((r) => ({ ...r, cliente: razaoPor.get(r.pedido_id) || r.cliente })), ...rowsPdf], [rowsDb, rowsPdf, razaoPor]); // etiquetas sempre com a razão social do cliente
   // Edição por linha: quantidade a imprimir e se entra na impressão (reimpressão).
   const [linhas, setLinhas] = useState<{ qtd: number; incluir: boolean }[]>([]);
   const [carregando, setCarregando] = useState(false);
@@ -548,7 +550,7 @@ export function ImpressaoEtiquetas() {
   // Etiqueta que leva composição (folha ou costura) mas não tem nenhuma: avisar antes de imprimir.
   const nFicha = etqs.filter((e) => e.fv).length, nFichaDifere = etqs.filter((e) => e.fv && e.fd).length;
   const semComp = tipoEtq === "costura" || tipoEtq === "composicao" ? etqs.filter((e) => !e.composicao).length : 0;
-  const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${p.cliente_nome}`;
+  const label = (p: Pedido) => `${p.numero_erp || p.codigo_pai || p.id.slice(0, 6)} · ${textoCliente(p)}`;
   // Pesquisa por número do pedido ou nome do cliente (sem ligar para acento ou maiúscula).
   const termos = normalizar(buscaPed).split(" ").filter(Boolean);
   // ENTRADA DE ESTOQUE PRONTO não tem etiqueta a imprimir (a peça já existe): fica fora da lista. Ainda aparece se digitar o número exato.
@@ -853,7 +855,7 @@ export function ImpressaoEtiquetas() {
         {etapa !== "pedido" && (
           <div className="ds-quem">
             <div className="ds-quem-l">
-              {pedidosSel.map((p) => <span key={p.id} className="ds-quem-i"><b>Pedido {p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</b><span>{p.cliente_nome}</span></span>)}
+              {pedidosSel.map((p) => <span key={p.id} className="ds-quem-i"><b>Pedido {p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</b><span>{textoCliente(p)}</span></span>)}
               {pdfsAbertos.map((pf) => <span key={pf.id} className="ds-quem-i"><b>PDF</b><span>{pf.nome}</span></span>)}
             </div>
             <span className="ds-quem-n">{totalPecas} {totalPecas === 1 ? "peça" : "peças"}</span>
@@ -896,7 +898,7 @@ export function ImpressaoEtiquetas() {
                         <tr key={p.id} className={on ? "on" : ""} onClick={() => alternar(p.id)}>
                           <td className="c"><input type="checkbox" checked={on} onClick={(e) => e.stopPropagation()} onChange={() => alternar(p.id)} aria-label={"Marcar pedido " + label(p)} /></td>
                           <td className="b">{p.numero_erp || p.codigo_pai || p.id.slice(0, 6)}</td>
-                          <td>{p.cliente_nome}</td>
+                          <td><ClienteNome c={p} /></td>
                           <td className="n">{pecasDe(p)}</td>
                           <td className="n">{etqsDe(p.id)}</td>
                         </tr>

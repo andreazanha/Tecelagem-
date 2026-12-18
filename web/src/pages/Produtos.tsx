@@ -1,4 +1,5 @@
 import { escrita } from "../../../src/escrita";
+import { textoCliente } from "../components/ClienteNome";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -842,7 +843,7 @@ function EntradaPedidoModal({ onFechar, onFeito }: { onFechar: () => void; onFei
             <select value={pedidoId} onChange={(e) => setPedidoId(e.target.value)}>
               <option value="">Escolha um pedido…</option>
               {pedidos.map((p) => (
-                <option key={p.id} value={p.id}>{p.codigo_pai || p.numero_erp || p.id.slice(0, 8)} — {p.cliente_nome}</option>
+                <option key={p.id} value={p.id}>{p.codigo_pai || p.numero_erp || p.id.slice(0, 8)} — {textoCliente(p)}</option>
               ))}
             </select>
           </Campo>

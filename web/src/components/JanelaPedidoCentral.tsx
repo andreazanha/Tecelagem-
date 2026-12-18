@@ -3,7 +3,7 @@
 // Abas desta etapa: Resumo · Produtos · Produção · Documentos. (Financeiro, Lembretes e Histórico entram nas próximas etapas.)
 import { escrita } from "../../../src/escrita";
 import { BotaoReposicaoDefeito } from "./ReposicaoDefeito";
-import ClienteNome from "./ClienteNome";
+import ClienteNome, { textoCliente } from "./ClienteNome";
 import { RefProduto } from "./RefProduto";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type LojaPedido, type LojaPedidoCompleto, type LembretePedido } from "../api";
@@ -101,7 +101,7 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
       onMouseDown={(e) => { if (e.target === e.currentTarget) fechar(); }}>
       <div className="ds-win ds-pj" role="dialog" aria-label="Pedido" onMouseDown={(e) => e.stopPropagation()}>
         <div className="ds-win-t" style={{ cursor: "default" }}>
-          <span className="ds-tt">Pedido {codigo} · {pedido.cliente_nome || "—"}</span>
+          <span className="ds-tt">Pedido {codigo} · {textoCliente(pedido) || "—"}</span>
           <span className="ds-mw"><button className="ds-wc ds-cl" title="Fechar" onClick={fechar}><svg width={15} height={15} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg></button></span>
         </div>
         <div className="ds-pj-head">
