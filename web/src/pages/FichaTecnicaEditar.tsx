@@ -142,9 +142,7 @@ export default function FichaTecnicaEditar() {
         {aba === "Matérias-primas" && <AbaMateriais d={d} set={set} op={op} admin={it.admin} />}
         {aba === "Produção" && <AbaProducao d={d} setP={setP} op={op} />}
         {aba === "Acabamentos" && <AbaAcabamentos d={d} set={set} op={op} />}
-        {aba === "Composição" && <div className="ds-cc-bloco"><h3>Composição</h3><div className="ds-cc-campos">
-          <div className="ds-cc-campo"><div className="k">Composição no Syntech <span className="ds-badge ds-tec" style={{ padding: "0 6px", fontSize: 10.5 }}>Syntech</span></div><div className="v">{it.composicao_syntech || "—"}</div></div></div>
-          <div className="ds-cc-vazio">O cálculo da composição pelos fios, a aprovação e as exceções por cor entram na Fase 4. Até lá, vale a composição do Syntech.</div></div>}
+        {aba === "Composição" && <AbaComposicao it={it} d={d} op={op} sujo={sujo} />}
         {aba === "Custos" && it.admin && <AbaCustos d={d} set={set} custo={custo} />}
         {aba === "Etiquetas" && <div className="ds-cc-bloco"><h3>Etiquetas</h3><div className="ds-cc-vazio">Modelos de etiqueta e Private Label entram na Fase 5. A impressão atual não foi alterada.</div></div>}
         {aba === "Histórico" && <AbaHistorico f={f} hist={hist} />}
@@ -159,6 +157,65 @@ export default function FichaTecnicaEditar() {
         <button className="ds-btn ds-pri" disabled={ocupado || !it.pode_aprovar || (!!f && f.situacao === "aprovada" && !sujo)} title={!it.pode_aprovar ? "Você não tem a função de aprovar fichas" : ""} onClick={aprovar}>Aprovar ficha</button>
       </div>
       {replicar && f && <JanelaReplicar origem={l} fichaId={f.id} onFechar={() => setReplicar(false)} onFeito={() => { setReplicar(false); }} />}
+    </div>
+  );
+}
+
+function AbaComposicao({ it, d, op, sujo }: { it: FichaTecItem; d: FichaDados; op: FichaOpcoes | null; sujo: boolean }) {
+  const [fios, setFios] = useState<{ id: string; nome: string; fibras: { fibra: string; perc: number }[] }[] | null>(null);
+  const [pode, setPode] = useState(false);
+  const [edit, setEdit] = useState<{ id: string; linhas: { fibra: string; perc: string }[] } | null>(null);
+  const [calc, setCalc] = useState(it.composicao_calc);
+  const carregar = () => api.fichaTecFiosFibras().then((r) => { setFios(r.fios); setPode(r.pode_editar); }).catch(() => {});
+  useEffect(() => { carregar(); }, []);
+  const usados = [...new Set(d.materiais.filter((m) => m.fonte === "fio" && m.ref_id).map((m) => m.ref_id))];
+  // recalcula na hora com o que está na tela (mesma conta do servidor)
+  useEffect(() => {
+    if (!fios) return;
+    const peso = new Map<string, number>(); const avisos: string[] = []; let total = 0;
+    for (const m of d.materiais) {
+      if (m.fonte !== "fio") continue;
+      const f = fios.find((x) => x.id === m.ref_id); const nome = f?.nome || op?.fios.find((x) => x.id === m.ref_id)?.nome || "Fio";
+      if (m.qtd == null || m.qtd <= 0) { avisos.push(nome + ": sem quantidade"); continue; }
+      if (!f || !f.fibras.length) { avisos.push(nome + ": fibras do fio não cadastradas"); continue; }
+      total += m.qtd; for (const x of f.fibras) peso.set(x.fibra, (peso.get(x.fibra) || 0) + (m.qtd * x.perc) / 100);
+    }
+    const fibras = total > 0 ? [...peso.entries()].map(([fibra, p]) => ({ fibra, perc: Math.round((p / total) * 1000) / 10 })).sort((x, y) => y.perc - x.perc) : [];
+    setCalc({ fibras, texto: fibras.map((x) => String(x.perc).replace(".", ",") + "% " + x.fibra).join(" / "), completa: !avisos.length && fibras.length > 0, avisos });
+  }, [d.materiais, fios, op]);
+  async function gravar() {
+    if (!edit) return;
+    try { await api.fichaTecSalvarFibras(edit.id, edit.linhas.map((l) => ({ fibra: l.fibra.trim(), perc: Number(l.perc.replace(",", ".")) })).filter((l) => l.fibra && l.perc > 0)); setEdit(null); carregar(); dialog.sucesso("Fibras salvas"); }
+    catch (e) { dialog.erro("Não foi possível salvar as fibras", (e as Error).message); }
+  }
+  const igual = calc.completa && it.composicao_syntech && calc.texto.replace(/\s/g, "").toUpperCase().replace(/Ê/g, "E") === it.composicao_syntech.replace(/\s/g, "").toUpperCase().replace(/Ê/g, "E");
+  return (
+    <div className="ds-cc-blocos">
+      <section className="ds-cc-bloco"><h3>Composição da ficha</h3><div className="ds-cc-campos">
+        <div className="ds-cc-campo"><div className="k">Calculada pelos fios desta ficha</div><div className="v">{calc.texto || "—"}</div></div>
+        <div className="ds-cc-campo"><div className="k">Composição no Syntech <span className="ds-badge ds-tec" style={{ padding: "0 6px", fontSize: 10.5 }}>Syntech</span></div><div className="v">{it.composicao_syntech || "—"}</div></div>
+      </div>
+        {calc.avisos.map((x) => <div key={x} className="ds-cc-aviso">{x}</div>)}
+        {calc.completa && !igual && it.composicao_syntech && <div className="ds-cc-aviso">A composição calculada é diferente da do Syntech. Confira antes de aprovar a ficha.</div>}
+        {calc.completa && igual && <div className="ds-cc-nota"><div className="q">Bate com a composição do Syntech.</div></div>}
+        <div className="ds-cc-nota"><div className="q">A composição é calculada pelo peso de cada fio (quantidade líquida na aba Matérias-primas) e vale como parte da ficha: é aprovada junto com ela{sujo ? ". Salve a ficha para guardar." : "."} A etiqueta só passa a usar esta composição numa fase futura, depois da sua aprovação.</div></div>
+      </section>
+      <section className="ds-cc-bloco"><h3>Fibras dos fios usados</h3>
+        <table className="ds-cc-tab"><thead><tr><th>Fio</th><th>Fibras</th><th /></tr></thead><tbody>
+          {usados.length === 0 && <tr><td colSpan={3} className="ds-cc-vazio">Adicione fios na aba Matérias-primas.</td></tr>}
+          {usados.map((id) => { const f = fios?.find((x) => x.id === id); const nome = f?.nome || op?.fios.find((x) => x.id === id)?.nome || id;
+            return <tr key={id}><td><b>{nome}</b></td><td>{f?.fibras.length ? f.fibras.map((x) => x.perc + "% " + x.fibra).join(" / ") : <span style={{ color: "var(--ds-red)" }}>não cadastradas</span>}</td>
+              <td className="r">{pode && <button className="ds-btn ds-sm ds-sec" onClick={() => setEdit({ id, linhas: f?.fibras.length ? f.fibras.map((x) => ({ fibra: x.fibra, perc: String(x.perc) })) : [{ fibra: "", perc: "" }] })}>Editar fibras</button>}</td></tr>; })}
+        </tbody></table>
+        {!pode && <div className="ds-cc-nota"><div className="q">Só quem tem a função de aprovar fichas cadastra as fibras dos fios.</div></div>}
+        {edit && <div style={{ padding: 12, borderTop: "1px solid var(--ds-line)" }}>
+          {edit.linhas.map((l, k) => <div key={k} style={{ display: "flex", gap: 8, marginBottom: 6 }}>
+            <input placeholder="Fibra (ex.: Poliéster)" value={l.fibra} onChange={(e) => setEdit({ ...edit, linhas: edit.linhas.map((x, j) => (j === k ? { ...x, fibra: e.target.value } : x)) })} style={{ flex: 1 }} />
+            <input placeholder="%" type="number" value={l.perc} onChange={(e) => setEdit({ ...edit, linhas: edit.linhas.map((x, j) => (j === k ? { ...x, perc: e.target.value } : x)) })} style={{ width: 80 }} />
+            <button className="ds-btn ds-sm ds-danger" onClick={() => setEdit({ ...edit, linhas: edit.linhas.filter((_, j) => j !== k) })}>Remover</button></div>)}
+          <div style={{ display: "flex", gap: 8 }}><button className="ds-btn ds-sm ds-out" onClick={() => setEdit({ ...edit, linhas: [...edit.linhas, { fibra: "", perc: "" }] })}>+ Fibra</button><span style={{ flex: 1 }} /><button className="ds-btn ds-sm ds-sec" onClick={() => setEdit(null)}>Cancelar</button><button className="ds-btn ds-sm ds-pri" onClick={gravar}>Salvar fibras</button></div>
+          <div className="ds-muted" style={{ fontSize: 12, marginTop: 6 }}>As fibras precisam somar 100%. Vale para todas as fichas que usam este fio.</div></div>}
+      </section>
     </div>
   );
 }

@@ -2440,6 +2440,8 @@ export const api = {
   fichaTecReplicar: (id: string, b: { abas: string[]; destinos: { ref: string; tamanho: string }[]; confirmar_sobrescrever?: boolean }) => fetch(`/api/ficha-tecnica/${id}/replicar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: (await r.json().catch(() => ({}))) as { ok?: boolean; msg?: string; error?: string; feitos?: { ref: string; tamanho: string }[]; ja_tem_ficha?: { ref: string; tamanho: string }[] } })),
   fichaTecVincular: (id: string, ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/${id}/refs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref, tamanho, confirmar: true }) }).then((r) => j<{ ok: boolean }>(r)),
   fichaTecDesvincular: (id: string, ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/${id}/refs?ref=${encodeURIComponent(ref)}&tamanho=${encodeURIComponent(tamanho)}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  fichaTecFiosFibras: () => fetch("/api/ficha-tecnica/fios-fibras").then((r) => j<{ fios: { id: string; nome: string; fibras: { fibra: string; perc: number }[] }[]; pode_editar: boolean }>(r)),
+  fichaTecSalvarFibras: (id: string, fibras: { fibra: string; perc: number }[]) => fetch(`/api/ficha-tecnica/fios-fibras/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fibras }) }).then((r) => j<{ ok: boolean }>(r)),
   fichaTecHistorico: (id: string) => fetch(`/api/ficha-tecnica/${id}/historico`).then((r) => j<FichaHist>(r)),
   fichaLista: () => fetch("/api/central/ficha-lista").then((r) => j<{ linhas: FichaListaLinha[] }>(r)),
   centralModelos: () => fetch("/api/central/modelos").then((r) => j<{ itens: CentralModeloLinha[] }>(r)),
@@ -2903,7 +2905,7 @@ export type FichaCusto = { tipo: string; linhas: { rotulo: string; valor: number
 export type FichaTecItem = {
   linha: FichaListaLinha; ficha: { id: string; situacao: string; versao_atual: number; atualizado_em: string | null; atualizado_por: string | null; criado_em: string } | null;
   refs: { ref: string; tamanho_chave: string }[]; dados: FichaDados; sugestao: boolean; irmaos: { ref: string; tamanho: string; situacao: string }[];
-  fios_syntech: string; composicao_syntech: string; custo: FichaCusto | null; pode_aprovar: boolean; admin: boolean;
+  fios_syntech: string; composicao_syntech: string; composicao_calc: { fibras: { fibra: string; perc: number }[]; texto: string; completa: boolean; avisos: string[] }; custo: FichaCusto | null; pode_aprovar: boolean; admin: boolean;
 };
 export type FichaOpcoes = { materiais: { id: string; nome: string; categoria: string; unidade: string; codigo: string; preco: number | null }[]; fios: { id: string; nome: string; preco: number | null }[]; maquinas: string[]; galgas: string[] };
 export type FichaHist = { eventos: { em: string; usuario: string | null; acao: string; descricao: string; antes: string | null; depois: string | null; motivo: string | null }[]; versoes: { versao: number; motivo: string | null; aprovado_por: string | null; aprovado_em: string }[] };

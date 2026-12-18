@@ -147,6 +147,58 @@ fichaTecnica.post("/custo", async (c) => {
   return c.json({ custo: custo(limpar(b.dados), await catalogos(c.env)) });
 });
 
+// ── composição calculada pelos fios da ficha (Fase 4): peso de cada fibra / peso total de fio ──
+type Fibra = { fibra: string; perc: number };
+async function fibrasDosFios(env: Env): Promise<Map<string, Fibra[]>> {
+  const rows = (await env.DB.prepare("SELECT tipo_fio_id, fibra, perc FROM fio_fibra ORDER BY perc DESC, fibra").all<{ tipo_fio_id: string; fibra: string; perc: number }>().catch(() => ({ results: [] as { tipo_fio_id: string; fibra: string; perc: number }[] }))).results || [];
+  const m = new Map<string, Fibra[]>();
+  for (const r of rows) m.set(r.tipo_fio_id, [...(m.get(r.tipo_fio_id) || []), { fibra: r.fibra, perc: r.perc }]);
+  return m;
+}
+function compor(d: FichaDados, cat: Cat, fib: Map<string, Fibra[]>) {
+  const avisos: string[] = [];
+  const peso = new Map<string, number>();
+  let total = 0;
+  for (const m of d.materiais) {
+    if (m.fonte !== "fio") continue;
+    const nome = cat.fios.get(m.ref_id)?.nome || "Fio removido do cadastro";
+    if (m.qtd == null || m.qtd <= 0) { avisos.push(nome + ": sem quantidade"); continue; }
+    const fs = fib.get(m.ref_id);
+    const soma = (fs || []).reduce((s, f) => s + f.perc, 0);
+    if (!fs || !fs.length) { avisos.push(nome + ": fibras do fio não cadastradas"); continue; }
+    if (Math.abs(soma - 100) > 0.01) { avisos.push(nome + ": as fibras somam " + soma + "% (devem somar 100%)"); continue; }
+    total += m.qtd;
+    for (const f of fs) peso.set(f.fibra, (peso.get(f.fibra) || 0) + m.qtd * f.perc / 100);
+  }
+  const fibras = total > 0 ? [...peso.entries()].map(([fibra, p]) => ({ fibra, perc: Math.round((p / total) * 1000) / 10 })).sort((a, b) => b.perc - a.perc) : [];
+  const texto = fibras.map((f) => String(f.perc).replace(".", ",") + "% " + f.fibra).join(" / ");
+  return { fibras, texto, completa: avisos.length === 0 && fibras.length > 0, avisos };
+}
+
+// fibras de cada fio: quem pode aprovar fichas também cadastra (a composição das etiquetas depende disso)
+fichaTecnica.get("/fios-fibras", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  const cat = await catalogos(c.env), fib = await fibrasDosFios(c.env);
+  return c.json({ fios: [...cat.fios.entries()].map(([id, f]) => ({ id, nome: f.nome, fibras: fib.get(id) || [] })).sort((a, b) => a.nome.localeCompare(b.nome)), pode_editar: await podeAprovar(c.env, g.u) });
+});
+fichaTecnica.put("/fios-fibras/:id", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  if (!(await podeAprovar(c.env, g.u))) return c.json({ error: "sem_permissao", msg: "Você não tem permissão para alterar as fibras dos fios." }, 403);
+  const id = c.req.param("id");
+  const b = await c.req.json<{ fibras?: { fibra?: string; perc?: unknown }[] }>().catch(() => ({} as { fibras?: { fibra?: string; perc?: unknown }[] }));
+  const lista = (b.fibras || []).map((f) => ({ fibra: txt(f.fibra, 60), perc: num(f.perc) })).filter((f) => f.fibra && f.perc != null && f.perc > 0) as Fibra[];
+  const soma = lista.reduce((s, f) => s + f.perc, 0);
+  if (lista.length && Math.abs(soma - 100) > 0.01) return c.json({ error: "soma", msg: "As fibras precisam somar 100% (agora somam " + soma + "%)." }, 400);
+  if (new Set(lista.map((f) => norm(f.fibra))).size !== lista.length) return c.json({ error: "repetida", msg: "Fibra repetida." }, 400);
+  if (!(await c.env.DB.prepare("SELECT id FROM tipos_fio WHERE id=?").bind(id).first())) return c.json({ error: "fio_nao_encontrado" }, 404);
+  const por = await quem(c, g);
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM fio_fibra WHERE tipo_fio_id=?").bind(id),
+    ...lista.map((f) => c.env.DB.prepare("INSERT INTO fio_fibra (tipo_fio_id, fibra, perc, atualizado_por) VALUES (?,?,?,?)").bind(id, f.fibra, f.perc, por)),
+  ]);
+  return c.json({ ok: true });
+});
+
 // ── ler a ficha de uma referência + tamanho (ou o rascunho de sugestões, se ainda não existe) ──
 fichaTecnica.get("/item", async (c) => {
   const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
@@ -171,7 +223,7 @@ fichaTecnica.get("/item", async (c) => {
   const fios = await c.env.DB.prepare("SELECT fios, composicao FROM erp_produtos WHERE ref=?").bind(ref).first<{ fios: string | null; composicao: string | null }>().catch(() => null);
   return c.json({
     linha, ficha: f ? { id: f.id, situacao: f.situacao, versao_atual: f.versao_atual, atualizado_em: f.atualizado_em, atualizado_por: f.atualizado_por, criado_em: f.criado_em } : null,
-    refs, dados, materiais_resolvidos: resolver(dados, cat, adm), sugestao, irmaos, fios_syntech: fios?.fios || "", composicao_syntech: linha.composicao,
+    refs, dados, materiais_resolvidos: resolver(dados, cat, adm), sugestao, irmaos, fios_syntech: fios?.fios || "", composicao_syntech: linha.composicao, composicao_calc: compor(dados, cat, await fibrasDosFios(c.env)),
     custo: adm ? custo(dados, cat) : null, pode_aprovar: await podeAprovar(c.env, g.u), admin: adm,
   });
 });
