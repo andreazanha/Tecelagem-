@@ -62,10 +62,10 @@ function dadosCliente(c: CardExpedicao) {
 function montarTextoTransp(c: CardExpedicao, vols: Volume[], peso: number, cub: number, padrao: string): string {
   const d = dadosCliente(c);
   const L: string[] = [];
-  L.push(`Cliente: ${d.razao || "—"}`);
+  L.push(`Razão social: ${d.razao || "—"}`);
   if ((c.cliente_fantasia || "").trim() && (c.cliente_fantasia || "").trim().toLowerCase() !== (d.razao || "").trim().toLowerCase()) L.push(`Nome fantasia: ${(c.cliente_fantasia || "").trim()}`);
-  L.push(`Pedido: ${c.numero_erp || c.codigo_pai || "—"}`);
   L.push(`CNPJ DEST: ${d.cnpj ? fmtCnpj(d.cnpj) : NI}`);
+  L.push(`Pedido: ${c.numero_erp || c.codigo_pai || "—"}`);
   L.push(`CEP DEST: ${d.cep ? fmtCep(d.cep) : NI}`);
   L.push(`ESTADO DEST: ${d.uf || NI}`);
   // O sistema NÃO guarda o valor da NF (ela é emitida no ERP; aqui só o nº). Antes da NF a cotação usa o valor COMERCIAL do pedido.
