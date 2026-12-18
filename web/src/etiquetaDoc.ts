@@ -28,13 +28,13 @@ export type EtqDoc = {
   fornecedor: { razao: string; cnpj: string }; elementos: Elem[];
 };
 export type ModeloSalvo = { id: string; nome: string; padrao: boolean; cliente_doc: string | null; categoria?: string | null; atualizado_em: string; doc: EtqDoc };
-export type DadosDoc = { composicao: string | null; modelo: string; tamanho: string | null; ref?: string | null; cor?: string | null };
+export type DadosDoc = { composicao: string | null; modelo: string; tamanho: string | null; ref?: string | null; cor?: string | null; lote?: string | null };
 export type CtxDoc = { marcaNome: string; logoDe: (marca: string) => { url: string; w: number; h: number } | null; fornecedor: { razao: string; cnpj: string }; marcador?: string };
 
 export const CAMPOS: { id: string; nome: string; obrigatorio: boolean }[] = [
   { id: "composicao", nome: "Composição", obrigatorio: true }, { id: "tamanho", nome: "Tamanho", obrigatorio: true }, { id: "produto", nome: "Produto", obrigatorio: true },
   { id: "ref", nome: "Referência", obrigatorio: true }, { id: "cor", nome: "Cor", obrigatorio: true }, { id: "razao", nome: "Razão social", obrigatorio: true },
-  { id: "cnpj", nome: "CNPJ", obrigatorio: true }, { id: "marca", nome: "Marca", obrigatorio: true },
+  { id: "cnpj", nome: "CNPJ", obrigatorio: true }, { id: "marca", nome: "Marca", obrigatorio: true }, { id: "lote", nome: "Lote do fio", obrigatorio: false },
 ];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export const dimsDoc = (d: EtqDoc) => (d.orientacao === 0 ? { pw: d.w, ph: d.l } : { pw: d.l, ph: d.w });
@@ -50,6 +50,7 @@ export function valorCampo(c: string, e: DadosDoc, x: CtxDoc): string {
     case "razao": return (x.fornecedor.razao || "").trim();
     case "cnpj": return cnpjBonito(x.fornecedor.cnpj || "");
     case "marca": return (x.marcaNome || "").trim();
+    case "lote": return (e.lote || "").trim();
     default: return "";
   }
 }
@@ -130,6 +131,17 @@ export const CSS_DOC = `.pgd{position:relative;overflow:hidden;background:#fff}
 export function ampliarDoc(html: string, d: { pw: number; ph: number }, z: number) { const k = 3.7795 * z; return `<div class="et-comp-un" style="width:${d.pw * k}px;height:${d.ph * k}px"><div style="transform:scale(${z});transform-origin:0 0;width:${d.pw}mm;height:${d.ph}mm">${html}</div></div>`; }
 
 // ── Conversão do modelo ANTIGO (blocos + faces) para o documento novo — a aparência continua a mesma (o padrão 32×75 da foto) ──
+/** Etiqueta pronta da Edição Limitada: nome do modelo, tamanho, cor e lote do fio (50 × 30 mm, sem composição). */
+export const ID_ED_LOTE = "_ed_lote";
+export function modeloEdLote(): ModeloSalvo {
+  const t = (y: number, h: number, texto: string, tam: number, neg: boolean): Elem => ({ id: novoId(), tipo: "texto", x: 2, y, w: 46, h, rot: 0, texto, fonte: "normal", tam, neg, align: "e", vert: "m", esp: 0, alt: 1.1, caixa: "normal" });
+  return {
+    id: ID_ED_LOTE, nome: "Edição Limitada · lote do fio", padrao: false, cliente_doc: null, categoria: "edicao limitada lote do fio", atualizado_em: "",
+    doc: { v: 2, w: 50, l: 30, orientacao: 0, dobra: { on: false, pos: 50 }, costura: 0, margem: 1, colunas: 1, dpi: 300, guia: false, fornecedor: { razao: "", cnpj: "" },
+      elementos: [t(2.5, 6.5, "{produto}", 12, true), t(10, 5.5, "Tamanho: {tamanho}", 9, false), t(16, 5.5, "Cor: {cor}", 9, false), t(22, 5.5, "Lote: {lote}", 9, true)] },
+  };
+}
+
 export function docDoLegado(m: ModeloComp): EtqDoc {
   const L = m.medida.modo === "face" ? m.medida.l * 2 : m.medida.l, W = m.medida.w, vert = m.orientacao === 0, f1 = (L * m.dobra) / 100;
   const els: Elem[] = [];

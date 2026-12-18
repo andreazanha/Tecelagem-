@@ -1,7 +1,7 @@
 import { escrita } from "../../../src/escrita";
 import { ehMedida, medidaItem, medidaComponente, type CadastroMedidas } from "../etiquetaMedida";
 import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Pedido, type CompFicha } from "../api";
+import { api, type Pedido, type CompFicha, type FioLote } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
 import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
@@ -11,7 +11,7 @@ import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
 import { logoPretoBranco, type MarcaEtq } from "../etiquetaComposicao";
-import { ampliarDoc, CSS_DOC, dimsDoc, docDoLegado, faltantes, renderDoc, type DadosDoc, type EtqDoc, type ModeloSalvo } from "../etiquetaDoc";
+import { ampliarDoc, CSS_DOC, dimsDoc, docDoLegado, faltantes, ID_ED_LOTE, modeloEdLote, renderDoc, type DadosDoc, type EtqDoc, type ModeloSalvo } from "../etiquetaDoc";
 const EditorEtiquetas = lazy(() => import("../components/EditorEtiquetas"));
 
 // Tamanhos de etiqueta TÉRMICA (rolo) prontos, em mm. O operador escolhe na hora.
@@ -249,6 +249,9 @@ export function ImpressaoEtiquetas() {
   const termica = termicas[tipoRolo];
   const setTermica = (f: (t: Rolo) => Rolo) => setTermicas((ts) => ({ ...ts, [tipoRolo]: f(ts[tipoRolo]) }));
   // ── Etiqueta de COMPOSIÇÃO (costurar na peça) ──
+  const [loteFio, setLoteFio] = useState(""); // lote do fio impresso na etiqueta de composição
+  const [lotesFio, setLotesFio] = useState<FioLote[]>([]);
+  useEffect(() => { api.fioLotes().then((r) => setLotesFio((r.lotes || []).filter((l) => l.situacao === "ativo"))).catch(() => setLotesFio([])); }, []);
   const [modelos, setModelos] = useState<ModeloSalvo[]>([]);       // modelos da etiqueta de composição (banco)
   const [modeloId, setModeloId] = useState("");
   const [editorAberto, setEditorAberto] = useState(false);
@@ -290,6 +293,7 @@ export function ImpressaoEtiquetas() {
   const carregarModelos = async () => {
     let l: ModeloSalvo[] = await api.modelosEtiqueta().catch(() => []);
     if (!l.length) { try { const doc = docDoLegado(await api.composicaoModelo()); if (admin) { await api.salvarModeloEtiqueta({ nome: "Padrão Big Tricot", doc }); l = await api.modelosEtiqueta(); } else l = [{ id: "_leg", nome: "Padrão", padrao: true, cliente_doc: null, atualizado_em: "", doc }]; } catch { /* sem modelo */ } }
+    l = [...l.filter((m) => m.id !== ID_ED_LOTE), modeloEdLote()]; // etiqueta pronta da Edição Limitada
     setModelos(l); setModeloId((v) => (v && l.some((m) => m.id === v) ? v : (l.find((m) => m.padrao) || l[0])?.id || ""));
   };
   useEffect(() => { if (tipoEtq !== "composicao" && !editorAberto) return; carregarModelos(); carregarMarcas(); }, [tipoEtq, editorAberto]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -627,7 +631,7 @@ export function ImpressaoEtiquetas() {
   };
   const logoDe = (marca: string, e?: { doc?: string | null }) => { const m = marca && marca !== "auto" ? marcas.find((x) => x.id === marca) : e ? marcaDe(e) : marcas.find((x) => x.id === marcaSel); return (m && logos[m.id]) || null; };
   const ctxDe = (doc: EtqDoc, e: { doc?: string | null }) => { const m = marcaDe(e); const fm = (m && !m.padrao && (m.fornecedor_razao || m.fornecedor_cnpj)) ? { razao: m.fornecedor_razao || "", cnpj: m.fornecedor_cnpj || "" } : doc.fornecedor; return { marcaNome: m?.nome || "Big Tricot", logoDe: (marca: string) => logoDe(marca, e), fornecedor: fm }; };
-  const dadosDe = (e: Etq): DadosDoc & { doc?: string | null } => ({ composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho, ref: e.ref, cor: e.cor, doc: e.doc });
+  const dadosDe = (e: Etq): DadosDoc & { doc?: string | null } => ({ composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho, ref: e.ref, cor: e.cor, lote: loteFio || null, doc: e.doc });
   const htmlDoc = (doc: EtqDoc, e: DadosDoc & { doc?: string | null }) => renderDoc(doc, e, ctxDe(doc, e));
   // ETIQUETAS SALVAS (modelos e marcas cadastrados), à vista de todos que imprimem. A de um cliente só sai no pedido dele.
   type Opcao = { chave: string; nome: string; info: string; html?: string; logo?: string; on: boolean; bloqueada: boolean; cliente: string; escolher: () => void };
@@ -929,6 +933,7 @@ export function ImpressaoEtiquetas() {
           <section className="et-pan">
             <h2 className="et-pan-h">{tipoEtq === "composicao" ? "Etiquetas salvas" : tipoEtq === "costura" ? "Etiqueta de costura" : "Etiqueta com código de barras"}</h2>
             <div className="et-pan-b">
+              {tipoEtq === "composicao" && <div className="ds-field" style={{ marginBottom: 8 }}><label>Lote do fio (etiqueta da Edição Limitada)</label><select value={loteFio} onChange={(e) => setLoteFio(e.target.value)}><option value="">Nenhum</option>{lotesFio.map((l) => <option key={l.id} value={l.codigo}>{l.codigo} · {l.cor}{l.fio_nome ? " · " + l.fio_nome : ""}</option>)}</select></div>}
               {tipoEtq === "composicao" && docAtivo ? (
                 <div className="et-sec et-campos">
                   <style>{CSS_DOC}</style>
