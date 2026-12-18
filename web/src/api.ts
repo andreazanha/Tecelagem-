@@ -2432,6 +2432,15 @@ export const api = {
   toggleEstoqueProduto: (id: string, on: boolean) =>
     jsonPost(`/api/produtos/${id}/estoque-flag`, { on, usuario: quemSou() }).then((r) => j<{ ok: boolean; controla_estoque: boolean }>(r)),
   // CENTRAL DE PRODUTOS (por modelo)
+  fichaTecItem: (ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/item?ref=${encodeURIComponent(ref)}&tamanho=${encodeURIComponent(tamanho)}`).then((r) => j<FichaTecItem>(r)),
+  fichaTecOpcoes: () => fetch("/api/ficha-tecnica/opcoes").then((r) => j<FichaOpcoes>(r)),
+  fichaTecCusto: (dados: FichaDados) => fetch("/api/ficha-tecnica/custo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dados }) }).then((r) => j<{ custo: FichaCusto }>(r)),
+  fichaTecSalvar: (b: { ref: string; tamanho: string; dados: FichaDados; atualizado_em: string | null; motivo?: string }) => fetch("/api/ficha-tecnica/salvar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => j<{ ok: boolean; id?: string; atualizado_em: string | null; voltou_para_rascunho?: boolean; criada?: boolean; sem_mudanca?: boolean }>(r)),
+  fichaTecAprovar: (id: string, motivo: string) => fetch(`/api/ficha-tecnica/${id}/aprovar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ motivo }) }).then((r) => j<{ ok: boolean; versao: number; atualizado_em: string | null }>(r)),
+  fichaTecReplicar: (id: string, b: { abas: string[]; destinos: { ref: string; tamanho: string }[]; confirmar_sobrescrever?: boolean }) => fetch(`/api/ficha-tecnica/${id}/replicar`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then(async (r) => ({ status: r.status, body: (await r.json().catch(() => ({}))) as { ok?: boolean; msg?: string; error?: string; feitos?: { ref: string; tamanho: string }[]; ja_tem_ficha?: { ref: string; tamanho: string }[] } })),
+  fichaTecVincular: (id: string, ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/${id}/refs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref, tamanho, confirmar: true }) }).then((r) => j<{ ok: boolean }>(r)),
+  fichaTecDesvincular: (id: string, ref: string, tamanho: string) => fetch(`/api/ficha-tecnica/${id}/refs?ref=${encodeURIComponent(ref)}&tamanho=${encodeURIComponent(tamanho)}`, { method: "DELETE" }).then((r) => j<{ ok: boolean }>(r)),
+  fichaTecHistorico: (id: string) => fetch(`/api/ficha-tecnica/${id}/historico`).then((r) => j<FichaHist>(r)),
   fichaLista: () => fetch("/api/central/ficha-lista").then((r) => j<{ linhas: FichaListaLinha[] }>(r)),
   centralModelos: () => fetch("/api/central/modelos").then((r) => j<{ itens: CentralModeloLinha[] }>(r)),
   centralModelo: (m: string) => fetch("/api/central/modelo/" + encodeURIComponent(m)).then((r) => j<CentralModeloDet>(r)),
@@ -2882,7 +2891,22 @@ export type CentralProgTamanho = {
   tamanho: string; salvo: boolean;
   dados: { programa_nome: string; programa_ref: string; maquina: string; galga: string; tempo_min: number | null; peso_kg: number | null; medida_antes: string; medida_depois: string; regulagens: string; guias: { num: string; fio: string; cabos: string; fio2: string }[]; observacoes: string; ficha_programa_id: string; foto: string };
 };
-export type FichaListaLinha = { modelo: string; nome_modelo: string; tipo: string; tamanho: string; ref: string; grupo: string; galga: string; peso: number | null; tempo: number | null; composicao: string; materiais: number; local_id: string; situacao: "completa" | "incompleta" | "sem" };
+export type FichaListaLinha = { tamanho_chave: string; ficha_id: string; versao: number; foto: string; modelo: string; nome_modelo: string; tipo: string; tamanho: string; ref: string; grupo: string; galga: string; peso: number | null; tempo: number | null; composicao: string; materiais: number; local_id: string; situacao: "completa" | "incompleta" | "sem" };
+export type FichaDados = {
+  geral: { colecao: string; categoria: string; descricao_tecnica: string; setor_tecelagem: string; programa_maquina: string; obs_fabricacao: string };
+  producao: { maquina: string; galga: string; parte: string; programa: string; tempo_tecelagem: number | null; qtd_partes: number | null; peso_parte: number | null; peso_total: number | null; tempo_passadoria: number | null; tempo_corte: number | null; tempo_revisao: number | null; obs_tecnicas: string; instrucoes: string };
+  materiais: { fonte: "material" | "fio"; ref_id: string; tipo: string; qtd: number | null; perda_pct: number | null; obs: string }[];
+  acabamentos: { tipo: string; qtd: number | null; medida: string; posicao: string; material_id: string; servico: string; obs: string }[];
+  custos: { passadoria: number | null; corte: number | null; costura: number | null; embalagem: number | null; acabamento: number | null; outros: number | null };
+};
+export type FichaCusto = { tipo: string; linhas: { rotulo: string; valor: number | null }[]; total: number; parcial: boolean; faltando: string[] };
+export type FichaTecItem = {
+  linha: FichaListaLinha; ficha: { id: string; situacao: string; versao_atual: number; atualizado_em: string | null; atualizado_por: string | null; criado_em: string } | null;
+  refs: { ref: string; tamanho_chave: string }[]; dados: FichaDados; sugestao: boolean; irmaos: { ref: string; tamanho: string; situacao: string }[];
+  fios_syntech: string; composicao_syntech: string; custo: FichaCusto | null; pode_aprovar: boolean; admin: boolean;
+};
+export type FichaOpcoes = { materiais: { id: string; nome: string; categoria: string; unidade: string; codigo: string; preco: number | null }[]; fios: { id: string; nome: string; preco: number | null }[]; maquinas: string[]; galgas: string[] };
+export type FichaHist = { eventos: { em: string; usuario: string | null; acao: string; descricao: string; antes: string | null; depois: string | null; motivo: string | null }[]; versoes: { versao: number; motivo: string | null; aprovado_por: string | null; aprovado_em: string }[] };
 export type CentralModeloLinha = { modelo: string; nome: string; referencia: string; composicao: string; galga: string; variacoes: number; ficha: "completa" | "parcial" | "sem"; preco: string; situacao: string; foto: string; grupo: string };
 export type CentralModeloDet = {
   modelo: string; nome: string; foto: string; categoria: string; colecao: string; galga: string; especificacao_fio: string; situacao: string; atualizado_em: string | null; atualizado_por: string | null;

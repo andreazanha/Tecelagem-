@@ -1,12 +1,12 @@
 // FICHA TÉCNICA — LISTAGEM (Fase 2, só leitura): Modelo › Tipo › Tamanho, tudo recolhido no começo.
 // Lê /api/central/ficha-lista (reaproveita o agrupamento da Central e os cadastros atuais). Não grava nada.
-// "Editar" abre, por enquanto, a ficha antiga daquele produto; a ficha nova (abas, versão, aprovação) vem na Fase 3.
+// "Editar" / "Criar ficha" abre a ficha nova (/ficha-tecnica/editar): abas, rascunho, versão aprovada e histórico.
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, type FichaListaLinha } from "../api";
 
 const GRUPOS: [string, string][] = [["normal", "Normal"], ["kt", "KT"], ["ed", "ED"], ["cl", "CL"], ["pe", "PE"]];
-const SIT: Record<string, [string, string]> = { completa: ["ds-prod", "Completa"], incompleta: ["ds-paus", "Incompleta"], sem: ["ds-lib", "Sem ficha"] };
+const SIT: Record<string, [string, string]> = { completa: ["ds-prod", "Aprovada"], incompleta: ["ds-paus", "Rascunho"], sem: ["ds-lib", "Sem ficha"] };
 const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const kg = (n: number | null) => (n == null || n <= 0 ? "—" : n.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " kg");
 const min = (n: number | null) => (n == null || n <= 0 ? "—" : Math.round(n) + " min");
@@ -129,7 +129,7 @@ function FragTipo({ tipo, ls }: { tipo: string; ls: FichaListaLinha[] }) {
     <>
       <tr><td colSpan={8} style={{ paddingLeft: 28, fontWeight: 700, background: "var(--ds-raised)" }}>{tipo}</td></tr>
       {ls.map((l) => {
-        const [cls, txt] = SIT[l.situacao];
+        const [cls, txt0] = SIT[l.situacao]; const txt = l.situacao === "completa" && l.versao ? `${txt0} v${l.versao}` : txt0;
         const g = GRUPOS.find(([k]) => k === l.grupo)?.[1];
         return (
           <tr key={l.ref + "|" + l.tamanho}>
@@ -140,7 +140,7 @@ function FragTipo({ tipo, ls }: { tipo: string; ls: FichaListaLinha[] }) {
             <td className="r">{min(l.tempo)}</td>
             <td>{l.composicao ? <><span className="ds-badge ds-tec" style={{ padding: "0 6px", fontSize: 11, marginRight: 6 }}>Syntech</span>{l.composicao}</> : <span style={{ color: "var(--ds-red)" }}>Sem composição</span>}</td>
             <td><span className={"ds-badge " + cls}>{txt}</span></td>
-            <td className="r">{l.local_id ? <Link className="ds-btn ds-sm ds-sec" style={{ textDecoration: "none" }} to={`/produtos?aba=ficha&produto=${encodeURIComponent(l.local_id)}`}>Editar</Link> : <button className="ds-btn ds-sm ds-sec" disabled title="Sem cadastro local deste produto: a ficha nova (Fase 3) cobre">Editar</button>}</td>
+            <td className="r"><Link className="ds-btn ds-sm ds-sec" style={{ textDecoration: "none" }} to={`/ficha-tecnica/editar?ref=${encodeURIComponent(l.ref)}&tamanho=${encodeURIComponent(l.tamanho)}`}>{l.ficha_id ? "Editar" : "Criar ficha"}</Link></td>
           </tr>
         );
       })}

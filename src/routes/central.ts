@@ -15,13 +15,13 @@ export const central = new Hono<{ Bindings: Env }>();
 
 const PAGINAS = ["cadastros", "produtos"];
 const limpaNome = (n: string) => String(n || "").replace(/^\s*(ALMOFADAS?|CAPAS?|PESEIRAS?|MANTAS?|KITS?)\s+/i, "").replace(/\s+(KING|QUEEN|MANTA)\b.*$/i, "").replace(/\s*\+.*$/, "").trim();
-const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
-const normTam = (s: unknown) => norm(s).replace(/\s/g, "").replace(/,/g, ".");
+export const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+export const normTam = (s: unknown) => norm(s).replace(/\s/g, "").replace(/,/g, ".");
 
 type ErpRow = { ref: string; nome: string | null; classe: string | null; grupo: string | null; tamanhos: string | null; cores: string | null; composicao: string | null; fios: string | null; inativo: number | null; preco_atacado: number | null };
 type LocalRow = { id: string; ref: string | null; nome: string; tamanho: string | null; cor: string | null; ativo: number; tipo: string | null };
 
-async function carregarBase(env: Env) {
+export async function carregarBase(env: Env) {
   const erp = (await env.DB.prepare("SELECT ref, nome, classe, grupo, tamanhos, cores, composicao, fios, inativo, preco_atacado FROM erp_produtos").all<ErpRow>()).results || [];
   const locais = (await env.DB.prepare("SELECT id, ref, nome, tamanho, cor, ativo, tipo FROM produtos").all<LocalRow>()).results || [];
   const insumos = (await env.DB.prepare("SELECT produto_id, COUNT(*) AS n FROM produto_insumos GROUP BY produto_id").all<{ produto_id: string; n: number }>().catch(() => ({ results: [] as { produto_id: string; n: number }[] }))).results || [];
@@ -31,7 +31,7 @@ async function carregarBase(env: Env) {
 }
 
 // Monta os modelos. Códigos fora do padrão (com espaço) não entram (ficam como Pendente na Gestão de Catálogos).
-function agrupar(b: Awaited<ReturnType<typeof carregarBase>>) {
+export function agrupar(b: Awaited<ReturnType<typeof carregarBase>>) {
   const mapa = new Map<string, { modelo: string; erp: ErpRow[]; locais: LocalRow[] }>();
   const pega = (m: string) => { let x = mapa.get(m); if (!x) { x = { modelo: m, erp: [], locais: [] }; mapa.set(m, x); } return x; };
   for (const p of b.erp) { const r = String(p.ref || ""); if (!r || /\s/.test(r)) continue; pega(modeloCom(b.agr, r)).erp.push(p); }
@@ -46,7 +46,7 @@ function composDoModelo(erp: ErpRow[]): string {
   return set.size === 1 ? [...set][0] : "Varia por peça";
 }
 
-function nomeDoModelo(x: { erp: ErpRow[]; locais: LocalRow[] }): string {
+export function nomeDoModelo(x: { erp: ErpRow[]; locais: LocalRow[] }): string {
   const nomes = x.erp.map((p) => limpaNome(String(p.nome || ""))).concat(x.locais.map((l) => limpaNome(l.nome))).filter(Boolean);
   return nomes.sort((a, b) => a.length - b.length)[0] || "";
 }
@@ -82,17 +82,20 @@ central.get("/modelos", async (c) => {
 // ── FICHA TÉCNICA — LISTAGEM (Fase 2, SÓ LEITURA): uma linha por referência × tamanho, para a tela agrupar Modelo › Tipo › Tamanho.
 // Reaproveita o agrupamento da Central (modeloCom), a categoria do catálogo (grupoDoCodigo) e os cadastros atuais (peso/tempo, galga, materiais).
 // Não grava nada e não calcula custo (o custo entra com a ficha nova, Fase 3). Produtos inativos e kits fechados (KITS) ficam de fora.
-central.get("/ficha-lista", async (c) => {
-  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
-  const b = await carregarBase(c.env);
-  const mt = (await c.env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
+export async function linhasFichaLista(env: Env, so?: { modelo?: string }) {
+  const b = await carregarBase(env);
+  const mt = (await env.DB.prepare("SELECT modelo_nome, tamanho, peso, tempo FROM modelo_tamanhos").all<{ modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }>().catch(() => ({ results: [] as { modelo_nome: string; tamanho: string; peso: number | null; tempo: number | null }[] }))).results || [];
   const pesoMap = new Map(mt.map((m) => [norm(m.modelo_nome) + "|" + normTam(m.tamanho), m]));
-  const cm = (await c.env.DB.prepare("SELECT modelo, galga FROM central_modelo").all<{ modelo: string; galga: string | null }>().catch(() => ({ results: [] as { modelo: string; galga: string | null }[] }))).results || [];
+  const cm = (await env.DB.prepare("SELECT modelo, galga FROM central_modelo").all<{ modelo: string; galga: string | null }>().catch(() => ({ results: [] as { modelo: string; galga: string | null }[] }))).results || [];
   const galgaModelo = new Map(cm.map((m) => [m.modelo, m.galga || ""]));
-  const cp = (await c.env.DB.prepare("SELECT modelo, tamanho_chave, galga, programa_nome, tempo_min, peso_kg FROM central_programa").all<{ modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }>().catch(() => ({ results: [] as { modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }[] }))).results || [];
+  const cp = (await env.DB.prepare("SELECT modelo, tamanho_chave, galga, programa_nome, tempo_min, peso_kg FROM central_programa").all<{ modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }>().catch(() => ({ results: [] as { modelo: string; tamanho_chave: string; galga: string | null; programa_nome: string | null; tempo_min: number | null; peso_kg: number | null }[] }))).results || [];
   const progMap = new Map(cp.map((p) => [p.modelo + "|" + normTam(p.tamanho_chave), p]));
+  // ficha NOVA (Fase 3): quando existe, ela manda em peso/tempo/galga e na situação; sem ficha, mostra os cadastros atuais só como referência
+  const fr = (await env.DB.prepare("SELECT r.ref, r.tamanho_chave, f.id, f.situacao, f.versao_atual, f.dados FROM ficha_ref r JOIN ficha_tecnica f ON f.id=r.ficha_id").all<{ ref: string; tamanho_chave: string; id: string; situacao: string; versao_atual: number; dados: string }>().catch(() => ({ results: [] as { ref: string; tamanho_chave: string; id: string; situacao: string; versao_atual: number; dados: string }[] }))).results || [];
+  const fichaMap = new Map(fr.map((r) => [String(r.ref).trim() + "|" + r.tamanho_chave, r]));
   const linhas: Record<string, unknown>[] = [];
   for (const x of agrupar(b).values()) {
+    if (so?.modelo && x.modelo !== so.modelo) continue;
     const nome = nomeDoModelo(x);
     for (const p of x.erp) {
       if (p.inativo) continue;
@@ -112,21 +115,30 @@ central.get("/ficha-lista", async (c) => {
         const mats = loc.reduce((s, l) => s + (b.comInsumo.get(l.id) || 0), 0);
         const pr = progMap.get(x.modelo + "|" + tk);
         const pt = pesoMap.get(norm(nome) + "|" + tk);
-        const peso = pr?.peso_kg ?? pt?.peso ?? null;
-        const tempo = pr?.tempo_min ?? pt?.tempo ?? null;
-        const galga = pr?.galga || galgaModelo.get(x.modelo) || "";
-        const itens = [compOk, peso != null && peso > 0, tempo != null && tempo > 0, !!galga, mats > 0];
-        const feitos = itens.filter(Boolean).length;
+        const fi = fichaMap.get(String(p.ref).trim() + "|" + tk);
+        let fd: { producao?: { galga?: string; peso_total?: number | string | null; tempo_tecelagem?: number | string | null }; materiais?: unknown[] } = {};
+        if (fi) { try { fd = JSON.parse(fi.dados || "{}"); } catch { fd = {}; } }
+        const n = (v: unknown): number | null => { const x = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(x) && x > 0 ? x : null; };
+        // com ficha nova: ela manda; sem ficha: os cadastros atuais aparecem só como referência
+        const peso = fi ? n(fd.producao?.peso_total) : (pr?.peso_kg ?? pt?.peso ?? null);
+        const tempo = fi ? n(fd.producao?.tempo_tecelagem) : (pr?.tempo_min ?? pt?.tempo ?? null);
+        const galga = fi ? String(fd.producao?.galga || "") : (pr?.galga || galgaModelo.get(x.modelo) || "");
         linhas.push({
           modelo: x.modelo, nome_modelo: nome, tipo, tamanho: medida.toUpperCase(), ref: String(p.ref).trim(), grupo: grupoDoCodigo(p.ref),
-          galga, peso, tempo, composicao: compOk ? comp : "", materiais: mats, local_id: loc[0]?.id || "",
-          situacao: feitos === 0 ? "sem" : feitos === itens.length ? "completa" : "incompleta",
+          galga, peso, tempo, composicao: compOk ? comp : "", materiais: fi ? (fd.materiais || []).length : mats, local_id: loc[0]?.id || "",
+          foto: p.classe ? `${b.fotosBase}/${encodeURIComponent(p.classe)}/${encodeURIComponent(String(p.ref).trim())}.jpg` : "",
+          ficha_id: fi?.id || "", versao: fi?.versao_atual || 0, tamanho_chave: tk,
+          situacao: !fi ? "sem" : fi.situacao === "aprovada" ? "completa" : "incompleta",
         });
       }
     }
   }
   linhas.sort((a, z) => String(a.nome_modelo).localeCompare(String(z.nome_modelo), "pt") || String(a.tipo).localeCompare(String(z.tipo), "pt") || String(a.tamanho).localeCompare(String(z.tamanho), "pt", { numeric: true }) || String(a.ref).localeCompare(String(z.ref), "pt", { numeric: true }));
-  return c.json({ linhas });
+  return linhas;
+}
+central.get("/ficha-lista", async (c) => {
+  const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
+  return c.json({ linhas: await linhasFichaLista(c.env) });
 });
 
 // ── Itens de custo: os valores vêm dos CADASTROS que já existem (nada é digitado de novo) ──
