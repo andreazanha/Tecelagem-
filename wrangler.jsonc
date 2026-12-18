@@ -30,6 +30,15 @@
   "services": [
     { "binding": "ATIVIDADE", "service": "bt-atividade" }
   ],
+  // ENDEREÇOS PRÓPRIOS direto no Worker (sem passar pela hospedagem de fora, que foi suspensa em 18/12/2026).
+  // ⚠️ SÓ PUBLICAR depois que o domínio bigtricot.com.br estiver ATIVO na Cloudflare (servidores de nome trocados no
+  // Registro.br); sem isso o deploy falha. Cada "custom_domain" cria o DNS e o certificado sozinho.
+  "routes": [
+    { "pattern": "pedidos.bigtricot.com.br", "custom_domain": true },
+    { "pattern": "vendas.bigtricot.com.br", "custom_domain": true },
+    { "pattern": "sistema.bigtricot.com.br", "custom_domain": true },
+    { "pattern": "cadastro.bigtricot.com.br", "custom_domain": true }
+  ],
   "observability": { "enabled": true },
   // Lembrete de reposição pendente (push). Horários em UTC ≈ 8h, 12h e 16h de Brasília.
   "triggers": { "crons": ["0 11 * * *", "0 15 * * *", "0 19 * * *", "*/5 * * * *"] },
