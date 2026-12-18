@@ -27,26 +27,25 @@ function cabe(txt: string, larguraDisp: number, pt: number, bold: boolean): stri
   return t + "…";
 }
 
-/** PEÇA DE KIT (tem o código do produto): 1) nome + código da peça no pedido em destaque (moldura), 2) código do produto (KT1076-P),
+/** PEÇA DE KIT (tem o código do produto): 1) nome (linha inteira), 2) código do produto (KT1076-P) + código da peça no pedido em destaque (moldura) à direita,
  *  3) medida, 4) cor, 5) cliente (razão social), e as barras. Mesma regra de altura fixa e fonte medida: nada é cortado. */
 function etiquetaPecaKitHtml(e: EtqPecaDados, iw: number, ih: number): string {
-  const h = { titulo: ih * 0.19, ref: ih * 0.135, med: ih * 0.125, cor: ih * 0.125, cli: ih * 0.11 };
+  const h = { titulo: ih * 0.17, ref: ih * 0.16, med: ih * 0.125, cor: ih * 0.125, cli: ih * 0.11 };
   const codTxt = [e.pedido, e.codigo].filter(Boolean).join(" · "), codPt = 8;
   const codW = larguraMm(codTxt, codPt, true) + 2.2; // + moldura
-  const tituloW = iw - codW - 1.5;
-  const nomePt = ajustaPt(e.nome, tituloW, h.titulo, 10, 5);
-  const nome = cabe(e.nome, tituloW, nomePt, true);
-  const refTxt = e.ref || "", refPt = ajustaPt(refTxt, iw, h.ref, 9.5, 6);
+  const nomePt = ajustaPt(e.nome, iw, h.titulo, 11, 5);
+  const nome = cabe(e.nome, iw, nomePt, true);
+  const refTxt = e.ref || "", refPt = ajustaPt(refTxt, iw - codW - 1.5, h.ref, 9.5, 6);
   const medTxt = e.tipoTam || "—", medPt = ajustaPt(medTxt, iw, h.med, 9, 5.5);
   const corTxt = "Cor: " + (e.cor || "—"), corPt = ajustaPt(corTxt, iw, h.cor, 8.5, 5.5);
   const cliTxt = (e.cliente || "").toUpperCase(), cliPt = ajustaPt(cliTxt, iw, h.cli, 7, 5);
   const linha = (t: string, pt: number, alt: number, extra = "") => `<div style="height:${alt.toFixed(2)}mm;line-height:${alt.toFixed(2)}mm;font-size:${pt}pt;white-space:nowrap;overflow:hidden;${extra}">${t}</div>`;
   return `<div style="width:${iw.toFixed(2)}mm;height:${ih.toFixed(2)}mm;display:flex;flex-direction:column;font-family:Arial,Helvetica,sans-serif;color:#111;overflow:hidden">
-    <div style="height:${h.titulo.toFixed(2)}mm;display:flex;align-items:center;justify-content:space-between;gap:1.5mm;overflow:hidden">
-      <span style="font-size:${nomePt}pt;font-weight:700;line-height:1;white-space:nowrap;min-width:0;overflow:hidden">${esc(nome)}</span>
+    ${linha(esc(nome), nomePt, h.titulo, "font-weight:700")}
+    <div style="height:${h.ref.toFixed(2)}mm;display:flex;align-items:center;justify-content:space-between;gap:1.5mm;overflow:hidden">
+      <span style="font-size:${refPt}pt;font-weight:700;line-height:1;white-space:nowrap;min-width:0;overflow:hidden">${esc(refTxt)}</span>
       <span style="font-size:${codPt}pt;font-weight:800;white-space:nowrap;flex:none;border:.3mm solid #111;border-radius:.8mm;padding:.2mm .8mm;line-height:1.1">${esc(codTxt)}</span>
     </div>
-    ${linha(`<b>${esc(refTxt)}</b>`, refPt, h.ref)}
     ${linha(`<b>${esc(medTxt)}</b>`, medPt, h.med)}
     ${linha(`Cor: <b>${esc(e.cor || "—")}</b>`, corPt, h.cor)}
     ${cliTxt ? linha(esc(cabe(cliTxt, iw, cliPt, true)), cliPt, h.cli, "font-weight:700") : `<div style="height:${h.cli.toFixed(2)}mm"></div>`}
