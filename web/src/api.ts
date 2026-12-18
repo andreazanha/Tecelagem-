@@ -2899,13 +2899,14 @@ export type FichaDados = {
   producao: { maquina: string; galga: string; parte: string; programa: string; tempo_tecelagem: number | null; qtd_partes: number | null; peso_parte: number | null; peso_total: number | null; tempo_passadoria: number | null; tempo_corte: number | null; tempo_revisao: number | null; obs_tecnicas: string; instrucoes: string };
   materiais: { fonte: "material" | "fio"; ref_id: string; tipo: string; qtd: number | null; perda_pct: number | null; obs: string }[];
   acabamentos: { tipo: string; qtd: number | null; medida: string; posicao: string; material_id: string; servico: string; obs: string }[];
+  composicao: { excecoes: { cor: string; motivo: string; fibras: { fibra: string; perc: number }[] }[] };
   custos: { passadoria: number | null; corte: number | null; costura: number | null; embalagem: number | null; acabamento: number | null; outros: number | null };
 };
 export type FichaCusto = { tipo: string; linhas: { rotulo: string; valor: number | null }[]; total: number; parcial: boolean; faltando: string[] };
 export type FichaTecItem = {
   linha: FichaListaLinha; ficha: { id: string; situacao: string; versao_atual: number; atualizado_em: string | null; atualizado_por: string | null; criado_em: string } | null;
   refs: { ref: string; tamanho_chave: string }[]; dados: FichaDados; sugestao: boolean; irmaos: { ref: string; tamanho: string; situacao: string }[];
-  fios_syntech: string; composicao_syntech: string; composicao_calc: { fibras: { fibra: string; perc: number }[]; texto: string; completa: boolean; avisos: string[] }; custo: FichaCusto | null; pode_aprovar: boolean; admin: boolean;
+  fios_syntech: string; composicao_syntech: string; cores_syntech: string[]; composicao_calc: { fibras: { fibra: string; perc: number }[]; texto: string; completa: boolean; avisos: string[] }; custo: FichaCusto | null; pode_aprovar: boolean; admin: boolean;
 };
 export type FichaOpcoes = { materiais: { id: string; nome: string; categoria: string; unidade: string; codigo: string; preco: number | null }[]; fios: { id: string; nome: string; preco: number | null }[]; maquinas: string[]; galgas: string[] };
 export type FichaHist = { eventos: { em: string; usuario: string | null; acao: string; descricao: string; antes: string | null; depois: string | null; motivo: string | null }[]; versoes: { versao: number; motivo: string | null; aprovado_por: string | null; aprovado_em: string }[] };

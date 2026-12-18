@@ -8,7 +8,7 @@ import { linhasFichaLista } from "./central";
 
 export const fichaTecnica = new Hono<{ Bindings: Env }>();
 const PAGINAS = ["cadastros", "produtos"];
-const ABAS = ["geral", "producao", "materiais", "acabamentos"] as const;
+const ABAS = ["geral", "producao", "materiais", "acabamentos", "composicao"] as const;
 type Aba = (typeof ABAS)[number];
 
 type Mat = { fonte: "material" | "fio"; ref_id: string; tipo: string; qtd: number | null; perda_pct: number | null; obs: string };
@@ -18,6 +18,7 @@ export type FichaDados = {
   producao: { maquina: string; galga: string; parte: string; programa: string; tempo_tecelagem: number | null; qtd_partes: number | null; peso_parte: number | null; peso_total: number | null; tempo_passadoria: number | null; tempo_corte: number | null; tempo_revisao: number | null; obs_tecnicas: string; instrucoes: string };
   materiais: Mat[];
   acabamentos: Acab[];
+  composicao: { excecoes: { cor: string; motivo: string; fibras: { fibra: string; perc: number }[] }[] };
   custos: { passadoria: number | null; corte: number | null; costura: number | null; embalagem: number | null; acabamento: number | null; outros: number | null };
 };
 
@@ -30,7 +31,7 @@ export function dadosVazios(): FichaDados {
   return {
     geral: { colecao: "", categoria: "", descricao_tecnica: "", setor_tecelagem: "", programa_maquina: "", obs_fabricacao: "" },
     producao: { maquina: "", galga: "", parte: "", programa: "", tempo_tecelagem: null, qtd_partes: null, peso_parte: null, peso_total: null, tempo_passadoria: null, tempo_corte: null, tempo_revisao: null, obs_tecnicas: "", instrucoes: "" },
-    materiais: [], acabamentos: [],
+    materiais: [], acabamentos: [], composicao: { excecoes: [] },
     custos: { passadoria: null, corte: null, costura: null, embalagem: null, acabamento: null, outros: null },
   };
 }
@@ -54,6 +55,12 @@ export function limpar(x: unknown): FichaDados {
     const r = a as Record<string, unknown>;
     return { tipo: txt(r.tipo, 60), qtd: num(r.qtd), medida: txt(r.medida, 60), posicao: txt(r.posicao, 80), material_id: txt(r.material_id, 80), servico: txt(r.servico, 120), obs: txt(r.obs, 200) } as Acab;
   }).filter((a) => a.tipo);
+  const ex = ((v.composicao || {}) as Record<string, unknown>).excecoes;
+  b.composicao.excecoes = (Array.isArray(ex) ? ex : []).slice(0, 80).map((e) => {
+    const r = e as Record<string, unknown>;
+    const fibras = (Array.isArray(r.fibras) ? r.fibras : []).slice(0, 8).map((f) => ({ fibra: txt((f as Record<string, unknown>).fibra, 60), perc: num((f as Record<string, unknown>).perc) })).filter((f) => f.fibra && f.perc != null && f.perc > 0) as { fibra: string; perc: number }[];
+    return { cor: txt(r.cor, 80), motivo: txt(r.motivo, 200), fibras };
+  }).filter((e) => e.cor);
   return b;
 }
 
@@ -147,6 +154,8 @@ fichaTecnica.post("/custo", async (c) => {
   return c.json({ custo: custo(limpar(b.dados), await catalogos(c.env)) });
 });
 
+function coresDe(raw?: string | null): string[] { try { return (JSON.parse(raw || "[]") as { nome?: string }[]).map((c) => String(c.nome || "").trim()).filter(Boolean).sort(); } catch { return []; } }
+
 // ── composição calculada pelos fios da ficha (Fase 4): peso de cada fibra / peso total de fio ──
 type Fibra = { fibra: string; perc: number };
 async function fibrasDosFios(env: Env): Promise<Map<string, Fibra[]>> {
@@ -220,10 +229,10 @@ fichaTecnica.get("/item", async (c) => {
   if (!adm) dados.custos = dadosVazios().custos;
   const refs = f ? ((await c.env.DB.prepare("SELECT ref, tamanho_chave FROM ficha_ref WHERE ficha_id=? ORDER BY ref").bind(f.id).all<{ ref: string; tamanho_chave: string }>()).results || []) : [];
   const irmaos = todas.filter((l) => l.modelo === linha.modelo && l.tipo === linha.tipo && l.ref === linha.ref).map((l) => ({ ref: l.ref, tamanho: l.tamanho, situacao: l.situacao }));
-  const fios = await c.env.DB.prepare("SELECT fios, composicao FROM erp_produtos WHERE ref=?").bind(ref).first<{ fios: string | null; composicao: string | null }>().catch(() => null);
+  const fios = await c.env.DB.prepare("SELECT fios, composicao, cores FROM erp_produtos WHERE ref=?").bind(ref).first<{ fios: string | null; composicao: string | null; cores: string | null }>().catch(() => null);
   return c.json({
     linha, ficha: f ? { id: f.id, situacao: f.situacao, versao_atual: f.versao_atual, atualizado_em: f.atualizado_em, atualizado_por: f.atualizado_por, criado_em: f.criado_em } : null,
-    refs, dados, materiais_resolvidos: resolver(dados, cat, adm), sugestao, irmaos, fios_syntech: fios?.fios || "", composicao_syntech: linha.composicao, composicao_calc: compor(dados, cat, await fibrasDosFios(c.env)),
+    refs, dados, materiais_resolvidos: resolver(dados, cat, adm), sugestao, irmaos, fios_syntech: fios?.fios || "", composicao_syntech: linha.composicao, composicao_calc: compor(dados, cat, await fibrasDosFios(c.env)), cores_syntech: coresDe(fios?.cores),
     custo: adm ? custo(dados, cat) : null, pode_aprovar: await podeAprovar(c.env, g.u), admin: adm,
   });
 });
@@ -257,6 +266,11 @@ fichaTecnica.post("/salvar", async (c) => {
   if (!linha) return c.json({ error: "produto_nao_encontrado" }, 404);
   const por = await quem(c, g);
   let novo = limpar(b.dados);
+  for (const e of novo.composicao.excecoes) {
+    const soma = e.fibras.reduce((t, f) => t + f.perc, 0);
+    if (!e.fibras.length || Math.abs(soma - 100) > 0.01) return c.json({ error: "excecao_soma", msg: `Exceção da cor ${e.cor}: as fibras precisam somar 100% (agora somam ${soma}%).` }, 400);
+  }
+  if (new Set(novo.composicao.excecoes.map((e) => norm(e.cor))).size !== novo.composicao.excecoes.length) return c.json({ error: "excecao_repetida", msg: "Há cor repetida nas exceções." }, 400);
   if (linha.ficha_id) {
     const f = await c.env.DB.prepare("SELECT * FROM ficha_tecnica WHERE id=?").bind(linha.ficha_id).first<FichaRow>();
     if (!f) return c.json({ error: "ficha_nao_encontrada" }, 404);

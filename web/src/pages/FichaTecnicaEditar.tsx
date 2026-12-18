@@ -12,7 +12,7 @@ const TIPOS_ACAB = ["Franja", "Pompom", "Tassel", "Barra", "Zíper", "Forro", "E
 const VAZIO: FichaDados = {
   geral: { colecao: "", categoria: "", descricao_tecnica: "", setor_tecelagem: "", programa_maquina: "", obs_fabricacao: "" },
   producao: { maquina: "", galga: "", parte: "", programa: "", tempo_tecelagem: null, qtd_partes: null, peso_parte: null, peso_total: null, tempo_passadoria: null, tempo_corte: null, tempo_revisao: null, obs_tecnicas: "", instrucoes: "" },
-  materiais: [], acabamentos: [], custos: { passadoria: null, corte: null, costura: null, embalagem: null, acabamento: null, outros: null },
+  materiais: [], acabamentos: [], composicao: { excecoes: [] }, custos: { passadoria: null, corte: null, costura: null, embalagem: null, acabamento: null, outros: null },
 };
 const dh = (v: string | null | undefined) => {
   const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
@@ -142,7 +142,7 @@ export default function FichaTecnicaEditar() {
         {aba === "Matérias-primas" && <AbaMateriais d={d} set={set} op={op} admin={it.admin} />}
         {aba === "Produção" && <AbaProducao d={d} setP={setP} op={op} />}
         {aba === "Acabamentos" && <AbaAcabamentos d={d} set={set} op={op} />}
-        {aba === "Composição" && <AbaComposicao it={it} d={d} op={op} sujo={sujo} />}
+        {aba === "Composição" && <AbaComposicao it={it} d={d} op={op} sujo={sujo} set={set} />}
         {aba === "Custos" && it.admin && <AbaCustos d={d} set={set} custo={custo} />}
         {aba === "Etiquetas" && <div className="ds-cc-bloco"><h3>Etiquetas</h3><div className="ds-cc-vazio">Modelos de etiqueta e Private Label entram na Fase 5. A impressão atual não foi alterada.</div></div>}
         {aba === "Histórico" && <AbaHistorico f={f} hist={hist} />}
@@ -161,7 +161,9 @@ export default function FichaTecnicaEditar() {
   );
 }
 
-function AbaComposicao({ it, d, op, sujo }: { it: FichaTecItem; d: FichaDados; op: FichaOpcoes | null; sujo: boolean }) {
+function AbaComposicao({ it, d, op, sujo, set }: { it: FichaTecItem; d: FichaDados; op: FichaOpcoes | null; sujo: boolean; set: <K extends keyof FichaDados>(k: K, v: FichaDados[K]) => void }) {
+  const ex = d.composicao.excecoes;
+  const upEx = (i: number, p: Partial<FichaDados["composicao"]["excecoes"][number]>) => set("composicao", { excecoes: ex.map((e, j) => (j === i ? { ...e, ...p } : e)) });
   const [fios, setFios] = useState<{ id: string; nome: string; fibras: { fibra: string; perc: number }[] }[] | null>(null);
   const [pode, setPode] = useState(false);
   const [edit, setEdit] = useState<{ id: string; linhas: { fibra: string; perc: string }[] } | null>(null);
@@ -199,6 +201,22 @@ function AbaComposicao({ it, d, op, sujo }: { it: FichaTecItem; d: FichaDados; o
         {calc.completa && !igual && it.composicao_syntech && <div className="ds-cc-aviso">A composição calculada é diferente da do Syntech. Confira antes de aprovar a ficha.</div>}
         {calc.completa && igual && <div className="ds-cc-nota"><div className="q">Bate com a composição do Syntech.</div></div>}
         <div className="ds-cc-nota"><div className="q">A composição é calculada pelo peso de cada fio (quantidade líquida na aba Matérias-primas) e vale como parte da ficha: é aprovada junto com ela{sujo ? ". Salve a ficha para guardar." : "."} A etiqueta só passa a usar esta composição numa fase futura, depois da sua aprovação.</div></div>
+      </section>
+      <section className="ds-cc-bloco" style={{ gridColumn: "1 / -1" }}><h3>Exceções por cor</h3>
+        <div className="ds-cc-aviso">Use só quando uma cor tem composição diferente da calculada acima (ex.: cor com outro fio). A cor sem exceção usa a composição da ficha. As exceções são aprovadas junto com a ficha.</div>
+        <table className="ds-cc-tab"><thead><tr><th>Cor</th><th>Fibras (devem somar 100%)</th><th>Motivo</th><th /></tr></thead><tbody>
+          {ex.length === 0 && <tr><td colSpan={4} className="ds-cc-vazio">Nenhuma exceção: todas as cores usam a composição da ficha.</td></tr>}
+          {ex.map((e, i) => <tr key={i}>
+            <td><select value={e.cor} onChange={(ev) => upEx(i, { cor: ev.target.value })}><option value="">Escolha…</option>{it.cores_syntech.map((c) => <option key={c}>{c}</option>)}</select></td>
+            <td>{e.fibras.map((f, k) => <span key={k} style={{ display: "inline-flex", gap: 4, marginRight: 8 }}>
+              <input value={f.fibra} placeholder="Fibra" style={{ width: 110 }} onChange={(ev) => upEx(i, { fibras: e.fibras.map((x, j) => (j === k ? { ...x, fibra: ev.target.value } : x)) })} />
+              <input type="number" value={f.perc || ""} placeholder="%" style={{ width: 64 }} onChange={(ev) => upEx(i, { fibras: e.fibras.map((x, j) => (j === k ? { ...x, perc: Number(ev.target.value) || 0 } : x)) })} />
+              <button className="ds-btn ds-sm ds-danger" onClick={() => upEx(i, { fibras: e.fibras.filter((_, j) => j !== k) })}>×</button></span>)}
+              <button className="ds-btn ds-sm ds-out" onClick={() => upEx(i, { fibras: [...e.fibras, { fibra: "", perc: 0 }] })}>+ Fibra</button></td>
+            <td><input value={e.motivo} onChange={(ev) => upEx(i, { motivo: ev.target.value })} /></td>
+            <td className="r"><button className="ds-btn ds-sm ds-danger" onClick={() => set("composicao", { excecoes: ex.filter((_, j) => j !== i) })}>Remover</button></td></tr>)}
+        </tbody></table>
+        <div style={{ padding: 10, borderTop: "1px solid var(--ds-line)" }}><button className="ds-btn ds-sm ds-out" onClick={() => set("composicao", { excecoes: [...ex, { cor: "", motivo: "", fibras: [{ fibra: "", perc: 0 }] }] })}>+ Adicionar exceção de cor</button></div>
       </section>
       <section className="ds-cc-bloco"><h3>Fibras dos fios usados</h3>
         <table className="ds-cc-tab"><thead><tr><th>Fio</th><th>Fibras</th><th /></tr></thead><tbody>
@@ -421,7 +439,7 @@ function JanelaReplicar({ origem, fichaId, onFechar, onFeito }: { origem: FichaL
       onFeito();
     } finally { setOcupado(false); }
   }
-  const ABA_N: [string, string][] = [["geral", "Geral"], ["producao", "Produção (tempo, peso, galga)"], ["materiais", "Matérias-primas"], ["acabamentos", "Acabamentos"]];
+  const ABA_N: [string, string][] = [["geral", "Geral"], ["producao", "Produção (tempo, peso, galga)"], ["materiais", "Matérias-primas"], ["acabamentos", "Acabamentos"], ["composicao", "Composição (exceções por cor)"]];
   return (
     <div className="ds-dlg-bg"><div className="ds-dlg" style={{ maxWidth: 760, width: "92vw", maxHeight: "86vh", display: "flex", flexDirection: "column" }}>
       <div className="ds-cc-hd" style={{ borderRadius: 0 }}><div className="ds-cc-nome"><h1 style={{ fontSize: 16 }}>Copiar ficha</h1><div className="ds-cc-rz">De {origem.nome_modelo} · {origem.tipo} {origem.tamanho.replace("X", " × ")} ({origem.ref}) para outros tamanhos ou produtos</div></div></div>
