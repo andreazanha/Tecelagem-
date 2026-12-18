@@ -33,6 +33,8 @@
   // ENDEREÇOS PRÓPRIOS direto no Worker (sem passar pela hospedagem de fora, que foi suspensa em 18/12/2026).
   // ⚠️ SÓ PUBLICAR depois que o domínio bigtricot.com.br estiver ATIVO na Cloudflare (servidores de nome trocados no
   // Registro.br); sem isso o deploy falha. Cada "custom_domain" cria o DNS e o certificado sozinho.
+  // A PONTE da fábrica ainda chama rolagem-de-fase.andre-sellmac.workers.dev: com "routes" o Wrangler desliga o workers.dev sozinho (erro 1042).
+  "workers_dev": true,
   "routes": [
     { "pattern": "pedidos.bigtricot.com.br", "custom_domain": true },
     { "pattern": "vendas.bigtricot.com.br", "custom_domain": true },
