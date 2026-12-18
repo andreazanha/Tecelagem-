@@ -244,13 +244,15 @@ export function Reposicao() {
     setBipadas((l) => l.slice(0, -1)); setBip({ ok: true, msg: `Leitura de ${u.cod} desfeita.` });
     leitorRef.current?.focus();
   }
+  // Edição Limitada guarda-se SEM enchimento: a etiqueta leva o código da CAPA (ED1065-A vira ED1065-C). Depois da venda se vê se foi com ou sem enchimento.
+  const refEdEstoque = (sku: string, tipo: string) => { const r = String(sku || "").trim().toUpperCase(); return tipo === "kit" || !/^ED\d/.test(r) ? undefined : r.replace(/A$/, "C"); };
   // Etiquetas: uma por unidade digitada na grade, cada uma com número próprio. O teste não vale para entrada.
   async function imprimirEtiquetas(soTeste: boolean) {
     const escolhidos = linhas.flatMap(([, it]) => {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome } }];
+      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo, cor: cor.nome, ref: refEdEstoque(it.sku, item.tipo) } }];
     });
     escolhidos.sort((a, b) => a.it.nome.localeCompare(b.it.nome, "pt") || a.ordem - b.ordem || a.tamanho.localeCompare(b.tamanho, "pt") || a.it.cor.localeCompare(b.it.cor, "pt"));
     if (!escolhidos.length) return;
