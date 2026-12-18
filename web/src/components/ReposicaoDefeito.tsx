@@ -1,5 +1,6 @@
 // REPOSIÇÃO POR DEFEITO — janela de solicitação, acompanhamento (PCP) e faixa dos setores. Só usa o Design System.
 import { escrita } from "../../../src/escrita";
+import { textoCliente } from "./ClienteNome";
 import { useEffect, useState } from "react";
 import { api, type DefReposicao, type DefPedido, type DefDados } from "../api";
 import { dialog } from "../ds/dialog";
@@ -78,7 +79,7 @@ export function ListaReposicoes({ reps, podeAprovar, onMudou, semPedido }: { rep
             <div className="defr-topo">
               <b>{r.numero}</b>
               <span className="defr-selo">Reposição por defeito · {r.tipo === "descarte" ? "peça descartada" : "retrabalho"}</span>
-              {!semPedido && <span className="ds-muted">Pedido {r.pedido_numero || "—"} · {r.cliente_nome || "—"}</span>}
+              {!semPedido && <span className="ds-muted">Pedido {r.pedido_numero || "—"} · {textoCliente(r) || "—"}</span>}
               <span className="defr-sit">{SITUACAO[r.status] || r.status}{viva ? ` · ${nomeSetor(r.setor_atual)}${r.andamento === "fazendo" ? " (fazendo)" : " (aguardando)"}` : ""}</span>
             </div>
             {resumo(r).map((x, n) => (
@@ -171,13 +172,13 @@ export function JanelaReposicaoDefeito({ pedidoId, setorInicial, onFechar, onMud
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
       <div className="ds-pw defr-janela" role="dialog" aria-modal="true" aria-label="Reposição por defeito">
         <div className="ds-pw-t"><span className="ds-pw-tt">Reposição por defeito</span><Fechar onClick={onFechar} /></div>
-        {ped ? <div className="ds-pw-sub">Pedido <b>{ped.numero || "—"}</b> · <b>{ped.cliente_nome || "—"}</b></div> : null}
+        {ped ? <div className="ds-pw-sub">Pedido <b>{ped.numero || "—"}</b> · <b>{textoCliente(ped) || "—"}</b></div> : null}
         <div className="ds-pw-b">
           {!id ? (
             <>
               <div className="ds-field"><label>Pedido em andamento</label><input autoFocus value={busca} placeholder="Número ou cliente" onChange={(e) => setBusca(e.target.value)} /></div>
               <div className="defr-pedidos">
-                {pedidos.map((p) => <button key={p.id} type="button" onClick={() => setId(p.id)}><b>{p.numero || "—"}</b> {p.cliente_nome || "—"}</button>)}
+                {pedidos.map((p) => <button key={p.id} type="button" onClick={() => setId(p.id)}><b>{p.numero || "—"}</b> {textoCliente(p) || "—"}</button>)}
                 {!pedidos.length && <div className="tnv-vaz2">Nenhum pedido em produção encontrado.</div>}
               </div>
             </>

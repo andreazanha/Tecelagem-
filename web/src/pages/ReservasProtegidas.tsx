@@ -3,7 +3,7 @@
 // expira sozinha; só uma liberação MANUAL por usuário autorizado (com motivo, registrado) a
 // encerra — enquanto a ponte não detectar cancelamentos de verdade. Não aprova nem produz nada.
 import { useCallback, useEffect, useState } from "react";
-import ClienteNome from "../components/ClienteNome";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";
 import { api, type ReservaProtegida } from "../api";
 
 function dataHora(iso?: string | null): string {
@@ -74,7 +74,7 @@ export function ReservasProtegidas() {
           <div onClick={(e) => e.stopPropagation()} className="card pad" style={{ width: 460, maxWidth: "94vw", background: "#fff", borderRadius: 14 }}>
             <h3 style={{ marginTop: 0 }}>Liberar reserva — pedido nº {liberar.erp_numero ?? "—"}</h3>
             <div className="muted2" style={{ marginBottom: 8 }}>
-              Cliente: <b>{liberar.cliente_nome || "—"}</b> · {Number(liberar.pecas) || 0} peça(s). Isto <b>solta o estoque</b> reservado
+              Cliente: <b>{textoCliente(liberar) || "—"}</b> · {Number(liberar.pecas) || 0} peça(s). Isto <b>solta o estoque</b> reservado
               por este pedido. Use só com confirmação de cancelamento/exclusão no Syntech.
             </div>
             <textarea className="inp" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (obrigatório) — ex.: pedido cancelado no Syntech pelo cliente" rows={3} style={{ width: "100%", padding: 10 }} />

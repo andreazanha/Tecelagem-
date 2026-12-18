@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, type PedidoTimeline } from "../api";
 import { brLong, dur, FASE_INFO, FASES_ORDEM, transpNome } from "../expedicaoUtil";
 import "../tecelagem-nova.css";
-import ClienteNome, { casaCliente } from "../components/ClienteNome";
+import ClienteNome, { casaCliente, textoCliente } from "../components/ClienteNome";
 
 // TODOS OS PEDIDOS (menu Produção) — rastreio geral no visual padrão dos setores: faixa azul-marinho, abas por fase com
 // contadores, tabela única agrupada por mês, rodapé fixo e janela com a linha do tempo. Só leitura (mesmos dados de antes).
@@ -173,7 +173,7 @@ function Linha({ pedido, onFechar }: { pedido: PedidoTimeline; onFechar: () => v
   return (
     <div className="rj-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar(); }}>
       <div className="rj" role="dialog" aria-label="Linha do tempo" style={{ width: "min(760px,96vw)", height: "min(680px,92vh)" }}>
-        <div className="rj-h"><b>{opCod(pedido)} · {pedido.cliente_nome}</b><button type="button" onClick={onFechar}>Fechar</button></div>
+        <div className="rj-h"><b>{opCod(pedido)} · {textoCliente(pedido)}</b><button type="button" onClick={onFechar}>Fechar</button></div>
         <div className="rj-b">
           <p className="rj-nota">{pedido.pecas} peças · pedido {brLong(pedido.data_pedido)} · entrega {brLong(pedido.data_entrega)}</p>
           <div className="rj-s">Linha do tempo</div>
