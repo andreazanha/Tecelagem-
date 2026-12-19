@@ -3322,7 +3322,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       const parseKit = (nome: string) => {
         const up = (nome || "").toUpperCase();
         let almofada = "";
-        const mp = up.match(/\+\s*([0-9]{1,3}\s*[X×]\s*[0-9]{1,3}(?:[.,][0-9]+)?)/);
+        const mp = up.match(/\+\s*(?:ALMOFADAS?\s*)?([0-9]{1,3}\s*[X×]\s*[0-9]{1,3}(?:[.,][0-9]+)?)/);
         if (mp) almofada = mp[1].replace(/\s+/g, "").replace(/X/g, "×");
         let variacao = "", peseiraDim = "";
         for (const k of Object.keys(DIM_VARIACAO)) { if (new RegExp("\\b" + k + "\\b").test(up)) { variacao = k; peseiraDim = DIM_VARIACAO[k]; break; } }
@@ -3348,7 +3348,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       const capaDaVarKit = new Map<string, { ref: string; tam: string }>();
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id); if (!itensR) continue;
-        if (/ENCHIMENTO/i.test(prod.nome)) continue;           // só o kit VAZIO carrega a capa
+        if (/ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(prod.nome)) continue;           // só o kit VAZIO carrega a capa (kit cheio: "C/ ENCHIMENTO" ou "+ALMOFADAS 55X35")
         const pk = parseKit(prod.nome);
         const capaIt = itensR.find((it) => tipoPeca(compInfo.get(it.comp)?.nome || "") === "capa");
         if (capaIt) capaDaVarKit.set(pk.familia + "|" + pk.variacao + "|" + pk.almofada, { ref: capaIt.comp, tam: capaIt.tam });
@@ -3368,7 +3368,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         if (!itensR) continue;
         prod.cores = coresDoKit(prod.id, prod.cores);
         const pk = parseKit(prod.nome);
-        const temEnch = /ENCHIMENTO/i.test(prod.nome);
+        const temEnch = /ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(prod.nome);
         let vivo = Infinity;
         let pecas = 0;
         const partes: { ordem: number; txt: string }[] = [];
