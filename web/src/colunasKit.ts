@@ -9,8 +9,9 @@ export const capaDaColuna = (c: Coluna) => (c.tipo === "kit" ? c.medidas.match(/
 export function ordemDaColuna(c: Coluna): number {
   if (c.tipo !== "kit") return 90;
   const variacao = /MANTA/i.test(c.titulo) ? "MANTA" : /KING/i.test(c.titulo) ? "KING" : "QUEEN";
-  if (variacao === "MANTA") return 20;
+  const st = /SEM TASSEL/i.test(c.titulo) ? 0.5 : 0; // o kit sem tassel fica ao lado do com tassel
+  if (variacao === "MANTA") return 20 + st;
   const capa = capaDaColuna(c).replace(/\s/g, "");
   const grupo = capa.startsWith("55") ? 10 : capa.startsWith("50") ? 30 : 40;
-  return grupo + (variacao === "KING" ? 1 : 0);
+  return grupo + (variacao === "KING" ? 1 : 0) + st;
 }

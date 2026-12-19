@@ -180,7 +180,11 @@ reposicao.get("/catalogo", async (c) => {
       const sub = pecas.map((p) => `${p.tipo} ${p.medida}`).join(" + ");
       const preco = Math.round(pecas.reduce((s, p) => s + p.preco, 0) * 100) / 100;
       const capa = pecas.find((p) => p.tipo === "Capa") || pecas[0];
-      if (temCor(sku, cc.nome)) kits.push({ sku, tipo: "kit", label, sub, ...tituloKit(prodByRef.get(up(sku))?.nome || "", pecas), codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
+      // com tassel × sem tassel: o kit sem tassel leva a peseira/manta -PST/-MST; o com tassel, a peseira cujo nome diz COM TASSEL
+      const comps = (recPorKit.get(sku) || []).map((x) => x.comp);
+      const marca = comps.some((r) => /\d-?[PM]ST$/i.test(r)) ? " SEM TASSEL" : comps.some((r) => /COM\s+TASSEL/i.test(prodByRef.get(up(r))?.nome || "")) ? " COM TASSEL" : "";
+      const tk = tituloKit(prodByRef.get(up(sku))?.nome || "", pecas);
+      if (temCor(sku, cc.nome)) kits.push({ sku, tipo: "kit", label: label + marca.toLowerCase().replace(/^ /, " · "), sub, ...tk, titulo: tk.titulo + marca, codigo: "", preco, saldo: saldoPeca(capa.comp, cc.nome, capa.tam, capa.medida) });
       for (const p of pecas) if (p.tipo === "Capa" && pecaNaCor(p.comp, cc.nome)) {
         if (capaAvulsaOff.has(soDig(p.medida))) continue;   // capa avulsa desligada por config (ex.: 55×35)
         const k = up(p.comp) + "|" + up(p.tam);
@@ -192,7 +196,7 @@ reposicao.get("/catalogo", async (c) => {
     // explodido, então ele segue fora — mas dá pra repor as peças dele (capa 50X50, peseira King…) direto. Almofada NUNCA.
     const refsPeca = new Set<string>();
     for (const sku of skus) for (const comp of recPorKit.get(sku) || []) if (tipoPeca(comp.comp)) refsPeca.add(up(comp.comp));
-    for (const sku of skus) { const num = modeloNum(sku); for (const l of ["C", "P", "M"]) { const r = "KT" + num + "-" + l; if (prodByRef.has(r)) refsPeca.add(r); } }
+    for (const sku of skus) { const num = modeloNum(sku); for (const l of ["C", "P", "M", "PST", "MST"]) { const r = "KT" + num + "-" + l; if (prodByRef.has(r)) refsPeca.add(r); } }
     for (const compRef of refsPeca) {
       const tp = tipoPeca(compRef); const pr = prodByRef.get(compRef); if (!tp || !pr) continue;
       if (/^PESEIRA/i.test(pr.nome)) continue; // peseira KT não é estocada (só kit com peseira)
@@ -203,7 +207,8 @@ reposicao.get("/catalogo", async (c) => {
         if (tp === "Capa" && capaAvulsaOff.has(soDig(medida))) continue;
         const k = compRef + "|" + up(cod); if (capas.has(k)) continue;
         const preco = Math.round((Number(t.atacado) || Number(t.varejo) || 0) * 100) / 100;
-        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}`, sub: tp.toLowerCase() + " avulsa", ...tituloAvulso(tp, medida), codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
+        const ta = tituloAvulso(tp, medida), semT = /\d-?[PM]ST$/i.test(compRef) ? " SEM TASSEL" : "";
+        capas.set(k, { sku: compRef, tipo: "avulso", label: `${tp} ${medida}${semT ? " · sem tassel" : ""}`, sub: tp.toLowerCase() + " avulsa", ...ta, titulo: ta.titulo + semT, codigo: cod, preco, saldo: saldoPeca(compRef, cc.nome, cod, medida) });
       }
     }
     return [...kits, ...[...capas.values()].sort((a, b) => a.label.localeCompare(b.label, "pt-BR"))];

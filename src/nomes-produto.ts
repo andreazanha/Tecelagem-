@@ -49,7 +49,7 @@ export function tituloKit(nomeDoKit: string, pecas: PecaDoKit[]): Titulo {
 }
 
 /** Letra final do código da peça: C=Capa, P=Peseira, M=Manta (almofada, A, não entra na reposição). Usada quando o nome no Syntech não diz o tipo. */
-export const tipoPeloCodigo = (ref: string): string => ({ C: "Capa", P: "Peseira", M: "Manta" } as Record<string, string>)[norm(ref).match(/([A-Z])$/)?.[1] || ""] || "";
+export const tipoPeloCodigo = (ref: string): string => ({ C: "Capa", P: "Peseira", M: "Manta" } as Record<string, string>)[norm(ref).match(/\d-?([PM])ST$/)?.[1] || norm(ref).match(/([A-Z])$/)?.[1] || ""] || ""; // -PST / -MST = peseira / manta SEM TASSEL
 
 /** Kit sem composição no Syntech (Edição Limitada): "MANTA +50X50" → KIT MANTA / + 50×50. */
 export function tituloKitSemReceita(resto: string): Titulo {
