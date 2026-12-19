@@ -36,8 +36,8 @@ export function codigoDaPeca(u: { ref?: string | null; grupo?: number | null; co
 /** Tipo pela letra final do código do Syntech: P=Peseira, M=Manta, C=Capa, A=Almofada (com enchimento). */
 export function tipoDoCodigo(ref: unknown): string {
   if (classe(ref) === "kit_pai") return "";
-  const l = norm(ref).match(/\d-?(PST|[PMCA])$/)?.[1];
-  return l ? { P: "Peseira", PST: "Peseira", M: "Manta", C: "Capa", A: "Almofada" }[l as "P" | "PST" | "M" | "C" | "A"] : "";
+  const l = norm(ref).match(/\d-?(PST|MST|[PMCA])$/)?.[1];
+  return l ? { P: "Peseira", PST: "Peseira", MST: "Manta", M: "Manta", C: "Capa", A: "Almofada" }[l as "P" | "PST" | "MST" | "M" | "C" | "A"] : "";
 }
 
 /** Tipo escrito no nome do cadastro (palavra inteira). Nunca se usa o nome do KIT para isso. */
