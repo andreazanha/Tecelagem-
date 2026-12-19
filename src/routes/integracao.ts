@@ -3049,7 +3049,8 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   const TIPO_NOME: Record<string, string> = { P: "Mantas e Peseiras", C: "Capas", A: "Almofadas", M: "Mantas", K: "Kits" };
   const TIPO_ORDEM: Record<string, number> = { P: 0, C: 1, A: 2, M: 3, K: 4 };
   // Código AVULSO (ex.: CL1090-C / CL1090-P, exclusivos de cliente): cada código é um produto próprio (cartão próprio).
-  const baseCod = (ref: string) => (/^(ED|KT|PE|KC|KA|QC|QA|MC|MA)?\d/i.test(String(ref || "").trim()) ? ((ref || "").replace(/[A-Za-z]+$/, "") || ref || "") : (ref || ""));
+  // KC/KA/QC/QA/MC/MA são KITS: o sufixo "ST" (sem tassel, ex.: QC1080-1ST) é OUTRO kit — não pode virar o mesmo código do kit com tassel.
+  const baseCod = (ref: string) => (/^(KC|KA|QC|QA|MC|MA)\d/i.test(String(ref || "").trim()) ? String(ref || "").trim() : /^(ED|KT|PE)?\d/i.test(String(ref || "").trim()) ? ((ref || "").replace(/[A-Za-z]+$/, "") || ref || "") : (ref || ""));
   const tipoLetra = (ref: string) => { const m = (ref || "").match(/([A-Za-z])$/); return m ? m[1].toUpperCase() : ""; };
   // Tira só a palavra do TIPO no começo (ALMOFADA/CAPA/…) pra exibir o modelo limpo.
   // "KIT" é mantido de propósito: o nome do kit carrega a composição (ex.: "KIT ASPEN
