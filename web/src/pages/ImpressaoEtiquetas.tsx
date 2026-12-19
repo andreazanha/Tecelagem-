@@ -507,7 +507,7 @@ export function ImpressaoEtiquetas() {
         } else {
           // ED/KT AVULSO (sem receita de kit): título = nome do MODELO (sem "Peseira" do cadastro); o TIPO sai da MEDIDA (120×180 = Manta).
           const avulsoEdKt = /^(KT|ED|PE\d)/i.test(String(r.ref || "").trim()) && tipoEtq !== "composicao" && ehMedida(r.tamanho);
-          const tasselTxt = avulsoEdKt ? (String(r.modelo || "").match(/\b(COM|SEM)\s+TASSEL\b/i)?.[0] || "").toLowerCase() : ""; // peseira com/sem tassel: escreve na etiqueta
+          const tasselTxt = avulsoEdKt ? ((String(r.modelo || "").match(/\b(COM|SEM)\s+TASSEL\b/i)?.[0] || (/\d-?PST$/i.test(String(r.ref || "").trim()) ? "sem tassel" : "")).toLowerCase()) : ""; // peseira com/sem tassel: escreve na etiqueta
           const tituloEtq = avulsoEdKt ? (cap((String(r.modelo || "").replace(/^\s*(PESEIRA|PES|MANTA|MAN|ALMOFADA|ALM|CAPA|KIT)\.?\s+/i, "").trim().split(/\s+/)[0]) || r.modelo) + (tasselTxt ? " " + tasselTxt : "")) : r.modelo;
           const subEtq = avulsoEdKt ? `${tipoDaPeca(r.ref, r.modelo).tipo} ${fmtMedida(r.tamanho || "")}`.trim() : (tipoEtq === "composicao" ? medidaItem(r, cadMed) : r.tamanho);
           for (let n = 0; n < qtd; n++)
