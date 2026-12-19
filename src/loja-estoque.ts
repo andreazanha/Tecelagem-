@@ -26,7 +26,7 @@ export function tipoPeca(n: string): "peseira" | "almofada" | "capa" | "outro" {
 const VARIACOES = ["QUEEN", "KING", "MANTA", "MANTAS"];
 export function parseKit(nome: string): { familia: string; variacao: string; temEnch: boolean } {
   const u = up(nome);
-  const temEnch = /ENCHIMENTO/i.test(nome);
+  const temEnch = /ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(nome); // kit cheio: "C/ ENCHIMENTO" ou "+ALMOFADAS 55X35"
   let variacao = "";
   for (const k of VARIACOES) { if (new RegExp("\\b" + k + "\\b").test(u)) { variacao = k === "MANTAS" ? "MANTA" : k; break; } }
   let fam = nome;
@@ -39,7 +39,7 @@ export function parseKit(nome: string): { familia: string; variacao: string; tem
 
 type Fisico = { ref: string; tam: string; qtd: number }; // consumo por UNIDADE do kit
 
-const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
+const medidaDoKit = (n: string) => (String(n || "").toUpperCase().match(/\+\s*(?:ALMOFADAS?\s*)?(?:\d+\s*-\s*)?(\d+\s*X\s*\d+)/)?.[1] || "").replace(/\s+/g, "");
 
 // ── KITS LANÇADOS (regra do André, 15/12/2026) ──────────────────────────────
 // O kit só existe no catálogo se foi LANÇADO: o sistema não "monta" um kit novo juntando a capa que sobrou de um com a
