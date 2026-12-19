@@ -3346,7 +3346,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       // 1) Calcula cada KIT (variação) e AGRUPA por família ("Kit Balls"), pra virar
       //    UM anúncio só, com cada variação como uma opção de tamanho.
       type Linha0 = { id: string; cod: string; id_tamanho: string; sul: number; norte: number };
-      type KitVar = { prod: typeof produtos[number]; medida: string; vivo: number; pecas: number; variacao: string; temEnch: boolean; almofada: string; linha: Linha0 | null; estCor: Record<string, number>; temCor: boolean };
+      type KitVar = { prod: typeof produtos[number]; medida: string; vivo: number; pecas: number; variacao: string; temEnch: boolean; tassel: string; almofada: string; linha: Linha0 | null; estCor: Record<string, number>; temCor: boolean };
       const porFamilia = new Map<string, { fam: string; vars: KitVar[] }>();
       // CONTROLE PELA CAPA (kits KT, igual à Edição Limitada): a almofada (com enchimento) é a MESMA
       // peça física da capa do kit vazio (almofada = capa + enchimento). Monta família|variação → capa
@@ -3370,6 +3370,11 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       });
       // Só aparece o kit que foi LANÇADO (não se monta kit com peça que sobrou de outro).
       marca("cat_ate_kits"); const lancados = await kitsLancados(env); marca("cat_kitsLancados");
+      // COM TASSEL × SEM TASSEL: o kit sem tassel leva a peseira/manta -PST/-MST (ou diz "SEM/S/ TASSEL" no nome). Onde a família tem
+      // os dois, cada opção aparece marcada ("· sem tassel" / "· com tassel"); família sem versão sem tassel não muda nada.
+      const ehKitST = (p: { id: string; nome: string }) => /S\/\s*TASSEL|\bSEM\s+TASSEL/i.test(p.nome || "") || (recPorKit.get(p.id) || []).some((x) => /\d-?[PM]ST$/i.test(x.comp));
+      const famComST = new Set<string>();
+      for (const p of produtos) if (recPorKit.has(p.id) && ehKitST(p)) famComST.add(parseKit(p.nome).familia);
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
@@ -3377,6 +3382,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         prod.cores = coresDoKit(prod.id, prod.cores);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(prod.nome);
+        const tassel = ehKitST(prod) ? "sem tassel" : famComST.has(pk.familia) ? "com tassel" : "";
         let vivo = Infinity;
         let pecas = 0;
         const partes: { ordem: number; txt: string }[] = [];
@@ -3475,7 +3481,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         // Composição no formato pedido (regra fixa): "1- Peseira 70×2,20 + 2- Capas 55×35
         // ( sem enchimento )" e "... + 2- Almofadas 55×35 ( com enchimento )". Separador "+".
         const compBase = partes.map((p) => p.txt).join(" + ");
-        const comp = compBase ? `${compBase} ( ${temEnch ? "com" : "sem"} enchimento )` : compBase;
+        const comp = compBase ? `${compBase}${tassel ? " · " + tassel : ""} ( ${temEnch ? "com" : "sem"} enchimento )` : compBase;
         const medida = comp || (pk.variacao ? tituloCaso(pk.variacao) : "Único");
         const fam = pk.familia ? tituloCaso(pk.familia) : (prod.nome || prod.id);
         const l0 = (prod.grupos[0] && prod.grupos[0].linhas[0]) || null;
@@ -3496,7 +3502,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           ? { ...(l0 || { id: `${prod.id}-0`, cod: prod.id, id_tamanho: "" }), sul: Math.round(precoKit * 100) / 100, norte: Math.round(precoKit * 100) / 100 }
           : l0;
         const g = porFamilia.get(fam) || { fam, vars: [] };
-        g.vars.push({ prod, medida, vivo, pecas, variacao: pk.variacao, temEnch, almofada: pk.almofada, linha: linhaKit, estCor, temCor });
+        g.vars.push({ prod, medida, vivo, pecas, variacao: pk.variacao, temEnch, tassel, almofada: pk.almofada, linha: linhaKit, estCor, temCor });
         porFamilia.set(fam, g);
         } catch (e) { errosKits.push("kit " + prod.id + ": " + String((e as Error)?.message || e).slice(0, 160)); }
       }
@@ -3538,7 +3544,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         // tanto faz em qual peça o Syntech tem o saldo, as duas mostram o mesmo número por
         // cor. A loja conta a peça UMA vez e impede vender as duas além do que existe.
         const porVariacao = new Map<string, typeof vars>();
-        for (const v of vars) { const k = (v.variacao || "x") + "|" + v.almofada; const a = porVariacao.get(k); if (a) a.push(v); else porVariacao.set(k, [v]); }
+        for (const v of vars) { const k = (v.variacao || "x") + "|" + v.almofada + "|" + v.tassel; const a = porVariacao.get(k); if (a) a.push(v); else porVariacao.set(k, [v]); }
         for (const lista of porVariacao.values()) {
           if (lista.length < 2) continue;                 // só há clone quando há capa E almofada
           const cids = new Set<string>();
@@ -3571,7 +3577,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           sec.linhas.push({ id: `${v.prod.id}-${tid}`, cod: v.prod.id, id_tamanho: tid, sul: v.linha ? v.linha.sul : 0, norte: v.linha ? v.linha.norte : 0 });
           // estoque da variação contado UMA vez: capa e almofada são a mesma peça (clone),
           // então o saldo da seção é o do par, não a soma das duas opções.
-          sec.est = v.temCor ? Object.values(v.estCor).reduce((s, n) => s + (Number(n) || 0), 0) : Math.max(sec.est, v.vivo);
+          sec.est = Math.max(sec.est, v.temCor ? Object.values(v.estCor).reduce((s, n) => s + (Number(n) || 0), 0) : v.vivo); // maior das opções (com/sem tassel não zeram a seção)
           // estoque por variação E por cor (cada opção tem o código do kit dela). Kit SEM
           // receita no Syntech (ex.: WAVE ainda sem composição) escreve 0 → aparece como
           // "estoque esgotado" e não deixa comprar (kit é pronta entrega, não sob encomenda);
