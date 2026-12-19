@@ -3577,7 +3577,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           sec.linhas.push({ id: `${v.prod.id}-${tid}`, cod: v.prod.id, id_tamanho: tid, sul: v.linha ? v.linha.sul : 0, norte: v.linha ? v.linha.norte : 0 });
           // estoque da variação contado UMA vez: capa e almofada são a mesma peça (clone),
           // então o saldo da seção é o do par, não a soma das duas opções.
-          sec.est = v.temCor ? Object.values(v.estCor).reduce((s, n) => s + (Number(n) || 0), 0) : Math.max(sec.est, v.vivo);
+          sec.est = Math.max(sec.est, v.temCor ? Object.values(v.estCor).reduce((s, n) => s + (Number(n) || 0), 0) : v.vivo); // maior das opções (com/sem tassel não zeram a seção)
           // estoque por variação E por cor (cada opção tem o código do kit dela). Kit SEM
           // receita no Syntech (ex.: WAVE ainda sem composição) escreve 0 → aparece como
           // "estoque esgotado" e não deixa comprar (kit é pronta entrega, não sob encomenda);
