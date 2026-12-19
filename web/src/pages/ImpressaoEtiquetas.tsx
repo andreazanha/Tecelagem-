@@ -142,9 +142,10 @@ function textoCaixaKit(pecas: { tipo: string; tamanho: string }[], reserva: stri
 function etqPecaHtml(e: Etq, w: number, h: number): string {
   const tipoTam = e.kit ? (e.tamanho || "—") : (descLinhaTermica(e.ref, e.tamanho).texto || "—");
   // Peça de kit com código do produto: o título é só o NOME (o código vai na 2ª linha) e o cliente é a razão social
-  const kitComRef = !!(e.kit && e.ref && e.codigo && !e.caixa);
-  const nome = kitComRef ? e.modelo.replace(new RegExp("^" + String(e.ref).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*·\\s*", "i"), "") : e.kit ? e.modelo : modeloLinha(e.modelo);
-  return etiquetaPecaHtml({ nome, ref: kitComRef ? String(e.ref) : undefined, tipoTam, cor: e.cor || "—", cliente: (kitComRef && e.razao) || e.cliente || "", codigo: e.codigo || "" }, w, h);
+  const avulsaKtEd = !!(!e.kit && e.ref && e.codigo && ["kit", "ed", "pe"].includes(classe(e.ref))); // peça avulsa de estoque (KT/ED/PE): mostra o código do produto
+  const kitComRef = !!(e.kit && e.ref && e.codigo && !e.caixa) || avulsaKtEd;
+  const nome = kitComRef && !avulsaKtEd ? e.modelo.replace(new RegExp("^" + String(e.ref).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*·\\s*", "i"), "") : e.kit ? e.modelo : modeloLinha(e.modelo);
+  return etiquetaPecaHtml({ nome, ref: kitComRef ? (avulsaKtEd && /^(KT|ED)\d/i.test(String(e.ref)) ? String(e.ref).toUpperCase().replace(/A$/, "C") : String(e.ref)) : undefined, tipoTam, cor: e.cor || "—", cliente: (kitComRef && e.razao) || e.cliente || "", codigo: e.codigo || "" }, w, h);
 }
 function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra = true): string {
   const comp = e.composicao ? ` · ${e.composicao}` : "";
