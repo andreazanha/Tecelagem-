@@ -4745,7 +4745,7 @@ function aplicar(texto) {
     //    Logado → aplica (CNPJ vem do servidor); senão → login (limpa um cache velho, se houver).
     fetch("/api/loja/sessao")
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
-      .then(function(res){ if(res.ok && res.j.ok){ esquecerPendente(); aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else { if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } retomarCodigo(); } })
+      .then(function(res){ if(res.ok && res.j.ok){ esquecerPendente(); aplicarSessao(res.j.nome,res.j.regiao,res.j.liberado,res.j.cnpj); if(res.j.trocar_senha) mostrarTrocaObrigatoria(res.j.nome); } else { if(cnpjSalvo()){ sairLoja(); } else { abrirEntrada(); } retomarCodigo(); if(qs && qs.get("cadastro")==="1"){ try{ mostrarCad(""); }catch(e){} } } })   /* ?cadastro=1 = link de cadastro de cliente novo */
       .catch(function(){ if(!cnpjSalvo()) abrirEntrada(); });
   })();
 })();
