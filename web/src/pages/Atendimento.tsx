@@ -1616,7 +1616,10 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   async function enviarAcessoCatalogo() {
     try {
       const r = await api.atendClienteLigado(id);
-      if (!r.ligado || !r.id) { dialog.alerta("Esta conversa ainda não está ligada a um cadastro de cliente."); return; }
+      if (!r.ligado || !r.id) {
+        if (await dialog.confirmar({ titulo: "Este contato ainda não tem cadastro", texto: "Quer colocar na mensagem o link para ele se cadastrar? Você confere o texto e envia.", okLabel: "Colocar o link" })) colocarLinkCadastro();
+        return;
+      }
       const tel = String(d?.telefone || "");
       if (!(await dialog.confirmar({ titulo: "Enviar acesso a " + (r.nome || "este cliente") + "?", texto: "Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço da loja, o login e a senha por WhatsApp para " + telBonito(tel) + ". No primeiro acesso o cliente cria a própria senha.", okLabel: "Gerar e enviar" }))) return;
       const g = await api.acessosLojaGerarSenha("cliente", r.id);
