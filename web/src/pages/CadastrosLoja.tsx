@@ -49,6 +49,20 @@ export function CadastrosLoja() {
         </label>
       </div>
 
+      {/* Link de cadastro: o cliente novo abre, preenche os próprios dados e cai na fila abaixo pra aprovar */}
+      <div className="card pad" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 14 }}>Link para o cliente novo se cadastrar</div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 2, maxWidth: 560 }}>
+            Mande este link. O cliente preenche razão social, CNPJ, endereço e contato, e o cadastro aparece aqui em <b>Aguardando aprovação</b>.
+          </div>
+        </div>
+        <button className="btn btn-primary" onClick={async () => {
+          try { await navigator.clipboard.writeText("https://pedidos.bigtricot.com.br/?cadastro=1"); dialog.alerta("Link copiado. É só colar no WhatsApp."); }
+          catch { dialog.alerta("https://pedidos.bigtricot.com.br/?cadastro=1"); }
+        }}>Copiar link de cadastro</button>
+      </div>
+
       {/* Dar acesso à loja a um cliente que JÁ é nosso (gera um link pra ele criar a senha) */}
       <AcessoExistente prazos={prazos} />
 
