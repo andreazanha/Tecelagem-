@@ -2972,7 +2972,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   produtos: unknown[];
   estoque: { atualizadoMs: number; itens: Record<string, Record<string, Record<string, number>>> };
   kit_pecas: Record<string, { c: string; q: number }[]>;
-  _resumo: { produtos: number; cores: number; tamanhos: number };
+  _resumo: { produtos: number; cores: number; tamanhos: number; erros_kits?: string[] };
 }> {
   const cfg = async (k: string) => ((await env.DB.prepare("SELECT valor FROM config WHERE chave=?").bind(k).first<{ valor: string | null }>().catch(() => null))?.valor || "").trim();
   // As leituras de configuração são independentes: vão ao banco ao mesmo tempo (antes eram uma de cada vez).
@@ -3288,6 +3288,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
   //   3) COMPOSIÇÃO com os tamanhos de verdade ("1× Peseira 70×2,20 + 2× Capas 55×35");
   //   4) estoque AO VIVO = menor( estoque_da_peça ÷ quantidade ).
   // As peças (KT…) ficam fora do catálogo, mas existem em erp_produtos (com estoque).
+  const errosKits: string[] = []; // um kit com problema NÃO pode esconder os outros: o erro fica registrado aqui (_resumo.erros_kits)
   try {
     const { results: rec } = await env.DB.prepare(
       "SELECT kit_ref, componente_ref, quantidade, tamanho FROM erp_kit_receita"
@@ -3366,6 +3367,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       for (const prod of produtos) {
         const itensR = recPorKit.get(prod.id);
         if (!itensR) continue;
+        try {
         prod.cores = coresDoKit(prod.id, prod.cores);
         const pk = parseKit(prod.nome);
         const temEnch = /ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(prod.nome);
@@ -3490,6 +3492,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         const g = porFamilia.get(fam) || { fam, vars: [] };
         g.vars.push({ prod, medida, vivo, pecas, variacao: pk.variacao, temEnch, almofada: pk.almofada, linha: linhaKit, estCor, temCor });
         porFamilia.set(fam, g);
+        } catch (e) { errosKits.push("kit " + prod.id + ": " + String((e as Error)?.message || e).slice(0, 160)); }
       }
 
       // 1b) KITS SEM RECEITA no Syntech (ex.: variantes do WAVE ainda não cadastradas em
@@ -3511,6 +3514,9 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       const idsRemover = new Set<string>();
       const unificados: (typeof produtos[number])[] = [];
       for (const grp of porFamilia.values()) {
+        const removerAntes = new Set(idsRemover);
+        const unificadosAntes = unificados.length;
+        try {
         const vars = grp.vars.slice().sort((a, b) =>
           ((VAR_ORDEM[a.variacao] ?? 9) - (VAR_ORDEM[b.variacao] ?? 9)) || ((a.temEnch ? 1 : 0) - (b.temEnch ? 1 : 0)));
         // Cada kit lê o estoque da SUA peça colorida: o "sem enchimento" (vazio) pela CAPA
@@ -3685,13 +3691,19 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           cores: [...coresMap.values()],
           grupos,
         });
+        } catch (e) {
+          // esta família falhou: volta ao que era (os kits dela ficam como antes) e as outras continuam
+          errosKits.push("família " + grp.fam + ": " + String((e as Error)?.message || e).slice(0, 160));
+          for (const v of grp.vars) if (!removerAntes.has(v.prod.id)) idsRemover.delete(v.prod.id);
+          unificados.length = unificadosAntes;
+        }
       }
       // troca os kits individuais pelos anúncios unificados; remove também as variantes de kit
       // SEM receita (ficam ocultas do catálogo até cadastrarem a composição no Syntech).
       for (let i = produtos.length - 1; i >= 0; i--) if (idsRemover.has(produtos[i].id) || ocultarSemReceita.has(produtos[i].id)) produtos.splice(i, 1);
       for (const u of unificados) produtos.push(u);
     }
-  } catch { /* kits: silencioso — nunca derruba o catálogo */ }
+  } catch (e) { errosKits.push("geral: " + String((e as Error)?.message || e).slice(0, 160)); /* kits: nunca derruba o catálogo */ }
 
   // COR POR LINHA: o anúncio junta as cores de várias referências (peseira, capa, almofada, kits). Cada linha diz
   // quais delas a sua referência NÃO tem, para a loja não oferecer aquele tamanho nessa cor (regra de src/cores-kit).
@@ -3800,7 +3812,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
     banco_tamanhos: [...tamPorMedida.values()],
     produtos,
     estoque: { atualizadoMs: Date.now(), itens },
-    _resumo: { produtos: produtos.length, cores: corPorChave.size, tamanhos: tamPorMedida.size },
+    _resumo: { produtos: produtos.length, cores: corPorChave.size, tamanhos: tamPorMedida.size, ...(errosKits.length ? { erros_kits: errosKits } : {}) },
   };
 }
 
