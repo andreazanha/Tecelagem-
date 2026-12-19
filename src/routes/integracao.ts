@@ -4288,7 +4288,7 @@ export async function dadosExclusivosLoja(envBanco: Env, visao: Visao | Pessoa =
 
 export async function construirLojaHtml(envBanco: Env, repPortal = false, interno = false, viaInterna?: string): Promise<string> {
   const env = comLeituraUnica(envBanco);
-  let dados: { produtos: unknown[]; kit_pecas?: unknown; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
+  let dados: { produtos: unknown[]; kit_erros?: unknown; kit_pecas?: unknown; banco_cores: unknown; banco_tamanhos: unknown; estoque: unknown; banners?: unknown[]; banner_intervalo?: number; whatsapp?: string; vitrine?: unknown };
   {
     // Área do representante (vendas.): a lista nasce com o público "Representante" (escondidos só dele). Sem a regra nova ligada isso não muda nada.
     // Catálogo Interno da equipe SEM acesso integral: com a regra nova ligada a lista também respeita o que foi escondido do Interno.
@@ -4323,7 +4323,7 @@ export async function construirLojaHtml(envBanco: Env, repPortal = false, intern
       const w = await env.DB.prepare("SELECT valor FROM config WHERE chave IN ('loja_whatsapp','numero_whatsapp') ORDER BY CASE chave WHEN 'loja_whatsapp' THEN 0 ELSE 1 END LIMIT 1").first<{ valor: string | null }>();
       whatsapp = String(w?.valor || "").replace(/\D+/g, "");
     } catch { whatsapp = ""; }
-    dados = { produtos: [...normais, ...limitada], kit_pecas: doc.kit_pecas, banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
+    dados = { produtos: [...normais, ...limitada], kit_erros: (doc._resumo as { erros_kits?: string[] } | undefined)?.erros_kits, kit_pecas: doc.kit_pecas, banco_cores: doc.banco_cores, banco_tamanhos: doc.banco_tamanhos, estoque: doc.estoque, banners, banner_intervalo, whatsapp };
     try { dados.vitrine = await vitrineDaLoja(env, doc as Record<string, unknown>, modeloDoRef, interno ? "interno" : repPortal ? "representante" : "cliente"); } catch { /* sem vitrine a loja usa o padrão */ }
     // 🔒 SEGURANÇA: preço e estoque NÃO vão no HTML público (qualquer visitante via as duas
     // regiões e o saldo no código-fonte). A estrutura (produtos/cores/tamanhos/seções/flags
