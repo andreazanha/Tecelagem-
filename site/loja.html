@@ -1572,6 +1572,7 @@ function aplicar(texto) {
     var ench="", lado="";
     var m=med.match(/\(\s*(com|sem)\s+enchimento\s*\)/i);
     if(m){ lado=m[1].toLowerCase(); ench=lado+" enchimento"; med=med.replace(m[0],""); }
+    med=med.replace(/\s*·\s*(com|sem)\s+tassel/i,"");   // "com/sem tassel" vai na tarja azul da seção, não em cada opção
     med=med.replace(/[+\-\s]+$/,"").trim();
     var esp=esc(med).replace(/(\d)\s*[×xX]\s*(\d)/g,"$1 × $2");
     // ALMOFADA AVULSA (peça única, sem "+", e o texto ainda não traz Capa/Almofada — a EL já traz):
@@ -1949,8 +1950,9 @@ function aplicar(texto) {
         else if(dims.length>=2){
           var base=limpa(dims[0]), capa=limpa(dims[dims.length-1]), manta=/manta/i.test(variacao+" "+txt);
           peso=parseInt(base.split("×")[1],10)||0;
-          chave=(manta?"m":"p")+base+"|"+capa;
-          titulo=manta?("Manta "+base+" com "+capa):((variacao?variacao+" · ":"")+"Peseira "+base+" com "+capa);
+          var tas=(txt.match(/·\s*(com|sem)\s+tassel/i)||[])[1]; tas=tas?(" · "+tas.toLowerCase()+" tassel"):"";
+          chave=(manta?"m":"p")+base+"|"+capa+tas;
+          titulo=(manta?("Manta "+base+" com "+capa):((variacao?variacao+" · ":"")+"Peseira "+base+" com "+capa))+tas;
           ordem=manta?200:(/^50 × 50$/.test(capa)?300:100);
         } else { chave="g"+gi; titulo=g.desc||g.titulo||"Itens"; ordem=gi; }
         var b=idx[chave]; if(!b){ b=idx[chave]={titulo:titulo, ordem:ordem, peso:peso, linhas:[]}; blocos.push(b); }
