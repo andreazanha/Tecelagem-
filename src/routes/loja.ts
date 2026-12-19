@@ -27,6 +27,7 @@ import { gerarCatalogoSite, gerarDocSite, dadosExclusivosLoja, LOJA_BUILD } from
 import { usuarioLogado, lerCookie } from "../sessao";
 import { hashSenha, conferirSenha } from "../senha-hash";
 import { gerarSenhaTemporaria } from "./acessos-loja";
+import { enviarWhatsapp } from "./atendimento";
 import { repResponsavel, repPorLink, repDoClienteParaLink, linkCodigoDoRep, avisarRepPedidoRecebido, expirarConferenciasVencidas, numeroCurto } from "../loja-rep-conferencia";
 import { refsOcultos, refOculta, carregarAgrupa } from "../produto-visibilidade";
 import { liberacoesValidas, liberacoesDe, cobre } from "../catalogo-regras";
@@ -2334,6 +2335,28 @@ loja.post("/rep-liberar-acesso", async (c) => {
   await c.env.DB.prepare("INSERT INTO loja_acesso_log (id, cliente_id, rep_id) VALUES (?,?,?)").bind(uid(), cli.id, rep.id).run().catch(() => {});
   const codLink = await linkCodigoDoRep(c.env, rep.id).catch(() => "");
   return c.json({ ok: true, nome: cli.fantasia || cli.nome || "", cnpj: doc, senha, whatsapp: soDigitos(cli.whatsapp) || soDigitos(cli.telefone), loja: "https://pedidos.bigtricot.com.br/" + (codLink ? "?r=" + encodeURIComponent(codLink) + "&m=pedido" : "") });
+});
+
+// ENVIAR a mensagem do catálogo/acesso pelo WhatsApp DA BIG TRICOT (o mesmo do Atendimento), em vez de abrir o WhatsApp do
+// computador de quem está usando. O número vem do CADASTRO do cliente (nunca do navegador) e só para cliente da carteira do rep.
+loja.post("/rep-enviar-whats", async (c) => {
+  const rep = await repLogado(c);
+  if (!rep) return c.json({ erro: "rep_invalido" }, 403);
+  const b = await c.req.json<{ cliente_id?: string; texto?: string }>().catch(() => ({} as { cliente_id?: string; texto?: string }));
+  const texto = String(b.texto || "").trim();
+  if (!texto || texto.length > 2000) return c.json({ erro: "texto_invalido", msg: "A mensagem está vazia ou grande demais." }, 400);
+  const cli = b.cliente_id ? await c.env.DB.prepare(
+    "SELECT id, COALESCE(whatsapp,'') AS whatsapp, COALESCE(telefone,'') AS telefone, COALESCE(bloqueado,0) AS bloqueado, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(representante,'') AS representante FROM clientes WHERE id=? LIMIT 1"
+  ).bind(String(b.cliente_id)).first<{ id: string; whatsapp: string; telefone: string; bloqueado: number; rep_codigo: string; representante: string }>() : null;
+  if (!cli) return c.json({ erro: "nao_encontrado", msg: "Cliente não encontrado." }, 404);
+  if (!(await repVeCliente(c.env, rep.id, cli.rep_codigo, cli.representante))) return c.json({ erro: "cliente_fora_carteira", msg: "Esse cliente não está na sua carteira." }, 403);
+  if (Number(cli.bloqueado) === 1) return c.json({ erro: "cliente_bloqueado", msg: "Esse cliente está bloqueado. Fale com a Big Tricot." }, 403);
+  let num = soDigitos(cli.whatsapp) || soDigitos(cli.telefone);
+  if (num.length === 10 || num.length === 11) num = "55" + num;
+  if (num.length < 12 || num.length > 13) return c.json({ erro: "sem_whatsapp", msg: "Esse cliente está sem WhatsApp válido no cadastro." }, 400);
+  const r = await enviarWhatsapp(c.env, num, { tipo: "texto", texto }).catch(() => ({ enviado: false, motivo: "erro" }));
+  if (!r.enviado) return c.json({ erro: "nao_enviou", msg: "Não consegui enviar pelo WhatsApp da Big Tricot agora. Tente de novo em instantes ou copie a mensagem." }, 502);
+  return c.json({ ok: true });
 });
 
 // FICHA CADASTRAL do cliente da carteira do rep — SÓ LEITURA (não altera nada, não toca no Syntech). Cada rep vê só a própria carteira.
