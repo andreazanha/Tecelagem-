@@ -1597,17 +1597,29 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     api.atendHistoricoCompras(id).then(setHist).catch((e) => setHistErro((e as Error).message || "Não consegui carregar."));
   }
   // Cabeçalho da conversa: abre o cadastro do cliente e envia o acesso da loja (login + senha provisória) por WhatsApp.
+  // Coloca no campo de mensagem o texto com o link de cadastro de cliente novo (você edita e envia).
+  function colocarLinkCadastro() {
+    const msg = "Para se cadastrar na Big Tricot, é só preencher seus dados neste link:\nhttps://pedidos.bigtricot.com.br/?cadastro=1";
+    setTexto((t) => t.trim() ? (t.replace(/\s+$/, "") + "\n\n" + msg) : msg);
+    setTimeout(() => { const t = inputRef.current; if (t) { t.focus(); ajustarAltura(); } }, 0);
+  }
   async function abrirCadastroCliente() {
     try {
       const r = await api.atendClienteLigado(id);
-      if (!r.ligado || !r.id) { dialog.alerta("Esta conversa ainda não está ligada a um cadastro de cliente."); return; }
+      if (!r.ligado || !r.id) {
+        if (await dialog.confirmar({ titulo: "Este contato ainda não tem cadastro", texto: "Quer colocar na mensagem o link para ele se cadastrar? Você confere o texto e envia.", okLabel: "Colocar o link" })) colocarLinkCadastro();
+        return;
+      }
       window.open("/clientes/" + encodeURIComponent(r.id), "_blank", "noopener");
     } catch (e) { dialog.erro("Cadastro", (e as Error).message || "Não consegui abrir."); }
   }
   async function enviarAcessoCatalogo() {
     try {
       const r = await api.atendClienteLigado(id);
-      if (!r.ligado || !r.id) { dialog.alerta("Esta conversa ainda não está ligada a um cadastro de cliente."); return; }
+      if (!r.ligado || !r.id) {
+        if (await dialog.confirmar({ titulo: "Este contato ainda não tem cadastro", texto: "Quer colocar na mensagem o link para ele se cadastrar? Você confere o texto e envia.", okLabel: "Colocar o link" })) colocarLinkCadastro();
+        return;
+      }
       const tel = String(d?.telefone || "");
       if (!(await dialog.confirmar({ titulo: "Enviar acesso a " + (r.nome || "este cliente") + "?", texto: "Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço da loja, o login e a senha por WhatsApp para " + telBonito(tel) + ". No primeiro acesso o cliente cria a própria senha.", okLabel: "Gerar e enviar" }))) return;
       const g = await api.acessosLojaGerarSenha("cliente", r.id);
@@ -2562,6 +2574,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
                     <div style={{ position: "absolute", bottom: "100%", left: 0, marginBottom: 8, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, boxShadow: "0 12px 32px #0003", zIndex: 20, minWidth: 218, overflow: "hidden", paddingBlock: 4 }}>
                       <button className="at-anexo-opt" disabled={busy} onClick={() => { setAnexoMenu(false); arqRef.current?.click(); }}>🖼️ Foto ou documento</button>
                       <button className="at-anexo-opt" disabled={busy} onClick={() => { setAnexoMenu(false); enviarCatalogo(); }} title="Coloca o texto do catálogo (link + senha) no campo de mensagem pra você editar e enviar">📖 Catálogo (editar e enviar)</button>
+                      <button className="at-anexo-opt" disabled={busy} onClick={() => { setAnexoMenu(false); colocarLinkCadastro(); }} title="Coloca o link de cadastro de cliente novo no campo de mensagem pra você editar e enviar">📝 Link de cadastro (editar e enviar)</button>
                       <button className="at-anexo-opt" disabled={busy} onClick={() => { setAnexoMenu(false); setArqRapidoOpen(true); }}>📚 Arquivos rápidos</button>
                       <button className="at-anexo-opt" onClick={() => { setAnexoMenu(false); setMostrarResp(true); }}>📋 Respostas prontas</button>
                       <button className="at-anexo-opt" onClick={abrirReservar}>🛒 Reservar peça (pro cliente)</button>
