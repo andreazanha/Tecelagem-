@@ -191,6 +191,11 @@ clientes.get("/pendentes-loja", async (c) => {
   ).all();
   return c.json(results);
 });
+clientes.get("/pendentes-loja-contagem", async (c) => {
+  const g = await exigirFuncao(c, "clientes.aprovar"); if ("erro" in g) return g.erro;
+  const r = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM clientes WHERE COALESCE(loja_status,'')='pendente' AND COALESCE(origem,'') IN ('loja','rep')").first<{ n: number }>();
+  return c.json({ n: Number(r?.n || 0) });
+});
 clientes.get("/prazos-erp", async (c) => {
   const { results } = await c.env.DB.prepare(
     "SELECT codigo, descricao, juros FROM erp_prazos ORDER BY CAST(codigo AS INTEGER), codigo"

@@ -1,4 +1,5 @@
 import { kitPecasDosItens } from "../kit-pecas-pedido";
+import { enviarPush } from "../push-send";
 // LOJA B2B — captura do pedido do cliente (Fase 4).
 // A loja (/api/integracao/loja) monta o carrinho e, no "Finalizar pedido", chama
 // POST /api/loja/pedido com o CNPJ + itens. Aqui a gente:
@@ -1806,6 +1807,9 @@ loja.post("/cadastro", async (c) => {
   const senha = String(b.senha || "");
   if (cnpjDig.length < 11) return c.json({ erro: "cnpj_invalido", msg: "Informe um CNPJ (ou CPF) válido." }, 400);
   if (!nome || !cidade || !uf) return c.json({ erro: "faltam_dados", msg: "Preencha ao menos a razão social, cidade e UF." }, 400);
+  // Todos os dados do cadastro são obrigatórios (a Big não precisa ficar perguntando depois).
+  if (!s("fantasia") || !s("inscricao") || !s("endereco") || !s("numero") || !s("bairro") || soDigitos(b.cep).length < 8 || !s("email").includes("@") || (soDigitos(b.whatsapp) || soDigitos(b.telefone)).length < 10)
+    return c.json({ erro: "faltam_dados", msg: "Preencha todos os campos do cadastro (CNPJ, CEP e WhatsApp com os números completos)." }, 400);
   if (senha.length < 8) return c.json({ erro: "senha_curta", msg: "Crie uma senha com pelo menos 8 caracteres." }, 400);
 
   const ex = await c.env.DB.prepare(
@@ -1854,6 +1858,8 @@ loja.post("/cadastro", async (c) => {
       }
     }
   }
+  // Avisa a equipe (aparelhos com notificação ligada) que tem cadastro novo esperando aprovação.
+  try { c.executionCtx.waitUntil(enviarPush(c.env, { titulo: "Cadastro novo na loja", corpo: nome + " — " + cidade + "/" + uf + ". Aguardando sua aprovação.", url: "/cadastros-loja", tag: "cadastro-loja" })); } catch { /* sem aviso, o cadastro segue */ }
   return c.json({ ok: true, pendente: true, criado: true, msg: "Recebemos seu cadastro! 🎉 Você já pode ver o catálogo; os preços e pedidos liberam assim que a Big Tricot aprovar seu acesso." }, 201);
 });
 
