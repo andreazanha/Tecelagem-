@@ -3298,10 +3298,16 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       type CompFull = { nome: string; estoque: number; cores: { nome?: string; hex?: string }[]; tamanhos: TamIn[]; pa: number; pv: number };
       const compInfo = new Map<string, CompFull>();
       if (compRefs.length) {
-        const ph = compRefs.map(() => "?").join(",");
-        const { results: cps } = await env.DB.prepare(
-          `SELECT ref, nome, estoque_geral, cores, tamanhos, preco_atacado, preco_varejo FROM erp_produtos WHERE ref IN (${ph})`
-        ).bind(...compRefs).all<{ ref: string; nome: string | null; estoque_geral: number | null; cores: string | null; tamanhos: string | null; preco_atacado: number | null; preco_varejo: number | null }>();
+        // D1 aceita no máximo ~100 variáveis por consulta: lê as peças em lotes de 80.
+        const cps: { ref: string; nome: string | null; estoque_geral: number | null; cores: string | null; tamanhos: string | null; preco_atacado: number | null; preco_varejo: number | null }[] = [];
+        for (let i = 0; i < compRefs.length; i += 80) {
+          const lote = compRefs.slice(i, i + 80);
+          const ph = lote.map(() => "?").join(",");
+          const { results: parte } = await env.DB.prepare(
+            `SELECT ref, nome, estoque_geral, cores, tamanhos, preco_atacado, preco_varejo FROM erp_produtos WHERE ref IN (${ph})`
+          ).bind(...lote).all<{ ref: string; nome: string | null; estoque_geral: number | null; cores: string | null; tamanhos: string | null; preco_atacado: number | null; preco_varejo: number | null }>();
+          cps.push(...parte);
+        }
         for (const cp of cps) {
           let cc: { nome?: string; hex?: string }[] = [], tt: TamIn[] = [];
           try { const a = JSON.parse(cp.cores || "[]"); if (Array.isArray(a)) cc = a; } catch { /* ignora */ }
