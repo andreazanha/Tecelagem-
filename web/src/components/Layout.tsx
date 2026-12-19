@@ -399,6 +399,12 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
   const [aberto, setAberto] = useState<string | null>(null);
   const [subs, setSubs] = useState<Set<string>>(() => new Set()); // submenus abertos (por clique, não hover)
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Cadastros novos da loja esperando aprovação (contador vermelho no menu; só quem pode aprovar recebe número).
+  const [nCadLoja, setNCadLoja] = useState(0);
+  useEffect(() => {
+    const ler = () => { api.cadastrosLojaContagem().then((r) => setNCadLoja(Number(r?.n) || 0)).catch(() => {}); };
+    ler(); const t = setInterval(ler, 60000); return () => clearInterval(t);
+  }, []);
   const fecharTudo = () => { setAberto(null); setSubs(new Set()); };
   // Insumos (categorias de material) cadastrados → viram sub-itens do menu Materiais.
   const [insumos, setInsumos] = useState<MaterialCategoriaDef[]>([]);
@@ -475,6 +481,7 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
         <span className="tn-dd-ic"><Icon emoji={it.icon} /></span>
         <span className="tn-dd-lbl">{it.label}</span>
         {it.soon && <span className="tn-soon">em breve</span>}
+        {it.to === "/cadastros-loja" && nCadLoja > 0 && <span className="tn-badge" title="Cadastros esperando aprovação">{nCadLoja}</span>}
       </>
     );
     // Item com submenu: abre/fecha o 2º (ou 3º…) nível por CLIQUE (nunca por hover).
@@ -557,6 +564,7 @@ function TopNav({ u, onCtx }: { u: NonNullable<ReturnType<typeof getUser>>; onCt
             >
               <span className="tn-ic"><Icon emoji={g.icon} /></span>
               {g.label && <span className="tn-lbl">{g.label}</span>}
+              {g.id === "comercial" && nCadLoja > 0 && <span className="tn-badge" title="Cadastros da loja esperando aprovação">{nCadLoja}</span>}
               <span className="tn-car">▾</span>
             </button>
             {aberto === g.id && (

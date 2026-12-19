@@ -1824,6 +1824,7 @@ export const api = {
   lojaAprovarManual: (id: string) => jsonPost(`/api/integracao/loja-pedidos/${encodeURIComponent(id)}/aprovar-manual`, {}).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   lojaLimparTodos: () => jsonPost("/api/integracao/loja-pedidos/limpar-todos", {}).then((r) => j<{ ok: boolean }>(r)),
   // Fase S — fila de aprovação de cadastros de clientes vindos da loja.
+  cadastrosLojaContagem: () => fetch("/api/clientes/pendentes-loja-contagem").then((r) => (r.ok ? r.json() : { n: 0 })) as Promise<{ n: number }>,
   cadastrosLoja: () => fetch("/api/clientes/pendentes-loja").then((r) => j<CadastroLoja[]>(r)),
   cadastroPrazos: () => fetch("/api/clientes/prazos-erp").then((r) => j<{ codigo: string; descricao: string }[]>(r)),
   cadastroAprovar: (id: string, regiao: string, cod_prazo: string) => jsonPost(`/api/clientes/${encodeURIComponent(id)}/aprovar-loja`, { regiao, cod_prazo }).then((r) => j<{ ok: boolean; criar_no_erp: boolean }>(r)),

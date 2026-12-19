@@ -1080,6 +1080,7 @@ body.dark .fila-espera { color: #5b6478; }
 .tn-dd-ic svg { width: 18px; height: 18px; }
 .topnav-dd-i.disabled .tn-dd-ic { color: #cbd5e1; }
 .tn-dd-lbl { flex: 1; min-width: 0; }
+.tn-badge { margin-left: 6px; min-width: 18px; padding: 1px 6px; border-radius: 9px; background: var(--ds-red); color: #fff; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; }
 .tn-soon { font-size: 10px; font-weight: 800; color: #94a3b8; background: #eef1f6; padding: 2px 7px; border-radius: 6px; }
 .tvmenu { position: relative; display: inline-flex; }
 

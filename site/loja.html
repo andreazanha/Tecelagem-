@@ -1406,15 +1406,15 @@ html:has(#repArea.ct-on:not([style*="display: none"])), html:has(#repArea.ct-on:
         <div id="cadMsg" style="font-size:13px;min-height:1px;margin-bottom:8px;line-height:1.35"></div>
         <div style="display:grid;gap:8px;max-height:46vh;overflow:auto;padding:2px">
           <input id="cNome" class="cad-inp" placeholder="Razão social *" autocomplete="organization">
-          <input id="cFant" class="cad-inp" placeholder="Nome fantasia">
+          <input id="cFant" class="cad-inp" placeholder="Nome fantasia *">
           <input id="cCnpj" class="cad-inp" inputmode="numeric" placeholder="CNPJ *">
-          <input id="cIe" class="cad-inp" placeholder="Inscrição estadual (se tiver)">
-          <input id="cEnd" class="cad-inp" placeholder="Endereço (rua)">
-          <div style="display:flex;gap:8px"><input id="cNum" class="cad-inp" inputmode="numeric" placeholder="Nº" style="flex:0 0 84px"><input id="cBai" class="cad-inp" placeholder="Bairro" style="flex:1"></div>
-          <div style="display:flex;gap:8px"><input id="cCep" class="cad-inp" inputmode="numeric" placeholder="CEP" style="flex:1"><select id="cUf" class="cad-inp" style="flex:0 0 86px"><option value="">UF *</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></div>
+          <input id="cIe" class="cad-inp" placeholder="Inscrição estadual * (isento: escreva ISENTO)">
+          <input id="cEnd" class="cad-inp" placeholder="Endereço (rua) *">
+          <div style="display:flex;gap:8px"><input id="cNum" class="cad-inp" inputmode="numeric" placeholder="Nº *" style="flex:0 0 84px"><input id="cBai" class="cad-inp" placeholder="Bairro *" style="flex:1"></div>
+          <div style="display:flex;gap:8px"><input id="cCep" class="cad-inp" inputmode="numeric" placeholder="CEP *" style="flex:1"><select id="cUf" class="cad-inp" style="flex:0 0 86px"><option value="">UF *</option><option>AC</option><option>AL</option><option>AP</option><option>AM</option><option>BA</option><option>CE</option><option>DF</option><option>ES</option><option>GO</option><option>MA</option><option>MT</option><option>MS</option><option>MG</option><option>PA</option><option>PB</option><option>PR</option><option>PE</option><option>PI</option><option>RJ</option><option>RN</option><option>RS</option><option>RO</option><option>RR</option><option>SC</option><option>SP</option><option>SE</option><option>TO</option></select></div>
           <input id="cCid" class="cad-inp" placeholder="Cidade *">
-          <input id="cEmail" class="cad-inp" type="email" placeholder="E-mail">
-          <input id="cTel" class="cad-inp" inputmode="numeric" placeholder="WhatsApp / telefone">
+          <input id="cEmail" class="cad-inp" type="email" placeholder="E-mail *">
+          <input id="cTel" class="cad-inp" inputmode="numeric" placeholder="WhatsApp / telefone *">
           <input id="cSenha" class="cad-inp" type="password" autocomplete="new-password" placeholder="Crie uma senha * (mín. 4)">
           <input id="cSenha2" class="cad-inp" type="password" autocomplete="new-password" placeholder="Repita a senha *">
         </div>
@@ -4628,7 +4628,8 @@ function aplicar(texto) {
     var msg=document.getElementById("cadMsg"), btn=document.getElementById("cadBtn");
     var senha=g("cSenha"), senha2=g("cSenha2");
     var body={ nome:g("cNome"), fantasia:g("cFant"), cnpj:g("cCnpj"), inscricao:g("cIe"), endereco:g("cEnd"), numero:g("cNum"), bairro:g("cBai"), cep:g("cCep"), uf:g("cUf"), cidade:g("cCid"), email:g("cEmail"), whatsapp:g("cTel"), telefone:g("cTel"), senha:senha };
-    if(!body.nome || !body.cidade || !body.uf || body.cnpj.replace(/\D/g,"").length<11){ msg.style.color="#b91c1c"; msg.textContent="Preencha pelo menos Razão social, CNPJ, Cidade e UF."; return; }
+    if(!body.nome || !body.fantasia || !body.inscricao || !body.endereco || !body.numero || !body.bairro || !body.cidade || !body.uf || !body.email || body.cnpj.replace(/\D/g,"").length<11 || body.cep.replace(/\D/g,"").length<8 || body.whatsapp.replace(/\D/g,"").length<10){ msg.style.color="#b91c1c"; msg.textContent="Preencha todos os campos (CNPJ, CEP e WhatsApp com os números completos)."; return; }
+    if(body.email.indexOf("@")<1){ msg.style.color="#b91c1c"; msg.textContent="Confira o e-mail."; return; }
     if(senha.length<8){ msg.style.color="#b91c1c"; msg.textContent="Crie uma senha com pelo menos 8 caracteres."; return; }
     if(senha!==senha2){ msg.style.color="#b91c1c"; msg.textContent="As senhas não são iguais."; return; }
     msg.textContent=""; btn.disabled=true; btn.textContent="Enviando…";
