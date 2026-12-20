@@ -296,6 +296,7 @@ const GRUPOS: MenuGrupo[] = [
       { to: "/pcp", icon: "📦", label: "Aprovação Tecelagem", page: "pedidos" },
       { to: "/romaneios", icon: "📋", label: "Romaneios", page: "romaneios" },
       { to: "/impressao-etiquetas", icon: "🏷️", label: "Impressão de etiquetas", page: "expedicao", orFuncMarcada: ["pedido.etiquetas", "expedicao.etiquetas"] },
+      { to: "/etiquetas-cliente", icon: "🏷️", label: "Etiquetas por cliente", page: "expedicao", orFuncMarcada: ["pedido.etiquetas", "expedicao.etiquetas"] },
       { to: "/ordens-compra", icon: "📝", label: "Ordens de compra", func: "compras.ordem" },
       // CADASTROS que continuam no PCP: materiais e fornecedores.
       {

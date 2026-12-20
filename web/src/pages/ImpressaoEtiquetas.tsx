@@ -294,6 +294,10 @@ export function ImpressaoEtiquetas() {
   }, [prevMax, etapa]);
 
   const dpiLogo = dpiImp ?? (modelos.find((x) => x.id === modeloId) || modelos[0])?.doc.dpi ?? 300; // só afeta a nitidez do logo, nunca o tamanho em mm
+  // Escolhas da tela "Etiquetas por cliente": (cliente|produto) → modelo e/ou composição própria do cliente.
+  const [escCli, setEscCli] = useState<Record<string, { modelo_id: string | null; composicao: string | null }>>({});
+  useEffect(() => { api.etqClienteProdutosTodas().then((l) => { const m: Record<string, { modelo_id: string | null; composicao: string | null }> = {}; for (const r of l) m[soDig(r.cliente_doc) + "|" + String(r.ref || "").trim().toLowerCase()] = { modelo_id: r.modelo_id, composicao: r.composicao }; setEscCli(m); }).catch(() => { /* sem escolhas: segue o automático */ }); }, []);
+  const escDe = (e: { doc?: string | null; ref?: string | null }) => escCli[soDig(e.doc) + "|" + String(e.ref || "").trim().toLowerCase()];
   const carregarMarcas = async () => { try { setMarcas(await api.marcasEtiqueta()); } catch { /* ok */ } };
   const carregarModelos = async () => {
     let l: ModeloSalvo[] = await api.modelosEtiqueta().catch(() => []);
@@ -621,9 +625,11 @@ export function ImpressaoEtiquetas() {
   const normT = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   type Esc = { m: ModeloSalvo | null; erro?: string; amb?: string[] };
   // Nunca usa o modelo de um cliente no pedido de outro. Sem vínculo, usa o padrão. Mais de um candidato empatado = ambiguidade (avisa).
-  const modeloPara = (e: { doc?: string | null; modelo: string; tamanho?: string | null }): Esc => {
+  const modeloPara = (e: { doc?: string | null; modelo: string; tamanho?: string | null; ref?: string | null }): Esc => {
     const d = soDig(e.doc);
     if (!modeloAuto) { const m = modeloAtivo; if (!m) return { m: null, erro: "Nenhum modelo de etiqueta." }; if (m.cliente_doc && soDig(m.cliente_doc) !== d) return { m: null, erro: "O modelo " + m.nome + " é de outro cliente." }; return { m }; }
+    const esc = escDe(e); // escolha feita em "Etiquetas por cliente" para este produto deste cliente
+    if (esc?.modelo_id) { const mm = modelos.find((x) => x.id === esc.modelo_id); if (mm && (!mm.cliente_doc || soDig(mm.cliente_doc) === d)) return { m: mm }; }
     const prod = normT(e.modelo + " " + (e.tamanho || ""));
     const pontos = modelos.filter((m) => !m.cliente_doc || soDig(m.cliente_doc) === d).map((m) => {
       const toks = normT(m.categoria || "").split(/\s+/).map((t) => t.replace(/s$/, "")).filter((t) => t.length > 3);
@@ -637,7 +643,7 @@ export function ImpressaoEtiquetas() {
   };
   const logoDe = (marca: string, e?: { doc?: string | null }) => { const m = marca && marca !== "auto" ? marcas.find((x) => x.id === marca) : e ? marcaDe(e) : marcas.find((x) => x.id === marcaSel); return (m && logos[m.id]) || null; };
   const ctxDe = (doc: EtqDoc, e: { doc?: string | null }) => { const m = marcaDe(e); const fm = (m && !m.padrao && (m.fornecedor_razao || m.fornecedor_cnpj)) ? { razao: m.fornecedor_razao || "", cnpj: m.fornecedor_cnpj || "" } : doc.fornecedor; return { marcaNome: m?.nome || "Big Tricot", logoDe: (marca: string) => logoDe(marca, e), fornecedor: fm }; };
-  const dadosDe = (e: Etq): DadosDoc & { doc?: string | null } => ({ composicao: e.composicao, modelo: e.modelo, tamanho: e.tamanho, ref: e.ref, cor: e.cor, lote: loteFio || null, doc: e.doc });
+  const dadosDe = (e: Etq): DadosDoc & { doc?: string | null } => ({ composicao: escDe(e)?.composicao || e.composicao, modelo: e.modelo, tamanho: e.tamanho, ref: e.ref, cor: e.cor, lote: loteFio || null, doc: e.doc });
   const htmlDoc = (doc: EtqDoc, e: DadosDoc & { doc?: string | null }) => renderDoc(doc, e, ctxDe(doc, e));
   // ETIQUETAS SALVAS (modelos e marcas cadastrados), à vista de todos que imprimem. A de um cliente só sai no pedido dele.
   type Opcao = { chave: string; nome: string; info: string; html?: string; logo?: string; on: boolean; bloqueada: boolean; cliente: string; escolher: () => void };
