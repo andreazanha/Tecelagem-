@@ -57,13 +57,13 @@ export function EtiquetasCliente() {
     <div className="ds-sec-box" style={{ margin: 18 }}>
       <div className="ds-sec-h"><span className="ds-name">Etiquetas por cliente</span><span className="ds-sep" /><span className="ds-fin">escolha, para cada produto do cliente, qual etiqueta de composição sai</span></div>
       <div style={{ padding: "12px 16px", background: "var(--ds-surface)" }}>
-        <div className="ds-field" style={{ maxWidth: 520, position: "relative" }}>
+        <div className="ds-field" style={{ maxWidth: 520 }}>
           <label>Cliente</label>
           {cli
             ? <div style={{ display: "flex", gap: 10, alignItems: "center" }}><b>{cli.nome}</b><span className="ds-muted">CNPJ {fmtDoc(cli.doc)}</span><button className="ds-btn ds-sec ds-sm" onClick={() => { setCli(null); setLinhas([]); setLogo(null); }}>Trocar cliente</button></div>
             : <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou CNPJ do cliente" />}
           {!cli && achados.length > 0 && (
-            <div style={{ position: "absolute", top: 60, left: 0, right: 0, zIndex: 5, background: "var(--ds-surface)", border: "1px solid var(--ds-line)", borderRadius: 7, maxHeight: 260, overflow: "auto" }}>
+            <div style={{ marginTop: 6, background: "var(--ds-surface)", border: "1px solid var(--ds-line)", borderRadius: 7, maxHeight: 260, overflow: "auto" }}>
               {achados.map((c) => <div key={c.id} onClick={() => abrirCliente(c)} style={{ padding: "8px 12px", cursor: "pointer", borderBottom: "1px solid var(--ds-line)" }}><b>{c.nome}</b> <span className="ds-muted">{fmtDoc(c.doc)}</span></div>)}
             </div>
           )}
