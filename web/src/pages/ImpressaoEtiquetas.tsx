@@ -881,6 +881,7 @@ export function ImpressaoEtiquetas() {
                     <button className="ds-btn ds-sm ds-sec" aria-expanded={listaAberta} onClick={() => { if (listaAberta) setBuscaPed(""); setListaAberta((v) => !v); }}>{listaAberta ? "Ocultar lista" : "Mostrar lista"}</button>
                     {(listaAberta || procurando) && <label className="et-ck"><input type="checkbox" checked={todosMarcados} disabled={!achados.length} onChange={marcarAchados} /> Selecionar todos{procurando ? " da busca" : ""}</label>}
                     <span className="sp" />
+                    {admin && <button type="button" className="ds-btn ds-sm ds-out" title="Criar ou editar a etiqueta de composição e cadastrar logotipos de clientes, sem precisar escolher um pedido." onClick={() => setEditorAberto(true)}><Ic d={ICON.file} s={14} />Configurar etiquetas</button>}
                     <label className="ds-btn ds-sm ds-out et-pdfbtn" title="Para testar sem pedido salvo: abra um PDF de pedido do sistema.">
                       <Ic d={ICON.file} s={14} />{importando ? "Lendo…" : "Abrir PDF de pedido"}
                       <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }} disabled={importando}
