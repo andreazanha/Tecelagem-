@@ -860,12 +860,26 @@ const ATALHO_CURTO: Record<string, string> = {
 };
 const rotuloCurto = (s: string) => { const t = (s || "").trim(); const m = ATALHO_CURTO[t]; if (m) return m; if (t.length <= 11) return t; const p = t.split(/\s+/); return (p[0].length >= 4 ? p[0] : p.slice(0, 2).join(" ")).slice(0, 12); };
 
+// IR E VOLTAR do CRM: o sistema lembra a última tela de fora do CRM e a última tela do CRM. Clicar no atalho do CRM
+// leva à última tela do CRM; clicar de novo (já dentro do CRM) volta EXATAMENTE para a tela em que a pessoa estava.
+const ROTAS_CRM = ["/atendimento", "/navegador-crm", "/painel-atendimento", "/treinar-bia"];
+const ehRotaCrm = (p: string) => ROTAS_CRM.some((r) => p === r || p.startsWith(r + "/"));
+const guardaUlt = (k: string, v: string) => { try { sessionStorage.setItem(k, v); } catch { /* ok */ } };
+const lerUlt = (k: string) => { try { return sessionStorage.getItem(k) || ""; } catch { return ""; } };
 // Um atalho (na barra ou no menu de excedentes).
 function AtalhoChip({ a, ativo, naLista, onCtx }: { a: AtalhoDef; ativo: boolean; naLista?: boolean; onCtx?: (e: React.MouseEvent, a: AtalhoDef) => void }) {
   const ctx = onCtx ? (e: React.MouseEvent) => { e.preventDefault(); onCtx(e, a); } : undefined;
+  const locChip = useLocation();
+  const navChip = useNavigate();
   const inner = <><span className="sc-ic"><Icon emoji={a.icon} /></span><span className="sc-lb">{naLista ? a.label : rotuloCurto(a.label)}</span></>;
   const cls = naLista ? "hdr-dd-i" : ("sc" + (ativo ? " on" : ""));
   if (a.ext) return <a className={cls} href={a.to} target="_blank" rel="noopener noreferrer" title={a.label} onContextMenu={ctx} onClick={(e) => { e.preventDefault(); window.open(a.to, "_blank", "noopener,noreferrer"); }}>{inner}</a>;
+  if (ehRotaCrm(a.to)) {
+    const dentro = ehRotaCrm(locChip.pathname);
+    const alvo = dentro ? (lerUlt("bt_ult_fora") || "/") : (lerUlt("bt_ult_crm") || a.to);
+    return <a className={cls} href={alvo} title={dentro ? a.label + " — clique de novo para voltar à tela em que você estava" : a.label + " — abre na última tela do CRM; clique de novo para voltar"} onContextMenu={ctx}
+      onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); navChip(alvo); }}>{inner}</a>;
+  }
   return <NavLink className={cls} to={a.to} title={a.label} onContextMenu={ctx}>{inner}</NavLink>;
 }
 
@@ -1013,6 +1027,13 @@ export function Layout() {
   const versaoAcesso = useAcessoAtual(); // redesenha quando o administrador muda o acesso desta pessoa
   const u = getUser();
   const nav = useNavigate();
+  const locUlt = useLocation();
+  // lembra a última tela DE FORA do CRM e a última tela DO CRM (para o atalho do CRM ir e voltar rápido)
+  useEffect(() => {
+    const atual = locUlt.pathname + locUlt.search;
+    if (ehRotaCrm(locUlt.pathname)) guardaUlt("bt_ult_crm", atual);
+    else if (locUlt.pathname !== "/login") guardaUlt("bt_ult_fora", atual);
+  }, [locUlt.pathname, locUlt.search]);
   // Menu SEMPRE no topo em todas as telas (barra lateral do CRM desativada a pedido).
   const ehCRM = false;
   const [sideOpen, setSideOpen] = useState(false); // barra lateral: aberta como gaveta no celular
