@@ -258,7 +258,7 @@ export function ImpressaoEtiquetas() {
   const [lotesFio, setLotesFio] = useState<FioLote[]>([]);
   useEffect(() => { api.fioLotes().then((r) => setLotesFio((r.lotes || []).filter((l) => l.situacao === "ativo"))).catch(() => setLotesFio([])); }, []);
   const [modelos, setModelos] = useState<ModeloSalvo[]>([]);       // modelos da etiqueta de composição (banco)
-  const [modeloId, setModeloId] = useState("");
+  const [modeloId, setModeloId] = useState(() => (getUser()?.admin ? new URLSearchParams(window.location.search).get("modelo") || "" : "")); // vindo de "Etiquetas por cliente"
   const [editorAberto, setEditorAberto] = useState(() => new URLSearchParams(window.location.search).get("editor") === "1" && !!getUser()?.admin); // vindo de "Etiquetas por cliente"
   const [marcas, setMarcas] = useState<MarcaEtq[]>([]);
   const [marcaSel, setMarcaSel] = useState("bigtricot");

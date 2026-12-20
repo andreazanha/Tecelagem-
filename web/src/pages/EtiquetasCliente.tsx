@@ -57,9 +57,10 @@ export function EtiquetasCliente() {
   }, [marcas]);
   // Prévia: o modelo escolhido; sem escolha, o do cliente (se tiver) ou o padrão — com os dados reais do produto.
   const [ampliada, setAmpliada] = useState<Linha | null>(null);
+  const modeloDe = (l: Linha) => modelos.find((x) => x.id === l.modelo_id) || modelos.find((x) => soDig(x.cliente_doc) === cli?.doc) || modelos.find((x) => x.padrao) || modelos[0];
   const previa = (l: Linha, alt = 150) => {
     const mc = marcas.find((x) => !x.padrao && soDig(x.cliente_doc) === cli?.doc);
-    const m = modelos.find((x) => x.id === l.modelo_id) || modelos.find((x) => soDig(x.cliente_doc) === cli?.doc) || modelos.find((x) => x.padrao) || modelos[0];
+    const m = modeloDe(l);
     if (!m) return "";
     const { pw, ph } = dimsDoc(m.doc);
     const dados = { composicao: l.comp_cli.trim() || l.composicao, modelo: l.nome || l.ref, tamanho: tamanhoDe(l.nome) === "—" ? null : tamanhoDe(l.nome), ref: l.ref, cor: null as string | null, lote: null as string | null };
@@ -121,7 +122,8 @@ export function EtiquetasCliente() {
                     <td>{tamanhoDe(l.nome)}</td>
                     <td><input className="ds-cell" value={l.comp_cli} disabled={!admin} placeholder={l.composicao || "sem composição"} onChange={(e) => mudar(l.ref, "comp_cli", e.target.value)} /></td>
                     <td><select value={l.modelo_id} disabled={!admin} onChange={(e) => mudar(l.ref, "modelo_id", e.target.value)}><option value="">— automática —</option>{modelosDoCliente.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></td>
-                    <td><div title="Clique para ampliar" style={{ minHeight: 40, cursor: "zoom-in", border: "1px solid var(--ds-line)", display: "inline-block", background: "#fff" }} onClick={() => setAmpliada(l)} dangerouslySetInnerHTML={{ __html: previa(l) }} /></td>
+                    <td>{admin && modeloDe(l) && <div style={{ marginTop: 6 }}><button className="ds-btn ds-out ds-sm" title="Abre o editor neste modelo: posição do texto, tamanho, logo. A mudança vale para todos os produtos que usam este modelo." onClick={() => nav("/impressao-etiquetas?editor=1&modelo=" + encodeURIComponent(modeloDe(l)!.id))}>Editar este modelo</button></div>}
+                    <div title="Clique para ampliar" style={{ minHeight: 40, cursor: "zoom-in", border: "1px solid var(--ds-line)", display: "inline-block", background: "#fff" }} onClick={() => setAmpliada(l)} dangerouslySetInnerHTML={{ __html: previa(l) }} /></td>
                     <td><span className={"ds-badge " + (l.modelo_id ? "ds-prod" : "ds-paus")}>{l.modelo_id ? "Definida" : "Automática"}</span></td>
                   </tr>
                 ))}
