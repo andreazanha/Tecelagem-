@@ -15,6 +15,7 @@ import FichaTecnicaLista from "./pages/FichaTecnicaLista";
 import FichaTecnicaEditar from "./pages/FichaTecnicaEditar";
 import FioLotes from "./pages/FioLotes";
 import { ImpressaoEtiquetas } from "./pages/ImpressaoEtiquetas";
+import { EtiquetasCliente } from "./pages/EtiquetasCliente";
 import { Produtos } from "./pages/Produtos";
 import { Comercial } from "./pages/Comercial";
 import { Clientes } from "./pages/Clientes";
@@ -304,6 +305,7 @@ Promise.race([iniciarAcesso(), new Promise((r) => setTimeout(r, 4000))]).finally
           <Route path="/loja-pedidos" element={<Navigate to="/pedidos-erp?t=catalogo" replace />} />
           <Route path="/cadastros-loja" element={<Protegido page={["comercial", "representantes"]}><CadastrosLoja /></Protegido>} />
           <Route path="/expedicao" element={<Protegido page="expedicao"><Expedicao /></Protegido>} />
+          <Route path="/etiquetas-cliente" element={<Protegido page="expedicao" ouFuncaoMarcada={["pedido.etiquetas", "expedicao.etiquetas"]}><EtiquetasCliente /></Protegido>} />
           <Route path="/impressao-etiquetas" element={<Protegido page="expedicao" ouFuncaoMarcada={["pedido.etiquetas", "expedicao.etiquetas"]}><ImpressaoEtiquetas /></Protegido>} />
           <Route path="/fiscal" element={<Protegido page="fiscal"><Fiscal /></Protegido>} />
           <Route path="/transporte" element={<Protegido page="transporte"><Transporte /></Protegido>} />

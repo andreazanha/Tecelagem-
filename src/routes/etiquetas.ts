@@ -355,6 +355,49 @@ etiquetas.get("/kit-receita", async (c) => {
   return c.json(out);
 });
 
+// ── ETIQUETAS POR CLIENTE: qual modelo (e qual composição) sai para cada produto de um cliente. ──
+// Produtos do cliente = o que ele já comprou (pedidos) + o que já tem escolha gravada. Só leitura aqui.
+etiquetas.get("/cliente-produtos", async (c) => {
+  const doc = soDig(c.req.query("doc")); if (doc.length < 11) return c.json({ produtos: [] });
+  const { results: comprados } = await c.env.DB.prepare(
+    `SELECT i.ref AS ref, SUM(i.qtd) AS q FROM pedido_itens i JOIN pedidos p ON p.id=i.pedido_id JOIN clientes cl ON cl.id=p.cliente_id
+      WHERE REPLACE(REPLACE(REPLACE(COALESCE(cl.cnpj,''),'.',''),'/',''),'-','')=? AND COALESCE(i.ref,'')<>'' GROUP BY i.ref ORDER BY q DESC LIMIT 200`
+  ).bind(doc).all<{ ref: string; q: number }>().catch(() => ({ results: [] as { ref: string; q: number }[] }));
+  const { results: salvos } = await c.env.DB.prepare("SELECT ref, modelo_id, composicao FROM etiqueta_cliente_produto WHERE cliente_doc=?").bind(doc).all<{ ref: string; modelo_id: string | null; composicao: string | null }>().catch(() => ({ results: [] as { ref: string; modelo_id: string | null; composicao: string | null }[] }));
+  const refs = [...new Set([...(comprados || []).map((r) => String(r.ref).trim()), ...(salvos || []).map((r) => String(r.ref).trim())])].filter(Boolean);
+  const info = new Map<string, { nome: string | null; composicao: string | null }>();
+  for (let i = 0; i < refs.length; i += 80) {
+    const lote = refs.slice(i, i + 80);
+    const { results } = await c.env.DB.prepare(`SELECT ref, nome, composicao FROM erp_produtos WHERE ref IN (${lote.map(() => "?").join(",")})`).bind(...lote).all<{ ref: string; nome: string | null; composicao: string | null }>();
+    for (const r of results || []) info.set(String(r.ref).trim(), { nome: r.nome, composicao: r.composicao });
+  }
+  const sv = new Map((salvos || []).map((r) => [String(r.ref).trim(), r]));
+  return c.json({ produtos: refs.map((ref) => ({ ref, nome: info.get(ref)?.nome || null, composicao: info.get(ref)?.composicao || null, modelo_id: sv.get(ref)?.modelo_id || null, composicao_cliente: sv.get(ref)?.composicao || null })) });
+});
+// Todas as escolhas (a impressão usa para sugerir o modelo e a composição do cliente).
+etiquetas.get("/cliente-produtos/todas", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT cliente_doc, ref, modelo_id, composicao FROM etiqueta_cliente_produto").all<{ cliente_doc: string; ref: string; modelo_id: string | null; composicao: string | null }>().catch(() => ({ results: [] as { cliente_doc: string; ref: string; modelo_id: string | null; composicao: string | null }[] }));
+  return c.json(results || []);
+});
+// Grava as escolhas de UM cliente (só admin). Linha sem modelo e sem composição própria é apagada.
+etiquetas.put("/cliente-produtos", async (c) => {
+  if (!(await ehAdmin(c))) return c.json({ error: "so_admin", msg: "Só o administrador configura as etiquetas dos clientes." }, 403);
+  const b = (await c.req.json<{ doc?: string; itens?: { ref?: string; modelo_id?: string | null; composicao?: string | null }[] }>().catch(() => ({}))) as { doc?: string; itens?: { ref?: string; modelo_id?: string | null; composicao?: string | null }[] };
+  const doc = soDig(b.doc); if (doc.length < 11) return c.json({ error: "cliente", msg: "Escolha o cliente." }, 400);
+  const u = await usuarioLogado(c.env, c as never);
+  const ids = new Set(((await c.env.DB.prepare("SELECT id FROM etiqueta_modelo").all<{ id: string }>()).results || []).map((r) => r.id));
+  let n = 0;
+  for (const it of (b.itens || []).slice(0, 500)) {
+    const ref = String(it.ref || "").trim().slice(0, 40); if (!ref) continue;
+    const modelo = it.modelo_id && ids.has(String(it.modelo_id)) ? String(it.modelo_id) : null;
+    const comp = String(it.composicao || "").trim().slice(0, 160) || null;
+    if (!modelo && !comp) { await c.env.DB.prepare("DELETE FROM etiqueta_cliente_produto WHERE cliente_doc=? AND ref=?").bind(doc, ref).run(); continue; }
+    await c.env.DB.prepare("INSERT INTO etiqueta_cliente_produto (cliente_doc, ref, modelo_id, composicao, atualizado_por) VALUES (?,?,?,?,?) ON CONFLICT(cliente_doc, ref) DO UPDATE SET modelo_id=excluded.modelo_id, composicao=excluded.composicao, atualizado_em=datetime('now'), atualizado_por=excluded.atualizado_por").bind(doc, ref, modelo, comp, u?.nome || null).run();
+    n++;
+  }
+  return c.json({ ok: true, gravados: n });
+});
+
 // Busca de clientes para vincular logo/modelo (nome ou CNPJ). Só leitura.
 etiquetas.get("/clientes", async (c) => {
   const q = (c.req.query("q") || "").trim().slice(0, 60);
