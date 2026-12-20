@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, type DashboardData } from "../api";
 import { Logo } from "../components/Logo";
 import { Donut, DonutLegend, BarsH, LineArea, Columns, Gauge, type Slice } from "../components/charts";
@@ -97,6 +98,16 @@ function beep() {
 
 // ── Componente principal ─────────────────────────────────────────────────────
 export function Dashboard() {
+  // Na página própria do painel (/dashboard) dá pra SAIR: tecla Esc ou botão ✕. No protetor de tela qualquer toque já volta.
+  const loc = useLocation();
+  const nav = useNavigate();
+  const paginaPainel = loc.pathname.startsWith("/dashboard");
+  useEffect(() => {
+    if (!paginaPainel) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) nav("/"); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [paginaPainel, nav]);
   const [data, setData] = useState<DashboardData | null>(null);
   const [cfg, setCfg] = useState<Cfg>(carregarCfg);
   const [idx, setIdx] = useState(0);
@@ -255,6 +266,7 @@ export function Dashboard() {
         </div>
         <button className="dash-btn" onClick={fullscreen}>⛶</button>
         <button className="dash-btn" onClick={() => setShowCfg(true)}>⚙</button>
+        {paginaPainel && <button className="dash-btn" onClick={() => nav("/")} title="Sair do painel (Esc)">✕</button>}
       </footer>
 
       {novo && (
