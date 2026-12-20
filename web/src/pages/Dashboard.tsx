@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { getUser, primeiraPagina } from "../auth";
 import { api, type DashboardData } from "../api";
 import { Logo } from "../components/Logo";
 import { Donut, DonutLegend, BarsH, LineArea, Columns, Gauge, type Slice } from "../components/charts";
@@ -102,12 +103,15 @@ export function Dashboard() {
   const loc = useLocation();
   const nav = useNavigate();
   const paginaPainel = loc.pathname.startsWith("/dashboard");
+  // "/" volta pra última tela guardada (que era o próprio painel), então apaga o guardado e vai direto pra 1ª página do usuário.
+  const sairPainel = () => { try { localStorage.removeItem("bt_rota"); } catch { /* ok */ } nav(primeiraPagina(getUser())); };
   useEffect(() => {
     if (!paginaPainel) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) nav("/"); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) sairPainel(); };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [paginaPainel, nav]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paginaPainel]);
   const [data, setData] = useState<DashboardData | null>(null);
   const [cfg, setCfg] = useState<Cfg>(carregarCfg);
   const [idx, setIdx] = useState(0);
@@ -266,7 +270,7 @@ export function Dashboard() {
         </div>
         <button className="dash-btn" onClick={fullscreen}>⛶</button>
         <button className="dash-btn" onClick={() => setShowCfg(true)}>⚙</button>
-        {paginaPainel && <button className="dash-btn" onClick={() => nav("/")} title="Sair do painel (Esc)">✕</button>}
+        {paginaPainel && <button className="dash-btn" onClick={sairPainel} title="Sair do painel (Esc)">✕</button>}
       </footer>
 
       {novo && (
