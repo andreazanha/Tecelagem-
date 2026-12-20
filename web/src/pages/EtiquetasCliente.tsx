@@ -56,14 +56,15 @@ export function EtiquetasCliente() {
     return () => { vivo = false; };
   }, [marcas]);
   // Prévia: o modelo escolhido; sem escolha, o do cliente (se tiver) ou o padrão — com os dados reais do produto.
-  const previa = (l: Linha) => {
+  const [ampliada, setAmpliada] = useState<Linha | null>(null);
+  const previa = (l: Linha, alt = 150) => {
     const mc = marcas.find((x) => !x.padrao && soDig(x.cliente_doc) === cli?.doc);
     const m = modelos.find((x) => x.id === l.modelo_id) || modelos.find((x) => soDig(x.cliente_doc) === cli?.doc) || modelos.find((x) => x.padrao) || modelos[0];
     if (!m) return "";
     const { pw, ph } = dimsDoc(m.doc);
     const dados = { composicao: l.comp_cli.trim() || l.composicao, modelo: l.nome || l.ref, tamanho: tamanhoDe(l.nome) === "—" ? null : tamanhoDe(l.nome), ref: l.ref, cor: null as string | null, lote: null as string | null };
     const ctx = { marcaNome: mc?.nome || "Big Tricot", logoDe: (marca: string) => { const x = marca && marca !== "auto" ? marcas.find((q) => q.id === marca) : mc; return (x && logos[x.id]) || null; }, fornecedor: (mc && (mc.fornecedor_razao || mc.fornecedor_cnpj)) ? { razao: mc.fornecedor_razao || "", cnpj: mc.fornecedor_cnpj || "" } : m.doc.fornecedor };
-    return ampliarDoc(renderDoc(m.doc, dados, ctx), { pw, ph }, 78 / (ph * 3.7795));
+    return ampliarDoc(renderDoc(m.doc, dados, ctx), { pw, ph }, alt / (ph * 3.7795));
   };
   const modelosDoCliente = useMemo(() => modelos.filter((m) => !m.cliente_doc || soDig(m.cliente_doc) === cli?.doc), [modelos, cli]);
   const mudar = (ref: string, campo: "modelo_id" | "comp_cli", v: string) => { setLinhas((l) => l.map((x) => (x.ref === ref ? { ...x, [campo]: v } : x))); setSujo(true); };
@@ -78,6 +79,15 @@ export function EtiquetasCliente() {
 
   return (
     <div className="ds-sec-box" style={{ margin: 18 }}>
+      {ampliada && (
+        <div className="ds-dlg-bg" onClick={() => setAmpliada(null)}>
+          <div className="ds-pw" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} style={{ width: "auto", maxWidth: 520 }}>
+            <div className="ds-pw-t"><span className="ds-pw-tt">Prévia — {ampliada.ref}</span></div>
+            <div className="ds-pw-b" style={{ display: "flex", justifyContent: "center", padding: 24 }}><style>{CSS_DOC}</style><div style={{ border: "1px solid var(--ds-line)", background: "#fff" }} dangerouslySetInnerHTML={{ __html: previa(ampliada, 420) }} /></div>
+            <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 18px 16px" }}><button className="ds-btn ds-sec" onClick={() => setAmpliada(null)}>Fechar</button></div>
+          </div>
+        </div>
+      )}
       <div className="ds-sec-h"><span className="ds-name">Etiquetas por cliente</span><span className="ds-sep" /><span className="ds-fin">escolha, para cada produto do cliente, qual etiqueta de composição sai</span>{admin && <span className="ds-count"><button className="ds-btn ds-out ds-sm" onClick={() => nav("/impressao-etiquetas?editor=1")}>Abrir editor de etiquetas</button></span>}</div>
       <div style={{ padding: "12px 16px", background: "var(--ds-surface)" }}>
         <div className="ds-field" style={{ maxWidth: 520 }}>
@@ -102,7 +112,7 @@ export function EtiquetasCliente() {
           </div>
           {carregando ? <div style={{ padding: 20 }} className="ds-muted">Carregando…</div> : !linhas.length ? <div style={{ padding: 20 }} className="ds-muted">Este cliente ainda não comprou nenhum produto.</div> : (
             <><style>{CSS_DOC}</style><table className="ds-tbl">
-              <thead><tr><th style={{ width: 120 }}>Código</th><th>Produto</th><th style={{ width: 90 }}>Tamanho</th><th style={{ width: 190 }}>Composição própria<br /><span style={{ textTransform: "none", fontWeight: 500 }}>(vazio = a do produto)</span></th><th style={{ width: 280 }}>Etiqueta que sai</th><th style={{ width: 130 }}>Prévia</th><th style={{ width: 120 }}>Situação</th></tr></thead>
+              <thead><tr><th style={{ width: 120 }}>Código</th><th>Produto</th><th style={{ width: 90 }}>Tamanho</th><th style={{ width: 190 }}>Composição própria<br /><span style={{ textTransform: "none", fontWeight: 500 }}>(vazio = a do produto)</span></th><th style={{ width: 280 }}>Etiqueta que sai</th><th style={{ width: 150 }}>Prévia <span style={{ textTransform: "none", fontWeight: 500 }}>(clique p/ ampliar)</span></th><th style={{ width: 120 }}>Situação</th></tr></thead>
               <tbody>
                 {linhas.map((l) => (
                   <tr key={l.ref}>
@@ -111,7 +121,7 @@ export function EtiquetasCliente() {
                     <td>{tamanhoDe(l.nome)}</td>
                     <td><input className="ds-cell" value={l.comp_cli} disabled={!admin} placeholder={l.composicao || "sem composição"} onChange={(e) => mudar(l.ref, "comp_cli", e.target.value)} /></td>
                     <td><select value={l.modelo_id} disabled={!admin} onChange={(e) => mudar(l.ref, "modelo_id", e.target.value)}><option value="">— automática —</option>{modelosDoCliente.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}</select></td>
-                    <td><div style={{ minHeight: 40 }} dangerouslySetInnerHTML={{ __html: previa(l) }} /></td>
+                    <td><div title="Clique para ampliar" style={{ minHeight: 40, cursor: "zoom-in", border: "1px solid var(--ds-line)", display: "inline-block", background: "#fff" }} onClick={() => setAmpliada(l)} dangerouslySetInnerHTML={{ __html: previa(l) }} /></td>
                     <td><span className={"ds-badge " + (l.modelo_id ? "ds-prod" : "ds-paus")}>{l.modelo_id ? "Definida" : "Automática"}</span></td>
                   </tr>
                 ))}
