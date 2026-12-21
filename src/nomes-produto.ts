@@ -39,7 +39,7 @@ export type Titulo = { titulo: string; medidas: string };
 
 /** KIT KING / 70×250 + 2 capas 50×50. A variação (Queen, King, Manta) vem do nome do kit no Syntech. */
 export function tituloKit(nomeDoKit: string, pecas: PecaDoKit[]): Titulo {
-  const v = norm(nomeDoKit).match(/\b(QUEEN|KING|MANTA)S?\b/)?.[1] || "";
+  const v = norm(nomeDoKit).match(/\b(QUEEN|KING|CASAL|MANTA)S?\b/)?.[1] || "";
   const acessorio = (p: PecaDoKit) => /^(capa|almofada)$/i.test(p.tipo);
   const medidas = [...pecas].sort((a, b) => Number(acessorio(a)) - Number(acessorio(b))).map((p) => {
     if (!acessorio(p)) return (p.qtd > 1 ? p.qtd + " × " : "") + mostrarMedida(p.medida);
@@ -53,8 +53,8 @@ export const tipoPeloCodigo = (ref: string): string => ({ C: "Capa", P: "Peseira
 
 /** Kit sem composição no Syntech (Edição Limitada): "MANTA +50X50" → KIT MANTA / + 50×50. */
 export function tituloKitSemReceita(resto: string): Titulo {
-  const v = norm(resto).match(/\b(QUEEN|KING|MANTA)S?\b/)?.[1] || "";
-  return { titulo: ("KIT " + v).trim(), medidas: mostrarMedida(norm(resto).replace(/\b(QUEEN|KING|MANTAS?)\b/, "").replace(/\+\s*/g, "+ ").trim()) };
+  const v = norm(resto).match(/\b(QUEEN|KING|CASAL|MANTA)S?\b/)?.[1] || "";
+  return { titulo: ("KIT " + v).trim(), medidas: mostrarMedida(norm(resto).replace(/\b(QUEEN|KING|CASAL|MANTAS?)\b/, "").replace(/\+\s*/g, "+ ").trim()) };
 }
 
 /** CAPA AVULSA / 50×50 · PESEIRA AVULSA / 70×220 · MANTA AVULSA / 120×180. */
