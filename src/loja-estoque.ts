@@ -23,7 +23,7 @@ export function tipoPeca(n: string): "peseira" | "almofada" | "capa" | "outro" {
 
 // Lê do NOME do kit a FAMÍLIA ("Kit Balls"), a VARIAÇÃO (QUEEN/KING/MANTA) e se é CHEIO
 // (C/ ENCHIMENTO). Mesma leitura do catálogo (gerarDocSite).
-const VARIACOES = ["QUEEN", "KING", "MANTA", "MANTAS"];
+const VARIACOES = ["QUEEN", "KING", "CASAL", "MANTA", "MANTAS"];
 export function parseKit(nome: string): { familia: string; variacao: string; temEnch: boolean } {
   const u = up(nome);
   const temEnch = /ENCHIMENTO|\+\s*ALMOFADAS?\b/i.test(nome); // kit cheio: "C/ ENCHIMENTO" ou "+ALMOFADAS 55X35"

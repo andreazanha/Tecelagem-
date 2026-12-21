@@ -2469,7 +2469,7 @@ integracao.get("/diag-auditoria", async (c) => {
   const compRefs = new Set(rec.map((r) => r.componente_ref).filter(Boolean));
 
   // PROBLEMAS
-  const kitSemReceita = prods.filter((p) => /\bKIT\b/i.test(String(p.nome || "")) && /\b(QUEEN|KING|MANTA)\b/i.test(String(p.nome || "")) && !temReceita.has(p.ref)).map((p) => ({ ref: p.ref, nome: String(p.nome || "") }));
+  const kitSemReceita = prods.filter((p) => /\bKIT\b/i.test(String(p.nome || "")) && /\b(QUEEN|KING|CASAL|MANTA)\b/i.test(String(p.nome || "")) && !temReceita.has(p.ref)).map((p) => ({ ref: p.ref, nome: String(p.nome || "") }));
   const refLixo = prods.filter((p) => p.ref !== p.ref.trim() || /[\t\n\r]/.test(p.ref) || /\s/.test(p.ref)).map((p) => ({ ref: p.ref, nome: String(p.nome || "") }));
   const porNome = new Map<string, string[]>();
   for (const p of prods) { const k = String(p.nome || "").trim().toUpperCase(); if (!k) continue; const a = porNome.get(k) || []; a.push(p.ref); porNome.set(k, a); }
@@ -3324,7 +3324,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       }
       const tituloCaso = (s: string) => s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_m, a, ch) => a + ch.toUpperCase());
       // Dimensão da PESEIRA/colcha pela variação (a dona confirmou as medidas).
-      const DIM_VARIACAO: Record<string, string> = { QUEEN: "70×2,20", KING: "70×2,50", MANTA: "90×2,00", MANTAS: "90×2,00" };
+      const DIM_VARIACAO: Record<string, string> = { QUEEN: "70×2,20", KING: "70×2,50", CASAL: "70×2,00", MANTA: "90×2,00", MANTAS: "90×2,00" };
       // Lê do NOME do kit a família ("Kit Balls"), a variação (QUEEN) e a medida da
       // almofada (o "+ 55X35"). Ex.: "KIT BALLS QUEEN + 55X35".
       const parseKit = (nome: string) => {
@@ -3342,7 +3342,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       };
       // Tipo da peça pelo NOME: peseira/manta, almofada (cheia, c/ enchimento) ou capa (só a capa).
       const tipoPeca = (n: string) => { const u = (n || "").toUpperCase(); if (/PESEIRA|MANTA/.test(u)) return "peseira"; if (/ALMOFADA/.test(u)) return "almofada"; if (/CAPA/.test(u)) return "capa"; return "outro"; };
-      const VAR_ORDEM: Record<string, number> = { QUEEN: 0, KING: 1, MANTA: 2, MANTAS: 2 };
+      const VAR_ORDEM: Record<string, number> = { QUEEN: 0, KING: 1, CASAL: 3, MANTA: 2, MANTAS: 2 };
 
       // 1) Calcula cada KIT (variação) e AGRUPA por família ("Kit Balls"), pra virar
       //    UM anúncio só, com cada variação como uma opção de tamanho.
@@ -3877,7 +3877,7 @@ export async function gerarDocSite(env: Env, interno: boolean | Visao | Pessoa =
   // foto/ficha do card curado mesmo quando o kit AINDA não está agrupado (sem receita):
   // "KIT WAVE KING + 55X35" → tira "KIT", corta na variação/"+" → "WAVE".
   const modeloDoNome = (nome: string) =>
-    String(nome || "").replace(/^\s*KITS?\s+/i, "").replace(/\b(QUEEN|KING|MANTAS?)\b.*$/i, "").replace(/\+.*$/, "").trim();
+    String(nome || "").replace(/^\s*KITS?\s+/i, "").replace(/\b(QUEEN|KING|CASAL|MANTAS?)\b.*$/i, "").replace(/\+.*$/, "").trim();
   for (const p of prods) {
     // KIT: casa foto/vídeo/textos tentando vários nomes — a ficha do catálogo antigo
     // pode estar na FAMÍLIA ("Kit Balls"), no MODELO sem "KIT" ("Balls"/"Wave", a mesma
