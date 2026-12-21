@@ -34,7 +34,7 @@ export function parseKit(nome: string): { familia: string; variacao: string; tem
   if (vpos >= 0) fam = nome.slice(0, vpos);
   else { const ip = nome.indexOf("+"); if (ip >= 0) fam = nome.slice(0, ip); }
   fam = fam.replace(/[-–+\s]+$/, "").trim();
-  const semTassel = /S\/\s*TASSEL|\bSEM\s+TASSEL/i.test(nome); // kit sem tassel é OUTRO kit físico (peseira diferente): não divide estoque/lançado com o com tassel
+  const semTassel = /\bS\s*\/?\s*TASSEL|\bSEM\s+TASSEL/i.test(nome); // kit sem tassel é OUTRO kit físico (peseira diferente): não divide estoque/lançado com o com tassel
   return { familia: (fam || nome).toUpperCase() + (semTassel ? " SEM TASSEL" : ""), variacao, temEnch };
 }
 

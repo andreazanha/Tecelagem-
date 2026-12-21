@@ -3373,7 +3373,7 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
       marca("cat_ate_kits"); const lancados = await kitsLancados(env); marca("cat_kitsLancados");
       // COM TASSEL × SEM TASSEL: o kit sem tassel leva a peseira/manta -PST/-MST (ou diz "SEM/S/ TASSEL" no nome). Onde a família tem
       // os dois, cada opção aparece marcada ("· sem tassel" / "· com tassel"); família sem versão sem tassel não muda nada.
-      const ehKitST = (p: { id: string; nome: string }) => /S\/\s*TASSEL|\bSEM\s+TASSEL/i.test(p.nome || "") || (recPorKit.get(p.id) || []).some((x) => /\d-?[PM]ST$/i.test(x.comp));
+      const ehKitST = (p: { id: string; nome: string }) => /\bS\s*\/?\s*TASSEL|\bSEM\s+TASSEL/i.test(p.nome || "") || (recPorKit.get(p.id) || []).some((x) => /\d-?[PM]ST$/i.test(x.comp));
       const famComST = new Set<string>();
       for (const p of produtos) if (recPorKit.has(p.id) && ehKitST(p)) famComST.add(parseKit(p.nome).familia);
       for (const prod of produtos) {
