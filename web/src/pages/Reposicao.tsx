@@ -291,6 +291,16 @@ export function Reposicao() {
     if (!categorias.includes(categoria)) setCategoria(categorias[0] || "");
     setWin({ modoPronto: true, etiquetas: true, passo: "selecao", max: false });
   };
+  // Ao atualizar a página (F5), a janela "Etiquetas de kit" volta aberta, na mesma categoria e no mesmo modelo.
+  const [etqRestaurada, setEtqRestaurada] = useState(false);
+  useEffect(() => {
+    if (etqRestaurada || !categorias.length) return; setEtqRestaurada(true);
+    try { const sv = JSON.parse(sessionStorage.getItem("bt_etq_kit") || "null"); if (sv?.aberta && pEtiq) { abrirEtiquetas(); if (sv.categoria && categorias.includes(sv.categoria)) setCategoria(sv.categoria); if (sv.modeloRef) setModeloRef(sv.modeloRef); } } catch { /* sem estado salvo */ }
+  }, [categorias, etqRestaurada]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!etqRestaurada) return;
+    try { if (win?.etiquetas) sessionStorage.setItem("bt_etq_kit", JSON.stringify({ aberta: true, categoria, modeloRef })); else sessionStorage.removeItem("bt_etq_kit"); } catch { /* ok */ }
+  }, [win?.etiquetas, categoria, modeloRef, etqRestaurada]);
   const fecharWin = async () => {
     if (linhas.length && !win?.etiquetas && !(await dialog.confirmar({
       titulo: "Descartar a reposição?",
