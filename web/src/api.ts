@@ -1950,6 +1950,7 @@ export const api = {
         totais: { pecas: number; valor: number; skus: number; produtos: number; zerados: number };
         categorias: { categoria: string; pecas: number; valor: number; produtos: number }[];
         top_produtos: { ref: string; nome: string; pecas: number; valor: number }[];
+        negativos: { linhas: number; pecas: number; itens: { ref: string; produto: string; cor: string; tamanho: string; saldo: number; pedido: number }[] };
         sync_em: string | null; base_preco: string;
       }>(r)),
   estoqueMinSalvar: (ref: string, cor: string, minimo: number) =>

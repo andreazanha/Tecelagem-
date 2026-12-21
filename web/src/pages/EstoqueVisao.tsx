@@ -9,6 +9,7 @@ type Visao = {
   totais: { pecas: number; valor: number; skus: number; produtos: number; zerados: number };
   categorias: { categoria: string; pecas: number; valor: number; produtos: number }[];
   top_produtos: { ref: string; nome: string; pecas: number; valor: number }[];
+  negativos: { linhas: number; pecas: number; itens: { ref: string; produto: string; cor: string; tamanho: string; saldo: number; pedido: number }[] };
   sync_em: string | null; base_preco: string;
 };
 const brl = (n: number) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -25,7 +26,7 @@ export function EstoqueVisao() {
     <>
       <div className="row-gap" style={{ alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
         <h2 style={{ margin: 0 }}>📊 Visão do Estoque</h2>
-        <span className="muted" style={{ fontSize: 12 }}>Estoque real do Syntech. Valor estimado a <b>preço de atacado</b>.</span>
+        <span className="muted" style={{ fontSize: 12 }}>Estoque do Syntech. Valor a <b>preço de atacado de cada tamanho</b>, só das peças com saldo positivo.</span>
         <button className="btn btn-soft" style={{ marginLeft: "auto" }} onClick={carregar}>↻ Atualizar</button>
       </div>
 
@@ -57,8 +58,9 @@ export function EstoqueVisao() {
               <div style={{ fontSize: 26, fontWeight: 800 }}>{nf(v.totais.produtos)} <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>· {nf(v.totais.skus)}</span></div>
             </div>
             <div className="card pad" style={{ flex: "1 1 160px", minWidth: 150 }}>
-              <div className="muted" style={{ fontSize: 12 }}>⚠️ SKUs zerados</div>
-              <div style={{ fontSize: 26, fontWeight: 800, color: v.totais.zerados > 0 ? "#b45309" : "#166534" }}>{nf(v.totais.zerados)}</div>
+              <div className="muted" style={{ fontSize: 12 }}>⚠️ Saldo negativo</div>
+              <div style={{ fontSize: 26, fontWeight: 800, color: v.negativos.linhas > 0 ? "#b45309" : "#166534" }}>{nf(v.negativos.pecas)} <span className="muted" style={{ fontSize: 14, fontWeight: 500 }}>· {nf(v.negativos.linhas)} linhas</span></div>
+              <div className="muted" style={{ fontSize: 11 }}>fora do valor</div>
             </div>
           </div>
 
@@ -98,8 +100,29 @@ export function EstoqueVisao() {
             )}
           </div>
 
+          <div className="card" style={{ marginTop: 14 }}>
+            <div className="pad" style={{ borderBottom: "1px solid var(--line)", fontWeight: 700 }}>⚠️ Saldos negativos ({nf(v.negativos.linhas)} linhas, {nf(v.negativos.pecas)} peças)</div>
+            {v.negativos.itens.length === 0 ? <div className="pad muted">Nenhum saldo negativo.</div> : (
+              <table className="table" style={{ fontSize: 13 }}>
+                <thead><tr><th>Produto</th><th>Cor</th><th>Tam.</th><th className="num">Saldo</th><th className="num">Pedido</th><th>Leitura</th></tr></thead>
+                <tbody>
+                  {v.negativos.itens.map((n, i) => (
+                    <tr key={n.ref + n.cor + n.tamanho + i}>
+                      <td className="strong">{escrita(n.produto)} <span className="muted" style={{ fontSize: 11 }}>{n.ref}</span></td>
+                      <td>{escrita(n.cor)}</td>
+                      <td>{n.tamanho}</td>
+                      <td className="num" style={{ fontWeight: 700, color: "#b91c1c" }}>{nf(n.saldo)}</td>
+                      <td className="num">{nf(n.pedido)}</td>
+                      <td className="muted" style={{ fontSize: 12 }}>{n.pedido >= -n.saldo ? "Vendido, aguardando entrada" : "Saída sem entrada lançada"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
           <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-            💡 O <b>valor</b> é estimado a <b>preço de atacado</b> (saldo × preço). Dá pra trocar pro preço de custo depois (preciso trazer do Syntech).
+            💡 O <b>valor</b> é a venda a <b>preço de atacado de cada tamanho</b> (saldo × preço), só do que tem saldo positivo; não é custo. Negativos ficam fora do valor.
             {v.sync_em ? <> · Estoque sincronizado em {v.sync_em}.</> : null}
           </p>
         </>

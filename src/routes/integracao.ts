@@ -1683,35 +1683,50 @@ integracao.post("/estoque-baixa-limpar-tudo", async (c) => {
   return c.json({ ok: true, removidas: Number(n?.n) || 0 });
 });
 
-// VISÃO GERAL do estoque (dashboard): total de peças, valor (a preço de atacado), nº de produtos
-// e SKUs, quebra por categoria (Edição Limitada × Pronta Entrega) e os produtos de maior valor.
+// VISÃO GERAL do estoque (dashboard/relatório): peças e valor a preço de ATACADO POR TAMANHO
+// (erp_produtos.tamanhos[].atacado), só dos saldos POSITIVOS. Saldos negativos (venda/saída sem
+// entrada lançada) ficam FORA do valor e vêm numa lista à parte. Quebra: Kits (KT) × Edição
+// Limitada (ED) × Outros. Só leitura — não altera nada.
 integracao.get("/estoque-visao", async (c) => {
   const g = await exigirFuncao(c, "pedidos"); if ("erro" in g) return g.erro;
-  // valor por linha = saldo × preço de atacado do produto (estimativa; custo não vem do ERP hoje).
-  const tot = await c.env.DB.prepare(
-    `SELECT COALESCE(SUM(e.saldo),0) AS pecas, COALESCE(SUM(e.saldo*COALESCE(p.preco_atacado,0)),0) AS valor,
-            COUNT(*) AS skus, COUNT(DISTINCT e.ref) AS produtos,
-            SUM(CASE WHEN COALESCE(e.saldo,0)<=0 THEN 1 ELSE 0 END) AS zerados
-       FROM erp_estoque e LEFT JOIN erp_produtos p ON p.ref = e.ref`
-  ).first<{ pecas: number; valor: number; skus: number; produtos: number; zerados: number }>().catch(() => null);
-  const { results: cats } = await c.env.DB.prepare(
-    `SELECT CASE WHEN UPPER(COALESCE(e.ref,'')) GLOB 'ED[0-9]*' THEN 'Edição Limitada' ELSE 'Pronta Entrega' END AS categoria,
-            COALESCE(SUM(e.saldo),0) AS pecas, COALESCE(SUM(e.saldo*COALESCE(p.preco_atacado,0)),0) AS valor,
-            COUNT(DISTINCT e.ref) AS produtos
-       FROM erp_estoque e LEFT JOIN erp_produtos p ON p.ref = e.ref GROUP BY 1 ORDER BY valor DESC`
-  ).all<{ categoria: string; pecas: number; valor: number; produtos: number }>().catch(() => ({ results: [] as { categoria: string; pecas: number; valor: number; produtos: number }[] }));
-  const { results: top } = await c.env.DB.prepare(
-    `SELECT e.ref, MAX(COALESCE(p.nome, e.produto, e.ref)) AS nome, COALESCE(SUM(e.saldo),0) AS pecas,
-            COALESCE(SUM(e.saldo*COALESCE(p.preco_atacado,0)),0) AS valor
-       FROM erp_estoque e LEFT JOIN erp_produtos p ON p.ref = e.ref GROUP BY e.ref HAVING pecas > 0 ORDER BY valor DESC LIMIT 15`
-  ).all<{ ref: string; nome: string; pecas: number; valor: number }>().catch(() => ({ results: [] as { ref: string; nome: string; pecas: number; valor: number }[] }));
+  type Est = { ref: string | null; cor: string | null; tamanho: string | null; saldo: number | null; produto: string | null; pedido: number | null };
+  const est = ((await c.env.DB.prepare("SELECT ref, cor, tamanho, saldo, produto, pedido FROM erp_estoque").all<Est>().catch(() => ({ results: [] as Est[] }))).results) || [];
+  const prods = ((await c.env.DB.prepare("SELECT ref, nome, preco_atacado, tamanhos FROM erp_produtos").all<{ ref: string; nome: string | null; preco_atacado: number | null; tamanhos: string | null }>().catch(() => ({ results: [] as { ref: string; nome: string | null; preco_atacado: number | null; tamanhos: string | null }[] }))).results) || [];
+  const pm = new Map<string, { nome: string | null; base: number; tam: Map<string, number> }>();
+  for (const p of prods) {
+    const tam = new Map<string, number>();
+    try { const a = JSON.parse(p.tamanhos || "[]"); if (Array.isArray(a)) for (const t of a) { const k = String(t?.tamanho ?? "").trim(); const v = Number(t?.atacado) || 0; if (k && v > 0) tam.set(k, v); } } catch { /* sem tamanhos */ }
+    pm.set(p.ref, { nome: p.nome, base: Number(p.preco_atacado) || 0, tam });
+  }
+  const precoDe = (ref: string, tamanho: string | null) => { const p = pm.get(ref); if (!p) return 0; return p.tam.get(String(tamanho ?? "").trim()) || p.base || 0; };
+  const catDe = (ref: string) => (/^KT/i.test(ref) ? "Kits (KT)" : /^ED\d/i.test(ref) ? "Edição Limitada (ED)" : "Outros");
+  const tot = { pecas: 0, valor: 0, skus: 0, produtos: 0, zerados: 0 };
+  const refs = new Set<string>();
+  const cats = new Map<string, { categoria: string; pecas: number; valor: number; refs: Set<string> }>();
+  const porRef = new Map<string, { ref: string; nome: string; pecas: number; valor: number }>();
+  const neg = { linhas: 0, pecas: 0, itens: [] as { ref: string; produto: string; cor: string; tamanho: string; saldo: number; pedido: number }[] };
+  for (const e of est) {
+    const ref = String(e.ref || "").trim(); const saldo = Number(e.saldo) || 0;
+    if (!ref) continue;
+    if (saldo < 0) { neg.linhas++; neg.pecas += saldo; neg.itens.push({ ref, produto: String(e.produto || pm.get(ref)?.nome || ref), cor: String(e.cor || ""), tamanho: String(e.tamanho || ""), saldo, pedido: Number(e.pedido) || 0 }); continue; }
+    if (saldo === 0) { tot.zerados++; continue; }
+    const valor = saldo * precoDe(ref, e.tamanho);
+    tot.pecas += saldo; tot.valor += valor; tot.skus++; refs.add(ref);
+    const cn = catDe(ref); const ct = cats.get(cn) || { categoria: cn, pecas: 0, valor: 0, refs: new Set<string>() };
+    ct.pecas += saldo; ct.valor += valor; ct.refs.add(ref); cats.set(cn, ct);
+    const pr = porRef.get(ref) || { ref, nome: String(pm.get(ref)?.nome || e.produto || ref), pecas: 0, valor: 0 };
+    pr.pecas += saldo; pr.valor += valor; porRef.set(ref, pr);
+  }
+  tot.produtos = refs.size;
+  neg.itens.sort((a, b) => a.saldo - b.saldo);
   const sync = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='estoque_sync_em'").first<{ valor: string | null }>().catch(() => null);
   return c.json({
-    totais: tot || { pecas: 0, valor: 0, skus: 0, produtos: 0, zerados: 0 },
-    categorias: cats || [],
-    top_produtos: top || [],
+    totais: tot,
+    categorias: [...cats.values()].map((x) => ({ categoria: x.categoria, pecas: x.pecas, valor: x.valor, produtos: x.refs.size })).sort((a, b) => b.valor - a.valor),
+    top_produtos: [...porRef.values()].sort((a, b) => b.valor - a.valor).slice(0, 15),
+    negativos: { linhas: neg.linhas, pecas: neg.pecas, itens: neg.itens.slice(0, 80) },
     sync_em: sync?.valor || null,
-    base_preco: "atacado",
+    base_preco: "atacado por tamanho",
   });
 });
 
