@@ -992,6 +992,8 @@ async function receberMensagem(env: Env, telRaw: unknown, textoRaw: unknown, ori
   if (equipe.some((e) => tel.slice(-8) === e.slice(-8))) {
     return { conversa_id: conv.id, estado: conv.estado, coluna: colunaDe(conv.estado), respostas: [], notificarHumano: false };
   }
+  // RECESSO: aviso automático de fim de ano (só conversa de pessoa; não responde grupo nem robô de loja).
+  if (!soRegistrar && String(conv.estado) !== "grupo" && String(conv.origem) !== "grupo" && !(!arquivoUrl && RESPOSTA_AUTOMATICA_RE.test(texto || "")) && tel.length >= 8 && tel.length <= 13) await avisoRecesso(env, conv.id, tel);
   // MODO MANUAL (robô pausado): com a IA desligada, a Big NÃO responde ninguém — só registra
   // a mensagem e deixa pra um humano atender. Ideal pra fase de prospecção (acumular conversas
   // sem o robô falar sozinho). Liga a IA de novo quando quiser que ela atenda.
@@ -4731,6 +4733,19 @@ const MARCO_ORDEM: Record<string, number> = { realizado: 1, faturado: 2, enviado
 // Horário comercial (Brasil UTC-3): sem madrugada, sem domingo (salvo config).
 // Fora do horário de ATENDIMENTO (padrão 7h–17h, Brasil; domingo fechado). Configurável em
 // atend_hora_ini / atend_hora_fim / atend_domingo.
+// RECESSO DE FIM DE ANO 2026/2027: de 21/12 a 03/01 (volta 04/01), quem escreve no WhatsApp recebe o aviso
+// (no máximo 1 vez por dia por conversa; não manda para grupo, equipe nem robô de outra loja). Some sozinho depois de 03/01.
+const RECESSO_INI = "2026-12-21", RECESSO_FIM = "2027-01-03";
+const RECESSO_TXT = "🎄 *Recesso de fim de ano*\n\nOlá! A Big Tricot está em recesso coletivo de *21/12 a 03/01*, e voltamos às atividades no dia *04/01*.\n\nSua mensagem foi recebida e, assim que retornarmos, nossa equipe responde por aqui. Boas festas e um ótimo 2027! 💛";
+async function avisoRecesso(env: Env, convId: string, tel: string): Promise<void> {
+  try {
+    const d = await env.DB.prepare("SELECT strftime('%Y-%m-%d','now','-3 hours') AS d").first<{ d: string }>();
+    if (!d || d.d < RECESSO_INI || d.d > RECESSO_FIM) return;
+    const ja = await env.DB.prepare("SELECT 1 AS x FROM atend_mensagens WHERE conversa_id=? AND direcao='out' AND texto LIKE '%Recesso de fim de ano%' AND date(criado_em,'-3 hours')=? LIMIT 1").bind(convId, d.d).first();
+    if (ja) return;
+    await enviarBot(env, convId, tel, { tipo: "texto", texto: RECESSO_TXT });
+  } catch { /* o aviso nunca atrapalha o atendimento */ }
+}
 async function foraDoHorarioAtend(env: Env, cfg: Record<string, string>): Promise<boolean> {
   const t = await env.DB.prepare("SELECT strftime('%w','now','-3 hours') AS dow, CAST(strftime('%H','now','-3 hours') AS INTEGER) AS h").first<{ dow: string; h: number }>();
   const dow = Number(t?.dow ?? "1"), hora = Number(t?.h ?? 12);
