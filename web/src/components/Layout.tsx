@@ -326,6 +326,7 @@ const GRUPOS: MenuGrupo[] = [
       { icon: "📈", label: "Relatórios", acc: true, children: [
         { to: "/relatorio-producao", icon: "🏭", label: "Relatório de Produção", admin: true },
         { to: "/relatorio-estoque", icon: "📦", label: "Relatório de Estoque", admin: true },
+        { to: "/estoque-visao", icon: "💰", label: "Valor do Estoque", admin: true },
       ] },
       { icon: "🧵", label: "Técnico", acc: true, children: [
         { to: "/auditoria-catalogo", icon: "🔎", label: "Auditoria do catálogo (Syntech)", admin: true },
