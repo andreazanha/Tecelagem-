@@ -8,7 +8,7 @@ import { capaDaColuna, ordemDaColuna } from "../colunasKit";
 import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, type Rolo } from "../etiquetaKit";
 import { SaidaEstoque } from "../components/SaidaEstoque";
 
-// Modelos que NÃO aparecem na tela de Etiquetas de kit (número do modelo no código). 1077 = Pipoca antigo (Popcorn).
+// Modelos que NÃO aparecem nas telas de Etiquetas de kit e de Dar entrada (número do modelo no código). 1077 = Pipoca antigo (Popcorn).
 const MODELOS_FORA_ETIQUETA = new Set(["1077"]);
 const numModelo = (sku: string) => (String(sku || "").replace(/^[A-Za-z]+/, "").match(/\d+/) || [""])[0];
 
@@ -159,12 +159,12 @@ export function Reposicao() {
   const modelos = useMemo(() => {
     const q = busca.trim().toLowerCase();
     let base = categoria ? produtos.filter((p) => p.categoria === categoria) : produtos;
-    // Tela de ETIQUETAS: esconde modelos antigos que não se etiquetam mais (ex.: Pipoca antigo, código 1077).
-    // Só tira as peças/kits desse código; o Pipoca novo (10771) segue. Não mexe na reposição nem no estoque.
-    if (win?.etiquetas) base = base.map((p) => ({ ...p, cores: p.cores.map((c) => ({ ...c, itens: c.itens.filter((it) => !MODELOS_FORA_ETIQUETA.has(numModelo(it.sku))) })).filter((c) => c.itens.length) })).filter((p) => p.cores.length);
+    // Telas de ETIQUETAS e de DAR ENTRADA/reposição: escondem modelos antigos (ex.: Popcorn, código 1077) pra não
+    // misturar com o Pipoca novo (10771). Só tira as peças/kits desse código; a Saída de estoque não usa esta lista.
+    base = base.map((p) => ({ ...p, cores: p.cores.map((c) => ({ ...c, itens: c.itens.filter((it) => !MODELOS_FORA_ETIQUETA.has(numModelo(it.sku))) })).filter((c) => c.itens.length) })).filter((p) => p.cores.length);
     if (q) base = base.filter((p) => p.nome.toLowerCase().includes(q) || p.ref.toLowerCase().includes(q));
     return [...base].sort((a, b) => a.nome.localeCompare(b.nome, "pt"));
-  }, [produtos, categoria, busca, win?.etiquetas]);
+  }, [produtos, categoria, busca]);
   const selModelo = useMemo(() => modelos.find((p) => p.ref === modeloRef) || modelos[0] || null, [modelos, modeloRef]);
   // Acompanha a rolagem pra manter o modelo selecionado visível (sem rolar a página inteira).
   useEffect(() => { selRowRef.current?.scrollIntoView({ block: "nearest" }); }, [selModelo?.ref]);
