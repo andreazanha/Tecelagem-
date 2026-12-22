@@ -72,7 +72,7 @@ function log0(...a) { console.log(new Date().toISOString(), ...a); }
 // Versão desta ponte. O servidor também guarda uma cópia; se a de lá for mais
 // nova, a ponte baixa e se atualiza sozinha (veja autoAtualizar). Ao mudar o
 // sync.js, suba este número — é isso que dispara a atualização nos PCs.
-const PONTE_VERSAO = "2026-12-16.1";
+const PONTE_VERSAO = "2026-12-20.1";
 
 const DIR = __dirname;
 const CONFIG = JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8"));
@@ -1563,8 +1563,11 @@ async function criarUmCliente(db, cli) {
     if (rs && rs[0] && rs[0].CODIGO != null && String(rs[0].CODIGO).trim() !== "") return String(rs[0].CODIGO).trim();
   } catch (e) { /* se falhar a busca, tenta inserir */ }
   // 2) monta os 21 parâmetros do APP_CLIENTES_INSERT_V2 (ordem EXATA do manual).
-  const nome = String(cli.nome || "").trim().slice(0, 60) || "CLIENTE";
-  const fantasia = String(cli.fantasia || cli.nome || "").trim().slice(0, 60) || nome;
+  // SEM ACENTO: a leitura do Syntech é corrigida pra latin1, mas a ESCRITA não. A FTL (ç õ í ó) travou o
+  // app_clientes_insert_v2 (sem resposta); sem acento criou na hora. Por isso tira o acento dos textos.
+  const sa = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const nome = sa(cli.nome).slice(0, 60) || "CLIENTE";
+  const fantasia = sa(cli.fantasia || cli.nome).slice(0, 60) || nome;
   const numeroInt = (() => { const n = parseInt(String(cli.numero || "").replace(/\D/g, ""), 10); return isNaN(n) ? "0" : String(n); })();
   const simples = (() => { const s = String(cli.simples_nacional || "").trim().toUpperCase(); return (s === "S" || s === "M") ? s : ""; })();
   const cep = (() => { const d = String(cli.cep || "").replace(/\D/g, ""); return d.length === 8 ? d.slice(0, 5) + "-" + d.slice(5) : ""; })();
@@ -1576,15 +1579,15 @@ async function criarUmCliente(db, cli) {
     nome,                                                 // 1  NOME
     fantasia,                                             // 2  FANTASIA
     doc,                                                  // 3  CNPJ_CPF (pontuado)
-    String(cli.inscricao_estadual || "").trim(),          // 4  INSC_RG
-    String(cli.endereco || "").trim(),                    // 5  ENDERECO
+    sa(cli.inscricao_estadual),                          // 4  INSC_RG
+    sa(cli.endereco),                                    // 5  ENDERECO
     numeroInt,                                            // 6  NUMERO (inteiro; 0 se vazio)
-    String(cli.complemento || "").trim(),                 // 7  COMPL
-    String(cli.bairro || "").trim(),                      // 8  BAIRRO
+    sa(cli.complemento),                                 // 7  COMPL
+    sa(cli.bairro),                                      // 8  BAIRRO
     cep,                                                  // 9  CEP (xxxxx-xxx)
-    String(cli.cidade || "").trim(),                      // 10 CIDADE
+    sa(cli.cidade),                                      // 10 CIDADE
     String(cli.uf || "").trim().toUpperCase().slice(0, 2),// 11 UF
-    String(cli.email || "").trim(),                       // 12 EMAIL
+    sa(cli.email),                                       // 12 EMAIL
     null,                                                 // 13 DATA_NASC (null: loja não coleta; '' daria erro de conversão)
     telefone,                                             // 14 TELEFONE
     celular,                                              // 15 CELULAR
