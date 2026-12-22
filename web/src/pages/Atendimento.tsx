@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { casaBuscaTexto } from "../../../src/busca-texto";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { api, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
+import { api, type AtendMensagem, type AtendBoard, type AtendConversa, type AtendConversaDetalhe, type ZapiConfig, type Representante, type FunilCardDetalhe, type AtendColuna, type RespostaPronta } from "../api";
 import { getUser, pode, podeFuncao, type Usuario } from "../auth";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import { dialog } from "../ds/dialog";
@@ -224,12 +224,25 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
   const [busca, setBusca] = useState<string>(""); // busca de conversa no quadro (nome/loja/telefone/cidade)
   const [buscaServ, setBuscaServ] = useState<{ id: string; telefone: string; nome: string | null; contato_nome: string | null; cidade: string | null; uf: string | null; coluna: string; ultima_msg: string | null }[] | null>(null);
   const [buscandoServ, setBuscandoServ] = useState(false);
-  async function buscarNoServidor() {
-    const q = busca.trim();
+  // O campo responde na hora; o filtro do quadro (pesado) roda com o valor "adiado" e nunca trava a digitação.
+  const buscaD = useDeferredValue(busca);
+  const buscaServQ = useRef("");
+  async function buscarNoServidor(qq?: string) {
+    const q = (qq ?? busca).trim();
     if (q.length < 2) return;
+    buscaServQ.current = q;
     setBuscandoServ(true);
-    try { const r = await api.atendBuscarTudo(q); setBuscaServ(r.resultados); } catch { setBuscaServ([]); } finally { setBuscandoServ(false); }
+    try { const r = await api.atendBuscarTudo(q); if (buscaServQ.current === q) setBuscaServ(r.resultados); } catch { if (buscaServQ.current === q) setBuscaServ([]); } finally { if (buscaServQ.current === q) setBuscandoServ(false); }
   }
+  // Busca INTELIGENTE: depois de uma pausa de 0,4s digitando (3+ letras/números) procura sozinha em TODAS as conversas
+  // (inclusive as que não estão no quadro), sem precisar clicar em "buscar em todas as conversas".
+  useEffect(() => {
+    const q = busca.trim();
+    if (q.length < 3) { buscaServQ.current = ""; setBuscaServ(null); return; }
+    const t = setTimeout(() => { buscarNoServidor(q); }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busca]);
   // (Chat interno da equipe REMOVIDO — a "Comunicação interna" não existe mais.)
 
   // ── Arrastar card entre colunas (pointer + listeners no window = confiável) ──
@@ -366,7 +379,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
 
   // Busca do quadro: um card "bate" com a busca por nome/loja/cidade/UF/representante ou pelo telefone
   // (a partir de 3 dígitos). Vazio = mostra todos.
-  const casaBusca = (c: AtendConversa) => casaBuscaTexto(busca,
+  const casaBusca = (c: AtendConversa) => casaBuscaTexto(buscaD,
     [c.contato_nome, c.nome, c.cidade, c.uf, c.representante, c.setor],
     [c.telefone]);
 
@@ -391,7 +404,11 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
     for (const arr of m.values()) arr.sort((a, b) => ultimaAtividade(b).localeCompare(ultimaAtividade(a)));
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, busca, filtroAtend]);
+  }, [board, buscaD, filtroAtend]);
+  // Quantas conversas do quadro batem com a busca (calculado UMA vez por busca/atualização, não a cada letra digitada).
+  const totalBusca = useMemo(() => (board && buscaD.trim() ? board.conversas.filter((c) => casaBusca(c)).length : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [board, buscaD]);
 
   // A coluna "Grupos" sai do quadro e vira um MENU (botão "Grupos" ao lado de "Nova conversa").
   const ehColGrupos = (col: { id: string; label: string }) => col.id === "grupos" || /grupo/i.test(col.label || "");
@@ -756,7 +773,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
           {/* Busca de conversa no quadro: filtra os cards por nome, loja, telefone ou cidade. */}
           {board && (() => {
             const q = busca.trim().toLowerCase();
-            const total = q ? board.conversas.filter((c) => casaBusca(c)).length : 0;
+            const total = q ? totalBusca : 0;
             return (
               <div className="ds-at-busca">
                 <IcoAt n="busca" size={16} />
@@ -764,7 +781,7 @@ export function Atendimento({ crmTab, onCrmTab }: { crmTab?: "inbox" | "funil"; 
                 {busca && <button className="ds-at-x" onClick={() => setBusca("")} title="Limpar a busca" aria-label="Limpar"><IcoAt n="fechar" size={15} /></button>}
                 {q && (
                   <div className="ds-at-busca-n">{total} no quadro ·{" "}
-                    <button onClick={buscarNoServidor} disabled={buscandoServ || busca.trim().length < 2}>{buscandoServ ? "buscando…" : "buscar em todas as conversas"}</button>
+                    <button onClick={() => buscarNoServidor()} disabled={buscandoServ || busca.trim().length < 2}>{buscandoServ ? "buscando…" : "buscar em todas as conversas"}</button>
                   </div>
                 )}
                 {buscaServ && (
@@ -1661,6 +1678,9 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   const arqRef = useRef<HTMLInputElement>(null);
   const enviandoRef = useRef(false); // trava anti-duplicado (evita mandar o arquivo 2×)
   const carregandoRef = useRef(false); // evita empilhar o poll da conversa (rede lenta do tablet)
+  // Mensagens que EU acabei de enviar e o servidor ainda não devolveu. O poll (5s) que chega no meio do envio
+  // trazia a conversa SEM elas e a mensagem sumia ("piscava, apagava e voltava"); agora elas ficam até chegar a de verdade.
+  const pendentesRef = useRef<AtendMensagem[]>([]);
   // Anexo: primeiro mostra uma PRÉVIA (com legenda) e só envia ao confirmar.
   const [anexo, setAnexo] = useState<{ file: File; url: string; ehImg: boolean; ehAudio: boolean } | null>(null);
   const [legendaAnexo, setLegendaAnexo] = useState("");
@@ -1899,7 +1919,19 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
   function carregar() {
     if (carregandoRef.current) return; // não empilha requisição por cima da anterior (tablet lento)
     carregandoRef.current = true;
-    api.atendConversa(id).then((c) => { setD(c); setRepSel((s) => s || c.representante || ""); }).catch(() => {}).finally(() => { carregandoRef.current = false; });
+    api.atendConversa(id).then((c) => {
+      // Junta as mensagens ainda "enviando" que o servidor não devolveu (casa por texto + horário recente).
+      const usadas = new Set<string>();
+      const faltam = pendentesRef.current.filter((pm) => {
+        if (Date.now() - Number(String(pm.id).replace("tmp-", "")) > 120000) return false;
+        const ja = c.mensagens.find((m) => m.direcao === "out" && m.texto === pm.texto && !usadas.has(String(m.id)) && Date.now() - new Date(String(m.criado_em).replace(" ", "T") + "Z").getTime() < 120000);
+        if (ja) { usadas.add(String(ja.id)); return false; }
+        return true;
+      });
+      pendentesRef.current = faltam;
+      setD(faltam.length ? { ...c, mensagens: [...c.mensagens, ...faltam] } : c);
+      setRepSel((s) => s || c.representante || "");
+    }).catch(() => {}).finally(() => { carregandoRef.current = false; });
   }
   useEffect(() => { carregar(); const t = setInterval(carregar, 5000); return () => clearInterval(t); /* eslint-disable-next-line */ }, [id]);
   useEffect(() => { api.listarRepresentantes().then((r) => setReps(r.filter((x) => x.ativo))).catch(() => {}); }, []);
@@ -2066,11 +2098,14 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
     setTexto(""); setRespondendo(null);
     const tmpId = "tmp-" + Date.now();
     const agora = new Date().toISOString().slice(0, 19).replace("T", " ");
-    setD((cur) => cur ? { ...cur, mensagens: [...cur.mensagens, { id: tmpId, direcao: "out", autor, tipo: "texto", texto: msg, responder_texto: respA?.texto || null, responder_id: respA?.id || null, status: "sending", criado_em: agora }] } : cur);
+    const tmpMsg = { id: tmpId, direcao: "out", autor, tipo: "texto", texto: msg, responder_texto: respA?.texto || null, responder_id: respA?.id || null, status: "sending", criado_em: agora } as AtendMensagem;
+    pendentesRef.current = [...pendentesRef.current, tmpMsg];
+    setD((cur) => cur ? { ...cur, mensagens: [...cur.mensagens, tmpMsg] } : cur);
     setTimeout(() => fim.current?.scrollIntoView({ behavior: "smooth" }), 30);
     api.atendEnviar(id, { texto: msg, autor, responder_a: respA?.id })
       .then(() => { carregar(); onMudou(); })
       .catch(() => {
+        pendentesRef.current = pendentesRef.current.filter((m) => m.id !== tmpId);
         // Falhou: tira a mensagem otimista e devolve o texto (só se o campo ainda estiver vazio, pra
         // não atropelar algo que a pessoa já começou a digitar).
         setD((cur) => cur ? { ...cur, mensagens: cur.mensagens.filter((m) => m.id !== tmpId) } : cur);
