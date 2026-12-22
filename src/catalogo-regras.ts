@@ -123,7 +123,7 @@ async function saldoLivre(env: Env, excluirPedido = ""): Promise<{ por: Map<stri
 // Almofada sem saldo próprio usa o da capa (o estoque é controlado pela capa).
 function pecaFisica(comSaldo: Set<string>, ref: string): string {
   const r = low(ref);
-  if (comSaldo.has(r) || !/\da$/.test(r)) return r;
+  if (comSaldo.has(r) || !/\d-?a$/.test(r)) return r;
   const capa = r.slice(0, -1) + "c";
   return comSaldo.has(capa) ? capa : r;
 }
