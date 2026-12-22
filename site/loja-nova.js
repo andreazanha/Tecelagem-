@@ -333,11 +333,59 @@
       filtroTxt=""; campo.value=""; BASE="#/"; rotaAtual="#/"; rolagem={}; LISTA=[]; desenhar.ultima=""; FILTRO={cor:"",tam:"",pronta:"",ordem:"sugerida",q:""};
       if(location.hash&&location.hash!=="#/") history.replaceState(null,"",location.pathname+location.search+"#/");
     }
-    var pedidoRep=iniciarPedidoRep; iniciarPedidoRep=function(cli){ aoInicio(); pedidoRep(cli); atualizarDisponibilidade(); };
-    var verRep=iniciarRepVerProdutos; iniciarRepVerProdutos=function(){ aoInicio(); verRep(); atualizarDisponibilidade(); };
+    var pedidoRep=iniciarPedidoRep; iniciarPedidoRep=function(cli){ aoInicio(); pedidoRep(cli); atualizarDisponibilidade(); salvarPos(); };
+    var verRep=iniciarRepVerProdutos; iniciarRepVerProdutos=function(){ aoInicio(); try{ verRep(); }finally{ atualizarDisponibilidade(); salvarPos(); } };   // finally: a função antiga termina com um erro (cli não existe) depois de abrir o catálogo; o salvar tem que rodar mesmo assim
     var sairCat=window.__repVoltarArea;
-    window.__repVoltarArea=function(){ if(!aberto()){ sairCat(); return; } semPerder(function(){ fecharProduto(); aoInicio(); desenhar(); sairCat(); }); };
+    window.__repVoltarArea=function(){ if(!aberto()){ sairCat(); salvarPos(); return; } semPerder(function(){ fecharProduto(); aoInicio(); desenhar(); sairCat(); salvarPos(); }); };
 
     // primeira exibição: depois que o resto da loja terminou de iniciar
-    setTimeout(function(){ rotaAtual=location.hash||"#/"; if(/^#\/p\//.test(location.hash)){ rotaAtual=""; rota(); } },0);
+    // ---------- atualizar a página (F5): volta exatamente onde estava ----------
+    // Guarda no navegador (só desta aba): o cliente aberto, a categoria/produto (o #) e a posição da rolagem.
+    var POS_K="bt_pos", rolouSozinho=false, restaurando=false, restauradoRep=false, tPos=0;
+    try{ history.scrollRestoration="manual"; }catch(e){}
+    function lerPos(){ try{ return JSON.parse(sessionStorage.getItem(POS_K)||"null"); }catch(e){ return null; } }
+    function semPos(){ return window.__SIM__===true || window.__CAT_INTERNO__===true; }
+    function salvarPos(){
+      if(restaurando || semPos()) return;
+      try{
+        var m=REP_CLIENTE?"cli":((REP_SOVER&&REP)?"sover":"");
+        if(REP && !m){ sessionStorage.setItem(POS_K,JSON.stringify({m:"",area:1,rep:String(REP.id||""),t:Date.now()})); return; }   // está na área do representante
+        if(!REP && PORTAL) return;                                                                                                      // ainda entrando (login do representante)
+        sessionStorage.setItem(POS_K,JSON.stringify({m:m, rep:REP?String(REP.id||""):"", cli:(m==="cli"&&REP_CLIENTE)?String(REP_CLIENTE.id):"", h:location.hash||"#/", base:BASE, y:Math.round(window.pageYOffset||0), t:Date.now()}));
+      }catch(e){}
+    }
+    function restaurarPos(s){
+      restaurando=true; rolouSozinho=false;
+      var h=s.h||"#/"; BASE=/^#\/p\//.test(s.base||"")?"#/":(s.base||"#/");
+      try{ history.replaceState(history.state,"",location.pathname+location.search+h); }catch(e){}
+      var prod=/^#\/p\//.test(h);
+      rotaAtual=prod?"":h; desenhar();
+      if(prod) rota();
+      rolagem[BASE]=s.y||0;
+      var y=s.y||0, n=0;
+      (function tenta(){ if(rolouSozinho){ restaurando=false; return; } window.scrollTo(0,y); if(++n<8) setTimeout(tenta, n<3?120:350); else { restaurando=false; salvarPos(); } })();
+    }
+    ["wheel","touchstart","mousedown","keydown"].forEach(function(ev){ window.addEventListener(ev,function(){ rolouSozinho=true; },{passive:true}); });
+    window.addEventListener("scroll",function(){ if(restaurando) return; clearTimeout(tPos); tPos=setTimeout(salvarPos,200); },{passive:true});
+    window.addEventListener("hashchange",function(){ setTimeout(salvarPos,0); });
+    window.addEventListener("pagehide",salvarPos);
+    document.addEventListener("visibilitychange",function(){ if(document.hidden) salvarPos(); });
+    // representante: depois de entrar, reabre o cliente (ou "só ver produtos") em que estava
+    var aplicarRepOrig=aplicarRep;
+    aplicarRep=function(rep,clientes){
+      aplicarRepOrig(rep,clientes);
+      if(restauradoRep||!rep||semPos()) return; restauradoRep=true;
+      var s=lerPos(); if(!s||!s.m||String(s.rep)!==String(rep.id||"")||Date.now()-(s.t||0)>8*3600*1000) return;
+      try{
+        if(s.m==="cli"){ var cli=null; for(var i=0;i<REP_CLIENTES.length;i++){ if(String(REP_CLIENTES[i].id)===s.cli){ cli=REP_CLIENTES[i]; break; } } if(!cli) return; iniciarPedidoRep(cli); }
+        else iniciarRepVerProdutos();
+        restaurarPos(s);
+      }catch(e){ restaurando=false; console.warn("restaurar",e); }
+    };
+    // cliente (loja normal): o # já guarda categoria/produto; aqui volta também a rolagem
+    setTimeout(function(){
+      var s=lerPos();
+      if(!PORTAL && !semPos() && s && !s.m && !s.area && s.h && Date.now()-(s.t||0)<8*3600*1000){ restaurarPos(s); return; }
+      rotaAtual=location.hash||"#/"; if(/^#\/p\//.test(location.hash)){ rotaAtual=""; rota(); }
+    },0);
   }

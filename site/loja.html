@@ -4289,7 +4289,6 @@ function aplicar(texto) {
     estAguardar(); atualizarDisponibilidade();
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();
     try{ window.scrollTo({top:0}); }catch(e){}
-    retomarRascunhoDoCliente(cli);
   }
   // Ao abrir um cliente que JÁ tem pedido em espera (rascunho guardado ao sair), continua ESSE rascunho.
   // Antes abria um pedido novo vazio: o rascunho antigo seguia reservando as mesmas peças e o carrinho
