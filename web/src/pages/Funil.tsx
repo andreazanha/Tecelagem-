@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, type FunilCard, type FunilBoard, type FunilCardDetalhe, type FunilEtapa } from "../api";
-import ClienteNome from "../components/ClienteNome";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";
 import { ConversaModal } from "./Atendimento";import { dialog } from "../ds/dialog";
 
 
@@ -317,7 +317,7 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
   async function concluir(tid: string) { await api.concluirTarefaFunil(tid); carregar(); onMudou(); }
   async function excluir() {
     if (!d) return;
-    if (!(await dialog.confirmarTexto(`Excluir o cartão "${d.nome}" do funil? (não apaga o cliente da base)`))) return;
+    if (!(await dialog.confirmarTexto(`Excluir o cartão "${textoCliente({ ...d, cliente_nome: d.nome })}" do funil? (não apaga o cliente da base)`))) return;
     setBusy(true);
     try { await api.excluirCard(id); onFechar(); onMudou(); }
     catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }
@@ -359,7 +359,7 @@ function CardDetalhe({ id, onFechar, onMudou, onAbrirConversa }: { id: string; o
               {d.responsavel && (
                 <button className="btn" style={{ width: "100%", marginBottom: 12 }} disabled={busy}
                   onClick={async () => {
-                    if (!(await dialog.confirmarTexto(`Assumir o cliente "${d.nome}"? Ele sai do representante ${d.responsavel} e passa a ser atendido pela loja.`))) return;
+                    if (!(await dialog.confirmarTexto(`Assumir o cliente "${textoCliente({ ...d, cliente_nome: d.nome })}"? Ele sai do representante ${d.responsavel} e passa a ser atendido pela loja.`))) return;
                     setBusy(true);
                     try { const r = await api.assumirCliente(id); if (r.error) dialog.alerta(r.error); else { carregar(); onMudou(); } }
                     catch (e) { dialog.alerta((e as Error).message); } finally { setBusy(false); }

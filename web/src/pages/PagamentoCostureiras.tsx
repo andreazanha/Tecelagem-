@@ -4,6 +4,7 @@ import { api, type PagCostura, type PagRomaneio, type PagRegistro } from "../api
 import { dialog } from "../ds/dialog";
 import { abrirPdf, brl, br, dthora } from "../romaneiosUtil";
 import { D, Janela, Campo } from "./RomaneiosTelas";
+import ClienteNome from "../components/ClienteNome";
 
 type Aba = "aguardando" | "apagar" | "pagos";
 const soma = (l: { total_valor?: number; valor?: number }[]) => l.reduce((t, x) => t + (Number(x.total_valor ?? x.valor) || 0), 0);
@@ -65,7 +66,7 @@ export function PagamentoCostureiras() {
   const linhaRom = (r: PagRomaneio, extra?: boolean) => (
     <>
       <td className="b">Nº {r.numero}</td>
-      <td>{r.cliente || "—"}</td>
+      <td><ClienteNome c={r} /></td>
       {extra && <td>{r.costureira || "sem costureira"}</td>}
       <td>{br(r.data_saida)}</td>
     </>

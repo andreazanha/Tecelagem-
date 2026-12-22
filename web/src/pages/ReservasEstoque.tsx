@@ -2,6 +2,7 @@ import { escrita } from "../../../src/escrita";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import "../tecelagem-nova.css";
+import ClienteNome, { casaCliente } from "../components/ClienteNome";
 
 // RESERVAS DE ESTOQUE (Estoque › só Master) — CONSULTA, só leitura. Mostra quem segura cada peça:
 // carrinho, pedido em espera, pedido enviado… e se a reserva está ativa (tira da venda) ou não.
@@ -9,7 +10,7 @@ import "../tecelagem-nova.css";
 type Reserva = {
   id: string; pedido_id: string; ref: string; cor: string; tamanho: string; qtd: number;
   situacao: string; rotulo: string; ativa: boolean; duplicado: boolean; devolvido: boolean;
-  cliente: string; cnpj: string; representante: string; canal: string; fase: string; erp_numero: number | null;
+  cliente: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; cnpj: string; representante: string; canal: string; fase: string; erp_numero: number | null;
   reservado_em: string; expira_em: string; saldo: number | null; reservado_ativo: number; livre: number | null;
 };
 type Resp = { agora: string; resumo: { total: number; ativas: number; expiradas: number; inconsistentes: number; duplicados: number }; reservas: Reserva[] };
@@ -48,7 +49,7 @@ export function ReservasEstoque() {
       if (filtro === "duplicados" && !r.duplicado) return false;
       if (filtro === "problema" && !["inconsistente", "orfa"].includes(r.situacao)) return false;
       if (!q) return true;
-      return norm([r.ref, r.cor, r.tamanho, r.cliente, r.representante, r.cnpj, String(r.erp_numero || "")].join(" ")).includes(q);
+      return norm([r.ref, r.cor, r.tamanho, r.cliente, r.cliente_fantasia, r.cliente_razao, r.representante, r.cnpj, String(r.erp_numero || "")].join(" ")).includes(q) || casaCliente({ ...r, cliente_cnpj: r.cnpj }, busca);
     });
   }, [dados, busca, filtro]);
 
@@ -101,7 +102,7 @@ export function ReservasEstoque() {
                     <td className="r">{r.saldo ?? "—"}</td>
                     <td className="r"><b>{r.livre ?? "—"}</b></td>
                     <td>{r.rotulo}{r.duplicado ? " · DUPLICADO" : ""}{r.devolvido ? " · devolvido" : ""}</td>
-                    <td>{r.cliente || "—"}</td>
+                    <td><ClienteNome c={r} /></td>
                     <td>{r.representante || "—"}</td>
                     <td title={r.pedido_id}>{r.erp_numero ? "nº " + r.erp_numero : r.pedido_id.slice(0, 8)}</td>
                     <td>{dh(r.reservado_em)}</td>

@@ -9,6 +9,7 @@ import { ScannerBaixa } from "../components/ScannerBaixa";
 import { dialog } from "../ds/dialog";
 import { abrirPdf, brl, br, dthora, AGRUP, agrupLabel, pdfUrl } from "../romaneiosUtil";
 import { PagamentoCostureiras } from "./PagamentoCostureiras";
+import ClienteNome, { casaCliente, textoCliente } from "../components/ClienteNome";
 
 /* ── ícones monocromáticos (Lucide) ─────────────────────────────────────── */
 const Ic = ({ d, s = 15 }: { d: string; s?: number }) => (
@@ -249,7 +250,7 @@ export function RomaneiosGerados() {
     (!fTipo || e.tipo === fTipo) &&
     (!fStatus || (fStatus === "pendente" ? !e.retornou : !!e.retornou)) &&
     (!soAtrasados || atrasado(e)) &&
-    (!q || e.numero.toLowerCase().includes(q) || (e.cliente || "").toLowerCase().includes(q) || (e.pessoa || "").toLowerCase().includes(q))
+    (!q || e.numero.toLowerCase().includes(q) || casaCliente(e, q) || (e.pessoa || "").toLowerCase().includes(q))
   );
   const totalValor = lista.reduce((s, e) => s + (Number(e.total_valor) || 0), 0);
   const limparTudo = () => { setFTipo(""); setFStatus(""); setSoAtrasados(false); };
@@ -296,7 +297,7 @@ export function RomaneiosGerados() {
                   <tr key={e.tipo + e.pedido_id} className={(i % 2 ? "alt" : "") + (atr ? " s-late" : "")}>
                     <td><span className="tnv-cnum tnv-num">{e.numero}</span></td>
                     <td><span className="tnv-parte">{e.tipo === "tassel" ? "Tassel" : "Costura"}</span></td>
-                    <td><span className="tnv-cli" title={e.cliente || ""}>{e.cliente || "—"}</span></td>
+                    <td><ClienteNome c={e} /></td>
                     <td><span className="tnv-parte">{e.pessoa || "—"}</span></td>
                     <td>{e.gerado_por ? <span className="tnv-parte" title={dthora(e.updated_at)}>{e.gerado_por}</span> : "—"}</td>
                     <td><span className="tnv-dt tnv-num">{br(e.data_saida)}</span></td>
@@ -358,7 +359,7 @@ function EditarEmitidoModal({ emitido, onFechar, onSalvo }: { emitido: EmitidoRo
   }
 
   return (
-    <Janela titulo={`Editar romaneio Nº ${emitido.numero}`} sub={`${emitido.cliente || "—"} · o PDF é regerado com os novos dados (mantém os itens e valores)`} onFechar={onFechar} onSalvar={salvar} salvando={salvando} okLabel="Salvar e regerar PDF">
+    <Janela titulo={`Editar romaneio Nº ${emitido.numero}`} sub={`${textoCliente(emitido) || "—"} · o PDF é regerado com os novos dados (mantém os itens e valores)`} onFechar={onFechar} onSalvar={salvar} salvando={salvando} okLabel="Salvar e regerar PDF">
       <div className="rm-campos rm-c3">
         <Campo label={ehTassel ? "Prestador de tassel" : "Costureira"}>
           <select value={pessoa} onChange={(e) => setPessoa(e.target.value)}>

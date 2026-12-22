@@ -1883,7 +1883,7 @@ export interface ComprovanteDados {
   costureira: string; data: string; bruto: number; descontos: number; liquido: number; usuario: string | null;
   estornado_em: string | null; estornado_por: string | null; estorno_motivo: string | null;
   itens: {
-    romaneios: { numero: string; cliente: string | null; total_pecas: number; total_valor: number; data_saida: string | null; data_retorno: string | null; servicos: { nome: string; qtd: number; valorUnit: number; total: number }[] }[];
+    romaneios: { numero: string; cliente: string | null; cliente_razao?: string | null; cliente_fantasia?: string | null; total_pecas: number; total_valor: number; data_saida: string | null; data_retorno: string | null; servicos: { nome: string; qtd: number; valorUnit: number; total: number }[] }[];
     descontos: { descricao: string | null; valor: number; data: string | null }[];
   };
 }
@@ -1913,9 +1913,11 @@ export async function gerarComprovantePagamento(d: ComprovanteDados): Promise<Ui
   T("Registrado por:", M, 10, reg, MUTE); T(d.usuario || "-", M + 80, 10, reg); y += 14; linha(); y += 18;
 
   for (const r of d.itens.romaneios) {
-    cabe(48 + 13 * r.servicos.length);
-    T(`Romaneio ${r.numero}`, M, 10.5, bld); T(fit(limpo(r.cliente || "-"), reg, 9.5, 220), M + 130, 9.5, reg);
+    cabe(60 + 13 * r.servicos.length);
+    const ic = identCliente({ cliente: r.cliente || "", razaoSocial: r.cliente_razao || "", fantasia: r.cliente_fantasia || "" });
+    T(`Romaneio ${r.numero}`, M, 10.5, bld); T(fit(limpo(ic.razao || ic.fantasia || "-"), reg, 9.5, 220), M + 130, 9.5, reg);
     TR(money(r.total_valor), 10.5, bld); y += 13;
+    if (ic.razao) { T(fit(limpo("Fantasia: " + ic.fantasia), reg, 8.5, 300), M + 130, 8.5, reg, MUTE); y += 12; }
     T(`Saída ${dia(r.data_saida)}  ·  Retorno ${dia(r.data_retorno)}  ·  ${r.total_pecas} peças`, M, 8.5, reg, MUTE); y += 13;
     for (const s of r.servicos) {
       cabe(13);

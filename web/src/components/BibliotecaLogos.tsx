@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { dialog } from "../ds/dialog";
 import { logoPretoBranco, type MarcaEtq } from "../etiquetaComposicao";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
 
 // Biblioteca de logotipos das etiquetas: o ARQUIVO ORIGINAL é guardado como veio (nenhum recorte/contraste mexe nele);
 // recorte de margens, contraste e corte do preto e branco só valem para a cópia que vai para a impressora térmica.
@@ -22,7 +23,7 @@ export default function BibliotecaLogos(p: { marcas: MarcaEtq[]; recarregar: () 
   const [salvando, setSalvando] = useState(false); const [sujo, setSujo] = useState(false);
   const blobRef = useRef<Blob | null>(null);
 
-  const lista = useMemo(() => { const q = busca.trim().toLowerCase(); return p.marcas.filter((m) => !m.padrao && (!q || (m.nome + " " + (m.cliente_nome || "")).toLowerCase().includes(q))); }, [p.marcas, busca]);
+  const lista = useMemo(() => { const q = busca.trim().toLowerCase(); return p.marcas.filter((m) => !m.padrao && (!q || m.nome.toLowerCase().includes(q) || casaCliente(m, q))); }, [p.marcas, busca]);
   const big = p.marcas.find((m) => m.padrao);
   const m = p.marcas.find((x) => x.id === selId) || null;
 
@@ -88,7 +89,7 @@ export default function BibliotecaLogos(p: { marcas: MarcaEtq[]; recarregar: () 
             <input placeholder="Buscar por logotipo ou cliente" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar logotipo" />
             <button className={"bl-it" + (selId === "novo" ? " on" : "")} onClick={() => setSelId("novo")}><b>+ Novo logotipo</b></button>
             {big && <div className="bl-it fixo" title="Logo fixo da Big Tricot"><img src={big.logo || ""} alt="" /><span><b>Big Tricot</b><small>Fixo. Não é obrigatório nas etiquetas.</small></span></div>}
-            {lista.map((x) => <button key={x.id} className={"bl-it" + (selId === x.id ? " on" : "")} onClick={() => setSelId(x.id)}>{x.logo ? <img src={x.logo} alt="" /> : <i />}<span><b>{x.nome}</b><small>{x.cliente_nome ? "Cliente: " + x.cliente_nome : "Sem cliente vinculado"}</small></span></button>)}
+            {lista.map((x) => <button key={x.id} className={"bl-it" + (selId === x.id ? " on" : "")} onClick={() => setSelId(x.id)}>{x.logo ? <img src={x.logo} alt="" /> : <i />}<span><b>{x.nome}</b><small>{x.cliente_nome ? "Cliente: " + textoCliente(x) : "Sem cliente vinculado"}</small></span></button>)}
             {!lista.length && <div className="ev-vazio">Nenhum logotipo encontrado.</div>}
           </div>
           <div className="bl-form">
@@ -98,7 +99,7 @@ export default function BibliotecaLogos(p: { marcas: MarcaEtq[]; recarregar: () 
             </div>
             {arqNome && <div className="ev-dica">Arquivo original guardado: <b>{arqNome}</b>. Ele não é alterado: o recorte e o preto e branco valem só para a cópia que vai para a impressora.{m ? " Para trocar, escolha outro arquivo e salve." : ""}</div>}
             <div className="ev-t2">Cliente vinculado</div>
-            {cli ? <div className="bl-cli"><span><b>{cli.nome || "Cliente"}</b> {cli.doc ? "· " + bonito(cli.doc) : ""}</span><button className="ds-btn ds-sm ds-sec" onClick={() => marca(() => setCli(null))}>Remover vínculo</button></div>
+            {cli ? <div className="bl-cli"><span><b><ClienteNome c={{ ...cli, cliente_nome: cli.nome || "Cliente" }} /></b> {cli.doc ? "· " + bonito(cli.doc) : ""}</span><button className="ds-btn ds-sm ds-sec" onClick={() => marca(() => setCli(null))}>Remover vínculo</button></div>
               : <div className="bl-busca"><input placeholder="Digite o nome ou CNPJ do cliente" value={qCli} onChange={(e) => setQCli(e.target.value)} />
                 {achados.length > 0 && <div className="bl-res">{achados.map((c) => <button key={c.id} onClick={() => { marca(() => setCli({ doc: c.doc, nome: c.nome })); setQCli(""); setAchados([]); }}>{c.nome}<small>{c.doc ? bonito(c.doc) : "sem CNPJ"}</small></button>)}</div>}</div>}
             <div className="ev-g2">

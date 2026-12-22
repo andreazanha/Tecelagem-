@@ -12,6 +12,7 @@ import { QuemVe, refsDosItens } from "../components/QuemVe";
 import EdicaoLimitadaAba from "../components/EdicaoLimitadaAba";
 import { BarraMassa, type V3 } from "../components/gestaoV3";
 import { OpcoesCategoria, categoriaEscolhida } from "../components/CategoriaSelect";
+import { textoCliente, casaCliente } from "../components/ClienteNome";
 
 const sel = { height: 28, border: "1px solid #cfd7e3", borderRadius: 4, padding: "0 6px", font: "inherit", fontSize: 13, background: "#fff", maxWidth: "100%" } as const;
 
@@ -57,7 +58,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   useEffect(() => { if (rolagem.current) rolagem.current.scrollTop = estado.rolagem; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => guardar({ busca, sel: [...marcados], rolagem: rolagem.current?.scrollTop ?? 0, filtroSit: snap.current.filtroSit, linhas: snap.current.linhas }), [busca, marcados]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const donosPor = useMemo(() => { const m = new Map<string, string[]>(); for (const d of v.donos || []) (m.get(d.modelo) || m.set(d.modelo, []).get(d.modelo)!).push(d.id + "|" + d.nome); return m; }, [v.donos]);
+  const donosPor = useMemo(() => { const m = new Map<string, string[]>(); for (const d of v.donos || []) (m.get(d.modelo) || m.set(d.modelo, []).get(d.modelo)!).push(d.id + "|" + textoCliente({ ...d, cliente_nome: d.nome })); return m; }, [v.donos]);
   const grupos: Linha[] = useMemo(() => {
     const base = agruparModelos((v.itens || []).filter((x) => grupoDoItem(x) === grupo));
     if (grupo !== "cl") return base.map((g) => ({ ...g, chaves: [g.modelo], cliente: "" }));
@@ -80,7 +81,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const cols = (v.colecoes || []).filter((c) => c.ativa);
   const fotosDe = (g: Linha) => (prods || []).filter((p) => g.chaves.includes(p.modelo || "") && grupoDoProd(p) === grupo).reduce((a, p) => a + nFotos(p), 0);
   const q = busca.trim().toLowerCase();
-  const casa = (g: Linha) => !q || g.cliente.toLowerCase().includes(q) || g.modelo.includes(q) || g.nome.toLowerCase().includes(q) || g.itens.some((x) => x.base.includes(q) || x.refs.some((r) => r.toLowerCase().includes(q)) || x.nome.toLowerCase().includes(q));
+  const casa = (g: Linha) => !q || g.cliente.toLowerCase().includes(q) || (v.donos || []).some((d) => g.chaves.includes(d.modelo) && casaCliente({ ...d, cliente_nome: d.nome }, q)) || g.modelo.includes(q) || g.nome.toLowerCase().includes(q) || g.itens.some((x) => x.base.includes(q) || x.refs.some((r) => r.toLowerCase().includes(q)) || x.nome.toLowerCase().includes(q));
   // SITUAÇÃO COMERCIAL do modelo (Em linha · Fora de linha · Futuro lançamento): vem do controle de linha que já existia, POR GRUPO.
   const sitDe = (g: Linha): { s: "em_linha" | "fora_de_linha" | "futuro" | "misto"; estoque: boolean } => {
     const refs = g.itens.flatMap((x) => x.refs.map((r) => r.toLowerCase()));

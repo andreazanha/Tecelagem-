@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, type LojaParceira } from "../api";import { dialog } from "../ds/dialog";
+import ClienteNome from "../components/ClienteNome";
+import { useClientesIds } from "../components/useClientesIds";
 
 
 const VAZIA: Partial<LojaParceira> = { nome: "", endereco: "", cidade: "", uf: "", whatsapp: "", instagram: "", site: "", ativo: 1 };
 
 export function LojasParceiras() {
   const [lojas, setLojas] = useState<LojaParceira[]>([]);
+  const idCli = useClientesIds();
   const [form, setForm] = useState<Partial<LojaParceira> | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [msg, setMsg] = useState("");
@@ -169,14 +172,14 @@ export function LojasParceiras() {
               </div>
               <p className="muted" style={{ margin: "0 0 8px", fontSize: 12.5 }}>Clientes da base e cadastros pelo link entram aqui. <b>Aprovar</b> publica na vitrine; <b>Recusar</b> descarta. Lojas sem estado (UF) ficam aprovadas mas só aparecem na vitrine depois de preencher o estado.</p>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {pendentes.map((l) => <Cartao key={l.id} l={l} pendente onEditar={() => setForm(l)} onAprovar={() => aprovar(l)} onRecusar={() => recusar(l)} onExcluir={() => excluir(l)} onAlternar={() => alternar(l)} />)}
+                {pendentes.map((l) => <Cartao key={l.id} l={l} idCli={idCli} pendente onEditar={() => setForm(l)} onAprovar={() => aprovar(l)} onRecusar={() => recusar(l)} onExcluir={() => excluir(l)} onAlternar={() => alternar(l)} />)}
               </div>
             </div>
           )}
           <h3 style={{ margin: "0 0 8px" }}>✅ Publicadas ({ativas.length})</h3>
           {ativas.length === 0 ? <p className="muted">Nenhuma loja publicada ainda. Cadastre uma ou envie o link de convite.</p> : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {ativas.map((l) => <Cartao key={l.id} l={l} onEditar={() => setForm(l)} onExcluir={() => excluir(l)} onAlternar={() => alternar(l)} />)}
+              {ativas.map((l) => <Cartao key={l.id} l={l} idCli={idCli} onEditar={() => setForm(l)} onExcluir={() => excluir(l)} onAlternar={() => alternar(l)} />)}
             </div>
           )}
         </>
@@ -185,16 +188,18 @@ export function LojasParceiras() {
   );
 }
 
-function Cartao({ l, pendente, onEditar, onAprovar, onRecusar, onExcluir, onAlternar }: {
-  l: LojaParceira; pendente?: boolean; onEditar: () => void; onAprovar?: () => void; onRecusar?: () => void; onExcluir: () => void; onAlternar: () => void;
+function Cartao({ l, idCli, pendente, onEditar, onAprovar, onRecusar, onExcluir, onAlternar }: {
+  l: LojaParceira; idCli: ReturnType<typeof useClientesIds>; pendente?: boolean; onEditar: () => void; onAprovar?: () => void; onRecusar?: () => void; onExcluir: () => void; onAlternar: () => void;
 }) {
   const semUf = !String(l.uf ?? "").trim();
+  const cad = l.cliente_id ? idCli(l.cliente_id, l.nome) : null; // só quando a loja está ligada a um cliente pelo ID
   return (
     <div style={{ border: "1px solid " + (pendente ? "#fcd34d" : "var(--line,#e2e8f0)"), borderRadius: 10, padding: "10px 12px", background: pendente ? "#fffbeb" : "#fff", color: "#1e293b", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 220px" }}>
         <div style={{ fontWeight: 800 }}>{l.nome}
           {l.loja_online ? <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, color: "#0369a1", background: "#e0f2fe", padding: "2px 8px", borderRadius: 999 }}>🌐 Online</span> : null}
         </div>
+        {cad && (cad.cliente_razao || cad.cliente_fantasia) ? <div style={{ fontSize: 12.5 }}><ClienteNome c={cad} /></div> : null}
         <div style={{ fontSize: 12.5, color: "#64748b" }}>
           {[l.endereco, [l.cidade, l.uf].filter(Boolean).join("/")].filter(Boolean).join(" · ") || "sem endereço"}
         </div>

@@ -7,6 +7,8 @@ import { api, type DiagAcessos, type DiagDoc } from "../api";
 import { dialog } from "../ds/dialog";
 import "../tecelagem-nova.css";
 import AcessoWhatsapp from "../components/AcessoWhatsapp";
+import ClienteNome, { casaCliente, textoCliente } from "../components/ClienteNome";
+import { useClientesIds } from "../components/useClientesIds";
 
 type Aba = "clientes" | "representantes";
 type Linha = DiagAcessos["clientes"][number] | DiagAcessos["representantes"][number];
@@ -42,6 +44,7 @@ async function copiar(txt: string): Promise<boolean> {
 
 export default function AcessosLoja() {
   const [d, setD] = useState<DiagAcessos | null>(null);
+  const idCli = useClientesIds();
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<Aba>("representantes");
   const [wpp, setWpp] = useState(false); // aba "Pelo WhatsApp"
@@ -98,16 +101,17 @@ export default function AcessosLoja() {
   const linhas = useMemo(() => {
     if (!d) return [] as Linha[];
     const busc = (nome: string, doc: string, cod: string) => !q || nome.toLowerCase().includes(q) || cod.toLowerCase().includes(q) || (!!qd && doc.includes(qd));
-    if (aba === "clientes") { const f = filtrosCli.find((x) => x[0] === filtro) || filtrosCli[0]; return d.clientes.filter((x) => f[2](x) && busc(x.nome, x.cnpj, x.codigo_erp)); }
+    if (aba === "clientes") { const f = filtrosCli.find((x) => x[0] === filtro) || filtrosCli[0]; return d.clientes.filter((x) => f[2](x) && (busc(x.nome, x.cnpj, x.codigo_erp) || casaCliente(idCli(x.id, x.nome), q))); }
     const f = filtrosRep.find((x) => x[0] === filtro) || filtrosRep[0]; return d.representantes.filter((x) => f[2](x) && busc(x.nome, x.cnpj, x.codigo_erp));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d, aba, filtro, q, qd]);
+  }, [d, aba, filtro, q, qd, idCli]);
 
   const lista = aba === "clientes" ? filtrosCli : filtrosRep;
   const contar = (f: (x: never) => boolean) => (d ? ((aba === "clientes" ? d.clientes : d.representantes) as never[]).filter(f).length : 0);
   const r = d?.resumo[aba];
   const tipoApi = aba === "clientes" ? "cliente" : "rep";
 
+  const rotulo = (l: { id: string; nome: string }) => (aba === "clientes" ? textoCliente(idCli(l.id, l.nome)) : l.nome);
   // Por que NÃO dá pra gerar senha (null = pode).
   function motivoSemSenha(l: Linha): string | null {
     if (l.doc_situacao === "sem") return "Sem CNPJ/CPF — informe o documento primeiro.";
@@ -120,7 +124,7 @@ export default function AcessosLoja() {
   async function gerarSenha(l: Linha, escolhida?: string) {
     const novo = !l.tem_senha;
     if (!escolhida && !novo && !(await dialog.confirmar({
-      titulo: `Redefinir a senha de ${l.nome}?`,
+      titulo: `Redefinir a senha de ${rotulo(l)}?`,
       texto: "A senha atual deixa de funcionar e quem estiver logado sai da loja. Uma nova senha será mostrada UMA única vez.",
       okLabel: "Redefinir senha", perigo: true,
     }))) return;
@@ -139,7 +143,7 @@ export default function AcessosLoja() {
     const tel = String(l.whatsapp || "");
     const temTel = tel.replace(/\D/g, "").length >= 10;
     if (!(await dialog.confirmar({
-      titulo: `Enviar acesso a ${l.nome}?`,
+      titulo: `Enviar acesso a ${rotulo(l)}?`,
       texto: temTel
         ? `Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço, o login e a senha por WhatsApp para ${tel}. No primeiro acesso a pessoa cria a própria senha.`
         : "Gera uma NOVA senha provisória. Este cadastro não tem WhatsApp: na próxima janela você digita o número para enviar.",
@@ -165,7 +169,7 @@ export default function AcessosLoja() {
 
   async function bloquear(l: Linha) {
     const bloq = !l.bloqueado;
-    if (bloq && !(await dialog.confirmar({ titulo: `Bloquear o acesso de ${l.nome}?`, texto: "Quem estiver logado sai da loja e não consegue entrar até você liberar.", okLabel: "Bloquear", perigo: true }))) return;
+    if (bloq && !(await dialog.confirmar({ titulo: `Bloquear o acesso de ${rotulo(l)}?`, texto: "Quem estiver logado sai da loja e não consegue entrar até você liberar.", okLabel: "Bloquear", perigo: true }))) return;
     setBusy(l.id);
     try {
       const res = await api.acessosLojaBloquear(tipoApi, l.id, bloq);
@@ -239,7 +243,7 @@ export default function AcessosLoja() {
                     return (
                       <tr key={x.id} className={i % 2 ? "alt" : ""} style={{ cursor: "default" }}>
                         <td><span className="tnv-num">{x.codigo_erp || "—"}</span></td>
-                        <td><span className="tnv-cli" title={x.nome}>{x.nome}{aba === "representantes" && (x as DiagAcessos["representantes"][number]).tambem_cliente ? " · também é cliente" : ""}</span></td>
+                        <td>{aba === "representantes" ? <span className="tnv-cli" title={x.nome}>{x.nome}{(x as DiagAcessos["representantes"][number]).tambem_cliente ? " · também é cliente" : ""}</span> : <ClienteNome c={idCli(x.id, x.nome)} />}</td>
                         {aba !== "representantes" && <td><span className="tnv-num" title={x.cnpj_original ? "Cadastro: " + x.cnpj_original : ""}>{fmtDoc(x.cnpj, x.tipo_doc)}</span></td>}
                         <td><SitDoc r={x} /></td>
                         <td><span className={"cp-sit " + (x.tem_senha ? "rec" : "rus")}><i />{x.tem_senha ? "Tem senha" : "Sem senha"}</span></td>
@@ -295,7 +299,7 @@ export default function AcessosLoja() {
         <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setSenhaGer(null); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Senha gerada</span><button className="ds-pw-x" title="fechar" onClick={() => setSenhaGer(null)}><Ic d={X} /></button></div>
-            <div className="ds-pw-sub"><b>{senhaGer.nome}</b></div>
+            <div className="ds-pw-sub"><b>{senhaGer.aba === "clientes" ? <ClienteNome c={idCli(senhaGer.id, senhaGer.nome)} /> : senhaGer.nome}</b></div>
             <div className="ds-pw-b">
               <div className="ds-field"><label>{senhaGer.tipoDoc === "CPF" ? "CPF" : "CNPJ"} (login)</label><input readOnly value={fmtDoc(senhaGer.cnpj, senhaGer.tipoDoc)} /></div>
               <div className="ds-field" style={{ marginTop: 10 }}><label>Senha</label><input readOnly value={senhaGer.senha} style={{ fontFamily: "ui-monospace, Consolas, monospace", fontSize: 16, letterSpacing: ".04em" }} onFocus={(e) => e.currentTarget.select()} /></div>
@@ -325,7 +329,7 @@ export default function AcessosLoja() {
         <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setFormasJan(null); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Formas de pagamento</span><button className="ds-pw-x" title="fechar" onClick={() => setFormasJan(null)}><Ic d={X} /></button></div>
-            <div className="ds-pw-sub"><b>{formasJan.nome}</b></div>
+            <div className="ds-pw-sub"><b>{formasJan.cliente ? <ClienteNome c={idCli(formasJan.id, formasJan.nome)} /> : formasJan.nome}</b></div>
             <div className="ds-pw-b">
               <div className="ds-pw-hint" style={{ marginBottom: 8 }}>{formasJan.cliente ? "Este cliente passa a ver só as formas marcadas. Elas valem mais do que as do representante dele." : "Todo cliente que este representante atende passa a ver só as formas marcadas. Se um cliente tiver formas próprias, as dele valem mais."}</div>
               <div style={{ display: "grid", gap: 6 }}>
@@ -351,7 +355,7 @@ export default function AcessosLoja() {
         <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setPassJan(null); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Escolher a senha</span><button className="ds-pw-x" title="fechar" onClick={() => setPassJan(null)}><Ic d={X} /></button></div>
-            <div className="ds-pw-sub"><b>{passJan.nome}</b> · {fmtDoc(passJan.cnpj, passJan.tipo_doc)}</div>
+            <div className="ds-pw-sub"><b>{aba === "clientes" ? <ClienteNome c={idCli(passJan.id, passJan.nome)} /> : passJan.nome}</b> · {fmtDoc(passJan.cnpj, passJan.tipo_doc)}</div>
             <div className="ds-pw-b">
               <div className="ds-field"><label>Senha (mínimo 8 caracteres)</label><input autoFocus value={passVal} onChange={(e) => { setPassVal(e.target.value); setPassErro(""); }} placeholder="Digite a senha que você quer" style={{ fontFamily: "ui-monospace, Consolas, monospace" }} /></div>
               <div className="ds-pw-hint" style={{ marginTop: 8 }}>{passJan.tem_senha ? "Isso substitui a senha atual e derruba quem estiver logado. " : ""}Depois de salvar, uma janela mostra os dados para copiar e enviar. Evite senhas fáceis de adivinhar.</div>
@@ -370,7 +374,7 @@ export default function AcessosLoja() {
         <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setDocJan(null); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Informar CNPJ / CPF</span><button className="ds-pw-x" title="fechar" onClick={() => setDocJan(null)}><Ic d={X} /></button></div>
-            <div className="ds-pw-sub"><b>{docJan.l.nome}</b></div>
+            <div className="ds-pw-sub"><b>{aba === "clientes" ? <ClienteNome c={idCli(docJan.l.id, docJan.l.nome)} /> : docJan.l.nome}</b></div>
             <div className="ds-pw-b">
               <div className="ds-field"><label>CNPJ (14 dígitos) ou CPF (11 dígitos)</label><input autoFocus inputMode="numeric" value={docVal} onChange={(e) => { setDocVal(e.target.value); setDocErro(""); }} placeholder="00.000.000/0000-00" /></div>
               <div className="ds-pw-hint" style={{ marginTop: 8 }}>Com ou sem pontuação. É o login da pessoa na loja.</div>

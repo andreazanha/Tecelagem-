@@ -80,12 +80,12 @@ export function enriquecerCliente(valor: unknown, m: M, prof = 0): void {
   if (typeof o.cliente_nome !== "string" && typeof o.cliente === "string" && o.cliente && o.cliente_razao === undefined) {
     // telas que chamam o campo só de "cliente" (TV, dashboard, comercial): mesma ligação por identificador
     const r = achar({ ...o, cliente_nome: o.cliente }, m);
-    if (r) { o.cliente_fantasia = r.fantasia || null; o.cliente_razao = r.razao || null; o.cliente_doc = r.doc || null; }
+    if (r) { o.cliente_fantasia = r.fantasia || null; o.cliente_razao = r.razao || null; o.cliente_doc = o.cliente_doc || r.doc || null; }
   }
   if (typeof o.cliente_nome === "string" && o.cliente_nome && (!o.cliente_razao || !o.cliente_fantasia)) {
     const r = achar(o, m);
     // só completa o que faltar (a rota pode já ter trazido a razão pelo cadastro); nunca troca o que veio
-    if (r) { o.cliente_fantasia = o.cliente_fantasia || r.fantasia || null; o.cliente_razao = o.cliente_razao || r.razao || null; if (o.cliente_cod === undefined) o.cliente_cod = r.cod || null; o.cliente_doc = r.doc || null; }
+    if (r) { o.cliente_fantasia = o.cliente_fantasia || r.fantasia || null; o.cliente_razao = o.cliente_razao || r.razao || null; if (o.cliente_cod === undefined) o.cliente_cod = r.cod || null; o.cliente_doc = o.cliente_doc || r.doc || null; }
   }
   for (const k of Object.keys(o)) { const v = o[k]; if (v && typeof v === "object") enriquecerCliente(v, m, prof + 1); }
 }
@@ -94,6 +94,13 @@ export function enriquecerCliente(valor: unknown, m: M, prof = 0): void {
 export async function refDoPedido(env: Env, p: { cliente_nome?: string | null; cliente_id?: string | null; cliente_codigo?: string | null; cliente_cnpj?: string | null }): Promise<CliRef | null> {
   const m = await mapasCliente(env);
   return achar(p as Record<string, unknown>, m);
+}
+
+/** Texto (WhatsApp/avisos) no padrão do sistema: razão social em destaque e a fantasia junto; faltou um ou são iguais, sai um só. */
+export function partesClienteTexto(nome: string | null | undefined, r: CliRef | null): { principal: string; fantasia: string } {
+  const f = r?.fantasia || t(nome), rz = r?.razao || "";
+  if (!rz) return { principal: f, fantasia: "" };
+  return { principal: rz, fantasia: f && f.toLowerCase() !== rz.toLowerCase() ? f : "" };
 }
 
 /** PDFs: completa fantasia/razão social do cabeçalho a partir do cadastro (só preenche o que faltar; nunca troca o nome do pedido). */

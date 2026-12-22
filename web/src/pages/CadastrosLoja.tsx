@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type CadastroLoja, type ClienteCrm, type Representante } from "../api";import { dialog } from "../ds/dialog";
+import ClienteNome from "../components/ClienteNome";
 
 
 // UFs do Norte + Nordeste → região "norte" (preço diferenciado). Demais = "sul".
@@ -284,7 +285,7 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
 
       {!sel && (
         <div style={{ maxWidth: 460 }}>
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente por nome, CNPJ ou cidade…"
+          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por razão social, fantasia, CNPJ, código ou cidade…"
             style={{ width: "100%", boxSizing: "border-box", padding: "9px 11px", borderRadius: 10, border: "1px solid var(--line)", fontSize: 14 }} />
           {q.length >= 2 && (
             <div style={{ marginTop: 6, border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden", maxHeight: 300, overflowY: "auto" }}>
@@ -295,7 +296,7 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
                 : matches.map((c, i) => (
                   <button key={c.id} onClick={() => escolher(c)}
                     style={{ display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: 0, borderTop: i ? "1px solid var(--line)" : 0, background: "transparent", cursor: "pointer" }}>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{c.nome}</div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}><ClienteNome c={{ cliente_nome: c.nome, cliente_fantasia: c.fantasia, cliente_razao: c.razao_social }} /></div>
                     <div className="muted" style={{ fontSize: 11.5 }}>{c.cnpj ? c.cnpj : "sem CNPJ"}{c.cidade ? ` · ${c.cidade}/${c.uf || ""}` : ""}</div>
                   </button>
                 ))}
@@ -308,7 +309,7 @@ function AcessoExistente({ prazos }: { prazos: { codigo: string; descricao: stri
         <div style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14, display: "grid", gap: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, flexWrap: "wrap" }}>
             <div>
-              <div style={{ fontWeight: 800, fontSize: 15 }}>{sel.nome}</div>
+              <div style={{ fontWeight: 800, fontSize: 15 }}><ClienteNome c={{ cliente_nome: sel.nome, cliente_fantasia: sel.fantasia, cliente_razao: sel.razao_social }} /></div>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{sel.cnpj ? `CNPJ ${sel.cnpj}` : "sem CNPJ"}{sel.cidade ? ` · ${sel.cidade}/${sel.uf || ""}` : ""}</div>
             </div>
             <button className="btn" onClick={trocar}>↩ Trocar cliente</button>
