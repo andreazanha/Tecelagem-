@@ -1817,11 +1817,11 @@ pedidos.get("/:id/pdf-pronta-entrega", async (c) => {
       const conferir = linhas.filter((l) => l.aviso).map((l) => l.ref);
       const porKit = linhas.reduce((n, l) => n + l.qtd, 0) / q;
       const ench = /^[A-Z]A\d/i.test(ref) || (/ENCH/i.test(it.produto || "") && !/S\/\s*ENCH|SEM\s+ENCH/i.test(it.produto || ""));
-      grupos.push({ titulo: pcKitNome(it.produto), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}${conferir.length ? " · CONFERIR TIPO: " + conferir.join(", ") : ""}`, linhas });
+      grupos.push({ titulo: pcKitNome(it.produto), ref, cor, qtdRotulo: q + (q === 1 ? " kit" : " kits"), comp: mi?.composicao || "", nota: `Kit de ${porKit} peças${ench ? " com enchimento" : ""}${conferir.length ? " · CONFERIR TIPO: " + conferir.join(", ") : ""}`, linhas });
     } else {
       // peça avulsa do estoque (KT/ED) ou kit sem receita: uma linha só
       const produto = tipoDaPeca(ref, it.produto).tipo || String(it.produto || "").trim().split(/\s+/)[0] || "Peça";
-      grupos.push({ titulo: String(it.produto || ref), ref: (ref.match(/\d{3,5}/) || [""])[0], cor, qtdRotulo: q + (q === 1 ? " peça" : " peças"), comp: mi?.composicao || "", nota: "Peça avulsa do estoque", linhas: [{ produto, ref, tamanho: pcFmt(String(it.tamanho || "").trim()), cor, qtd: q }] });
+      grupos.push({ titulo: String(it.produto || ref), ref, cor, qtdRotulo: q + (q === 1 ? " peça" : " peças"), comp: mi?.composicao || "", nota: "Peça avulsa do estoque", linhas: [{ produto, ref, tamanho: pcFmt(String(it.tamanho || "").trim()), cor, qtd: q }] });
     }
   }
   if (!grupos.length) return c.json({ error: "Este pedido não tem itens para separar no estoque." }, 400);

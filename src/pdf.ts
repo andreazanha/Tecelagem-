@@ -1867,10 +1867,12 @@ export async function gerarPdfSeparacao(ped: PedidoInfo, grupos: SepGrupo[]): Pr
     // título do kit
     R(ix, y, iw, 32, GREY);
     let tx = ix + 10;
-    T(g.titulo, tx, y + 21, 12.5, bld); tx += bld.widthOfTextAtSize(g.titulo, 12.5) + 8;
-    if (g.ref) { T("Ref. " + g.ref, tx, y + 21, 8.5, reg, hx("#6b7280")); tx += reg.widthOfTextAtSize("Ref. " + g.ref, 8.5) + 12; }
+    const titSep = fit(g.titulo, bld, 12.5, iw * 0.34);
+    T(titSep, tx, y + 21, 12.5, bld); tx += bld.widthOfTextAtSize(titSep, 12.5) + 10;
+    // CÓDIGO COMPLETO do kit/produto (o mesmo da etiqueta física), em destaque: é o que localiza a mercadoria no estoque
+    if (g.ref) { const rt = "REF: " + g.ref, rw = bld.widthOfTextAtSize(rt, 11); page.drawRectangle({ x: tx, y: A4H - y - 25, width: rw + 12, height: 19, color: rgb(1, 1, 1), borderColor: INK, borderWidth: 1 }); T(rt, tx + 6, y + 20, 11, bld); tx += rw + 12 + 12; }
     page.drawRectangle({ x: tx, y: A4H - y - 24, width: 11, height: 11, color: swatch(g.cor) });
-    T(fit(escrita(g.cor) || "—", bld, 12, iw * 0.4), tx + 17, y + 21, 12, bld);
+    T(fit(escrita(g.cor) || "—", bld, 12, iw * 0.25), tx + 17, y + 21, 12, bld);
     TR(g.qtdRotulo, ix + iw - 10, y + 21, 12.5, bld);
     y += 32;
     const sub = [g.comp, g.nota].filter(Boolean).join(" • ");

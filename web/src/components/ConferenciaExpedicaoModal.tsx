@@ -5,7 +5,7 @@ import { api, type ConferenciaExpedicao, type PecaExpedicao, type FaseConf } fro
 import { AVISO_SEM_COMPOSICAO, linhaDaPeca } from "../../../src/identificacao";
 import { getUser, podeFuncao } from "../auth";
 import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
-import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica } from "../etiquetaKit";
+import { imprimirEtiquetasKit, rolosalvo, normalizarLeitura, ehEtiquetaUnica, refDaEtiqueta, linhaDoKit } from "../etiquetaKit";
 import { svgBarcode } from "../barcode";
 import { svgQR } from "../qrPrint";
 import { LeitorCamera } from "./LeitorCamera";
@@ -194,7 +194,8 @@ export function ConferenciaBipagemModal({
       const r = await api.substituirEtiqueta(pedidoId, p.codigo);
       if (!r.ok || !r.etiqueta) { setFeedback({ tipo: "erro", msg: r.msg || "Não consegui gerar a substituta." }); return; }
       const e = r.etiqueta;
-      imprimirEtiquetasKit([{ modelo: e.modelo, linha: p.tamanho, cor: e.cor, barra: e.codigo }], rolosalvo());
+      const rk = refDaEtiqueta(e.sku, e.tipo); // mesma regra da primeira impressão: kit leva o código completo
+      imprimirEtiquetasKit([{ modelo: e.modelo.replace(/^KIT\s+/i, rk.kit ? "" : "KIT "), linha: rk.kit ? linhaDoKit(p.tamanho) : p.tamanho, cor: e.cor, barra: e.codigo, ref: rk.ref, kit: rk.kit }], rolosalvo());
       setConf((c) => c ? { ...c, pecas: c.pecas.map((x) => (x.codigo === p.codigo ? { ...x, etiqueta: e.codigo } : x)) } : c);
       setFeedback({ tipo: "ok", msg: `Etiqueta nova ${e.codigo} gerada. Cole na peça e jogue a antiga fora.` });
     } catch { setFeedback({ tipo: "erro", msg: "Sem permissão ou falha ao gerar a substituta." }); }
