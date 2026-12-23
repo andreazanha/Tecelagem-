@@ -75,6 +75,8 @@ export const AVISO_SEM_COMPOSICAO = "Composição não cadastrada";
 // ── KIT KT/ED: identificação ÚNICA para etiqueta física, romaneio/pedido de separação e telas (decisão do André, 23/12/2026) ──
 // O funcionário localiza o kit pelo CÓDIGO COMPLETO, igual ao cadastro do Syntech (prefixo, sufixo, letras, números e hífens). Dois kits do mesmo
 // modelo/cor/medida com códigos diferentes ficam em linhas diferentes. Esta regra vale para o kit inteiro; peça avulsa segue codigoDaPeca/codigoVisivel.
+/** Kit de CAPAS da Edição Limitada pelo código (ED1065-KC01, ED1078-KPC1, EDK1012-S2C1). Na Reposição esse kit vem como "avulso" (não tem receita), então o tipo sozinho não basta. */
+export const ehKitEdCapa = (ref: unknown): boolean => /^EDK?\d+-[A-Z0-9]{1,3}C\d+$/i.test(String(ref ?? "").trim());
 /** Código COMPLETO do kit, sem mexer em nada além de espaços nas pontas. Nunca o código de um componente nem só a referência da trama. */
 export const codigoCompletoDoKit = (ref: unknown): string => String(ref ?? "").trim();
 /** Título do kit: sempre "KIT <modelo>" (a palavra KIT não se repete se o nome já traz). */
