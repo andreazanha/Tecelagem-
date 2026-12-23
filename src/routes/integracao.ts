@@ -4548,7 +4548,7 @@ integracao.get("/pedidos-para-erp", async (c) => {
     `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, cl.codigo_erp AS cod_cli,
             COALESCE(p.reposicao,0) AS reposicao,
             p.data_entrega, p.observacao, p.loja_forma_desc AS forma_desc,
-            NULLIF(TRIM(p.loja_cod_prazo),'') AS cod_prazo,
+            NULLIF(TRIM(p.loja_cod_prazo),'') AS cod_prazo, COALESCE(p.loja_desc_pct,0) AS desc_pct,
             CASE WHEN EXISTS (SELECT 1 FROM representantes ri WHERE COALESCE(ri.interno,0)=1 AND LOWER(TRIM(ri.nome)) = LOWER(TRIM(COALESCE(p.vendedor,''))))
                  THEN NULLIF(TRIM(COALESCE(cl.rep_codigo,'')),'')
                  ELSE (SELECT r.codigo_erp FROM representantes r
@@ -4575,7 +4575,10 @@ integracao.get("/pedidos-para-erp", async (c) => {
       "SELECT ref, erp_tamanho, cod_cor, qtd, valor_unit, produto, cor_grade FROM pedido_itens WHERE pedido_id = ? ORDER BY rowid"
     ).bind(p.id).all<ItemLoja>();
     try {
-      const itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
+      let itens = await desmembrarKits(c.env, itensRaw);   // kit vira as peças aqui (preço REAL do Syntech)
+      // Desconto (0 a 5%) escolhido pelo representante: o Syntech recebe o preço de cada peça JÁ com o desconto (ele soma os juros do prazo depois).
+      const dp = Math.min(5, Math.max(0, Number((p as { desc_pct?: number }).desc_pct) || 0));
+      if (dp > 0) itens = itens.map((it) => ({ ...it, valor_unit: Math.round((Number(it.valor_unit) || 0) * (1 - dp / 100) * 100) / 100 }));
       const deBaixa = await ehDocDeBaixa(c.env, p.cliente_cnpj); // sem representante = sem comissão
       pedidos.push({ id: p.id, cliente_nome: p.cliente_nome, cnpj: p.cliente_cnpj, cod_cli: p.cod_cli, cod_guia: deBaixa ? null : p.cod_guia, valor_total: p.valor_total, data: p.data_pedido, reposicao: Number(p.reposicao) === 1 ? 1 : 0,
         cod_prazo: p.cod_prazo, forma_desc: p.forma_desc, data_entrega: p.data_entrega, observacao: p.observacao, itens });

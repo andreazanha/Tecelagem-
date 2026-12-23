@@ -1630,6 +1630,13 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
   )
     .bind(id)
     .all<ItemBase & { origem_cliente?: string | null }>()).results) as (ItemBase & { origem_cliente?: string | null })[];
+  // PREÇO COM O ACRÉSCIMO DA FORMA DE PAGAMENTO: o Syntech soma os juros do prazo (tabela PRAZO) em cada produto.
+  // No PDF do cliente o valor de cada item já sai aumentado (mesma conta da loja: arredonda em centavos por unidade),
+  // sem escrever a palavra "juros". Só afeta a via do cliente; nada é gravado.
+  {
+    const jurosPrazo = Number((await c.env.DB.prepare("SELECT juros FROM erp_prazos WHERE codigo = ?").bind(String(ped.loja_cod_prazo || "")).first<{ juros: number | null }>().catch(() => null))?.juros) || 0;
+    if (jurosPrazo > 0) itens = itens.map((it) => ({ ...it, valor_unit: Math.round((Number(it.valor_unit) || 0) * (1 + jurosPrazo / 100) * 100) / 100 }));
+  }
   // ?envio=<cartão do Fiscal>: o mesmo PDF, só com o que vai naquele envio (entrega parcial ou o restante)
   const envio = c.req.query("envio") || "";
   let avisoEnvio = "", sufixoEnvio = "";
@@ -1673,6 +1680,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     cep: cli?.cep || "",
     cidadeUf: [cli?.cidade, cli?.uf].map((s) => (s || "").trim()).filter(Boolean).join(" - "),
     formaPagamento: String(ped.loja_forma_desc || ped.loja_cod_prazo || "").trim(), // só na via do cliente (a via da produção não leva)
+    descontoPct: Number((ped as Record<string, unknown>).loja_desc_pct) || 0,
   };
   // EXPLOSÃO + separar=1: uma cópia do cliente POR PEDIDO de origem (cada um com o cliente certo
   // e o preço real). Serve pra entregar a cópia certa pra cada cliente da explosão.
