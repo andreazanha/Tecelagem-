@@ -38,11 +38,24 @@ export function verPdf(blob: Blob, nome = "documento.pdf", opts?: { onImprimir?:
   bg.append(bar, frame);
   document.body.appendChild(bg);
 
-  const baixar = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
+  const baixarLink = () => { const a = document.createElement("a"); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); };
+  // Salvar: no aplicativo do computador o download por link pode não fazer nada. Primeiro tenta a janela "Salvar como"
+  // do próprio sistema (com o nome certo do arquivo); se não existir ou der erro, usa o link de antes.
+  const baixar = async () => {
+    try {
+      const pick = (window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }> }).showSaveFilePicker;
+      if (pick) {
+        const h = await pick.call(window, { suggestedName: nome, types: [{ description: "PDF", accept: { "application/pdf": [".pdf"] } }] });
+        const w = await h.createWritable(); await w.write(blob); await w.close();
+        return;
+      }
+    } catch (e) { if ((e as { name?: string })?.name === "AbortError") return; }
+    baixarLink();
+  };
   const fechar = () => { try { document.body.removeChild(bg); } catch { /* ok */ } setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* ok */ } }, 2000); };
   bSalvar.onclick = baixar;
   bFechar.onclick = fechar;
-  bImp.onclick = () => { try { opts?.onImprimir?.(); } catch { /* ok */ } try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixar(); } };
+  bImp.onclick = () => { try { opts?.onImprimir?.(); } catch { /* ok */ } try { frame.contentWindow?.focus(); frame.contentWindow?.print(); } catch { baixarLink(); } };
   bg.addEventListener("mousedown", (e) => { if (e.target === bg) fechar(); });
   const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") { fechar(); window.removeEventListener("keydown", onEsc); } };
   window.addEventListener("keydown", onEsc);
