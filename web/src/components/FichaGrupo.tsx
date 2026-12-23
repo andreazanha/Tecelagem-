@@ -69,7 +69,11 @@ export default function FichaGrupo({ grupo, g, v, v3, fotos, onFechar, navegacao
       : { titulo: `Liberar "${g.nome}" (${NOME_GRUPO[grupo]}) nos catálogos?`, texto: `Só os códigos do grupo ${NOME_GRUPO[grupo]} passam a aparecer para Representante e Cliente, conforme a visibilidade de cada código. Os outros grupos do mesmo nome não mudam.`, okLabel: "Liberar" });
     if (!ok) return;
     setGravando(true);
-    try { const r = await api.visibilidadeLiberar(k0, aguardar, false, grupo); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); }
+    try {
+      // Edição Limitada tem rota própria (publica/retira todos os códigos ED do modelo); a rota geral só enxerga os códigos normais.
+      if (grupo === "ed") await api.catalogoEDAcao({ modelos: [k0], acao: aguardar ? "aguardar" : "publicar" });
+      else { const r = await api.visibilidadeLiberar(k0, aguardar, false, grupo); if (!r.ok) await dialog.erro("Não consegui salvar.", r.msg || r.error || ""); }
+    }
     catch (e) { await dialog.erro("Não consegui salvar.", (e as Error).message); }
     await v.carregar(); setGravando(false);
   }
