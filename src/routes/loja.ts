@@ -1718,9 +1718,12 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
     "SELECT produto, ref, cor_grade, tamanho, qtd, valor_unit FROM pedido_itens WHERE pedido_id=? ORDER BY rowid"
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
   // Classifica igual ao PDF interno → cards agrupados por modelo+cor, com valores.
+  // O Syntech soma os juros do prazo em cada produto: o PDF do cliente já mostra o valor aumentado (sem escrever "juros").
+  const jurosPrazo = Number((await c.env.DB.prepare("SELECT pr.juros AS juros FROM pedidos p JOIN erp_prazos pr ON pr.codigo = p.loja_cod_prazo WHERE p.id=?").bind(id).first<{ juros: number | null }>().catch(() => null))?.juros) || 0;
+  const comJuros = (v: number) => jurosPrazo > 0 ? Math.round(v * (1 + jurosPrazo / 100) * 100) / 100 : v;
   const itensBase: ItemBase[] = (itensRaw || []).map((r) => ({
     produto: String(r.produto || ""), ref: r.ref || null, cor_grade: r.cor_grade || null,
-    tamanho: r.tamanho || null, qtd: Number(r.qtd) || 0, parte: "unico", origem: null, valor_unit: Number(r.valor_unit) || 0,
+    tamanho: r.tamanho || null, qtd: Number(r.qtd) || 0, parte: "unico", origem: null, valor_unit: comJuros(Number(r.valor_unit) || 0),
   }));
   const mcat = await c.env.DB.prepare(
     "SELECT nome, parte, composicao, ref, tassel_peseira, tassel_almofada, pronta_entrega FROM modelos"
