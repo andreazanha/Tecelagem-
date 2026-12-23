@@ -2,6 +2,7 @@
 // Cada etiqueta impressa tem um número ÚNICO criado no servidor (BT000123): a mesma etiqueta não soma duas vezes.
 import { escrita } from "../../src/escrita";
 import { svgBarcode } from "./barcode";
+import { tituloDoKit, composicaoDoKit, codigoCompletoDoKit } from "../../src/identificacao";
 
 /** Código lido, sem espaços e em maiúsculas (leitor com Caps Lock ligado não atrapalha). */
 export const normalizarLeitura = (s: unknown) => String(s ?? "").replace(/\s+/g, "").toUpperCase();
@@ -16,13 +17,13 @@ export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: s
 /** Código que a etiqueta leva. KIT (KT/ED): o código COMPLETO do kit, exatamente como está no Syntech (EDK1012-S2C1, KC1088-1…), com a composição na linha de baixo.
  *  Peça avulsa KT/ED: o código da CAPA (ED1065-A vira ED1065-C). Qualquer outra coisa: sem código. Regra ÚNICA: toda impressão/reimpressão passa por aqui. */
 export function refDaEtiqueta(sku: unknown, tipo: unknown): { ref?: string; kit: boolean } {
-  const r = String(sku ?? "").trim();
+  const r = codigoCompletoDoKit(sku);
   if (tipo === "kit") return { ref: r || undefined, kit: !!r };
   const u = r.toUpperCase();
   return { ref: /^(KT|ED)\d/.test(u) ? u.replace(/A$/, "C") : undefined, kit: false };
 }
-/** Composição do kit na etiqueta: sempre começa com "KIT" (sem repetir quando o cadastro já traz). */
-export const linhaDoKit = (label: string) => { const t = String(label ?? "").trim(); return /^KITS?\b/i.test(t) ? t : ("KIT " + t).trim(); };
+// Regra única (src/identificacao.ts): a etiqueta e o romaneio usam exatamente as mesmas funções.
+export { tituloDoKit as nomeDoKit, composicaoDoKit, codigoCompletoDoKit };
 export type Rolo = { w: number; h: number; cols: number };
 
 // Tamanhos de etiqueta térmica (os mesmos da tela Impressão de etiquetas) que cabem o código de barras.
@@ -54,8 +55,8 @@ export function imprimirEtiquetasKit(lista: EtiquetaKit[], rolo: Rolo) {
       const e = lista[i + c]; if (!e) continue;
       fileira += `<div class="et" style="left:${c * (w2 + gap)}mm;top:0;width:${w2}mm;height:${h}mm">
         ${e.kit && e.ref
-          ? `<div class="topo"><span class="mod">${esc(escrita(e.modelo))}</span></div>
-        <div class="kref" style="font-size:${(baixa ? 7.5 : 9.5) * (e.ref.length > 14 ? 0.85 : 1)}pt">REF: ${esc(e.ref)}</div>
+          ? `<div class="topo"><span class="mod">KIT ${esc(escrita(String(e.modelo).replace(/^KITS?\s+/i, "")))}</span></div>
+        <div class="kref" style="font-size:${(baixa ? 7.5 : 9.5) * (e.ref.length > 14 ? 0.85 : 1)}pt">${esc(e.ref)}</div>
         <div class="lin kl"><b>${esc(e.linha)}</b></div>
         <div class="lin cr"><span>Cor: ${esc(escrita(e.cor))}</span>${e.lote ? `<span>Lote: <b>${esc(e.lote)}</b></span>` : ""}</div>`
           : `<div class="topo"><span class="mod">${esc(escrita(e.modelo))}</span>${e.ref ? `<span class="ref">${esc(e.ref)}</span>` : ""}</div>

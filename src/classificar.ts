@@ -10,7 +10,7 @@
 
 import { formatarComposicao } from "./composicao";
 import { valorDoTassel, type TabelaTassel } from "./tassel";
-import { classe, codigoVisivel, tipoDaPeca } from "./identificacao";
+import { classe, codigoVisivel, codigoCompletoDoKit, tipoDaPeca } from "./identificacao";
 
 export interface ItemBase {
   produto: string;
@@ -305,12 +305,13 @@ export function agrupar(itens: ItemBase[], cat: Catalogo): Bloco[] {
       ordem.push(key);
     }
     // identificação exibida (regra única): não entra na identificação da linha
-    const cod = codigoVisivel(it.ref);
+    // KIT: o código COMPLETO do kit (o mesmo da etiqueta); peça: a regra de sempre (o código pai nunca sai)
+    const cod = kit ? codigoCompletoDoKit(it.ref) : codigoVisivel(it.ref);
     const id = kit ? null : tipoDaPeca(it.ref, it.produto);
     const tamanho = kit
       ? composicaoKit(it.produto, (it.tamanho || "").trim(), String(it.ref || ""))
       : medidaDaFicha(it.tamanho, it.produto);
-    const sk = `${tipo}|${tamanho}|${tassel}`;
+    const sk = kit ? `${tipo}|${tamanho}|${tassel}|${codigoCompletoDoKit(it.ref).toUpperCase()}` : `${tipo}|${tamanho}|${tassel}`; // kits de códigos diferentes nunca se juntam
     const idxMap = sizeIdx.get(key)!;
     const valor = Number(it.valor_unit) || 0;
     const exibe = (z: Bloco["sizes"][number]) => {

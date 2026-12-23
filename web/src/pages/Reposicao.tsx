@@ -5,7 +5,7 @@ import { dialog } from "../ds/dialog";
 import { MaisAcoes } from "../ds/MaisAcoes";
 import { getUser, podeFuncao, podeFuncaoRigida } from "../auth";
 import { capaDaColuna, ordemDaColuna } from "../colunasKit";
-import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, refDaEtiqueta, linhaDoKit, type Rolo } from "../etiquetaKit";
+import { normalizarLeitura, ehEtiquetaUnica, ehLeituraCompleta, imprimirEtiquetasKit, CODIGO_TESTE, ROLOS, rolosalvo, refDaEtiqueta, nomeDoKit, composicaoDoKit, type Rolo } from "../etiquetaKit";
 import { SaidaEstoque } from "../components/SaidaEstoque";
 
 // Modelos que NÃO aparecem nas telas de Etiquetas de kit e de Dar entrada (número do modelo no código). 1077 = Pipoca antigo (Popcorn).
@@ -261,7 +261,7 @@ export function Reposicao() {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { ...(item.tipo === "kit" && it.sku ? { modelo: p.nome, linha: linhaDoKit(item.label || item.codigo), kit: true } : { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo }), cor: cor.nome, ref: refDaEtiqueta(it.sku, item.tipo).ref, lote: /^ED\d/i.test(it.sku) && refEdEstoque(it.sku, item.tipo) ? loteFio || undefined : undefined } }];
+      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { ...(item.tipo === "kit" && it.sku ? { modelo: nomeDoKit(p.nome), linha: composicaoDoKit(item.label || item.codigo), kit: true } : { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo }), cor: cor.nome, ref: refDaEtiqueta(it.sku, item.tipo).ref, lote: /^ED\d/i.test(it.sku) && refEdEstoque(it.sku, item.tipo) ? loteFio || undefined : undefined } }];
     });
     escolhidos.sort((a, b) => a.it.nome.localeCompare(b.it.nome, "pt") || a.ordem - b.ordem || a.tamanho.localeCompare(b.tamanho, "pt") || a.it.cor.localeCompare(b.it.cor, "pt"));
     if (!escolhidos.length) return;
