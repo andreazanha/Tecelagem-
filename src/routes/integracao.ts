@@ -5604,7 +5604,10 @@ integracao.post("/produtos-conferir", async (c) => {
   // Trava: só com poucos casos e com a lista do Syntech parecida com a nossa (uma leitura ruim nunca esconde tudo). Reversível: se
   // o código voltar ao Syntech, a ponte o regrava com o estado de lá.
   let inativados = 0;
-  if (fantasmas.length && fantasmas.length <= 20 && codigos.length >= nossos.length * 0.5) {
+  // Limite: até 20 códigos (qualquer leitura), OU até 8% do espelho quando a lista do Syntech cobre pelo menos 90% dele (exclusão em lote de kits
+  // passava de 20 e nunca era inativada). Uma leitura parcial/ruim (lista muito menor que a nossa) continua não inativando nada.
+  const limiteFant = codigos.length >= nossos.length * 0.9 ? Math.max(20, Math.floor(nossos.length * 0.08)) : 20;
+  if (fantasmas.length && fantasmas.length <= limiteFant && codigos.length >= nossos.length * 0.5) {
     const brutos = nossos.map((r) => String(r.ref || "")).filter((r) => r.trim() && !deles.has(r.trim().toLowerCase()));
     const res = await c.env.DB.batch(brutos.map((r) => c.env.DB.prepare("UPDATE erp_produtos SET inativo=1 WHERE ref=? AND COALESCE(inativo,0)=0").bind(r)));
     inativados = res.reduce((a, x) => a + (x.meta?.changes ?? 0), 0);
