@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, type Costura, type ProdutoServicos, type CorrecaoDados } from "../api";
 import { dialog } from "../ds/dialog";
 import { brl, dthora } from "../romaneiosUtil";
+import ClienteNome from "./ClienteNome";
 
 const falhou = (e: unknown) => dialog.erro("Não foi possível concluir", (e as Error).message);
 
@@ -206,7 +207,7 @@ export function CorrigirRomaneio({ id, onFechar, onSalvo }: { id: string; onFech
     <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !salvando) onFechar(); }}>
       <div className="ds-pw defr-janela srv-janela" role="dialog" aria-modal="true" aria-label="Corrigir serviços e valores">
         <div className="ds-pw-t"><span className="ds-pw-tt">Corrigir serviços e valores{d ? " · Romaneio " + d.numero : ""}</span><button type="button" className="ds-pw-x" title="fechar" onClick={onFechar}>✕</button></div>
-        {d && <div className="ds-pw-sub"><b>{d.cliente || "—"}</b> · {d.costureira || "—"} · <b>{d.total_pecas}</b> peças enviadas (não mudam){d.pago ? <> · <b>já pago</b></> : null}</div>}
+        {d && <div className="ds-pw-sub"><b><ClienteNome c={d} linha /></b> · {d.costureira || "—"} · <b>{d.total_pecas}</b> peças enviadas (não mudam){d.pago ? <> · <b>já pago</b></> : null}</div>}
         <div className="ds-pw-b">
           {!d ? <div className="tnv-vaz2">Carregando…</div> : (
             <>

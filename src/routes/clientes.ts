@@ -9,6 +9,7 @@ import { usuarioLogado } from "../sessao";
 import { hashSenha } from "./loja";
 import { comprasDoCliente } from "../historico-compras";
 import { registrarCentral, registrarAlteracoes, perfilDoCliente } from "../cliente-central";
+import { fantasiaValida } from "../cliente-razao";
 
 export const clientes = new Hono<{ Bindings: Env }>();
 registrarCentral(clientes); // Central do Cliente: /:id/central, /:id/notas
@@ -137,7 +138,7 @@ clientes.get("/resolver", async (c) => {
   if (!q) return c.json({ cliente: null, motivo: "vazio" });
   const dig = q.replace(/\D/g, "");
   const { results: cliAll } = await c.env.DB.prepare(
-    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, ultima_compra, ultimo_faturamento, created_at FROM clientes"
+    "SELECT id, nome, contato, whatsapp, email, cidade, uf, cnpj, representante, instagram, observacao, bloqueado, nascimento, ultima_compra, ultimo_faturamento, created_at, razao_social, fantasia, codigo_erp FROM clientes"
   ).all<ClienteRow>();
   const cli = cliAll.filter((x) => !ehClienteInterno(x.nome));
 
@@ -203,6 +204,15 @@ clientes.get("/prazos-erp", async (c) => {
   return c.json(results);
 });
 
+// Identidade (razão social, fantasia, código, CNPJ) por ID do cadastro: só leitura, para telas que só têm id + nome.
+clientes.get("/identidades", async (c) => {
+  const u = await usuarioLogado(c.env, c);
+  if (!u) return c.json({ error: "nao_logado" }, 401);
+  const { results } = await c.env.DB.prepare("SELECT id, razao_social, fantasia, codigo_erp, cnpj FROM clientes")
+    .all<{ id: string; razao_social: string | null; fantasia: string | null; codigo_erp: string | null; cnpj: string | null }>();
+  return c.json(results.map((r) => ({ id: r.id, cliente_razao: (r.razao_social || "").trim(), cliente_fantasia: fantasiaValida(r.fantasia), cliente_cod: (r.codigo_erp || "").trim(), cliente_doc: (r.cnpj || "").replace(/\D/g, "") })));
+});
+
 // Busca de cliente pro link de acesso — varre TODOS os clientes (sem esconder nomes
 // internos, ao contrário da lista do CRM) por nome, CNPJ ou cidade.
 clientes.get("/buscar-loja", async (c) => {
@@ -218,12 +228,13 @@ clientes.get("/buscar-loja", async (c) => {
   const dig = qRaw.replace(/\D/g, "");
   const temDig = dig.length >= 3;
   const sql =
-    `SELECT id, nome, cnpj, cidade, uf, whatsapp, contato, email, representante, loja_regiao, loja_prazos, loja_cod_prazo
+    `SELECT id, nome, razao_social, fantasia, codigo_erp, cnpj, cidade, uf, whatsapp, contato, email, representante, loja_regiao, loja_prazos, loja_cod_prazo
        FROM clientes
-      WHERE ${semAcentoSql("nome")} LIKE ? COLLATE NOCASE OR ${semAcentoSql("COALESCE(cidade,'')")} LIKE ? COLLATE NOCASE` +
+      WHERE ${semAcentoSql("nome")} LIKE ? COLLATE NOCASE OR ${semAcentoSql("COALESCE(cidade,'')")} LIKE ? COLLATE NOCASE
+         OR ${semAcentoSql("COALESCE(razao_social,'')")} LIKE ? COLLATE NOCASE OR ${semAcentoSql("COALESCE(fantasia,'')")} LIKE ? COLLATE NOCASE OR COALESCE(codigo_erp,'') = ?` +
     (temDig ? " OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') LIKE ?" : "") +
     " ORDER BY nome LIMIT 15";
-  const binds = temDig ? [like, like, "%" + dig + "%"] : [like, like];
+  const binds = temDig ? [like, like, like, like, qRaw, "%" + dig + "%"] : [like, like, like, like, qRaw];
   const { results } = await c.env.DB.prepare(sql).bind(...binds).all();
   return c.json(results);
 });

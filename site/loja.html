@@ -436,6 +436,7 @@
   .mp-it .mp-d{color:var(--muted); font-size:12.5px; flex:1 1 auto}
   .mp-it .mp-q{font-weight:800; color:var(--ink); white-space:nowrap}
   /* Nome do cliente no card (só na área do representante) — seminegrito, quebra se longo. */
+  .cli-sub{display:block; font-weight:500; font-size:12px; opacity:.75; line-height:1.35; overflow:hidden; text-overflow:ellipsis}
   .mp-cli{margin-top:6px; font-weight:600; font-size:14px; color:var(--t-texto); line-height:1.3; word-break:break-word}
   .abas{display:none}
   .cad-inp{width:100%; box-sizing:border-box; padding:11px 12px; border:1px solid var(--t-borda-forte); border-radius:10px; font-size:15px; font-family:inherit; color:var(--t-texto)}
@@ -1560,6 +1561,17 @@ function aplicar(texto) {
   function bn(s){ return esc(escrita(s)); }
   window.__escrita=escrita;
   function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+  // Identificação do cliente, padrão único do sistema: RAZÃO SOCIAL em destaque e "Fantasia: X" embaixo. Faltou um ou são iguais: mostra um só.
+  function partesCli(razao,fant,nome){
+    var f=String(fant||"").trim(); if(f.length<2||/^[\s\-\u2013\u2014_.*\/\\0]+$/.test(f)) f="";
+    f=f||String(nome||"").trim(); var r=String(razao||"").trim();
+    if(!r) return {top:f,sub:""};
+    return {top:r, sub:(f&&r.toLowerCase()!==f.toLowerCase())?("Fantasia: "+f):""};
+  }
+  function cliCadP(c){ c=c||{}; return partesCli(c.razao_social,c.fantasia,c.nome); }                    // cliente do cadastro (carteira)
+  function cliPedP(p){ p=p||{}; return partesCli(p.cliente_razao,p.cliente_fantasia,p.cliente); }        // cliente de um pedido
+  function cliTxt(x,vazio){ return x.top ? x.top+(x.sub?" · "+x.sub:"") : (vazio||""); }
+  function cliHtml(x,vazio){ return esc(x.top||vazio||"")+(x.sub?'<small class="cli-sub">'+esc(x.sub)+'</small>':''); }
   function findProd(id){ return PRODUTOS.filter(function(x){return String(x.id)===String(id);})[0]; }
   function medidaDe(idt){ var t=TAM[idt]; return (t&&(t.medida||t.nome))||idt||"-"; }
   // Formata a composição do kit: tira o "( com/sem enchimento )" do fim e joga numa linha
@@ -2446,7 +2458,7 @@ function aplicar(texto) {
             '<span class="mp-num">'+esc(numTxt)+'</span>'+
             '<span class="mp-chev">'+chevSvg()+'</span>'+
           '</div>'+
-          '<div class="mp-cli">'+esc(p.cliente||"Cliente não identificado")+'</div>'+
+          '<div class="mp-cli">'+cliHtml(cliPedP(p),"Cliente não identificado")+'</div>'+
           '<div class="mp-l2"><span class="mp-dt">'+esc(data)+'</span><span class="mp-sep">·</span><span>'+pecas+' '+(pecas===1?'peça':'peças')+'</span>'+(exp?'<span class="mp-sep">·</span><span class="mp-exp">⏳ '+esc(exp)+'</span>':'')+'<span class="mp-tot">'+brl(p.total)+'</span></div>'+
       '</button>';
     }).join("");
@@ -2528,7 +2540,7 @@ function aplicar(texto) {
         '<span class="pd2-logobox"><img class="pd2-logo" src="/logo-bt-mark.png" alt="Big Tricot"></span>'+
         '<div class="pd2-sep"></div><div class="pd2-title">Detalhe do Pedido</div>'+
         '<div class="pd2-hr"><div class="pd2-hr-top">'+esc(o.numeroTxt||('Pedido nº '+o.numero))+' <span class="pd2-badge '+esc(o.badgeCls||"info")+'">'+check+esc(o.statusLabel||"")+'</span></div>'+
-          '<div class="pd2-hr-meta">'+(o.cliente?(esc(o.cliente)+' · '):'')+(o.cnpj?('CNPJ '+esc(o.cnpj)+' · '):'')+esc(o.data||"")+(o.expira?(' · ⏳ '+esc(o.expira)):'')+'</div></div>'+
+          '<div class="pd2-hr-meta">'+(o.cliente?(esc(o.cliente)+(o.clienteSub?(' · '+esc(o.clienteSub)):'')+' · '):'')+(o.cnpj?('CNPJ '+esc(o.cnpj)+' · '):'')+esc(o.data||"")+(o.expira?(' · ⏳ '+esc(o.expira)):'')+'</div></div>'+
         '<button class="pd2-x" onclick="__fecharPed()" aria-label="Fechar">✕</button>'+
       '</div>'+
       '<div class="pd2-scroll">'+(cards||'<div style="color:var(--t-texto2);padding:24px">Sem itens.</div>')+'</div>'+
@@ -2565,7 +2577,7 @@ function aplicar(texto) {
       '<thead><tr><th>Foto</th><th class="hm">Referência</th><th>Modelo</th><th class="hm">Cor</th><th>Tamanho</th><th class="r">Qtd.</th><th class="r hm">Valor unit.</th><th class="r">Valor total</th></tr></thead><tbody>'+linhasHtml+'</tbody></table>'):'<div style="color:#6B7686;padding:24px">Sem itens.</div>';
     return '<div class="rd-h"><h1>Detalhes do pedido</h1>'+
         '<span class="rd-num">'+esc(o.numeroTxt||('Pedido nº '+o.numero))+' <span class="rd-sit '+sitCls+'"><i></i>'+esc(o.statusLabel||"")+'</span></span>'+
-        '<span class="rd-meta"><b>'+esc(o.cliente||"")+'</b>'+(o.cnpj?(' · CNPJ '+esc(o.cnpj)):'')+'<br>'+esc(o.data||"")+(o.expira?(' · '+esc(o.expira)):'')+'</span>'+
+        '<span class="rd-meta"><b>'+esc(o.cliente||"")+'</b>'+(o.clienteSub?(' · '+esc(o.clienteSub)):'')+(o.cnpj?(' · CNPJ '+esc(o.cnpj)):'')+'<br>'+esc(o.data||"")+(o.expira?(' · '+esc(o.expira)):'')+'</span>'+
         rdBtn('fe','x','Fechar','__fecharPed()')+'</div>'+
       '<div class="rd-corpo">'+(o.aviso?'<div class="rd-aviso">'+esc(o.aviso)+'</div>':'')+tabela+'</div>'+
       '<div class="rd-f"><span class="st"><b>'+grupos.length+'</b> '+(grupos.length===1?'modelo':'modelos')+' · <b>'+totalQtd+'</b> peças</span>'+
@@ -2599,7 +2611,7 @@ function aplicar(texto) {
       numeroTxt: aberto ? 'Carrinho' : ('Pedido nº '+(p.numero||'—')),
       statusLabel:p.status_label||'', badgeCls:badge,
       expira: aberto ? __expiraTxt(p.expira_em) : '',
-      cliente:p.cliente||'', cnpj:fmtCnpjBr(MEUS_CNPJ), data:fmtDataHora(p.data),
+      cliente:cliPedP(p).top, clienteSub:cliPedP(p).sub, cnpj:fmtCnpjBr(MEUS_CNPJ), data:fmtDataHora(p.data),
       itens:p.itens||[], total:p.total,
       botoes:btnAprovar+btnCancelar+'<button class="pd2-pdf" onclick="baixarPedidoPdf(\''+esc(p.id)+'\')">⬇ Baixar PDF</button>'
     });
@@ -2673,7 +2685,7 @@ function aplicar(texto) {
     var itens = CART.length
       ? '<table class="ctbl"><thead><tr><th class="c-prod">Produto</th><th class="c-desc">Descrição</th><th class="c-qtd">Qtd.</th><th class="c-val">Valor</th><th class="c-rm"></th></tr></thead><tbody>'+linhas+'</tbody></table>'
       : '<div class="cvazio">Seu carrinho está vazio.<br>Escolha um produto e monte seu pedido.</div>';
-    var nomeCab = REP_CLIENTE ? (REP_CLIENTE.fantasia||REP_CLIENTE.nome||"") : "";
+    var nomeCab = REP_CLIENTE ? cliCadP(REP_CLIENTE) : null;
     var footHTML;
     var opts='<option value="">Forma de pagamento *</option>'+REP_PRAZOS.map(function(p){ return '<option value="'+esc(p.codigo)+'"'+(String(p.codigo)===String(REP_PEDIDO_FORMA||"")?" selected":"")+'>'+esc(p.descricao||p.codigo)+(Number(p.juros)>0?(' · juros '+String(Number(p.juros)).replace(".",",")+'%'):'')+'</option>'; }).join("");
     var totalCart=CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*precoComJuros(i.preco,jurosCart);},0);
@@ -2712,7 +2724,7 @@ function aplicar(texto) {
     var posLista=listaAntes?listaAntes.scrollTop:0, posPainel=painel.scrollTop;
     document.getElementById("cartPane").innerHTML=
       '<div class="ctopo"><div class="ctit"><h3 class="serif">Meu carrinho</h3>'+
-        '<div class="csub">'+(nomeCab?('Cliente: <b>'+esc(nomeCab)+'</b> · '):'')+qtdTot+' '+(qtdTot===1?'item':'itens')+'</div>'+
+        '<div class="csub">'+((nomeCab&&nomeCab.top)?('Cliente: <b>'+esc(nomeCab.top)+'</b> · '+(nomeCab.sub?(esc(nomeCab.sub)+' · '):'')):'')+qtdTot+' '+(qtdTot===1?'item':'itens')+'</div>'+
       '</div><button class="fechar" onclick="__fecharCart()">✕</button></div>'+
       '<div class="itens">'+itens+'</div>'+footHTML;
     var box=document.getElementById("cartPane");
@@ -2899,7 +2911,7 @@ function aplicar(texto) {
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j||{}}; }); })
       .then(function(res){ if(res.ok&&res.j.ok&&res.j.pedido_id){ REP_PEDIDO_ID=res.j.pedido_id; } return res; });
   }
-  function repNomeCli(){ return (REP_CLIENTE&&(REP_CLIENTE.nome||REP_CLIENTE.fantasia))||""; }
+  function repNomeCli(){ return REP_CLIENTE?cliTxt(cliCadP(REP_CLIENTE)):""; }
   function repMsg(cor,txt){ var m=document.getElementById("cmsg"); if(m){ m.style.color=cor; m.innerHTML=txt; } }
   // Gera o PDF do pedido e abre o compartilhamento (WhatsApp do próprio rep) ou baixa.
   // No COMPUTADOR o representante quer SALVAR/IMPRIMIR → abre o PDF numa aba (tem salvar).
@@ -3376,7 +3388,7 @@ function aplicar(texto) {
     var dt=fmtDataCurta(p.data);
     var res=(p.pecas||0)+" peça"+((p.pecas===1)?"":"s")+" · "+brl(p.total||0)+(dt?(" · "+dt):"");
     return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')">'+
-      '<div class="a"><div class="nm">'+esc(p.cliente||"Cliente")+'</div><div class="sb">Pedido nº '+esc(p.numero)+' · '+esc(res)+'</div>'+
+      '<div class="a"><div class="nm">'+cliHtml(cliPedP(p),"Cliente")+'</div><div class="sb">Pedido nº '+esc(p.numero)+' · '+esc(res)+'</div>'+
       (p.reserva_perdida?'<div class="warn">A reserva das peças venceu — a disponibilidade será conferida de novo ao confirmar.</div>':'')+'</div>'+
       '<div>'+chipRec(p.status,p.label)+'</div></button>';
   }
@@ -3421,7 +3433,7 @@ function aplicar(texto) {
       ? '<button class="rp-btn perigo" id="rrCancelar">Cancelar pedido</button><button class="rp-btn" id="rrAdd">Adicionar produto</button><button class="rp-btn" id="rrSalvar">Salvar alterações</button><button class="rp-btn pri" id="rrConfirmar">Confirmar e enviar à Big Tricot</button>'
       : '';
     box.innerHTML='<div class="rr-box">'+
-      '<div class="rr-h"><span class="nm">'+esc(p.cliente||"Cliente")+'</span>'+chipRec(p.status,p.label)+'</div>'+
+      '<div class="rr-h"><span class="nm">'+cliHtml(cliPedP(p),"Cliente")+'</span>'+chipRec(p.status,p.label)+'</div>'+
       '<div class="rr-sub">'+esc(fmtCnpjBr(p.cnpj))+' · Pedido nº '+esc(p.numero)+' · '+esc(fmtDataHora(p.data))+'</div>'+rsv+
       '<div class="rr-tb-w"><table class="rr-tb"><thead><tr><th>Produto</th><th>Cor</th><th>Tamanho</th><th class="r">Qtd</th><th class="r">Valor unit.</th><th class="r">Total</th></tr></thead><tbody>'+linhas+'</tbody></table></div>'+
       '<div class="rr-tot"><span><span id="rrPecas">'+(p.pecas||0)+'</span> peça(s)</span><span>Total <b id="rrTotal">'+brl(p.total||0)+'</b></span></div>'+
@@ -3470,7 +3482,7 @@ function aplicar(texto) {
     var pecasRr=Number((document.getElementById("rrPecas")||{}).textContent)||0;
     var totRr=(document.getElementById("rrTotal")||{}).textContent||"";
     btConfirma({titulo:"Confirmar envio do pedido", okTxt:"Confirmar envio", gerencia:true,
-      linhas:[["Cliente",REP_REC_ATUAL.cliente||"—"],["Total de peças",String(pecasRr)],["Valor total",totRr]],
+      linhas:[["Cliente",cliTxt(cliPedP(REP_REC_ATUAL),"—")],["Total de peças",String(pecasRr)],["Valor total",totRr]],
       msg:"Depois de enviado, o pedido fica bloqueado para edição e aguarda a aprovação da Big Tricot."},
     function(c){
       c.ocupado("Enviando pedido…");
@@ -3649,7 +3661,7 @@ function aplicar(texto) {
         '</div>';
     } else if(WZ.step===2){
       corpo='<div class="wz-q">'+(WZ.modo==="consulta"?'Para quem você vai enviar? <span class="wz-opc">(opcional — pode seguir sem cliente e compartilhar um link geral)</span>':'Para qual cliente você vai enviar?')+'</div>'+
-        '<div class="ec-tools"><label class="ec-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="wzQ" placeholder="Buscar nome, CNPJ ou cidade" autocomplete="off" value="'+esc(WZ.q)+'"></label><button type="button" class="rp-btn pri" id="wzNovo">+ Novo cliente</button></div>'+
+        '<div class="ec-tools"><label class="ec-busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="wzQ" placeholder="Buscar razão social, fantasia, código, CNPJ ou cidade" autocomplete="off" value="'+esc(WZ.q)+'"></label><button type="button" class="rp-btn pri" id="wzNovo">+ Novo cliente</button></div>'+
         '<div class="ec-filtros" id="ecFiltros"></div>'+
         '<div class="ec-tb-w wz-tab"><table class="ec-tb ec-fix"><colgroup><col><col class="ec-c-cnpj"><col class="ec-c-cid"><col class="ec-c-sit"><col class="ec-c-acao"></colgroup><thead><tr><th>Cliente</th><th class="ec-col-cnpj">CNPJ</th><th class="ec-col-cid">Cidade/UF</th><th class="ec-col-sit">Situação do acesso</th><th class="ec-col-acao">Ações</th></tr></thead><tbody id="ecBody"></tbody></table></div>';
     } else {
@@ -3661,7 +3673,7 @@ function aplicar(texto) {
       var sitTxt = WZ.modo==="consulta" ? '<span style="color:#475569">Não precisa de login nem de senha</span>' : (s?'<span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+(WZ.senha?'Senha provisória gerada':s.txt)+'</span>':'—');
       corpo='<div class="wz-q">Confira e compartilhe</div>'+
         '<div class="wz-resumo">'+
-          '<div><span class="wz-rk">Cliente</span><span class="wz-rv">'+(cli?esc(cli.fantasia||cli.nome||"")+(fmtDocCli(cli)?' · '+esc(fmtDocCli(cli)):''):'Link geral (sem cliente)')+'</span></div>'+
+          '<div><span class="wz-rk">Cliente</span><span class="wz-rv">'+(cli?esc(cliTxt(cliCadP(cli)))+(fmtDocCli(cli)?' · '+esc(fmtDocCli(cli)):''):'Link geral (sem cliente)')+'</span></div>'+
           '<div><span class="wz-rk">Tipo de catálogo</span><span class="wz-rv">'+(WZ.modo==="consulta"?"Somente consulta":"Com opção de pedido")+'</span></div>'+
           '<div><span class="wz-rk">Situação de acesso</span><span class="wz-rv">'+sitTxt+'</span></div>'+
           (window.__CAT_INTERNO__&&link?'<div><span class="wz-rk">Enviado em nome de</span><span class="wz-rv">'+esc(REP_LINKS.em_nome||"Big Tricot")+'</span></div>':'')+
@@ -3721,7 +3733,7 @@ function aplicar(texto) {
     var termo=String(WZ.q||"").trim().toLowerCase(), dig=termo.replace(/\D/g,"");
     var base=REP_CLIENTES.filter(function(c){
       if(!termo) return true;
-      var nome=((c.nome||"")+" "+(c.fantasia||"")).toLowerCase(), cid=((c.cidade||"")+" "+(c.uf||"")).toLowerCase(), cn=String(c.cnpj||"").replace(/\D/g,"");
+      var nome=((c.nome||"")+" "+(c.fantasia||"")+" "+(c.razao_social||"")+" "+(c.codigo_erp||"")).toLowerCase(), cid=((c.cidade||"")+" "+(c.uf||"")).toLowerCase(), cn=String(c.cnpj||"").replace(/\D/g,"");
       return nome.indexOf(termo)>=0 || cid.indexOf(termo)>=0 || (dig.length>=3 && cn.indexOf(dig)>=0);
     });
     var cont={todos:base.length,ativo:0,sem:0,analise:0};
@@ -3731,7 +3743,7 @@ function aplicar(texto) {
     var lista=base.filter(passaFiltroEsc).slice(0,300), tb=document.getElementById("ecBody");
     tb.innerHTML=lista.length?lista.map(function(c){
       var s=sitCli(c), doc=fmtDocCli(c), sel=String(WZ.sel)===String(c.id), cid=[c.cidade,c.uf].filter(Boolean).join("/");
-      return '<tr class="'+(sel?'sel':'')+'" data-id="'+esc(c.id)+'"><td><div class="ec-nm">'+esc(c.fantasia||c.nome||"(sem nome)")+'</div><div class="ec-sub-cnpj">'+(doc?esc(doc):'Sem CNPJ')+(cid?' · '+esc(cid):'')+'</div><div class="ec-sub-sit" style="color:'+s.cor+'">● '+s.txt+'</div></td>'+
+      return '<tr class="'+(sel?'sel':'')+'" data-id="'+esc(c.id)+'"><td><div class="ec-nm">'+cliHtml(cliCadP(c),"(sem nome)")+'</div><div class="ec-sub-cnpj">'+(doc?esc(doc):'Sem CNPJ')+(cid?' · '+esc(cid):'')+'</div><div class="ec-sub-sit" style="color:'+s.cor+'">● '+s.txt+'</div></td>'+
         '<td class="ec-col-cnpj">'+(doc?esc(doc):'<span style="color:#b91c1c">Sem CNPJ</span>')+'</td><td class="ec-col-cid">'+esc(cid||"—")+'</td>'+
         '<td class="ec-col-sit"><span class="ec-sit" style="color:'+s.cor+'"><i style="background:'+s.cor+'"></i>'+s.txt+'</span></td>'+
         '<td class="ec-col-acao"><div class="ec-ac"><button type="button" class="ec-eye" title="Visualizar cadastro" aria-label="Visualizar cadastro" data-eye="'+esc(c.id)+'">'+EYE_SVG+'</button><button type="button" class="ec-sbtn'+(sel?' on':'')+'">'+(sel?'Selecionado':'Selecionar')+'</button></div></td></tr>';
@@ -3739,12 +3751,12 @@ function aplicar(texto) {
     var eyes=tb.querySelectorAll("[data-eye]"); for(var ey=0;ey<eyes.length;ey++){ eyes[ey].addEventListener("click",function(e){ e.stopPropagation(); window.__repFicha(this.getAttribute("data-eye")); }); }
     var trs=tb.querySelectorAll("tr[data-id]"); for(var m=0;m<trs.length;m++){ trs[m].addEventListener("click",function(){ var id=this.getAttribute("data-id"); WZ.sel=(String(WZ.sel)===id && WZ.modo==="consulta")?null:id; WZ.erro=""; wzErro(""); wzTabela(); }); }
     var cs=wzCli();
-    document.getElementById("wzSelInfo").innerHTML=cs?('Cliente selecionado: <b>'+esc(cs.fantasia||cs.nome||"")+'</b>'):(WZ.modo==="consulta"?'Nenhum cliente selecionado (pode continuar com um link geral)':'Nenhum cliente selecionado');
+    document.getElementById("wzSelInfo").innerHTML=cs?('Cliente selecionado: <b>'+esc(cliTxt(cliCadP(cs)))+'</b>'):(WZ.modo==="consulta"?'Nenhum cliente selecionado (pode continuar com um link geral)':'Nenhum cliente selecionado');
   }
   // Libera o acesso SÓ por confirmação explícita (regras existentes: carteira própria, sem senha ainda, senha provisória).
   function wzLiberar(){
     var cli=wzCli(); if(!cli) return;
-    btConfirma({titulo:"Gerar senha provisória", okTxt:"Gerar senha", msg:"Gerar a senha provisória de "+(cli.fantasia||cli.nome||"este cliente")+"?\n\nA senha aparece só agora, dentro da mensagem. No primeiro acesso o cliente cria a própria senha."},function(){
+    btConfirma({titulo:"Gerar senha provisória", okTxt:"Gerar senha", msg:"Gerar a senha provisória de "+cliTxt(cliCadP(cli),"este cliente")+"?\n\nA senha aparece só agora, dentro da mensagem. No primeiro acesso o cliente cria a própria senha."},function(){
       var b=document.getElementById("wzLiberar"); if(b) b.disabled=true;
       jpost("/api/loja/rep-liberar-acesso",{cliente_id:cli.id}).then(function(res){
         if(!res.ok||!res.j.ok){ if(b) b.disabled=false; wzErro(res.j.msg||"Não consegui liberar o acesso agora. Tente de novo."); return; }
@@ -3787,7 +3799,7 @@ function aplicar(texto) {
     var cli=cliPorId(id)||{};
     FICHA={id:id,aba:"cad",f:null,h:null,erroF:"",erroH:"",aberto:{},conferir:!!conferir};  // conferir = antes de montar o pedido: o rep confere o cadastro e só então segue
     var o=document.createElement("div"); o.id="fcBg"; o.className="fc-bg";
-    o.innerHTML='<div class="fc-win ct-ficha" role="dialog" aria-modal="true"><div class="fc-h"><div class="ct-fht"><b id="fcNome">'+esc(cli.nome||cli.fantasia||"Ficha do cliente")+'</b><span id="fcSub"></span></div><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div>'+
+    o.innerHTML='<div class="fc-win ct-ficha" role="dialog" aria-modal="true"><div class="fc-h"><div class="ct-fht"><b id="fcNome">'+cliHtml(cliCadP(cli),"Ficha do cliente")+'</b><span id="fcSub"></span></div><button type="button" class="fc-x" id="fcX" aria-label="Fechar">✕</button></div>'+
       '<div class="ct-abas" id="fcAbas"></div><div class="fc-b" id="fcB"></div>'+
       '<div class="fc-f ct-ff"><button type="button" class="rp-btn" id="fcFechar">Fechar</button><button type="button" class="rp-btn" id="fcZap">'+ZAP_SVG+'<span>WhatsApp</span></button><button type="button" class="rp-btn" id="fcShare">'+SHR_SVG+'<span>Compartilhar catálogo</span></button><button type="button" class="rp-btn pri" id="fcPed">'+CAR_SVG+'<span>'+(conferir?(aoConferir?"Dados conferidos · continuar":"Dados conferidos · montar pedido"):"Novo pedido")+'</span></button></div></div>';
     document.body.appendChild(o);
@@ -3882,12 +3894,12 @@ function aplicar(texto) {
     jget("/api/loja/rep-recebidos").then(function(res){
       if(!res.ok){ box.innerHTML='<div class="rep-vazio">Não consegui carregar os avisos. Tente de novo.</div>'; return; }
       var pend=(res.j.pedidos||[]).filter(function(p){ return p.pendente; });
-      var devs=(res.j.devolvidos||[]).map(function(d){ return '<button class="rp-row" onclick="__repSecao(\'pedidos\');__repAbrirPedido(\''+esc(d.id)+'\')"><div class="a"><div class="nm">Pedido devolvido para ajuste</div><div class="sb">'+esc(d.cliente||"Cliente")+' · '+esc(d.motivo)+'</div></div></button>'; }).join("");
+      var devs=(res.j.devolvidos||[]).map(function(d){ return '<button class="rp-row" onclick="__repSecao(\'pedidos\');__repAbrirPedido(\''+esc(d.id)+'\')"><div class="a"><div class="nm">Pedido devolvido para ajuste</div><div class="sb">'+esc(cliTxt(cliPedP(d),"Cliente"))+' · '+esc(d.motivo)+'</div></div></button>'; }).join("");
       if(!pend.length&&!devs){ box.innerHTML='<div class="rep-vazio">Nenhum aviso no momento. 🧶</div>'; return; }
       box.innerHTML=devs+pend.map(function(p){
         var dt=fmtDataCurta(p.data);
         var t=p.reserva_perdida?"Reserva vencida — pedido aguardando sua conferência":"Novo pedido aguardando sua conferência";
-        return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')"><div class="a"><div class="nm">'+esc(t)+'</div><div class="sb">'+esc(p.cliente||"Cliente")+' · Pedido nº '+esc(p.numero)+' · '+(p.pecas||0)+' peça(s) · '+brl(p.total||0)+(dt?(" · "+dt):"")+'</div></div></button>';
+        return '<button class="rp-row" onclick="__repAbrirRecebido(\''+esc(p.id)+'\')"><div class="a"><div class="nm">'+esc(t)+'</div><div class="sb">'+esc(cliTxt(cliPedP(p),"Cliente"))+' · Pedido nº '+esc(p.numero)+' · '+(p.pecas||0)+' peça(s) · '+brl(p.total||0)+(dt?(" · "+dt):"")+'</div></div></button>';
       }).join("");
     }).catch(function(){ box.innerHTML='<div class="rep-vazio">Sem conexão. Tente de novo.</div>'; });
   }
@@ -3970,7 +3982,7 @@ function aplicar(texto) {
       var txt=((c.nome||"")+" "+(c.fantasia||"")+" "+(c.razao_social||"")+" "+(c.codigo_erp||"")+" "+(c.cidade||"")+" "+(c.uf||"")).toLowerCase();
       return txt.indexOf(termo)>=0 || (dig.length>=3 && /^[\d.\/\- ]+$/.test(termo) && String(c.cnpj||"").replace(/\D/g,"").indexOf(dig)>=0);
     });
-    var nome=function(c){ return String(c.nome||c.fantasia||""); };
+    var nome=function(c){ return cliCadP(c).top; };
     l.sort(function(a,b){
       var ha=histDe(a), hb=histDe(b), d=0;
       if(CTR.ordem==="ultima") d=String(hb.ultima||"").localeCompare(String(ha.ultima||""));
@@ -3991,10 +4003,10 @@ function aplicar(texto) {
     var lista=cartFiltrados(), parte=lista.slice(0,CTR.mais), tb=document.getElementById("repCarteira");
     tb.innerHTML=parte.length?parte.map(function(c){
       var h=histDe(c), s=sitCad(c), doc=fmtDocCli(c), crua=String(c.cnpj||"").trim(), cid=[c.cidade,c.uf].filter(Boolean).join("/");
-      var nome=c.nome||c.fantasia||"(sem nome)", vz='<span class="ct-vz">—</span>', mostra=h.pedidos>0||h.classe==="sem_compras";
+      var cp=cliCadP(c), nome=cp.top||"(sem nome)", vz='<span class="ct-vz">—</span>', mostra=h.pedidos>0||h.classe==="sem_compras";
       var docHtml=doc&&docValido(c)?esc(doc):(crua?'<span class="ct-ruim">'+esc(crua)+'</span>':vz);
       return '<tr data-id="'+esc(c.id)+'"><td class="ct-cod">'+(c.codigo_erp?esc(c.codigo_erp):vz)+'</td>'+
-        '<td class="ct-cli"><div class="ct-nm" title="'+esc(nome)+'">'+esc(nome)+'</div><div class="ct-sm ct-sm1">'+docHtml+'</div><div class="ct-sm ct-sm2">'+esc(cid||"Sem cidade")+' · <span style="color:'+s.cor+'">'+s.txt+'</span></div></td>'+
+        '<td class="ct-cli"><div class="ct-nm" title="'+esc(cliTxt(cp,nome))+'">'+esc(nome)+(cp.sub?'<small class="cli-sub">'+esc(cp.sub)+'</small>':'')+'</div><div class="ct-sm ct-sm1">'+docHtml+'</div><div class="ct-sm ct-sm2">'+esc(cid||"Sem cidade")+' · <span style="color:'+s.cor+'">'+s.txt+'</span></div></td>'+
         '<td class="ct-doc">'+docHtml+'</td><td class="ct-cid" title="'+esc(cid)+'">'+(cid?esc(cid):vz)+'</td>'+
         '<td class="ct-uc">'+(fcDataBr(h.ultima)||vz)+'</td><td class="ct-dias n">'+(h.diasSem!=null?h.diasSem:vz)+'</td>'+
         '<td class="ct-ped n">'+(mostra?h.pedidos:vz)+'</td><td class="ct-tot n">'+(mostra?brl(h.total12m):vz)+'</td>'+
@@ -4049,7 +4061,7 @@ function aplicar(texto) {
       var exp = (p.status==="espera") ? __expiraTxt(p.expira_em) : "";
       return '<div class="rped">'+
         '<button class="rped-h" onclick="__repAbrirPedido(\''+esc(p.id)+'\')">'+
-          '<span class="rped-hi"><span class="rped-cli">'+esc(p.cliente||"(cliente)")+'</span><span class="rped-res">'+esc(resumo)+(exp?' · <b style="color:#b45309">⏳ '+esc(exp)+'</b>':'')+'</span>'+(p.devolvido?'<span class="rped-dev">Ajustar: '+esc(p.devolvido)+'</span>':'')+'</span>'+
+          '<span class="rped-hi"><span class="rped-cli">'+cliHtml(cliPedP(p),"(cliente)")+'</span><span class="rped-res">'+esc(resumo)+(exp?' · <b style="color:#b45309">⏳ '+esc(exp)+'</b>':'')+'</span>'+(p.devolvido?'<span class="rped-dev">Ajustar: '+esc(p.devolvido)+'</span>':'')+'</span>'+
           chipPed(p.status,p.label)+'<span class="rped-chev">'+chevSvg()+'</span>'+
         '</button>'+
       '</div>';
@@ -4071,7 +4083,7 @@ function aplicar(texto) {
     // Mesmo padrão do cliente: só 'aprovado' (Confirmado) leva o selo verde com ✓.
     // 'syntech' (Aguardando aprovação) fica neutro, igual o cliente.
     var badge = (d.status==='aprovado')?'ok' : (d.status==='erro'||d.status==='espera')?'wait' : 'info';
-    REP_DET={id:id,cliente:d.cliente||'',total:d.total,pecas:(d.itens||[]).reduce(function(s,i){return s+(Number(i.qtd)||0);},0)};
+    REP_DET={id:id,cliente:cliTxt(cliPedP(d)),total:d.total,pecas:(d.itens||[]).reduce(function(s,i){return s+(Number(i.qtd)||0);},0)};
     var botoes=rdBtn('','pdf','Baixar PDF','__repPedPdf(\''+esc(id)+'\')');
     if(d.editavel){ botoes+=rdBtn('','ed','Reabrir','__fecharPed();__repReabrir(\''+esc(id)+'\')')+
       rdBtn('pri','ok','Enviar à Big','__repPedEnviar(\''+esc(id)+'\',\''+(d.forma?"1":"")+'\')')+
@@ -4083,7 +4095,7 @@ function aplicar(texto) {
     // (Quem aprova é a Big, no Syntech. O envio do rep é o botão "✅ Enviar à Big" acima.)
     return __pedSheetRepHTML({
       numero:d.numero||'—', statusLabel:d.label||'', badgeCls:badge, expira:(expTxt?(expTxt==='reserva expirada'?expTxt:'reserva '+expTxt):''),
-      cliente:d.cliente||'', cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data), aviso:d.devolvido?('Devolvido pela Big Tricot para ajuste: '+d.devolvido+' — toque em Reabrir, ajuste e envie de novo.'):'',
+      cliente:cliPedP(d).top, clienteSub:cliPedP(d).sub, cnpj:(d.cnpj?fmtCnpjBr(d.cnpj):''), data:fmtDataHora(d.data), aviso:d.devolvido?('Devolvido pela Big Tricot para ajuste: '+d.devolvido+' — toque em Reabrir, ajuste e envie de novo.'):'',
       itens:d.itens||[], total:d.total, botoes:botoes
     });
   }
@@ -4252,7 +4264,7 @@ function aplicar(texto) {
       var tagCli=localStorage.getItem("bt_cart_cli")||"";
       if(CART.length && String(tagCli)!==String(cli.id)){
         var antigo=null; for(var q=0;q<REP_CLIENTES.length;q++){ if(String(REP_CLIENTES[q].id)===String(tagCli)){ antigo=REP_CLIENTES[q]; break; } }
-        var qtdSobra=cartQtd(); setTimeout(function(){ try{ btAlerta("Havia um carrinho antigo"+(antigo?(" de "+(antigo.nome||antigo.fantasia||"outro cliente")):"")+" ("+qtdSobra+" peças) que não foi enviado. Ele não foi misturado: este pedido começou vazio."); }catch(e){} },300);
+        var qtdSobra=cartQtd(); setTimeout(function(){ try{ btAlerta("Havia um carrinho antigo"+(antigo?(" de "+cliTxt(cliCadP(antigo),"outro cliente")):"")+" ("+qtdSobra+" peças) que não foi enviado. Ele não foi misturado: este pedido começou vazio."); }catch(e){} },300);
         CART=[]; localStorage.removeItem("bt_cart_cli"); salvarCart(); atualizarCartN(); try{ pararTimer(); }catch(e){}
       }
     }catch(e){}
@@ -4268,7 +4280,7 @@ function aplicar(texto) {
     try{ document.body.classList.add("rep-mode"); }catch(e){}
     var ban=document.getElementById("banner"); if(ban) ban.style.display="none";
     var sa=document.getElementById("saudacao");
-    if(sa){ sa.style.display="flex"; sa.innerHTML=saudRep('<b style="color:#fff">'+esc(cli.nome||cli.fantasia||"Cliente")+'</b>'); }
+    if(sa){ sa.style.display="flex"; var cp=cliCadP(cli); sa.innerHTML=saudRep('<b style="color:#fff">'+esc(cp.top||"Cliente")+'</b>'+(cp.sub?'<span class="saud-quem">'+esc(cp.sub)+'</span>':'')); }
     atualizarAvisoLib();
     var bar=document.getElementById("repPedBar"); bar.style.display="none"; // substituído pelo Voltar no cabeçalho
     render(); if(document.getElementById("modal").classList.contains("show")) renderDetalhe();

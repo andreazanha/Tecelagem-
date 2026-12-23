@@ -6,6 +6,7 @@ import type { Env } from "./index";
 import { exigirAlgumaPagina } from "./permissoes";
 import { jaExecutada, movimentarUmaVez } from "./mov-seguro";
 import { gerarComprovantePagamento } from "./pdf";
+import { refDoPedido } from "./cliente-razao";
 
 export const pagamentoCostura = new Hono<{ Bindings: Env }>();
 
@@ -134,7 +135,15 @@ pagamentoCostura.get("/:id/comprovante.pdf", async (c) => {
   const g = await guarda(c); if ("erro" in g) return g.erro;
   const p = await c.env.DB.prepare("SELECT * FROM pagamentos_costura WHERE id=?").bind(c.req.param("id")).first<PagamentoRegistro>();
   if (!p) return c.json({ error: "nao_encontrado", msg: "Pagamento não encontrado." }, 404);
-  const bytes = await gerarComprovantePagamento(registro(p) as never);
+  const reg = registro(p);
+  // Razão social e fantasia de cada romaneio, pelo pedido de origem (id/código/CNPJ; nunca por semelhança de nome).
+  for (const r of reg.itens.romaneios) {
+    const ped = await c.env.DB.prepare("SELECT cliente_nome, cliente_id, cliente_codigo, cliente_cnpj FROM pedidos WHERE id=?")
+      .bind(String(r.pedido_id || "").split("~")[0]).first<{ cliente_nome: string | null; cliente_id: string | null; cliente_codigo: string | null; cliente_cnpj: string | null }>();
+    const cli = ped ? await refDoPedido(c.env, ped).catch(() => null) : null;
+    if (cli) { r.cliente_razao = cli.razao || null; r.cliente_fantasia = cli.fantasia || null; }
+  }
+  const bytes = await gerarComprovantePagamento(reg as never);
   return new Response(bytes, { headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="comprovante-costura.pdf"' } });
 });
 

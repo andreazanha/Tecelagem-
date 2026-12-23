@@ -17,6 +17,7 @@ import { travaSimulador, ehSimulador, SQL_NAO_TESTE } from "../loja-simulador";
 import { Hono } from "hono";
 import type { Env } from "../index";
 import { gerarPdfCliente, type PedidoInfo } from "../pdf";
+import { fantasiaValida, comIdentCliente } from "../cliente-razao";
 import { marcarPecasDosKits } from "../pecas-kit";
 import { agrupar, criarCatalogo, type ItemBase } from "../classificar";
 import { fotosProdutoDoPedido, completarFotosPeloCatalogo } from "../catalogo-fotos";
@@ -1067,8 +1068,8 @@ loja.get("/rep-pedido-itens", async (c) => {
   if (!ped) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
   if (ped.sync !== "rascunho") return c.json({ erro: "nao_rascunho", msg: "Esse pedido já foi enviado — não dá mais pra editar. Peça liberação à Big Tricot." }, 409);
   const cli = await c.env.DB.prepare(
-    "SELECT id, nome, fantasia, cnpj, uf, loja_regiao, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status FROM clientes WHERE id=? LIMIT 1"
-  ).bind(ped.cliente_id).first<{ id: string; nome: string | null; fantasia: string | null; cnpj: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; loja_status: string }>();
+    "SELECT id, nome, fantasia, COALESCE(razao_social,'') AS razao_social, cnpj, uf, loja_regiao, COALESCE(codigo_erp,'') AS codigo_erp, COALESCE(rep_codigo,'') AS rep_codigo, COALESCE(loja_status,'') AS loja_status FROM clientes WHERE id=? LIMIT 1"
+  ).bind(ped.cliente_id).first<{ id: string; nome: string | null; fantasia: string | null; razao_social: string; cnpj: string | null; uf: string | null; loja_regiao: string | null; codigo_erp: string; rep_codigo: string; loja_status: string }>();
   if (!cli) return c.json({ erro: "cliente_nao_encontrado" }, 404);
   const regiao = regiaoDoCliente(cli.loja_regiao, cli.uf);
   const { results: itensRaw } = await c.env.DB.prepare(
@@ -1080,7 +1081,7 @@ loja.get("/rep-pedido-itens", async (c) => {
   }));
   return c.json({
     ok: true,
-    cliente: { id: cli.id, nome: cli.nome, fantasia: cli.fantasia, cnpj: cli.cnpj, regiao, liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo) },
+    cliente: { id: cli.id, nome: cli.nome, fantasia: cli.fantasia, razao_social: cli.razao_social, cnpj: cli.cnpj, regiao, liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo) },
     cod_prazo: ped.prazo, forma_desc: ped.forma, observacao: ped.obs, data_entrega: ped.entrega, itens,
   });
 });
@@ -1750,10 +1751,10 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
                 : "Pedido recebido";
   // Dados completos do cliente (cadastro) pro cabeçalho — casa pelo CNPJ (sem pontuação).
   const cliCad = await c.env.DB.prepare(
-    "SELECT razao_social, telefone, endereco, numero, complemento, bairro, cep, cidade, uf FROM clientes " +
+    "SELECT razao_social, fantasia, telefone, endereco, numero, complemento, bairro, cep, cidade, uf FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
   ).bind(soDigitos(ped.cliente_cnpj)).first<{
-    razao_social: string | null; telefone: string | null; endereco: string | null; numero: string | null;
+    razao_social: string | null; fantasia: string | null; telefone: string | null; endereco: string | null; numero: string | null;
     complemento: string | null; bairro: string | null; cep: string | null; cidade: string | null; uf: string | null;
   }>();
   const rua = [cliCad?.endereco, cliCad?.numero].map((s) => (s || "").trim()).filter(Boolean).join(", ");
@@ -1768,6 +1769,7 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
     entrega: /^\d{4}-\d{2}-\d{2}/.test(ped.entrega || "") ? String(ped.entrega).slice(0, 10).split("-").reverse().join("/") : "—",
     observacao: ped.obs || "",
     razaoSocial: cliCad?.razao_social || "",
+    fantasia: fantasiaValida(cliCad?.fantasia),
     cnpj: cnpjFmt,
     telefone: cliCad?.telefone || "",
     endereco: enderecoCliente,
@@ -1783,6 +1785,7 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
     await completarFotosPeloCatalogo(c.env, await gerarDocSite(c.env, true).catch(() => null), blocos, fotosProduto);
   }
   await marcarPecasDosKits(c.env, blocos);
+  await comIdentCliente(c.env, info, ped); // completa razão/fantasia quando o cadastro achado pelo CNPJ está incompleto
   const bytes = await gerarPdfCliente(info, blocos, cores, fotosProduto);
   const nomeArq = nomeArquivoPedido(ped);
   const nomeAscii = nomeArq.replace(/[^ -~]/g, "_").replace(/"/g, "");
@@ -1883,9 +1886,9 @@ loja.get("/meus-pedidos", async (c) => {
   if (!peds.length) return c.json({ pedidos: [] });
   // Nome do cliente dono do CNPJ (fantasia > razão social do cadastro) — pro rep identificar.
   const cliCad = await c.env.DB.prepare(
-    "SELECT COALESCE(NULLIF(TRIM(fantasia),''), NULLIF(TRIM(nome),'')) AS nome FROM clientes " +
+    "SELECT COALESCE(NULLIF(TRIM(fantasia),''), NULLIF(TRIM(nome),'')) AS nome, COALESCE(TRIM(razao_social),'') AS razao, COALESCE(fantasia,'') AS fantasia FROM clientes " +
     "WHERE REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-',''),' ','') = ? LIMIT 1"
-  ).bind(cnpj).first<{ nome: string | null }>();
+  ).bind(cnpj).first<{ nome: string | null; razao: string; fantasia: string }>();
   const clienteCad = String(cliCad?.nome || "").trim();
   const ids = peds.map((p) => p.id);
   const ph = ids.map(() => "?").join(",");
@@ -1911,6 +1914,9 @@ loja.get("/meus-pedidos", async (c) => {
     return {
       id: p.id, numero: p.erp_numero, data: p.created_at || p.data_pedido, total: p.valor_total,
       cliente: clienteCad || String(p.cliente_nome || "").trim(),
+      // sem valor fica de fora, para o complemento geral (cliente-razao.ts) ainda poder preencher
+      cliente_razao: cliCad?.razao || undefined,
+      cliente_fantasia: fantasiaValida(cliCad?.fantasia) || undefined,
       pecas: its.reduce((s, it) => s + (Number(it.qtd) || 0), 0),
       status: st, status_label: statusLabel(st),
       expira_em: st === "aberto" ? (p.reserva_expira_em || null) : null,

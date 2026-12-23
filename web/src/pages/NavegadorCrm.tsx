@@ -12,6 +12,7 @@
 // Aditivo: não mexe no CRM/atendimento/catálogo/pedidos existentes.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from "react";import { dialog } from "../ds/dialog";
+import ClienteNome from "../components/ClienteNome";
 
 
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -75,6 +76,7 @@ function normaliza(u: string): string {
 
 type Pedido = { id: string; numero: string | null; data: string | null; valor: number; situacao: string };
 type ClienteFicha = {
+  fantasia?: string | null; razao_social?: string | null;
   id: string; nome: string; whatsapp: string | null; cidade: string | null; uf: string | null;
   cnpj: string | null; representante: string | null; observacao: string | null; bloqueado?: number | boolean | null;
   kpis: { total: number; pedidos: number; ticket: number; ultima: string | null };
@@ -215,7 +217,7 @@ export function NavegadorCrm() {
                   <div className="navcrm-cli">
                     <div className="navcrm-cli-av">{iniciais(clienteReal.nome)}</div>
                     <div>
-                      <div className="navcrm-cli-nm">{clienteReal.nome}</div>
+                      <div className="navcrm-cli-nm"><ClienteNome c={{ cliente_nome: clienteReal.nome, cliente_fantasia: clienteReal.fantasia, cliente_razao: clienteReal.razao_social }} quebra /></div>
                       {contatoTitulo && <div className="navcrm-cli-sub">Conversa: {contatoTitulo}</div>}
                       {clienteReal.bloqueado
                         ? <span className="navcrm-badge bloq">● Bloqueado</span>

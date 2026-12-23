@@ -9,7 +9,7 @@ import { TvCostura } from "./TvCostura";
 import { TvRevisao } from "./TvRevisao";
 import { NovoPedidoArte } from "./NovoPedidoTV";
 import "../dashboard.css";
-import ClienteNome from "../components/ClienteNome";
+import ClienteNome, { textoCliente } from "../components/ClienteNome";
 
 // ── Setores (cor + ícone próprios) ──────────────────────────────────────────
 const SETOR: Record<string, { nome: string; ic: string; cor: string }> = {
@@ -276,7 +276,7 @@ export function Dashboard() {
       {novo && (
         <div className="np-pop">
           <NovoPedidoArte
-            info={{ numero: novo.numero, cliente: novo.cliente, pecas: novo.pecas, data_entrega: novo.data_entrega, created_at: novo.created_at }}
+            info={{ numero: novo.numero, cliente: novo.cliente, cliente_fantasia: novo.cliente_fantasia, cliente_razao: novo.cliente_razao, pecas: novo.pecas, data_entrega: novo.data_entrega, created_at: novo.created_at }}
           />
         </div>
       )}
@@ -369,7 +369,7 @@ function ComandoScreen({ d, hora }: { d: DashboardData | null; hora: Date }) {
           </div>
           <div className="panel sm">
             <div className="panel-t">👑 Top 5 clientes</div>
-            <CmdRank data={cliD.map((x) => ({ nome: x.nome, v: x.pecas }))} suf="pç" />
+            <CmdRank data={cliD.map((x) => ({ nome: <ClienteNome c={{ ...x, cliente_nome: x.nome }} />, v: x.pecas }))} suf="pç" />
           </div>
           <div className="panel sm">
             <div className="panel-t">🔔 Alertas</div>
@@ -398,7 +398,7 @@ function CmdKpi({ ic, n, l, tom }: { ic: string; n: number | string; l: string; 
     </div>
   );
 }
-function CmdRank({ data, suf }: { data: { nome: string; v: number }[]; suf: string }) {
+function CmdRank({ data, suf }: { data: { nome: ReactNode; v: number }[]; suf: string }) {
   const max = Math.max(1, ...data.map((x) => x.v));
   return (
     <div className="cmd-rank">
@@ -690,7 +690,7 @@ function RankingScreen({ d, cfg }: { d: DashboardData | null; cfg: Cfg }) {
         </div>
         <div className="panel">
           <div className="panel-t">Top 5 clientes · peças</div>
-          <BarsH data={cliD.map((x) => ({ label: x.nome, value: x.pecas }))} accent="#ec4899" unidade="pç" />
+          <BarsH data={cliD.map((x) => ({ label: textoCliente({ ...x, cliente_nome: x.nome }), value: x.pecas }))} accent="#ec4899" unidade="pç" />
         </div>
       </div>
     </>

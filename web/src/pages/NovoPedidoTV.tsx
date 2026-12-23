@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import "../novo-pedido.css";
+import ClienteNome from "../components/ClienteNome";
 
 // Dados mínimos para a arte (serve tanto para Pedido quanto para ultimoPedido do dashboard).
 export interface NovoPedidoInfo {
   numero: string | null;
   cliente: string;
+  cliente_fantasia?: string | null;
+  cliente_razao?: string | null;
   pecas: number;
   data_entrega: string | null;
   created_at: string;
@@ -34,7 +37,7 @@ export function NovoPedidoArte({ info }: { info: NovoPedidoInfo | null }) {
   const stats = useMemo(
     () => [
       { ic: "📋", l: "PEDIDO", v: info ? "#" + (info.numero || "—") : "—" },
-      { ic: "🏢", l: "CLIENTE", v: info?.cliente || "—" },
+      { ic: "🏢", l: "CLIENTE", v: info?.cliente ? <ClienteNome c={info} quebra /> : "—" },
       { ic: "🧶", l: "PEÇAS", v: info ? String(info.pecas ?? 0) : "—" },
       { ic: "📅", l: "ENTREGA", v: brData(info?.data_entrega) },
       { ic: "🕐", l: "HORÁRIO", v: horaDe(info?.created_at) },
@@ -100,6 +103,8 @@ export function NovoPedidoTV() {
             setInfo({
               numero: p.codigo_pai || p.numero_erp || null,
               cliente: p.cliente_nome,
+              cliente_fantasia: p.cliente_fantasia,
+              cliente_razao: p.cliente_razao,
               pecas: p.pecas ?? 0,
               data_entrega: p.data_entrega ?? null,
               created_at: p.created_at,

@@ -190,7 +190,7 @@ export function TvTecelagem() {
               <div className="tcl-atual-t">PEDIDO ATUAL</div>
               <div className="tcl-atual-row">
                 <div><span className="l">NÚMERO</span><span className="v gold">#{d.pedidoAtual?.numero || "—"}</span></div>
-                <div><span className="l">CLIENTE</span><span className="v">{d.pedidoAtual?.cliente || "—"}</span></div>
+                <div><span className="l">CLIENTE</span><span className="v">{d.pedidoAtual ? <ClienteNome c={d.pedidoAtual} /> : "—"}</span></div>
                 <div><span className="l">QUANTIDADE</span><span className="v">{d.pedidoAtual?.quantidade ?? 0}<small> peças</small></span></div>
               </div>
               <div className="tcl-atual-row sub">

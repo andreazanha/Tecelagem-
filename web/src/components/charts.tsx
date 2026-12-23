@@ -92,7 +92,7 @@ export function BarsH({
     <div className="chart-bars">
       {data.map((d, i) => (
         <div className={"cbar" + (d.ghost ? " ghost" : "")} key={d.label + i}>
-          <span className="cbar-lbl">{d.label}</span>
+          <span className="cbar-lbl" title={d.label}>{d.label}</span>
           <div className="cbar-track">
             {!d.ghost && (
               <div

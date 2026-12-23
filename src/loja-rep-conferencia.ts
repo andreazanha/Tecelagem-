@@ -7,6 +7,7 @@
 import type { Env } from "./index";
 import { flagLigado, FLAG_RESERVAS } from "./flags";
 import { enviarWhatsapp } from "./routes/atendimento";
+import { refDoPedido, partesClienteTexto } from "./cliente-razao";
 
 const digits = (s: unknown) => String(s ?? "").replace(/\D+/g, "");
 const brl = (n: number) => "R$ " + (Number(n) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -85,16 +86,18 @@ export async function avisarRepPedidoRecebido(env: Env, pedidoId: string): Promi
     return ex ? "ja_avisado" : "sem_pedido";
   }
   const p = await env.DB.prepare(
-    "SELECT COALESCE(cliente_nome,'') AS cliente, COALESCE(valor_total,0) AS total, rep_resp_id, (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=pedidos.id) AS pecas FROM pedidos WHERE id=?"
-  ).bind(pedidoId).first<{ cliente: string; total: number; rep_resp_id: string | null; pecas: number }>().catch(() => null);
+    "SELECT COALESCE(cliente_nome,'') AS cliente, cliente_id, cliente_cnpj, COALESCE(valor_total,0) AS total, rep_resp_id, (SELECT COALESCE(SUM(qtd),0) FROM pedido_itens WHERE pedido_id=pedidos.id) AS pecas FROM pedidos WHERE id=?"
+  ).bind(pedidoId).first<{ cliente: string; cliente_id: string | null; cliente_cnpj: string | null; total: number; rep_resp_id: string | null; pecas: number }>().catch(() => null);
   if (!p || !p.rep_resp_id) return "sem_pedido";
   const rep = await env.DB.prepare("SELECT id, nome, whatsapp, codigo_erp FROM representantes WHERE id=?").bind(p.rep_resp_id).first<{ id: string; nome: string; whatsapp: string | null; codigo_erp: string | null }>().catch(() => null);
   if (!rep) return "sem_destino";
   const tel = await destinoRep(env, { id: rep.id, nome: rep.nome, whatsapp: digits(rep.whatsapp), codigo_erp: String(rep.codigo_erp || "") });
   if (!tel) return "sem_destino";
+  const cli = partesClienteTexto(p.cliente, await refDoPedido(env, { cliente_nome: p.cliente, cliente_id: p.cliente_id, cliente_cnpj: p.cliente_cnpj }).catch(() => null));
   const msg = [
     "*Novo pedido para conferir* 🛍️",
-    "Cliente: " + (p.cliente || "—"),
+    "Cliente: " + (cli.principal || "—"),
+    ...(cli.fantasia ? ["Fantasia: " + cli.fantasia] : []),
     "Pedido nº " + numeroCurto(pedidoId),
     "Peças: " + (Number(p.pecas) || 0) + " · Valor: " + brl(Number(p.total) || 0),
     "Confira e confirme no portal: " + URL_PORTAL_REP + "?rep=1&recebido=" + pedidoId,
@@ -114,15 +117,17 @@ export async function expirarConferenciasVencidas(env: Env): Promise<number> {
     const r = await env.DB.prepare("UPDATE pedidos SET reserva_perdida_em=datetime('now') WHERE id=? AND erp_sync_status='conferencia' AND reserva_perdida_em IS NULL").bind(id).run().catch(() => null);
     if (Number((r as { meta?: { changes?: number } } | null)?.meta?.changes ?? 0) <= 0) continue; // outro ciclo já tratou
     await env.DB.prepare("DELETE FROM erp_reserva WHERE pedido_id=?").bind(id).run().catch(() => {});
-    const p = await env.DB.prepare("SELECT COALESCE(cliente_nome,'') AS cliente, rep_resp_id FROM pedidos WHERE id=?").bind(id).first<{ cliente: string; rep_resp_id: string | null }>().catch(() => null);
+    const p = await env.DB.prepare("SELECT COALESCE(cliente_nome,'') AS cliente, cliente_id, cliente_cnpj, rep_resp_id FROM pedidos WHERE id=?").bind(id).first<{ cliente: string; cliente_id: string | null; cliente_cnpj: string | null; rep_resp_id: string | null }>().catch(() => null);
     if (!p?.rep_resp_id) continue;
     const rep = await env.DB.prepare("SELECT id, nome, whatsapp, codigo_erp FROM representantes WHERE id=?").bind(p.rep_resp_id).first<{ id: string; nome: string; whatsapp: string | null; codigo_erp: string | null }>().catch(() => null);
     if (!rep) continue;
     const tel = await destinoRep(env, { id: rep.id, nome: rep.nome, whatsapp: digits(rep.whatsapp), codigo_erp: String(rep.codigo_erp || "") });
     if (!tel) continue;
+    const cli = partesClienteTexto(p.cliente, await refDoPedido(env, { cliente_nome: p.cliente, cliente_id: p.cliente_id, cliente_cnpj: p.cliente_cnpj }).catch(() => null));
+    const nomeCli = cli.principal ? cli.principal + (cli.fantasia ? " - Fantasia: " + cli.fantasia : "") : "cliente";
     const msg = [
       "*Reserva vencida* ⏰",
-      "O pedido nº " + numeroCurto(id) + " (" + (p.cliente || "cliente") + ") ainda aguarda sua conferência, mas a reserva das peças venceu.",
+      "O pedido nº " + numeroCurto(id) + " (" + nomeCli + ") ainda aguarda sua conferência, mas a reserva das peças venceu.",
       "Ao confirmar, a disponibilidade é conferida de novo.",
       URL_PORTAL_REP + "?rep=1&recebido=" + id,
     ].join(String.fromCharCode(10));

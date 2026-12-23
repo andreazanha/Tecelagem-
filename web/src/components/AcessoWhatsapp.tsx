@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type RelatorioWpp, type LinhaWpp } from "../api";
 import { dialog } from "../ds/dialog";
+import ClienteNome, { casaCliente, textoCliente } from "./ClienteNome";
+import { useClientesIds } from "./useClientesIds";
 
 const PROBLEMA: Record<string, [string, string]> = {
   ausente: ["Sem número", "fal"], invalido: ["Número inválido", "fal"], duplicado: ["Número em vários cadastros", "ag"],
@@ -31,6 +33,7 @@ const paraRegularizar = (l: LinhaWpp) => l.problemas.some((p) => p !== "conferid
 
 export default function AcessoWhatsapp() {
   const [d, setD] = useState<RelatorioWpp | null>(null);
+  const idCli = useClientesIds();
   const [erro, setErro] = useState("");
   const [filtro, setFiltro] = useState("todos");
   const [busca, setBusca] = useState("");
@@ -44,8 +47,8 @@ export default function AcessoWhatsapp() {
 
   const q = busca.trim().toLowerCase(), qd = q.replace(/\D/g, "");
   const passa = (l: LinhaWpp, f: string) => (f === "todos" ? paraRegularizar(l) : l.problemas.includes(f));
-  const linhas = useMemo(() => (d && filtro !== "registro" ? d.linhas.filter((l) => passa(l, filtro) && (!q || l.nome.toLowerCase().includes(q) || l.representante.toLowerCase().includes(q) || (!!qd && (l.cnpj.includes(qd) || l.whatsapp.replace(/\D/g, "").includes(qd))))) : []), [d, filtro, q, qd]);
-  const registros = d && filtro === "registro" ? d.registros.filter((r) => !q || (r.cliente || "").toLowerCase().includes(q) || (!!qd && (r.cnpj || "").includes(qd))) : [];
+  const linhas = useMemo(() => (d && filtro !== "registro" ? d.linhas.filter((l) => passa(l, filtro) && (!q || casaCliente(idCli(l.id, l.nome), q) || l.representante.toLowerCase().includes(q) || (!!qd && (l.cnpj.includes(qd) || l.whatsapp.replace(/\D/g, "").includes(qd))))) : []), [d, filtro, q, qd, idCli]);
+  const registros = d && filtro === "registro" ? d.registros.filter((r) => !q || casaCliente(r, q) || (!!qd && (r.cnpj || "").includes(qd))) : [];
 
   async function ligar(v: boolean) {
     if (!(await dialog.confirmar(v
@@ -64,7 +67,7 @@ export default function AcessoWhatsapp() {
   }
   async function responsavel(l: LinhaWpp, liberar: boolean) {
     if (!(await dialog.confirmar(liberar
-      ? { titulo: "É o mesmo responsável?", texto: `O número de ${l.nome} também está em: ${l.compartilhado_com.join(", ")}. Confirme só se a mesma pessoa está autorizada a entrar em todos esses cadastros. O código passa a ser enviado para esse número.`, okLabel: "Confirmar responsável" }
+      ? { titulo: "É o mesmo responsável?", texto: `O número de ${textoCliente(idCli(l.id, l.nome))} também está em: ${l.compartilhado_com.join(", ")}. Confirme só se a mesma pessoa está autorizada a entrar em todos esses cadastros. O código passa a ser enviado para esse número.`, okLabel: "Confirmar responsável" }
       : { titulo: "Retirar a conferência?", texto: "O código deixa de ser enviado para esse número enquanto ele estiver em vários cadastros.", okLabel: "Retirar", perigo: true }))) return;
     setBusy(true);
     try { const r = await api.acessoWppResponsavel(l.nucleo, liberar); if (!r.ok) dialog.erro("Não consegui salvar.", r.msg || r.error || ""); carregar(); }
@@ -134,7 +137,7 @@ export default function AcessoWhatsapp() {
                   : !linhas.length ? <tr><td colSpan={6}><div className="tnv-vaz2">— nada neste filtro</div></td></tr>
                   : linhas.slice(0, MAX).map((l, i) => (
                     <tr key={l.id} className={i % 2 ? "alt" : ""} style={{ cursor: "default" }}>
-                      <td><span className="tnv-cli" title={l.nome}>{l.nome}</span></td>
+                      <td><ClienteNome c={idCli(l.id, l.nome)} /></td>
                       <td><span className="tnv-num">{doc(l.cnpj)}</span></td>
                       <td><span className="tnv-cli" title={l.representante}>{l.representante || "—"}</span></td>
                       <td><span className="tnv-num">{l.whatsapp || "—"}</span></td>
@@ -162,7 +165,7 @@ export default function AcessoWhatsapp() {
                   <tr key={r.id} className={i % 2 ? "alt" : ""} style={{ cursor: "default" }}>
                     <td><span className="tnv-dt tnv-num">{quando(r.quando)}</span></td>
                     <td>{EVENTO[r.evento] || r.evento}</td>
-                    <td><span className="tnv-cli" title={r.cliente || ""}>{r.cliente || "—"}</span></td>
+                    <td><ClienteNome c={r} /></td>
                     <td><span className="tnv-num">{r.cnpj ? doc(r.cnpj) : "—"}</span></td>
                     <td><span className="tnv-cli" title={r.detalhe || ""}>{r.detalhe ? MOTIVO[r.detalhe] || r.detalhe : "—"}</span></td>
                   </tr>
@@ -182,7 +185,7 @@ export default function AcessoWhatsapp() {
         <div className="ds-dlg-bg" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setJan(null); }}>
           <div className="ds-pw" role="dialog" aria-modal="true">
             <div className="ds-pw-t"><span className="ds-pw-tt">Corrigir número</span><button className="ds-pw-x" title="fechar" onClick={() => setJan(null)}>×</button></div>
-            <div className="ds-pw-sub"><b>{jan.nome}</b> · {doc(jan.cnpj)}</div>
+            <div className="ds-pw-sub"><b><ClienteNome c={idCli(jan.id, jan.nome)} /></b> · {doc(jan.cnpj)}</div>
             <div className="ds-pw-b">
               <div className="ds-field"><label>WhatsApp do cliente (DDD + número)</label><input autoFocus inputMode="tel" value={num} onChange={(e) => { setNum(e.target.value); setJanErro(""); }} placeholder="35 99999-9999" /></div>
               <div className="ds-pw-hint" style={{ marginTop: 8 }}>Antes de trocar, confirme com o cliente por um contato que você já conhece. É para este número que o código de acesso será enviado.</div>

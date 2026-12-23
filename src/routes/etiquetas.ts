@@ -4,6 +4,7 @@ import { movimentarUmaVez, jaExecutada } from "../mov-seguro";
 import type { Env } from "../index";
 import { usuarioLogado } from "../sessao";
 import { carregarComposicoes, formatarComposicao } from "../composicao";
+import { fantasiaValida } from "../cliente-razao";
 
 // Estoque das etiquetas de colar (por produto + tamanho + cor).
 export const etiquetas = new Hono<{ Bindings: Env }>();
@@ -403,6 +404,6 @@ etiquetas.get("/clientes", async (c) => {
   const q = (c.req.query("q") || "").trim().slice(0, 60);
   if (q.length < 2) return c.json([]);
   const dig = soDig(q);
-  const { results } = await c.env.DB.prepare("SELECT id, nome, cnpj FROM clientes WHERE nome LIKE ?1 OR (?2 <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?3) ORDER BY nome LIMIT 30").bind("%" + q + "%", dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string | null }>().catch(() => ({ results: [] as never[] }));
-  return c.json((results || []).map((r) => ({ id: r.id, nome: r.nome, doc: soDig(r.cnpj) })));
+  const { results } = await c.env.DB.prepare("SELECT id, nome, cnpj, razao_social, fantasia, codigo_erp FROM clientes WHERE nome LIKE ?1 OR razao_social LIKE ?1 OR fantasia LIKE ?1 OR codigo_erp = ?4 OR (?2 <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?3) ORDER BY nome LIMIT 30").bind("%" + q + "%", dig, "%" + dig + "%", q).all<{ id: string; nome: string; cnpj: string | null; razao_social: string | null; fantasia: string | null; codigo_erp: string | null }>().catch(() => ({ results: [] as never[] }));
+  return c.json((results || []).map((r) => ({ id: r.id, nome: r.nome, doc: soDig(r.cnpj), cliente_razao: (r.razao_social || "").trim(), cliente_fantasia: fantasiaValida(r.fantasia), cliente_cod: r.codigo_erp || "" })));
 });

@@ -174,7 +174,7 @@ visibilidade.get("/", async (c) => {
   try { const r = await c.env.DB.prepare("SELECT valor FROM config WHERE chave='ponte_produtos_conferencia'").first<{ valor: string | null }>(); ponte = r?.valor ? JSON.parse(r.valor) : null; } catch { ponte = null; }
   const grupoCfg = ((await c.env.DB.prepare("SELECT grupo, modelo, categoria_id, colecao_id, tarja FROM catalogo_modelo_grupo").all<{ grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null; tarja: string | null }>().catch(() => ({ results: [] as { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null; tarja: string | null }[] }))).results || []);
   // clientes donos de modelos exclusivos (o grupo CL junta as variantes da mesma família só quando o dono é o mesmo)
-  const donos = (await c.env.DB.prepare("SELECT r.modelo, r.cliente_id AS id, COALESCE(cl.nome,'(cliente removido)') AS nome FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id=r.cliente_id").all<{ modelo: string; id: string; nome: string }>().catch(() => ({ results: [] as { modelo: string; id: string; nome: string }[] }))).results || [];
+  const donos = (await c.env.DB.prepare("SELECT r.modelo, r.cliente_id AS id, COALESCE(cl.nome,'(cliente removido)') AS nome, cl.razao_social AS cliente_razao, cl.fantasia AS cliente_fantasia, cl.codigo_erp AS cliente_cod, cl.cnpj AS cliente_doc FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id=r.cliente_id").all<{ modelo: string; id: string; nome: string }>().catch(() => ({ results: [] as { modelo: string; id: string; nome: string }[] }))).results || [];
   const cats = await lista("catalogo_categoria");
   // Categorias do Syntech como OPÇÕES de escolha (sem recriar): se já existe uma criada com o mesmo nome, vem o id dela (é a mesma categoria).
   const categoriasSyntech = CATEGORIAS_SYNTECH.filter(([k]) => k !== "outros").map(([key, nome]) => ({ key, nome, id: (cats as { id: number; nome: string }[]).find((x) => chaveNomeCategoria(x.nome) === chaveNomeCategoria(nome))?.id ?? null }));
@@ -349,7 +349,7 @@ visibilidade.get("/restricao", async (c) => {
   const g = await soMaster(c); if ("erro" in g) return g.erro;
   const modelo = String(c.req.query("modelo") || "").trim().toLowerCase();
   if (!modelo) return c.json({ error: "modelo_obrigatorio" }, 400);
-  const { results } = await c.env.DB.prepare("SELECT r.cliente_id AS id, COALESCE(cl.nome, '(cliente removido)') AS nome, COALESCE(cl.cnpj,'') AS cnpj FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id = r.cliente_id WHERE r.modelo = ? ORDER BY nome")
+  const { results } = await c.env.DB.prepare("SELECT r.cliente_id AS id, COALESCE(cl.nome, '(cliente removido)') AS nome, COALESCE(cl.cnpj,'') AS cnpj, cl.razao_social AS cliente_razao, cl.fantasia AS cliente_fantasia, cl.codigo_erp AS cliente_cod FROM catalogo_restricao_cliente r LEFT JOIN clientes cl ON cl.id = r.cliente_id WHERE r.modelo = ? ORDER BY nome")
     .bind(modelo).all<{ id: string; nome: string; cnpj: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string }[] }));
   return c.json({ clientes: results });
 });
@@ -370,8 +370,8 @@ visibilidade.get("/clientes", async (c) => {
   const q = String(c.req.query("q") || "").trim().toLowerCase();
   if (q.length < 2) return c.json({ clientes: [] });
   const dig = q.replace(/\D+/g, "");
-  const { results } = await c.env.DB.prepare("SELECT id, nome, COALESCE(cnpj,'') AS cnpj, COALESCE(cidade,'') AS cidade, COALESCE(uf,'') AS uf FROM clientes WHERE LOWER(nome) LIKE ? OR LOWER(COALESCE(fantasia,'')) LIKE ? OR (? <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?) ORDER BY nome LIMIT 15")
-    .bind("%" + q + "%", "%" + q + "%", dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string; cidade: string; uf: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }));
+  const { results } = await c.env.DB.prepare("SELECT id, nome, COALESCE(cnpj,'') AS cnpj, COALESCE(cidade,'') AS cidade, COALESCE(uf,'') AS uf, razao_social AS cliente_razao, fantasia AS cliente_fantasia, codigo_erp AS cliente_cod FROM clientes WHERE LOWER(nome) LIKE ? OR LOWER(COALESCE(fantasia,'')) LIKE ? OR LOWER(COALESCE(razao_social,'')) LIKE ? OR COALESCE(codigo_erp,'') = ? OR (? <> '' AND REPLACE(REPLACE(REPLACE(COALESCE(cnpj,''),'.',''),'/',''),'-','') LIKE ?) ORDER BY nome LIMIT 15")
+    .bind("%" + q + "%", "%" + q + "%", "%" + q + "%", q, dig, "%" + dig + "%").all<{ id: string; nome: string; cnpj: string; cidade: string; uf: string }>().catch(() => ({ results: [] as { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }));
   return c.json({ clientes: results });
 });
 

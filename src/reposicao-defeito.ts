@@ -99,14 +99,18 @@ reposicaoDefeito.get("/", async (c) => {
 reposicaoDefeito.get("/pedidos", async (c) => {
   const g = await exigirAlgumaPagina(c, PAGINAS); if ("erro" in g) return g.erro;
   const busca = "%" + (c.req.query("busca") || "").trim() + "%";
+  const dig = (c.req.query("busca") || "").replace(/\D/g, "");
   const { results } = await c.env.DB.prepare(
-    `SELECT p.id, COALESCE(p.codigo_pai, p.numero_erp) AS numero, p.cliente_nome FROM pedidos p
+    `SELECT p.id, COALESCE(p.codigo_pai, p.numero_erp) AS numero, p.cliente_nome, p.cliente_id, p.cliente_codigo, p.cliente_cnpj FROM pedidos p
       WHERE COALESCE(p.status,'') <> 'excluido' AND COALESCE(p.reposicao,0)=0
         AND EXISTS (SELECT 1 FROM producao pr WHERE pr.pedido_id=p.id AND pr.parte NOT LIKE 'pronta-entrega%')
         AND NOT EXISTS (SELECT 1 FROM expedicao e WHERE e.pedido_id=p.id AND e.fase IN ('fiscal','transporte','entregue'))
-        AND (COALESCE(p.numero_erp,'') LIKE ?1 OR COALESCE(p.codigo_pai,'') LIKE ?1 OR COALESCE(p.cliente_nome,'') LIKE ?1)
+        AND (COALESCE(p.numero_erp,'') LIKE ?1 OR COALESCE(p.codigo_pai,'') LIKE ?1 OR COALESCE(p.cliente_nome,'') LIKE ?1 OR COALESCE(p.cliente_codigo,'') LIKE ?1 OR COALESCE(p.cliente_cnpj,'') LIKE ?1
+          OR EXISTS (SELECT 1 FROM clientes cl WHERE (cl.id=p.cliente_id OR (COALESCE(p.cliente_codigo,'')<>'' AND cl.codigo_erp=p.cliente_codigo) OR cl.nome=p.cliente_nome)
+            AND (COALESCE(cl.razao_social,'') LIKE ?1 OR COALESCE(cl.fantasia,'') LIKE ?1 OR COALESCE(cl.codigo_erp,'') LIKE ?1 OR COALESCE(cl.cnpj,'') LIKE ?1
+              OR (?2<>'' AND REPLACE(REPLACE(REPLACE(COALESCE(cl.cnpj,''),'.',''),'/',''),'-','') LIKE ?2))))
       ORDER BY p.data_entrega IS NULL, p.data_entrega LIMIT 30`
-  ).bind(busca).all();
+  ).bind(busca, dig.length >= 8 ? "%" + dig + "%" : "").all();
   return c.json(results || []);
 });
 

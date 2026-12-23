@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ModeloED } from "../api";
 import { dialog } from "../ds/dialog";
 import type { GrupoModelo } from "./ModelosAgrupados";
+import ClienteNome, { textoCliente } from "./ClienteNome";
 
 export type Categoria = "atual" | "classico" | "outlet";
 export type Situacao = { chave: string; categoria: Categoria; linha: string | null };
@@ -105,9 +106,9 @@ export function JanelaLiberar({ v3, alvo, itens, onFechar, onFeito }: { v3: V3; 
           {para !== "cliente" && <label style={rot}>Representante
             <select style={sel} value={rep} onChange={(e) => setRep(e.target.value)}><option value="">Escolha…</option>{v3.d?.representantes.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}</select></label>}
           {para !== "representante" && <div style={rot}>Cliente
-            {cli ? <span style={{ display: "flex", gap: 8, alignItems: "center", color: "#1f2937", fontSize: 13.5 }}>{cli.nome}<button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setCli(null)}>Trocar</button></span> : <>
+            {cli ? <span style={{ display: "flex", gap: 8, alignItems: "center", color: "#1f2937", fontSize: 13.5 }}><ClienteNome c={{ ...cli, cliente_nome: cli.nome }} /><button type="button" className="ds-btn ds-sm ds-sec" onClick={() => setCli(null)}>Trocar</button></span> : <>
               <input style={sel} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou CNPJ" />
-              {achados.map((c) => <button key={c.id} type="button" className="ds-btn ds-sm ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { setCli(c); setQ(""); }}>{c.nome} · {c.cidade}/{c.uf}</button>)}
+              {achados.map((c) => <button key={c.id} type="button" className="ds-btn ds-sm ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { setCli(c); setQ(""); }}>{textoCliente({ ...c, cliente_nome: c.nome })} · {c.cidade}/{c.uf}</button>)}
             </>}
           </div>}
           <label style={rot}>Pode
@@ -130,7 +131,7 @@ function TabelaLiberacoes({ v3, lista, nomeDe }: { v3: V3; lista: Liberacao[]; n
       <tbody>{!lista.length ? <tr><td colSpan={8}>Nenhuma liberação.</td></tr> : lista.map((l) => (
         <tr key={l.id}>
           <td><b>{l.chave.toUpperCase()}</b>{nomeDe ? " " + nomeDe(l.chave) : ""}</td>
-          <td>{l.para === "cliente" ? l.cliente_nome : l.para === "representante" ? l.rep_nome : `${l.rep_nome} → ${l.cliente_nome}`}</td>
+          <td>{l.para === "cliente" ? <ClienteNome c={l} /> : l.para === "representante" ? l.rep_nome : <>{l.rep_nome} → <ClienteNome c={l} /></>}</td>
           <td>{l.modo === "comprar" ? "Ver e comprar" : "Só ver"}</td>
           <td>{dataBR(l.validade) || "Sem prazo"}</td>
           <td>{l.motivo || "—"}</td>
@@ -170,7 +171,7 @@ export function TelaLiberacoes({ v3, grupos }: { v3: V3; grupos: GrupoModelo[] }
         <select style={sel} value={tipo} aria-label="Tipo de pessoa" onChange={(e) => { setTipo(e.target.value as "rep" | "cliente"); setR(null); setId(""); }}><option value="rep">Representante</option><option value="cliente">Cliente</option></select>
         {tipo === "rep" ? <select style={sel} value={id} aria-label="Representante" onChange={(e) => ver(e.target.value)}><option value="">Escolha…</option>{v3.d?.representantes.map((x) => <option key={x.id} value={x.id}>{escrita(x.nome)}</option>)}</select>
           : <input style={{ ...sel, width: 260 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome ou CNPJ do cliente" />}
-        {tipo === "cliente" && achados.map((c) => <button key={c.id} type="button" className="ds-btn ds-sm ds-sec" onClick={() => { setQ(""); ver(c.id); }}>{c.nome}</button>)}
+        {tipo === "cliente" && achados.map((c) => <button key={c.id} type="button" className="ds-btn ds-sm ds-sec" onClick={() => { setQ(""); ver(c.id); }}>{textoCliente({ ...c, cliente_nome: c.nome })}</button>)}
       </div>
       {vendo && <p className="rj-nota">Montando o catálogo dessa pessoa…</p>}
       {r && <div style={{ marginTop: 10, fontSize: 13.5 }}>

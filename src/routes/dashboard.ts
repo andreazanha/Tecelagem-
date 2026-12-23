@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "../index";
+import { refDoPedido } from "../cliente-razao";
 
 export const dashboard = new Hono<{ Bindings: Env }>();
 
@@ -116,6 +117,11 @@ dashboard.get("/", async (c) => {
        FROM pedidos p JOIN pedido_itens i ON i.pedido_id=p.id
    GROUP BY p.cliente_nome ORDER BY pecas DESC LIMIT 5`
   )) as { nome: string; pecas: number }[];
+  // Razão social / fantasia ao lado do nome (só acrescenta campos; mesma ligação segura de cliente-razao).
+  for (const t of topClientes as ({ nome: string; cliente_fantasia?: string; cliente_razao?: string })[]) {
+    const r = await refDoPedido(c.env, { cliente_nome: t.nome }).catch(() => null);
+    if (r) { t.cliente_fantasia = r.fantasia; t.cliente_razao = r.razao; }
+  }
 
   const hojeOntem = {
     hoje: hoje.pedidos,

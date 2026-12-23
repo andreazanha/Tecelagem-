@@ -6,6 +6,7 @@ import { api, type AtendMensagem, type AtendBoard, type AtendConversa, type Aten
 import { getUser, pode, podeFuncao, type Usuario } from "../auth";
 import { abrirCatalogoInterno } from "../components/abrirCatalogoInterno";
 import { dialog } from "../ds/dialog";
+import ClienteNome, { casaCliente, textoCliente } from "../components/ClienteNome";
 
 // Etapas do funil (venda) mostradas dentro da conversa.
 const ETAPAS_FUNIL: { id: string; label: string }[] = [
@@ -1638,7 +1639,7 @@ export function ConversaModal({ id, onFechar, onMudou, aviso }: { id: string; on
         return;
       }
       const tel = String(d?.telefone || "");
-      if (!(await dialog.confirmar({ titulo: "Enviar acesso a " + (r.nome || "este cliente") + "?", texto: "Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço da loja, o login e a senha por WhatsApp para " + telBonito(tel) + ". No primeiro acesso o cliente cria a própria senha.", okLabel: "Gerar e enviar" }))) return;
+      if (!(await dialog.confirmar({ titulo: "Enviar acesso a " + (textoCliente({ ...(await api.clientesIdentidades().then((l) => l.find((x) => x.id === r.id)).catch(() => undefined)), cliente_nome: r.nome }) || "este cliente") + "?", texto: "Gera uma NOVA senha provisória (a atual deixa de valer) e envia o endereço da loja, o login e a senha por WhatsApp para " + telBonito(tel) + ". No primeiro acesso o cliente cria a própria senha.", okLabel: "Gerar e enviar" }))) return;
       const g = await api.acessosLojaGerarSenha("cliente", r.id);
       if (!(g.ok && g.senha)) { dialog.erro("Não consegui gerar a senha.", g.msg || g.error || ""); return; }
       const w = await api.acessosLojaEnviarWhats("cliente", r.id, tel, g.senha);
@@ -3207,7 +3208,8 @@ function ColunasModal({ onFechar, onSalvo }: { onFechar: () => void; onSalvo: ()
 }
 
 // ── Nova conversa: escolhe um contato do WhatsApp (ou digita o número) e manda a 1ª msg ──
-type Contato = { nome: string; telefone: string; origem: "cliente" | "whats" | "colado" | "crm" | "catalogo"; cidade?: string | null; uf?: string | null; falou?: boolean; palavras?: string; emCamp?: boolean; campNome?: string; campData?: string | null; foto?: string | null; rep?: string | null; ultimaSaida?: string | null; coluna?: string | null; lojista?: boolean; tipoPessoa?: "lojista" | "consumidor" };
+type Contato = { nome: string; telefone: string; origem: "cliente" | "whats" | "colado" | "crm" | "catalogo"; cidade?: string | null; uf?: string | null; falou?: boolean; palavras?: string; emCamp?: boolean; campNome?: string; campData?: string | null; foto?: string | null; rep?: string | null; ultimaSaida?: string | null; coluna?: string | null; lojista?: boolean; tipoPessoa?: "lojista" | "consumidor"; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null };
+const identDoCadastro = (c: import("../api").ClienteCrm) => ({ cliente_fantasia: c.fantasia, cliente_razao: c.razao_social, cliente_cod: c.codigo_erp, cliente_doc: c.cnpj });
 function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; onAbrir: (id: string) => void; onMudou: () => void }) {
   const [contatos, setContatos] = useState<Contato[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -3236,15 +3238,15 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
     Promise.allSettled([api.listarClientesCrm(), api.atendContatosWhatsapp()]).then(([cl, w]) => {
       const lista: Contato[] = [];
       const vistos = new Set<string>();
-      const add = (nome: string, tel: string, origem: "cliente" | "whats", cidade?: string | null, uf?: string | null, foto?: string | null) => {
+      const add = (nome: string, tel: string, origem: "cliente" | "whats", cidade?: string | null, uf?: string | null, foto?: string | null, ident?: ReturnType<typeof identDoCadastro>) => {
         const d = (tel || "").replace(/\D/g, "");
         if (d.length < 10) return;
         const key = d.slice(-11);
         if (vistos.has(key)) return;
         vistos.add(key);
-        lista.push({ nome: nome || telBonito(d), telefone: d, origem, cidade, uf, foto: foto || null });
+        lista.push({ nome: nome || telBonito(d), telefone: d, origem, cidade, uf, foto: foto || null, ...ident });
       };
-      if (cl.status === "fulfilled") for (const c of cl.value) add(c.nome, c.whatsapp || "", "cliente", c.cidade, c.uf);
+      if (cl.status === "fulfilled") for (const c of cl.value) add(c.nome, c.whatsapp || "", "cliente", c.cidade, c.uf, null, identDoCadastro(c));
       if (w.status === "fulfilled") for (const c of (w.value.contatos || [])) add(c.nome, c.telefone, "whats", null, null, c.foto);
       lista.sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
       setContatos(lista);
@@ -3258,7 +3260,7 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
     if (!q) return contatos.slice(0, 300);
     const dig = q.replace(/\D/g, "");
     return contatos.filter((c) =>
-      c.nome.toLowerCase().includes(q) || (dig.length >= 3 && c.telefone.includes(dig))
+      casaCliente({ ...c, cliente_nome: c.nome }, q) || (dig.length >= 3 && c.telefone.includes(dig))
     ).slice(0, 300);
   })();
 
@@ -3306,7 +3308,7 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
                   {c.foto ? <img src={c.foto} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : iniciais(c.nome)}
                 </span>
                 <span style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><b>{c.nome}</b> <span className="muted" style={{ fontSize: 12 }}>{telBonito(c.telefone)}</span></div>
+                  <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}><b><ClienteNome c={{ ...c, cliente_nome: c.nome }} /></b> <span className="muted" style={{ fontSize: 12 }}>{telBonito(c.telefone)}</span></div>
                   <div className="muted" style={{ fontSize: 11.5 }}>
                     {c.origem === "cliente" ? "📇 Cliente da base" : "📱 WhatsApp"}{c.cidade ? ` · ${c.cidade}${c.uf ? "/" + c.uf : ""}` : ""}
                   </div>
@@ -3357,7 +3359,7 @@ function NovaConversa({ onFechar, onAbrir, onMudou }: { onFechar: () => void; on
 // ── Postar em grupo: a Big posta no grupo (agora/agendado/recorrente) com link "chamar no privado" ──
 // ── Reservas: cadastra a "peça" (arte + dados + quantidade) e vê a FILA de quem pediu primeiro ──
 type ReservaPeca = { id: string; nome: string; cor: string | null; tamanho: string | null; quantidade: number; foto_url: string | null; ativo: number; criado_em: string; reservadas: number };
-type ReservaFila = { id: string; conversa_id: string | null; telefone: string | null; cliente_nome: string | null; quando: string; status: string; obs: string | null };
+type ReservaFila = { id: string; conversa_id: string | null; telefone: string | null; cliente_nome: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; quando: string; status: string; obs: string | null };
 function ReservasModal({ onFechar }: { onFechar: () => void }) {
   const [pecas, setPecas] = useState<ReservaPeca[]>([]);
   const [carregando, setCarregando] = useState(true);
@@ -3467,7 +3469,7 @@ function ReservasModal({ onFechar }: { onFechar: () => void }) {
                               <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 4px", borderBottom: "1px solid var(--line)", opacity: cancel ? 0.5 : 1 }}>
                                 <span style={{ width: 26, textAlign: "center", fontSize: 13, fontWeight: 800 }}>{cancel ? "—" : pos + "º"}</span>
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.cliente_nome || telBonito(r.telefone || "") || "Cliente"}</div>
+                                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.cliente_nome ? <ClienteNome c={r} /> : telBonito(r.telefone || "") || "Cliente"}</div>
                                   <div className="muted2" style={{ fontSize: 11 }}>{dtBr(r.quando)}{r.telefone ? ` · ${telBonito(r.telefone)}` : ""}</div>
                                 </div>
                                 {!cancel && <span className="at-chip" style={{ fontSize: 10, background: r.status === "confirmado" ? "#dcfce7" : leva ? "#ccfbf1" : "#fef9c3", color: r.status === "confirmado" ? "#166534" : leva ? "#0f766e" : "#854d0e" }}>{r.status === "confirmado" ? "✅ Confirmado" : leva ? "🥇 Vai levar" : "⏳ Espera"}</span>}
@@ -3740,7 +3742,7 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
         idx.set(key, c); lista.push(c);
       };
       // Base de clientes cadastrados = lojistas (a Big só cadastra lojista) → marca lojista=true.
-      if (cl.status === "fulfilled") for (const c of cl.value) add(c.nome, c.whatsapp || "", "cliente", c.cidade, c.uf, false, null, null, true, "lojista");
+      if (cl.status === "fulfilled") for (const c of cl.value) { add(c.nome, c.whatsapp || "", "cliente", c.cidade, c.uf, false, null, null, true, "lojista"); const ex = idx.get(nucleoTel((c.whatsapp || "").replace(/\D/g, ""))); if (ex && ex.cliente_razao === undefined && ex.origem === "cliente") Object.assign(ex, identDoCadastro(c)); }
       // "Já falaram com a gente": conversas do CRM com mensagem RECEBIDA do cliente. Guarda também a
       // ÚLTIMA SAÍDA (ultima_out_em) pra avisar se você já mandou mensagem recente pra esse contato,
       // a COLUNA do quadro e se é LOJISTA (pra filtrar "lojistas que já falaram aqui").
@@ -3798,7 +3800,8 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
     if (!q) return base.slice(0, CAP_CONTATOS);
     // Busca por NOME, CIDADE/UF ou NÚMERO — sobre a fonte escolhida (não só os que estão à mostra).
     return base.filter((c) =>
-      casaBuscaTexto(q, [c.nome, c.cidade], [c.telefone])
+      casaBuscaTexto(q, [c.nome, c.cidade, c.cliente_razao, c.cliente_fantasia], [c.telefone])
+      || casaCliente({ ...c, cliente_nome: c.nome }, q)
       || (c.uf || "").toLowerCase() === q
       || (c.palavras || "").includes(q)          // palavra-chave: assunto/interesse/última mensagem
     ).slice(0, CAP_CONTATOS);
@@ -4105,7 +4108,7 @@ function CampanhaModal({ onFechar, onMudou }: { onFechar: () => void; onMudou?: 
                   : filtrados.map((c) => (
                     <label key={c.origem + c.telefone} style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 12px", borderBottom: "1px solid var(--line)", cursor: "pointer" }}>
                       <input type="checkbox" checked={sel.has(c.telefone)} onChange={() => toggle(c.telefone)} />
-                      <div><div><b>{c.nome}</b> <span className="muted" style={{ fontSize: 12 }}>{telBonito(c.telefone)}</span>
+                      <div><div><b><ClienteNome c={{ ...c, cliente_nome: c.nome }} /></b> <span className="muted" style={{ fontSize: 12 }}>{telBonito(c.telefone)}</span>
                         {c.tipoPessoa === "lojista" && <span className="at-chip" style={{ background: "#dbeafe", color: "#1e40af", fontSize: 10, marginLeft: 6 }} title="Lojista (atacado)">🏪 Lojista</span>}
                         {c.tipoPessoa === "consumidor" && <span className="at-chip" style={{ background: "#ccfbf1", color: "#0f766e", fontSize: 10, marginLeft: 6 }} title="Consumidor final (varejo)">🏠 Consumidor</span>}
                         {c.emCamp && (() => { const dt = c.campData ? new Date(c.campData.replace(" ", "T") + "Z").toLocaleDateString("pt-BR") : ""; return <span className="at-chip" style={{ background: "#fef3c7", color: "#92400e", fontSize: 10, marginLeft: 6, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "inline-block", verticalAlign: "middle" }} title={`Já entrou na campanha "${c.campNome || "campanha"}"${dt ? " em " + dt : ""}`}>📣 {c.campNome || "já em campanha"}{dt ? ` · ${dt}` : ""}</span>; })()}

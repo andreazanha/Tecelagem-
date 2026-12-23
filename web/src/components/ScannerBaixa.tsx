@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import { api } from "../api";
+import { textoCliente } from "./ClienteNome";
 
 // Leitor de QR embutido: abre a câmera e dá baixa (retorno) no romaneio cujo QR
 // for escaneado. Cada romaneio tem um QR "BTROM|<tipo>|<pedido_id>" no PDF, então
@@ -31,7 +32,7 @@ export function ScannerBaixa({ onFechar, onBaixa }: { onFechar: () => void; onBa
       ultimo.current = { token, t: agora };
       try {
         const r = await api.marcarRetornoRomaneio(m[1], m[2], true);
-        setLog((l) => [{ ok: true, texto: `✓ Baixa Nº ${r.numero} · ${r.cliente || "—"} · ${r.pessoa || "—"}` }, ...l].slice(0, 10));
+        setLog((l) => [{ ok: true, texto: `✓ Baixa Nº ${r.numero} · ${textoCliente(r) || "—"} · ${r.pessoa || "—"}` }, ...l].slice(0, 10));
         (navigator as Navigator & { vibrate?: (n: number) => void }).vibrate?.(120);
         onBaixa();
       } catch {

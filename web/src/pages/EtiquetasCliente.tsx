@@ -8,6 +8,7 @@ import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
 import { ampliarDoc, CSS_DOC, dimsDoc, renderDoc, type ModeloSalvo } from "../etiquetaDoc";
 import { logoPretoBranco, type MarcaEtq } from "../etiquetaComposicao";
+import ClienteNome from "../components/ClienteNome";
 
 type Cli = { id: string; nome: string; doc: string };
 type Linha = { ref: string; nome: string | null; composicao: string | null; modelo_id: string; comp_cli: string };
@@ -94,11 +95,11 @@ export function EtiquetasCliente() {
         <div className="ds-field" style={{ maxWidth: 520 }}>
           <label>Cliente</label>
           {cli
-            ? <div style={{ display: "flex", gap: 10, alignItems: "center" }}><b>{cli.nome}</b><span className="ds-muted">CNPJ {fmtDoc(cli.doc)}</span><button className="ds-btn ds-sec ds-sm" onClick={() => { setCli(null); setLinhas([]); setLogo(null); }}>Trocar cliente</button></div>
+            ? <div style={{ display: "flex", gap: 10, alignItems: "center" }}><b><ClienteNome c={{ ...cli, cliente_nome: cli.nome }} /></b><span className="ds-muted">CNPJ {fmtDoc(cli.doc)}</span><button className="ds-btn ds-sec ds-sm" onClick={() => { setCli(null); setLinhas([]); setLogo(null); }}>Trocar cliente</button></div>
             : <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou CNPJ do cliente" />}
           {!cli && achados.length > 0 && (
             <div style={{ marginTop: 6, background: "var(--ds-surface)", border: "1px solid var(--ds-line)", borderRadius: 7, maxHeight: 260, overflow: "auto" }}>
-              {achados.map((c) => <div key={c.id} onClick={() => abrirCliente(c)} style={{ padding: "8px 12px", cursor: "pointer", borderBottom: "1px solid var(--ds-line)" }}><b>{c.nome}</b> <span className="ds-muted">{fmtDoc(c.doc)}</span></div>)}
+              {achados.map((c) => <div key={c.id} onClick={() => abrirCliente(c)} style={{ padding: "8px 12px", cursor: "pointer", borderBottom: "1px solid var(--ds-line)" }}><b><ClienteNome c={{ ...c, cliente_nome: c.nome }} /></b> <span className="ds-muted">{fmtDoc(c.doc)}</span></div>)}
             </div>
           )}
         </div>
@@ -109,7 +110,7 @@ export function EtiquetasCliente() {
             <div style={{ width: 54, height: 54, border: "1px solid var(--ds-line)", borderRadius: 7, display: "flex", alignItems: "center", justifyContent: "center", background: "#fff", overflow: "hidden", fontSize: 10, color: "var(--ds-muted)", textAlign: "center" }}>
               {logo ? <img src={logo} alt="" style={{ maxWidth: "100%", maxHeight: "100%" }} /> : "sem logo"}
             </div>
-            <div><b>{cli.nome}</b><div className="ds-muted" style={{ fontSize: 12 }}>{logo ? "Logo cadastrado na Biblioteca de logotipos." : "Este cliente ainda não tem logo cadastrado. Cadastre em Impressão de etiquetas → Configurar etiquetas → Biblioteca de logotipos."}</div></div>
+            <div><b><ClienteNome c={{ ...cli, cliente_nome: cli.nome }} /></b><div className="ds-muted" style={{ fontSize: 12 }}>{logo ? "Logo cadastrado na Biblioteca de logotipos." : "Este cliente ainda não tem logo cadastrado. Cadastre em Impressão de etiquetas → Configurar etiquetas → Biblioteca de logotipos."}</div></div>
           </div>
           {carregando ? <div style={{ padding: 20 }} className="ds-muted">Carregando…</div> : !linhas.length ? <div style={{ padding: 20 }} className="ds-muted">Este cliente ainda não comprou nenhum produto.</div> : (
             <><style>{CSS_DOC}</style><table className="ds-tbl">

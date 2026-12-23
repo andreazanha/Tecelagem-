@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { dialog } from "../ds/dialog";
+import { textoCliente } from "../components/ClienteNome";
 
 type Como = "rep" | "cliente" | "visitante";
 type Aparelho = "celular" | "tablet" | "deitado";
@@ -62,7 +63,7 @@ export default function SimuladorLoja() {
         {como === "rep" && <div className="ds-field"><label>Representante</label><select value={rep} onChange={(e) => { setRep(e.target.value); setUrl(""); }}><option value="">Escolha</option>{reps.map((r) => <option key={r.id} value={r.id}>{r.nome}</option>)}</select></div>}
         {como === "cliente" && <>
           <div className="ds-field"><label>Procurar cliente</label><div className="ds-search"><input value={busca} onChange={(e) => { setBusca(e.target.value); setCliente(""); }} placeholder="Nome ou CNPJ" /></div></div>
-          <div className="ds-field"><label>Cliente</label><select value={cliente} onChange={(e) => { setCliente(e.target.value); setUrl(""); }}><option value="">{clientes.length ? "Escolha" : "Digite para procurar"}</option>{clientes.map((x) => <option key={x.id} value={x.id}>{x.nome} · {x.cidade}/{x.uf}</option>)}</select></div>
+          <div className="ds-field"><label>Cliente</label><select value={cliente} onChange={(e) => { setCliente(e.target.value); setUrl(""); }}><option value="">{clientes.length ? "Escolha" : "Digite para procurar"}</option>{clientes.map((x) => <option key={x.id} value={x.id}>{textoCliente({ ...x, cliente_nome: x.nome })} · {x.cidade}/{x.uf}</option>)}</select></div>
         </>}
         <div className="ds-field"><label>Aparelho</label>
           <div style={{ display: "grid", gap: 6 }}>{(Object.keys(TAM) as Aparelho[]).map((k) => <button key={k} type="button" className={"ds-tab2" + (aparelho === k ? " ds-on" : "")} onClick={() => setAparelho(k)}>{TAM[k][2]}</button>)}</div>

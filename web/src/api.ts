@@ -693,7 +693,7 @@ export interface PagamentoCostureira {
   descontos?: DescontoLancado[];
 }
 export interface PagRomaneio {
-  pedido_id: string; numero: string; cliente: string | null; costureira: string | null; total_pecas: number; total_valor: number;
+  pedido_id: string; numero: string; cliente: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; costureira: string | null; total_pecas: number; total_valor: number;
   data_saida: string | null; data_retorno_real: string | null; rev_status: string | null;
 }
 export interface PagDesconto { id: string; descricao: string | null; valor: number; data: string | null }
@@ -717,7 +717,7 @@ export interface EmitidoRomaneio {
   tipo: string; // costura | tassel
   pedido_id: string;
   numero: string;
-  cliente: string | null;
+  cliente: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   pessoa: string | null;
   volumes: string | null;
   qtd: number;
@@ -768,13 +768,13 @@ export interface DashboardData {
     pecasSemana: { dia: string; pecas: number }[];
     statusPrazo: { atrasados: number; hoje: number; amanha: number; emDia: number };
     topRepresentantes: { nome: string; qtd: number }[];
-    topClientes: { nome: string; pecas: number }[];
+    topClientes: { nome: string; pecas: number; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; }[];
     hojeOntem: { hoje: number; ontem: number };
     metaMes: { realizadoPedidos: number; realizadoPecas: number };
   };
   avisos: { id: string; texto: string }[];
   eventos: { tipo: "entrou" | "expedido" | "atrasado"; numero: string | null; cliente: string }[];
-  ultimoPedido: { id: string; numero: string | null; cliente: string; vendedor: string | null; data_entrega: string | null; pecas: number; created_at: string } | null;
+  ultimoPedido: { id: string; numero: string | null; cliente: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; vendedor: string | null; data_entrega: string | null; pecas: number; created_at: string } | null;
   geradoEm: string;
 }
 
@@ -810,7 +810,7 @@ export interface TvTecelagemData {
   topo: { aguardando: number; emTecimento: number; finalizadosHoje: number };
   pecas: { hoje: number; mes: number; ano: number; maquinasEmUso: number; maquinasTotal: number };
   emProducao: { numero: string | null; cliente: string; quantidade: number; dataInicio: string | null; previsao: string | null }[];
-  pedidoAtual: { numero: string | null; cliente: string; quantidade: number; entrega: string | null; inicio: string | null } | null;
+  pedidoAtual: { numero: string | null; cliente: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; quantidade: number; entrega: string | null; inicio: string | null } | null;
   topProdutos: { nome: string; pecas: number }[];
   atualizacoes: { numero: string | null; status: string; ts: string | null }[];
   geradoEm: string;
@@ -1165,6 +1165,7 @@ export const api = {
     ),
   listarClientes: () => fetch("/api/clientes").then((r) => j<{ id: string; nome: string }[]>(r)),
   // CRM: lista com estatísticas, ficha 360 e salvar.
+  clientesIdentidades: () => fetch("/api/clientes/identidades").then((r) => j<{ id: string; cliente_razao: string; cliente_fantasia: string; cliente_cod: string; cliente_doc: string }[]>(r)),
   listarClientesCrm: () => fetch("/api/clientes?crm=1").then((r) => j<ClienteCrm[]>(r)),
   clienteCentral: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/central`).then((r) => j<CentralCliente>(r)),
   clienteNotas: (id: string) => fetch(`/api/clientes/${encodeURIComponent(id)}/notas`).then((r) => j<{ notas: { id: string; texto: string; usuario_nome: string | null; criado_em: string }[]; historico: { campo: string; de: string | null; para: string | null; usuario_nome: string | null; criado_em: string }[] }>(r)),
@@ -1261,7 +1262,7 @@ export const api = {
   atendReservaSalvarPeca: (b: { id?: string; nome: string; cor?: string; tamanho?: string; quantidade: number; foto_url?: string; ativo?: boolean }) =>
     jsonPost("/api/atendimento/reservas/pecas", b).then((r) => j<{ ok: boolean; id: string; error?: string }>(r)),
   atendReservaDelPeca: (id: string) => fetch(`/api/atendimento/reservas/pecas/${id}`, { method: "DELETE", headers: { ...authHeaders() } }).then((r) => j<{ ok: boolean }>(r)),
-  atendReservaFila: (pecaId: string) => getT(`/api/atendimento/reservas/fila/${pecaId}`).then((r) => j<{ fila: { id: string; conversa_id: string | null; telefone: string | null; cliente_nome: string | null; quando: string; status: string; obs: string | null }[] }>(r)),
+  atendReservaFila: (pecaId: string) => getT(`/api/atendimento/reservas/fila/${pecaId}`).then((r) => j<{ fila: { id: string; conversa_id: string | null; telefone: string | null; cliente_nome: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; quando: string; status: string; obs: string | null }[] }>(r)),
   atendReservar: (b: { peca_id: string; conversa_id?: string; telefone?: string; cliente_nome?: string; obs?: string }) =>
     jsonPost("/api/atendimento/reservas", b).then((r) => j<{ ok: boolean; id: string; error?: string }>(r)),
   atendReservaStatus: (id: string, status: string) => jsonPost(`/api/atendimento/reservas/${id}/status`, { status }).then((r) => j<{ ok: boolean }>(r)),
@@ -1429,7 +1430,7 @@ export const api = {
   etqClienteProdutos: (doc: string) => fetch("/api/etiquetas/cliente-produtos?doc=" + encodeURIComponent(doc)).then((r) => j<{ produtos: { ref: string; nome: string | null; composicao: string | null; modelo_id: string | null; composicao_cliente: string | null }[] }>(r)),
   etqClienteProdutosTodas: () => fetch("/api/etiquetas/cliente-produtos/todas").then((r) => j<{ cliente_doc: string; ref: string; modelo_id: string | null; composicao: string | null }[]>(r)),
   salvarEtqClienteProdutos: (doc: string, itens: { ref: string; modelo_id: string | null; composicao: string | null }[]) => fetch("/api/etiquetas/cliente-produtos", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ doc, itens }) }).then((r) => j<{ ok: boolean; gravados: number }>(r)),
-  clientesEtiqueta: (q: string) => fetch("/api/etiquetas/clientes?q=" + encodeURIComponent(q)).then((r) => j<{ id: string; nome: string; doc: string }[]>(r)),
+  clientesEtiqueta: (q: string) => fetch("/api/etiquetas/clientes?q=" + encodeURIComponent(q)).then((r) => j<{ id: string; nome: string; doc: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; }[]>(r)),
   versoesModeloEtiqueta: (id: string) => fetch("/api/etiquetas/modelos/" + id + "/versoes").then((r) => j<{ id: number; nome: string | null; criado_em: string; criado_por: string | null; doc: import("./etiquetaDoc").EtqDoc }[]>(r)),
   kitReceitaEtiqueta: (refs: string[]) => fetch("/api/etiquetas/kit-receita?refs=" + encodeURIComponent(refs.join(","))).then((r) => j<Record<string, { ref: string; nome: string | null; quantidade: number; tamanho: string | null; medida: string | null; composicao: string | null }[]>>(r)),
   // Trocar item de pedido do catálogo (Separação) — só quem tem a função pedido.trocar_item
@@ -1724,7 +1725,7 @@ export const api = {
   catalogoInternoLancar: () => jsonPost("/api/loja/interno-lancar", {}).then((r) => j<{ ok?: boolean; url?: string; error?: string }>(r)),
   visRestricaoListar: (modelo: string) => fetch(`/api/visibilidade/restricao?modelo=${encodeURIComponent(modelo)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string }[] }>(r)),
   visRestricaoSalvar: (modelo: string, cliente_id: string, remover = false) => jsonPost("/api/visibilidade/restricao", { modelo, cliente_id, remover }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
-  visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string }[] }>(r)),
+  visClientesBuscar: (q: string) => fetch(`/api/visibilidade/clientes?q=${encodeURIComponent(q)}`).then((r) => j<{ clientes: { id: string; nome: string; cnpj: string; cidade: string; uf: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; }[] }>(r)),
   visAgrupar: (bases: string[], nome: string) => jsonPost("/api/visibilidade/agrupar", { bases, nome }).then((r) => j<{ ok?: boolean; modelo?: string; error?: string; msg?: string }>(r)),
   visDesagrupar: (base: string) => jsonPost("/api/visibilidade/desagrupar", { base }).then((r) => j<{ ok?: boolean; error?: string }>(r)),
   visibilidadeLiberar: (modelo: string, aguardar = false, semKt = false, grupo = "") => jsonPost("/api/visibilidade/liberar", { modelo, aguardar, sem_kt: semKt, ...(grupo ? { grupo } : {}) }).then((r) => j<{ ok?: boolean; n?: number; error?: string; msg?: string }>(r)),
@@ -2873,7 +2874,7 @@ export interface BaixaPreview {
 
 export type DiagDoc = { whatsapp: string; cnpj: string; cnpj_original: string; tipo_doc: string; doc_situacao: "ok" | "ajustavel" | "invalido" | "sem"; repetido: boolean; tem_senha: boolean; codigo_erp: string; ultimo_acesso: string | null };
 export type LinhaWpp = { id: string; nome: string; cnpj: string; representante: string; whatsapp: string; nucleo: string; problemas: string[]; suspeitas: string[]; recebe: boolean; compartilhado_com: string[] };
-export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
+export type RelatorioWpp = { teste?: { doc: string; nome: string; whatsapp: string; recebe: boolean; motivo: string; tem_whatsapp: boolean | null } | null; canal: { ligado: boolean; conectado: boolean; disponivel: boolean; motivo: string }; total: number; recebem: number; linhas: LinhaWpp[]; registros: { id: number; quando: string; evento: string; cnpj: string | null; detalhe: string | null; cliente: string | null; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; }[]; dia: { enviados?: number | null; entradas?: number | null; falhas?: number | null; erros?: number | null }; error?: string; msg?: string };
 export type DiagAcessos = {
   resumo: { clientes: Record<string, number>; representantes: Record<string, number> };
   clientes: (DiagDoc & { id: string; nome: string; bloqueado: boolean; loja_status: string; loja_prazos: string; representante: string; uf: string })[];
@@ -2893,7 +2894,7 @@ export type VisFicha = { foto: boolean; texto: boolean; categoria_id: number | n
 export type PonteProdutos = { quando: string; versao?: string; total_syntech: number; total_nosso: number; n_faltando: number; faltando: string[]; n_fantasmas: number; fantasmas: string[]; erro?: string };
 export type HistoricoItem = { id: number; em: string; usuario: string; area: string; alvo: string; acao: string; antes: string; depois: string };
 export type VisGrupoCfg = { grupo: string; modelo: string; categoria_id: number | null; colecao_id: number | null; tarja?: string | null };
-export type VisDono = { modelo: string; id: string; nome: string };
+export type VisDono = { modelo: string; id: string; nome: string; cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null; };
 export type VisResposta = { grupo_cfg?: VisGrupoCfg[]; donos?: VisDono[]; itens: VisItem[]; fotos_base?: string; ponte?: PonteProdutos | null; fichas?: Record<string, VisFicha>; categorias?: VisOpcao[]; categorias_syntech?: { key: string; nome: string; id: number | null }[]; colecoes?: VisOpcao[] };
 export type ModeloED = { desconto?: number | null; modelo: string; nome: string; refs: string[]; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[] }[]; tamanhos: number; estoque: number; reservado: number; foto_propria: boolean; estado: "aguardando" | "programado" | "publicado" | "retirado"; parcial: boolean; entra_em: string | null; quem: string };
 export type VisItem = { base: string; nome: string; grupo: string; refs: string[]; modelo: string; classes: string[]; tamanhos: string[]; nome_curto: string; fora_padrao?: boolean; aguardando?: boolean; agrupado?: boolean; detalhe?: { ref: string; nome: string; classe: string; tamanhos: string[]; aguardando?: boolean }[]; visibilidade: "publico" | "exclusivo" | "private_label" | "interno"; obs: string };

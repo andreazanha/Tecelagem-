@@ -12,7 +12,7 @@ import { situacaoNoCorte, escolher, comandosDeEnvio, ErroEnvio, type Item, type 
 import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina } from "../permissoes";
 import { ErroRomaneio, retornarRomaneio, desfazerRetorno } from "../romaneio-retorno";
 import { chaveDoItem, nomeDoRotulo } from "../parcial-linha";
-import { comIdentCliente } from "../cliente-razao";
+import { comIdentCliente, refDoPedido } from "../cliente-razao";
 import { pagamentoCostura, romaneioPago, MSG_PAGO } from "../pagamento-costura";
 
 export const romaneios = new Hono<{ Bindings: Env }>();
@@ -308,6 +308,24 @@ romaneios.post("/descontos/:id/excluir", async (c) => {
 });
 
 // LISTA de todos os romaneios emitidos (costura + tassel), com status pendente/retornou.
+// Razão social / fantasia / código / CNPJ de cada romaneio: pelo pedido de origem (id, código ou CNPJ, se o nome for o mesmo)
+// ou pelo nome EXATO do cadastro. Nunca por semelhança. Só acrescenta campos à resposta.
+async function identificarClientes(env: Env, lista: Record<string, unknown>[]) {
+  type P = { id: string; cliente_nome: string | null; cliente_id: string | null; cliente_codigo: string | null; cliente_cnpj: string | null };
+  const base = "CASE WHEN instr(pedido_id,'~')>0 THEN substr(pedido_id,1,instr(pedido_id,'~')-1) ELSE pedido_id END";
+  const { results } = await env.DB.prepare(
+    `SELECT id, cliente_nome, cliente_id, cliente_codigo, cliente_cnpj FROM pedidos WHERE id IN (SELECT ${base} FROM romaneios_costura UNION SELECT ${base} FROM romaneios_tassel)`
+  ).all<P>().catch(() => ({ results: [] as P[] }));
+  const porId = new Map(results.map((p) => [p.id, p]));
+  for (const r of lista) {
+    const nome = String(r.cliente || "").trim();
+    if (!nome) continue;
+    const p = porId.get(String(r.pedido_id).split("~")[0]);
+    const ref = await refDoPedido(env, p && String(p.cliente_nome || "").trim() === nome ? p : { cliente_nome: nome }).catch(() => null);
+    if (ref) { r.cliente_fantasia = ref.fantasia || null; r.cliente_razao = ref.razao || null; r.cliente_cod = ref.cod || null; r.cliente_doc = ref.doc || null; }
+  }
+}
+
 romaneios.get("/emitidos", async (c) => {
   const filtroTipo = c.req.query("tipo") || ""; // ""|costura|tassel
   const status = c.req.query("status") || ""; // ""|pendente|retornou
@@ -328,6 +346,7 @@ romaneios.get("/emitidos", async (c) => {
   if (status === "retornou") lista = lista.filter((r) => r.retornou);
   if (costureira) lista = lista.filter((r) => (r.pessoa || "") === costureira);
   lista.sort((a, b) => String(b.data_saida || "").localeCompare(String(a.data_saida || "")));
+  await identificarClientes(c.env, lista);
   return c.json(lista);
 });
 
@@ -658,6 +677,7 @@ romaneios.post("/avulso", async (c) => {
   const feita = await jaExecutada(c); if (feita) return feita;
   const id = `avulso-${crypto.randomUUID()}`;
   const info: PedidoInfo = { cliente, representante: "—", numero, emissao: br(dataSaidaISO), entrega: "" };
+  await comIdentCliente(c.env, info, { cliente_nome: cliente }); // cliente digitado: só liga se for o nome EXATO do cadastro
   const opts = { volumes, dataSaida: br(dataSaidaISO), dataRetorno: dataRetornoISO ? br(dataRetornoISO) : "", geradoPor: geradoPor || undefined, qrToken: `BTROM|${tipo}|${id}` };
 
   if (tipo === "tassel") {
