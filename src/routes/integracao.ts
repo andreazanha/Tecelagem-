@@ -3538,6 +3538,23 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         ocultarSemReceita.add(prod.id);                     // kit variante sem receita → some do catálogo
       }
 
+      // CONTROLE REAL DOS KITS (por etiqueta): quantos kits PRONTOS existem por cor = etiquetas de kit já bipadas
+      // (entrada na Reposição) − kits vendidos (kit cheio e vazio dividem a mesma capa). Só vale para quem tem etiqueta:
+      // sem etiqueta, segue o cálculo antigo (pelas peças). Usado para a capa/almofada AVULSA mostrar tudo o que
+      // NÃO está dentro de kit pronto, em vez de reservar capa para kit que ninguém montou.
+      const kitsProntos = new Map<string, number>();
+      const chaveCorKit = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+      const refCapaDoKit = (r: string) => String(r || "").trim().toUpperCase().replace(/^([KQM])A/, "$1C");
+      try {
+        const lab = (await env.DB.prepare("SELECT e.sku AS sku, e.cor AS cor, COUNT(*) AS n FROM reposicao_etiquetas e JOIN reposicao_etiqueta_uso u ON u.numero = e.numero WHERE e.tipo = 'kit' GROUP BY e.sku, e.cor").all<{ sku: string; cor: string; n: number }>()).results || [];
+        const vend = (await env.DB.prepare("SELECT i.ref AS ref, i.cor_grade AS cor, SUM(i.qtd) AS q FROM pedido_itens i JOIN pedidos p ON p.id = i.pedido_id WHERE p.canal = 'loja_b2b' AND p.status <> 'cancelado' AND (i.ref LIKE 'KC%' OR i.ref LIKE 'KA%' OR i.ref LIKE 'QC%' OR i.ref LIKE 'QA%' OR i.ref LIKE 'MC%' OR i.ref LIKE 'MA%') GROUP BY i.ref, i.cor_grade").all<{ ref: string; cor: string | null; q: number }>().catch(() => ({ results: [] as { ref: string; cor: string | null; q: number }[] }))).results || [];
+        const vendidos = new Map<string, number>();
+        for (const x of vend) { const k = refCapaDoKit(x.ref) + "|" + chaveCorKit(x.cor); vendidos.set(k, (vendidos.get(k) || 0) + (Number(x.q) || 0)); }
+        for (const x of lab) { const k = refCapaDoKit(x.sku) + "|" + chaveCorKit(x.cor); kitsProntos.set(k, Math.max(0, (kitsProntos.get(k) || 0) + (Number(x.n) || 0))); }
+        for (const [k, v] of kitsProntos) kitsProntos.set(k, Math.max(0, v - (vendidos.get(k) || 0)));
+      } catch { /* sem o controle por etiqueta: mantém o cálculo antigo */ }
+      const nomePorIdCor = new Map([...corPorChave.values()].map((c) => [c.id, c.nome] as [string, string]));
+
       // 2) Monta um PRODUTO unificado por família e remove os individuais.
       const idsRemover = new Set<string>();
       const unificados: (typeof produtos[number])[] = [];
@@ -3624,7 +3641,13 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
             const tamKey = String(it.tam || "").trim();
             const r1 = (reservado[it.comp] ||= {});
             const r2 = (r1[tamKey] ||= {});
-            for (const cid of Object.keys(v.estCor)) r2[cid] = (r2[cid] || 0) + (Number(v.estCor[cid]) || 0) * (Number(it.qtd) || 1);
+            for (const cid of Object.keys(v.estCor)) {
+              let kitsDaCor = Number(v.estCor[cid]) || 0;
+              // kits prontos de verdade (etiquetas − vendidos) limitam o que o kit "segura"; sem etiqueta, cálculo antigo
+              const prontos = kitsProntos.get(refCapaDoKit(v.prod.id) + "|" + chaveCorKit(nomePorIdCor.get(cid)));
+              if (prontos !== undefined) kitsDaCor = Math.min(kitsDaCor, prontos);
+              r2[cid] = (r2[cid] || 0) + kitsDaCor * (Number(it.qtd) || 1);
+            }
           }
         }
 
