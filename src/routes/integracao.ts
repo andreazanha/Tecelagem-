@@ -16,7 +16,7 @@ import { exigirFuncao, exigirAlgumaFuncao, exigirAlgumaPagina, permissoesDoUsuar
 import { usuarioLogado } from "../sessao";
 import { sqlDevolvido, devolucaoAberta, encerrarDevolucao, usuarioQueConfere } from "../loja-devolucao";
 import { buscarOpcoes, resolverNovo } from "./trocar-item";
-import { resumoProducaoLote, detalheCompleto, nomeSetor, idsDeProducao } from "../loja-pedido-central";
+import { resumoProducaoLote, detalheCompleto, nomeSetor, idsDeProducao, sqlValorFinal } from "../loja-pedido-central";
 import { capacidades } from "../central-perm";
 import { registrar } from "../pedido-historico";
 import { hashSenha, conferirSenha } from "../senha-hash";
@@ -4854,7 +4854,7 @@ integracao.get("/loja-pedidos", async (c) => {
   const g = await podeVerLoja(c, true); if ("erro" in g) return g.erro;
   const modo = await modoEnvioLoja(c.env);
   const { results } = await c.env.DB.prepare(
-    `SELECT p.id, p.cliente_nome, p.cliente_cnpj, p.valor_total, p.data_pedido, p.created_at,
+    `SELECT p.id, p.cliente_nome, p.cliente_cnpj, ${sqlValorFinal("p")} AS valor_total, p.data_pedido, p.created_at,
             COALESCE(p.erp_sync_status,'pendente') AS erp_sync_status, COALESCE(p.erp_liberado,0) AS erp_liberado,
             COALESCE(p.vendedor,'') AS vendedor, COALESCE(p.data_entrega,'') AS data_entrega,
             p.erp_numero, p.erp_sync_erro, p.erp_status, p.erp_canc, p.erp_status_em,

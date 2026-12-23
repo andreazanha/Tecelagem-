@@ -17,6 +17,9 @@ export type EstadoProducao = "" | "aguardando_inicio" | "iniciada" | "pausada";
 export type ResumoProducao = { estado: EstadoProducao; setor: string; pedidos: string[] };
 
 const chunk = <T,>(a: T[], n: number): T[][] => { const o: T[][] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n)); return o; };
+// VALOR FINAL do pedido do catálogo = o que o cliente vê no PDF: cada item com o acréscimo do prazo (arredondado em centavos por unidade),
+// depois o desconto (0 a 5%) do representante. Sem acréscimo e sem desconto, segue o valor_total gravado. Só leitura.
+export const sqlValorFinal = (a: string) => `CASE WHEN COALESCE((SELECT z.juros FROM erp_prazos z WHERE z.codigo=${a}.loja_cod_prazo),0)>0 OR COALESCE(${a}.loja_desc_pct,0)>0 THEN (SELECT ROUND(COALESCE(SUM(i.qtd*ROUND(COALESCE(i.valor_unit,0)*(1+COALESCE((SELECT z2.juros FROM erp_prazos z2 WHERE z2.codigo=${a}.loja_cod_prazo),0)/100.0),2)),0)*(1-COALESCE(${a}.loja_desc_pct,0)/100.0),2) FROM pedido_itens i WHERE i.pedido_id=${a}.id) ELSE ${a}.valor_total END`;
 const marcas = (n: number) => Array(n).fill("?").join(",");
 
 // ids dos pedidos de produção (linha-C individual ou pai de explosão) de cada número C…
@@ -67,7 +70,7 @@ export async function resumoProducaoLote(env: Env, linhas: { id: string; produca
 // DETALHE COMPLETO (aba Resumo / Produtos / Produção / Documentos da janela do pedido).
 export async function detalheCompleto(env: Env, id: string, cap: Capacidades) {
   const ped = await env.DB.prepare(
-    `SELECT id, cliente_id, cliente_nome, cliente_cnpj, vendedor, valor_total, data_pedido, data_entrega, created_at, observacao,
+    `SELECT id, cliente_id, cliente_nome, cliente_cnpj, vendedor, ${sqlValorFinal("pedidos")} AS valor_total, COALESCE((SELECT z.juros FROM erp_prazos z WHERE z.codigo=pedidos.loja_cod_prazo),0) AS juros_pct, COALESCE(loja_desc_pct,0) AS desc_pct, data_pedido, data_entrega, created_at, observacao,
             loja_cod_prazo, loja_forma_desc, COALESCE(erp_sync_status,'pendente') AS erp_sync_status, COALESCE(erp_liberado,0) AS erp_liberado,
             erp_numero, erp_status, erp_canc, erp_status_em, erp_sync_erro, producao_numero, producao_aprovada_em, COALESCE(reposicao,0) AS reposicao,
             cancelado_em, cancelado_por, cancelado_motivo,
