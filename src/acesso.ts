@@ -55,8 +55,9 @@ export const MSG_FORA_DA_FABRICA = "Este computador não está autorizado. Use u
 export async function equipamentoDe(env: Env, c: Context): Promise<Equipamento | null> {
   const guardado = (c as any).get?.("equipamento") as Equipamento | null | undefined;
   if (guardado !== undefined) return guardado;
-  const k = lerCookieDe(c, COOKIE_EQUIP);
-  const eq = k ? await env.DB.prepare("SELECT id, nome, setor, modo, ativo, bloqueio_min FROM equipamentos WHERE chave_hash=?").bind(await resumo(k)).first<Equipamento>().catch(() => null) : null;
+  // O aparelho se identifica pelo cookie e, se o cookie não chegar (programa/navegador que não guarda cookie de página embutida), pela mesma chave guardada no próprio aparelho.
+  const achar = async (k: string) => k ? await env.DB.prepare("SELECT id, nome, setor, modo, ativo, bloqueio_min FROM equipamentos WHERE chave_hash=?").bind(await resumo(k)).first<Equipamento>().catch(() => null) : null;
+  const eq = (await achar(lerCookieDe(c, COOKIE_EQUIP))) || (await achar((c.req.header("x-equip-chave") || "").trim().slice(0, 128)));
   (c as any).set?.("equipamento", eq);
   return eq;
 }

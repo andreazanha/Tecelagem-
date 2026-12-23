@@ -151,7 +151,7 @@ acesso.post("/equipamentos", async (c) => {
     await c.env.DB.prepare("DELETE FROM sessoes WHERE token=?").bind(tokenDe(c)).run();
     c.header("Set-Cookie", apagarCookieSessao(), { append: true });
   }
-  return c.json({ ok: true, id, modo });
+  return c.json({ ok: true, id, modo, chave });
 });
 
 acesso.put("/equipamentos/:id", async (c) => {
