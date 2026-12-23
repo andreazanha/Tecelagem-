@@ -1940,13 +1940,14 @@ function aplicar(texto) {
   function gruposKit(grupos, rotuloDe){
     var blocos=[], idx={};
     grupos.forEach(function(g,gi){
-      var av=/-av$/.test(String(g.id||""));
+      var av=/-av$/.test(String(g.id||"")), avm=/-avm$/.test(String(g.id||""));
       var variacao=String(g.titulo||"").replace(/^Kit\s+\d+\s+Pe[cç]as?\s*/i,"");
       (g.linhas||[]).forEach(function(l,li){
         var txt=String(rotuloDe(l)||""), dims=txt.match(/\d{2,3}\s*[x×]\s*\d{2,3}/gi)||[];
         var limpa=function(d){ return String(d).replace(/\s*[x×]\s*/i," × "); };
         var chave, titulo, ordem, peso=0;
         if(av){ chave="av"; titulo="Avulsas 50 × 50"; ordem=900; }
+        else if(avm){ var dm=(txt.match(/\d{2,3}\s*[x×]\s*\d{2,3}/i)||[""])[0]; chave="avm"; titulo="Avulsas "+(dm?limpa(dm):"manta"); ordem=950; }
         else if(dims.length>=2){
           var base=limpa(dims[0]), capa=limpa(dims[dims.length-1]), manta=/manta/i.test(variacao+" "+txt);
           peso=parseInt(base.split("×")[1],10)||0;

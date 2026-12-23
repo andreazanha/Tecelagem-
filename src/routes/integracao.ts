@@ -3723,6 +3723,41 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           estTotal += estAv;
         }
 
+        // MANTA AVULSA: a manta (ex.: KT1100-M, 120×180) também vende solta. Só mostra o que SOBRA depois
+        // dos kits-manta (mesma conta da capa: o kit "segura" a manta em `reservado`). Estoque e preço por
+        // tamanho vêm do Syntech (erp_estoque / TAMANHO_PROD); nada é inventado.
+        const mantaRef = [...compRefsFam].find((r) => /manta/i.test(compInfo.get(r)?.nome || ""));
+        if (mantaRef) {
+          const cfM = compInfo.get(mantaRef)!;
+          let tamReceita = "";
+          for (const v of vars) for (const it of (recPorKit.get(v.prod.id) || [])) if (it.comp === mantaRef && it.tam) tamReceita = String(it.tam).trim();
+          let tamsM = tamReceita ? cfM.tamanhos.filter((t) => String(t.tamanho || "").trim().toLowerCase() === tamReceita.toLowerCase()) : [];
+          if (!tamsM.length) tamsM = cfM.tamanhos;
+          const linhasM: Linha0[] = [];
+          let estM = 0;
+          for (const t of tamsM) {
+            const porTam = Number(campoPreco === "varejo" ? t.varejo : t.atacado) || 0;
+            const base = porTam || (campoPreco === "varejo" ? cfM.pv : cfM.pa) || 0;
+            const sul = Math.round(base * 100) / 100;
+            const norte = Math.round(base * (1 + markupNorte / 100) * 100) / 100;
+            const medM = String(t.medida || "").trim();
+            const tid = idTam(medM);
+            linhasM.push({ id: `${mantaRef}-${tid}`, cod: mantaRef, id_tamanho: tid, sul, norte });
+            const stKey = tamReceita || String(t.tamanho || "").trim();
+            const escTam = (itens[mantaRef] && itens[mantaRef][stKey]) || null;
+            const resvTam = (reservado[mantaRef] && reservado[mantaRef][stKey]) || {};
+            itens[mantaRef] = itens[mantaRef] || {};
+            itens[mantaRef][medM] = itens[mantaRef][medM] || {};
+            if (cfM.cores.length) { for (const c of cfM.cores) { const cid = idCor(c.nome || "", c.hex || "", ""); const bruto = escTam ? (Number(escTam[cid]) || 0) : 0; const sM = Math.max(0, bruto - (Number(resvTam[cid]) || 0)); itens[mantaRef][medM][cid] = sM; estM += sM; } }
+            else { const bruto = escTam ? Object.values(escTam).reduce((a, n) => a + (Number(n) || 0), 0) : 0; const resvTotal = Object.values(resvTam).reduce((a, n) => a + (Number(n) || 0), 0); const sM = Math.max(0, bruto - resvTotal); itens[mantaRef][medM]["-"] = sM; estM += sM; }
+          }
+          for (const c of cfM.cores) { const cid = idCor(c.nome || "", c.hex || "", ""); if (!coresMap.has(cid)) coresMap.set(cid, { id_cor: cid, oculta: false }); }
+          if (linhasM.length) {
+            grupos.push({ id: `${prim.id}-avm`, titulo: "Manta avulsa " + String(tamsM[0]?.medida || "").replace(/x/i, "×"), ref: "", estoque: estM, linhas: linhasM, compartilha: false });
+            estTotal += estM;
+          }
+        }
+
         // Cor do anúncio que ESTE kit não tem (falta numa peça dele) = esgotada nesta linha. Sem o 0, a linha
         // emprestava o saldo da opção ao lado e deixava montar um pedido que o servidor recusa.
         for (const v of vars) {
