@@ -3105,6 +3105,7 @@ function aplicar(texto) {
       try{ atualizarStatusReserva(); }catch(e){}   // retoma a contagem da reserva ao entrar
       try{ EXCL_OK=false; carregarExclusivos(); }catch(e){} // liberações especiais deste cliente
     }
+    sessaoDefinida();
   }
   // Faixa de aviso no topo pra cliente em análise (preços/pedidos ainda bloqueados).
   function atualizarAvisoLib(){
@@ -3122,6 +3123,7 @@ function aplicar(texto) {
     return false;
   }catch(e){ return false; } }
   function abrirEntrada(){
+    sessaoDefinida();
     var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden";
     // ✕ só no catálogo do cliente (dá pra fechar e navegar). No portal do rep não há catálogo atrás.
     var fx=document.getElementById("entFechar"); if(fx) fx.style.display=ehPortalRep()?"none":"flex";
@@ -3227,7 +3229,7 @@ function aplicar(texto) {
 
   // ── REPRESENTANTE (R1): login + carteira ──
   function repSalvo(){ try{ return JSON.parse(localStorage.getItem("bt_rep")||"null"); }catch(e){ return null; } }
-  function mostrarRepView(){ try{ document.documentElement.classList.add("portal-rep"); }catch(e){} var rb=document.getElementById("repBoot"); if(rb) rb.style.display=""; /* mantém a cobertura: o catálogo do lojista NÃO aparece atrás do login do rep */ ["entView","cadView","senhaView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); esconderAcesso(); document.getElementById("repView").style.display="block"; document.getElementById("repMsg").textContent=""; var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden"; var i=document.getElementById("repEmail"); setTimeout(function(){ try{ i.focus(); }catch(e){} },50); }
+  function mostrarRepView(){ sessaoDefinida(); try{ document.documentElement.classList.add("portal-rep"); }catch(e){} var rb=document.getElementById("repBoot"); if(rb) rb.style.display=""; /* mantém a cobertura: o catálogo do lojista NÃO aparece atrás do login do rep */ ["entView","cadView","senhaView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); esconderAcesso(); document.getElementById("repView").style.display="block"; document.getElementById("repMsg").textContent=""; var ov=document.getElementById("entrada"); ov.style.display="flex"; document.body.style.overflow="hidden"; var i=document.getElementById("repEmail"); setTimeout(function(){ try{ i.focus(); }catch(e){} },50); }
   function repEntrar(){
     var email=(document.getElementById("repEmail").value||"").trim(); var senha=(document.getElementById("repSenha").value||"");
     var msg=document.getElementById("repMsg"), btn=document.getElementById("repBtn");
@@ -3249,9 +3251,14 @@ function aplicar(texto) {
   var REP_SOVER=false;  // catálogo em modo "só visualização" (rep vê produtos/preços, sem montar pedido)
   // Representante com permissão (ve_exclusivos): junta ao catálogo os produtos exclusivos/private label (sem preço; o preço vem de /precos).
   var EXCL_OK=false, EXCL_AGUARDA=false, SO_VER={};
+  // MENU DE CATEGORIAS ESTÁVEL: enquanto a sessão (quem é, o que pode ver) ainda não foi confirmada, o menu espera, para não ir mudando
+  // (categoria que aparece/some quando chegam os exclusivos e o estoque). Só vale para quem entra já identificado (cliente logado, portal do rep).
+  var ESPERA_SESSAO=(function(){ try{ var h=null; try{ h=JSON.parse(localStorage.getItem("bt_cli")||"null"); }catch(e){} return !!((h&&h.liberado)||/[?&]rep=/.test(location.search)||ehPortalRep()); }catch(e){ return false; } })();
+  function sessaoDefinida(){ if(!ESPERA_SESSAO) return; ESPERA_SESSAO=false; try{ render(); }catch(e){} }
+  setTimeout(sessaoDefinida, 15000); // rede muito lenta/sessão que não respondeu: não deixa o menu esperando para sempre
   function fimExclusivos(){ if(!EXCL_AGUARDA) return; EXCL_AGUARDA=false; try{ render(); }catch(e){} }
   function carregarExclusivos(){
-    if(EXCL_OK) return; EXCL_OK=true; EXCL_AGUARDA=true; try{ render(); }catch(e){}
+    if(EXCL_OK) return; EXCL_OK=true; EXCL_AGUARDA=true; ESPERA_SESSAO=false; try{ render(); }catch(e){}
     fetch("/api/loja/catalogo-exclusivos").then(function(r){return r.json();}).then(function(d){
       if(!d||!d.ok||!Array.isArray(d.produtos)||!d.produtos.length){ fimExclusivos(); return; }
       EXCL_AGUARDA=false;
@@ -4495,7 +4502,7 @@ function aplicar(texto) {
 
   // Cadastro de loja nova (abre dentro do mesmo modal de entrada)
   function mostrarCad(prefill){ esconderAcesso(); document.getElementById("entView").style.display="none"; document.getElementById("cadView").style.display="block"; var cc=document.getElementById("cCnpj"); if(cc && prefill && !cc.value) cc.value=prefill; document.getElementById("cadMsg").textContent=""; }
-  function mostrarEnt(){ MODO_ESQUECI=false; AUTORIZACAO=""; esconderAcesso(); ["cadView","senhaView","repView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); document.getElementById("entView").style.display="block"; }
+  function mostrarEnt(){ sessaoDefinida(); MODO_ESQUECI=false; AUTORIZACAO=""; esconderAcesso(); ["cadView","senhaView","repView"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display="none"; }); document.getElementById("entView").style.display="block"; }
   document.getElementById("irCad").addEventListener("click",function(){ mostrarCad((document.getElementById("entCnpj").value||"").trim()); });
   // ===== ENTRADA PELO WHATSAPP (código de 6 números) =====
   var WPP={ligado:false,disponivel:false}, MANTER=true, PEND=null, AUTORIZACAO="", RELOGIO=null, PEDINDO=false;

@@ -146,3 +146,9 @@ body.nv .nv-info.nv-fora .montar>*{display:none}
 body.nv .nv-info.nv-fora .montar>.nv-esg{display:block}
 body.nv .nv-info.nv-fora .prazo{display:none}
 .nv-carregando{flex:0 0 auto; align-self:center; font-size:13px; color:var(--muted); white-space:nowrap}
+/* esqueleto discreto: reserva o espaço do menu e dos cartões de categoria até a lista definitiva chegar (nada pula de lugar) */
+.nv-esq{flex:0 0 auto; align-self:center; width:84px; height:16px; margin:0 0 2px; border-radius:4px; background:var(--line); opacity:.7; animation:nvEsq 1.4s ease-in-out infinite}
+.nv-cats a.nv-esq-card{background:var(--line); pointer-events:none; animation:nvEsq 1.4s ease-in-out infinite}
+@keyframes nvEsq{0%,100%{opacity:.45} 50%{opacity:.85}}
+@media (prefers-reduced-motion:reduce){ .nv-esq, .nv-cats a.nv-esq-card{animation:none} }
+@media(max-width:760px){ .nv-esq{width:86px; height:34px; border-radius:999px; margin:0} }
