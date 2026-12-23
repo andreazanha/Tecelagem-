@@ -242,8 +242,8 @@ reposicao.get("/catalogo", async (c) => {
   //    tamanhos; os itens são AVULSOS (peça por peça, sem kit/explosão). O Pedido de Compra vai pro
   //    fornecedor 411 (a ponte decide isso pelo código). A trava de "só estoque pronto" é na tela
   //    (a categoria não aparece no "Produzir") e no servidor (/reposicao-produzir recusa ED em produção).
-  const ehKitEdCapa = (r: unknown) => /^ED\d+-[A-Z]{1,2}C\d+$/i.test(String(r || "").trim()); // KIT de CAPAS da Edição Limitada: 2ª letra C = capas (ED9901-KC01, ED1065-MC01, ED1078-KPC1 (peseira 90×250), QC…); a letra de antes é só o tamanho (ex.: ED9901-KC01): dá entrada com a medida do kit; o kit com enchimento (-KA) nunca
-  const edProds = (results || []).filter((p) => /^ED\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && (ehKitEdCapa(p.ref) || (!/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())))); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
+  const ehKitEdCapa = (r: unknown) => /^EDK?\d+-[A-Z0-9]{1,3}C\d+$/i.test(String(r || "").trim()); // KIT de CAPAS (aceita também o código EDK1012-S2C1) da Edição Limitada: 2ª letra C = capas (ED9901-KC01, ED1065-MC01, ED1078-KPC1 (peseira 90×250), QC…); a letra de antes é só o tamanho (ex.: ED9901-KC01): dá entrada com a medida do kit; o kit com enchimento (-KA) nunca
+  const edProds = (results || []).filter((p) => /^EDK?\d/i.test(String(p.ref || "").trim()) && Number(p.inativo) !== 1 && (ehKitEdCapa(p.ref) || (!/^KIT/i.test(String(p.nome || "").trim()) && !/-K[A-Z]?[0-9]+$/i.test(String(p.ref || "").trim())))); // só peças ED (capa/almofada/peseira); "KIT …" do grupo Edição Limitada não entra
   // Igual à Pronta Entrega: UMA linha por MODELO (ex.: BEGONIA) e, dentro, a grade cor × tamanho com as peças
   // (CAPA 45X45, ALMOFADA 50X50…) que existem no Syntech. Junta os códigos ED pelo nome sem a palavra do tipo.
   const edModelos = new Map<string, Prod>();
@@ -416,7 +416,7 @@ reposicao.get("/lancamento/:id", async (c) => {
       linhas.push({ cod_prod: o.ref, modelo: o.modelo, cor: o.cor, tamanho: ti.medida, qtd: o.qtd, preco: ti.preco });
     }
   }
-  const ed = linhas.length > 0 && linhas.every((l) => /^ED\d/i.test(l.cod_prod));
+  const ed = linhas.length > 0 && linhas.every((l) => /^EDK?\d/i.test(l.cod_prod));
   const total = linhas.reduce((s, l) => s + l.qtd * l.preco, 0);
   return c.json({
     lote: {
