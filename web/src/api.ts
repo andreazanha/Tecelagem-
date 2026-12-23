@@ -960,6 +960,7 @@ export interface ErpPendenteDetalhe {
   itens: { produto: string; ref: string | null; cor: string | null; tamanho: string | null; qtd: number; kit?: number; valor_unit?: number; fora_de_linha?: boolean; saldo_livre?: number }[];
 }
 export interface LojaPedido {
+  juros_pct?: number | null; desc_pct?: number | null; // acréscimo do prazo e desconto do representante (valor_total já vem com os dois)
   cliente_fantasia?: string | null; cliente_razao?: string | null; cliente_cod?: string | null; cliente_doc?: string | null;
   id: string; cliente_nome: string | null; cliente_cnpj: string | null;
   valor_total: number | null; data_pedido: string | null; created_at: string | null;

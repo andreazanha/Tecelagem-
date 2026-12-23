@@ -140,6 +140,10 @@ export function JanelaPedidoCentral({ pedido, codigo, rotulo, syntech, tick, aco
               ]} /></Bloco>
               <Bloco titulo="Resumo de valores"><Lista itens={[
                 ["Itens", String(itens.length)], ["Peças", String(pecas)], ["Valor dos produtos", brl(totalItens)],
+                ...(() => { const j = Number(pedido.juros_pct) || 0, d = Number(pedido.desc_pct) || 0, fin = Number(pedido.valor_total) || 0; const cheio = d > 0 ? fin / (1 - d / 100) : fin; const r: [string, React.ReactNode][] = [];
+                  if (j > 0) r.push(["Acréscimo do prazo (" + String(j).replace(".", ",") + "%)", brl(cheio - totalItens)]);
+                  if (d > 0) r.push(["Desconto do representante (" + String(d).replace(".", ",") + "%)", "- " + brl(cheio - fin)]);
+                  return r; })(),
                 ["Valor faturado", <span className="ds-muted">aguardando integração com o Syntech</span>],
               ]} />
                 <div className="ds-pj-total"><span>Valor total do pedido</span><b>{brl(pedido.valor_total)}</b></div>
