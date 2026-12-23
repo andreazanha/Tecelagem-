@@ -89,6 +89,7 @@ export interface PedidoInfo {
   cidadeUf?: string; // "Cidade - UF"
   // Extras do PDF do CATÁLOGO/loja (opcionais — não aparecem na produção/interno).
   formaPagamento?: string; // forma de pagamento escolhida na loja
+  descontoPct?: number;    // desconto (0 a 5%) escolhido pelo representante: o fechamento mostra valor cheio, % e valor com desconto
   statusLabel?: string; // situação do pedido (ex.: "Enviado para a Big Tricot")
   whatsapp?: string; // contato da Big no rodapé (só dígitos)
 }
@@ -762,13 +763,28 @@ export async function gerarPdfCliente(
   }
 
   // faixa total (peças + R$)
-  if (y + 50 > A4H - 30) {
+  if (y + 50 + ((Number(ped.descontoPct) || 0) > 0 ? 76 : 0) > A4H - 30) {
     page = doc.addPage([A4W, A4H]);
     y = headerCont();
   }
   R(ix, y + 6, iw, 34, NAVY);
   T(`TOTAL: ${totalPecas} ${totalPecas === 1 ? "peça" : "peças"}`, ix + 14, y + 28, 13, bld, WHITE);
-  TR(`TOTAL: ${money(totalValor)}`, ix + iw - 14, y + 28, 15, bld, WHITE);
+  const descPct = Math.max(0, Number(ped.descontoPct) || 0);
+  if (descPct > 0) {
+    // Fechamento com desconto: a faixa mostra o valor cheio; abaixo vêm o desconto em % e o valor final.
+    TR(`VALOR CHEIO: ${money(totalValor)}`, ix + iw - 14, y + 28, 13, bld, WHITE);
+    const comDesc = Math.round(totalValor * (1 - descPct / 100) * 100) / 100;
+    const pctTxt = String(descPct).replace(".", ",");
+    R(ix, y + 44, iw, 34, GREY);
+    T(`DESCONTO DE ${pctTxt}%`, ix + 14, y + 66, 11, bld, NAVY);
+    TR(`- ${money(Math.round((totalValor - comDesc) * 100) / 100)}`, ix + iw - 14, y + 66, 12, bld, NAVY);
+    R(ix, y + 82, iw, 34, NAVY);
+    T("TOTAL COM DESCONTO", ix + 14, y + 104, 13, bld, WHITE);
+    TR(money(comDesc), ix + iw - 14, y + 104, 15, bld, WHITE);
+    y += 76;
+  } else {
+    TR(`TOTAL: ${money(totalValor)}`, ix + iw - 14, y + 28, 15, bld, WHITE);
+  }
   // Rodapé com o contato da Big (só no PDF do catálogo, quando houver WhatsApp).
   if (ped.whatsapp && ped.whatsapp.trim()) {
     T(`Dúvidas? Fale com a Big Tricot no WhatsApp: ${telBr(ped.whatsapp)}`, ix, y + 58, 9, reg, MUTE);

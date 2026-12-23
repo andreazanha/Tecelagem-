@@ -1680,6 +1680,7 @@ pedidos.get("/:id/pdf-cliente", async (c) => {
     cep: cli?.cep || "",
     cidadeUf: [cli?.cidade, cli?.uf].map((s) => (s || "").trim()).filter(Boolean).join(" - "),
     formaPagamento: String(ped.loja_forma_desc || ped.loja_cod_prazo || "").trim(), // só na via do cliente (a via da produção não leva)
+    descontoPct: Number((ped as Record<string, unknown>).loja_desc_pct) || 0,
   };
   // EXPLOSÃO + separar=1: uma cópia do cliente POR PEDIDO de origem (cada um com o cliente certo
   // e o preço real). Serve pra entregar a cópia certa pra cada cliente da explosão.

@@ -1062,8 +1062,8 @@ loja.get("/rep-pedido-itens", async (c) => {
   const rep = await c.env.DB.prepare("SELECT nome FROM representantes WHERE id=? LIMIT 1").bind(repId).first<{ nome: string }>();
   if (!rep) return c.json({ erro: "rep_invalido" }, 403);
   const ped = await c.env.DB.prepare(
-    "SELECT id, cliente_id, COALESCE(erp_sync_status,'') AS sync, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs, COALESCE(data_entrega,'') AS entrega FROM pedidos WHERE id=? AND canal='loja_b2b' AND TRIM(LOWER(COALESCE(vendedor,'')))=TRIM(LOWER(?)) LIMIT 1"
-  ).bind(id, rep.nome).first<{ id: string; cliente_id: string | null; sync: string; prazo: string; forma: string; obs: string; entrega: string }>();
+    "SELECT id, cliente_id, COALESCE(erp_sync_status,'') AS sync, COALESCE(loja_cod_prazo,'') AS prazo, COALESCE(loja_forma_desc,'') AS forma, COALESCE(observacao,'') AS obs, COALESCE(data_entrega,'') AS entrega, COALESCE(loja_desc_pct,0) AS desc_pct FROM pedidos WHERE id=? AND canal='loja_b2b' AND TRIM(LOWER(COALESCE(vendedor,'')))=TRIM(LOWER(?)) LIMIT 1"
+  ).bind(id, rep.nome).first<{ id: string; cliente_id: string | null; sync: string; prazo: string; forma: string; obs: string; entrega: string; desc_pct: number }>();
   if (!ped) return c.json({ erro: "nao_encontrado", msg: "Pedido não encontrado." }, 404);
   if (ped.sync !== "rascunho") return c.json({ erro: "nao_rascunho", msg: "Esse pedido já foi enviado — não dá mais pra editar. Peça liberação à Big Tricot." }, 409);
   const cli = await c.env.DB.prepare(
@@ -1081,7 +1081,7 @@ loja.get("/rep-pedido-itens", async (c) => {
   return c.json({
     ok: true,
     cliente: { id: cli.id, nome: cli.nome, fantasia: cli.fantasia, cnpj: cli.cnpj, regiao, liberado: clienteLiberado(cli.codigo_erp, cli.loja_status, cli.rep_codigo) },
-    cod_prazo: ped.prazo, forma_desc: ped.forma, observacao: ped.obs, data_entrega: ped.entrega, itens,
+    cod_prazo: ped.prazo, forma_desc: ped.forma, observacao: ped.obs, data_entrega: ped.entrega, desc_pct: Number(ped.desc_pct) || 0, itens,
   });
 });
 
@@ -1166,7 +1166,7 @@ loja.get("/consulta-cnpj", async (c) => {
 });
 
 loja.post("/pedido", async (c) => {
-  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string; data_entrega?: string; rep_link?: string } = {};
+  let body: { cnpj?: string; itens?: ItemLoja[]; idem?: string; vendedor?: string; acao?: string; cod_prazo?: string; forma_desc?: string; pedido_id?: string; observacao?: string; data_entrega?: string; rep_link?: string; desc_pct?: number | string } = {};
   try { body = await c.req.json(); } catch { return c.json({ erro: "json_invalido", msg: "Não consegui ler o pedido." }, 400); }
 
   // Identidade pela SESSÃO (cookie), não pela URL/corpo: cliente monta pro PRÓPRIO CNPJ;
@@ -1412,6 +1412,9 @@ loja.post("/pedido", async (c) => {
   }
   stmts.push(...marcarDeEstoque(c.env, pedidoId, foraLinha.marcar));
   stmts.push(c.env.DB.prepare("UPDATE pedidos SET data_entrega=? WHERE id=? AND canal='loja_b2b'").bind(dataEntrega, pedidoEditar || pedidoId));
+  // Desconto escolhido pelo REPRESENTANTE junto da forma de pagamento (0 a 5%). Cliente direto nunca leva desconto.
+  const descPct = ehRep ? Math.min(5, Math.max(0, Math.round((Number(body.desc_pct) || 0) * 100) / 100)) : 0;
+  stmts.push(c.env.DB.prepare("UPDATE pedidos SET loja_desc_pct=? WHERE id=? AND canal='loja_b2b'").bind(descPct > 0 ? descPct : null, pedidoEditar || pedidoId));
   if (repConf) stmts.push(c.env.DB.prepare("UPDATE pedidos SET rep_resp_id=?, rep_conf_fase='aguardando', rep_aviso_em=NULL, reserva_perdida_em=NULL, rep_conf_em=NULL WHERE id=? AND canal='loja_b2b'").bind(repConf.id, pedidoId));
   for (const s of reservaStmts) stmts.push(s); // reserva as peças ATOMICAMENTE junto com o pedido
   // rascunho automático que chega atrasado não pode desfazer um envio: se o pedido já saiu do rascunho,
@@ -1719,6 +1722,7 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
   ).bind(id).all<{ produto: string | null; ref: string | null; cor_grade: string | null; tamanho: string | null; qtd: number | null; valor_unit: number | null }>();
   // Classifica igual ao PDF interno → cards agrupados por modelo+cor, com valores.
   // O Syntech soma os juros do prazo em cada produto: o PDF do cliente já mostra o valor aumentado (sem escrever "juros").
+  const descPctPdf = Number((await c.env.DB.prepare("SELECT COALESCE(loja_desc_pct,0) AS d FROM pedidos WHERE id=?").bind(id).first<{ d: number | null }>().catch(() => null))?.d) || 0;
   const jurosPrazo = Number((await c.env.DB.prepare("SELECT pr.juros AS juros FROM pedidos p JOIN erp_prazos pr ON pr.codigo = p.loja_cod_prazo WHERE p.id=?").bind(id).first<{ juros: number | null }>().catch(() => null))?.juros) || 0;
   const comJuros = (v: number) => jurosPrazo > 0 ? Math.round(v * (1 + jurosPrazo / 100) * 100) / 100 : v;
   const itensBase: ItemBase[] = (itensRaw || []).map((r) => ({
@@ -1777,6 +1781,7 @@ loja.get("/pedido-pdf/:id/:arquivo?", async (c) => {
     cep: cliCad?.cep || "",
     cidadeUf: [cliCad?.cidade, cliCad?.uf].map((s) => (s || "").trim()).filter(Boolean).join(" - "),
     formaPagamento: ped.forma || "",
+    descontoPct: descPctPdf,
     statusLabel,
     whatsapp,
   };
