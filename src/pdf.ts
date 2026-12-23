@@ -53,6 +53,11 @@ export function identCliente(p: { cliente: string; razaoSocial?: string; fantasi
 }
 
 /** CNPJ/CPF com máscara (só dígitos viram 00.000.000/0000-00 ou 000.000.000-00). */
+// O aviso de acréscimo ("· juros 5%") NUNCA aparece para o cliente: sai da forma de pagamento nos PDFs,
+// inclusive nos pedidos antigos que já foram gravados com esse texto.
+export function semAvisoJuros(v?: string | null): string {
+  return String(v ?? "").replace(/\s*[·\-–|,;(]*\s*juros\s*(?:de\s*)?[\d.,]*\s*%\)?/gi, "").replace(/\s{2,}/g, " ").replace(/[\s·\-–|,;]+$/, "").trim();
+}
 export function docFmt(v?: string | null): string {
   const raw = String(v || "").trim(); const d = raw.replace(/\D/g, "");
   if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
@@ -657,7 +662,7 @@ export async function gerarPdfCliente(
       rowPair("REPRESENTANTE", ped.representante, ped.numero.includes(",") ? "PEDIDOS" : "PEDIDO", ped.numero);
     }
     rowPair("EMISSÃO", ped.emissao, "ENTREGA", ped.entrega);
-    if (ped.formaPagamento && ped.formaPagamento.trim()) rowFull("FORMA DE PAGTO", ped.formaPagamento);
+    if (semAvisoJuros(ped.formaPagamento)) rowFull("FORMA DE PAGTO", semAvisoJuros(ped.formaPagamento));
     if (ped.observacao && ped.observacao.trim()) {
       y += 4;
       lab("OBSERVAÇÃO", ix);
@@ -1708,7 +1713,7 @@ export async function gerarPdfPedidoLoja(
   else info("CLIENTE", d.cliente || "—");
   if (d.cnpj) info("CNPJ", docFmt(d.cnpj));
   if (d.representante) info("REPRESENTANTE", d.representante);
-  if (d.formaPagamento) info("FORMA DE PAGAMENTO", d.formaPagamento);
+  if (semAvisoJuros(d.formaPagamento)) info("FORMA DE PAGAMENTO", semAvisoJuros(d.formaPagamento));
   y += 10;
 
   // Cabeçalho da tabela
