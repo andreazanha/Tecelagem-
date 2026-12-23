@@ -71,3 +71,13 @@ export function linhaDaPeca(p: { codigo?: string | null; nome?: string | null; m
 }
 
 export const AVISO_SEM_COMPOSICAO = "Composição não cadastrada";
+
+// ── KIT KT/ED: identificação ÚNICA para etiqueta física, romaneio/pedido de separação e telas (decisão do André, 23/12/2026) ──
+// O funcionário localiza o kit pelo CÓDIGO COMPLETO, igual ao cadastro do Syntech (prefixo, sufixo, letras, números e hífens). Dois kits do mesmo
+// modelo/cor/medida com códigos diferentes ficam em linhas diferentes. Esta regra vale para o kit inteiro; peça avulsa segue codigoDaPeca/codigoVisivel.
+/** Código COMPLETO do kit, sem mexer em nada além de espaços nas pontas. Nunca o código de um componente nem só a referência da trama. */
+export const codigoCompletoDoKit = (ref: unknown): string => String(ref ?? "").trim();
+/** Título do kit: sempre "KIT <modelo>" (a palavra KIT não se repete se o nome já traz). */
+export const tituloDoKit = (nome: unknown): string => { const t = String(nome ?? "").trim(); return /^KITS?\b/i.test(t) ? t : ("KIT " + t).trim(); };
+/** Composição do kit (1-60X150 + 2-45X45), sem a palavra KIT na frente. */
+export const composicaoDoKit = (comp: unknown): string => String(comp ?? "").trim().replace(/^KITS?\s+/i, "");

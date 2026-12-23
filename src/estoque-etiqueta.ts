@@ -128,14 +128,14 @@ export async function biparEtiqueta(env: Env, pedidoId: string, numero: number, 
 }
 
 /** ETIQUETA SUBSTITUTA de uma peça avulsa já separada (a etiqueta descolou): novo número na mesma unidade. */
-export async function substituirNaUnidade(env: Env, pedidoId: string, codigo: string, usuarioId: string): Promise<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string } }> {
+export async function substituirNaUnidade(env: Env, pedidoId: string, codigo: string, usuarioId: string): Promise<{ ok: boolean; msg?: string; etiqueta?: { codigo: string; modelo: string; cor: string; tamanho: string; sku: string; tipo: string } }> {
   const u = await env.DB.prepare("SELECT etiqueta, bipado_em FROM peca_codigo WHERE pedido_id=? AND codigo=?").bind(pedidoId, codigo).first<{ etiqueta: number | null; bipado_em: string | null }>();
   const antiga = u?.etiqueta ? await lerRotulo(env, Number(u.etiqueta)) : null;
   if (!antiga) return { ok: false, msg: "Esta peça não tem etiqueta de estoque para substituir." };
   const nova = await env.DB.prepare("INSERT INTO reposicao_etiquetas (sku, cor, tamanho, tipo, modelo, criada_por, substituta) VALUES (?,?,?,?,?,?,1) RETURNING numero")
     .bind(antiga.sku, antiga.cor, antiga.tamanho, antiga.tipo, antiga.modelo, usuarioId).first<{ numero: number }>();
   await env.DB.prepare("UPDATE peca_codigo SET etiqueta=? WHERE pedido_id=? AND codigo=?").bind(Number(nova!.numero), pedidoId, codigo).run();
-  return { ok: true, etiqueta: { codigo: codigoEtiqueta(Number(nova!.numero)), modelo: antiga.modelo, cor: antiga.cor, tamanho: antiga.tamanho } };
+  return { ok: true, etiqueta: { codigo: codigoEtiqueta(Number(nova!.numero)), modelo: antiga.modelo, cor: antiga.cor, tamanho: antiga.tamanho, sku: antiga.sku, tipo: antiga.tipo } };
 }
 
 export { numeroEtiqueta };

@@ -5,7 +5,7 @@ import { api, type Pedido, type CompFicha, type FioLote } from "../api";
 import { etiquetaPecaHtml } from "../etiquetaPeca";
 import { casadorDeCodigos, type UnidadeCodigo } from "../etiquetaCodigos";
 import { autorizarImpressao, abrirImpressao } from "../etiquetaImpressa";
-import { classe, codigoVisivel, nomeDaPeca, tipoDaPeca } from "../../../src/identificacao";
+import { classe, codigoVisivel, nomeDaPeca, tipoDaPeca, tituloDoKit, composicaoDoKit, codigoCompletoDoKit } from "../../../src/identificacao";
 import { svgBarcode } from "../barcode";
 import { getUser } from "../auth";
 import { dialog } from "../ds/dialog";
@@ -158,8 +158,10 @@ function conteudoEt(e: Etq, comBarcode: boolean, comComp = false, mostrarBarra =
     const bc = (mostrarBarra && valorBarra) ? `<div class="bc">${svgBarcode(valorBarra, { height: 50, fontSize: 13, width: 3 })}</div>` : "";
     const cu = (mostrarBarra && e.codigo) ? `<div class="cu">${e.codigo}</div>` : "";
     if (e.caixa) {
-      return `<div class="topo"><span class="mod">${escrita(e.modelo)}</span>${e.ref ? `<span class="ref">Ref: ${e.ref}</span>` : ""}</div>
-        <div class="lin tam"><b>${e.tamanho || "—"}</b></div>
+      // CAIXA DO KIT (estrutura única): KIT <modelo> / código completo do kit em negrito / composição / cor / barras
+      return `<div class="topo"><span class="mod">${escrita(tituloDoKit(e.modelo))}</span></div>
+        ${e.ref ? `<div class="lin" style="font-weight:800;font-size:115%">${escrita(codigoCompletoDoKit(e.ref))}</div>` : ""}
+        <div class="lin tam"><b>${composicaoDoKit(e.tamanho) || "—"}</b></div>
         <div class="lin">Cor: <b>${escrita(e.cor) || "—"}</b></div>
         ${bc}`;
     }
@@ -774,7 +776,8 @@ export function ImpressaoEtiquetas() {
               <div key={c} className="a4-et" style={{ ...style, gap: 0, justifyContent: "flex-start" }}>
                 {verBarra && e.codigo ? <svg viewBox={`0 0 ${(termW2 * 3.7795).toFixed(1)} ${(termica.h * 3.7795).toFixed(1)}`} style={{ width: "100%", height: "100%", display: "block" }}><foreignObject x="0" y="0" width="100%" height="100%"><div dangerouslySetInnerHTML={{ __html: `<div style="padding:1.4mm 2.2mm;width:${termW2}mm;height:${termica.h}mm;box-sizing:border-box">${etqPecaHtml(e, termW2, termica.h)}</div>` }} /></foreignObject></svg> : null}
                 {!(verBarra && e.codigo) && <>
-                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.kit ? escrita(e.modelo) : modeloLinha(e.modelo)}{e.caixa && e.ref ? <span style={{ float: "right", fontSize: tfpt(1), fontWeight: 700 }}>Ref: {e.ref}</span> : null}</div>
+                <div className="a4-mod" style={{ fontSize: tfpt(1.3), lineHeight: 1.05 }}>{e.caixa ? escrita(tituloDoKit(e.modelo)) : e.kit ? escrita(e.modelo) : modeloLinha(e.modelo)}</div>
+                {e.caixa && e.ref ? <div className="a4-lin" style={{ fontSize: tfpt(1.15), lineHeight: 1.15, fontWeight: 800 }}>{codigoCompletoDoKit(e.ref)}</div> : null}
                 {e.kit
                   ? <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15, ...(e.caixa ? { whiteSpace: "normal" as const } : {}) }}><b>{e.tamanho || "—"}</b>{compTxt}</div>
                   : (() => { const d = descLinhaTermica(e.ref, e.tamanho); return <div className="a4-lin" style={{ fontSize: tfpt(1), lineHeight: 1.15 }}>{d.tipo ? <b>{d.texto || "—"}</b> : <>Tam: <b>{d.texto || "—"}</b></>}{compTxt}</div>; })()}
