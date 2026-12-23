@@ -3632,6 +3632,9 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
         // assim não vende a mesma capa duas vezes (ex.: 10 kits manta usam 20 capas; de
         // 30 sobram 10 pra avulsa). reservado[ref][tam][cor] = Σ (kit disponível × qtd).
         const reservado: Record<string, Record<string, Record<string, number>>> = {};
+        // kit vazio e cheio da MESMA família dividem a mesma capa física; se os dois têm a capa na receita (ex.: QA1076-2),
+        // a capa só pode ser reservada UMA vez (senão a avulsa some por conta dupla).
+        const jaReservou = new Set<string>();
         for (const v of vars) {
           // cada kit disponível reserva a SUA peça colorida: o vazio reserva a CAPA, o
           // cheio reserva a ALMOFADA. Como são peças (refs) diferentes, não há dupla
@@ -3639,6 +3642,9 @@ export async function gerarCatalogoSite(env: Env, interno: boolean | Visao | Pes
           if (!v.temCor) continue;
           for (const it of (recPorKit.get(v.prod.id) || [])) {
             const tamKey = String(it.tam || "").trim();
+            const chaveRes = refCapaDoKit(v.prod.id) + "|" + it.comp + "|" + tamKey;
+            if (jaReservou.has(chaveRes)) continue;
+            jaReservou.add(chaveRes);
             const r1 = (reservado[it.comp] ||= {});
             const r2 = (r1[tamKey] ||= {});
             for (const cid of Object.keys(v.estCor)) {
