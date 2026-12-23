@@ -3,7 +3,7 @@ import { RefProduto } from "../components/RefProduto";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type ErpPendente, type ErpPendenteDetalhe } from "../api";
 import { dialog } from "../ds/dialog";
-import { verPdf } from "../ds/pdfView";
+import { verPdf, nomePdf } from "../ds/pdfView";
 import { conferirAntesDeEnviar } from "../ds/conferirAntes";
 import { getUser } from "../auth";
 import { RomaneioModal } from "./Romaneios";
@@ -200,14 +200,14 @@ export function JanelaProduzirExplodir({ pedidos, onFechar, onMudou }: { pedidos
   }
 
   // Imprime o PDF PADRÃO Big Tricot de UM pedido/explosão — produção, cliente ou romaneio de tassel.
-  async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean) {
+  async function imprimirPedido(id: string, numero: string | number, tipo: Versao, separar?: boolean, cliente?: string) {
     setImprimiu(true);
     const previa = id === "previa" && feito?.ids ? `ids=${feito.ids.map(encodeURIComponent).join(",")}&pai=${encodeURIComponent(feito.pai || "")}` : undefined;
     try {
       const blob = tipo === "pronta" ? await api.pdfProntaEntrega(id, previa)
         : tipo === "producao" ? await api.pdfProducao(id, separar, previa)
         : await api.pdfCliente(id, separar, previa);
-      verPdf(blob, `${tipo}-${numero}.pdf`);
+      verPdf(blob, nomePdf(tipo, numero, cliente));
     } catch (e) { const titulo = tipo === "pronta" ? "Pronta entrega" : tipo === "producao" ? "Produção" : "Cliente"; dialog.erro(titulo, e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
   }
 
@@ -226,10 +226,10 @@ export function JanelaProduzirExplodir({ pedidos, onFechar, onMudou }: { pedidos
                   <div className="ds-seclab">{feito.comitado ? "Pronto! O que você quer imprimir?" : "Imprima as folhas"}</div>
                   <div className="ds-muted" style={{ fontSize: 12.5, margin: "0 0 14px" }}>{feito.comitado ? (feito.expl ? "A explosão está em “Aguardando PCP” na Tecelagem. Imprima aqui as folhas desta explosão." : feito.temProd ? "O pedido foi para a Tecelagem (Aguardando PCP). Imprima aqui as folhas." : "O pedido é pronta entrega — foi para a Separação. Imprima a folha pro pessoal do estoque separar.") : feito.expl ? "Imprima as folhas desta explosão. Os pedidos continuam em “A conferir” — a explosão só é criada quando você clicar em Finalizar." : (feito.temProd ? "Imprima as folhas da tecelagem. O pedido continua em “A conferir” — só vai pra produção quando você clicar em Finalizar." : "Imprima a folha pro pessoal do estoque separar. O pedido continua em “A conferir” — só vai pra separação quando você clicar em Finalizar.")}</div>
                   <div style={{ display: "grid", gap: 10 }}>
-                    {feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao")}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>}
-                    {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true)}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
-                    {feito.temPE && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta")}><IcoPrinter />Pronta entrega — separação no estoque</button>}
-                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl)}><IcoPrinter />Cliente — com preço</button>
+                    {feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", undefined, feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome)}><IcoPrinter />Produção{feito.expl ? " (junta)" : ""} — folha da tecelagem</button>}
+                    {feito.expl && feito.temProd && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "producao", true, "Pedidos juntos")}><IcoPrinter />Separado por pedido — de quem são as peças</button>}
+                    {feito.temPE && <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "pronta", undefined, feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome)}><IcoPrinter />Pronta entrega — separação no estoque</button>}
+                    <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => imprimirPedido(feito.id, feito.numero, "cliente", feito.expl, feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome)}><IcoPrinter />Cliente — com preço</button>
                     <button className="ds-btn ds-sec" style={{ justifyContent: "flex-start" }} onClick={() => { if (feito.id === "previa") { dialog.avisar("Romaneio de tassel", "Clique em Finalizar para criar a explosão; o romaneio de tassel sai na tela seguinte."); return; } setImprimiu(true); setTassel({ id: feito.id, numero: String(feito.numero), cliente: feito.expl ? "Pedidos juntos" : config.pedidos[0].cliente_nome, entrega: null }); }}><IcoPrinter />Romaneio de tassel</button>
                   </div>
                 </>
@@ -363,7 +363,7 @@ export function JanelaPedido({ p, onFechar, onConcluido, toast }: {
       const blob = tipo === "pronta" ? await api.pdfProntaEntrega(p.id)
         : tipo === "producao" ? await api.pdfProducao(p.id)
         : await api.pdfCliente(p.id);
-      verPdf(blob, `${tipo}-${p.numero_erp}.pdf`);
+      verPdf(blob, nomePdf(tipo, p.numero_erp, p.cliente_nome));
     } catch (e) { dialog.erro(tipo === "cliente" ? "Cópia do cliente" : "Documento", e instanceof Error ? e.message : "Não consegui gerar o PDF."); }
   }
   async function aceitar() { setOcupado(true); try { await api.erpAceitar(p.id); onConcluido(`Pedido ${p.numero_erp} aceito (segurado).`); } catch { dialog.erro("Não consegui aceitar."); setOcupado(false); } }
