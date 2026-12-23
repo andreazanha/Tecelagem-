@@ -2,7 +2,7 @@ import { escrita } from "../../../src/escrita";
 import { jaIdentificou } from "../acesso";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { api, type CardProducao, type ItemPedidoEstoque, type RomaneioPedido, type PreparaEntradaOp } from "../api";
-import { verPdf } from "../ds/pdfView";
+import { verPdf, nomePdf } from "../ds/pdfView";
 import { dialog } from "../ds/dialog";
 import { JanelaPausa } from "../ds/JanelaPausa";
 import { JanelaLiberar } from "../ds/JanelaLiberar";
@@ -2234,10 +2234,10 @@ function CardModal({
 
           {cfg.pcp && (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "0 0 12px" }} title="Reimprimir as folhas deste pedido (caso perca alguma)">
-              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id), `producao-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Produção{card.codigo_pai ? " (junta)" : ""}</button>
-              {card.codigo_pai && <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id, true), `producao-sep-${card.codigo_pai}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Separado</button>}
-              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProntaEntrega(card.pedido_id), `pronta-entrega-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch (e) { dialog.erro("Pronta entrega", e instanceof Error ? e.message : undefined); } }}>🖨 Pronta entrega</button>
-              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfCliente(card.pedido_id, !!card.codigo_pai), `cliente-${card.codigo_pai || card.numero_erp || "pedido"}.pdf`); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Cliente</button>
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id), nomePdf("producao", card.codigo_pai || card.numero_erp || "pedido", card.cliente_nome)); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Produção{card.codigo_pai ? " (junta)" : ""}</button>
+              {card.codigo_pai && <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProducao(card.pedido_id, true), nomePdf("producao", "separado " + card.codigo_pai, card.cliente_nome)); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Separado</button>}
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfProntaEntrega(card.pedido_id), nomePdf("pronta", card.codigo_pai || card.numero_erp || "pedido", card.cliente_nome)); } catch (e) { dialog.erro("Pronta entrega", e instanceof Error ? e.message : undefined); } }}>🖨 Pronta entrega</button>
+              <button className="btn" style={{ flex: "1 1 46%" }} onClick={async () => { try { verPdf(await api.pdfCliente(card.pedido_id, !!card.codigo_pai), nomePdf("cliente", card.codigo_pai || card.numero_erp || "pedido", card.cliente_nome)); } catch { dialog.erro("Não consegui gerar o PDF."); } }}>🖨 Cliente</button>
               <button className="btn" style={{ flex: "1 1 46%" }} onClick={() => setVerTassel(true)}>🖨 Romaneio de tassel</button>
             </div>
           )}

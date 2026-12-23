@@ -13,7 +13,7 @@ import MudarRepresentante from "../components/MudarRepresentante";
 import DevolverPedido from "../components/DevolverPedido";
 import { getUser, pode } from "../auth";
 import { dialog } from "../ds/dialog";
-import { verPdf } from "../ds/pdfView";
+import { verPdf, nomePdf } from "../ds/pdfView";
 import { JanelaPedidoCentral, type AcaoJanela } from "../components/JanelaPedidoCentral";
 
 const brl = (v: number | null | undefined) => v == null ? "—" : "R$ " + (Number(v) || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -179,7 +179,7 @@ export function LojaPedidos() {
   }
   // Reabre o PDF do pedido (a qualquer momento) para imprimir ou salvar: ficha de produção ou cópia do cliente.
   const abrirPdf = async (x: LojaPedido, tipo: "producao" | "cliente" | "pronta") => {
-    try { verPdf(tipo === "producao" ? await api.pdfProducao(x.id) : tipo === "pronta" ? await api.pdfProntaEntrega(x.id) : await api.pdfCliente(x.id), `${tipo}-${x.producao_numero || x.erp_numero || x.id.slice(0, 8)}.pdf`); }
+    try { verPdf(tipo === "producao" ? await api.pdfProducao(x.id) : tipo === "pronta" ? await api.pdfProntaEntrega(x.id) : await api.pdfCliente(x.id), nomePdf(tipo, x.producao_numero || x.erp_numero || x.id.slice(0, 8), x.cliente_nome)); }
     catch (e) { dialog.erro(tipo === "producao" ? "Ficha de produção" : tipo === "pronta" ? "Romaneio de separação" : "Cópia do cliente", (e as Error).message || "Não consegui gerar o PDF."); }
   };
   const confirmar = async (titulo: string, texto: string, okLabel: string, fn: () => Promise<unknown>, perigo = false) => { if (await dialog.confirmar({ titulo, texto, okLabel, perigo })) await agir(fn); };

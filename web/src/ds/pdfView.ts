@@ -2,6 +2,12 @@
 // Mostra o PDF (blob) numa janela por cima, com Imprimir / Baixar / Fechar. O PDF é o padrão
 // Big Tricot gerado no Worker (gerarPdfParte / gerarPdfCliente), com os campos de ticar.
 
+// Nome do arquivo salvo: sempre NÚMERO DO PEDIDO + CLIENTE (ex.: "Pedido 10829C20 - SANTOS E SANTOS LTDA.pdf").
+export function nomePdf(tipo: string, numero: string | number | null | undefined, cliente?: string | null): string {
+  const rot = tipo === "producao" ? "Producao" : tipo === "pronta" ? "Pronta entrega" : tipo === "tassel" ? "Tassel" : "Pedido";
+  return (rot + " " + String(numero ?? "").trim() + (cliente ? " - " + cliente : "")).replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() + ".pdf";
+}
+
 export function verPdf(blob: Blob, nome = "documento.pdf", opts?: { onImprimir?: () => void }) {
   const url = URL.createObjectURL(blob);
   const bg = document.createElement("div");
