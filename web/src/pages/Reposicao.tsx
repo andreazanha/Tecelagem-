@@ -261,7 +261,7 @@ export function Reposicao() {
       const p = produtos.find((x) => x.ref === it.ref), cor = p?.cores.find((c) => c.nome === it.cor);
       const item = cor?.itens.find((i) => i.sku === it.sku && i.codigo === it.tam);
       if (!p || !cor || !item) return [];
-      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { ...(item.tipo === "kit" && it.sku ? { modelo: nomeDoKit(p.nome), linha: composicaoDoKit(item.label || item.codigo), kit: true } : { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo }), cor: cor.nome, ref: refDaEtiqueta(it.sku, item.tipo).ref, lote: /^ED\d/i.test(it.sku) && refEdEstoque(it.sku, item.tipo) ? loteFio || undefined : undefined } }];
+      return [{ it, ordem: ordemDaColuna(item), tamanho: `${item.titulo} ${item.medidas}`.trim(), e: { ...(refDaEtiqueta(it.sku, item.tipo).kit ? { modelo: nomeDoKit(p.nome), linha: composicaoDoKit(item.label || item.codigo), kit: true } : { modelo: (item.tipo === "kit" ? "KIT " : "") + p.nome, linha: item.label || item.codigo }), cor: cor.nome, ref: refDaEtiqueta(it.sku, item.tipo).ref, lote: /^ED\d/i.test(it.sku) && refEdEstoque(it.sku, item.tipo) ? loteFio || undefined : undefined } }];
     });
     escolhidos.sort((a, b) => a.it.nome.localeCompare(b.it.nome, "pt") || a.ordem - b.ordem || a.tamanho.localeCompare(b.tamanho, "pt") || a.it.cor.localeCompare(b.it.cor, "pt"));
     if (!escolhidos.length) return;

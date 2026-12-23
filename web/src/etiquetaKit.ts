@@ -2,7 +2,7 @@
 // Cada etiqueta impressa tem um número ÚNICO criado no servidor (BT000123): a mesma etiqueta não soma duas vezes.
 import { escrita } from "../../src/escrita";
 import { svgBarcode } from "./barcode";
-import { tituloDoKit, composicaoDoKit, codigoCompletoDoKit } from "../../src/identificacao";
+import { tituloDoKit, composicaoDoKit, codigoCompletoDoKit, ehKitEdCapa } from "../../src/identificacao";
 
 /** Código lido, sem espaços e em maiúsculas (leitor com Caps Lock ligado não atrapalha). */
 export const normalizarLeitura = (s: unknown) => String(s ?? "").replace(/\s+/g, "").toUpperCase();
@@ -18,7 +18,7 @@ export type EtiquetaKit = { modelo: string; linha: string; cor: string; barra: s
  *  Peça avulsa KT/ED: o código da CAPA (ED1065-A vira ED1065-C). Qualquer outra coisa: sem código. Regra ÚNICA: toda impressão/reimpressão passa por aqui. */
 export function refDaEtiqueta(sku: unknown, tipo: unknown): { ref?: string; kit: boolean } {
   const r = codigoCompletoDoKit(sku);
-  if (tipo === "kit") return { ref: r || undefined, kit: !!r };
+  if (tipo === "kit" || ehKitEdCapa(r)) return { ref: r || undefined, kit: !!r };
   const u = r.toUpperCase();
   return { ref: /^(KT|ED)\d/.test(u) ? u.replace(/A$/, "C") : undefined, kit: false };
 }
