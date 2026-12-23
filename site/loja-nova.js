@@ -290,7 +290,7 @@
       [].forEach.call($("sheet").querySelectorAll("[data-ir]"),function(b){ b.onclick=function(){ semPerder(function(){ ir("#/p/"+encodeURIComponent(b.getAttribute("data-ir")), true); }); }; });
     }
     // aberto por link direto ou zerou com a tela aberta: só o aviso, sem cor, tamanho nem compra
-    function marcarEsgotado(){ var i=$("sheet").querySelector(".nv-info"); if(i&&sel.prod) i.classList.toggle("nv-fora", esgotado(sel.prod)); }
+    function marcarEsgotado(){ var i=$("sheet").querySelector(".nv-info"); if(i&&sel.prod){ i.classList.toggle("nv-fora", esgotado(sel.prod)); var av=i.querySelector(".nv-esg"); /* estoque ainda chegando (F5): não afirma "sem estoque" */ if(av) av.textContent=(EST_AGUARDA&&temLimiteEstoque(sel.prod))?"Carregando o estoque…":"Produto sem estoque no momento."; } }
     renderDetalhe=telaProduto;
     var corArea=atualizarCorArea; atualizarCorArea=function(){ corArea(); if(atualizarCorArea.cor!==sel.corId){ atualizarCorArea.cor=sel.corId; MIDIA=0; } pintarGaleria(); marcarEsgotado(); };
     function pendentes(){ return Object.keys(sel.qtd).reduce(function(s,k){ return s+(Number(sel.qtd[k])||0); },0); }
