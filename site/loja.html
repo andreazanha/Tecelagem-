@@ -2675,10 +2675,9 @@ function aplicar(texto) {
       : '<div class="cvazio">Seu carrinho está vazio.<br>Escolha um produto e monte seu pedido.</div>';
     var nomeCab = REP_CLIENTE ? (REP_CLIENTE.fantasia||REP_CLIENTE.nome||"") : "";
     var footHTML;
-    var opts='<option value="">Forma de pagamento *</option>'+REP_PRAZOS.map(function(p){ return '<option value="'+esc(p.codigo)+'"'+(String(p.codigo)===String(REP_PEDIDO_FORMA||"")?" selected":"")+'>'+esc(p.descricao||p.codigo)+(Number(p.juros)>0?(' · juros '+String(Number(p.juros)).replace(".",",")+'%'):'')+'</option>'; }).join("");
+    var opts='<option value="">Forma de pagamento *</option>'+REP_PRAZOS.map(function(p){ return '<option value="'+esc(p.codigo)+'"'+(String(p.codigo)===String(REP_PEDIDO_FORMA||"")?" selected":"")+'>'+esc(p.descricao||p.codigo)+'</option>'; }).join("");
     var totalCart=CART.reduce(function(s,i){return s+(Number(i.qtd)||0)*precoComJuros(i.preco,jurosCart);},0);
-    var totHTML='<div class="tot"><span>Total'+(jurosCart>0?' com juros':'')+'</span><b>'+brl(totalCart)+'</b></div>'+
-      (jurosCart>0?'<div style="font-size:11.5px;color:#92400e;background:#fef3c7;border-radius:8px;padding:6px 9px;margin:0 0 7px;line-height:1.35">Prévia: valores com juros de '+String(jurosCart).replace(".",",")+'% desta forma de pagamento.</div>':'');
+    var totHTML='<div class="tot"><span>Total</span><b>'+brl(totalCart)+'</b></div>';
     if(REP_CLIENTE){
       // Carrinho no modo REPRESENTANTE: forma de pagamento + botões (espera / PDF / enviar à Big).
       footHTML='<div class="cfoot">'+totHTML+prorrogaHTML()+
