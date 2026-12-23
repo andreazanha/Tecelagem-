@@ -17,9 +17,12 @@ export const equipamentoAtivo = () => (acesso.modos && acesso.equip?.ativo ? ace
 export const ehTerminal = () => equipamentoAtivo()?.modo === "terminal";
 
 const nativo = window.fetch.bind(window);
+// Chave deste aparelho, guardada nele (reserva para quando o cookie de equipamento não chega).
+const CH_CHAVE = "bt_equip_chave";
+const chaveDoAparelho = () => { try { return localStorage.getItem(CH_CHAVE) || ""; } catch { return ""; } };
 export const chamar = async (url: string, corpo?: unknown): Promise<{ status: number; j: Record<string, unknown> }> => {
   const t = getToken();
-  const r = await nativo(url, { method: corpo === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}) }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+  const r = await nativo(url, { method: corpo === undefined ? "GET" : "POST", headers: { "Content-Type": "application/json", ...(t ? { Authorization: "Bearer " + t } : {}), ...(chaveDoAparelho() ? { "X-Equip-Chave": chaveDoAparelho() } : {}) }, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
   return { status: r.status, j: await r.json().catch(() => ({})) };
 };
 
@@ -48,7 +51,11 @@ window.fetch = async function (input: RequestInfo | URL, init?: RequestInit): Pr
   const metodo = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
   const comChave = (chave: string) => { const h = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)); h.set("X-Autoriza", chave); return nativo(input, { ...init, headers: h }); };
   const bip = url.pathname.endsWith("/conferencia-bipar");
+  // Toda chamada ao servidor leva a chave do aparelho (se houver); o cadastro de um aparelho novo guarda a chave que o servidor devolve.
+  const chaveAp = chaveDoAparelho();
+  if (chaveAp) { const h = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined)); h.set("X-Equip-Chave", chaveAp); init = { ...init, headers: h }; }
   let r = bip && doBip?.caminho === url.pathname ? await comChave(doBip.chave) : await nativo(input, init);
+  if (metodo === "POST" && url.pathname === "/api/acesso/equipamentos" && r.ok) { const j = (await r.clone().json().catch(() => ({}))) as { chave?: string }; if (j.chave) { try { localStorage.setItem(CH_CHAVE, j.chave); } catch { /* ok */ } } }
   if (r.status === 423) { if (!acesso.bloqueado) { acesso.bloqueado = true; avisar(); } return r; }
   if (r.status !== 428) return r;
   if (bip) doBip = null;
