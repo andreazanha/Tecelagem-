@@ -149,7 +149,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
       {grupo === "ed" && verED && <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}><EdicaoLimitadaAba aoMudar={v.carregar} /></div>}
       {!(grupo === "ed" && verED) && (<>
       {(
-        <div className="gc-lote" role="region" aria-label="Alterar a categoria dos selecionados">
+        <div className={"gc-lote" + (marcados.size === 0 ? " gc-vazio" : "")} role="region" aria-label="Alterar a categoria dos selecionados">
           {marcados.size === 0 ? <span className="gc-dica" style={{ margin: 0 }}>Nenhum modelo selecionado. Marque um ou mais para mudar a categoria de uma vez.</span> : <><b>{marcados.size}</b> {marcados.size === 1 ? "modelo selecionado" : "modelos selecionados"}</>}
           <span className="sp" />
           <label>Categoria:&nbsp;
