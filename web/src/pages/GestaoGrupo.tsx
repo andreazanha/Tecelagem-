@@ -137,7 +137,7 @@ export default function GestaoGrupo({ grupo, v, v3, prods, abrir, estado, guarda
   const nomeCat = (id: number | null) => cats.find((c) => c.id === id)?.nome || "";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+    <div className="gc-wrap" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
       <div className="tnv-tools">
         <label className="tnv-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por nome ou referência…" aria-label="Buscar por nome ou referência" /></label>
         <label className="gc-dica" style={{ margin: 0, order: 2 }}>Situação:&nbsp;<select style={sel} value={filtroSit} onChange={(e) => setFiltroSit(e.target.value)} aria-label="Filtrar por situação comercial"><option value="">Todas</option><option value="em_linha">Em linha</option><option value="fora_com">Fora de linha com estoque</option><option value="fora_sem">Fora de linha sem estoque</option><option value="futuro">Futuro lançamento</option></select></label>
