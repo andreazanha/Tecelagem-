@@ -1203,6 +1203,12 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 
 /* Gestão de Catálogos — lista por grupo: indicadores "quem vê" (I/R/C) e aviso de ambiente de teste */
 .gc-grupo{ width:auto; }
+/* Celular: a barra de alterar em massa não pode engolir a tela e esconder a lista de modelos */
+@media (max-width:760px){
+  .gc-lote{ gap:6px 8px; padding:6px 10px; }
+  .gc-lote.gc-vazio > :not(.gc-dica){ display:none; }
+  .gc-lote ~ .tnv-tblbox{ min-height:65vh; }
+}
 .gc-cli{ display:block; font-size:11.5px; font-weight:400; color:var(--ds-muted); line-height:1.2; }
 .gc-vis{ display:inline-flex; gap:3px; }
 .gc-vis i{ font-style:normal; font-size:10.5px; font-weight:700; width:20px; height:20px; line-height:18px; text-align:center; border-radius:4px; border:1px solid var(--ds-line); box-sizing:border-box; }
