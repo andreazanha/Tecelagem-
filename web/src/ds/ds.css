@@ -1206,8 +1206,11 @@ button.ds-pj-et{ font:inherit; background:#fff; border:0; border-right:1px solid
 /* Celular: a barra de alterar em massa não pode engolir a tela e esconder a lista de modelos */
 @media (max-width:760px){
   .gc-lote{ gap:6px 8px; padding:6px 10px; }
-  .gc-lote.gc-vazio > :not(.gc-dica){ display:none; }
-  .gc-lote ~ .tnv-tblbox{ min-height:65vh; }
+  /* alterar em massa fica só no computador; no celular a seleção serve para abrir a ficha (foto, dados) */
+  .gc-lote label, .gc-lote button, .gc-lote input{ display:none; }
+  /* a lista tem altura própria e a barra de baixo (Liberar para...) vem depois dela, em vez de esmagá-la */
+  .gc-wrap{ flex:0 0 auto !important; min-height:auto !important; }
+  .gc-wrap .tnv-tblbox{ min-height:65vh; }
 }
 .gc-cli{ display:block; font-size:11.5px; font-weight:400; color:var(--ds-muted); line-height:1.2; }
 .gc-vis{ display:inline-flex; gap:3px; }
